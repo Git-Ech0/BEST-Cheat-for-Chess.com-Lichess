@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.2 — 08-engines.js
+// BEST Cheat for Chess.com & Lichess v17.6.3 — 08-engines.js
 // WASM/ASM Engine Core, IndexedDB Downloader, Maia-3 ONNX Runtime & SF19 Grader
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -30,6 +30,16 @@
         function setEngineStatus(status, detail = "") {
             state.engineStatus = status;
             state.engineErrorDetail = (status === "error") ? (detail || "Engine error") : "";
+            if (status === "loading") {
+                state._lastDlProgressAt = performance.now();
+                state._loadingPhase = detail || "Preparing engine...";
+                state._loadingDetail = "";
+                state._loadingPct = 0;
+            } else {
+                state._loadingPhase = "";
+                state._loadingDetail = "";
+                state._loadingPct = status === "ready" ? 100 : 0;
+            }
             if (status === "error") {
                 console.error("[Engine Status Error]", state.engineErrorDetail);
                 if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
@@ -85,16 +95,35 @@
             const patchCode = `
         var _wasmBlobUrl = "${wasmBlobUrl}";
         var _origFetch = typeof self.fetch === "function" ? self.fetch : null;
+        function _xhrBlobResp(blobUrl) {
+            return new Promise(function(resolve, reject) {
+                try {
+                    var x = new XMLHttpRequest();
+                    x.open("GET", blobUrl, true);
+                    x.responseType = "arraybuffer";
+                    x.onload = function() {
+                        if ((x.status === 200 || x.status === 0) && x.response) {
+                            resolve(new Response(x.response, { status: 200, headers: { "Content-Type": "application/wasm" } }));
+                        } else {
+                            reject(new Error("Blob WASM HTTP " + x.status));
+                        }
+                    };
+                    x.onerror = function() { reject(new Error("Blob WASM XHR failed")); };
+                    x.send();
+                } catch (err) { reject(err); }
+            });
+        }
         self.fetch = function(url, opts) {
+        var uStr = (typeof url === "string") ? url : (url && url.url ? url.url : "");
+        var basePath = uStr.split(/[?#]/)[0];
+        var isWasmBlobTarget = (basePath.slice(-5) === ".wasm" || uStr.indexOf("://") === -1);
+        if (uStr.indexOf("blob:") === 0) {
+            return _origFetch ? _origFetch.apply(self, arguments).catch(function() { return _xhrBlobResp(uStr); }) : _xhrBlobResp(uStr);
+        }
+        if (isWasmBlobTarget) {
+            return _origFetch ? _origFetch(_wasmBlobUrl, opts).catch(function() { return _xhrBlobResp(_wasmBlobUrl); }) : _xhrBlobResp(_wasmBlobUrl);
+        }
         if (_origFetch) {
-            var uStr = (typeof url === "string") ? url : (url && url.url ? url.url : "");
-            if (uStr.indexOf("blob:") === 0) {
-                return _origFetch.apply(self, arguments);
-            }
-            var basePath = uStr.split(/[?#]/)[0];
-            if (basePath.slice(-5) === ".wasm" || uStr.indexOf("://") === -1) {
-                return _origFetch(_wasmBlobUrl, opts);
-            }
             return _origFetch.apply(self, arguments);
         }
         return Promise.reject(new Error("fetch unavailable in worker"));
@@ -347,6 +376,35 @@
             } catch (e) { cb && cb(); }
         }
 
+        function deletePartialChunks(db, cacheKey, cb) {
+            if (!db || !cacheKey) { cb && cb(); return; }
+            const prefix = `dl_p_${cacheKey}_`;
+            const metaKey = `dl_p_meta_${cacheKey}`;
+            try {
+                const tx = db.transaction("engines", "readwrite");
+                const store = tx.objectStore("engines");
+                store.delete(metaKey);
+                if (typeof IDBKeyRange !== "undefined" && typeof store.openCursor === "function") {
+                    const req = store.openCursor(IDBKeyRange.bound(prefix, prefix + "\uffff"));
+                    req.onsuccess = (ev) => {
+                        const cur = ev.target.result;
+                        if (cur) {
+                            try { cur.delete(); } catch (_) {}
+                            cur.continue();
+                        }
+                    };
+                }
+                tx.oncomplete = () => cb && cb();
+                tx.onerror = () => cb && cb();
+            } catch (_) { cb && cb(); }
+        }
+
+        function formatTransferRate(bytesPerSec) {
+            if (!bytesPerSec || !Number.isFinite(bytesPerSec) || bytesPerSec <= 0) return "";
+            if (bytesPerSec >= 1048576) return ` · ${(bytesPerSec / 1048576).toFixed(2)} MB/s`;
+            return ` · ${Math.max(1, Math.round(bytesPerSec / 1024))} KB/s`;
+        }
+
         // --- DOWNLOAD HELPERS ---
         function gmRequest(opts) {
             const gmFn = (typeof GM_xmlhttpRequest === "function")
@@ -557,12 +615,25 @@
         function getCdnMirrorUrls(url) {
             const out = [];
             const add = (u) => { if (u && !out.includes(u)) out.push(u); };
-            if (url.startsWith("https://unpkg.com/")) {
+            const sf19GhBase = "https://github.com/nmrugg/stockfish.js/releases/download/v19.0.1/";
+            if (url.startsWith(sf19GhBase)) {
+                const fname = url.slice(sf19GhBase.length);
+                add(url);
+                add(`https://unpkg.com/stockfish@19.0.1/bin/${fname}`);
+                if (!fname.includes("-single.")) add(`https://esm.sh/stockfish@19.0.1/bin/${fname}`);
+            } else if (url.startsWith("https://unpkg.com/")) {
                 const rest = url.slice("https://unpkg.com/".length);
                 const jsdUrl = "https://cdn.jsdelivr.net/npm/" + rest;
-                if (url.includes("stockfish@19.") || url.includes("stockfish@18.")) {
+                if (rest.startsWith("stockfish@19.0.1/bin/")) {
+                    const fname = rest.slice("stockfish@19.0.1/bin/".length);
+                    add(sf19GhBase + fname);
                     add(url);
-                    add(jsdUrl);
+                    if (!fname.includes("-single.")) add(`https://esm.sh/${rest}`);
+                } else if (url.includes("stockfish@18.") || url.includes("stockfish@17.") || url.includes("stockfish@19.")) {
+                    add(url);
+                    if (url.includes("stockfish@18.0.8/") || url.includes("stockfish@17.1.0/") || (url.includes("stockfish@19.") && !url.includes("-single."))) {
+                        add("https://esm.sh/" + rest);
+                    }
                 } else {
                     add(jsdUrl);
                     add(url);
@@ -570,10 +641,19 @@
             } else if (url.startsWith("https://cdn.jsdelivr.net/npm/")) {
                 const rest = url.slice("https://cdn.jsdelivr.net/npm/".length);
                 add(url);
-                add("https://unpkg.com/" + rest);
-            } else if (url.includes("huggingface.co/") && !url.includes("download=")) {
-                add(url);
-                add(url + (url.includes("?") ? "&" : "?") + "download=true");
+                if (rest === "maia3-js@0.2.0/models/maia3_5m.onnx") {
+                    add("https://huggingface.co/cemoss17/maia3-onnx/resolve/main/maia3_5m.onnx");
+                } else if (!url.includes("stockfish@18.") && !url.includes("stockfish@17.") && !url.includes("stockfish@19.")) {
+                    add("https://unpkg.com/" + rest);
+                }
+            } else if (url.includes("huggingface.co/")) {
+                if (url.includes("maia3_5m.onnx")) {
+                    add("https://cdn.jsdelivr.net/npm/maia3-js@0.2.0/models/maia3_5m.onnx");
+                    add(url);
+                } else {
+                    add(url);
+                    if (!url.includes("download=")) add(url + (url.includes("?") ? "&" : "?") + "download=true");
+                }
             } else {
                 add(url);
             }
@@ -624,10 +704,11 @@
             return h;
         }
 
-        function xhrText(url, cb, errCb, progCb, aliasNames = []) {
+        function xhrText(url, cb, errCb, progCb, aliasNames = [], opts = {}) {
             const localUrls = getLocalServerUrls(url, aliasNames);
             const mirrors = getCdnMirrorUrls(url);
             const attempts = mirrors.length > 1 ? [...mirrors, ...mirrors] : [mirrors[0], mirrors[0]];
+            const approxBytes = opts.approxBytes || 0;
             let idx = 0;
             let aborted = false;
             let activeReq = null;
@@ -645,15 +726,23 @@
                 let settled = false;
                 let lastLoaded = 0;
                 let lastActivity = performance.now();
+                const startedAt = lastActivity;
+                let permErr = false;
 
-                const failAttempt = (err) => {
+                const failAttempt = (err, isPermanent = false) => {
                     if (settled || aborted) return;
                     settled = true;
                     clearTimers();
-                    idx++;
+                    if (isPermanent && mirrors.length > 1) {
+                        const failedHost = attempts[idx];
+                        idx++;
+                        while (idx < attempts.length && attempts[idx] === failedHost) idx++;
+                    } else {
+                        idx++;
+                    }
                     if (idx < attempts.length) {
-                        const waitMs = Math.min(1800, 450 * idx);
-                        if (progCb) progCb(5, `Retrying mirror (${idx + 1}/${attempts.length})...`, 0, 0);
+                        const waitMs = Math.min(1800, 400 * idx);
+                        if (progCb) progCb(5, `Switching mirror (${idx + 1}/${attempts.length})...`, 0, approxBytes);
                         retryTid = setTimeout(runAttempt, waitMs);
                     } else {
                         errCb(err || new Error("Network error: " + url));
@@ -661,7 +750,7 @@
                 };
 
                 stallTid = setInterval(() => {
-                    if (!settled && !aborted && (performance.now() - lastActivity) > 20000) {
+                    if (!settled && !aborted && (performance.now() - lastActivity) > 35000) {
                         try { activeReq?.abort(); } catch (_) {}
                         failAttempt(new Error("Download stalled: " + targetUrl));
                     }
@@ -670,29 +759,33 @@
                 activeReq = gmRequest({
                     method: "GET",
                     url: targetUrl,
-                    timeout: 35000,
+                    timeout: 0,
                     onprogress: (p) => {
                         if (aborted || settled) return;
+                        const now = performance.now();
                         if (p.loaded > lastLoaded) {
                             lastLoaded = p.loaded;
-                            lastActivity = performance.now();
+                            lastActivity = now;
                         }
-                        if (p.lengthComputable && progCb) {
-                            const pct = Math.min(100, Math.max(0, Math.round((p.loaded / p.total) * 100)));
-                            const loadedKB = (p.loaded / 1024).toFixed(1);
-                            const totalKB = (p.total / 1024).toFixed(1);
-                            progCb(pct, `${loadedKB}/${totalKB} KB (${pct}%)`, p.loaded, p.total);
+                        const rate = formatTransferRate((p.loaded || 0) / Math.max(0.25, (now - startedAt) / 1000));
+                        const knownTot = p.lengthComputable && p.total > 0 ? p.total : approxBytes;
+                        if (knownTot > 0 && progCb) {
+                            const rawPct = Math.round((p.loaded / knownTot) * 100);
+                            const pct = p.lengthComputable ? Math.min(100, Math.max(0, rawPct)) : Math.min(96, Math.max(5, rawPct));
+                            const loadedFmt = knownTot >= 1048576 ? `${(p.loaded / 1048576).toFixed(2)}/${(knownTot / 1048576).toFixed(2)} MB` : `${(p.loaded / 1024).toFixed(1)}/${(knownTot / 1024).toFixed(1)} KB`;
+                            progCb(pct, `${loadedFmt} (${pct}%)${rate}`, p.loaded, knownTot);
                         } else if (progCb && p.loaded) {
                             const loadedKB = (p.loaded / 1024).toFixed(1);
-                            progCb(50, `${loadedKB} KB downloaded...`, p.loaded, 0);
+                            progCb(40, `${loadedKB} KB downloaded${rate}`, p.loaded, 0);
                         }
                     },
                     onload: (r) => {
                         if (settled || aborted) return;
                         const txt = typeof r.responseText === "string" ? r.responseText : "";
                         const looksHtml = /^\s*(?:<!doctype\s+html|<html|<head|<body)/i.test(txt);
+                        permErr = (r.status === 403 || r.status === 404 || r.status === 413);
                         if (r.status < 200 || r.status >= 400 || !txt.length || looksHtml) {
-                            failAttempt(new Error(`HTTP ${r.status || 0} (${targetUrl.split("/").slice(-2).join("/")})`));
+                            failAttempt(new Error(`HTTP ${r.status || 0} (${targetUrl.split("/").slice(-2).join("/")})`), permErr);
                             return;
                         }
                         settled = true;
@@ -810,22 +903,27 @@
             };
         }
 
-        function xhrBinaryChunked(url, cb, errCb, progCb) {
-            const CHUNK = 8 * 1024 * 1024;
+        function xhrBinaryChunked(url, cb, errCb, progCb, opts = {}) {
+            const PROBE_END = 65535;
+            const approxBytes = opts.approxBytes || 0;
             let aborted = false;
-            let activeReq = null;
+            const activeReqs = new Set();
+            let backoffTid = null;
             let knownTotal = 0;
 
-            const fetchChunkOnce = (start, end, baseOffset) => new Promise((resolve, reject) => {
+            const fetchRangeOnce = (start, end, onChunkProg, isProbe = false) => new Promise((resolve, reject) => {
                 if (aborted) { reject(new Error("Aborted")); return; }
                 let settled = false;
                 let lastLoaded = 0;
                 let lastActivity = performance.now();
+                const startedAt = lastActivity;
+                let reqHandle = null;
                 const stallTid = setInterval(() => {
-                    if (!settled && !aborted && (performance.now() - lastActivity) > 25000) {
+                    if (!settled && !aborted && (performance.now() - lastActivity) > 40000) {
                         settled = true;
                         clearInterval(stallTid);
-                        try { activeReq?.abort(); } catch (_) {}
+                        if (reqHandle) activeReqs.delete(reqHandle);
+                        try { reqHandle?.abort(); } catch (_) {}
                         reject(new Error("Chunk stalled: " + url));
                     }
                 }, 2000);
@@ -833,58 +931,76 @@
                     if (settled) return;
                     settled = true;
                     clearInterval(stallTid);
+                    if (reqHandle) activeReqs.delete(reqHandle);
                     reject(err);
                 };
-                activeReq = gmRequest({
+                reqHandle = gmRequest({
                     method: "GET",
                     url,
                     headers: { "Range": `bytes=${start}-${end}` },
                     responseType: "arraybuffer",
-                    timeout: 120000,
+                    timeout: 0,
                     onprogress: (p) => {
                         if (aborted || settled) return;
+                        const now = performance.now();
                         if (p.loaded > lastLoaded) {
                             lastLoaded = p.loaded;
-                            lastActivity = performance.now();
+                            lastActivity = now;
                         }
-                        if (!progCb) return;
-                        const tot = knownTotal || (p.lengthComputable && start === 0 ? p.total : 0);
-                        const cur = baseOffset + (p.loaded || 0);
-                        if (tot > 0) {
-                            const pct = Math.min(99, Math.max(0, Math.round((cur / tot) * 100)));
-                            progCb(pct, `${(cur / 1048576).toFixed(2)}/${(tot / 1048576).toFixed(2)} MB (${pct}%)`, cur, tot);
-                        } else if (cur > 0) {
-                            progCb(25, `${(cur / 1048576).toFixed(2)} MB downloaded...`, cur, 0);
+                        if (onChunkProg) onChunkProg(p.loaded || 0, p.lengthComputable ? p.total : 0, now - startedAt);
+                        else if (isProbe && progCb && p.loaded > PROBE_END + 2048) {
+                            const tot = (p.lengthComputable && p.total > 0) ? p.total : approxBytes;
+                            const rate = formatTransferRate((p.loaded || 0) / Math.max(0.25, (now - startedAt) / 1000));
+                            if (tot > 0) {
+                                const pct = Math.min(97, Math.max(2, Math.round((p.loaded / tot) * 100)));
+                                progCb(pct, `${(p.loaded / 1048576).toFixed(2)}/${(tot / 1048576).toFixed(2)} MB (${pct}%)${rate}`, p.loaded, tot);
+                            } else {
+                                progCb(40, `${(p.loaded / 1048576).toFixed(2)} MB downloaded${rate}`, p.loaded, 0);
+                            }
                         }
                     },
                     onload: (r) => {
                         if (settled || aborted) return;
                         if ((r.status === 206 || r.status === 200) && r.response instanceof ArrayBuffer && r.response.byteLength > 0) {
+                            const hdrs = String(r.responseHeaders || "");
                             let total = 0;
-                            const m = String(r.responseHeaders || "").match(/content-range:\s*bytes\s+\d+-\d+\/(\d+)/i);
+                            const m = hdrs.match(/content-range:\s*bytes\s+\d+-\d+\/(\d+)/i);
                             if (m) total = parseInt(m[1], 10) || 0;
+                            if (r.status === 200 && !/content-encoding:\s*(?:gzip|br|deflate)/i.test(hdrs)) {
+                                const clM = hdrs.match(/content-length:\s*(\d+)/i);
+                                const clVal = clM ? (parseInt(clM[1], 10) || 0) : 0;
+                                if (clVal > 0 && r.response.byteLength < clVal) {
+                                    finishErr(new Error(`Truncated response (${r.response.byteLength}/${clVal})`));
+                                    return;
+                                }
+                            }
                             settled = true;
                             clearInterval(stallTid);
+                            if (reqHandle) activeReqs.delete(reqHandle);
                             resolve({ status: r.status, buf: new Uint8Array(r.response), total });
                         } else {
-                            finishErr(new Error(`HTTP ${r.status || 0}`));
+                            const e = new Error(`HTTP ${r.status || 0}`);
+                            e.status = r.status || 0;
+                            finishErr(e);
                         }
                     },
                     onerror: () => finishErr(new Error("Download failed: " + url)),
                     ontimeout: () => finishErr(new Error("Download timed out: " + url))
                 });
+                if (reqHandle) activeReqs.add(reqHandle);
             });
 
-            const fetchChunkRetry = async (start, end, baseOffset) => {
+            const fetchRangeRetry = async (start, end, onChunkProg, isProbe = false) => {
                 let lastErr = null;
-                for (let attempt = 0; attempt < 3; attempt++) {
+                for (let attempt = 0; attempt < 4; attempt++) {
                     if (aborted) throw new Error("Aborted");
                     try {
-                        return await fetchChunkOnce(start, end, baseOffset);
+                        return await fetchRangeOnce(start, end, onChunkProg, isProbe);
                     } catch (err) {
                         lastErr = err;
-                        if (attempt < 2 && !aborted) {
-                            await new Promise(r => setTimeout(r, 600 * (attempt + 1)));
+                        if (err?.status === 404 || err?.status === 413 || err?.status === 416) throw err;
+                        if (attempt < 3 && !aborted) {
+                            await new Promise(r => { backoffTid = setTimeout(r, 500 * (attempt + 1)); });
                         }
                     }
                 }
@@ -893,11 +1009,11 @@
 
             (async () => {
                 try {
-                    const first = await fetchChunkRetry(0, CHUNK - 1, 0);
+                    const first = await fetchRangeRetry(0, PROBE_END, null, true);
                     if (aborted) return;
                     if (first.status === 200 || !first.total || first.buf.byteLength >= first.total) {
                         if (!isValidBinaryPayload(first.buf, url)) throw new Error("Invalid binary payload: " + url);
-                        if (progCb) progCb(100, "100%", first.buf.byteLength, first.buf.byteLength);
+                        if (progCb) progCb(100, `${(first.buf.byteLength / 1048576).toFixed(2)} MB (100%)`, first.buf.byteLength, first.buf.byteLength);
                         cb(first.buf);
                         return;
                     }
@@ -905,24 +1021,103 @@
                     const total = first.total;
                     const out = new Uint8Array(total);
                     out.set(first.buf, 0);
-                    let offset = first.buf.byteLength;
+
+                    const chunkSize = total <= 30 * 1024 * 1024 ? (2 * 1024 * 1024) : (4 * 1024 * 1024);
+                    const tasks = [];
+                    for (let offset = first.buf.byteLength; offset < total; offset += chunkSize) {
+                        const end = Math.min(total - 1, offset + chunkSize - 1);
+                        tasks.push({ start: offset, end, expectedLen: end - offset + 1 });
+                    }
+
+                    const db = opts.db || null;
+                    const resumeKey = (!opts.skipIdbWrite && opts.cacheKey && total >= 8 * 1024 * 1024) ? opts.cacheKey : "";
+                    let canResume = false;
+                    if (db && resumeKey) {
+                        const meta = await new Promise(res => readCache(db, `dl_p_meta_${resumeKey}`, (_, v) => res(v)));
+                        if (meta && meta.total === total && meta.chunkSize === chunkSize) {
+                            canResume = true;
+                        } else {
+                            await new Promise(res => deletePartialChunks(db, resumeKey, res));
+                            writeCache(db, `dl_p_meta_${resumeKey}`, { total, chunkSize });
+                        }
+                    }
+
+                    let completedBytes = first.buf.byteLength;
+                    const pendingTasks = [];
+                    if (canResume) {
+                        for (const t of tasks) {
+                            if (aborted) return;
+                            const cachedPart = await new Promise(res => readCache(db, `dl_p_${resumeKey}_${t.start}_${t.end}`, (_, v) => res(v)));
+                            const cArr = cachedPart ? (cachedPart instanceof Uint8Array ? cachedPart : new Uint8Array(cachedPart)) : null;
+                            if (cArr && cArr.byteLength === t.expectedLen) {
+                                out.set(cArr, t.start);
+                                completedBytes += cArr.byteLength;
+                            } else {
+                                pendingTasks.push(t);
+                            }
+                        }
+                    } else {
+                        pendingTasks.push(...tasks);
+                    }
+
+                    const inFlightLoaded = new Map();
+                    const startTime = performance.now();
+                    const baseStartBytes = completedBytes;
                     const report = () => {
                         if (!progCb) return;
-                        const pct = Math.min(99, Math.round((offset / total) * 100));
-                        progCb(pct, `${(offset / 1048576).toFixed(2)}/${(total / 1048576).toFixed(2)} MB (${pct}%)`, offset, total);
+                        let activeBytes = 0;
+                        for (const v of inFlightLoaded.values()) activeBytes += v;
+                        const cur = Math.min(total, completedBytes + activeBytes);
+                        const elapSec = Math.max(0.25, (performance.now() - startTime) / 1000);
+                        const rate = formatTransferRate(Math.max(0, cur - baseStartBytes) / elapSec);
+                        const pct = Math.min(99, Math.max(1, Math.round((cur / total) * 100)));
+                        progCb(pct, `${(cur / 1048576).toFixed(2)}/${(total / 1048576).toFixed(2)} MB (${pct}%)${rate}`, cur, total);
                     };
                     report();
-                    while (offset < total) {
-                        if (aborted) return;
-                        const end = Math.min(total - 1, offset + CHUNK - 1);
-                        const part = await fetchChunkRetry(offset, end, offset);
-                        if (!part.buf.byteLength) throw new Error("Empty chunk: " + url);
-                        const take = Math.min(part.buf.byteLength, total - offset);
-                        out.set(part.buf.subarray(0, take), offset);
-                        offset += take;
-                        report();
+
+                    let nextIdx = 0;
+                    const workers = Math.min(3, pendingTasks.length);
+                    const runWorker = async () => {
+                        while (!aborted) {
+                            const myIdx = nextIdx++;
+                            if (myIdx >= pendingTasks.length) return;
+                            const task = pendingTasks[myIdx];
+                            inFlightLoaded.set(myIdx, 0);
+                            try {
+                                const part = await fetchRangeRetry(task.start, task.end, (loaded) => {
+                                    inFlightLoaded.set(myIdx, Math.min(task.expectedLen, loaded));
+                                    report();
+                                }, false);
+                                inFlightLoaded.delete(myIdx);
+                                if (aborted) return;
+                                if (!part.buf.byteLength) throw new Error("Empty chunk: " + url);
+                                const take = Math.min(part.buf.byteLength, task.expectedLen);
+                                const slice = part.buf.subarray(0, take);
+                                out.set(slice, task.start);
+                                completedBytes += take;
+                                if (db && resumeKey) {
+                                    writeCache(db, `dl_p_${resumeKey}_${task.start}_${task.end}`, new Uint8Array(slice));
+                                }
+                                report();
+                            } catch (err) {
+                                inFlightLoaded.delete(myIdx);
+                                throw err;
+                            }
+                        }
+                    };
+
+                    if (workers > 0) {
+                        await Promise.all(Array.from({ length: workers }, runWorker));
                     }
+                    if (aborted) return;
                     if (!isValidBinaryPayload(out, url)) throw new Error("Invalid binary payload: " + url);
+                    if (db && resumeKey) {
+                        await Promise.race([
+                            new Promise(res => deletePartialChunks(db, resumeKey, res)),
+                            new Promise(res => setTimeout(res, 600))
+                        ]);
+                    }
+                    if (aborted) return;
                     if (progCb) progCb(100, `${(total / 1048576).toFixed(2)}/${(total / 1048576).toFixed(2)} MB (100%)`, total, total);
                     cb(out);
                 } catch (err) {
@@ -933,15 +1128,88 @@
             return {
                 abort: () => {
                     aborted = true;
-                    try { activeReq?.abort(); } catch (_) {}
+                    if (backoffTid) { clearTimeout(backoffTid); backoffTid = null; }
+                    for (const h of activeReqs) {
+                        try { h?.abort(); } catch (_) {}
+                    }
+                    activeReqs.clear();
                 }
             };
         }
 
-        function xhrBinary(url, cb, errCb, progCb, aliasNames = []) {
+        const _inflightBinary = new Map();
+
+        function xhrBinary(url, cb, errCb, progCb, aliasNames = [], opts = {}) {
             const localUrls = getLocalServerUrls(url, aliasNames);
+            if (!opts.noDedupe && !localUrls.length && _inflightBinary.has(url)) {
+                const shared = _inflightBinary.get(url);
+                const sub = { cb, errCb, progCb, aborted: false };
+                shared.subs.add(sub);
+                if (shared.lastProg) {
+                    try { progCb?.(shared.lastProg.pct, shared.lastProg.text, shared.lastProg.loaded, shared.lastProg.total); } catch (_) {}
+                }
+                return {
+                    abort: () => {
+                        if (sub.aborted) return;
+                        sub.aborted = true;
+                        shared.subs.delete(sub);
+                        if (shared.subs.size === 0) {
+                            _inflightBinary.delete(url);
+                            try { shared.handle?.abort(); } catch (_) {}
+                        }
+                    }
+                };
+            }
+
+            const useDedupe = !opts.noDedupe && !localUrls.length;
+            let sharedEntry = null;
+            let initialSub = null;
+            if (useDedupe) {
+                initialSub = { cb, errCb, progCb, aborted: false };
+                sharedEntry = {
+                    subs: new Set([initialSub]),
+                    lastProg: null,
+                    handle: null
+                };
+                _inflightBinary.set(url, sharedEntry);
+            }
+
+            const emitDone = (bytes) => {
+                if (!sharedEntry) { cb(bytes); return; }
+                if (_inflightBinary.get(url) === sharedEntry) _inflightBinary.delete(url);
+                const list = Array.from(sharedEntry.subs);
+                sharedEntry.subs.clear();
+                for (const s of list) {
+                    if (!s.aborted) {
+                        try { s.cb(bytes); } catch (_) {}
+                    }
+                }
+            };
+            const emitErr = (err) => {
+                if (!sharedEntry) { errCb(err); return; }
+                if (_inflightBinary.get(url) === sharedEntry) _inflightBinary.delete(url);
+                const list = Array.from(sharedEntry.subs);
+                sharedEntry.subs.clear();
+                for (const s of list) {
+                    if (!s.aborted) {
+                        try { s.errCb(err); } catch (_) {}
+                    }
+                }
+            };
+            const emitProg = (pct, text, loaded, total) => {
+                if (!sharedEntry) { progCb?.(pct, text, loaded, total); return; }
+                sharedEntry.lastProg = { pct, text, loaded, total };
+                for (const s of sharedEntry.subs) {
+                    if (!s.aborted && s.progCb) {
+                        try { s.progCb(pct, text, loaded, total); } catch (_) {}
+                    }
+                }
+            };
+
             const mirrors = getCdnMirrorUrls(url);
-            const isLargeAsset = url.includes("huggingface.co") || url.includes("-single.wasm");
+            const approxBytes = opts.approxBytes || 0;
+            const isLargeAsset = approxBytes >= 3500000 || url.includes("huggingface.co") || url.includes("-single.wasm") || url.includes("maia3");
+            const canGm = typeof GM_xmlhttpRequest === "function" || (typeof GM !== "undefined" && typeof GM.xmlHttpRequest === "function");
             const permanentErrUrls = new Set();
             let aborted = false;
             let activeHandle = null;
@@ -958,32 +1226,36 @@
                 while (mIdx < mirrors.length && permanentErrUrls.has(mirrors[mIdx])) mIdx++;
                 if (mIdx >= mirrors.length) {
                     sfDbg("DL_BIN_ALL_FAILED", { url, err: lastErr?.message || String(lastErr || "") });
-                    errCb(lastErr || new Error("Download failed: " + url));
+                    if (canGm) {
+                        runDirect();
+                        return;
+                    }
+                    emitErr(lastErr || new Error("Download failed: " + url));
                     return;
                 }
                 sfDbg("DL_CHUNK_TRY", { url: mirrors[mIdx], mIdx });
                 activeHandle = xhrBinaryChunked(
                     mirrors[mIdx],
-                    (bytes) => { sfDbg("DL_CHUNK_OK", { url: mirrors[mIdx], bytes: bytes?.byteLength }); if (!aborted) cb(bytes); },
+                    (bytes) => { sfDbg("DL_CHUNK_OK", { url: mirrors[mIdx], bytes: bytes?.byteLength }); if (!aborted) emitDone(bytes); },
                     (err) => {
                         sfDbg("DL_CHUNK_ERR", { url: mirrors[mIdx], err: err?.message });
                         if (/HTTP (?:403|404|413)\b/.test(err?.message || "")) permanentErrUrls.add(mirrors[mIdx]);
                         runChunkedMirrors(mIdx + 1, err || lastErr);
                     },
-                    progCb
+                    emitProg,
+                    { db: opts.db, cacheKey: opts.cacheKey, skipIdbWrite: opts.skipIdbWrite, approxBytes }
                 );
             };
 
             const runLargeFetchMirrors = (mIdx, round, lastErr) => {
                 if (aborted) return;
-                const canGmChunk = typeof GM_xmlhttpRequest !== "undefined" || (typeof GM !== "undefined" && typeof GM.xmlHttpRequest === "function");
                 const isFetchBlocked = (u) => {
-                    if (!canGmChunk) return false;
+                    if (!canGm) return false;
                     try { return _cspFetchBlockedHosts.has(new URL(u).origin); } catch (_) { return false; }
                 };
                 while (mIdx < mirrors.length && (permanentErrUrls.has(mirrors[mIdx]) || isFetchBlocked(mirrors[mIdx]))) mIdx++;
                 if (mIdx >= mirrors.length) {
-                    const anyRetryableHttp = !canGmChunk && round === 0 && mirrors.some(m => !permanentErrUrls.has(m));
+                    const anyRetryableHttp = !canGm && round === 0 && mirrors.some(m => !permanentErrUrls.has(m));
                     if (anyRetryableHttp) {
                         retryTid = setTimeout(() => runLargeFetchMirrors(0, 1, lastErr), 650);
                     } else {
@@ -994,73 +1266,34 @@
                 sfDbg("DL_FETCH_TRY", { url: mirrors[mIdx], mIdx, round });
                 activeHandle = xhrBinaryViaFetch(
                     mirrors[mIdx],
-                    (bytes) => { sfDbg("DL_FETCH_OK", { url: mirrors[mIdx], bytes: bytes?.byteLength }); if (!aborted) cb(bytes); },
+                    (bytes) => { sfDbg("DL_FETCH_OK", { url: mirrors[mIdx], bytes: bytes?.byteLength }); if (!aborted) emitDone(bytes); },
                     (err) => {
                         sfDbg("DL_FETCH_ERR", { url: mirrors[mIdx], err: err?.message });
                         if (/HTTP (?:403|404|413)\b/.test(err?.message || "")) permanentErrUrls.add(mirrors[mIdx]);
                         runLargeFetchMirrors(mIdx + 1, round, err || lastErr);
                     },
-                    progCb
+                    emitProg
                 );
             };
-
-            const startRemoteBinary = () => {
-                if (aborted) return;
-                if (isLargeAsset) {
-                    runLargeFetchMirrors(0, 0, null);
-                } else {
-                    runDirect();
-                }
-            };
-            if (localUrls.length) {
-                (async () => {
-                    for (const lu of localUrls) {
-                        if (aborted) return;
-                        if (progCb) progCb(10, `Checking Shared Folder...`, 0, 0);
-                        const bytes = await probeLocalServerOnce(lu, true, 45000);
-                        if (aborted) return;
-                        if (bytes) {
-                            if (progCb) progCb(100, `${(bytes.byteLength / 1048576).toFixed(2)} MB (Shared Folder)`, bytes.byteLength, bytes.byteLength);
-                            cb(bytes);
-                            return;
-                        }
-                    }
-                    startRemoteBinary();
-                })();
-                return {
-                    abort: () => {
-                        aborted = true;
-                        clearTimers();
-                        try { activeHandle?.abort(); } catch (_) {}
-                    }
-                };
-            }
-            if (isLargeAsset) {
-                runLargeFetchMirrors(0, 0, null);
-                return {
-                    abort: () => {
-                        aborted = true;
-                        clearTimers();
-                        try { activeHandle?.abort(); } catch (_) {}
-                    }
-                };
-            }
 
             const directAttempts = mirrors.length > 1 ? [...mirrors, ...mirrors] : [mirrors[0], mirrors[0]];
             let idx = 0;
 
             const runFallbackFetch = (mIdx, lastErr) => {
-                if (aborted) return;
+                if (aborted || canGm) {
+                    emitErr(lastErr || new Error("Download failed: " + url));
+                    return;
+                }
                 while (mIdx < mirrors.length && permanentErrUrls.has(mirrors[mIdx])) mIdx++;
                 if (mIdx >= mirrors.length) {
-                    errCb(lastErr || new Error("Download failed: " + url));
+                    emitErr(lastErr || new Error("Download failed: " + url));
                     return;
                 }
                 activeHandle = xhrBinaryViaFetch(
                     mirrors[mIdx],
-                    (bytes) => { if (!aborted) cb(bytes); },
+                    (bytes) => { if (!aborted) emitDone(bytes); },
                     (err) => runFallbackFetch(mIdx + 1, err || lastErr),
-                    progCb
+                    emitProg
                 );
             };
 
@@ -1075,6 +1308,7 @@
                 let settled = false;
                 let lastLoaded = 0;
                 let lastActivity = performance.now();
+                const startedAt = lastActivity;
 
                 const failAttempt = (err, isPermanent = false) => {
                     if (settled || aborted) return;
@@ -1085,7 +1319,7 @@
                     while (idx < directAttempts.length && permanentErrUrls.has(directAttempts[idx])) idx++;
                     if (idx < directAttempts.length) {
                         const waitMs = isPermanent ? 50 : Math.min(1800, 450 * idx);
-                        if (progCb && !isPermanent) progCb(5, `Retrying mirror (${idx + 1}/${directAttempts.length})...`, 0, 0);
+                        if (!isPermanent) emitProg(5, `Retrying mirror (${idx + 1}/${directAttempts.length})...`, 0, approxBytes);
                         retryTid = setTimeout(runDirect, waitMs);
                     } else {
                         runFallbackFetch(0, err);
@@ -1093,7 +1327,7 @@
                 };
 
                 stallTid = setInterval(() => {
-                    if (!settled && !aborted && (performance.now() - lastActivity) > 25000) {
+                    if (!settled && !aborted && (performance.now() - lastActivity) > 40000) {
                         try { activeHandle?.abort(); } catch (_) {}
                         failAttempt(new Error("Download stalled: " + targetUrl));
                     }
@@ -1103,21 +1337,25 @@
                     method: "GET",
                     url: targetUrl,
                     responseType: "arraybuffer",
-                    timeout: 240000,
+                    timeout: 0,
                     onprogress: (p) => {
                         if (aborted || settled) return;
+                        const now = performance.now();
                         if (p.loaded > lastLoaded) {
                             lastLoaded = p.loaded;
-                            lastActivity = performance.now();
+                            lastActivity = now;
                         }
-                        if (p.lengthComputable && progCb) {
-                            const pct = Math.min(100, Math.max(0, Math.round((p.loaded / p.total) * 100)));
+                        const rate = formatTransferRate((p.loaded || 0) / Math.max(0.25, (now - startedAt) / 1000));
+                        const knownTot = p.lengthComputable && p.total > 0 ? p.total : approxBytes;
+                        if (knownTot > 0) {
+                            const rawPct = Math.round((p.loaded / knownTot) * 100);
+                            const pct = p.lengthComputable ? Math.min(100, Math.max(0, rawPct)) : Math.min(96, Math.max(2, rawPct));
                             const loadedMB = (p.loaded / 1048576).toFixed(2);
-                            const totalMB = (p.total / 1048576).toFixed(2);
-                            progCb(pct, `${loadedMB}/${totalMB} MB (${pct}%)`, p.loaded, p.total);
-                        } else if (progCb && p.loaded) {
+                            const totalMB = (knownTot / 1048576).toFixed(2);
+                            emitProg(pct, `${loadedMB}/${totalMB} MB (${pct}%)${rate}`, p.loaded, knownTot);
+                        } else if (p.loaded) {
                             const loadedMB = (p.loaded / 1048576).toFixed(2);
-                            progCb(50, `${loadedMB} MB downloaded...`, p.loaded, 0);
+                            emitProg(45, `${loadedMB} MB downloaded${rate}`, p.loaded, 0);
                         }
                     },
                     onload: (r) => {
@@ -1127,6 +1365,15 @@
                             failAttempt(new Error(`HTTP ${r.status || 0} (${targetUrl.split("/").slice(-2).join("/")})`), perm);
                             return;
                         }
+                        const hdrs = String(r.responseHeaders || "");
+                        if (!/content-encoding:\s*(?:gzip|br|deflate)/i.test(hdrs)) {
+                            const clM = hdrs.match(/content-length:\s*(\d+)/i);
+                            const clVal = clM ? (parseInt(clM[1], 10) || 0) : 0;
+                            if (clVal > 0 && r.response.byteLength < clVal) {
+                                failAttempt(new Error(`Truncated payload (${r.response.byteLength}/${clVal})`));
+                                return;
+                            }
+                        }
                         const bytes = new Uint8Array(r.response);
                         if (!isValidBinaryPayload(bytes, targetUrl)) {
                             failAttempt(new Error("Invalid binary payload: " + targetUrl));
@@ -1134,21 +1381,65 @@
                         }
                         settled = true;
                         clearTimers();
-                        cb(bytes);
+                        emitDone(bytes);
                     },
                     onerror: () => failAttempt(new Error("Network error: " + targetUrl)),
                     ontimeout: () => failAttempt(new Error("Download timed out: " + targetUrl)),
                 });
             };
 
-            runDirect();
-            return {
-                abort: () => {
-                    aborted = true;
-                    clearTimers();
-                    try { activeHandle?.abort(); } catch (_) {}
+            const startRemoteBinary = () => {
+                if (aborted) return;
+                if (isLargeAsset) {
+                    if (canGm) runChunkedMirrors(0, null);
+                    else runLargeFetchMirrors(0, 0, null);
+                } else {
+                    runDirect();
                 }
             };
+
+            const abortUnderlying = () => {
+                aborted = true;
+                clearTimers();
+                try { activeHandle?.abort(); } catch (_) {}
+            };
+
+            if (localUrls.length) {
+                (async () => {
+                    for (const lu of localUrls) {
+                        if (aborted) return;
+                        emitProg(10, `Checking Shared Folder...`, 0, approxBytes);
+                        const bytes = await probeLocalServerOnce(lu, true, 45000);
+                        if (aborted) return;
+                        if (bytes) {
+                            emitProg(100, `${(bytes.byteLength / 1048576).toFixed(2)} MB (Shared Folder)`, bytes.byteLength, bytes.byteLength);
+                            emitDone(bytes);
+                            return;
+                        }
+                    }
+                    startRemoteBinary();
+                })();
+                return { abort: abortUnderlying };
+            }
+
+            startRemoteBinary();
+
+            if (sharedEntry && initialSub) {
+                sharedEntry.handle = { abort: abortUnderlying };
+                return {
+                    abort: () => {
+                        if (initialSub.aborted) return;
+                        initialSub.aborted = true;
+                        sharedEntry.subs.delete(initialSub);
+                        if (sharedEntry.subs.size === 0) {
+                            if (_inflightBinary.get(url) === sharedEntry) _inflightBinary.delete(url);
+                            abortUnderlying();
+                        }
+                    }
+                };
+            }
+
+            return { abort: abortUnderlying };
         }
 
         let _bundledSfJsCache;
@@ -1163,22 +1454,30 @@
         let _lastProgUiAt = 0;
         function updateProgressUI(pct, phaseText, detailText) {
             const now = performance.now();
-            if (pct > 5 && pct < 99 && (now - _lastProgUiAt) < 120) return;
+            state._lastDlProgressAt = now;
+            const clampedPct = Math.min(100, Math.max(0, Math.round(pct || 0)));
+            state._loadingPhase = phaseText || "";
+            state._loadingDetail = detailText || `${clampedPct}%`;
+            state._loadingPct = clampedPct;
+            if (clampedPct > 5 && clampedPct < 99 && (now - _lastProgUiAt) < 120) return;
             _lastProgUiAt = now;
             if (state.shadow) {
                 const fill = state.shadow.getElementById("localProgressFill");
-                if (fill) fill.style.width = Math.min(100, Math.max(0, pct)) + "%";
+                if (fill) {
+                    fill.style.background = "";
+                    fill.style.width = clampedPct + "%";
+                }
                 const phaseEl = state.shadow.getElementById("progressPhaseLabel");
-                if (phaseEl) phaseEl.textContent = phaseText;
+                if (phaseEl) phaseEl.textContent = state._loadingPhase;
                 const detailEl = state.shadow.getElementById("progressDetailLabel");
-                if (detailEl) detailEl.textContent = detailText || (pct + "%");
+                if (detailEl) detailEl.textContent = state._loadingDetail;
                 const badge = state.shadow.getElementById("activeModelBadge");
                 if (badge) {
                     badge.className = "status-badge downloading";
-                    badge.textContent = `⚡ DOWNLOADING ${pct}%`;
+                    badge.textContent = `⚡ DOWNLOADING ${clampedPct}%`;
                 }
             }
-            state.lastMoveResult = formatMoveResult(getActiveModelTitle(), `${pct}%`, phaseText);
+            state.lastMoveResult = formatMoveResult(getActiveModelTitle(), `${clampedPct}%`, phaseText);
             state.lastLiveResult = formatLiveResult("...", { text: detailText || "Downloading...", color: "#d29922" }, "", "Preparing local engine...");
             updateUI();
         }
@@ -1238,9 +1537,9 @@
             });
         }
 
-        function gmFetchTextPromise(url) {
+        function gmFetchTextPromise(url, opts = {}) {
             return new Promise((resolve, reject) => {
-                registerLocalDlHandle(xhrText(url, resolve, reject, null));
+                registerLocalDlHandle(xhrText(url, resolve, reject, null, [], opts));
             });
         }
 
@@ -1249,6 +1548,8 @@
             readCache,
             writeCache,
             deleteCache,
+            deletePartialChunks,
+            formatTransferRate,
             gmRequest,
             getLocalServerUrls,
             probeLocalServerOnce,
@@ -1273,8 +1574,9 @@
         const { revokeEngineBlobUrls } = require("engines/engine-core.js");
         const { readCache, writeCache, registerLocalDlHandle, xhrBinary, updateProgressUI, gmFetchTextPromise } = require("engines/cache-download.js");
 
-        async function buildMaia3RuntimeBundle(db, isCancelled = () => false) {
+        async function buildMaia3RuntimeBundle(db, isCancelled = () => false, opts = {}) {
             const cacheKey = "maia3_js_bundle_v020_ort1220_r5";
+            const progScale = opts.progCb || ((pct, phase, detail) => updateProgressUI(pct, phase, detail));
             if (db) {
                 const cached = await new Promise(res => readCache(db, cacheKey, (_, v) => res(v)));
                 const wasmLen = cached?.ortWasm ? (cached.ortWasm.byteLength || cached.ortWasm.length || 0) : 0;
@@ -1285,7 +1587,7 @@
             const PKG_ROOT = "https://cdn.jsdelivr.net/npm/maia3-js@0.2.0/";
             let entrySubpath = "./dist/web/index.web.js";
             try {
-                updateProgressUI(6, "Reading Maia-3 Manifest", "package.json");
+                progScale(6, "Reading Maia-3 Manifest", "package.json");
                 const pkg = JSON.parse(await gmFetchTextPromise(PKG_ROOT + "package.json"));
                 const webExp = pkg?.exports?.["./web"];
                 if (typeof webExp === "string") entrySubpath = webExp;
@@ -1299,7 +1601,7 @@
             const ORT_WASM_URL = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VER}/dist/ort-wasm-simd-threaded.wasm`;
 
             const modules = {};
-            const visiting = new Set();
+            const inflightMods = new Map();
             const importRe = /(?:(?:^|[\s;{}(),])(?:import|export)\b(?:[\s*{][^"';]*?\bfrom)?\s*|\bimport\s*\(\s*)["']([^"']+)["']/gm;
             const isResolvableSpec = (spec) => Boolean(
                 spec && (
@@ -1317,39 +1619,55 @@
                 return abs;
             };
 
-            const fetchModule = async (url) => {
-                if (isCancelled()) throw new Error("Cancelled");
-                if (modules[url] || visiting.has(url)) return;
-                visiting.add(url);
-                const shortName = url.split("/").filter(Boolean).slice(-2).join("/");
-                updateProgressUI(Math.min(45, 8 + Object.keys(modules).length * 4), "Downloading Maia-3 Runtime", shortName);
-                const code = await gmFetchTextPromise(url);
-                if (isCancelled()) throw new Error("Cancelled");
-                const deps = [];
-                importRe.lastIndex = 0;
-                let match;
-                while ((match = importRe.exec(code)) !== null) {
-                    const spec = match[1];
-                    if (isResolvableSpec(spec)) deps.push(normalizeUrl(spec, url));
-                }
-                modules[url] = code;
-                for (const dep of deps) await fetchModule(dep);
+            const fetchModule = (url) => {
+                if (modules[url]) return Promise.resolve();
+                if (inflightMods.has(url)) return inflightMods.get(url);
+                const p = (async () => {
+                    if (isCancelled()) throw new Error("Cancelled");
+                    const shortName = url.split("/").filter(Boolean).slice(-2).join("/");
+                    progScale(Math.min(20, 8 + Object.keys(modules).length * 2), "Downloading Maia-3 Runtime", shortName);
+                    const code = await gmFetchTextPromise(url);
+                    if (isCancelled()) throw new Error("Cancelled");
+                    const deps = [];
+                    importRe.lastIndex = 0;
+                    let match;
+                    while ((match = importRe.exec(code)) !== null) {
+                        const spec = match[1];
+                        if (isResolvableSpec(spec)) {
+                            const depUrl = normalizeUrl(spec, url);
+                            if (!deps.includes(depUrl)) deps.push(depUrl);
+                        }
+                    }
+                    modules[url] = code;
+                    if (deps.length) {
+                        await Promise.all(deps.map(fetchModule));
+                    }
+                })();
+                inflightMods.set(url, p);
+                return p;
             };
 
-            await fetchModule(ENTRY_URL);
-            await fetchModule(ORT_ESM_URL);
-
-            if (isCancelled()) throw new Error("Cancelled");
-            updateProgressUI(52, "Downloading ONNX Glue", "ort-wasm-simd-threaded.mjs");
-            const ortMjs = await gmFetchTextPromise(ORT_MJS_URL);
-
-            if (isCancelled()) throw new Error("Cancelled");
-            updateProgressUI(60, "Downloading ONNX Runtime WASM", "Connecting...");
-            const ortWasm = await new Promise((resolve, reject) => {
-                registerLocalDlHandle(xhrBinary(ORT_WASM_URL, resolve, reject, (pct, txt) => {
-                    if (!isCancelled()) updateProgressUI(60 + Math.round(pct * 0.25), "Downloading ONNX Runtime WASM", txt);
-                }));
+            progScale(8, "Downloading Maia-3 Runtime & ONNX", "Fetching modules...");
+            const ortWasmPromise = new Promise((resolve, reject) => {
+                registerLocalDlHandle(xhrBinary(
+                    ORT_WASM_URL,
+                    resolve,
+                    reject,
+                    (pct, txt) => {
+                        if (!isCancelled()) progScale(10 + Math.round(pct * 0.24), "Downloading ONNX Runtime WASM", txt);
+                    },
+                    [],
+                    { approxBytes: 1838155, db, cacheKey: "ort_wasm_1220" }
+                ));
             });
+            const ortMjsPromise = gmFetchTextPromise(ORT_MJS_URL, { approxBytes: 70000 });
+
+            const [, , ortMjs, ortWasm] = await Promise.all([
+                fetchModule(ENTRY_URL),
+                fetchModule(ORT_ESM_URL),
+                ortMjsPromise,
+                ortWasmPromise
+            ]);
             if (isCancelled()) throw new Error("Cancelled");
 
             const wasmLen = ortWasm ? (ortWasm.byteLength || ortWasm.length || 0) : 0;
@@ -2160,8 +2478,52 @@
             return location.hostname.includes("lichess.org") && getNormalizedPath() === "/" && !isCgSite() && !isPuzzlePage();
         }
 
+        function getTargetGraderModelId() {
+            return state._wasmBlockedByCsp
+                ? "sf19_asm"
+                : ((settings.gradeEngine === "sf19_full" && (settings.moveGrading || state._replayGradingActive)) ? "sf19_full" : "sf19_lite");
+        }
+
+        function precacheGraderAssets() {
+            if (state._graderPrecaching || state.graderLoading || state.graderReady) return;
+            if (state.engineLoadingInProgress || (settings.engineMode === "local" && state.engineStatus === "loading" && !state._lobbyStandby)) return;
+            const needed = settings.moveGrading || settings.autoSkill || (settings.showMultiBest && isMaiaLocalActive()) || state._replayGradingActive;
+            if (!needed) return;
+            const graderModelId = getTargetGraderModelId();
+            const sfGrader = getEngineById(graderModelId);
+            state._graderPrecaching = true;
+            openCache((_, db) => {
+                if (!db) { state._graderPrecaching = false; return; }
+                const jsCacheKey = sfGrader.format === "asmjs" ? sfGrader.cacheKey : (sfGrader.cacheKey + "_js");
+                const ensureWasm = () => {
+                    if (sfGrader.format === "asmjs") { state._graderPrecaching = false; return; }
+                    readCache(db, sfGrader.cacheKey + "_wasm", (__, cachedWasm) => {
+                        if (cachedWasm && isValidBinaryPayload(new Uint8Array(cachedWasm), sfGrader.wasmUrl)) {
+                            state._graderPrecaching = false;
+                            return;
+                        }
+                        if (cachedWasm) deleteCache(db, sfGrader.cacheKey + "_wasm");
+                        xhrBinary(
+                            sfGrader.wasmUrl,
+                            (bytes) => { writeCache(db, sfGrader.cacheKey + "_wasm", bytes); state._graderPrecaching = false; },
+                            () => { state._graderPrecaching = false; },
+                            null,
+                            [sfGrader.cacheKey + ".wasm"],
+                            { db, cacheKey: sfGrader.cacheKey + "_wasm_dl", approxBytes: sfGrader.approxBytes || 0 }
+                        );
+                    });
+                };
+                if (graderModelId === "sf19_lite" && getBundledSfJs()) { ensureWasm(); return; }
+                readCache(db, jsCacheKey, (__, cachedJs) => {
+                    if (cachedJs) { ensureWasm(); return; }
+                    xhrText(sfGrader.jsUrl, (js) => { writeCache(db, jsCacheKey, js); ensureWasm(); }, () => { state._graderPrecaching = false; }, null, [sfGrader.cacheKey + ".js"], { approxBytes: sfGrader.approxBytes || 0 });
+                });
+            });
+        }
+
         function initGraderEngine() {
             if (isLichessLobby() || (isPuzzlePage() && !state._replayGradingActive)) return;
+            if (!state._replayGradingActive && settings.engineMode === "local" && (state.engineLoadingInProgress || (state.engineStatus === "loading" && !state._lobbyStandby))) return;
             if (isMobileDevice() && !state._replayGradingActive && settings.engineMode === "local") {
                 const lid = settings.localModelId || "sf19_lite";
                 if (lid === "maia3_79m" || lid === "maia3_23m" || lid === "sf19_full" || lid === "sf18_05") return;
@@ -2172,10 +2534,17 @@
             const isStaleGrader = () => gGen !== state._graderGen;
             state.graderLoading = true;
             state.graderReady = false;
-            clearGraderInitTimer();
-            state._graderInitTimer = setTimeout(() => {
-                state._graderInitTimer = null;
-                if (!isStaleGrader() && state.graderLoading) {
+            state._lastGraderActivityAt = performance.now();
+            const armGraderTimeout = () => {
+                clearGraderInitTimer();
+                state._graderInitTimer = setTimeout(() => {
+                    state._graderInitTimer = null;
+                    if (isStaleGrader() || !state.graderLoading) return;
+                    const idleMs = performance.now() - (state._lastGraderActivityAt || 0);
+                    if (idleMs < 35000) {
+                        armGraderTimeout();
+                        return;
+                    }
                     if (state.graderEngine) {
                         try { state.graderEngine.terminate(); } catch (_) {}
                         state.graderEngine = null;
@@ -2186,11 +2555,10 @@
                     state.graderReady = false;
                     state.graderSearching = false;
                     updateUI();
-                }
-            }, 30000);
-            const graderModelId = state._wasmBlockedByCsp
-                ? "sf19_asm"
-                : ((settings.gradeEngine === "sf19_full" && (settings.moveGrading || state._replayGradingActive)) ? "sf19_full" : "sf19_lite");
+                }, 35000);
+            };
+            armGraderTimeout();
+            const graderModelId = getTargetGraderModelId();
             state._activeGraderModelId = graderModelId;
             const sfGrader = getEngineById(graderModelId);
             state.graderDownloadTxt = graderModelId === "sf19_full" ? "Loading SF19 Full..." : (graderModelId === "sf19_asm" ? "Loading SF19 asm.js..." : "");
@@ -2305,10 +2673,10 @@
                         readCache(db, jsCacheKey, (__, cachedJs) => {
                             if (isStaleGrader()) return;
                             if (cachedJs) { cb(cachedJs); return; }
-                            xhrText(sfGrader.jsUrl, (js) => { if (!isStaleGrader()) { writeCache(db, jsCacheKey, js); cb(js); } }, failGraderLoad);
+                            xhrText(sfGrader.jsUrl, (js) => { state._lastGraderActivityAt = performance.now(); if (!isStaleGrader()) { writeCache(db, jsCacheKey, js); cb(js); } }, failGraderLoad, null, [sfGrader.cacheKey + ".js"], { approxBytes: sfGrader.approxBytes || 0 });
                         });
                     } else {
-                        xhrText(sfGrader.jsUrl, (js) => { if (!isStaleGrader()) cb(js); }, failGraderLoad);
+                        xhrText(sfGrader.jsUrl, (js) => { state._lastGraderActivityAt = performance.now(); if (!isStaleGrader()) cb(js); }, failGraderLoad, null, [sfGrader.cacheKey + ".js"], { approxBytes: sfGrader.approxBytes || 0 });
                     }
                 };
                 const getWasm = (jsCode) => {
@@ -2327,17 +2695,21 @@
                             if (cachedWasm) deleteCache(db, sfGrader.cacheKey + "_wasm");
                             xhrBinary(
                                 sfGrader.wasmUrl,
-                                (bytes) => { if (isStaleGrader()) return; state.graderDownloadTxt = ""; writeCache(db, sfGrader.cacheKey + "_wasm", bytes); launch(jsCode, bytes); },
+                                (bytes) => { if (isStaleGrader()) return; state._lastGraderActivityAt = performance.now(); state.graderDownloadTxt = ""; writeCache(db, sfGrader.cacheKey + "_wasm", bytes); launch(jsCode, bytes); },
                                 failGraderLoad,
-                                (pct) => { if (!isStaleGrader()) { state.graderDownloadTxt = `${graderModelId === "sf19_full" ? "SF19 Full" : "SF19"} ${pct}%`; updateUI(); } }
+                                (pct) => { state._lastGraderActivityAt = performance.now(); if (!isStaleGrader()) { state.graderDownloadTxt = `${graderModelId === "sf19_full" ? "SF19 Full" : "SF19"} ${pct}%`; updateUI(); } },
+                                [sfGrader.cacheKey + ".wasm"],
+                                { db, cacheKey: sfGrader.cacheKey + "_wasm_dl", approxBytes: sfGrader.approxBytes || 0 }
                             );
                         });
                     } else {
                         xhrBinary(
                             sfGrader.wasmUrl,
-                            (bytes) => { if (isStaleGrader()) return; state.graderDownloadTxt = ""; launch(jsCode, bytes); },
+                            (bytes) => { if (isStaleGrader()) return; state._lastGraderActivityAt = performance.now(); state.graderDownloadTxt = ""; launch(jsCode, bytes); },
                             failGraderLoad,
-                            (pct) => { if (!isStaleGrader()) { state.graderDownloadTxt = `${graderModelId === "sf19_full" ? "SF19 Full" : "SF19"} ${pct}%`; updateUI(); } }
+                            (pct) => { state._lastGraderActivityAt = performance.now(); if (!isStaleGrader()) { state.graderDownloadTxt = `${graderModelId === "sf19_full" ? "SF19 Full" : "SF19"} ${pct}%`; updateUI(); } },
+                            [sfGrader.cacheKey + ".wasm"],
+                            { approxBytes: sfGrader.approxBytes || 0 }
                         );
                     }
                 };
@@ -3500,6 +3872,7 @@
             revokeGraderBlobUrls,
             destroyGraderEngine,
             isLichessLobby,
+            precacheGraderAssets,
             initGraderEngine,
             handleGraderMessage,
             pumpGraderQueue,
@@ -3523,12 +3896,13 @@
         const { RT } = require("core/runtime.js");
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { isMobileDevice, isPuzzlePage, getActiveDepth } = require("core/config.js");
+        const { isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth } = require("core/config.js");
         const { saveSetting } = require("core/storage.js");
         const { setEngineStatus, revokeEngineBlobUrls, buildWasmPatchedEngine, buildAsmJsEngine, finalizeEngine, getEffectiveLocalModelId, onEngineWorkerError } = require("engines/engine-core.js");
-        const { openCache, readCache, writeCache, deleteCache, isValidBinaryPayload, cancelActiveLocalDownloads, registerLocalDlHandle, xhrText, xhrBinary, getBundledSfJs, updateProgressUI, inspectModelStorage } = require("engines/cache-download.js");
+        const { openCache, readCache, writeCache, deleteCache, deletePartialChunks, isValidBinaryPayload, cancelActiveLocalDownloads, registerLocalDlHandle, xhrText, xhrBinary, getBundledSfJs, updateProgressUI, inspectModelStorage } = require("engines/cache-download.js");
         const { buildMaia3RuntimeBundle, spawnMaia3Worker } = require("engines/maia3.js");
-        const { destroyGraderEngine, isLichessLobby } = require("engines/grader.js");
+        const { destroyGraderEngine, isLichessLobby, precacheGraderAssets, initGraderEngine } = require("engines/grader.js");
+        const { isMaiaLocalActive } = require("visuals/grade-promo-visuals.js");
         const analyzeLocal = (...args) => require("analysis/local-analyze.js").analyzeLocal(...args);
         const handleLocalMessage = (...args) => require("analysis/local-analyze.js").handleLocalMessage(...args);
         const getActiveModelTitle = (...args) => require("analysis/dispatch.js").getActiveModelTitle(...args);
@@ -3548,6 +3922,10 @@
                 if (isStale()) return;
                 state.engineLoadingInProgress = false;
                 setEngineStatus("error", msg);
+                if (settings.engineMode === "local") {
+                    state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Error", "--");
+                    state.lastLiveResult = formatLiveResult("!", { text: "Engine Install Failed", color: "#f85149" }, "", msg || "Click Install / Re-download to retry");
+                }
                 updateUI();
                 updateLocalSettingsUI();
             };
@@ -3558,6 +3936,9 @@
             revokeEngineBlobUrls();
             state.engineLoadingInProgress = true;
             state._lobbyStandby = false;
+            state._loadingPhase = "Checking local storage...";
+            state._loadingDetail = "";
+            state._loadingPct = 0;
             state._awaitingInitStage = "";
             state._awaitingInitModelId = null;
             state.isThinking = false;
@@ -3573,37 +3954,107 @@
                 failLoad("This site's Content Security Policy blocks WebAssembly/ONNX in Workers. Use Stockfish 19 asm.js (Zero WASM) or Cloud mode.");
                 return;
             }
-            if (!forceLoad && isLichessLobby() && (m.format === "wasm" || m.format === "onnx")) {
+            if (!forceLoad && isLichessLobby()) {
                 inspectModelStorage(m, (storage) => {
                     if (isStale()) return;
-                    if (storage.isCached || m.format === "onnx") {
+                    const finishCacheOnly = () => {
+                        if (isStale()) return;
+                        if (!isLichessLobby() && isSupportedScriptPage()) {
+                            loadLocalEngine(true);
+                            return;
+                        }
                         state.engineLoadingInProgress = false;
                         state._lobbyStandby = true;
                         setEngineStatus("ready", "");
+                        state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Cached", "Standby");
+                        state.lastLiveResult = formatLiveResult("0.0", { text: "Cached (Ready for game)", color: "#3fb950" }, "", "Pre-loaded on Lichess Home");
                         updateLocalSettingsUI();
                         updateUI();
+                        if (settings.moveGrading || settings.autoSkill || (settings.showMultiBest && isMaiaLocalActive())) {
+                            precacheGraderAssets();
+                        }
+                    };
+                    if (storage.isCached) {
+                        finishCacheOnly();
                         return;
                     }
-                    setEngineStatus("loading", "Caching engine for live games...");
+                    setEngineStatus("loading", `Caching ${m.id} for live games...`);
+                    updateProgressUI(5, `Pre-caching ${getActiveModelTitle()}`, "Connecting...");
                     openCache((_, db) => {
                         if (isStale()) return;
+                        if (m.format === "onnx") {
+                            buildMaia3RuntimeBundle(db, isStale, {
+                                progCb: (pct, phase, detail) => {
+                                    if (!isStale()) updateProgressUI(Math.min(35, pct), phase, detail);
+                                }
+                            }).then((bundle) => {
+                                if (isStale()) return;
+                                if (!db) { finishCacheOnly(); return; }
+                                const onnxKey = m.cacheKey + "_onnx";
+                                readCache(db, onnxKey, (__, cachedOnnx) => {
+                                    if (isStale()) return;
+                                    const cBytes = cachedOnnx ? (cachedOnnx instanceof Uint8Array ? cachedOnnx : new Uint8Array(cachedOnnx)) : null;
+                                    if (cBytes && isValidBinaryPayload(cBytes, m.onnxUrl || ".onnx")) {
+                                        finishCacheOnly();
+                                        return;
+                                    }
+                                    if (cachedOnnx) deleteCache(db, onnxKey);
+                                    const onnxUrl = m.onnxUrl || `https://huggingface.co/cemoss17/maia3-onnx/resolve/main/maia3_${m.maiaVariant || "5m"}.onnx`;
+                                    updateProgressUI(36, `Caching ${getActiveModelTitle()}`, "Downloading neural weights...");
+                                    registerLocalDlHandle(xhrBinary(
+                                        onnxUrl,
+                                        (bytes) => {
+                                            writeCache(db, onnxKey, bytes);
+                                            finishCacheOnly();
+                                        },
+                                        (e) => failLoad(e?.message || "Maia-3 download failed"),
+                                        (pct, txt) => {
+                                            if (!isStale()) updateProgressUI(36 + Math.round(pct * 0.62), `Caching ${getActiveModelTitle()}`, txt);
+                                        },
+                                        [`${m.cacheKey}.onnx`, "maia3.onnx"],
+                                        { db, cacheKey: m.cacheKey + "_onnx_dl", approxBytes: m.approxBytes || 0 }
+                                    ));
+                                });
+                            }).catch((e) => {
+                                if (!isStale()) failLoad("Maia-3 cache failed: " + (e?.message || e));
+                            });
+                            return;
+                        }
+                        if (m.format === "asmjs") {
+                            if (!db) { finishCacheOnly(); return; }
+                            readCache(db, m.cacheKey, (__, cachedAsm) => {
+                                if (isStale()) return;
+                                if (cachedAsm) { finishCacheOnly(); return; }
+                                updateProgressUI(10, "Caching Engine JavaScript", "Connecting...");
+                                registerLocalDlHandle(xhrText(
+                                    m.jsUrl,
+                                    (js) => { writeCache(db, m.cacheKey, js); finishCacheOnly(); },
+                                    (e) => failLoad(e.message),
+                                    (pct, txt) => { if (!isStale()) updateProgressUI(10 + Math.round(pct * 0.88), "Caching Engine JavaScript", txt); },
+                                    [m.cacheKey + ".js"],
+                                    { approxBytes: m.approxBytes || 0 }
+                                ));
+                            });
+                            return;
+                        }
                         const jsKey = m.cacheKey + "_js";
                         const wasmKey = m.cacheKey + "_wasm";
-                        const finishCacheOnly = () => {
-                            if (isStale()) return;
-                            state.engineLoadingInProgress = false;
-                            state._lobbyStandby = true;
-                            setEngineStatus("ready", "");
-                            updateLocalSettingsUI();
-                            updateUI();
-                        };
                         const cacheWasm = () => {
                             if (isStale()) return;
                             if (db) {
                                 readCache(db, wasmKey, (__, cw) => {
                                     if (isStale()) return;
                                     if (cw && isValidBinaryPayload(new Uint8Array(cw), m.wasmUrl)) { finishCacheOnly(); return; }
-                                    registerLocalDlHandle(xhrBinary(m.wasmUrl, (bytes) => { writeCache(db, wasmKey, bytes); finishCacheOnly(); }, (e) => failLoad(e.message), (pct, txt) => { if (!isStale()) updateProgressUI(15 + Math.round(pct * 0.75), "Downloading WASM Neural Weights", txt); }));
+                                    if (cw) deleteCache(db, wasmKey);
+                                    updateProgressUI(15, "Caching WASM Neural Weights", "Connecting...");
+                                    registerLocalDlHandle(xhrBinary(
+                                        m.wasmUrl,
+                                        (bytes) => { writeCache(db, wasmKey, bytes); finishCacheOnly(); },
+                                        (e) => failLoad(e.message),
+                                        (pct, txt) => { if (!isStale()) updateProgressUI(15 + Math.round(pct * 0.83), "Caching WASM Neural Weights", txt); },
+                                        [m.cacheKey + ".wasm"],
+                                        { db, cacheKey: m.cacheKey + "_wasm_dl", approxBytes: m.approxBytes || 0 }
+                                    ));
                                 });
                             } else { finishCacheOnly(); }
                         };
@@ -3612,7 +4063,8 @@
                             readCache(db, jsKey, (__, cj) => {
                                 if (isStale()) return;
                                 if (cj) { cacheWasm(); return; }
-                                registerLocalDlHandle(xhrText(m.jsUrl, (js) => { writeCache(db, jsKey, js); cacheWasm(); }, (e) => failLoad(e.message), (pct, txt) => { if (!isStale()) updateProgressUI(Math.round(pct * 0.15), "Downloading JS Runner", txt); }));
+                                updateProgressUI(8, "Caching JS Runner", "Connecting...");
+                                registerLocalDlHandle(xhrText(m.jsUrl, (js) => { writeCache(db, jsKey, js); cacheWasm(); }, (e) => failLoad(e.message), (pct, txt) => { if (!isStale()) updateProgressUI(Math.round(pct * 0.15), "Caching JS Runner", txt); }, [m.cacheKey + ".js"]));
                             });
                         } else { finishCacheOnly(); }
                     });
@@ -3629,31 +4081,44 @@
                     if (isMobileDevice() && !state._replayGradingActive && (targetModel.id === "maia3_79m" || targetModel.id === "maia3_23m")) {
                         destroyGraderEngine();
                     }
-                    buildMaia3RuntimeBundle(db, isStale).then((bundle) => {
+                    buildMaia3RuntimeBundle(db, isStale, {
+                        progCb: (pct, phase, detail) => {
+                            if (!isStale()) updateProgressUI(Math.min(35, pct), phase, detail);
+                        }
+                    }).then((bundle) => {
                         if (isStale() || (getEffectiveLocalModelId() !== targetModel.id && getEffectiveLocalModelId() !== modelId)) {
                             if (isStale() && dlGen === state._localDlGen) state.engineLoadingInProgress = false;
                             return;
                         }
-                        updateProgressUI(88, "Loading Maia-3 Model", "Spawning ONNX Worker...");
-                        state.engineLoadingInProgress = false;
+                        updateProgressUI(35, "Loading Maia-3 Model", "Spawning ONNX Worker...");
+                        state._maiaRuntimeReady = true;
                         const w = spawnMaia3Worker(bundle, targetModel, db);
                         state.localEngine = w;
                         w.onerror = onEngineWorkerError;
                         w.onmessage = handleLocalMessage;
-                        setEngineStatus("loading", "Loading ONNX model weights...");
-                        RT.engineInitTimer = setTimeout(() => {
-                            RT.engineInitTimer = null;
-                            if (!isStale() && state.engineStatus === "loading") {
+                        state._lastDlProgressAt = performance.now();
+                        const armMaiaWatchdog = () => {
+                            if (RT.engineInitTimer) clearTimeout(RT.engineInitTimer);
+                            RT.engineInitTimer = setTimeout(() => {
+                                RT.engineInitTimer = null;
+                                if (isStale() || state.engineStatus !== "loading") return;
+                                const idleMs = performance.now() - (state._lastDlProgressAt || 0);
+                                if (idleMs < 45000) {
+                                    armMaiaWatchdog();
+                                    return;
+                                }
                                 if (state.localEngine === w) {
                                     try { w.terminate(); } catch (_) {}
                                     state.localEngine = null;
                                 }
+                                state.engineLoadingInProgress = false;
                                 revokeEngineBlobUrls();
-                                setEngineStatus("error", "Maia-3 initialization timed out. Click Re-download.");
+                                setEngineStatus("error", "Maia-3 initialization stalled (45s no progress). Click Re-download.");
                                 updateUI();
                                 updateLocalSettingsUI();
-                            }
-                        }, 180000);
+                            }, 45000);
+                        };
+                        armMaiaWatchdog();
                         const rawOrt = w._ortWasmBytes;
                         const wasmCopy = rawOrt?.byteLength
                             ? ((rawOrt.byteOffset === 0 && rawOrt.byteLength === rawOrt.buffer.byteLength) ? rawOrt.buffer : rawOrt.buffer.slice(rawOrt.byteOffset, rawOrt.byteOffset + rawOrt.byteLength))
@@ -3701,14 +4166,18 @@
                                         launch(js);
                                     },
                                     (e) => failLoad("Download failed: " + e.message),
-                                    (pct, text) => { if (!isStale()) updateProgressUI(pct, "Downloading Engine JavaScript", text); }
+                                    (pct, text) => { if (!isStale()) updateProgressUI(pct, "Downloading Engine JavaScript", text); },
+                                    [m.cacheKey + ".js"],
+                                    { approxBytes: m.approxBytes || 0 }
                                 ));
                             }
                         });
                     } else {
                         registerLocalDlHandle(xhrText(m.jsUrl, launch,
                             (e) => failLoad(e.message),
-                            (pct, text) => { if (!isStale()) updateProgressUI(pct, "Downloading Engine JavaScript", text); }
+                            (pct, text) => { if (!isStale()) updateProgressUI(pct, "Downloading Engine JavaScript", text); },
+                            [m.cacheKey + ".js"],
+                            { approxBytes: m.approxBytes || 0 }
                         ));
                     }
                 } else {
@@ -3744,14 +4213,16 @@
                                     registerLocalDlHandle(xhrText(m.jsUrl,
                                         (js) => { writeCache(db, jsKey, js); if (!isStale()) cb(js); },
                                         (e)  => failLoad("JS download failed: " + e.message),
-                                        (pct, text) => { if (!isStale()) updateProgressUI(Math.round(pct * 0.15), "Downloading JS Runner", text); }
+                                        (pct, text) => { if (!isStale()) updateProgressUI(Math.round(pct * 0.15), "Downloading JS Runner", text); },
+                                        [m.cacheKey + ".js"]
                                     ));
                                 }
                             });
                         } else {
                             registerLocalDlHandle(xhrText(m.jsUrl, cb,
                                 (e) => failLoad("JS download failed: " + e.message),
-                                (pct, text) => { if (!isStale()) updateProgressUI(Math.round(pct * 0.15), "Downloading JS Runner", text); }
+                                (pct, text) => { if (!isStale()) updateProgressUI(Math.round(pct * 0.15), "Downloading JS Runner", text); },
+                                [m.cacheKey + ".js"]
                             ));
                         }
                     };
@@ -3776,12 +4247,13 @@
                                             cb(jsCode, bytes);
                                         },
                                         (e) => failLoad("WASM failed: " + e.message),
-                                        (pct, text) => {
+                                        (pct, txt) => {
                                             if (isStale()) return;
                                             const overallPct = 15 + Math.round(pct * 0.75);
-                                            updateProgressUI(overallPct, "Downloading WASM Neural Weights", text);
+                                            updateProgressUI(overallPct, "Downloading WASM Neural Weights", txt);
                                         },
-                                        [m.cacheKey + ".wasm"]
+                                        [m.cacheKey + ".wasm"],
+                                        { db, cacheKey: m.cacheKey + "_wasm_dl", skipIdbWrite: skipIdbForServer, approxBytes: m.approxBytes || 0 }
                                     ));
                                 }
                             });
@@ -3790,7 +4262,8 @@
                                 (bytes) => cb(jsCode, bytes),
                                 (e)     => failLoad(e.message),
                                 (pct, text) => { if (!isStale()) updateProgressUI(pct, "Downloading WASM Neural Weights", text); },
-                                [m.cacheKey + ".wasm"]
+                                [m.cacheKey + ".wasm"],
+                                { approxBytes: m.approxBytes || 0 }
                             ));
                         }
                     };
@@ -3828,17 +4301,35 @@
             state._lobbyStandby = false;
         }
 
+        function cancelLocalDownload() {
+            resetLocalLoaderRuntime();
+            setEngineStatus("not_installed", "");
+            if (settings.engineMode === "local") {
+                state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Cancelled", "--");
+                state.lastLiveResult = formatLiveResult("0.0", { text: "Install Cancelled", color: "#8b949e" }, "", "Click Install / Launch to retry");
+            }
+            updateLocalSettingsUI();
+            updateUI();
+        }
+
         function reinstallEngine() {
             resetLocalLoaderRuntime();
             const m = getEngineById(settings.localModelId);
+            const force = !isLichessLobby();
             setEngineStatus("loading", "Clearing cache...");
             openCache((dbErr, db) => {
-                if (!db) { loadLocalEngine(true); return; }
-                deleteCache(db, m.cacheKey + "_js", () =>
-                    deleteCache(db, m.cacheKey + "_wasm", () =>
-                        deleteCache(db, m.cacheKey + "_onnx", () =>
-                            deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", () =>
-                                deleteCache(db, m.cacheKey, () => loadLocalEngine(true))
+                if (!db) { loadLocalEngine(force); return; }
+                deletePartialChunks(db, m.cacheKey + "_wasm_dl", () =>
+                    deletePartialChunks(db, m.cacheKey + "_onnx_dl", () =>
+                        deletePartialChunks(db, "ort_wasm_1220", () =>
+                            deleteCache(db, m.cacheKey + "_js", () =>
+                                deleteCache(db, m.cacheKey + "_wasm", () =>
+                                    deleteCache(db, m.cacheKey + "_onnx", () =>
+                                        deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", () =>
+                                            deleteCache(db, m.cacheKey, () => loadLocalEngine(force))
+                                        )
+                                    )
+                                )
                             )
                         )
                     )
@@ -3851,18 +4342,24 @@
             const m = getEngineById(settings.localModelId);
             openCache((dbErr, db) => {
                 if (!db) { setEngineStatus("not_installed", ""); updateUI(); return; }
-                deleteCache(db, m.cacheKey + "_js", () =>
-                    deleteCache(db, m.cacheKey + "_wasm", () =>
-                        deleteCache(db, m.cacheKey + "_onnx", () =>
-                            deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", () =>
-                                deleteCache(db, m.cacheKey, () =>
-                                    deleteCache(db, "sf18_05_wasm", () =>
-                                        deleteCache(db, "sf18_05_js", () =>
-                                            deleteCache(db, "sf18_05", () => {
-                                                setEngineStatus("not_installed", "");
-                                                updateLocalSettingsUI();
-                                                updateUI();
-                                            })
+                deletePartialChunks(db, m.cacheKey + "_wasm_dl", () =>
+                    deletePartialChunks(db, m.cacheKey + "_onnx_dl", () =>
+                        deletePartialChunks(db, "ort_wasm_1220", () =>
+                            deleteCache(db, m.cacheKey + "_js", () =>
+                                deleteCache(db, m.cacheKey + "_wasm", () =>
+                                    deleteCache(db, m.cacheKey + "_onnx", () =>
+                                        deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", () =>
+                                            deleteCache(db, m.cacheKey, () =>
+                                                deleteCache(db, "sf18_05_wasm", () =>
+                                                    deleteCache(db, "sf18_05_js", () =>
+                                                        deleteCache(db, "sf18_05", () => {
+                                                            setEngineStatus("not_installed", "");
+                                                            updateLocalSettingsUI();
+                                                            updateUI();
+                                                        })
+                                                    )
+                                                )
+                                            )
                                         )
                                     )
                                 )
@@ -3921,6 +4418,7 @@
 
         Object.assign(exports, {
             loadLocalEngine,
+            cancelLocalDownload,
             reinstallEngine,
             uninstallEngine,
             triggerFallback

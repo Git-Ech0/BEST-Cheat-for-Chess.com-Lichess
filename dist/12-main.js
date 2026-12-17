@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.2 — 12-main.js
+// BEST Cheat for Chess.com & Lichess v17.6.3 — 12-main.js
 // Main Tick Loop, Input Capture, Live Presence & Bootstrap Entrypoint
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -756,7 +756,8 @@
                             state.searchTrace?.stopSentAt &&
                             (nowMs - state.searchTrace.stopSentAt) > 2000
                         );
-                        if (state.isThinking && (stopStalled || (nowMs - (state.analysisStartTime || nowMs)) > maxThinkWatchdogMs)) {
+                        const localDownloadingNow = Boolean(settings.engineMode === "local" && (state.engineStatus === "loading" || state.engineLoadingInProgress));
+                        if (state.isThinking && !localDownloadingNow && (stopStalled || (nowMs - (state.analysisStartTime || nowMs)) > maxThinkWatchdogMs)) {
                             if (stopStalled) {
                                 recoverLocalEngineCrash("Engine search stalled");
                             } else {
@@ -870,7 +871,7 @@
                             !state._playMoveInFlight && !state.isThinking && !state.currentBestMove &&
                             (nowMs - (state._lastPlayMoveAt || 0)) >= (state.searchTrace?.isScramble ? 320 : 1500) &&
                             clean === state.lastSanitizedBoardFEN &&
-                            !(settings.engineMode === "local" && (state.engineLoadingInProgress || state.engineStatus === "error"))
+                            !(settings.engineMode === "local" && (state.engineLoadingInProgress || state.engineStatus === "loading" || state.engineStatus === "error"))
                         ) {
                             if (!state._turnIdleSince) state._turnIdleSince = nowMs;
                             const idleLim = state.searchTrace?.isScramble ? 180 : 950;

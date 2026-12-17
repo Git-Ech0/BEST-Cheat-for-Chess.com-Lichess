@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.2 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v17.6.3 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -3551,7 +3551,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const isLoading   = state.engineStatus === "loading" || state.engineLoadingInProgress;
             const uiGen       = (state._localUiGen = (state._localUiGen || 0) + 1);
 
-            if (btnInstall)   btnInstall.disabled   = (isReady && !state._lobbyStandby) || isLoading;
+            if (btnInstall) {
+                btnInstall.disabled = Boolean(isReady && !state._lobbyStandby && !isLoading);
+                btnInstall.textContent = isLoading ? "Cancel" : (t("installLaunch") || "Install / Launch");
+            }
             if (btnReinstall) btnReinstall.disabled  = isLoading;
             if (btnUninstall) btnUninstall.disabled  = isLoading;
 
@@ -3568,10 +3571,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (badgeEl) {
                     if (nowLoading) {
                         badgeEl.className = "status-badge downloading";
-                        badgeEl.textContent = "DOWNLOADING";
+                        badgeEl.textContent = (typeof state._loadingPct === "number" && state._loadingPct > 0) ? `⚡ ${state._loadingPct}%` : "DOWNLOADING";
                     } else if (nowError) {
                         badgeEl.className = "status-badge error";
                         badgeEl.textContent = "ERROR";
+                    } else if (nowReady && state._lobbyStandby) {
+                        badgeEl.className = "status-badge cached";
+                        badgeEl.textContent = "CACHED";
                     } else if (nowReady) {
                         badgeEl.className = "status-badge active";
                         badgeEl.textContent = "ACTIVE";
@@ -3584,13 +3590,22 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     }
                 }
 
-                if (!nowLoading) {
+                if (nowLoading) {
+                    if (fillBar) {
+                        fillBar.style.background = "";
+                        if (typeof state._loadingPct === "number" && state._loadingPct > 0) {
+                            fillBar.style.width = Math.min(100, Math.max(0, state._loadingPct)) + "%";
+                        }
+                    }
+                    if (phaseEl && state._loadingPhase) phaseEl.textContent = state._loadingPhase;
+                    if (detailEl && state._loadingDetail) detailEl.textContent = state._loadingDetail;
+                } else {
                     if (nowError) {
                         if (phaseEl) phaseEl.textContent = state.engineErrorDetail || "Initialization failed";
                         if (detailEl) detailEl.textContent = "Failed";
                         if (fillBar) { fillBar.style.width = "100%"; fillBar.style.background = "#f85149"; }
                     } else if (nowReady) {
-                        if (phaseEl) phaseEl.textContent = state._lobbyStandby ? "Ready (Waiting for game)" : (isCspFallback ? "Engine Ready (Pure-JS SF19 · Site CSP)" : "Engine Ready");
+                        if (phaseEl) phaseEl.textContent = state._lobbyStandby ? "Cached (Ready for Game)" : (isCspFallback ? "Engine Ready (Pure-JS SF19 · Site CSP)" : "Engine Ready");
                         if (detailEl) detailEl.textContent = state._lobbyStandby ? "Standby on Lichess Home" : "Active in Worker";
                         if (fillBar) { fillBar.style.width = "100%"; fillBar.style.background = "linear-gradient(90deg, #238636, #2ea043, #3fb950)"; }
                     } else if (storage.isCached) {
@@ -3604,7 +3619,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     } else {
                         if (phaseEl) phaseEl.textContent = "Not Installed";
                         if (detailEl) detailEl.textContent = "0%";
-                        if (fillBar) { fillBar.style.width = "0%"; }
+                        if (fillBar) { fillBar.style.width = "0%"; fillBar.style.background = ""; }
                     }
                 }
             });
@@ -4215,8 +4230,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { PV, MultiBest } = require("visuals/pv-multibest.js");
         const { setEngineStatus } = require("engines/engine-core.js");
         const { openCache, readCache, cancelActiveLocalDownloads } = require("engines/cache-download.js");
-        const { destroyGraderEngine } = require("engines/grader.js");
-        const { loadLocalEngine, reinstallEngine, uninstallEngine } = require("engines/loader.js");
+        const { destroyGraderEngine, isLichessLobby } = require("engines/grader.js");
+        const { loadLocalEngine, cancelLocalDownload, reinstallEngine, uninstallEngine } = require("engines/loader.js");
         const { cancelHoverMove } = require("automation/hover-premove.js");
         const { cancelOppTurnPrecompute } = require("automation/precompute.js");
         const { openModalOv, closeModalOv, syncLocalSettingsInputs, updateLocalSettingsUI } = require("ui/theme.js");
@@ -4280,7 +4295,15 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state.ui.localModalOv.onclick = (e) => { if (e.target === state.ui.localModalOv) closeModalOv(state.ui.localModalOv); };
             }
 
-            shadow.getElementById("btnLocalInstall").onclick   = () => { loadLocalEngine(true); updateLocalSettingsUI(); };
+            shadow.getElementById("btnLocalInstall").onclick = () => {
+                if (state.engineStatus === "loading" || state.engineLoadingInProgress) {
+                    cancelLocalDownload();
+                    return;
+                }
+                const force = !isLichessLobby() || Boolean(state._lobbyStandby);
+                loadLocalEngine(force);
+                updateLocalSettingsUI();
+            };
             shadow.getElementById("btnLocalReinstall").onclick = () => reinstallEngine();
             shadow.getElementById("btnLocalUninstall").onclick = () => { if (confirm("Uninstall local engine and clear cache?")) uninstallEngine(); };
             const inpSrvUrl = shadow.getElementById("inpLocalServerUrl");
@@ -4474,7 +4497,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setEngineStatus("not_installed", "");
                 updateLocalSettingsUI();
                 updateUI();
-                loadLocalEngine(true);
+                loadLocalEngine(!isLichessLobby());
             };
 
             syncLocalSettingsInputs();
@@ -5494,7 +5517,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { EvalBar } = require("visuals/eval-bar.js");
         const { sendEngineInitCommands } = require("engines/engine-core.js");
         const { destroyGraderEngine, initGraderEngine, enqueueGraderFen } = require("engines/grader.js");
-        const { loadLocalEngine } = require("engines/loader.js");
+        const { loadLocalEngine, cancelLocalDownload } = require("engines/loader.js");
         const { getAutoSkillBounds } = require("analysis/human-gradient.js");
         const { analyze, updateCalculatedDelay, isUserTurn, triggerAutoMove } = require("analysis/dispatch.js");
         const { cancelHoverMove, tryPremoveMove } = require("automation/hover-premove.js");
@@ -5522,6 +5545,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     }
                     if (!state.localEngine && !state.engineLoadingInProgress) loadLocalEngine();
                 } else {
+                    if (state.engineLoadingInProgress || state.engineStatus === "loading") {
+                        cancelLocalDownload();
+                        state.pendingFen = null;
+                        state.pendingDepth = null;
+                        state.lastSanitizedBoardFEN = "";
+                    }
                     if (state.isLocalSearching && state.localEngine) {
                         try { state.localEngine.postMessage("stop"); } catch(_) {}
                         state.isLocalSearching = false;
@@ -5531,6 +5560,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         state.currentCloudRequest = null;
                     }
                     if (settings.openingBook) OpeningBook.ensureLoaded();
+                    if (!isPuzzlePage() && isSupportedScriptPage() && settings.moveGrading && !state.graderEngine && !state.graderLoading) initGraderEngine();
                 }
                 if (typeof state._renderAutoSkillSlider === "function") state._renderAutoSkillSlider(true);
                 updateUI();
@@ -6383,9 +6413,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 });
             }
             const bootEngines = () => {
-                if (!isPuzzlePage() && isSupportedScriptPage() && (settings.moveGrading || (settings.engineMode !== "local" && settings.openingBook))) {
-                    if (settings.moveGrading) initGraderEngine();
-                    setTimeout(() => OpeningBook.ensureLoaded(), isMobileOrLowRam() ? 2200 : 800);
+                if (!isPuzzlePage() && isSupportedScriptPage()) {
+                    const deferGrader = Boolean(settings.engineMode === "local" && !state.localEngine && !isLichessTrainingNoEnginePage());
+                    if (settings.moveGrading && !deferGrader) initGraderEngine();
+                    if (settings.engineMode !== "local" && settings.openingBook) {
+                        setTimeout(() => OpeningBook.ensureLoaded(), isMobileOrLowRam() ? 2200 : 800);
+                    }
                 }
                 if (state.localEngine) {
                     setEngineStatus("ready", "");

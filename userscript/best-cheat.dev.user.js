@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name          BEST Cheat for Chess.com & Lichess [DEV Hot-Reload]
 // @namespace     http://tampermonkey.net/
-// @version       17.6.2-dev
+// @version       17.6.3-dev
 // @description   Local development loader for BEST Cheat for Chess.com & Lichess. Run `npm run dev` and refresh to load live edits from 127.0.0.1:8787.
 // @author        Ech0
 // @license       All Rights Reserved
@@ -19,6 +19,12 @@
 // @match         https://lichess.org/*
 // @connect       127.0.0.1
 // @connect       localhost
+// @connect       github.com
+// @connect       release-assets.githubusercontent.com
+// @connect       objects.githubusercontent.com
+// @connect       esm.sh
+// @connect       huggingface.co
+// @connect       hf.co
 // @connect       *
 // @grant         GM_getResourceText
 // @grant         GM_getValue
