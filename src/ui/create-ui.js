@@ -104,9 +104,12 @@ function createUI() {
         });
     }
     const bootEngines = () => {
-        if (!isPuzzlePage() && isSupportedScriptPage() && (settings.moveGrading || (settings.engineMode !== "local" && settings.openingBook))) {
-            if (settings.moveGrading) initGraderEngine();
-            setTimeout(() => OpeningBook.ensureLoaded(), isMobileOrLowRam() ? 2200 : 800);
+        if (!isPuzzlePage() && isSupportedScriptPage()) {
+            const deferGrader = Boolean(settings.engineMode === "local" && !state.localEngine && !isLichessTrainingNoEnginePage());
+            if (settings.moveGrading && !deferGrader) initGraderEngine();
+            if (settings.engineMode !== "local" && settings.openingBook) {
+                setTimeout(() => OpeningBook.ensureLoaded(), isMobileOrLowRam() ? 2200 : 800);
+            }
         }
         if (state.localEngine) {
             setEngineStatus("ready", "");

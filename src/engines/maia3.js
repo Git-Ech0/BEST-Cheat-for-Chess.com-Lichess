@@ -2,8 +2,9 @@ const { state } = require("../core/state.js");
 const { revokeEngineBlobUrls } = require("./engine-core.js");
 const { readCache, writeCache, registerLocalDlHandle, xhrBinary, updateProgressUI, gmFetchTextPromise } = require("./cache-download.js");
 
-async function buildMaia3RuntimeBundle(db, isCancelled = () => false) {
+async function buildMaia3RuntimeBundle(db, isCancelled = () => false, opts = {}) {
     const cacheKey = "maia3_js_bundle_v020_ort1220_r5";
+    const progScale = opts.progCb || ((pct, phase, detail) => updateProgressUI(pct, phase, detail));
     if (db) {
         const cached = await new Promise(res => readCache(db, cacheKey, (_, v) => res(v)));
         const wasmLen = cached?.ortWasm ? (cached.ortWasm.byteLength || cached.ortWasm.length || 0) : 0;
@@ -14,7 +15,7 @@ async function buildMaia3RuntimeBundle(db, isCancelled = () => false) {
     const PKG_ROOT = "https://cdn.jsdelivr.net/npm/maia3-js@0.2.0/";
     let entrySubpath = "./dist/web/index.web.js";
     try {
-        updateProgressUI(6, "Reading Maia-3 Manifest", "package.json");
+        progScale(6, "Reading Maia-3 Manifest", "package.json");
         const pkg = JSON.parse(await gmFetchTextPromise(PKG_ROOT + "package.json"));
         const webExp = pkg?.exports?.["./web"];
         if (typeof webExp === "string") entrySubpath = webExp;
@@ -28,7 +29,7 @@ async function buildMaia3RuntimeBundle(db, isCancelled = () => false) {
     const ORT_WASM_URL = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VER}/dist/ort-wasm-simd-threaded.wasm`;
 
     const modules = {};
-    const visiting = new Set();
+    const inflightMods = new Map();
     const importRe = /(?:(?:^|[\s;{}(),])(?:import|export)\b(?:[\s*{][^"';]*?\bfrom)?\s*|\bimport\s*\(\s*)["']([^"']+)["']/gm;
     const isResolvableSpec = (spec) => Boolean(
         spec && (
@@ -46,39 +47,55 @@ async function buildMaia3RuntimeBundle(db, isCancelled = () => false) {
         return abs;
     };
 
-    const fetchModule = async (url) => {
-        if (isCancelled()) throw new Error("Cancelled");
-        if (modules[url] || visiting.has(url)) return;
-        visiting.add(url);
-        const shortName = url.split("/").filter(Boolean).slice(-2).join("/");
-        updateProgressUI(Math.min(45, 8 + Object.keys(modules).length * 4), "Downloading Maia-3 Runtime", shortName);
-        const code = await gmFetchTextPromise(url);
-        if (isCancelled()) throw new Error("Cancelled");
-        const deps = [];
-        importRe.lastIndex = 0;
-        let match;
-        while ((match = importRe.exec(code)) !== null) {
-            const spec = match[1];
-            if (isResolvableSpec(spec)) deps.push(normalizeUrl(spec, url));
-        }
-        modules[url] = code;
-        for (const dep of deps) await fetchModule(dep);
+    const fetchModule = (url) => {
+        if (modules[url]) return Promise.resolve();
+        if (inflightMods.has(url)) return inflightMods.get(url);
+        const p = (async () => {
+            if (isCancelled()) throw new Error("Cancelled");
+            const shortName = url.split("/").filter(Boolean).slice(-2).join("/");
+            progScale(Math.min(20, 8 + Object.keys(modules).length * 2), "Downloading Maia-3 Runtime", shortName);
+            const code = await gmFetchTextPromise(url);
+            if (isCancelled()) throw new Error("Cancelled");
+            const deps = [];
+            importRe.lastIndex = 0;
+            let match;
+            while ((match = importRe.exec(code)) !== null) {
+                const spec = match[1];
+                if (isResolvableSpec(spec)) {
+                    const depUrl = normalizeUrl(spec, url);
+                    if (!deps.includes(depUrl)) deps.push(depUrl);
+                }
+            }
+            modules[url] = code;
+            if (deps.length) {
+                await Promise.all(deps.map(fetchModule));
+            }
+        })();
+        inflightMods.set(url, p);
+        return p;
     };
 
-    await fetchModule(ENTRY_URL);
-    await fetchModule(ORT_ESM_URL);
-
-    if (isCancelled()) throw new Error("Cancelled");
-    updateProgressUI(52, "Downloading ONNX Glue", "ort-wasm-simd-threaded.mjs");
-    const ortMjs = await gmFetchTextPromise(ORT_MJS_URL);
-
-    if (isCancelled()) throw new Error("Cancelled");
-    updateProgressUI(60, "Downloading ONNX Runtime WASM", "Connecting...");
-    const ortWasm = await new Promise((resolve, reject) => {
-        registerLocalDlHandle(xhrBinary(ORT_WASM_URL, resolve, reject, (pct, txt) => {
-            if (!isCancelled()) updateProgressUI(60 + Math.round(pct * 0.25), "Downloading ONNX Runtime WASM", txt);
-        }));
+    progScale(8, "Downloading Maia-3 Runtime & ONNX", "Fetching modules...");
+    const ortWasmPromise = new Promise((resolve, reject) => {
+        registerLocalDlHandle(xhrBinary(
+            ORT_WASM_URL,
+            resolve,
+            reject,
+            (pct, txt) => {
+                if (!isCancelled()) progScale(10 + Math.round(pct * 0.24), "Downloading ONNX Runtime WASM", txt);
+            },
+            [],
+            { approxBytes: 1838155, db, cacheKey: "ort_wasm_1220" }
+        ));
     });
+    const ortMjsPromise = gmFetchTextPromise(ORT_MJS_URL, { approxBytes: 70000 });
+
+    const [, , ortMjs, ortWasm] = await Promise.all([
+        fetchModule(ENTRY_URL),
+        fetchModule(ORT_ESM_URL),
+        ortMjsPromise,
+        ortWasmPromise
+    ]);
     if (isCancelled()) throw new Error("Cancelled");
 
     const wasmLen = ortWasm ? (ortWasm.byteLength || ortWasm.length || 0) : 0;

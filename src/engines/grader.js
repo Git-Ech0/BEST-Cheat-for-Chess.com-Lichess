@@ -83,8 +83,52 @@ function isLichessLobby() {
     return location.hostname.includes("lichess.org") && getNormalizedPath() === "/" && !isCgSite() && !isPuzzlePage();
 }
 
+function getTargetGraderModelId() {
+    return state._wasmBlockedByCsp
+        ? "sf19_asm"
+        : ((settings.gradeEngine === "sf19_full" && (settings.moveGrading || state._replayGradingActive)) ? "sf19_full" : "sf19_lite");
+}
+
+function precacheGraderAssets() {
+    if (state._graderPrecaching || state.graderLoading || state.graderReady) return;
+    if (state.engineLoadingInProgress || (settings.engineMode === "local" && state.engineStatus === "loading" && !state._lobbyStandby)) return;
+    const needed = settings.moveGrading || settings.autoSkill || (settings.showMultiBest && isMaiaLocalActive()) || state._replayGradingActive;
+    if (!needed) return;
+    const graderModelId = getTargetGraderModelId();
+    const sfGrader = getEngineById(graderModelId);
+    state._graderPrecaching = true;
+    openCache((_, db) => {
+        if (!db) { state._graderPrecaching = false; return; }
+        const jsCacheKey = sfGrader.format === "asmjs" ? sfGrader.cacheKey : (sfGrader.cacheKey + "_js");
+        const ensureWasm = () => {
+            if (sfGrader.format === "asmjs") { state._graderPrecaching = false; return; }
+            readCache(db, sfGrader.cacheKey + "_wasm", (__, cachedWasm) => {
+                if (cachedWasm && isValidBinaryPayload(new Uint8Array(cachedWasm), sfGrader.wasmUrl)) {
+                    state._graderPrecaching = false;
+                    return;
+                }
+                if (cachedWasm) deleteCache(db, sfGrader.cacheKey + "_wasm");
+                xhrBinary(
+                    sfGrader.wasmUrl,
+                    (bytes) => { writeCache(db, sfGrader.cacheKey + "_wasm", bytes); state._graderPrecaching = false; },
+                    () => { state._graderPrecaching = false; },
+                    null,
+                    [sfGrader.cacheKey + ".wasm"],
+                    { db, cacheKey: sfGrader.cacheKey + "_wasm_dl", approxBytes: sfGrader.approxBytes || 0 }
+                );
+            });
+        };
+        if (graderModelId === "sf19_lite" && getBundledSfJs()) { ensureWasm(); return; }
+        readCache(db, jsCacheKey, (__, cachedJs) => {
+            if (cachedJs) { ensureWasm(); return; }
+            xhrText(sfGrader.jsUrl, (js) => { writeCache(db, jsCacheKey, js); ensureWasm(); }, () => { state._graderPrecaching = false; }, null, [sfGrader.cacheKey + ".js"], { approxBytes: sfGrader.approxBytes || 0 });
+        });
+    });
+}
+
 function initGraderEngine() {
     if (isLichessLobby() || (isPuzzlePage() && !state._replayGradingActive)) return;
+    if (!state._replayGradingActive && settings.engineMode === "local" && (state.engineLoadingInProgress || (state.engineStatus === "loading" && !state._lobbyStandby))) return;
     if (isMobileDevice() && !state._replayGradingActive && settings.engineMode === "local") {
         const lid = settings.localModelId || "sf19_lite";
         if (lid === "maia3_79m" || lid === "maia3_23m" || lid === "sf19_full" || lid === "sf18_05") return;
@@ -95,10 +139,17 @@ function initGraderEngine() {
     const isStaleGrader = () => gGen !== state._graderGen;
     state.graderLoading = true;
     state.graderReady = false;
-    clearGraderInitTimer();
-    state._graderInitTimer = setTimeout(() => {
-        state._graderInitTimer = null;
-        if (!isStaleGrader() && state.graderLoading) {
+    state._lastGraderActivityAt = performance.now();
+    const armGraderTimeout = () => {
+        clearGraderInitTimer();
+        state._graderInitTimer = setTimeout(() => {
+            state._graderInitTimer = null;
+            if (isStaleGrader() || !state.graderLoading) return;
+            const idleMs = performance.now() - (state._lastGraderActivityAt || 0);
+            if (idleMs < 35000) {
+                armGraderTimeout();
+                return;
+            }
             if (state.graderEngine) {
                 try { state.graderEngine.terminate(); } catch (_) {}
                 state.graderEngine = null;
@@ -109,11 +160,10 @@ function initGraderEngine() {
             state.graderReady = false;
             state.graderSearching = false;
             updateUI();
-        }
-    }, 30000);
-    const graderModelId = state._wasmBlockedByCsp
-        ? "sf19_asm"
-        : ((settings.gradeEngine === "sf19_full" && (settings.moveGrading || state._replayGradingActive)) ? "sf19_full" : "sf19_lite");
+        }, 35000);
+    };
+    armGraderTimeout();
+    const graderModelId = getTargetGraderModelId();
     state._activeGraderModelId = graderModelId;
     const sfGrader = getEngineById(graderModelId);
     state.graderDownloadTxt = graderModelId === "sf19_full" ? "Loading SF19 Full..." : (graderModelId === "sf19_asm" ? "Loading SF19 asm.js..." : "");
@@ -228,10 +278,10 @@ ${errHook}`;
                 readCache(db, jsCacheKey, (__, cachedJs) => {
                     if (isStaleGrader()) return;
                     if (cachedJs) { cb(cachedJs); return; }
-                    xhrText(sfGrader.jsUrl, (js) => { if (!isStaleGrader()) { writeCache(db, jsCacheKey, js); cb(js); } }, failGraderLoad);
+                    xhrText(sfGrader.jsUrl, (js) => { state._lastGraderActivityAt = performance.now(); if (!isStaleGrader()) { writeCache(db, jsCacheKey, js); cb(js); } }, failGraderLoad, null, [sfGrader.cacheKey + ".js"], { approxBytes: sfGrader.approxBytes || 0 });
                 });
             } else {
-                xhrText(sfGrader.jsUrl, (js) => { if (!isStaleGrader()) cb(js); }, failGraderLoad);
+                xhrText(sfGrader.jsUrl, (js) => { state._lastGraderActivityAt = performance.now(); if (!isStaleGrader()) cb(js); }, failGraderLoad, null, [sfGrader.cacheKey + ".js"], { approxBytes: sfGrader.approxBytes || 0 });
             }
         };
         const getWasm = (jsCode) => {
@@ -250,17 +300,21 @@ ${errHook}`;
                     if (cachedWasm) deleteCache(db, sfGrader.cacheKey + "_wasm");
                     xhrBinary(
                         sfGrader.wasmUrl,
-                        (bytes) => { if (isStaleGrader()) return; state.graderDownloadTxt = ""; writeCache(db, sfGrader.cacheKey + "_wasm", bytes); launch(jsCode, bytes); },
+                        (bytes) => { if (isStaleGrader()) return; state._lastGraderActivityAt = performance.now(); state.graderDownloadTxt = ""; writeCache(db, sfGrader.cacheKey + "_wasm", bytes); launch(jsCode, bytes); },
                         failGraderLoad,
-                        (pct) => { if (!isStaleGrader()) { state.graderDownloadTxt = `${graderModelId === "sf19_full" ? "SF19 Full" : "SF19"} ${pct}%`; updateUI(); } }
+                        (pct) => { state._lastGraderActivityAt = performance.now(); if (!isStaleGrader()) { state.graderDownloadTxt = `${graderModelId === "sf19_full" ? "SF19 Full" : "SF19"} ${pct}%`; updateUI(); } },
+                        [sfGrader.cacheKey + ".wasm"],
+                        { db, cacheKey: sfGrader.cacheKey + "_wasm_dl", approxBytes: sfGrader.approxBytes || 0 }
                     );
                 });
             } else {
                 xhrBinary(
                     sfGrader.wasmUrl,
-                    (bytes) => { if (isStaleGrader()) return; state.graderDownloadTxt = ""; launch(jsCode, bytes); },
+                    (bytes) => { if (isStaleGrader()) return; state._lastGraderActivityAt = performance.now(); state.graderDownloadTxt = ""; launch(jsCode, bytes); },
                     failGraderLoad,
-                    (pct) => { if (!isStaleGrader()) { state.graderDownloadTxt = `${graderModelId === "sf19_full" ? "SF19 Full" : "SF19"} ${pct}%`; updateUI(); } }
+                    (pct) => { state._lastGraderActivityAt = performance.now(); if (!isStaleGrader()) { state.graderDownloadTxt = `${graderModelId === "sf19_full" ? "SF19 Full" : "SF19"} ${pct}%`; updateUI(); } },
+                    [sfGrader.cacheKey + ".wasm"],
+                    { approxBytes: sfGrader.approxBytes || 0 }
                 );
             }
         };
@@ -1423,6 +1477,7 @@ Object.assign(exports, {
     revokeGraderBlobUrls,
     destroyGraderEngine,
     isLichessLobby,
+    precacheGraderAssets,
     initGraderEngine,
     handleGraderMessage,
     pumpGraderQueue,

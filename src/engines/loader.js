@@ -1,12 +1,13 @@
 const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("./registry.js");
 const { state, settings } = require("../core/state.js");
-const { isMobileDevice, isPuzzlePage, getActiveDepth } = require("../core/config.js");
+const { isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth } = require("../core/config.js");
 const { saveSetting } = require("../core/storage.js");
 const { setEngineStatus, revokeEngineBlobUrls, buildWasmPatchedEngine, buildAsmJsEngine, finalizeEngine, getEffectiveLocalModelId, onEngineWorkerError } = require("./engine-core.js");
-const { openCache, readCache, writeCache, deleteCache, isValidBinaryPayload, cancelActiveLocalDownloads, registerLocalDlHandle, xhrText, xhrBinary, getBundledSfJs, updateProgressUI, inspectModelStorage } = require("./cache-download.js");
+const { openCache, readCache, writeCache, deleteCache, deletePartialChunks, isValidBinaryPayload, cancelActiveLocalDownloads, registerLocalDlHandle, xhrText, xhrBinary, getBundledSfJs, updateProgressUI, inspectModelStorage } = require("./cache-download.js");
 const { buildMaia3RuntimeBundle, spawnMaia3Worker } = require("./maia3.js");
-const { destroyGraderEngine, isLichessLobby } = require("./grader.js");
+const { destroyGraderEngine, isLichessLobby, precacheGraderAssets, initGraderEngine } = require("./grader.js");
+const { isMaiaLocalActive } = require("../visuals/grade-promo-visuals.js");
 const analyzeLocal = (...args) => require("../analysis/local-analyze.js").analyzeLocal(...args);
 const handleLocalMessage = (...args) => require("../analysis/local-analyze.js").handleLocalMessage(...args);
 const getActiveModelTitle = (...args) => require("../analysis/dispatch.js").getActiveModelTitle(...args);
@@ -26,6 +27,10 @@ function loadLocalEngine(forceLoad = false) {
         if (isStale()) return;
         state.engineLoadingInProgress = false;
         setEngineStatus("error", msg);
+        if (settings.engineMode === "local") {
+            state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Error", "--");
+            state.lastLiveResult = formatLiveResult("!", { text: "Engine Install Failed", color: "#f85149" }, "", msg || "Click Install / Re-download to retry");
+        }
         updateUI();
         updateLocalSettingsUI();
     };
@@ -36,6 +41,9 @@ function loadLocalEngine(forceLoad = false) {
     revokeEngineBlobUrls();
     state.engineLoadingInProgress = true;
     state._lobbyStandby = false;
+    state._loadingPhase = "Checking local storage...";
+    state._loadingDetail = "";
+    state._loadingPct = 0;
     state._awaitingInitStage = "";
     state._awaitingInitModelId = null;
     state.isThinking = false;
@@ -51,37 +59,107 @@ function loadLocalEngine(forceLoad = false) {
         failLoad("This site's Content Security Policy blocks WebAssembly/ONNX in Workers. Use Stockfish 19 asm.js (Zero WASM) or Cloud mode.");
         return;
     }
-    if (!forceLoad && isLichessLobby() && (m.format === "wasm" || m.format === "onnx")) {
+    if (!forceLoad && isLichessLobby()) {
         inspectModelStorage(m, (storage) => {
             if (isStale()) return;
-            if (storage.isCached || m.format === "onnx") {
+            const finishCacheOnly = () => {
+                if (isStale()) return;
+                if (!isLichessLobby() && isSupportedScriptPage()) {
+                    loadLocalEngine(true);
+                    return;
+                }
                 state.engineLoadingInProgress = false;
                 state._lobbyStandby = true;
                 setEngineStatus("ready", "");
+                state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Cached", "Standby");
+                state.lastLiveResult = formatLiveResult("0.0", { text: "Cached (Ready for game)", color: "#3fb950" }, "", "Pre-loaded on Lichess Home");
                 updateLocalSettingsUI();
                 updateUI();
+                if (settings.moveGrading || settings.autoSkill || (settings.showMultiBest && isMaiaLocalActive())) {
+                    precacheGraderAssets();
+                }
+            };
+            if (storage.isCached) {
+                finishCacheOnly();
                 return;
             }
-            setEngineStatus("loading", "Caching engine for live games...");
+            setEngineStatus("loading", `Caching ${m.id} for live games...`);
+            updateProgressUI(5, `Pre-caching ${getActiveModelTitle()}`, "Connecting...");
             openCache((_, db) => {
                 if (isStale()) return;
+                if (m.format === "onnx") {
+                    buildMaia3RuntimeBundle(db, isStale, {
+                        progCb: (pct, phase, detail) => {
+                            if (!isStale()) updateProgressUI(Math.min(35, pct), phase, detail);
+                        }
+                    }).then((bundle) => {
+                        if (isStale()) return;
+                        if (!db) { finishCacheOnly(); return; }
+                        const onnxKey = m.cacheKey + "_onnx";
+                        readCache(db, onnxKey, (__, cachedOnnx) => {
+                            if (isStale()) return;
+                            const cBytes = cachedOnnx ? (cachedOnnx instanceof Uint8Array ? cachedOnnx : new Uint8Array(cachedOnnx)) : null;
+                            if (cBytes && isValidBinaryPayload(cBytes, m.onnxUrl || ".onnx")) {
+                                finishCacheOnly();
+                                return;
+                            }
+                            if (cachedOnnx) deleteCache(db, onnxKey);
+                            const onnxUrl = m.onnxUrl || `https://huggingface.co/cemoss17/maia3-onnx/resolve/main/maia3_${m.maiaVariant || "5m"}.onnx`;
+                            updateProgressUI(36, `Caching ${getActiveModelTitle()}`, "Downloading neural weights...");
+                            registerLocalDlHandle(xhrBinary(
+                                onnxUrl,
+                                (bytes) => {
+                                    writeCache(db, onnxKey, bytes);
+                                    finishCacheOnly();
+                                },
+                                (e) => failLoad(e?.message || "Maia-3 download failed"),
+                                (pct, txt) => {
+                                    if (!isStale()) updateProgressUI(36 + Math.round(pct * 0.62), `Caching ${getActiveModelTitle()}`, txt);
+                                },
+                                [`${m.cacheKey}.onnx`, "maia3.onnx"],
+                                { db, cacheKey: m.cacheKey + "_onnx_dl", approxBytes: m.approxBytes || 0 }
+                            ));
+                        });
+                    }).catch((e) => {
+                        if (!isStale()) failLoad("Maia-3 cache failed: " + (e?.message || e));
+                    });
+                    return;
+                }
+                if (m.format === "asmjs") {
+                    if (!db) { finishCacheOnly(); return; }
+                    readCache(db, m.cacheKey, (__, cachedAsm) => {
+                        if (isStale()) return;
+                        if (cachedAsm) { finishCacheOnly(); return; }
+                        updateProgressUI(10, "Caching Engine JavaScript", "Connecting...");
+                        registerLocalDlHandle(xhrText(
+                            m.jsUrl,
+                            (js) => { writeCache(db, m.cacheKey, js); finishCacheOnly(); },
+                            (e) => failLoad(e.message),
+                            (pct, txt) => { if (!isStale()) updateProgressUI(10 + Math.round(pct * 0.88), "Caching Engine JavaScript", txt); },
+                            [m.cacheKey + ".js"],
+                            { approxBytes: m.approxBytes || 0 }
+                        ));
+                    });
+                    return;
+                }
                 const jsKey = m.cacheKey + "_js";
                 const wasmKey = m.cacheKey + "_wasm";
-                const finishCacheOnly = () => {
-                    if (isStale()) return;
-                    state.engineLoadingInProgress = false;
-                    state._lobbyStandby = true;
-                    setEngineStatus("ready", "");
-                    updateLocalSettingsUI();
-                    updateUI();
-                };
                 const cacheWasm = () => {
                     if (isStale()) return;
                     if (db) {
                         readCache(db, wasmKey, (__, cw) => {
                             if (isStale()) return;
                             if (cw && isValidBinaryPayload(new Uint8Array(cw), m.wasmUrl)) { finishCacheOnly(); return; }
-                            registerLocalDlHandle(xhrBinary(m.wasmUrl, (bytes) => { writeCache(db, wasmKey, bytes); finishCacheOnly(); }, (e) => failLoad(e.message), (pct, txt) => { if (!isStale()) updateProgressUI(15 + Math.round(pct * 0.75), "Downloading WASM Neural Weights", txt); }));
+                            if (cw) deleteCache(db, wasmKey);
+                            updateProgressUI(15, "Caching WASM Neural Weights", "Connecting...");
+                            registerLocalDlHandle(xhrBinary(
+                                m.wasmUrl,
+                                (bytes) => { writeCache(db, wasmKey, bytes); finishCacheOnly(); },
+                                (e) => failLoad(e.message),
+                                (pct, txt) => { if (!isStale()) updateProgressUI(15 + Math.round(pct * 0.83), "Caching WASM Neural Weights", txt); },
+                                [m.cacheKey + ".wasm"],
+                                { db, cacheKey: m.cacheKey + "_wasm_dl", approxBytes: m.approxBytes || 0 }
+                            ));
                         });
                     } else { finishCacheOnly(); }
                 };
@@ -90,7 +168,8 @@ function loadLocalEngine(forceLoad = false) {
                     readCache(db, jsKey, (__, cj) => {
                         if (isStale()) return;
                         if (cj) { cacheWasm(); return; }
-                        registerLocalDlHandle(xhrText(m.jsUrl, (js) => { writeCache(db, jsKey, js); cacheWasm(); }, (e) => failLoad(e.message), (pct, txt) => { if (!isStale()) updateProgressUI(Math.round(pct * 0.15), "Downloading JS Runner", txt); }));
+                        updateProgressUI(8, "Caching JS Runner", "Connecting...");
+                        registerLocalDlHandle(xhrText(m.jsUrl, (js) => { writeCache(db, jsKey, js); cacheWasm(); }, (e) => failLoad(e.message), (pct, txt) => { if (!isStale()) updateProgressUI(Math.round(pct * 0.15), "Caching JS Runner", txt); }, [m.cacheKey + ".js"]));
                     });
                 } else { finishCacheOnly(); }
             });
@@ -107,31 +186,44 @@ function loadLocalEngine(forceLoad = false) {
             if (isMobileDevice() && !state._replayGradingActive && (targetModel.id === "maia3_79m" || targetModel.id === "maia3_23m")) {
                 destroyGraderEngine();
             }
-            buildMaia3RuntimeBundle(db, isStale).then((bundle) => {
+            buildMaia3RuntimeBundle(db, isStale, {
+                progCb: (pct, phase, detail) => {
+                    if (!isStale()) updateProgressUI(Math.min(35, pct), phase, detail);
+                }
+            }).then((bundle) => {
                 if (isStale() || (getEffectiveLocalModelId() !== targetModel.id && getEffectiveLocalModelId() !== modelId)) {
                     if (isStale() && dlGen === state._localDlGen) state.engineLoadingInProgress = false;
                     return;
                 }
-                updateProgressUI(88, "Loading Maia-3 Model", "Spawning ONNX Worker...");
-                state.engineLoadingInProgress = false;
+                updateProgressUI(35, "Loading Maia-3 Model", "Spawning ONNX Worker...");
+                state._maiaRuntimeReady = true;
                 const w = spawnMaia3Worker(bundle, targetModel, db);
                 state.localEngine = w;
                 w.onerror = onEngineWorkerError;
                 w.onmessage = handleLocalMessage;
-                setEngineStatus("loading", "Loading ONNX model weights...");
-                RT.engineInitTimer = setTimeout(() => {
-                    RT.engineInitTimer = null;
-                    if (!isStale() && state.engineStatus === "loading") {
+                state._lastDlProgressAt = performance.now();
+                const armMaiaWatchdog = () => {
+                    if (RT.engineInitTimer) clearTimeout(RT.engineInitTimer);
+                    RT.engineInitTimer = setTimeout(() => {
+                        RT.engineInitTimer = null;
+                        if (isStale() || state.engineStatus !== "loading") return;
+                        const idleMs = performance.now() - (state._lastDlProgressAt || 0);
+                        if (idleMs < 45000) {
+                            armMaiaWatchdog();
+                            return;
+                        }
                         if (state.localEngine === w) {
                             try { w.terminate(); } catch (_) {}
                             state.localEngine = null;
                         }
+                        state.engineLoadingInProgress = false;
                         revokeEngineBlobUrls();
-                        setEngineStatus("error", "Maia-3 initialization timed out. Click Re-download.");
+                        setEngineStatus("error", "Maia-3 initialization stalled (45s no progress). Click Re-download.");
                         updateUI();
                         updateLocalSettingsUI();
-                    }
-                }, 180000);
+                    }, 45000);
+                };
+                armMaiaWatchdog();
                 const rawOrt = w._ortWasmBytes;
                 const wasmCopy = rawOrt?.byteLength
                     ? ((rawOrt.byteOffset === 0 && rawOrt.byteLength === rawOrt.buffer.byteLength) ? rawOrt.buffer : rawOrt.buffer.slice(rawOrt.byteOffset, rawOrt.byteOffset + rawOrt.byteLength))
@@ -179,14 +271,18 @@ function loadLocalEngine(forceLoad = false) {
                                 launch(js);
                             },
                             (e) => failLoad("Download failed: " + e.message),
-                            (pct, text) => { if (!isStale()) updateProgressUI(pct, "Downloading Engine JavaScript", text); }
+                            (pct, text) => { if (!isStale()) updateProgressUI(pct, "Downloading Engine JavaScript", text); },
+                            [m.cacheKey + ".js"],
+                            { approxBytes: m.approxBytes || 0 }
                         ));
                     }
                 });
             } else {
                 registerLocalDlHandle(xhrText(m.jsUrl, launch,
                     (e) => failLoad(e.message),
-                    (pct, text) => { if (!isStale()) updateProgressUI(pct, "Downloading Engine JavaScript", text); }
+                    (pct, text) => { if (!isStale()) updateProgressUI(pct, "Downloading Engine JavaScript", text); },
+                    [m.cacheKey + ".js"],
+                    { approxBytes: m.approxBytes || 0 }
                 ));
             }
         } else {
@@ -222,14 +318,16 @@ function loadLocalEngine(forceLoad = false) {
                             registerLocalDlHandle(xhrText(m.jsUrl,
                                 (js) => { writeCache(db, jsKey, js); if (!isStale()) cb(js); },
                                 (e)  => failLoad("JS download failed: " + e.message),
-                                (pct, text) => { if (!isStale()) updateProgressUI(Math.round(pct * 0.15), "Downloading JS Runner", text); }
+                                (pct, text) => { if (!isStale()) updateProgressUI(Math.round(pct * 0.15), "Downloading JS Runner", text); },
+                                [m.cacheKey + ".js"]
                             ));
                         }
                     });
                 } else {
                     registerLocalDlHandle(xhrText(m.jsUrl, cb,
                         (e) => failLoad("JS download failed: " + e.message),
-                        (pct, text) => { if (!isStale()) updateProgressUI(Math.round(pct * 0.15), "Downloading JS Runner", text); }
+                        (pct, text) => { if (!isStale()) updateProgressUI(Math.round(pct * 0.15), "Downloading JS Runner", text); },
+                        [m.cacheKey + ".js"]
                     ));
                 }
             };
@@ -254,12 +352,13 @@ function loadLocalEngine(forceLoad = false) {
                                     cb(jsCode, bytes);
                                 },
                                 (e) => failLoad("WASM failed: " + e.message),
-                                (pct, text) => {
+                                (pct, txt) => {
                                     if (isStale()) return;
                                     const overallPct = 15 + Math.round(pct * 0.75);
-                                    updateProgressUI(overallPct, "Downloading WASM Neural Weights", text);
+                                    updateProgressUI(overallPct, "Downloading WASM Neural Weights", txt);
                                 },
-                                [m.cacheKey + ".wasm"]
+                                [m.cacheKey + ".wasm"],
+                                { db, cacheKey: m.cacheKey + "_wasm_dl", skipIdbWrite: skipIdbForServer, approxBytes: m.approxBytes || 0 }
                             ));
                         }
                     });
@@ -268,7 +367,8 @@ function loadLocalEngine(forceLoad = false) {
                         (bytes) => cb(jsCode, bytes),
                         (e)     => failLoad(e.message),
                         (pct, text) => { if (!isStale()) updateProgressUI(pct, "Downloading WASM Neural Weights", text); },
-                        [m.cacheKey + ".wasm"]
+                        [m.cacheKey + ".wasm"],
+                        { approxBytes: m.approxBytes || 0 }
                     ));
                 }
             };
@@ -306,17 +406,35 @@ function resetLocalLoaderRuntime() {
     state._lobbyStandby = false;
 }
 
+function cancelLocalDownload() {
+    resetLocalLoaderRuntime();
+    setEngineStatus("not_installed", "");
+    if (settings.engineMode === "local") {
+        state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Cancelled", "--");
+        state.lastLiveResult = formatLiveResult("0.0", { text: "Install Cancelled", color: "#8b949e" }, "", "Click Install / Launch to retry");
+    }
+    updateLocalSettingsUI();
+    updateUI();
+}
+
 function reinstallEngine() {
     resetLocalLoaderRuntime();
     const m = getEngineById(settings.localModelId);
+    const force = !isLichessLobby();
     setEngineStatus("loading", "Clearing cache...");
     openCache((dbErr, db) => {
-        if (!db) { loadLocalEngine(true); return; }
-        deleteCache(db, m.cacheKey + "_js", () =>
-            deleteCache(db, m.cacheKey + "_wasm", () =>
-                deleteCache(db, m.cacheKey + "_onnx", () =>
-                    deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", () =>
-                        deleteCache(db, m.cacheKey, () => loadLocalEngine(true))
+        if (!db) { loadLocalEngine(force); return; }
+        deletePartialChunks(db, m.cacheKey + "_wasm_dl", () =>
+            deletePartialChunks(db, m.cacheKey + "_onnx_dl", () =>
+                deletePartialChunks(db, "ort_wasm_1220", () =>
+                    deleteCache(db, m.cacheKey + "_js", () =>
+                        deleteCache(db, m.cacheKey + "_wasm", () =>
+                            deleteCache(db, m.cacheKey + "_onnx", () =>
+                                deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", () =>
+                                    deleteCache(db, m.cacheKey, () => loadLocalEngine(force))
+                                )
+                            )
+                        )
                     )
                 )
             )
@@ -329,18 +447,24 @@ function uninstallEngine() {
     const m = getEngineById(settings.localModelId);
     openCache((dbErr, db) => {
         if (!db) { setEngineStatus("not_installed", ""); updateUI(); return; }
-        deleteCache(db, m.cacheKey + "_js", () =>
-            deleteCache(db, m.cacheKey + "_wasm", () =>
-                deleteCache(db, m.cacheKey + "_onnx", () =>
-                    deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", () =>
-                        deleteCache(db, m.cacheKey, () =>
-                            deleteCache(db, "sf18_05_wasm", () =>
-                                deleteCache(db, "sf18_05_js", () =>
-                                    deleteCache(db, "sf18_05", () => {
-                                        setEngineStatus("not_installed", "");
-                                        updateLocalSettingsUI();
-                                        updateUI();
-                                    })
+        deletePartialChunks(db, m.cacheKey + "_wasm_dl", () =>
+            deletePartialChunks(db, m.cacheKey + "_onnx_dl", () =>
+                deletePartialChunks(db, "ort_wasm_1220", () =>
+                    deleteCache(db, m.cacheKey + "_js", () =>
+                        deleteCache(db, m.cacheKey + "_wasm", () =>
+                            deleteCache(db, m.cacheKey + "_onnx", () =>
+                                deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", () =>
+                                    deleteCache(db, m.cacheKey, () =>
+                                        deleteCache(db, "sf18_05_wasm", () =>
+                                            deleteCache(db, "sf18_05_js", () =>
+                                                deleteCache(db, "sf18_05", () => {
+                                                    setEngineStatus("not_installed", "");
+                                                    updateLocalSettingsUI();
+                                                    updateUI();
+                                                })
+                                            )
+                                        )
+                                    )
                                 )
                             )
                         )
@@ -399,6 +523,7 @@ function triggerFallback() {
 
 Object.assign(exports, {
     loadLocalEngine,
+    cancelLocalDownload,
     reinstallEngine,
     uninstallEngine,
     triggerFallback

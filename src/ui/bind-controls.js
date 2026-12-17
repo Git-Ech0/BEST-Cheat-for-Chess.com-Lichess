@@ -15,7 +15,7 @@ const { PV, MultiBest } = require("../visuals/pv-multibest.js");
 const { EvalBar } = require("../visuals/eval-bar.js");
 const { sendEngineInitCommands } = require("../engines/engine-core.js");
 const { destroyGraderEngine, initGraderEngine, enqueueGraderFen } = require("../engines/grader.js");
-const { loadLocalEngine } = require("../engines/loader.js");
+const { loadLocalEngine, cancelLocalDownload } = require("../engines/loader.js");
 const { getAutoSkillBounds } = require("../analysis/human-gradient.js");
 const { analyze, updateCalculatedDelay, isUserTurn, triggerAutoMove } = require("../analysis/dispatch.js");
 const { cancelHoverMove, tryPremoveMove } = require("../automation/hover-premove.js");
@@ -43,6 +43,12 @@ function bindMainControls(shadow) {
             }
             if (!state.localEngine && !state.engineLoadingInProgress) loadLocalEngine();
         } else {
+            if (state.engineLoadingInProgress || state.engineStatus === "loading") {
+                cancelLocalDownload();
+                state.pendingFen = null;
+                state.pendingDepth = null;
+                state.lastSanitizedBoardFEN = "";
+            }
             if (state.isLocalSearching && state.localEngine) {
                 try { state.localEngine.postMessage("stop"); } catch(_) {}
                 state.isLocalSearching = false;
@@ -52,6 +58,7 @@ function bindMainControls(shadow) {
                 state.currentCloudRequest = null;
             }
             if (settings.openingBook) OpeningBook.ensureLoaded();
+            if (!isPuzzlePage() && isSupportedScriptPage() && settings.moveGrading && !state.graderEngine && !state.graderLoading) initGraderEngine();
         }
         if (typeof state._renderAutoSkillSlider === "function") state._renderAutoSkillSlider(true);
         updateUI();

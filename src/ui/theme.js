@@ -366,7 +366,10 @@ function updateLocalSettingsUI() {
     const isLoading   = state.engineStatus === "loading" || state.engineLoadingInProgress;
     const uiGen       = (state._localUiGen = (state._localUiGen || 0) + 1);
 
-    if (btnInstall)   btnInstall.disabled   = (isReady && !state._lobbyStandby) || isLoading;
+    if (btnInstall) {
+        btnInstall.disabled = Boolean(isReady && !state._lobbyStandby && !isLoading);
+        btnInstall.textContent = isLoading ? "Cancel" : (t("installLaunch") || "Install / Launch");
+    }
     if (btnReinstall) btnReinstall.disabled  = isLoading;
     if (btnUninstall) btnUninstall.disabled  = isLoading;
 
@@ -383,10 +386,13 @@ function updateLocalSettingsUI() {
         if (badgeEl) {
             if (nowLoading) {
                 badgeEl.className = "status-badge downloading";
-                badgeEl.textContent = "DOWNLOADING";
+                badgeEl.textContent = (typeof state._loadingPct === "number" && state._loadingPct > 0) ? `⚡ ${state._loadingPct}%` : "DOWNLOADING";
             } else if (nowError) {
                 badgeEl.className = "status-badge error";
                 badgeEl.textContent = "ERROR";
+            } else if (nowReady && state._lobbyStandby) {
+                badgeEl.className = "status-badge cached";
+                badgeEl.textContent = "CACHED";
             } else if (nowReady) {
                 badgeEl.className = "status-badge active";
                 badgeEl.textContent = "ACTIVE";
@@ -399,13 +405,22 @@ function updateLocalSettingsUI() {
             }
         }
 
-        if (!nowLoading) {
+        if (nowLoading) {
+            if (fillBar) {
+                fillBar.style.background = "";
+                if (typeof state._loadingPct === "number" && state._loadingPct > 0) {
+                    fillBar.style.width = Math.min(100, Math.max(0, state._loadingPct)) + "%";
+                }
+            }
+            if (phaseEl && state._loadingPhase) phaseEl.textContent = state._loadingPhase;
+            if (detailEl && state._loadingDetail) detailEl.textContent = state._loadingDetail;
+        } else {
             if (nowError) {
                 if (phaseEl) phaseEl.textContent = state.engineErrorDetail || "Initialization failed";
                 if (detailEl) detailEl.textContent = "Failed";
                 if (fillBar) { fillBar.style.width = "100%"; fillBar.style.background = "#f85149"; }
             } else if (nowReady) {
-                if (phaseEl) phaseEl.textContent = state._lobbyStandby ? "Ready (Waiting for game)" : (isCspFallback ? "Engine Ready (Pure-JS SF19 · Site CSP)" : "Engine Ready");
+                if (phaseEl) phaseEl.textContent = state._lobbyStandby ? "Cached (Ready for Game)" : (isCspFallback ? "Engine Ready (Pure-JS SF19 · Site CSP)" : "Engine Ready");
                 if (detailEl) detailEl.textContent = state._lobbyStandby ? "Standby on Lichess Home" : "Active in Worker";
                 if (fillBar) { fillBar.style.width = "100%"; fillBar.style.background = "linear-gradient(90deg, #238636, #2ea043, #3fb950)"; }
             } else if (storage.isCached) {
@@ -419,7 +434,7 @@ function updateLocalSettingsUI() {
             } else {
                 if (phaseEl) phaseEl.textContent = "Not Installed";
                 if (detailEl) detailEl.textContent = "0%";
-                if (fillBar) { fillBar.style.width = "0%"; }
+                if (fillBar) { fillBar.style.width = "0%"; fillBar.style.background = ""; }
             }
         }
     });

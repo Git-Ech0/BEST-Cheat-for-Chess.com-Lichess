@@ -17,6 +17,16 @@ const updateUI = (...args) => require("../ui/update-ui.js").updateUI(...args);
 function setEngineStatus(status, detail = "") {
     state.engineStatus = status;
     state.engineErrorDetail = (status === "error") ? (detail || "Engine error") : "";
+    if (status === "loading") {
+        state._lastDlProgressAt = performance.now();
+        state._loadingPhase = detail || "Preparing engine...";
+        state._loadingDetail = "";
+        state._loadingPct = 0;
+    } else {
+        state._loadingPhase = "";
+        state._loadingDetail = "";
+        state._loadingPct = status === "ready" ? 100 : 0;
+    }
     if (status === "error") {
         console.error("[Engine Status Error]", state.engineErrorDetail);
         if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
@@ -72,16 +82,35 @@ function buildWasmPatchedEngine(jsCode, wasmBytes) {
     const patchCode = `
 var _wasmBlobUrl = "${wasmBlobUrl}";
 var _origFetch = typeof self.fetch === "function" ? self.fetch : null;
+function _xhrBlobResp(blobUrl) {
+    return new Promise(function(resolve, reject) {
+        try {
+            var x = new XMLHttpRequest();
+            x.open("GET", blobUrl, true);
+            x.responseType = "arraybuffer";
+            x.onload = function() {
+                if ((x.status === 200 || x.status === 0) && x.response) {
+                    resolve(new Response(x.response, { status: 200, headers: { "Content-Type": "application/wasm" } }));
+                } else {
+                    reject(new Error("Blob WASM HTTP " + x.status));
+                }
+            };
+            x.onerror = function() { reject(new Error("Blob WASM XHR failed")); };
+            x.send();
+        } catch (err) { reject(err); }
+    });
+}
 self.fetch = function(url, opts) {
+var uStr = (typeof url === "string") ? url : (url && url.url ? url.url : "");
+var basePath = uStr.split(/[?#]/)[0];
+var isWasmBlobTarget = (basePath.slice(-5) === ".wasm" || uStr.indexOf("://") === -1);
+if (uStr.indexOf("blob:") === 0) {
+    return _origFetch ? _origFetch.apply(self, arguments).catch(function() { return _xhrBlobResp(uStr); }) : _xhrBlobResp(uStr);
+}
+if (isWasmBlobTarget) {
+    return _origFetch ? _origFetch(_wasmBlobUrl, opts).catch(function() { return _xhrBlobResp(_wasmBlobUrl); }) : _xhrBlobResp(_wasmBlobUrl);
+}
 if (_origFetch) {
-    var uStr = (typeof url === "string") ? url : (url && url.url ? url.url : "");
-    if (uStr.indexOf("blob:") === 0) {
-        return _origFetch.apply(self, arguments);
-    }
-    var basePath = uStr.split(/[?#]/)[0];
-    if (basePath.slice(-5) === ".wasm" || uStr.indexOf("://") === -1) {
-        return _origFetch(_wasmBlobUrl, opts);
-    }
     return _origFetch.apply(self, arguments);
 }
 return Promise.reject(new Error("fetch unavailable in worker"));

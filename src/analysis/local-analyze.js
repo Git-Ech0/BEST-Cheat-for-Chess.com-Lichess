@@ -1,17 +1,17 @@
 const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("../engines/registry.js");
 const { state, HUMAN_PRESETS, settings } = require("../core/state.js");
-const { sfDbg, isPuzzlePage, isSimMouseOn, isSilentOn, getActiveGame } = require("../core/config.js");
+const { sfDbg, isPuzzlePage, isAutoRunOn, isSimMouseOn, isSilentOn, getActiveGame } = require("../core/config.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { getClockTimesMs, isValidStandardFen } = require("./clocks.js");
 const { Visuals } = require("../visuals/visual-manager.js");
-const { getTargetGradeDepth } = require("../visuals/grade-promo-visuals.js");
+const { isMaiaLocalActive, getTargetGradeDepth } = require("../visuals/grade-promo-visuals.js");
 const { PV, getMultiBestCount, buildCandidatesFromMultiPV, pickFocusMove } = require("../visuals/pv-multibest.js");
 const { EvalBar, getEvalStatusData } = require("../visuals/eval-bar.js");
 const { setEngineStatus, sendEngineInitCommands, revokeEngineBlobUrls, isWasmCspError, getEffectiveLocalModelId, recoverLocalEngineCrash } = require("../engines/engine-core.js");
 const { readCache, deleteCache, isValidBinaryPayload, registerLocalDlHandle, xhrBinary, updateProgressUI } = require("../engines/cache-download.js");
-const { pumpGraderQueue, seeCapture } = require("../engines/grader.js");
+const { initGraderEngine, pumpGraderQueue, seeCapture } = require("../engines/grader.js");
 const { loadLocalEngine } = require("../engines/loader.js");
 const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, computeOpponentFingerprint, computePositionLandscape, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, eloToHumanPreset, pickAutoSkillMove, computeHumanTiming, computeHumanGradientDecision, avoidUnnecessaryRepetition, pickMaiaCandidate } = require("./human-gradient.js");
 const { prepareCloudHumanContext } = require("./cloud-apis.js");
@@ -43,10 +43,10 @@ function analyzeLocal(fen, depth) {
         sfDbg("LOCAL_NOT_READY", { hasEngine: Boolean(state.localEngine), status: state.engineStatus, loading: state.engineLoadingInProgress, standby: Boolean(state._lobbyStandby) });
         state.pendingFen = fen;
         state.pendingDepth = depth;
+        state.isThinking = false;
         if (state.engineStatus === "error") {
-            state.isThinking = false;
             state.lastSanitizedBoardFEN = "";
-        } else if (!state.localEngine && !state.engineLoadingInProgress) {
+        } else if (!state.localEngine && !state.engineLoadingInProgress && state.engineStatus !== "loading") {
             loadLocalEngine();
         }
         return;
@@ -478,7 +478,11 @@ function handleLocalMessage(e) {
                     : buf;
                 worker.postMessage({ type: "gm_fetch_res", id: d.id, ok: true, status, buffer: ab }, [ab]);
             };
+            const modelInfo = worker?._maiaModel || m;
             const fetchRemote = () => {
+                const basePct = Math.max(5, state._loadingPct || 5);
+                const spanPct = Math.max(10, 98 - basePct);
+                state._lastDlProgressAt = performance.now();
                 registerLocalDlHandle(xhrBinary(d.url,
                     (bytes) => {
                         if (!worker || state.localEngine !== worker) return;
@@ -500,8 +504,14 @@ function handleLocalMessage(e) {
                     (err) => {
                         if (worker && state.localEngine === worker) worker.postMessage({ type: "gm_fetch_res", id: d.id, ok: false, error: err?.message || "Fetch error" });
                     },
-                    isOnnx ? (pct, txt) => { if (state.localEngine === worker) updateProgressUI(pct, `Downloading ${getActiveModelTitle()}`, txt); } : null,
-                    aliases
+                    isOnnx ? (pct, txt) => {
+                        if (state.localEngine === worker) {
+                            const mapped = Math.min(98, Math.max(state._loadingPct || basePct, basePct + Math.round((pct / 100) * spanPct)));
+                            updateProgressUI(mapped, `Downloading ${getActiveModelTitle()}`, txt);
+                        }
+                    } : null,
+                    aliases,
+                    { db, cacheKey: isOnnx ? (modelCacheKey + "_onnx_dl") : "", skipIdbWrite, approxBytes: modelInfo?.approxBytes || 0 }
                 ));
             };
             if (db && isOnnx) {
@@ -522,7 +532,8 @@ function handleLocalMessage(e) {
         }
         if (d.type === "progress") {
             if (d.total > 0) {
-                const pct = Math.min(99, Math.round((d.loaded / d.total) * 100));
+                const rawPct = Math.min(98, Math.round((d.loaded / d.total) * 100));
+                const pct = Math.max(state._loadingPct || 0, rawPct);
                 const loadedMB = (d.loaded / 1048576).toFixed(2);
                 const totalMB = (d.total / 1048576).toFixed(2);
                 updateProgressUI(pct, `Loading ${getActiveModelTitle()}`, `${loadedMB}/${totalMB} MB (${pct}%)`);
@@ -531,25 +542,28 @@ function handleLocalMessage(e) {
         }
         if (d.type === "ready") {
             if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
+            state.engineLoadingInProgress = false;
             revokeEngineBlobUrls();
             setEngineStatus("ready", "");
             state.lastMoveResult = formatMoveResult(getActiveModelTitle(), `Elo ${settings.localMaiaElo}`, "Ready");
             state.lastLiveResult = formatLiveResult("0.0", { text: "Ready", color: "#8b949e" }, "", "Waiting for turn...");
             updateUI();
+            if (settings.moveGrading || settings.autoSkill || (settings.showMultiBest && isMaiaLocalActive())) {
+                initGraderEngine();
+            }
             const liveGame = getActiveGame();
-            const pFen = (state.lastSeenFEN && isUserTurn(liveGame)) ? state.lastSeenFEN : state.pendingFen;
-            if (pFen && (!state.lastSeenFEN || pFen === state.lastSeenFEN)) {
-                state.pendingFen = null;
-                state.pendingDepth = null;
-                state.lastSentFEN = pFen;
-                state.lastSanitizedBoardFEN = pFen;
-                state.isThinking = true;
-                state.analysisStartTime = performance.now();
-                analyzeLocal(pFen, 1);
-            } else {
-                state.pendingFen = null;
-                state.pendingDepth = null;
-                state.isThinking = false;
+            const liveFen = (!isPuzzlePage() && !state.isBrowsingHistory && state.lastSeenFEN) ? state.lastSeenFEN : state.pendingFen;
+            const shouldResume = Boolean(
+                liveFen &&
+                state.pendingFen &&
+                (isPuzzlePage() || (liveGame && isUserTurn(liveGame) && isAutoRunOn()))
+            );
+            state.pendingFen = null;
+            state.pendingDepth = null;
+            state.isThinking = false;
+            state.lastSanitizedBoardFEN = shouldResume ? liveFen : "";
+            if (shouldResume) {
+                require("./dispatch.js").analyze(1, liveFen, true);
             }
             return;
         }
@@ -785,20 +799,31 @@ function handleLocalMessage(e) {
         }
         if (state.engineStatus !== "ready") {
             state.isLocalSearching = false;
+            state.engineLoadingInProgress = false;
             state._pendingFenceToken = 0;
             state._pendingLocalDispatch = null;
             revokeEngineBlobUrls();
             setEngineStatus("ready", "");
             state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Ready", "--");
+            state.lastLiveResult = formatLiveResult("0.0", { text: "Ready", color: "#8b949e" }, "", "Waiting for turn...");
             updateUI();
-            if (state.pendingFen) {
-                const pFen = state.pendingFen;
-                const pDepth = state.pendingDepth || settings.depth;
-                state.pendingFen = null;
-                state.pendingDepth = null;
-                state.isThinking = true;
-                state.analysisStartTime = performance.now();
-                analyzeLocal(pFen, pDepth);
+            if (settings.moveGrading || settings.autoSkill || (settings.showMultiBest && isMaiaLocalActive())) {
+                initGraderEngine();
+            }
+            const liveGame = getActiveGame();
+            const liveFen = (!isPuzzlePage() && !state.isBrowsingHistory && state.lastSeenFEN) ? state.lastSeenFEN : state.pendingFen;
+            const pDepth = state.pendingDepth || settings.depth;
+            const shouldResume = Boolean(
+                liveFen &&
+                state.pendingFen &&
+                (isPuzzlePage() || (liveGame && isUserTurn(liveGame) && isAutoRunOn()))
+            );
+            state.pendingFen = null;
+            state.pendingDepth = null;
+            state.isThinking = false;
+            state.lastSanitizedBoardFEN = shouldResume ? liveFen : "";
+            if (shouldResume) {
+                require("./dispatch.js").analyze(pDepth, liveFen, true);
             }
         }
         return;

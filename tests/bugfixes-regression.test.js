@@ -199,7 +199,7 @@ function createTestSandbox(opts = {}) {
       setItem: (k, v) => lsStore.set(k, String(v)),
       removeItem: (k) => lsStore.delete(k)
     },
-    indexedDB: {
+    indexedDB: opts.indexedDB || {
       open: () => ({ onupgradeneeded: null, onsuccess: null, onerror: null })
     },
     setTimeout: (fn, ms) => { const id = ++timerSeq; activeTimers.set(id, { fn, ms }); return id; },
@@ -212,11 +212,11 @@ function createTestSandbox(opts = {}) {
     GM_getValue: (k, d) => (gmStore.has(k) ? gmStore.get(k) : d),
     GM_setValue: (k, v) => { gmStore.set(k, v); },
     GM_getResourceText: () => "",
-    GM_xmlhttpRequest: (reqOpts) => {
+    GM_xmlhttpRequest: opts.gmXmlhttpRequest || ((reqOpts) => {
       const handle = { aborted: false, opts: reqOpts, abort() { handle.aborted = true; } };
       gmRequests.push(handle);
       return handle;
-    }
+    })
   };
   sandbox.window = sandbox;
   sandbox.self = sandbox;
@@ -365,4 +365,137 @@ test("parseClockStrMs handles sub-10s two-decimal clocks as well as mm:ss.d", ()
   assert.equal(parseClockStrMs("9.42"), 9420);
   assert.equal(parseClockStrMs("0:45.5"), 45500);
   assert.equal(parseClockStrMs("1:05:00"), 3900000);
+});
+
+test("getCdnMirrorUrls avoids broken 403 jsDelivr SF19 and prefers fast mirrors", () => {
+  const sb = createTestSandbox();
+  const { getCdnMirrorUrls } = sb.reg.require("engines/cache-download.js");
+  const sf19Mirrors = getCdnMirrorUrls("https://unpkg.com/stockfish@19.0.1/bin/stockfish-19-single.wasm");
+  assert.equal(sf19Mirrors[0], "https://github.com/nmrugg/stockfish.js/releases/download/v19.0.1/stockfish-19-single.wasm");
+  assert.ok(!sf19Mirrors.some((u) => u.includes("cdn.jsdelivr.net/npm/stockfish@19.")));
+
+  const maia5Mirrors = getCdnMirrorUrls("https://huggingface.co/cemoss17/maia3-onnx/resolve/main/maia3_5m.onnx");
+  assert.equal(maia5Mirrors[0], "https://cdn.jsdelivr.net/npm/maia3-js@0.2.0/models/maia3_5m.onnx");
+});
+
+test("xhrBinary uses GM_xmlhttpRequest without touching CSP-blocked fetch and deduplicates parallel callers", async () => {
+  const payload = new Uint8Array(200 * 1024);
+  payload.set([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00], 0);
+  for (let i = 8; i < payload.length; i++) payload[i] = i & 0xff;
+
+  let gmCallCount = 0;
+  const sb = createTestSandbox({
+    gmXmlhttpRequest: (reqOpts) => {
+      gmCallCount++;
+      const rangeHdr = reqOpts.headers?.Range || reqOpts.headers?.range || "";
+      const m = rangeHdr.match(/^bytes=(\d+)-(\d+)$/);
+      setTimeout(() => {
+        if (m) {
+          const s = parseInt(m[1], 10);
+          const e = Math.min(payload.length - 1, parseInt(m[2], 10));
+          const slice = payload.slice(s, e + 1);
+          reqOpts.onload?.({
+            status: 206,
+            response: slice.buffer,
+            responseHeaders: `content-range: bytes ${s}-${e}/${payload.length}`
+          });
+        } else {
+          reqOpts.onload?.({
+            status: 200,
+            response: payload.slice().buffer,
+            responseHeaders: `content-length: ${payload.length}`
+          });
+        }
+      }, 0);
+      return { abort() {} };
+    }
+  });
+  sb.setFetchHandler(() => Promise.reject(new TypeError("Blocked by CSP")));
+
+  const { xhrBinary } = sb.reg.require("engines/cache-download.js");
+  const testUrl = "https://github.com/nmrugg/stockfish.js/releases/download/v19.0.1/stockfish-19-single.wasm";
+
+  const [b1, b2] = await Promise.all([
+    new Promise((res, rej) => xhrBinary(testUrl, res, rej, null, [], { approxBytes: 5000000 })),
+    new Promise((res, rej) => xhrBinary(testUrl, res, rej, null, [], { approxBytes: 5000000 }))
+  ]);
+
+  assert.equal(sb.getFetchCalls(), 0, "Should not invoke page fetch when GM_xmlhttpRequest exists");
+  assert.equal(gmCallCount, 2, "Probe + 1 remainder chunk shared by both callers (2 requests, not 4)");
+  assert.equal(b1.byteLength, payload.length);
+  assert.deepEqual(Array.from(b1.slice(0, 16)), Array.from(payload.slice(0, 16)));
+  assert.equal(b2.byteLength, payload.length);
+});
+
+test("Lichess homepage caches Maia-3 instead of skipping, and live games avoid thinking/grader race while downloading", () => {
+  const idbData = new Map();
+  const mockIdb = {
+    open: () => {
+      const db = {
+        objectStoreNames: { contains: () => true },
+        createObjectStore: () => ({}),
+        transaction: () => ({
+          objectStore: () => ({
+            get: (k) => {
+              const req = { result: idbData.get(k) ?? null, onsuccess: null, onerror: null };
+              queueMicrotask(() => req.onsuccess?.({ target: { result: req.result } }));
+              return req;
+            },
+            put: (v, k) => { idbData.set(k, v); return {}; },
+            delete: (k) => { idbData.delete(k); return {}; }
+          }),
+          oncomplete: null,
+          onerror: null
+        })
+      };
+      const req = { onupgradeneeded: null, onsuccess: null, onerror: null };
+      queueMicrotask(() => req.onsuccess?.({ target: { result: db } }));
+      return req;
+    }
+  };
+
+  // Part 1: Lichess homepage ("/") with uncached maia3_5m should actually enter downloading state
+  const sbHome = createTestSandbox({ pathname: "/", indexedDB: mockIdb });
+  const homeState = sbHome.reg.require("core/state.js").state;
+  const homeSettings = sbHome.reg.require("core/state.js").settings;
+  const { loadLocalEngine } = sbHome.reg.require("engines/loader.js");
+
+  homeSettings.engineMode = "local";
+  homeSettings.localModelId = "maia3_5m";
+  loadLocalEngine(false);
+
+  return new Promise((resolve) => setTimeout(resolve, 10)).then(() => {
+    assert.equal(homeState._lobbyStandby, false);
+    assert.equal(homeState.engineStatus, "loading");
+    assert.ok(sbHome.gmRequests.length > 0, "Maia-3 should begin downloading on Lichess homepage when uncached");
+
+    // Part 2: Live game while primary engine is downloading defers grader and keeps isThinking = false
+    const sbGame = createTestSandbox({ pathname: "/game7777" });
+    const gState = sbGame.reg.require("core/state.js").state;
+    const gSettings = sbGame.reg.require("core/state.js").settings;
+    const { analyzeLocal } = sbGame.reg.require("analysis/local-analyze.js");
+    const { initGraderEngine } = sbGame.reg.require("engines/grader.js");
+    const { createUI } = sbGame.reg.require("ui/create-ui.js");
+
+    gSettings.engineMode = "local";
+    gSettings.moveGrading = true;
+    gState.engineStatus = "loading";
+    gState.engineLoadingInProgress = true;
+    gState.isThinking = true;
+
+    analyzeLocal("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1", 18);
+    assert.equal(gState.isThinking, false);
+    assert.equal(gState.pendingFen, "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1");
+
+    initGraderEngine();
+    assert.equal(gState.graderLoading, false, "Grader should defer while primary engine is downloading");
+
+    // Part 3: Cancel cleanly resets status, progress, and hero state
+    createUI();
+    const { cancelLocalDownload } = sbGame.reg.require("engines/loader.js");
+    cancelLocalDownload();
+    assert.equal(gState.engineStatus, "not_installed");
+    assert.equal(gState.engineLoadingInProgress, false);
+    assert.match(gState.lastLiveResult, /Install Cancelled/);
+  });
 });

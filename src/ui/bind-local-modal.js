@@ -7,8 +7,8 @@ const { DefenseVisual } = require("../visuals/tactical-overlays.js");
 const { PV, MultiBest } = require("../visuals/pv-multibest.js");
 const { setEngineStatus } = require("../engines/engine-core.js");
 const { openCache, readCache, cancelActiveLocalDownloads } = require("../engines/cache-download.js");
-const { destroyGraderEngine } = require("../engines/grader.js");
-const { loadLocalEngine, reinstallEngine, uninstallEngine } = require("../engines/loader.js");
+const { destroyGraderEngine, isLichessLobby } = require("../engines/grader.js");
+const { loadLocalEngine, cancelLocalDownload, reinstallEngine, uninstallEngine } = require("../engines/loader.js");
 const { cancelHoverMove } = require("../automation/hover-premove.js");
 const { cancelOppTurnPrecompute } = require("../automation/precompute.js");
 const { openModalOv, closeModalOv, syncLocalSettingsInputs, updateLocalSettingsUI } = require("./theme.js");
@@ -72,7 +72,15 @@ function bindLocalModal(shadow) {
         state.ui.localModalOv.onclick = (e) => { if (e.target === state.ui.localModalOv) closeModalOv(state.ui.localModalOv); };
     }
 
-    shadow.getElementById("btnLocalInstall").onclick   = () => { loadLocalEngine(true); updateLocalSettingsUI(); };
+    shadow.getElementById("btnLocalInstall").onclick = () => {
+        if (state.engineStatus === "loading" || state.engineLoadingInProgress) {
+            cancelLocalDownload();
+            return;
+        }
+        const force = !isLichessLobby() || Boolean(state._lobbyStandby);
+        loadLocalEngine(force);
+        updateLocalSettingsUI();
+    };
     shadow.getElementById("btnLocalReinstall").onclick = () => reinstallEngine();
     shadow.getElementById("btnLocalUninstall").onclick = () => { if (confirm("Uninstall local engine and clear cache?")) uninstallEngine(); };
     const inpSrvUrl = shadow.getElementById("inpLocalServerUrl");
@@ -266,7 +274,7 @@ function bindLocalModal(shadow) {
         setEngineStatus("not_installed", "");
         updateLocalSettingsUI();
         updateUI();
-        loadLocalEngine(true);
+        loadLocalEngine(!isLichessLobby());
     };
 
     syncLocalSettingsInputs();
