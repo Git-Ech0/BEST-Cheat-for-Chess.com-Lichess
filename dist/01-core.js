@@ -1,0 +1,1138 @@
+// ============================================================================
+// BEST Cheat for Chess.com & Lichess v17.6.2 — 01-core.js
+// Core Runtime, Engine Registry, State, Settings & Storage
+// Generated from src/ by scripts/build.mjs (unminified, readable source).
+// ============================================================================
+(function () {
+    "use strict";
+
+    const root = typeof globalThis !== "undefined" ? globalThis : window;
+    const __BC = (root.__BEST_CHESS_MODULES__ = root.__BEST_CHESS_MODULES__ || {
+        defs: Object.create(null),
+        cache: Object.create(null),
+        define(id, factory) {
+            this.defs[id] = factory;
+        },
+        has(id) {
+            return Boolean(this.defs[id]);
+        },
+        require(id) {
+            if (this.cache[id]) return this.cache[id].exports;
+            const factory = this.defs[id];
+            if (!factory) throw new Error("[BestChess] Missing module: " + id);
+            const module = { id, exports: {} };
+            this.cache[id] = module;
+            factory(module, module.exports, (dep) => this.require(dep));
+            return module.exports;
+        }
+    });
+
+    // --- module: core/runtime.js ---
+    __BC.define("core/runtime.js", function (module, exports, require) {
+        // Shared mutable runtime state inside the isolated userscript sandbox.
+        const root = typeof globalThis !== "undefined" ? globalThis : window;
+
+        const RT = (root.__BEST_CHESS_RT__ = root.__BEST_CHESS_RT__ || {
+            syntheticActive: false,
+            flushBgRafsFn: null,
+            sfUiMount: null,
+            sfUiRoot: null,
+            engineInitTimer: null,
+            ingestLichessPuzzlePayload: null,
+            hookCcWsInstance: null,
+            lichessSolStore: {
+                pendingPayloads: [],
+                stepsById: {},
+                byBoard: {},
+                fetchedIds: new Set(),
+                inflightCount: 0,
+                grabInit: null
+            },
+            cgCache: {
+                initData: undefined,
+                pathAtLoad: typeof location !== "undefined" ? location.pathname : "",
+                lastHref: "",
+                lastInitScanAt: 0,
+                lastDomMovesSig: "",
+                timeline: [],
+                startFen: "",
+                viewedPly: 0,
+                latestPly: 0,
+                playedMoves: 0,
+                lastPlyCount: 0,
+                playingColor: null,
+                gameOver: false,
+                lastSyncAt: 0
+            }
+        });
+
+        Object.assign(exports, { RT });
+    });
+
+    // --- module: engines/registry.js ---
+    __BC.define("engines/registry.js", function (module, exports, require) {
+        const STOCKFISH_ICON = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 20h14v2H5v-2zm1-1c0-5.5 1.8-11.5 5.2-15.8L12.8 5l1.8-2 .7 2.5L19 8.5c.5.5.2 2.3-1 2.7l-2.8.4c-1.2.2-2-.6-2.4-1.4.4 2.8 3.4 5 4.8 8.8H6z"/></svg>`;
+
+        // --- LOCAL ENGINE REGISTRY ---
+        const LOCAL_ENGINES = [
+            {
+                id:              "sf19_lite",
+                label:           "Stockfish 19 Lite (Latest NNUE · 1.8 MB)",
+                cdn:             "unpkg",
+                format:          "wasm",
+                cacheKey:        "sf19_lite",
+                jsUrl:           "https://unpkg.com/stockfish@19.0.1/bin/stockfish-19-lite-single.js",
+                wasmUrl:         "https://unpkg.com/stockfish@19.0.1/bin/stockfish-19-lite-single.wasm",
+                maxDepth:        25,
+                hasHash:         true,
+                hasMoveOverhead: true,
+                hasSlowMover:    false,
+                hasSkillLevel:   true,
+                hasNNUE:         true,
+                hasWDL:          true,
+                hasContempt:     false,
+                hasMinThink:     true,
+                defaults: { hashMB: 64, moveOverhead: 100, skillLevel: 20,
+                            limitStrength: false, elo: 3190, showWDL: false, minThinkTime: 20 },
+            },
+            {
+                id:              "sf19_full",
+                label:           "Stockfish 19 Full (Full NNUE · 94.6 MB)",
+                cdn:             "unpkg",
+                format:          "wasm",
+                cacheKey:        "sf19_full",
+                jsUrl:           "https://unpkg.com/stockfish@19.0.1/bin/stockfish-19-single.js",
+                wasmUrl:         "https://unpkg.com/stockfish@19.0.1/bin/stockfish-19-single.wasm",
+                maxDepth:        25,
+                hasHash:         true,
+                hasMoveOverhead: true,
+                hasSlowMover:    false,
+                hasSkillLevel:   true,
+                hasNNUE:         true,
+                hasWDL:          true,
+                hasContempt:     false,
+                hasMinThink:     true,
+                defaults: { hashMB: 128, moveOverhead: 100, skillLevel: 20,
+                            limitStrength: false, elo: 3190, showWDL: false, minThinkTime: 0 },
+            },
+            {
+                id:              "sf19_asm",
+                label:           "Stockfish 19 asm.js (Zero WASM · Pure JS)",
+                cdn:             "unpkg",
+                format:          "asmjs",
+                cacheKey:        "sf19_asm",
+                jsUrl:           "https://unpkg.com/stockfish@19.0.1/bin/stockfish-19-asm.js",
+                wasmUrl:         null,
+                maxDepth:        22,
+                hasHash:         true,
+                hasMoveOverhead: true,
+                hasSlowMover:    false,
+                hasSkillLevel:   true,
+                hasNNUE:         false,
+                hasWDL:          true,
+                hasContempt:     false,
+                hasMinThink:     true,
+                defaults: { hashMB: 32, moveOverhead: 100, skillLevel: 20, minThinkTime: 20 },
+            },
+            {
+                id:              "sf18_lite",
+                label:           "Stockfish 18.0.8 Lite (NNUE · 6.9 MB)",
+                cdn:             "unpkg",
+                format:          "wasm",
+                cacheKey:        "sf18_lite",
+                jsUrl:           "https://unpkg.com/stockfish@18.0.8/bin/stockfish-18-lite-single.js",
+                wasmUrl:         "https://unpkg.com/stockfish@18.0.8/bin/stockfish-18-lite-single.wasm",
+                maxDepth:        25,
+                hasHash:         true,
+                hasMoveOverhead: true,
+                hasSlowMover:    false,
+                hasSkillLevel:   true,
+                hasNNUE:         true,
+                hasWDL:          true,
+                hasContempt:     false,
+                hasMinThink:     true,
+                defaults: { hashMB: 64, moveOverhead: 100, skillLevel: 20,
+                            limitStrength: false, elo: 3190, showWDL: false, minThinkTime: 0 },
+            },
+            {
+                id:              "sf18_05",
+                label:           "Stockfish 18.0.5 Full (Full NNUE · 108 MB)",
+                cdn:             "unpkg",
+                format:          "wasm",
+                cacheKey:        "sf18_05",
+                jsUrl:           "https://unpkg.com/stockfish@18.0.5/bin/stockfish-18-single.js",
+                wasmUrl:         "https://unpkg.com/stockfish@18.0.5/bin/stockfish-18-single.wasm",
+                maxDepth:        25,
+                hasHash:         true,
+                hasMoveOverhead: true,
+                hasSlowMover:    false,
+                hasSkillLevel:   true,
+                hasNNUE:         true,
+                hasWDL:          true,
+                hasContempt:     false,
+                hasMinThink:     true,
+                defaults: { hashMB: 128, moveOverhead: 100, skillLevel: 20,
+                            limitStrength: false, elo: 3190, showWDL: false, minThinkTime: 0 },
+            },
+            {
+                id:              "sf17_1_lite",
+                label:           "Stockfish 17.1 Lite (NNUE · 7.0 MB)",
+                cdn:             "unpkg",
+                format:          "wasm",
+                cacheKey:        "sf17_1_lite",
+                jsUrl:           "https://unpkg.com/stockfish@17.1.0/src/stockfish-17.1-lite-single-03e3232.js",
+                wasmUrl:         "https://unpkg.com/stockfish@17.1.0/src/stockfish-17.1-lite-single-03e3232.wasm",
+                maxDepth:        25,
+                hasHash:         true,
+                hasMoveOverhead: true,
+                hasSlowMover:    false,
+                hasSkillLevel:   true,
+                hasNNUE:         true,
+                hasWDL:          true,
+                hasContempt:     false,
+                hasMinThink:     true,
+                defaults: { hashMB: 64, moveOverhead: 100, skillLevel: 20,
+                            limitStrength: false, elo: 3190, showWDL: false, minThinkTime: 0 },
+            },
+            {
+                id:              "sf16_00",
+                label:           "Stockfish 16.0 (NNUE · Ultra Light 0.5 MB)",
+                cdn:             "unpkg",
+                format:          "wasm",
+                cacheKey:        "sf16_00",
+                jsUrl:           "https://unpkg.com/stockfish@16.0.0/src/stockfish-nnue-16-single.js",
+                wasmUrl:         "https://unpkg.com/stockfish@16.0.0/src/stockfish-nnue-16-single.wasm",
+                maxDepth:        25,
+                hasHash:         true,
+                hasMoveOverhead: true,
+                hasSlowMover:    false,
+                hasSkillLevel:   true,
+                hasNNUE:         true,
+                hasWDL:          true,
+                hasContempt:     false,
+                hasMinThink:     true,
+                defaults: { hashMB: 64, moveOverhead: 100, skillLevel: 20,
+                            limitStrength: false, elo: 3190, showWDL: false, minThinkTime: 20 },
+            },
+            {
+                id:              "sf11_00",
+                label:           "Stockfish 11.0 (Classical HCE · 1.3 MB)",
+                cdn:             "unpkg",
+                format:          "wasm",
+                cacheKey:        "sf11_00",
+                jsUrl:           "https://unpkg.com/stockfish@11.0.0/src/stockfish.js",
+                wasmUrl:         "https://unpkg.com/stockfish@11.0.0/src/stockfish.wasm",
+                maxDepth:        20,
+                hasHash:         true,
+                hasMoveOverhead: false,
+                hasSlowMover:    true,
+                hasSkillLevel:   true,
+                hasNNUE:         false,
+                hasWDL:          false,
+                hasContempt:     true,
+                hasMinThink:     true,
+                defaults: { hashMB: 32, slowMover: 100, skillLevel: 20,
+                            contempt: 24, minThinkTime: 20 },
+            },
+            {
+                id:              "sf10_02",
+                label:           "Stockfish 10.0.2 (asm.js · 1.5 MB)",
+                cdn:             "cdnjs",
+                format:          "asmjs",
+                cacheKey:        "sf10_02",
+                jsUrl:           "https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js",
+                wasmUrl:         null,
+                maxDepth:        20,
+                hasHash:         true,
+                hasMoveOverhead: false,
+                hasSlowMover:    true,
+                hasSkillLevel:   true,
+                hasNNUE:         false,
+                hasWDL:          false,
+                hasContempt:     true,
+                hasMinThink:     true,
+                defaults: { hashMB: 32, slowMover: 100, skillLevel: 20,
+                            contempt: 24, minThinkTime: 20 },
+            },
+            {
+                id:              "sf9_00",
+                label:           "Stockfish 9.0.0 (asm.js · 1.2 MB)",
+                cdn:             "cdnjs",
+                format:          "asmjs",
+                cacheKey:        "sf9_00",
+                jsUrl:           "https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/9.0.0/stockfish.js",
+                wasmUrl:         null,
+                maxDepth:        18,
+                hasHash:         true,
+                hasMoveOverhead: false,
+                hasSlowMover:    true,
+                hasSkillLevel:   true,
+                hasNNUE:         false,
+                hasWDL:          false,
+                hasContempt:     true,
+                hasMinThink:     true,
+                defaults: { hashMB: 16, slowMover: 100, skillLevel: 20,
+                            contempt: 24, minThinkTime: 20 },
+            },
+            {
+                id:              "maia3_5m",
+                label:           "Maia-3 5M (Human-Like NN · ~21 MB)",
+                cdn:             "jsdelivr",
+                format:          "onnx",
+                maiaVariant:     "5m",
+                cacheKey:        "maia3_5m",
+                maxDepth:        1,
+                hasHash:         false,
+                hasMoveOverhead: false,
+                hasSlowMover:    false,
+                hasSkillLevel:   false,
+                hasNNUE:         false,
+                hasWDL:          true,
+                hasContempt:     false,
+                hasMinThink:     false,
+                hasMaiaElo:      true,
+                defaults: { maiaElo: 1500, maiaTemp: 0.0, maiaTopP: 0.95 },
+            },
+            {
+                id:              "maia3_23m",
+                label:           "Maia-3 23M (Human-Like NN · ~91 MB)",
+                cdn:             "huggingface",
+                format:          "onnx",
+                maiaVariant:     "23m",
+                cacheKey:        "maia3_23m",
+                maxDepth:        1,
+                hasHash:         false,
+                hasMoveOverhead: false,
+                hasSlowMover:    false,
+                hasSkillLevel:   false,
+                hasNNUE:         false,
+                hasWDL:          true,
+                hasContempt:     false,
+                hasMinThink:     false,
+                hasMaiaElo:      true,
+                defaults: { maiaElo: 1500, maiaTemp: 0.0, maiaTopP: 0.95 },
+            },
+            {
+                id:              "maia3_79m",
+                label:           "Maia-3 79M (Full Human NN · ~312 MB)",
+                cdn:             "huggingface",
+                format:          "onnx",
+                maiaVariant:     "79m",
+                cacheKey:        "maia3_79m",
+                maxDepth:        1,
+                hasHash:         false,
+                hasMoveOverhead: false,
+                hasSlowMover:    false,
+                hasSkillLevel:   false,
+                hasNNUE:         false,
+                hasWDL:          true,
+                hasContempt:     false,
+                hasMinThink:     false,
+                hasMaiaElo:      true,
+                defaults: { maiaElo: 1500, maiaTemp: 0.0, maiaTopP: 0.95 },
+            },
+        ];
+
+        const getEngineById = (id) => LOCAL_ENGINES.find(e => e.id === id) || LOCAL_ENGINES[0];
+
+        Object.assign(exports, {
+            STOCKFISH_ICON,
+            LOCAL_ENGINES,
+            getEngineById
+        });
+    });
+
+    // --- module: core/state.js ---
+    __BC.define("core/state.js", function (module, exports, require) {
+        // --- STATE MANAGEMENT ---
+        const state = {
+            board: null,
+            isThinking: false,
+            ui: {},
+            lastSentFEN: "",
+            lastSanitizedBoardFEN: "",
+            lastMoveResult: "Awaiting next move...",
+            lastLiveResult: "Start a match to see live engine recommendations.",
+            moveTargetTime: 0,
+            calculatedDelay: 0,
+            localEngine: null,
+            engineLoadingInProgress: false,
+            engineStatus: "not_installed",
+            currentCloudRequest: null,
+            activeCloudApi: "chessapi",
+            cloudCooldowns: { chessapi: 0, chessvox: 0, sfonline: 0, tablebase: 0 },
+            lastCloudSource: "",
+            currentBestMove: null,
+            currentPV: [],
+            analysisStartTime: 0,
+            h: 180, s: 100, l: 50,
+            newGameObserver: null,
+            queueTimeout: null,
+            localEval: null,
+            localMate: null,
+            localPV: null,
+            localDepth: null,
+            lastSeenFEN: "",
+            playingAs: null,
+            pendingManualMove: false,
+            lastGrade: null,
+            lastUserGrade: null,
+            lastOppGrade: null,
+            _chosenDelayMs: 0,
+            gradeSnapshots: {},
+            gradesByMoveKey: {},
+            ccTimeline: [],
+            ccActiveIdx: 0,
+            isBrowsingHistory: false,
+            lastPagePath: typeof location !== "undefined" ? location.pathname : "/",
+            pendingGrades: [],
+            graderEngine: null,
+            graderReady: false,
+            graderLoading: false,
+            graderSearching: false,
+            graderQueue: [],
+            graderActiveFen: null,
+            graderMultiPV: {},
+            graderLiveDepth: 0,
+            graderStopSent: false,
+            graderAborted: false,
+            graderMode: "grade",
+            graderActiveIsCand: false,
+            graderCandQueue: [],
+            graderBlobUrls: [],
+
+            uiVisible: true,
+            hudEvalTxt: "0.0",
+            hudStatus: { text: "Ready", color: "#8b949e" },
+            hudMove: "--",
+            gradeTally: null,
+            gradeBreakdownOpen: false,
+            activeMainTab: "engine",
+            lastCandidates: [],
+            visuals: [],
+            shadow: null,
+            pzMoveIdx: 0,
+            pzSolvedCount: 0,
+            pzBattleTotalSec: 180,
+            pzPaceTag: "",
+            activeGameRecord: null,
+            replayGame: null,
+            replayPly: 0,
+            replayPlaying: false,
+            replaySpeed: "real",
+            replayFlipped: false,
+            replayShowBest: true,
+            replayTab: "moves",
+            _replayTimer: null,
+            _replayTickTimer: null,
+            _replayFrameStartAt: 0,
+            _replayFrameDurMs: 0,
+            _replayFrameGameMs: 0,
+            _replayStartWMs: null,
+            _replayStartBMs: null,
+            autoQueuePlayedCount: 0,
+            _gameSessionSeq: 0,
+            _replayGraderJob: null,
+            _replayGradingActive: false
+        };
+
+        const HUMAN_PRESETS = {
+            beginner:     { targetTop1: 0.16, targetAcpl: 120, temp: 52, critMissRate: 0.56, maxCritLoss: 320, baseBudget: 260, minEvenFloor: -320, tankScale: 0.25, minDepthAdj: -8, maxHumanDepth: 5  },
+            novice:       { targetTop1: 0.21, targetAcpl: 92,  temp: 42, critMissRate: 0.46, maxCritLoss: 250, baseBudget: 200, minEvenFloor: -260, tankScale: 0.35, minDepthAdj: -7, maxHumanDepth: 6  },
+            casual:       { targetTop1: 0.26, targetAcpl: 72,  temp: 32, critMissRate: 0.36, maxCritLoss: 195, baseBudget: 155, minEvenFloor: -210, tankScale: 0.45, minDepthAdj: -6, maxHumanDepth: 7  },
+            intermediate: { targetTop1: 0.30, targetAcpl: 56,  temp: 26, critMissRate: 0.30, maxCritLoss: 160, baseBudget: 120, minEvenFloor: -175, tankScale: 0.55, minDepthAdj: -5, maxHumanDepth: 8  },
+            club:         { targetTop1: 0.35, targetAcpl: 42,  temp: 21, critMissRate: 0.22, maxCritLoss: 130, baseBudget: 90,  minEvenFloor: -140, tankScale: 0.65, minDepthAdj: -3, maxHumanDepth: 10 },
+            expert:       { targetTop1: 0.41, targetAcpl: 26,  temp: 15, critMissRate: 0.14, maxCritLoss: 95,  baseBudget: 50,  minEvenFloor: -95,  tankScale: 0.80, minDepthAdj: -2, maxHumanDepth: 13 },
+            master:       { targetTop1: 0.46, targetAcpl: 17,  temp: 12, critMissRate: 0.08, maxCritLoss: 75,  baseBudget: 34,  minEvenFloor: -65,  tankScale: 1.00, minDepthAdj:  0, maxHumanDepth: 17 },
+            tal:          { targetTop1: 0.49, targetAcpl: 18,  temp: 13, critMissRate: 0.07, maxCritLoss: 75,  baseBudget: 42,  minEvenFloor: -70,  tankScale: 1.08, minDepthAdj:  1, maxHumanDepth: 19 },
+            hikaru:       { targetTop1: 0.54, targetAcpl: 12,  temp: 9,  critMissRate: 0.04, maxCritLoss: 55,  baseBudget: 24,  minEvenFloor: -45,  tankScale: 1.15, minDepthAdj:  1, maxHumanDepth: 20 },
+            gm:           { targetTop1: 0.65, targetAcpl: 8,   temp: 6,  critMissRate: 0.02, maxCritLoss: 35,  baseBudget: 12,  minEvenFloor: -25,  tankScale: 1.20, minDepthAdj:  3, maxHumanDepth: 22 },
+            stealth:      { targetTop1: 0.78, targetAcpl: 4,   temp: 3,  critMissRate: 0.00, maxCritLoss: 0,   baseBudget: 5,   minEvenFloor: -10,  tankScale: 1.10, minDepthAdj:  4, maxHumanDepth: 25 }
+        };
+
+        const DEFAULT_SETTINGS = {
+            engineMode: "cloud",
+            depth: 18,
+            autoTimeMgmt: true,
+            autoFallback: true,
+            humanMode: false,
+            humanPreset: "master",
+            humanTimingMode: "auto",
+            openingBook: true,
+            playerBookEnabled: false,
+            playerBookSite: "chesscom",
+            playerBookUser: "",
+            openingToggles: {},
+            openingPlayerStats: null,
+            scrambleMode: false,
+
+            scrambleThresholdSec: 13,
+            scrambleMinDelay: 0.2,
+            scrambleMaxDelay: 0.7,
+            scramblePremoveMode: "smart",
+            moveKeybind: "None",
+            uiKeybind: "None",
+            panelLayout: "double",
+            compactMode: false,
+            panicHideOverlays: true,
+            language: "en",
+            autoQueueDelay: 2,
+            autoQueueMinDelay: 2,
+            autoQueueMaxDelay: 5,
+            autoQueueMaxGames: 0,
+            autoRematch: false,
+            autoRematchMode: "accept",
+            autoRematchDelay: 1.5,
+            uiPreset: "basic",
+            menuAnimationLevel: "low",
+            advAccentColor: "#58a6ff",
+            advCardStyle: "glass",
+            advGradientBg: true,
+            advRadius: 14,
+            advBlur: 22,
+            advGlow: 55,
+            advDensity: "normal",
+            advFontScale: 100,
+            advHeaderStyle: "gradient",
+            advAnimations: true,
+            advScorePillStyle: "tinted",
+            maxThinkingTime: 0,
+            searchMoves: "",
+            autoRun: true,
+            silentMode: false,
+            streamerMode: false,
+            streamerStyle: "blur",
+            streamerHideOverlays: false,
+            uiHidden: false,
+            fakeTitle: "off",
+            fakeMembership: "off",
+            saveGameHistory: true,
+            moveGrading: false,
+            gradeDepth: 15,
+            gradeOrder: "silent",
+            gradeDisplay: "both",
+            gradeEngine: "sf19_lite",
+            customGrades: {},
+            autoMove: false,
+            autoPremove: false,
+            premoveScrambleOnly: false,
+            autoHover: true,
+            autoQueue: false,
+            autoAbortLowGames: false,
+            autoAbortMinGames: 150,
+            autoDrawEnabled: false,
+            playInsufficientDraw: false,
+            showEvalBar: true,
+            showPVArrows: false,
+            showMultiBest: false,
+            multiBestCount: 3,
+            multiBestBadgeMode: "both",
+            simulateMouse: false,
+            simThinkMarkings: false,
+            simCuriosity: false,
+            pieceDefenseDisplay: "off",
+            showDefenseBoxes: false,
+            showThreatArrows: false,
+            showPinOverlays: false,
+            pinScope: "all",
+            pieceDefenseSide: "you",
+            engineFocus: "balanced",
+            focusAttack: 50,
+            focusSafety: 50,
+            focusSimplify: 50,
+            focusTolerance: 35,
+            autoSkill: false,
+            autoSkillMin: 1000,
+            autoSkillAvg: 1600,
+            autoSkillMax: 2400,
+            pzDepth: 14,
+            pzAutoMove: true,
+            pzSilentMode: false,
+            pzMoveKeybind: "None",
+            pzSpeed: "medium",
+            pzBarelyBeat: false,
+            pzStopRatingEnabled: false,
+            pzStopRating: 3999,
+            showGhostBoard: false,
+            ghostBoardPlies: 4,
+            ghostBoardOpacity: 0.65,
+            pvDepth: 5,
+            pvShowNumbers: false,
+            pvCustomGradient: false,
+            pvStartColor: "#FFFF00",
+            pvEndColor: "#FF0000",
+            minDelay: 0,
+            maxDelay: 0,
+            highlightColor: "#58a6ff",
+            visualType: "arrow",
+            outlineWidth: 2,
+            arrowOpacity: 0.85,
+            arrowWidth: 15,
+            visualDuration: 0.6,
+            visualFadeOut: true,
+            highlightPersist: true,
+            pmEnabled: false,
+            pmPreset: "site",
+            pmStyle: "classic",
+            pmWhiteFill: "#ffffff",
+            pmWhiteStroke: "#181b20",
+            pmBlackFill: "#23272e",
+            pmBlackStroke: "#0b0d10",
+            pmScale: 100,
+            pmWhiteOpacity: 100,
+            pmBlackOpacity: 100,
+            pmShadowBlur: 4,
+            pmShadowColor: "#000000",
+            pmWhiteGlow: 0,
+            pmBlackGlow: 0,
+            pmHue: 0,
+            pmSaturate: 100,
+            pmBrightness: 100,
+            pmContrast: 100,
+            pmAnimMs: -1,
+            bmEnabled: false,
+            bmPreset: "site",
+            bmLightColor: "#eeeed2",
+            bmDarkColor: "#769656",
+            bmTexture: "flat",
+            bmTexStrength: 35,
+            bmLastMoveColor: "#f6f669",
+            bmLastMoveOpacity: 50,
+            bmCheckColor: "#e63946",
+            bmBorderWidth: 0,
+            bmBorderColor: "#1f2937",
+            bmRadius: 6,
+            bmTileBevel: 0,
+            bmCoordsMode: "site",
+            bmCoordsColor: "#a0aec0",
+            bmBrightness: 100,
+            bmContrast: 100,
+            bmSaturate: 100,
+            mmPreset: "default",
+            mmShape: "arrow",
+            mmSize: 20,
+            mmColor: "#ffffff",
+            mmStroke: "#0d1117",
+            mmOpacity: 100,
+            mmRingEnabled: true,
+            mmRingColor: "#58a6ff",
+            mmRingSize: 18,
+            mmTrailEnabled: true,
+            mmTrailStyle: "dots",
+            mmTrailColor: "#58a6ff",
+            mmTrailWidth: 4,
+            mmTrailFadeMs: 260,
+            mmClickRipple: false,
+            mmSpeedMult: 1.0,
+            mmArcMult: 1.0,
+            mmHandedness: "right",
+            mmOvershootRate: 46,
+            mmTremorMult: 1.0,
+            mmDwellMult: 1.0,
+            mmIdleFreq: "normal",
+            mmPreAimRate: 72,
+            mmAttemptMult: 1.0,
+            mmZigZag: 0,
+            smPack: "off",
+            smVolume: 65,
+            smPitch: 1.0,
+            smWarmth: 4200,
+            smReverb: 15,
+            smEvtMove: true,
+            smEvtCapture: true,
+            smEvtCheck: true,
+            smEvtCastle: true,
+            smEvtPromo: true,
+            smEvtStart: true,
+            smEvtEnd: true,
+            smEvtLowTime: true,
+            smEvtBestReady: false,
+            themeBg: "rgba(15, 19, 24, 0.94)",
+            themeText: "#f0f6fc",
+            themeBorder: "rgba(255,255,255,0.12)",
+            themePrimary: "#2ea043",
+            menuOpacity: 0.96,
+            menuPosition: "top-right",
+            localModelId: "sf19_lite",
+            localPerfPreset: "standard",
+            localHashMB: 64,
+            localMoveOverhead: 100,
+            localSkillLevel: 20,
+            localLimitStrength: false,
+            localElo: 3190,
+            localShowWDL: false,
+            localMinThinkTime: 20,
+            localSlowMover: 100,
+            localContempt: 24,
+            localMaiaElo: 1500,
+            localMaiaTemp: 0.0,
+            localMaiaTopP: 0.95,
+            localServerUrl: "",
+            localServerDirect: true,
+            musicTab: "youtube",
+            musicGenre: "ambient",
+            radioCategory: "top40",
+            ytCategory: "lofi",
+            musicVolume: 0.45,
+            musicLoop: false,
+            musicShuffle: true,
+            hiddenPanelItems: {},
+        };
+        const settings = { ...DEFAULT_SETTINGS };
+
+        Object.assign(exports, {
+            state,
+            HUMAN_PRESETS,
+            DEFAULT_SETTINGS,
+            settings
+        });
+    });
+
+    // --- module: core/colors.js ---
+    __BC.define("core/colors.js", function (module, exports, require) {
+        // --- COLOR HELPERS ---
+        const hexToRgb = (hex) => {
+            const r = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+            return r ? { r: parseInt(r[1], 16), g: parseInt(r[2], 16), b: parseInt(r[3], 16) } : { r: 0, g: 0, b: 0 };
+        };
+        const rgbToHex = (r, g, b) => "#" + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+        const rgbToHsl = (r, g, b) => {
+            r /= 255; g /= 255; b /= 255;
+            const max = Math.max(r, g, b), min = Math.min(r, g, b);
+            let h, s, l = (max + min) / 2;
+            if (max === min) h = s = 0;
+            else {
+                const d = max - min;
+                s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+                switch (max) {
+                    case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+                    case g: h = (b - r) / d + 2; break;
+                    case b: h = (r - g) / d + 4; break;
+                }
+                h /= 6;
+            }
+            return { h: h * 360, s: s * 100, l: l * 100 };
+        };
+        const hslToRgb = (h, s, l) => {
+            let r, g, b;
+            h /= 360; s /= 100; l /= 100;
+            if (s === 0) r = g = b = l;
+            else {
+                const hue2rgb = (p, q, t) => {
+                    if (t < 0) t += 1;
+                    if (t > 1) t -= 1;
+                    if (t < 1 / 6) return p + (q - p) * 6 * t;
+                    if (t < 1 / 2) return q;
+                    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+                    return p;
+                };
+                const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+                const p = 2 * l - q;
+                r = hue2rgb(p, q, h + 1 / 3);
+                g = hue2rgb(p, q, h);
+                b = hue2rgb(p, q, h - 1 / 3);
+            }
+            return { r: Math.round(r * 255), g: Math.round(g * 255), b: Math.round(b * 255) };
+        };
+
+        Object.assign(exports, {
+            hexToRgb,
+            rgbToHex,
+            rgbToHsl,
+            hslToRgb
+        });
+    });
+
+    // --- module: core/config.js ---
+    __BC.define("core/config.js", function (module, exports, require) {
+        const { state, settings } = require("core/state.js");
+        const getCgInitData = (...args) => require("chess/chessground-adapter.js").getCgInitData(...args);
+        const getCgGameProxy = (...args) => require("chess/chessground-adapter.js").getCgGameProxy(...args);
+
+        // --- CONFIGURATION ---
+        const CONFIG = {
+            BOARD_SEL: ".round__app__board cg-container, .round__app__board cg-board, .puzzle__board cg-container, .puzzle__board cg-board, .puz-board cg-container, .puz-board cg-board, .storm__board cg-container, .storm__board cg-board, .racer__board cg-container, .racer__board cg-board, cg-board, chess-board, wc-chess-board, #board, .board",
+            LOOP_MS: 50,
+
+            API: { MAX_DEPTH: 18, MAX_TIME: 2000 }
+        };
+
+        const _pageWin = (typeof unsafeWindow !== "undefined") ? unsafeWindow : (typeof window !== "undefined" ? window : globalThis);
+        const _sfDbgThrottleMap = {};
+        function sfDbg(tag, data = null) {
+            if (!state._sfDebug) return;
+            try {
+                const ts = (performance.now() / 1000).toFixed(2);
+                if (data !== null && data !== undefined) {
+                    const txt = typeof data === "string" ? data : JSON.stringify(data);
+                    console.log(`[SF-DBG +${ts}s] ${tag} ${txt}`);
+                } else {
+                    console.log(`[SF-DBG +${ts}s] ${tag}`);
+                }
+            } catch (_) {}
+        }
+        function sfDbgThrottle(key, ms, tag, dataFn) {
+            const now = performance.now();
+            if (_sfDbgThrottleMap[key] && (now - _sfDbgThrottleMap[key]) < ms) return;
+            _sfDbgThrottleMap[key] = now;
+            sfDbg(tag, typeof dataFn === "function" ? dataFn() : dataFn);
+        }
+
+        function getScriptVersion() {
+            let raw = "";
+            try {
+                if (typeof GM_info !== "undefined" && GM_info?.script?.version) raw = String(GM_info.script.version);
+                else if (typeof GM !== "undefined" && GM?.info?.script?.version) raw = String(GM.info.script.version);
+            } catch (_) {}
+            raw = raw.trim();
+            if (!raw) return "dev";
+            return /^v/i.test(raw) ? raw : `v${raw}`;
+        }
+
+        function isCgSite() {
+            if (location.hostname.includes("lichess.org")) {
+                if (getNormalizedPath() === "/") return Boolean(document.querySelector(".round__app__board cg-board, main.round"));
+                return Boolean(document.querySelector(".round__app__board cg-board, main.round, .puzzle__board cg-board, .puz-board cg-board, .storm__board cg-board, .racer__board cg-board, cg-board"));
+            }
+            return Boolean(document.querySelector(".round__app__board cg-board, main.round"));
+        }
+
+        function getNormalizedPath() {
+            const raw = (location.pathname || "/").toLowerCase();
+            return raw.replace(/^\/[a-z]{2}(?:-[a-z]{2})?(?=\/|$)/, "") || "/";
+        }
+
+        function isMobileDevice() {
+            try {
+                const ua = navigator.userAgent || "";
+                if (/Android|iPhone|iPad|iPod|Mobile|Kiwi/i.test(ua)) return true;
+                if (window.matchMedia?.("(pointer: coarse)")?.matches && window.innerWidth <= 900) return true;
+            } catch (_) {}
+            return false;
+        }
+
+        function isMobileOrLowRam() {
+            if (isMobileDevice()) return true;
+            try {
+                if (typeof navigator.deviceMemory === "number" && navigator.deviceMemory <= 4) return true;
+            } catch (_) {}
+            return false;
+        }
+
+        function isPuzzlePage() {
+            const p = getNormalizedPath();
+            if (location.hostname.includes("lichess.org")) {
+                if (/^\/(training\/(themes|dashboard)|storm\/dashboard)(\/|$)/.test(p)) return false;
+                return /^\/(training|streak|storm|racer)(\/|$)/.test(p) || Boolean(document.querySelector(".puzzle__board, .puz-board, .racer-app, .storm-app, .storm__board, .racer__board"));
+            }
+            if (/^\/puzzles\/(leaderboard|stats|history)(\/|$)/.test(p)) return false;
+            return /^\/(puzzles|daily|daily-chess-puzzle)(\/|$)/.test(p);
+        }
+
+        function isLichessTrainingNoEnginePage() {
+            return location.hostname.includes("lichess.org") && /^\/(training|streak)(\/|$)/.test(getNormalizedPath());
+        }
+
+        function isLichessTrainingPage() {
+            return location.hostname.includes("lichess.org") && /^\/training(\/|$)/.test(getNormalizedPath());
+        }
+
+        function getLichessTrainingRating() {
+            if (!isLichessTrainingPage()) return null;
+            const el = document.querySelector(".puzzle__side__user__rating strong");
+            if (!el) return null;
+            const m = (el.textContent || "").trim().match(/\d+/);
+            return m ? parseInt(m[0], 10) : null;
+        }
+
+        function isPzStopRatingReached() {
+            if (!settings.pzStopRatingEnabled || !isLichessTrainingPage()) return false;
+            const cur = getLichessTrainingRating();
+            const target = parseInt(settings.pzStopRating, 10) || 0;
+            return cur !== null && target > 0 && cur >= target;
+        }
+
+        function isMultiplayerPuzzlePage() {
+            const p = getNormalizedPath();
+            if (location.hostname.includes("lichess.org")) {
+                return /^\/racer(\/|$)/.test(p) || Boolean(document.querySelector(".racer-app, .racer__board, .racer__race"));
+            }
+            return /^\/puzzles\/battles?(\/|$)/.test(p) || Boolean(document.querySelector(".battle-sidebar-playing-component"));
+        }
+
+        function isMultiplayerMode() {
+            if (isPuzzlePage()) return isMultiplayerPuzzlePage();
+            const p = getNormalizedPath();
+            if (!isCgSite()) {
+                if (/^\/(play\/(computer|bots|coach)|game\/computer|analysis|practice|endgames|lessons|vision|drills|classroom|coach|explorer|solo-chess)(\/|$)/.test(p)) return false;
+            } else {
+                if (/^\/(analysis|editor|practice|study|learn|coordinates)(\/|$)/.test(p)) return false;
+                if (getCgInitData()?.data?.opponent?.ai) return false;
+            }
+            return true;
+        }
+
+        function isSupportedScriptPage() {
+            const p = getNormalizedPath();
+            if (isPuzzlePage()) return true;
+            if (location.hostname.includes("lichess.org")) {
+                if (p === "/") return true;
+                if (/^\/(analysis|editor|study|practice|learn|coordinates|training\/(themes|dashboard)|storm\/dashboard|tv|watch|broadcast|forum|inbox|team|player|account)(\/|$)/.test(p)) return false;
+                return Boolean(document.querySelector(".round__app__board cg-board, main.round cg-board"));
+            }
+            if (p === "/" || /^\/(analysis|practice|endgames|drills|solo-chess|lessons|vision|classroom|explorer|home|stats|settings|messages|friends|clubs|watch|tv|news|articles|forum|events|courses|terms|members|play\/online\/(tournaments|watch)|puzzles\/(leaderboard|stats|history))(\/|$)/.test(p)) return false;
+            return /^\/(play|game|live|challenge)(\/|$)/.test(p) || Boolean(document.querySelector("chess-board, wc-chess-board"));
+        }
+
+        function getActiveDepth() { return isPuzzlePage() ? Math.max(18, parseInt(settings.pzDepth, 10) || 18) : settings.depth; }
+        function isAutoRunOn() { return isPuzzlePage() ? true : Boolean(settings.autoRun); }
+        function isAutoMoveOn() { return isPuzzlePage() ? Boolean(settings.pzAutoMove) : Boolean(settings.autoMove); }
+        function isSimMouseOn() { return !isPuzzlePage() && isAutoMoveOn() && Boolean(settings.simulateMouse); }
+        function isSilentOn() { return isPuzzlePage() ? Boolean(settings.pzSilentMode) : Boolean(settings.silentMode); }
+        function isEvalBarOn() { return isPuzzlePage() ? false : Boolean(settings.showEvalBar); }
+        function getMoveKeybind() { return isPuzzlePage() ? (settings.pzMoveKeybind || "None") : (settings.moveKeybind || "None"); }
+
+        function getActiveGame() {
+            if (isCgSite()) return getCgGameProxy();
+            if (state.board?.isConnected && state.board.game) return state.board.game;
+            const cb = document.querySelector("chess-board#board-primary, wc-chess-board#board-primary, chess-board, wc-chess-board");
+            return cb?.game || null;
+        }
+
+
+        function isBoardFlipped(boardEl) {
+            const b = boardEl || state.board;
+            if (b?.classList?.contains("flipped")) return true;
+            const cgWrap = b?.closest?.(".cg-wrap") || (isCgSite() ? document.querySelector(".round__app__board .cg-wrap, .puzzle__board .cg-wrap, .puz-board .cg-wrap, .storm__board .cg-wrap, .racer__board .cg-wrap, .cg-wrap") : null);
+            if (cgWrap?.classList?.contains("orientation-black")) return true;
+            if (cgWrap?.classList?.contains("orientation-white")) return false;
+            if (isCgSite()) return false;
+            if (!b) return false;
+            const g = getActiveGame();
+            if (g?.getPlayingAs) {
+                const pa = g.getPlayingAs();
+                if (pa === "b" || pa === 2 || pa === "black") return true;
+            }
+            return false;
+        }
+
+        function positionSquareEl(el, alg, boardEl) {
+            if (!isCgSite() || !el || !alg || alg.length < 2) return;
+            const flipped = isBoardFlipped(boardEl);
+            const file = alg.charCodeAt(0) - 97;
+            const rank = parseInt(alg[1], 10) - 1;
+            el.style.left = ((flipped ? (7 - file) : file) * 12.5) + "%";
+            el.style.top = ((flipped ? rank : (7 - rank)) * 12.5) + "%";
+        }
+
+        Object.assign(exports, {
+            CONFIG,
+            _pageWin,
+            _sfDbgThrottleMap,
+            sfDbg,
+            sfDbgThrottle,
+            getScriptVersion,
+            isCgSite,
+            getNormalizedPath,
+            isMobileDevice,
+            isMobileOrLowRam,
+            isPuzzlePage,
+            isLichessTrainingNoEnginePage,
+            isLichessTrainingPage,
+            getLichessTrainingRating,
+            isPzStopRatingReached,
+            isMultiplayerPuzzlePage,
+            isMultiplayerMode,
+            isSupportedScriptPage,
+            getActiveDepth,
+            isAutoRunOn,
+            isAutoMoveOn,
+            isSimMouseOn,
+            isSilentOn,
+            isEvalBarOn,
+            getMoveKeybind,
+            getActiveGame,
+            isBoardFlipped,
+            positionSquareEl
+        });
+    });
+
+    // --- module: core/storage.js ---
+    __BC.define("core/storage.js", function (module, exports, require) {
+        const { getEngineById } = require("engines/registry.js");
+        const { state, DEFAULT_SETTINGS, settings } = require("core/state.js");
+        const { hexToRgb, rgbToHsl } = require("core/colors.js");
+        const { isCgSite } = require("core/config.js");
+
+        // --- SAVE/LOAD HELPERS ---
+        // --- LOCAL STORAGE HELPERS ---
+        function lsGet(key, def) {
+            try { const r = localStorage.getItem(key); if (r !== null) return JSON.parse(r); } catch(_) {}
+            return def;
+        }
+        function lsSet(key, val) {
+            try { localStorage.setItem(key, JSON.stringify(val)); } catch(_) {}
+        }
+
+        function getSiteKey() {
+            const h = (location.hostname || "").toLowerCase();
+            if (h.includes("lichess")) return "cg";
+            if (h.includes("chess.com")) return "cc";
+            return isCgSite() ? "cg" : "cc";
+        }
+
+        const SITE_UI_DEFAULTS = {
+            cc: {
+                menuPosition: "top-right",
+                panel: {
+                    single: { w: "326px", h: "auto", minW: 320 },
+                    double: { w: "560px", h: "auto", minW: 480 },
+                    tabs:   { w: "328px", h: "auto", minW: 320 }
+                },
+                tally: { w: "276px", h: "auto", minW: 240, minH: 180, x: "auto", y: 64, right: 340 }
+            },
+            cg: {
+                menuPosition: "top-right",
+                panel: {
+                    single: { w: "326px", h: "auto", minW: 320 },
+                    double: { w: "560px", h: "auto", minW: 480 },
+                    tabs:   { w: "328px", h: "auto", minW: 320 }
+                },
+                tally: { w: "276px", h: "auto", minW: 240, minH: 180, x: "auto", y: 64, right: 340 }
+            }
+        };
+
+        const SITE_ONLY_KEYS = new Set(["menuPosition"]);
+
+        function gmSave(storageKey, val) {
+            let gmOk = false;
+            try { if (typeof GM_setValue === "function") { GM_setValue(storageKey, val); gmOk = true; } } catch(_) {}
+            if (!gmOk) lsSet(storageKey, val);
+        }
+
+        function saveSetting(key, val) {
+            settings[key] = val;
+            if (MODEL_ONLY_KEYS.has(key)) return;
+            const storageKey = SITE_ONLY_KEYS.has(key) ? `bot_${getSiteKey()}_${key}` : `bot_${key}`;
+            gmSave(storageKey, val);
+        }
+
+        function saveModelSetting(key, val, modelId) {
+            const mid = modelId || settings.localModelId || "sf19_lite";
+            settings[key] = val;
+            gmSave(`m_${mid}_${key}`, val);
+        }
+
+        function loadModelSettings(modelId) {
+            const m = getEngineById(modelId);
+            const d = m.defaults;
+            const g = (k, def) => {
+                let v;
+                try { v = GM_getValue(`m_${modelId}_${k}`); } catch(_) {}
+                if (v !== undefined && v !== null) return v;
+                const lsVal = lsGet(`m_${modelId}_${k}`, def);
+                return (lsVal !== undefined && lsVal !== null) ? lsVal : def;
+            };
+            settings.localHashMB = Number(g("localHashMB", d.hashMB ?? 64)) || 64;
+            settings.localMoveOverhead = Number(g("localMoveOverhead", d.moveOverhead ?? 100));
+            if (Number.isNaN(settings.localMoveOverhead)) settings.localMoveOverhead = 100;
+            settings.localSkillLevel = Number(g("localSkillLevel", d.skillLevel ?? 20));
+            if (Number.isNaN(settings.localSkillLevel)) settings.localSkillLevel = 20;
+            settings.localLimitStrength = Boolean(g("localLimitStrength", d.limitStrength ?? false));
+            settings.localElo = Number(g("localElo", d.elo ?? 3190)) || 3190;
+            settings.localShowWDL = Boolean(g("localShowWDL", d.showWDL ?? false));
+            settings.localMinThinkTime = Number(g("localMinThinkTime", d.minThinkTime ?? 20));
+            if (Number.isNaN(settings.localMinThinkTime)) settings.localMinThinkTime = 20;
+            settings.localSlowMover = Number(g("localSlowMover", d.slowMover ?? 100)) || 100;
+            settings.localContempt = Number(g("localContempt", d.contempt ?? 24));
+            if (Number.isNaN(settings.localContempt)) settings.localContempt = 24;
+            settings.localMaiaElo = Math.min(2600, Math.max(600, Number(g("localMaiaElo", d.maiaElo ?? 1500)) || 1500));
+            const rawTemp = Number(g("localMaiaTemp", d.maiaTemp ?? 0.0));
+            settings.localMaiaTemp = Number.isNaN(rawTemp) ? 0.0 : Math.min(1.5, Math.max(0.0, rawTemp));
+            const rawTopP = Number(g("localMaiaTopP", d.maiaTopP ?? 0.95));
+            settings.localMaiaTopP = Number.isNaN(rawTopP) ? 0.95 : Math.min(1.0, Math.max(0.1, rawTopP));
+        }
+
+        // Keys managed exclusively by loadModelSettings — do not load via bot_ prefix
+        const MODEL_ONLY_KEYS = new Set([
+            "localHashMB","localMoveOverhead","localSkillLevel","localLimitStrength",
+            "localElo","localShowWDL","localMinThinkTime","localSlowMover","localContempt",
+            "localMaiaElo","localMaiaTemp","localMaiaTopP"
+        ]);
+
+        function loadSettings() {
+            const site = getSiteKey();
+            Object.keys(DEFAULT_SETTINGS).forEach((k) => {
+                // Skip model-specific keys — loadModelSettings() handles them
+                if (MODEL_ONLY_KEYS.has(k)) return;
+                const storageKey = SITE_ONLY_KEYS.has(k) ? `bot_${site}_${k}` : `bot_${k}`;
+                let saved;
+                // Try GM storage first
+                try { saved = GM_getValue(storageKey); } catch(_) {}
+                // null is treated as missing (some GM implementations return null)
+                if (saved === undefined || saved === null) {
+                    saved = undefined;
+                    // Fall back to localStorage
+                    try { const raw = localStorage.getItem(storageKey); if (raw !== null) saved = JSON.parse(raw); } catch(_) {}
+                }
+                if (saved !== undefined && saved !== null) {
+                    settings[k] = saved;
+                } else if (SITE_ONLY_KEYS.has(k) && SITE_UI_DEFAULTS[site]?.[k] !== undefined) {
+                    settings[k] = SITE_UI_DEFAULTS[site][k];
+                }
+            });
+            if (settings.engineMode === "sfonline") settings.engineMode = "cloud";
+            let gmBox, gmArr;
+            try { gmBox = GM_getValue("bot_showDefenseBoxes"); } catch(_) {}
+            try { gmArr = GM_getValue("bot_showThreatArrows"); } catch(_) {}
+            const lsBox = lsGet("bot_showDefenseBoxes", undefined);
+            const lsArr = lsGet("bot_showThreatArrows", undefined);
+            if ((gmBox === undefined || gmBox === null) && lsBox === undefined && (settings.pieceDefenseDisplay === "boxes" || settings.pieceDefenseDisplay === "both")) {
+                settings.showDefenseBoxes = true;
+            }
+            if ((gmArr === undefined || gmArr === null) && lsArr === undefined && (settings.pieceDefenseDisplay === "arrows" || settings.pieceDefenseDisplay === "both")) {
+                settings.showThreatArrows = true;
+            }
+            try {
+                const hasSavedScramble = GM_getValue("bot_scrambleMode") !== undefined && GM_getValue("bot_scrambleMode") !== null;
+                if (!hasSavedScramble && localStorage.getItem("bot_scrambleMode") === null && settings.humanMode) {
+                    settings.scrambleMode = true;
+                }
+            } catch (_) {}
+            try {
+                const hasMinQ = GM_getValue("bot_autoQueueMinDelay") !== undefined && GM_getValue("bot_autoQueueMinDelay") !== null;
+                if (!hasMinQ && localStorage.getItem("bot_autoQueueMinDelay") === null && settings.autoQueueDelay && settings.autoQueueDelay !== 2) {
+                    settings.autoQueueMinDelay = Math.max(0.5, Number(settings.autoQueueDelay) || 2);
+                    settings.autoQueueMaxDelay = Math.max(settings.autoQueueMinDelay, Number(settings.autoQueueDelay) || 2);
+                }
+            } catch (_) {}
+            loadModelSettings(settings.localModelId || "sf19_lite");
+            let savedQCount;
+            try { savedQCount = GM_getValue("bot_autoQueuePlayedCount"); } catch(_) {}
+            if (savedQCount === undefined || savedQCount === null) savedQCount = lsGet("bot_autoQueuePlayedCount", 0);
+            state.autoQueuePlayedCount = settings.autoQueue ? Math.max(0, parseInt(savedQCount, 10) || 0) : 0;
+            if (!settings.autoQueue) gmSave("bot_autoQueuePlayedCount", 0);
+            state.uiVisible = !settings.uiHidden;
+            // Init HSL from loaded highlightColor so color picker is correct on first load
+            try {
+                const _hsl = rgbToHsl(...Object.values(hexToRgb(settings.highlightColor || "#00eeff")));
+                state.h = _hsl.h; state.s = _hsl.s; state.l = _hsl.l;
+            } catch(_) { state.h = 185; state.s = 100; state.l = 50; }
+        }
+
+        Object.assign(exports, {
+            lsGet,
+            lsSet,
+            getSiteKey,
+            SITE_UI_DEFAULTS,
+            SITE_ONLY_KEYS,
+            gmSave,
+            saveSetting,
+            saveModelSetting,
+            loadModelSettings,
+            MODEL_ONLY_KEYS,
+            loadSettings
+        });
+    });
+
+})();

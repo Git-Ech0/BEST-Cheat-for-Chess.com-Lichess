@@ -1,0 +1,35 @@
+{
+  "name": "best-cheat-for-chess-lichess",
+  "version": "17.6.2",
+  "private": true,
+  "description": "Modular source repository for BEST Cheat for Chess.com & Lichess (Stockfish 19, Maia-3 & Humanization) with GreasyFork loader integration.",
+  "license": "UNLICENSED",
+  "author": "Ech0",
+  "homepage": "https://github.com/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess#readme",
+  "bugs": {
+    "url": "https://github.com/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess.git"
+  },
+  "keywords": [
+    "chess",
+    "chesscom",
+    "lichess",
+    "stockfish",
+    "maia3",
+    "userscript",
+    "tampermonkey"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:check": "node scripts/build.mjs --check",
+    "dev": "node scripts/dev-server.mjs",
+    "test": "node --test tests/*.test.js",
+    "release": "node scripts/release.mjs"
+  }
+}

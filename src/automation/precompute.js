@@ -1,0 +1,620 @@
+const { getEngineById } = require("../engines/registry.js");
+const { state, settings } = require("../core/state.js");
+const { isPuzzlePage, isAutoMoveOn, isSimMouseOn, getActiveGame } = require("../core/config.js");
+const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
+const { ChessMini } = require("../chess/chess-mini.js");
+const { getClockTimesMs, isValidStandardFen } = require("../analysis/clocks.js");
+const { isLiveGameActive } = require("../visuals/visual-manager.js");
+const { SimCursor } = require("../visuals/sim-cursor.js");
+const { PV } = require("../visuals/pv-multibest.js");
+const { gmRequest } = require("../engines/cache-download.js");
+const { seeCapture } = require("../engines/grader.js");
+const { analyzeMoveFeatures, getLatestEvalForYou, computeAutoSkillElo } = require("../analysis/human-gradient.js");
+const { getScrambleConfig, isUserTurn } = require("../analysis/dispatch.js");
+const { getActiveBoardEl, dispatchBoardHoverMove, dispatchBoardHoverRelease, deselectBoardSelection, isStartPosFen, hasActivePremove, startHoverMove, tryPremoveMove } = require("./hover-premove.js");
+
+function cancelOppTurnPrecompute() {
+    state._precomputeGen = (state._precomputeGen || 0) + 1;
+    state._cgPremoveRetried = false;
+    if (state._precomputeLocalJob) {
+        const j = state._precomputeLocalJob;
+        state._precomputeLocalJob = null;
+        try { if (state.localEngine) state.localEngine.postMessage("stop"); } catch (_) {}
+        if (j.resolve) j.resolve(null);
+    }
+    if (state._precomputeGraderJob) {
+        const gj = state._precomputeGraderJob;
+        state._precomputeGraderJob = null;
+        if (gj.resolve) gj.resolve(null);
+    }
+    if (state._maiaPrecomputeReq) {
+        const mr = state._maiaPrecomputeReq;
+        state._maiaPrecomputeReq = null;
+        if (mr.resolve) mr.resolve(null);
+    }
+    if (state._precomputeCloudReq) {
+        try { state._precomputeCloudReq.abort(); } catch (_) {}
+        state._precomputeCloudReq = null;
+    }
+    if (state._premoveState) {
+        const pm = state._premoveState;
+        pm.aborted = true;
+        if (pm.stepTimer) clearTimeout(pm.stepTimer);
+        if (pm.verifyTimer) clearTimeout(pm.verifyTimer);
+        state._premoveState = null;
+        SimCursor._moveGen = (SimCursor._moveGen || 0) + 1;
+        if (pm.pressed && pm.boardEl && pm.fromPt) {
+            pm.pressed = false;
+            dispatchBoardHoverMove(pm.boardEl, pm.fromPt, 1);
+            dispatchBoardHoverRelease(pm.boardEl, pm.fromPt, null);
+            deselectBoardSelection(pm.boardEl, pm.fromSq || null, pm.fromPt);
+        }
+        SimCursor.setDragging(false);
+        SimCursor.active = false;
+    }
+}
+
+function probeLocalSfPrecompute(fenStr, depth, gen) {
+    return new Promise((resolve) => {
+        if (gen !== state._precomputeGen || !state.localEngine || state.engineStatus !== "ready" || state.isLocalSearching || state.isThinking || state._pendingFenceToken) {
+            resolve(null);
+            return;
+        }
+        const job = { resolve, cp1: null, cp2: null };
+        state._precomputeLocalJob = job;
+        state.isLocalSearching = true;
+        if (state._lastMultiPV !== 1) {
+            state.localEngine.postMessage("setoption name MultiPV value 1");
+            state._lastMultiPV = 1;
+        }
+        state.localEngine.postMessage(`position fen ${fenStr}`);
+        state.localEngine.postMessage(`go depth ${depth}`);
+    });
+}
+
+function probeGraderPrecompute(fenStr, depth, gen) {
+    return new Promise((resolve) => {
+        if (gen !== state._precomputeGen || !state.graderEngine || !state.graderReady || state.graderSearching) {
+            resolve(null);
+            return;
+        }
+        const job = { resolve, cp1: null, cp2: null };
+        state._precomputeGraderJob = job;
+        state.graderSearching = true;
+        state.graderEngine.postMessage(`position fen ${fenStr}`);
+        state.graderEngine.postMessage(`go depth ${depth}`);
+    });
+}
+
+function probeMaiaPrecompute(fenStr, gen) {
+    return new Promise((resolve) => {
+        if (gen !== state._precomputeGen || !state.localEngine || state.engineStatus !== "ready") {
+            resolve(null);
+            return;
+        }
+        const reqId = (state._maiaReqId = (state._maiaReqId || 0) + 1);
+        state._maiaPrecomputeReq = { reqId, resolve };
+        let elo = Math.min(2600, Math.max(600, Number(settings.localMaiaElo) || 1500));
+        if (settings.autoSkill) {
+            elo = Math.min(2600, Math.max(600, computeAutoSkillElo(getLatestEvalForYou(fenStr))));
+        }
+        const priorFens = Array.isArray(state.fenHistory)
+            ? state.fenHistory.filter(f => f && f !== fenStr && isValidStandardFen(f)).slice(-6)
+            : [];
+        state.localEngine.postMessage({ type: "predict", reqId, fen: fenStr, priorFens, selfElo: elo, oppoElo: elo });
+    });
+}
+
+function probeCloudPrecompute(fenStr, depth, gen, fastScr = false) {
+    return new Promise((resolve) => {
+        if (gen !== state._precomputeGen) { resolve(null); return; }
+        let done = false;
+        const finish = (v) => { if (!done) { done = true; state._precomputeCloudReq = null; resolve(v); } };
+        try {
+            const req = gmRequest({
+                method: "POST",
+                url: "https://chess-api.com/v1",
+                headers: { "Content-Type": "application/json" },
+                data: JSON.stringify({ fen: fenStr, depth: fastScr ? Math.min(9, Math.max(5, depth)) : Math.min(12, Math.max(6, depth)), maxThinkingTime: fastScr ? 20 : 40, taskId: Math.random().toString(36).slice(2) }),
+                timeout: fastScr ? 450 : 1400,
+                onload: (res) => {
+                    if (gen !== state._precomputeGen || res.status !== 200) { finish(null); return; }
+                    try {
+                        const j = JSON.parse(res.responseText);
+                        const it = Array.isArray(j) ? j[0] : j;
+                        const mv = it?.move || it?.bestmove || it?.lan || null;
+                        const cp = (typeof it?.centipawns === "number") ? it.centipawns : (it?.eval !== undefined ? Math.round(parseFloat(it.eval) * 100) : null);
+                        const cont = Array.isArray(it?.continuationArr) ? it.continuationArr : [];
+                        const pv = cont.length ? (cont[0] === mv ? cont : [mv, ...cont]) : (mv ? [mv] : []);
+                        finish(mv ? { move: mv, cp1: cp, cp2: null, pv } : null);
+                    } catch (_) { finish(null); }
+                },
+                onerror: () => finish(null),
+                ontimeout: () => finish(null)
+            });
+            state._precomputeCloudReq = req;
+        } catch (_) { finish(null); }
+    });
+}
+
+async function runOppTurnPrecompute(oppFen, gen) {
+    if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
+    let cmOpp;
+    try { cmOpp = new ChessMini(oppFen); } catch (_) { return; }
+    const oppLegals = cmOpp.genLegalMoves();
+    if (!oppLegals.length) return;
+
+    const perf = settings.localPerfPreset || "standard";
+    if (perf === "low") return;
+
+    const curOppParts = oppFen.split(" ");
+    const curOppPly = ((parseInt(curOppParts[5], 10) || 1) - 1) * 2 + (curOppParts[1] === "b" ? 1 : 0);
+    if (curOppPly === 0) return;
+    const pliesSinceHover = curOppPly - (state._lastHoverPly ?? -10);
+
+    const isOnnx = settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx";
+    const hasLocalSf = (settings.engineMode === "local" && !isOnnx && state.engineStatus === "ready" && state.localEngine) || (state.graderReady && state.graderEngine);
+    const pmClocks = getClockTimesMs(getActiveGame(), oppFen);
+    const pmMyTurn = curOppParts[1] === "w" ? "b" : "w";
+    const pmMyMs = pmClocks ? (pmMyTurn === "w" ? pmClocks.wMs : pmClocks.bMs) : 60000;
+    const scrPm = getScrambleConfig();
+    const isScrPm = Boolean(settings.scrambleMode && pmClocks && pmMyMs <= scrPm.threshMs);
+    const canPremoveRun = Boolean(settings.autoPremove && isAutoMoveOn() && (!settings.premoveScrambleOnly || isScrPm));
+    const canHoverRun = Boolean(!document.hidden && settings.autoHover && isSimMouseOn() && !state._premovePlaced && pliesSinceHover >= (oppLegals.length <= 2 ? 2 : 4));
+    if (!canPremoveRun && !canHoverRun) return;
+    const pmMatCount = (curOppParts[0] || "").replace(/[^qrbnpQRBNP]/g, "").length;
+    const isEndgamePm = pmMatCount <= 10;
+
+    const oppB64 = fenToBoard64(oppFen);
+    const oppSide = cmOpp.turn;
+    const mySide = oppSide === "w" ? "b" : "w";
+    const hasOurPieceAt = (sq) => {
+        if (!oppB64 || !sq || sq.length < 2) return false;
+        const idx = (8 - parseInt(sq[1], 10)) * 8 + (sq.charCodeAt(0) - 97);
+        if (idx < 0 || idx > 63) return false;
+        const ch = oppB64[idx];
+        return ch !== "." && (mySide === "w" ? ch === ch.toUpperCase() : ch === ch.toLowerCase());
+    };
+
+    const plannedOpp = (Array.isArray(state.plannedPV) && state.plannedPV[0]) ? state.plannedPV[0].slice(0, 4) : null;
+    const plannedReply = (Array.isArray(state.plannedPV) && state.plannedPV[1]) ? state.plannedPV[1] : null;
+    const oppReplies = oppLegals.map(m => {
+        const u = m.from + m.to + (m.promotion || "");
+        const p = new ChessMini(oppFen);
+        p.commitMove(m);
+        const nf = p.fen();
+        const isRecapToLast = Boolean(state.lastOurTo && u.slice(2, 4) === state.lastOurTo);
+        let prio = 0;
+        if (plannedOpp && u.slice(0, 4) === plannedOpp) prio += 100;
+        if (isRecapToLast) prio += 90;
+        const feat = oppB64 ? analyzeMoveFeatures(u, oppB64, oppSide, state.lastOurTo) : null;
+        if (feat?.givesCheck) prio += 50;
+        if (feat?.isCapture) prio += 25 + (feat.capVal || 0);
+        return { uci: u, nextFen: nf, prio, isRecapToLast, isPlanned: Boolean(plannedOpp && u.slice(0, 4) === plannedOpp) };
+    }).sort((a, b) => b.prio - a.prio);
+
+    const waitFlagClear = async (chkFn, maxMs = 90) => {
+        const t0 = performance.now();
+        while (chkFn() && (performance.now() - t0) < maxMs) {
+            if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame())) return false;
+            await new Promise(r => setTimeout(r, 10));
+        }
+        return !chkFn();
+    };
+
+    const isValidPremoveGeometry = (b64, uci) => {
+        if (!b64 || !uci || uci.length < 4) return false;
+        if (uci.length > 4 && uci[4].toLowerCase() !== "q") return false;
+        const ff = uci.charCodeAt(0) - 97, fr = 8 - parseInt(uci[1], 10);
+        const tf = uci.charCodeAt(2) - 97, tr = 8 - parseInt(uci[3], 10);
+        if (ff < 0 || ff > 7 || fr < 0 || fr > 7 || tf < 0 || tf > 7 || tr < 0 || tr > 7) return false;
+        if (ff === tf && fr === tr) return false;
+        const ch = b64[fr * 8 + ff];
+        if (!ch || ch === ".") return false;
+        const mine = (mySide === "w") ? (ch === ch.toUpperCase()) : (ch === ch.toLowerCase());
+        if (!mine) return false;
+        const p = ch.toLowerCase();
+        const df = Math.abs(tf - ff), dr = Math.abs(tr - fr);
+        if (p === "p") {
+            const fwd = (mySide === "w") ? (fr - tr) : (tr - fr);
+            const startR = (mySide === "w") ? 6 : 1;
+            return (df === 0 && (fwd === 1 || (fr === startR && fwd === 2))) || (df === 1 && fwd === 1);
+        }
+        if (p === "n") return (df === 1 && dr === 2) || (df === 2 && dr === 1);
+        if (p === "b") return df === dr;
+        if (p === "r") return df === 0 || dr === 0;
+        if (p === "q") return df === dr || df === 0 || dr === 0;
+        if (p === "k") return (df <= 1 && dr <= 1) || (dr === 0 && df === 2 && ff === 4);
+        return false;
+    };
+
+    const pickInstantHeuristicPremove = (targetFen, oppMoveToSq) => {
+        try {
+            const cm = new ChessMini(targetFen);
+            const legals = cm.genLegalMoves();
+            if (!legals.length) return null;
+            const tb64 = cm.b;
+            const pVals = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+            let bestU = null, bestSc = -1e9;
+            for (const m of legals) {
+                const u = m.from + m.to + (m.promotion || "");
+                if (!isValidPremoveGeometry(oppB64, u)) continue;
+                const capCh = tb64[m.toIdx];
+                const capV = capCh !== "." ? (pVals[capCh.toLowerCase()] || 0) : 0;
+                const pcV = pVals[m.piece] || 0;
+                let sc = 0;
+                if (oppMoveToSq && m.to === oppMoveToSq) sc += 80 + capV * 10;
+                else if (capV > 0) sc += 40 + (capV - pcV * 0.4) * 8;
+                if (m.piece === "p") sc += (mySide === "w" ? (7 - m.fromR) : m.fromR) * 3;
+                else if (m.piece === "k" && Math.abs((m.toIdx % 8) - m.fromF) === 2) sc += 30;
+                else if (m.piece === "k") sc -= 18;
+                const simB = cm.applySim(m);
+                const oppKIdx = simB.indexOf(mySide === "w" ? "k" : "K");
+                if (oppKIdx >= 0 && isAttackedBy(simB, oppKIdx, mySide === "w")) sc += 22;
+                if (pcV >= 3 && seeCapture(simB, m.toIdx, mySide !== "w") > capV) sc -= (pcV * 12);
+                if (sc > bestSc) { bestSc = sc; bestU = u; }
+            }
+            return bestU;
+        } catch (_) { return null; }
+    };
+
+    const probeBestMove = async (fenStr, depth = 7) => {
+        if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame())) return null;
+        if (isOnnx && state.localEngine && state.engineStatus === "ready") {
+            return await probeMaiaPrecompute(fenStr, gen);
+        }
+        if (settings.engineMode === "local" && !isOnnx && state.localEngine && state.engineStatus === "ready") {
+            if ((state.isLocalSearching || state._pendingFenceToken) && isScrPm) {
+                await waitFlagClear(() => state.isLocalSearching || state._pendingFenceToken, 95);
+            }
+            if (!state.isLocalSearching && !state.isThinking && !state._pendingFenceToken) {
+                return await probeLocalSfPrecompute(fenStr, depth, gen);
+            }
+        }
+        if (state.graderReady && state.graderEngine) {
+            if (state.graderSearching && isScrPm) {
+                state.graderAborted = true;
+                state.graderStopSent = true;
+                try { state.graderEngine.postMessage("stop"); } catch (_) {}
+                await waitFlagClear(() => state.graderSearching, 70);
+            }
+            if (!state.graderSearching) {
+                return await probeGraderPrecompute(fenStr, depth, gen);
+            }
+        }
+        if (settings.engineMode === "cloud") {
+            return await probeCloudPrecompute(fenStr, isScrPm ? Math.min(6, depth + 1) : Math.min(10, depth + 2), gen, isScrPm);
+        }
+        return null;
+    };
+
+    const isDrawRepetition = (move, fenAfterOpp, oppToSq, cpEst) => {
+        if (cpEst !== null && cpEst < -90) return false;
+        const bNext = fenToBoard64(fenAfterOpp);
+        const sNext = fenAfterOpp.split(" ")[1] || "w";
+        return Boolean(bNext && analyzeMoveFeatures(move, bNext, sNext, oppToSq).repCount >= 2);
+    };
+
+    const pValMapPm = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+    const isPremoveTacticallySafe = (candMove, targetFen, checkReplies = oppReplies, topOppRef = null, allowConditionalCapture = false) => {
+        if (!candMove || candMove.length < 4 || !hasOurPieceAt(candMove.slice(0, 2))) return false;
+        if (candMove.length > 4 && candMove[4].toLowerCase() !== "q") return false;
+        let legalOnTarget = false;
+        try { legalOnTarget = Boolean(new ChessMini(targetFen).moveUCI(candMove)); } catch (_) {}
+        if (!legalOnTarget) return false;
+
+        const fromF = candMove.charCodeAt(0) - 97, fromR = 8 - parseInt(candMove[1], 10);
+        const toF = candMove.charCodeAt(2) - 97, toR = 8 - parseInt(candMove[3], 10);
+        const fromIdx = fromR * 8 + fromF, toIdx = toR * 8 + toF;
+        if (fromIdx < 0 || fromIdx > 63 || toIdx < 0 || toIdx > 63) return false;
+
+        if (!isValidPremoveGeometry(oppB64, candMove)) return false;
+
+        const oppIsW = (oppSide === "w");
+        const movedRaw = oppB64 ? oppB64[fromIdx] : ".";
+        const movedVal = pValMapPm[movedRaw.toLowerCase()] || 0;
+        const forcingSet = new Set();
+        if (topOppRef) forcingSet.add(topOppRef);
+        for (const fr of oppReplies) {
+            if (forcingSet.size >= 5) break;
+            if (fr.isRecapToLast || fr.prio >= 25) forcingSet.add(fr);
+        }
+
+        for (const r of checkReplies) {
+            let cmAfter;
+            try {
+                cmAfter = new ChessMini(r.nextFen);
+                if (!cmAfter.moveUCI(candMove)) continue;
+            } catch (_) { continue; }
+
+            const bBefore = fenToBoard64(r.nextFen);
+            const bAfter = fenToBoard64(cmAfter.fen());
+            if (!bBefore || !bAfter) return false;
+
+            const movedCh = bBefore[fromIdx].toLowerCase();
+            const capCh = bBefore[toIdx];
+            const isEP = (movedCh === "p" && fromF !== toF && capCh === ".");
+            const capVal = isEP ? 1 : (pValMapPm[capCh.toLowerCase()] || 0);
+            const destLoss = seeCapture(bAfter, toIdx, oppIsW) - capVal;
+
+            if (movedVal >= 3) {
+                if (capVal > 0 && destLoss >= 1) return false;
+                if (destLoss >= 2) return false;
+            } else if (capVal > 0 && destLoss >= 1) {
+                return false;
+            }
+
+            if (forcingSet.has(r)) {
+                for (let idx = 0; idx < 64; idx++) {
+                    if (idx === toIdx) continue;
+                    const ch = bAfter[idx];
+                    if (ch === "." || ch.toLowerCase() === "k") continue;
+                    const mine = (mySide === "w") ? (ch === ch.toUpperCase()) : (ch === ch.toLowerCase());
+                    if (!mine) continue;
+                    const pv = pValMapPm[ch.toLowerCase()] || 0;
+                    if (pv < 3) continue;
+                    const seeAfter = seeCapture(bAfter, idx, oppIsW);
+                    if (seeAfter >= 2) {
+                        const seeBeforeReply = (bBefore[idx] === ch) ? seeCapture(bBefore, idx, oppIsW) : 0;
+                        if (seeAfter > seeBeforeReply) return false;
+                    }
+                }
+            }
+        }
+        return true;
+    };
+
+    if (canPremoveRun && !state._premovePlaced && !state._premovePending && state._pmAttemptedOppFen !== oppFen && !hasActivePremove(getActiveBoardEl())) {
+        const isFullSend = Boolean(isScrPm && settings.scramblePremoveMode === "fullsend");
+        const probeDepth = isScrPm ? (isFullSend ? 3 : 4) : 7;
+
+        // 1) Forced single reply -> instant premove
+        if (oppReplies.length === 1) {
+            const onlyRes = await probeBestMove(oppReplies[0].nextFen, isScrPm ? 4 : 9);
+            if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
+            if (onlyRes?.move && hasOurPieceAt(onlyRes.move.slice(0, 2)) && !isDrawRepetition(onlyRes.move, oppReplies[0].nextFen, oppReplies[0].uci.slice(2, 4), onlyRes.cp1)) {
+                let okOnly = false;
+                try { okOnly = Boolean(new ChessMini(oppReplies[0].nextFen).moveUCI(onlyRes.move)); } catch (_) {}
+                if (okOnly) {
+                    tryPremoveMove(onlyRes.move, oppFen);
+                    return;
+                }
+            }
+        }
+
+        // 2) Instant 0ms Scramble / Planned-PV Fast Path (uses already-computed PV without extra search lag)
+        const recapReplies = oppReplies.filter(r => r.isRecapToLast);
+        if (isScrPm && plannedOpp && plannedReply && curOppPly >= 2) {
+            const pOppEntry = oppReplies.find(r => r.isPlanned);
+            if (pOppEntry) {
+                let pOk = false;
+                try { pOk = Boolean(new ChessMini(pOppEntry.nextFen).moveUCI(plannedReply)); } catch (_) {}
+                if (pOk && hasOurPieceAt(plannedReply.slice(0, 2)) && !isDrawRepetition(plannedReply, pOppEntry.nextFen, pOppEntry.uci.slice(2, 4), 0)) {
+                    const plausibleSet = [pOppEntry, ...oppReplies.filter(r => r !== pOppEntry && (r.isRecapToLast || r.prio >= 45)).slice(0, 3)];
+                    if (isFullSend || isPremoveTacticallySafe(plannedReply, pOppEntry.nextFen, plausibleSet, pOppEntry, true)) {
+                        tryPremoveMove(plannedReply, oppFen);
+                        return;
+                    }
+                }
+            }
+        }
+
+        // 3) Self-cancelling Recapture Premove onto our last moved square (only executes if opp captures there)
+        if (recapReplies.length >= 1 && !isFullSend) {
+            const r0 = recapReplies[0];
+            let pRecapOk = false;
+            if (plannedOpp && r0.uci.slice(0, 4) === plannedOpp && plannedReply && plannedReply.slice(2, 4) === state.lastOurTo) {
+                try { pRecapOk = Boolean(new ChessMini(r0.nextFen).moveUCI(plannedReply)); } catch (_) {}
+            }
+            const recapCand = pRecapOk
+                ? { move: plannedReply, cp1: 0 }
+                : await probeBestMove(r0.nextFen, probeDepth);
+            if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
+            if (recapCand?.move && recapCand.move.slice(2, 4) === state.lastOurTo &&
+                isPremoveTacticallySafe(recapCand.move, r0.nextFen, recapReplies, r0, true) &&
+                !isDrawRepetition(recapCand.move, r0.nextFen, r0.uci.slice(2, 4), recapCand.cp1)) {
+                tryPremoveMove(recapCand.move, oppFen);
+                return;
+            }
+        }
+
+        // 4) Small forced / endgame subset (check top plausible replies instead of all 35+ garbage moves)
+        const smallCap = hasLocalSf ? (isScrPm ? 8 : 6) : 3;
+        if (!isFullSend && oppReplies.length <= smallCap) {
+            const seed = oppReplies[0];
+            const firstRes = await probeBestMove(seed.nextFen, probeDepth);
+            if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
+            const candMove = firstRes?.move;
+            const checkSubset = isScrPm ? oppReplies.slice(0, 4) : oppReplies;
+            if (candMove && isPremoveTacticallySafe(candMove, seed.nextFen, checkSubset, seed, true) && !isDrawRepetition(candMove, seed.nextFen, seed.uci.slice(2, 4), firstRes.cp1)) {
+                let allGood = true;
+                if (!isScrPm) {
+                    for (let i = 1; i < Math.min(4, oppReplies.length); i++) {
+                        const r = oppReplies[i];
+                        let legalHere = false;
+                        try { legalHere = Boolean(new ChessMini(r.nextFen).moveUCI(candMove)); } catch (_) {}
+                        if (!legalHere) { allGood = false; break; }
+                        const res = await probeBestMove(r.nextFen, probeDepth);
+                        if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
+                        if (!res?.move || res.move !== candMove || isDrawRepetition(candMove, r.nextFen, r.uci.slice(2, 4), res.cp1)) {
+                            allGood = false;
+                            break;
+                        }
+                    }
+                }
+                if (allGood) {
+                    tryPremoveMove(candMove, oppFen);
+                    return;
+                }
+            }
+        }
+
+        // 5) High-frequency Scramble (Smart vs Full Send) & Endgame Premove (single-search PV extraction)
+        const allowAggressivePm = Boolean(isScrPm || (isEndgamePm && oppReplies.length <= 16) || (plannedOpp && plannedReply));
+        const minPmPly = isScrPm ? 2 : 4;
+        if (allowAggressivePm && curOppPly >= minPmPly) {
+            let topOpp = oppReplies.find(r => r.isPlanned) || null;
+            let directReplyMove = null;
+            let directCp = 0;
+
+            if (!topOpp && oppReplies.length > 1) {
+                const oppPred = await probeBestMove(oppFen, isScrPm ? (hasLocalSf ? 5 : 7) : 6);
+                if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
+                if (oppPred?.move) {
+                    topOpp = oppReplies.find(r => r.uci === oppPred.move) || oppReplies.find(r => r.uci.slice(0, 4) === oppPred.move.slice(0, 4)) || null;
+                    if (topOpp && Array.isArray(oppPred.pv) && oppPred.pv.length >= 2 && oppPred.pv[0]?.slice(0, 4) === topOpp.uci.slice(0, 4)) {
+                        directReplyMove = oppPred.pv[1];
+                        directCp = oppPred.cp1 ?? 0;
+                        state.plannedPV = oppPred.pv.slice();
+                    }
+                }
+            }
+            if (!topOpp) topOpp = recapReplies[0] || oppReplies[0];
+
+            let candMove = directReplyMove;
+            let candCp = directCp;
+            if (!candMove && topOpp.isPlanned && plannedReply) {
+                try {
+                    if (new ChessMini(topOpp.nextFen).moveUCI(plannedReply)) candMove = plannedReply;
+                } catch (_) {}
+            }
+            if (!candMove) {
+                const candRes = await probeBestMove(topOpp.nextFen, isScrPm ? 4 : 6);
+                if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
+                candMove = candRes?.move || null;
+                candCp = candRes?.cp1 ?? 0;
+            }
+            if (!candMove && isScrPm && (isFullSend || pmMyMs <= 6500)) {
+                candMove = pickInstantHeuristicPremove(topOpp.nextFen, topOpp.uci.slice(2, 4));
+            }
+            if (candMove && isValidPremoveGeometry(oppB64, candMove) && !isDrawRepetition(candMove, topOpp.nextFen, topOpp.uci.slice(2, 4), candCp)) {
+                const isSelfCancelRecap = Boolean(state.lastOurTo && candMove.slice(2, 4) === state.lastOurTo);
+                if (isSelfCancelRecap && (isFullSend || isPremoveTacticallySafe(candMove, topOpp.nextFen, recapReplies.length ? recapReplies : [topOpp], topOpp, true))) {
+                    tryPremoveMove(candMove, oppFen);
+                    return;
+                }
+                if (isFullSend) {
+                    tryPremoveMove(candMove, oppFen);
+                    return;
+                }
+                const plausibleReplies = [topOpp, ...oppReplies.filter(r => r !== topOpp && (r.isRecapToLast || r.prio >= 45)).slice(0, isScrPm ? 3 : 4)];
+                if (isPremoveTacticallySafe(candMove, topOpp.nextFen, plausibleReplies, topOpp, true)) {
+                    const safeForPremove = isScrPm || isEndgamePm;
+                    if (safeForPremove) {
+                        tryPremoveMove(candMove, oppFen);
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    if (!canHoverRun || state._premovePlaced) return;
+    const hoverStartAt = performance.now();
+
+    // Selective expected-line hover from our already-calculated PV
+    if (plannedOpp && plannedReply && hasOurPieceAt(plannedReply.slice(0, 2))) {
+        const pEntry = oppReplies.find(r => r.isPlanned);
+        if (pEntry) {
+            const pHoverProb = pEntry.isRecapToLast ? 0.36 : 0.16;
+            if (Math.random() <= pHoverProb) {
+                let pLegal = false;
+                try { pLegal = Boolean(new ChessMini(pEntry.nextFen).moveUCI(plannedReply)); } catch (_) {}
+                if (pLegal && !isDrawRepetition(plannedReply, pEntry.nextFen, pEntry.uci.slice(2, 4), 0)) {
+                    const expectedBoards = new Set([pEntry.nextFen.split(" ")[0]]);
+                    const hoverDelay = pEntry.isRecapToLast
+                        ? Math.round(Math.min(420, Math.max(170, SimCursor._logNorm(245, 0.25))))
+                        : Math.round(Math.min(560, Math.max(210, SimCursor._logNorm(320, 0.28))));
+                    setTimeout(() => {
+                        if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn() || !settings.autoHover) return;
+                        state._lastHoverPly = curOppPly;
+                        startHoverMove(plannedReply, oppFen, { isUnconditional: false, expectedNextFens: expectedBoards });
+                    }, hoverDelay);
+                    return;
+                }
+            }
+        }
+    }
+
+    // Predict opponent's #1 likely reply (recapture or quick depth-6 probe) & occasionally hover our best response
+    let topOppEntry = oppReplies.find(r => r.isRecapToLast) || null;
+    if (!topOppEntry && oppReplies.length > 1) {
+        const oppProbe = await probeBestMove(oppFen, 6);
+        if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn() || !settings.autoHover) return;
+        if (oppProbe?.move) {
+            topOppEntry = oppReplies.find(r => r.uci === oppProbe.move) || oppReplies.find(r => r.uci.slice(0, 4) === oppProbe.move.slice(0, 4)) || null;
+        }
+    }
+    if (!topOppEntry) topOppEntry = oppReplies[0];
+
+    const ourReplyRes = await probeBestMove(topOppEntry.nextFen, 7);
+    if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn() || !settings.autoHover) return;
+    const candHover = ourReplyRes?.move;
+    if (!candHover || !hasOurPieceAt(candHover.slice(0, 2))) return;
+    if (isDrawRepetition(candHover, topOppEntry.nextFen, topOppEntry.uci.slice(2, 4), ourReplyRes.cp1)) return;
+
+    let currentlyLegal = false;
+    try { currentlyLegal = Boolean(new ChessMini(oppFen).moveUCI(candHover)); } catch (_) {}
+    const hoverProb = (oppLegals.length <= 2 || topOppEntry.isRecapToLast || !currentlyLegal) ? 0.34 : (perf === "standard" ? 0.12 : 0.18);
+    if (Math.random() > hoverProb) return;
+
+    const expectedBoards = new Set([topOppEntry.nextFen.split(" ")[0]]);
+    const secondaryReplies = oppReplies.filter(r => r !== topOppEntry && (r.isRecapToLast || r.prio >= 50)).slice(0, perf === "standard" ? 1 : 2);
+    for (const sec of secondaryReplies) {
+        try {
+            if (!new ChessMini(sec.nextFen).moveUCI(candHover)) continue;
+        } catch (_) { continue; }
+        const secRes = await probeBestMove(sec.nextFen, 6);
+        if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn() || !settings.autoHover) return;
+        if (secRes?.move === candHover) expectedBoards.add(sec.nextFen.split(" ")[0]);
+    }
+
+    const elapsedHover = performance.now() - hoverStartAt;
+    const targetReactMs = Math.round(Math.min(540, Math.max(185, SimCursor._logNorm(290, 0.28))));
+    const remHoverWait = Math.max(0, targetReactMs - elapsedHover);
+    if (remHoverWait > 25) {
+        setTimeout(() => {
+            if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn() || !settings.autoHover) return;
+            state._lastHoverPly = curOppPly;
+            startHoverMove(candHover, oppFen, { isUnconditional: oppLegals.length === 1, expectedNextFens: expectedBoards });
+        }, remHoverWait);
+    } else {
+        if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn() || !settings.autoHover) return;
+        state._lastHoverPly = curOppPly;
+        startHoverMove(candHover, oppFen, { isUnconditional: oppLegals.length === 1, expectedNextFens: expectedBoards });
+    }
+}
+
+function scheduleOppTurnPrecompute(oppFen) {
+    cancelOppTurnPrecompute();
+    if ((settings.localPerfPreset || "standard") === "low") return;
+    if (!oppFen || isStartPosFen(oppFen) || isPuzzlePage() || !isLiveGameActive() || !isAutoMoveOn() || isUserTurn(getActiveGame())) return;
+
+    if (settings.searchMoves?.trim()) return;
+    if (!settings.autoPremove && !(settings.autoHover && isSimMouseOn())) return;
+    if (state._premovePlaced || state._premovePending || state._pmAttemptedOppFen === oppFen || hasActivePremove(getActiveBoardEl())) return;
+    state._precomputeScheduledFen = oppFen;
+    const gen = state._precomputeGen;
+    const clksNow = getClockTimesMs(getActiveGame(), oppFen);
+    const oppSideNow = (oppFen.split(" ")[1] || "w");
+    const myMsNow = clksNow ? (oppSideNow === "w" ? clksNow.bMs : clksNow.wMs) : 60000;
+    const fastStart = Boolean(settings.scrambleMode && clksNow && myMsNow <= getScrambleConfig().threshMs);
+    if (fastStart) {
+        runOppTurnPrecompute(oppFen, gen);
+    } else {
+        setTimeout(() => {
+            if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
+            runOppTurnPrecompute(oppFen, gen);
+        }, 45);
+    }
+}
+
+Object.assign(exports, {
+    cancelOppTurnPrecompute,
+    probeLocalSfPrecompute,
+    probeGraderPrecompute,
+    probeMaiaPrecompute,
+    probeCloudPrecompute,
+    runOppTurnPrecompute,
+    scheduleOppTurnPrecompute
+});

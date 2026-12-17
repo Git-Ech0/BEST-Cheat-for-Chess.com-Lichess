@@ -1,0 +1,796 @@
+const { getEngineById } = require("../engines/registry.js");
+const { state, settings } = require("../core/state.js");
+const { sfDbg, isCgSite, isPuzzlePage, isLichessTrainingPage, isPzStopRatingReached, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, getActiveGame } = require("../core/config.js");
+const { getSiteKey, gmSave, saveSetting } = require("../core/storage.js");
+const { _cgCache, syncCgState } = require("../chess/chessground-adapter.js");
+const { isStreamerHideOverlays, applyStreamerMode, applyCosmetics } = require("../features/cosmetics-streamer.js");
+const { MusicPlayer } = require("../features/music-player.js");
+const { GameHistory } = require("../features/game-history.js");
+const { OpeningBook } = require("../chess/openings-book.js");
+const { Visuals, isActiveGameInProgress } = require("../visuals/visual-manager.js");
+const { SimCursor } = require("../visuals/sim-cursor.js");
+const { isMaiaLocalActive, PromoVisual } = require("../visuals/grade-promo-visuals.js");
+const { DefenseVisual } = require("../visuals/tactical-overlays.js");
+const { PV, MultiBest } = require("../visuals/pv-multibest.js");
+const { EvalBar } = require("../visuals/eval-bar.js");
+const { sendEngineInitCommands } = require("../engines/engine-core.js");
+const { destroyGraderEngine, initGraderEngine, enqueueGraderFen } = require("../engines/grader.js");
+const { loadLocalEngine } = require("../engines/loader.js");
+const { getAutoSkillBounds } = require("../analysis/human-gradient.js");
+const { analyze, updateCalculatedDelay, isUserTurn, triggerAutoMove } = require("../analysis/dispatch.js");
+const { cancelHoverMove, tryPremoveMove } = require("../automation/hover-premove.js");
+const { cancelOppTurnPrecompute } = require("../automation/precompute.js");
+const { updateAutoQueueProgressUI, stopAutoQueueLimitReached, checkAutoQueue, toggleAutoQueue, resetSettings } = require("../automation/auto-queue.js");
+const { getCcDomMoveInfo } = require("../automation/game-transitions.js");
+const { syncColor, triggerTransientAnim, openModalOv, closeModalOv, hideModalOvImmediate, applyMenuPosition, updateLocalSettingsUI, PANEL_LAYOUT_DEFAULTS, getPanelMinWidth, getLayoutStoredSize } = require("./theme.js");
+const { scheduleEnforceBounds, updateUI } = require("./update-ui.js");
+const { t, renderLangList } = require("../i18n/index.js");
+const { bindUnifiedDrag, bindSettingControl: bind } = require("./bind-helpers");
+
+function bindMainControls(shadow) {
+    // MODE SWITCHER
+    const setMode = (m) => {
+        if (m !== "local") m = "cloud";
+        saveSetting("engineMode", m);
+        state.ui.segCloud.classList.toggle("active", m === "cloud");
+        state.ui.segLocal.classList.toggle("active", m === "local");
+        state.isThinking = false;
+        state.lastSanitizedBoardFEN = "";
+        if (m === "local") {
+            if (state.currentCloudRequest) {
+                try { state.currentCloudRequest.abort(); } catch(_) {}
+                state.currentCloudRequest = null;
+            }
+            if (!state.localEngine && !state.engineLoadingInProgress) loadLocalEngine();
+        } else {
+            if (state.isLocalSearching && state.localEngine) {
+                try { state.localEngine.postMessage("stop"); } catch(_) {}
+                state.isLocalSearching = false;
+            }
+            if (state.currentCloudRequest) {
+                try { state.currentCloudRequest.abort(); } catch(_) {}
+                state.currentCloudRequest = null;
+            }
+            if (settings.openingBook) OpeningBook.ensureLoaded();
+        }
+        if (typeof state._renderAutoSkillSlider === "function") state._renderAutoSkillSlider(true);
+        updateUI();
+    };
+    state.ui.segCloud.onclick = () => setMode("cloud");
+    state.ui.segLocal.onclick = () => setMode("local");
+
+    state.ui.selMenuPos.value = settings.menuPosition;
+    state.ui.btnAnalyze.onclick = () => {
+        sfDbg("BTN_ANALYZE_CLICK", {
+            isThinking: state.isThinking,
+            best: state.currentBestMove,
+            playInFlight: state._playMoveInFlight,
+            userTurn: isUserTurn(getActiveGame()),
+            autoMove: isAutoMoveOn(),
+            autoRun: isAutoRunOn(),
+            fen: state.lastSeenFEN
+        });
+        if (state._autoMoveTimerId) { clearTimeout(state._autoMoveTimerId); state._autoMoveTimerId = null; }
+        if (isCgSite()) {
+            syncCgState();
+            state.isBrowsingHistory = (_cgCache.viewedPly < _cgCache.latestPly);
+        } else if (!isPuzzlePage() && typeof getCcDomMoveInfo === "function") {
+            const ccB = getCcDomMoveInfo().domBrowsing;
+            if (ccB === false) state.isBrowsingHistory = false;
+        }
+        state.isThinking = false;
+        state._pzMoveLockUntil = 0;
+        state._pzAttemptedMove = null;
+        state._attemptedStartPosMove = false;
+        state._playMoveInFlight = 0;
+        state._premoveGraceUntil = 0;
+        state._turnIdleSince = 0;
+        state._hoverDropScheduled = false;
+        state._hoverDropScheduledAt = 0;
+        SimCursor._moveGen = (SimCursor._moveGen || 0) + 1;
+        SimCursor.abortAttempt();
+        cancelHoverMove();
+        SimCursor.active = false;
+        SimCursor.setDragging(false);
+        state.currentBestMove = null;
+        state.lastSanitizedBoardFEN = "";
+        if (settings.engineMode === "local" && state.engineStatus === "error" && !state.localEngine && !state.engineLoadingInProgress) {
+            loadLocalEngine();
+        }
+        analyze(getActiveDepth(), null, true);
+    };
+
+    state.ui.btnReset.onclick = resetSettings;
+    state.ui.btnVisuals.onclick = () => openModalOv(state.ui.modalOv, () => syncColor());
+    state.ui.modalClose.onclick = () => closeModalOv(state.ui.modalOv);
+    if (state.ui.btnLang) {
+        state.ui.btnLang.onclick = () => openModalOv(state.ui.langModalOv, () => renderLangList());
+    }
+    if (state.ui.btnDiscord) {
+        state.ui.btnDiscord.onclick = () => {
+            window.open("https://discord.gg/Er5uRRpjmq", "_blank", "noopener,noreferrer");
+        };
+    }
+    if (state.ui.discordToastClose) {
+        state.ui.discordToastClose.onclick = () => {
+            const toast = state.ui?.discordToast;
+            if (!toast) return;
+            toast.classList.remove("visible");
+            clearTimeout(toast._hideTimer);
+            toast._hideTimer = setTimeout(() => {
+                if (!toast.classList.contains("visible")) toast.style.display = "none";
+            }, 380);
+        };
+    }
+    if (state.ui.langModalClose) state.ui.langModalClose.onclick = () => closeModalOv(state.ui.langModalOv);
+    if (state.ui.langModalOv) state.ui.langModalOv.onclick = (e) => { if (e.target === state.ui.langModalOv) closeModalOv(state.ui.langModalOv); };
+    MusicPlayer.bindUI();
+    GameHistory.bindUI();
+
+
+    const toggleMin = () => {
+        const isMiniNow = state.ui.panel.classList.toggle("minified");
+        const sKey = getSiteKey();
+        gmSave(`bot_${sKey}_isMini`, isMiniNow);
+        state.ui.panel.classList.remove("sf-startup-anim", "sf-panel-expand", "sf-hud-pop");
+        if (!isMiniNow) {
+            if (isPuzzlePage()) {
+                const pzMin = Math.max(320, getPanelMinWidth("single"));
+                state.ui.panel.style.minWidth = pzMin + "px";
+                state.ui.panel.style.width = Math.max(326, pzMin) + "px";
+                state.ui.panel.style.height = "auto";
+            } else {
+                const fmt = settings.panelLayout || "double";
+                const sz = getLayoutStoredSize(fmt);
+                state.ui.panel.style.minWidth = getPanelMinWidth(fmt) + "px";
+                state.ui.panel.style.width = sz.w;
+                state.ui.panel.style.height = sz.h;
+            }
+            applyMenuPosition();
+            triggerTransientAnim(state.ui.panel, "sf-panel-expand", 360, true);
+        } else {
+            triggerTransientAnim(state.ui.panel, "sf-hud-pop", 320, true);
+        }
+    };
+    state.ui.minBtn.onclick = (e) => { e.stopPropagation(); toggleMin(); };
+
+    if (state.ui.miniHud) {
+        let hudStartPt = null, hudOffset = null, hudMoved = false;
+        bindUnifiedDrag(state.ui.miniHud,
+            (e, pt) => {
+                if (settings.menuPosition !== "custom") { saveSetting("menuPosition", "custom"); state.ui.selMenuPos.value = "custom"; }
+                hudStartPt = pt;
+                hudOffset = { x: pt.x - state.ui.panel.offsetLeft, y: pt.y - state.ui.panel.offsetTop };
+                hudMoved = false;
+            },
+            (mv, pt) => {
+                if (Math.hypot(pt.x - hudStartPt.x, pt.y - hudStartPt.y) > 4) hudMoved = true;
+                if (!hudMoved) return;
+                const vw = window.visualViewport?.width || window.innerWidth;
+                const vh = window.visualViewport?.height || window.innerHeight;
+                let x = Math.max(0, Math.min(pt.x - hudOffset.x, vw - state.ui.panel.offsetWidth));
+                let y = Math.max(0, Math.min(pt.y - hudOffset.y, vh - state.ui.panel.offsetHeight));
+                state.ui.panel.style.left = x + "px"; state.ui.panel.style.top = y + "px";
+                state.ui.panel.style.right = "auto"; state.ui.panel.style.bottom = "auto";
+                const sKey = getSiteKey();
+                gmSave(`bot_${sKey}_pX`, x);
+                gmSave(`bot_${sKey}_pY`, y);
+            },
+            () => { if (!hudMoved) toggleMin(); }
+        );
+    }
+
+    state.ui.selMenuPos.onchange = (e) => { saveSetting("menuPosition", e.target.value); applyMenuPosition(); };
+
+    let hdrOffset = null;
+    bindUnifiedDrag(state.ui.header,
+        (e, pt) => {
+            if (e.target?.closest?.("button, #minBtn")) return false;
+            if (state.ui.panel.classList.contains("minified")) return false;
+            if (settings.menuPosition !== 'custom') { saveSetting("menuPosition", 'custom'); state.ui.selMenuPos.value = 'custom'; }
+            hdrOffset = { x: pt.x - state.ui.panel.offsetLeft, y: pt.y - state.ui.panel.offsetTop };
+        },
+        (mv, pt) => {
+            const vw = window.visualViewport?.width || window.innerWidth;
+            const vh = window.visualViewport?.height || window.innerHeight;
+            let x = Math.max(0, Math.min(pt.x - hdrOffset.x, vw - state.ui.panel.offsetWidth));
+            let y = Math.max(0, Math.min(pt.y - hdrOffset.y, vh - state.ui.panel.offsetHeight));
+            state.ui.panel.style.left = x + "px"; state.ui.panel.style.top = y + "px";
+            state.ui.panel.style.right = "auto"; state.ui.panel.style.bottom = "auto";
+            const sKey = getSiteKey();
+            gmSave(`bot_${sKey}_pX`, x);
+            gmSave(`bot_${sKey}_pY`, y);
+        }
+    );
+
+    new ResizeObserver((entries) => {
+        const rect = entries?.[0]?.contentRect;
+        const curW = rect ? Math.round(rect.width) : 0;
+        const curH = rect ? Math.round(rect.height) : 0;
+        if (state._lastPanelObsW === curW && state._lastPanelObsH === curH) return;
+        state._lastPanelObsW = curW;
+        state._lastPanelObsH = curH;
+        if (!state.ui.panel.classList.contains("minified") && state.ui.panel.dataset.mode !== "puzzle" && window.innerWidth > 640) {
+            const sKey = getSiteKey();
+            const fmt = PANEL_LAYOUT_DEFAULTS[settings.panelLayout] ? settings.panelLayout : "double";
+            if (state.ui.panel.style.width && state.ui.panel.style.width !== "auto") gmSave(`bot_${sKey}_panelW_${fmt}`, state.ui.panel.style.width);
+            if (state.ui.panel.style.height && state.ui.panel.style.height !== "auto") gmSave(`bot_${sKey}_panelH_${fmt}`, state.ui.panel.style.height);
+        }
+        scheduleEnforceBounds();
+    }).observe(state.ui.panel);
+
+    if (state.ui.selFakeTitle) {
+        state.ui.selFakeTitle.onchange = (e) => {
+            saveSetting("fakeTitle", e.target.value);
+            applyCosmetics();
+        };
+    }
+    if (state.ui.selFakeBadge) {
+        state.ui.selFakeBadge.onchange = (e) => {
+            saveSetting("fakeMembership", e.target.value);
+            applyCosmetics();
+        };
+    }
+    if (state.ui.chkStreamer) {
+        state.ui.chkStreamer.onchange = (e) => {
+            saveSetting("streamerMode", e.target.checked);
+            if (state.ui.rowStreamerOpts) state.ui.rowStreamerOpts.style.display = e.target.checked ? "flex" : "none";
+            applyStreamerMode();
+            applyCosmetics();
+            refreshOverlayVis();
+            updateUI();
+        };
+    }
+    if (state.ui.selStreamerStyle) {
+        state.ui.selStreamerStyle.onchange = (e) => {
+            saveSetting("streamerStyle", e.target.value);
+            applyStreamerMode();
+        };
+    }
+    if (state.ui.chkStreamerOverlays) {
+        state.ui.chkStreamerOverlays.onchange = (e) => {
+            saveSetting("streamerHideOverlays", e.target.checked);
+            refreshOverlayVis();
+            updateUI();
+        };
+    }
+    if (state.ui.btnStreamerHideUI) {
+        state.ui.btnStreamerHideUI.onclick = () => {
+            state.uiVisible = false;
+            saveSetting("uiHidden", true);
+            if (state.ui?.panel) state.ui.panel.classList.add("ui-hidden");
+            refreshOverlayVis();
+            hideModalOvImmediate(state.ui?.modalOv);
+            hideModalOvImmediate(state.ui?.localModalOv);
+            hideModalOvImmediate(state.ui?.advUiModalOv);
+            hideModalOvImmediate(state.ui?.gradeVariantsModalOv);
+            hideModalOvImmediate(state.ui?.langModalOv);
+            hideModalOvImmediate(state.ui?.musicModalOv);
+            hideModalOvImmediate(state.ui?.historyModalOv);
+            hideModalOvImmediate(state.ui?.studioModalOv);
+            hideModalOvImmediate(state.ui?.hideItemsModalOv);
+            hideModalOvImmediate(state.ui?.openingsModalOv);
+            if (state.ui?.replayModalOv && state.ui.replayModalOv.style.display === "flex" && typeof GameHistory !== "undefined") GameHistory.closeReplay(true);
+
+            if (state.ui?.tallyPanel) state.ui.tallyPanel.style.display = "none";
+
+            if (state.ui?.discordToast) {
+                state.ui.discordToast.classList.remove("visible");
+                state.ui.discordToast.style.display = "none";
+            }
+        };
+    }
+
+    bind(state.ui.chkOpeningBook, "openingBook", "chk");
+    if (state.ui.chkOpeningBook) {
+        state.ui.chkOpeningBook.addEventListener("change", (e) => {
+            if (e.target.checked) OpeningBook.ensureLoaded();
+        });
+    }
+    bind(state.ui.chkMove, "autoMove", "chk");
+    bind(state.ui.chkSimulateMouse, "simulateMouse", "chk");
+    bind(state.ui.chkSimMarkings, "simThinkMarkings", "chk");
+    bind(state.ui.chkSimCuriosity, "simCuriosity", "chk");
+    bind(state.ui.chkPremove, "autoPremove", "chk");
+    bind(state.ui.chkPremoveScrambleOnly, "premoveScrambleOnly", "chk");
+    bind(state.ui.chkPlayInsufDraw, "playInsufficientDraw", "chk");
+    bind(state.ui.chkAutoAbort, "autoAbortLowGames", "chk");
+    if (state.ui.chkAutoAbort) {
+        state.ui.chkAutoAbort.addEventListener("change", (e) => {
+            if (state.ui.rowAutoAbortGames) state.ui.rowAutoAbortGames.style.display = e.target.checked ? "flex" : "none";
+        });
+    }
+    if (state.ui.inpAutoAbortMinGames) {
+        state.ui.inpAutoAbortMinGames.addEventListener("change", (e) => {
+            const v = Math.min(5000, Math.max(1, parseInt(e.target.value, 10) || 150));
+            e.target.value = v;
+            saveSetting("autoAbortMinGames", v);
+        });
+    }
+    bind(state.ui.chkAutoDraw, "autoDrawEnabled", "chk");
+    if (state.ui.chkPremove) {
+        state.ui.chkPremove.addEventListener("change", (e) => {
+            if (state.ui.rowPremoveScrOnly) state.ui.rowPremoveScrOnly.style.display = e.target.checked ? "flex" : "none";
+        });
+    }
+    bind(state.ui.chkHover, "autoHover", "chk");
+    if (state.ui.chkHover) {
+        state.ui.chkHover.addEventListener("change", (e) => {
+            if (!e.target.checked) cancelHoverMove();
+        });
+    }
+    if (state.ui.chkMove) {
+        state.ui.chkMove.addEventListener("change", (e) => {
+            if (state.ui.rowSimulateMouse) state.ui.rowSimulateMouse.style.display = e.target.checked ? "flex" : "none";
+            if (!e.target.checked) {
+                state._siteMouseDown = false;
+                cancelOppTurnPrecompute();
+                cancelHoverMove();
+                SimCursor.hide();
+            } else if (isSimMouseOn()) {
+                if (!isSilentOn() && !isStreamerHideOverlays()) {
+                    const pt = state._simMouse || state._lastMouse;
+                    if (pt) SimCursor.move(pt.x, pt.y, false);
+                }
+                if (isActiveGameInProgress() && !document.hidden && !state._uiDragging) {
+                    SimCursor.ensureIdle();
+                }
+            }
+        });
+    }
+    if (state.ui.chkSimulateMouse) {
+        state.ui.chkSimulateMouse.addEventListener("change", (e) => {
+            if (!e.target.checked) {
+                state._siteMouseDown = false;
+                SimCursor.abortAttempt();
+                cancelHoverMove();
+                SimCursor.hide();
+            } else if (isSimMouseOn()) {
+                if (!isSilentOn() && !isStreamerHideOverlays()) {
+                    const pt = state._simMouse || state._lastMouse || { x: Math.round(window.innerWidth * 0.5), y: Math.round(window.innerHeight * 0.5) };
+                    SimCursor.move(pt.x, pt.y, false);
+                }
+                if (isActiveGameInProgress() && !document.hidden && !state._uiDragging) {
+                    SimCursor.ensureIdle();
+                }
+            }
+        });
+    }
+    if (state.ui.chkPremove) {
+        state.ui.chkPremove.addEventListener("change", (e) => {
+            if (e.target.checked && state._hoverState && !isUserTurn(getActiveGame())) {
+                const m = state._hoverState.move;
+                const f = state._hoverState.oppFen;
+                cancelHoverMove();
+                tryPremoveMove(m, f);
+            }
+        });
+    }
+    bind(state.ui.chkHumanMode, "humanMode", "chk");
+    bind(state.ui.selHumanPreset, "humanPreset", "val");
+    bind(state.ui.chkScrambleMode, "scrambleMode", "chk");
+    shadow.querySelectorAll("#segHumanTiming .seg-btn").forEach(btn => {
+        btn.onclick = () => {
+            const tm = btn.dataset.htime === "custom" ? "custom" : "auto";
+            saveSetting("humanTimingMode", tm);
+            shadow.querySelectorAll("#segHumanTiming .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.htime === tm));
+            updateUI();
+        };
+    });
+    if (state.ui.inpScrambleSec) {
+        state.ui.inpScrambleSec.addEventListener("change", (e) => {
+            const v = Math.min(60, Math.max(1, Math.round(parseFloat(e.target.value) || 13)));
+            e.target.value = v;
+            saveSetting("scrambleThresholdSec", v);
+        });
+    }
+    if (state.ui.inpScrambleMin) {
+        state.ui.inpScrambleMin.addEventListener("change", (e) => {
+            const raw = parseFloat(e.target.value);
+            const v = Number.isNaN(raw) ? 0.2 : Math.min(3.0, Math.max(0, Math.round(raw * 10) / 10));
+            e.target.value = v;
+            saveSetting("scrambleMinDelay", v);
+            const curMax = parseFloat(settings.scrambleMaxDelay);
+            if (v > (Number.isNaN(curMax) ? 0.7 : curMax)) {
+                saveSetting("scrambleMaxDelay", v);
+                if (state.ui.inpScrambleMax) state.ui.inpScrambleMax.value = v;
+            }
+        });
+    }
+    if (state.ui.inpScrambleMax) {
+        state.ui.inpScrambleMax.addEventListener("change", (e) => {
+            const rawMin = parseFloat(settings.scrambleMinDelay);
+            const minV = Number.isNaN(rawMin) ? 0.2 : Math.min(3.0, Math.max(0, rawMin));
+            const raw = parseFloat(e.target.value);
+            const v = Number.isNaN(raw) ? Math.max(minV, 0.7) : Math.min(3.0, Math.max(minV, Math.round(raw * 10) / 10));
+            e.target.value = v;
+            saveSetting("scrambleMaxDelay", v);
+        });
+    }
+    bind(state.ui.chkEvalBar, "showEvalBar", "chk");
+    if (state.ui.chkSaveHistory) {
+        state.ui.chkSaveHistory.onchange = (e) => {
+            const on = Boolean(e.target.checked);
+            saveSetting("saveGameHistory", on);
+            if (!on) {
+                clearTimeout(GameHistory._saveTimer);
+                state.activeGameRecord = null;
+            } else if (!isPuzzlePage() && isSupportedScriptPage() && state.lastSeenFEN) {
+                const g = getActiveGame();
+                if (isCgSite()) GameHistory.startGame(state.lastSeenFEN, g, _cgCache.startFen, _cgCache.timeline);
+                else GameHistory.startGame(state.lastSeenFEN, g, state.ccTimeline?.[0]?.fen || state.lastSeenFEN, state.ccTimeline);
+                if (state.ui?.historyModalOv?.style.display === "flex") {
+                    GameHistory.loadAll(() => GameHistory.renderHistoryList());
+                }
+            }
+        };
+    }
+    bind(state.ui.selFocus, "engineFocus", "val");
+    const bindFocusRange = (el, lbl, key, minV, maxV) => {
+        if (!el) return;
+        el.oninput = (e) => {
+            const v = Math.min(maxV, Math.max(minV, parseInt(e.target.value, 10) || 0));
+            if (lbl) lbl.textContent = v;
+            saveSetting(key, v);
+        };
+    };
+    bindFocusRange(state.ui.inpFocusAtk, state.ui.lblFocusAtk, "focusAttack", 0, 100);
+    bindFocusRange(state.ui.inpFocusSaf, state.ui.lblFocusSaf, "focusSafety", 0, 100);
+    bindFocusRange(state.ui.inpFocusSim, state.ui.lblFocusSim, "focusSimplify", 0, 100);
+    bindFocusRange(state.ui.inpFocusTol, state.ui.lblFocusTol, "focusTolerance", 10, 100);
+
+    const AS_MIN_GAP = 50;
+    const renderAutoSkillSlider = (syncNums = true) => {
+        const { floor, ceil } = getAutoSkillBounds();
+        const mn = Math.min(ceil - AS_MIN_GAP, Math.max(floor, parseInt(settings.autoSkillMin, 10) || 1000));
+        const mx = Math.min(ceil, Math.max(mn + AS_MIN_GAP, parseInt(settings.autoSkillMax, 10) || Math.min(ceil, 2400)));
+        const av = Math.min(mx, Math.max(mn, parseInt(settings.autoSkillAvg, 10) || 1600));
+        settings.autoSkillMin = mn; settings.autoSkillMax = mx; settings.autoSkillAvg = av;
+
+        if (syncNums) {
+            if (state.ui.inpAutoSkillMin) { state.ui.inpAutoSkillMin.min = floor; state.ui.inpAutoSkillMin.max = ceil - AS_MIN_GAP; state.ui.inpAutoSkillMin.value = mn; }
+            if (state.ui.inpAutoSkillMax) { state.ui.inpAutoSkillMax.min = floor + AS_MIN_GAP; state.ui.inpAutoSkillMax.max = ceil; state.ui.inpAutoSkillMax.value = mx; }
+            if (state.ui.inpAutoSkillAvg) { state.ui.inpAutoSkillAvg.min = floor; state.ui.inpAutoSkillAvg.max = ceil; state.ui.inpAutoSkillAvg.value = av; }
+        }
+        const span = Math.max(1, ceil - floor);
+        const toPct = (v) => ((v - floor) / span) * 100;
+        const pMin = toPct(mn), pMax = toPct(mx), pAvg = toPct(av);
+        if (state.ui.autoSkillFill) {
+            state.ui.autoSkillFill.style.left = pMin + "%";
+            state.ui.autoSkillFill.style.width = Math.max(0, pMax - pMin) + "%";
+        }
+        if (state.ui.autoSkillAvgTick) state.ui.autoSkillAvgTick.style.left = pAvg + "%";
+        if (state.ui.autoSkillDotMin) state.ui.autoSkillDotMin.style.left = pMin + "%";
+        if (state.ui.autoSkillDotMax) state.ui.autoSkillDotMax.style.left = pMax + "%";
+
+        let lblMinPos = Math.max(8, Math.min(92, pMin));
+        let lblMaxPos = Math.max(8, Math.min(92, pMax));
+        if (lblMaxPos - lblMinPos < 18) {
+            const mid = (lblMinPos + lblMaxPos) / 2;
+            lblMinPos = Math.max(8, mid - 9);
+            lblMaxPos = Math.min(92, mid + 9);
+        }
+        if (state.ui.lblAutoSkillDotMin) {
+            state.ui.lblAutoSkillDotMin.textContent = mn;
+            state.ui.lblAutoSkillDotMin.style.left = lblMinPos + "%";
+        }
+        if (state.ui.lblAutoSkillDotMax) {
+            state.ui.lblAutoSkillDotMax.textContent = mx;
+            state.ui.lblAutoSkillDotMax.style.left = lblMaxPos + "%";
+        }
+    };
+    state._renderAutoSkillSlider = renderAutoSkillSlider;
+
+    const saveAutoSkillVals = () => {
+        saveSetting("autoSkillMin", settings.autoSkillMin);
+        saveSetting("autoSkillMax", settings.autoSkillMax);
+        saveSetting("autoSkillAvg", settings.autoSkillAvg);
+        updateUI();
+    };
+
+    if (state.ui.chkAutoSkill) {
+        state.ui.chkAutoSkill.onchange = (e) => {
+            saveSetting("autoSkill", e.target.checked);
+            if (state.ui.rowAutoSkillOpts) state.ui.rowAutoSkillOpts.style.display = e.target.checked ? "flex" : "none";
+            if (state.ui.lblAutoSkillLive) state.ui.lblAutoSkillLive.style.display = e.target.checked ? "inline" : "none";
+            if (e.target.checked) {
+                initGraderEngine();
+                if (state.lastSeenFEN) enqueueGraderFen(state.lastSeenFEN, true);
+            } else {
+                if (settings.engineMode === "local" && state.localEngine && state.engineStatus === "ready" && getEngineById(settings.localModelId).format !== "onnx") {
+                    state._humanForcedFullStrength = false;
+                    sendEngineInitCommands(settings.localModelId);
+                }
+                if (!settings.moveGrading && !(settings.showMultiBest && isMaiaLocalActive())) destroyGraderEngine();
+            }
+            renderAutoSkillSlider(true);
+            updateLocalSettingsUI();
+            updateUI();
+        };
+    }
+    if (state.ui.inpAutoSkillAvg) {
+        state.ui.inpAutoSkillAvg.onchange = (e) => {
+            const raw = parseInt(e.target.value, 10);
+            if (!Number.isNaN(raw)) settings.autoSkillAvg = Math.min(settings.autoSkillMax, Math.max(settings.autoSkillMin, raw));
+            renderAutoSkillSlider(true);
+            saveAutoSkillVals();
+        };
+    }
+    if (state.ui.inpAutoSkillMin) {
+        state.ui.inpAutoSkillMin.onchange = (e) => {
+            const { floor } = getAutoSkillBounds();
+            const raw = parseInt(e.target.value, 10);
+            if (!Number.isNaN(raw)) {
+                settings.autoSkillMin = Math.min(settings.autoSkillMax - AS_MIN_GAP, Math.max(floor, raw));
+                if (settings.autoSkillAvg < settings.autoSkillMin) settings.autoSkillAvg = settings.autoSkillMin;
+            }
+            renderAutoSkillSlider(true);
+            saveAutoSkillVals();
+        };
+    }
+    if (state.ui.inpAutoSkillMax) {
+        state.ui.inpAutoSkillMax.onchange = (e) => {
+            const { ceil } = getAutoSkillBounds();
+            const raw = parseInt(e.target.value, 10);
+            if (!Number.isNaN(raw)) {
+                settings.autoSkillMax = Math.min(ceil, Math.max(settings.autoSkillMin + AS_MIN_GAP, raw));
+                if (settings.autoSkillAvg > settings.autoSkillMax) settings.autoSkillAvg = settings.autoSkillMax;
+            }
+            renderAutoSkillSlider(true);
+            saveAutoSkillVals();
+        };
+    }
+    if (state.ui.autoSkillTrack) {
+        const clientXToElo = (clientX) => {
+            const { floor, ceil } = getAutoSkillBounds();
+            const rect = state.ui.autoSkillTrack.getBoundingClientRect();
+            const frac = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+            return Math.round((floor + frac * (ceil - floor)) / 10) * 10;
+        };
+        let dualWhich = "min";
+        const applyDualVal = (clientX) => {
+            const { floor, ceil } = getAutoSkillBounds();
+            const elo = clientXToElo(clientX);
+            if (dualWhich === "min") {
+                settings.autoSkillMin = Math.min(settings.autoSkillMax - AS_MIN_GAP, Math.max(floor, elo));
+                if (settings.autoSkillAvg < settings.autoSkillMin) settings.autoSkillAvg = settings.autoSkillMin;
+            } else {
+                settings.autoSkillMax = Math.min(ceil, Math.max(settings.autoSkillMin + AS_MIN_GAP, elo));
+                if (settings.autoSkillAvg > settings.autoSkillMax) settings.autoSkillAvg = settings.autoSkillMax;
+            }
+            renderAutoSkillSlider(true);
+            saveAutoSkillVals();
+        };
+        if (state.ui.autoSkillDotMin) {
+            bindUnifiedDrag(state.ui.autoSkillDotMin,
+                (e, pt) => { e.stopPropagation(); dualWhich = "min"; applyDualVal(pt.x); },
+                (mv, pt) => applyDualVal(pt.x)
+            );
+        }
+        if (state.ui.autoSkillDotMax) {
+            bindUnifiedDrag(state.ui.autoSkillDotMax,
+                (e, pt) => { e.stopPropagation(); dualWhich = "max"; applyDualVal(pt.x); },
+                (mv, pt) => applyDualVal(pt.x)
+            );
+        }
+        bindUnifiedDrag(state.ui.autoSkillTrack,
+            (e, pt) => {
+                e.stopPropagation();
+                const elo = clientXToElo(pt.x);
+                dualWhich = Math.abs(elo - settings.autoSkillMin) <= Math.abs(elo - settings.autoSkillMax) ? "min" : "max";
+                applyDualVal(pt.x);
+            },
+            (mv, pt) => applyDualVal(pt.x)
+        );
+    }
+    renderAutoSkillSlider(true);
+
+    bind(state.ui.chkQueue, "autoQueue", "chk");
+    const syncQueueInputs = () => {
+        if (state.ui.inpQueueMin) state.ui.inpQueueMin.value = settings.autoQueueMinDelay ?? 2;
+        if (state.ui.inpQueueMax) state.ui.inpQueueMax.value = settings.autoQueueMaxDelay ?? 5;
+        if (state.ui.inpQueueMaxGames) state.ui.inpQueueMaxGames.value = settings.autoQueueMaxGames ?? 0;
+        if (state.ui.inpPzQueueMin) state.ui.inpPzQueueMin.value = settings.autoQueueMinDelay ?? 2;
+        if (state.ui.inpPzQueueMax) state.ui.inpPzQueueMax.value = settings.autoQueueMaxDelay ?? 5;
+        if (state.ui.inpPzQueueMaxGames) state.ui.inpPzQueueMaxGames.value = settings.autoQueueMaxGames ?? 0;
+        updateAutoQueueProgressUI();
+    };
+    const bindQueueMin = (el) => {
+        if (!el) return;
+        el.addEventListener("change", (e) => {
+            const raw = parseFloat(e.target.value);
+            const v = Number.isNaN(raw) ? 2 : Math.min(180, Math.max(0.5, Math.round(raw * 10) / 10));
+            saveSetting("autoQueueMinDelay", v);
+            if ((parseFloat(settings.autoQueueMaxDelay) || 0) < v) saveSetting("autoQueueMaxDelay", v);
+            syncQueueInputs();
+        });
+    };
+    const bindQueueMax = (el) => {
+        if (!el) return;
+        el.addEventListener("change", (e) => {
+            const minV = Math.max(0.5, parseFloat(settings.autoQueueMinDelay) || 2);
+            const raw = parseFloat(e.target.value);
+            const v = Number.isNaN(raw) ? Math.max(minV, 5) : Math.min(180, Math.max(minV, Math.round(raw * 10) / 10));
+            saveSetting("autoQueueMaxDelay", v);
+            syncQueueInputs();
+        });
+    };
+    const bindQueueMaxGames = (el) => {
+        if (!el) return;
+        el.addEventListener("change", (e) => {
+            const v = Math.min(999, Math.max(0, Math.round(parseFloat(e.target.value) || 0)));
+            saveSetting("autoQueueMaxGames", v);
+            syncQueueInputs();
+            if (v > 0 && (state.autoQueuePlayedCount || 0) >= v && settings.autoQueue) stopAutoQueueLimitReached();
+        });
+    };
+    bindQueueMin(state.ui.inpQueueMin);
+    bindQueueMax(state.ui.inpQueueMax);
+    bindQueueMaxGames(state.ui.inpQueueMaxGames);
+    bindQueueMin(state.ui.inpPzQueueMin);
+    bindQueueMax(state.ui.inpPzQueueMax);
+    bindQueueMaxGames(state.ui.inpPzQueueMaxGames);
+    if (state.ui.chkAutoRematch) {
+        state.ui.chkAutoRematch.onchange = (e) => {
+            saveSetting("autoRematch", e.target.checked);
+            if (state.ui.rowRematchOpts) state.ui.rowRematchOpts.style.display = e.target.checked ? "flex" : "none";
+            if (settings.autoQueue) checkAutoQueue();
+        };
+    }
+    shadow.querySelectorAll("#segRematchMode .seg-btn").forEach(btn => {
+        btn.onclick = () => {
+            const m = ["accept", "request", "both"].includes(btn.dataset.rmmode) ? btn.dataset.rmmode : "accept";
+            saveSetting("autoRematchMode", m);
+            shadow.querySelectorAll("#segRematchMode .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.rmmode === m));
+        };
+    });
+    if (state.ui.inpRematchDelay) {
+        state.ui.inpRematchDelay.addEventListener("change", (e) => {
+            const raw = parseFloat(e.target.value);
+            const v = Number.isNaN(raw) ? 1.5 : Math.min(60, Math.max(0.3, Math.round(raw * 10) / 10));
+            e.target.value = v;
+            saveSetting("autoRematchDelay", v);
+        });
+    }
+    bind(state.ui.inpMin, "minDelay", "num");
+    bind(state.ui.inpMax, "maxDelay", "num");
+    state.ui.inpMin.addEventListener("input", updateCalculatedDelay);
+    state.ui.inpMax.addEventListener("input", updateCalculatedDelay);
+    state.ui.inpMin.addEventListener("change", () => {
+        const minV = Math.min(180, Math.max(0, parseFloat(settings.minDelay) || 0));
+        saveSetting("minDelay", minV);
+        state.ui.inpMin.value = minV;
+        if (minV > (parseFloat(settings.maxDelay) || 0)) {
+            saveSetting("maxDelay", minV);
+            state.ui.inpMax.value = minV;
+        }
+        updateCalculatedDelay();
+    });
+    state.ui.inpMax.addEventListener("change", () => {
+        const maxV = Math.min(180, Math.max(0, parseFloat(settings.maxDelay) || 0));
+        const clampedMax = Math.max(parseFloat(settings.minDelay) || 0, maxV);
+        saveSetting("maxDelay", clampedMax);
+        state.ui.inpMax.value = clampedMax;
+        updateCalculatedDelay();
+    });
+    updateCalculatedDelay();
+
+    state.ui.chkMove.addEventListener("change", (e) => {
+        state.ui.rowMoveKeybind.style.display = e.target.checked ? "none" : "flex";
+    });
+
+    const bindKeyButton = (btn, key) => {
+        if (!btn) return;
+        btn.onclick = (e) => {
+            e.stopPropagation();
+            if (typeof state._cancelKeybindCapture === "function") state._cancelKeybindCapture();
+            state._capturingKeybind = true;
+            btn.innerText = t("pressKey");
+            const cleanup = () => {
+                window.removeEventListener("keydown", keyHandler, true);
+                state._capturingKeybind = false;
+                if (state._cancelKeybindCapture === cleanup) state._cancelKeybindCapture = null;
+            };
+            const restoreLabel = () => {
+                btn.innerText = (!settings[key] || settings[key] === "None") ? t("none") : settings[key];
+            };
+            state._cancelKeybindCapture = () => { cleanup(); restoreLabel(); };
+            const keyHandler = (ev) => {
+                ev.preventDefault();
+                ev.stopPropagation();
+                if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+                cleanup();
+                const keyName = ev.key === " " ? "Space" : ev.key;
+                settings[key] = (keyName === "Escape") ? "None" : keyName;
+                saveSetting(key, settings[key]);
+                restoreLabel();
+                try { btn.blur(); } catch (_) {}
+            };
+            window.addEventListener("keydown", keyHandler, true);
+        };
+    };
+    bindKeyButton(state.ui.btnMoveKeybind, "moveKeybind");
+    bindKeyButton(state.ui.btnPzMoveKeybind, "pzMoveKeybind");
+    bindKeyButton(state.ui.btnUiKeybind, "uiKeybind");
+
+    if (state.ui.chkPzMove) state.ui.chkPzMove.onchange = (e) => {
+        saveSetting("pzAutoMove", e.target.checked);
+        if (state.ui.rowPzMoveKeybind) state.ui.rowPzMoveKeybind.style.display = e.target.checked ? "none" : "flex";
+        if (e.target.checked) triggerAutoMove();
+        updateUI();
+    };
+    if (state.ui.segPzSpeed) {
+        state.ui.segPzSpeed.querySelectorAll(".seg-btn").forEach(btn => {
+            btn.onclick = () => {
+                const spd = btn.dataset.pzspd || "medium";
+                saveSetting("pzSpeed", spd);
+                state.ui.segPzSpeed.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.pzspd === spd));
+                updateUI();
+            };
+        });
+    }
+    if (state.ui.chkPzBarelyBeat) state.ui.chkPzBarelyBeat.onchange = (e) => { saveSetting("pzBarelyBeat", e.target.checked); updateUI(); };
+    if (state.ui.chkPzStopRating) state.ui.chkPzStopRating.onchange = (e) => {
+        saveSetting("pzStopRatingEnabled", e.target.checked);
+        if (state.ui.rowPzStopRatingVal) state.ui.rowPzStopRatingVal.style.display = (isLichessTrainingPage() && e.target.checked) ? "flex" : "none";
+        if (isPzStopRatingReached()) {
+            if (state._autoMoveTimerId) { clearTimeout(state._autoMoveTimerId); state._autoMoveTimerId = null; }
+            state.currentBestMove = null;
+            state.pendingManualMove = false;
+            Visuals.removeByType('bestmove');
+            PV.clear();
+        } else if (isLichessTrainingPage()) {
+            state.lastSanitizedBoardFEN = "";
+        }
+        updateUI();
+    };
+    if (state.ui.inpPzStopRating) {
+        state.ui.inpPzStopRating.addEventListener("input", (e) => {
+            const v = parseInt(e.target.value, 10);
+            if (!Number.isNaN(v) && v >= 400 && v <= 5000) {
+                saveSetting("pzStopRating", v);
+                if (!isPzStopRatingReached() && isLichessTrainingPage()) state.lastSanitizedBoardFEN = "";
+                updateUI();
+            }
+        });
+        state.ui.inpPzStopRating.addEventListener("change", (e) => {
+            const v = Math.min(5000, Math.max(400, parseInt(e.target.value, 10) || 3999));
+            e.target.value = v;
+            saveSetting("pzStopRating", v);
+            if (isPzStopRatingReached()) {
+                if (state._autoMoveTimerId) { clearTimeout(state._autoMoveTimerId); state._autoMoveTimerId = null; }
+                state.currentBestMove = null;
+                state.pendingManualMove = false;
+                Visuals.removeByType('bestmove');
+                PV.clear();
+            } else if (isLichessTrainingPage()) {
+                state.lastSanitizedBoardFEN = "";
+            }
+            updateUI();
+        });
+    }
+    if (state.ui.chkPzSilent) state.ui.chkPzSilent.onchange = (e) => {
+        saveSetting("pzSilentMode", e.target.checked);
+        if (e.target.checked) {
+            Visuals.removeByType('bestmove');
+            Visuals.removeByType('analysis');
+            PV.clear(); MultiBest.clear(); DefenseVisual.clear(); PromoVisual.clear(); EvalBar.destroy();
+        } else {
+            if (state.currentBestMove) Visuals.add(state.currentBestMove, 'bestmove');
+            if (settings.showPVArrows) PV.update(state.currentPV);
+            if (settings.showMultiBest && state.lastCandidates?.length) MultiBest.update(state.lastCandidates, state.lastSentFEN);
+            DefenseVisual.update(state.lastSeenFEN);
+            PromoVisual.draw();
+        }
+        updateUI();
+    };
+    if (state.ui.chkPzQueue) state.ui.chkPzQueue.onchange = (e) => {
+        saveSetting("autoQueue", e.target.checked);
+        if (state.ui.chkQueue) state.ui.chkQueue.checked = e.target.checked;
+        if (state.ui.rowPzQueueDelay) state.ui.rowPzQueueDelay.style.display = e.target.checked ? "flex" : "none";
+        toggleAutoQueue();
+        updateUI();
+    };
+}
+
+Object.assign(exports, { bindMainControls });

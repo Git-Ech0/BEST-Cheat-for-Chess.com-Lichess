@@ -1,0 +1,18 @@
+# Dependencies & OS noise
+node_modules/
+.DS_Store
+Thumbs.db
+
+# Generated local dev bundle & optional local engine binaries
+dist/dev-bundle.js
+local-engines/
+coverage/
+
+# Secrets, editor folders & local logs
+.env
+.env.*
+.vscode/
+.idea/
+logs/
+*.log
+tmp/

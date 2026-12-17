@@ -1,0 +1,1578 @@
+const { getEngineById } = require("../engines/registry.js");
+const { state, HUMAN_PRESETS, settings } = require("../core/state.js");
+const { isCgSite, isSimMouseOn } = require("../core/config.js");
+const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
+const { PV } = require("../visuals/pv-multibest.js");
+const { seeCapture } = require("../engines/grader.js");
+const estimateCursorTrajectoryMs = (...args) => require("./dispatch.js").estimateCursorTrajectoryMs(...args);
+const getScrambleConfig = (...args) => require("./dispatch.js").getScrambleConfig(...args);
+
+function analyzeMoveFeatures(uci, b64, side, oppLastTo) {
+    if (!uci || uci.length < 4 || !b64) return { score: 0, isCapture: false, isSacrifice: false, isRetreat: false, givesCheck: false, isRecapture: false, isQuietKing: false };
+    const fromF = uci.charCodeAt(0) - 97, fromR = 8 - parseInt(uci[1], 10);
+    const toF = uci.charCodeAt(2) - 97, toR = 8 - parseInt(uci[3], 10);
+    const fromIdx = fromR * 8 + fromF, toIdx = toR * 8 + toF;
+    if (fromIdx < 0 || fromIdx > 63 || toIdx < 0 || toIdx > 63) return { score: 0 };
+
+    const rawPiece = b64[fromIdx], piece = rawPiece.toLowerCase();
+    const capRaw = b64[toIdx], cap = capRaw.toLowerCase();
+    const pVal = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+    const isEP = (piece === "p" && fromF !== toF && capRaw === ".");
+    const isCapture = (capRaw !== "." || isEP);
+    const isRecapture = !!(oppLastTo && uci.slice(2, 4) === oppLastTo && isCapture && state.oppLastWasCapture);
+    const isCastling = (piece === "k" && Math.abs(toF - fromF) === 2);
+    const isRetreat = (piece === "q" || piece === "b" || piece === "n") && !isCapture &&
+        (side === "w" ? toR > fromR : toR < fromR);
+    const isEdgePawn = (piece === "p" && (toF === 0 || toF === 7) && !isCapture && Math.abs(toR - fromR) === 1);
+    const isQuietKing = (piece === "k" && !isCastling && !isCapture);
+    const isCenterDev = (piece === "n" || piece === "b") && (toF >= 2 && toF <= 5) &&
+        (side === "w" ? (fromR === 7 && toR <= 5) : (fromR === 0 && toR >= 2));
+
+    // Simulate move to detect checks & sacrifices
+    const nextB = b64.slice();
+    nextB[toIdx] = uci.length > 4 ? (side === "w" ? uci[4].toUpperCase() : uci[4].toLowerCase()) : rawPiece;
+    nextB[fromIdx] = ".";
+    if (isEP) nextB[fromR * 8 + toF] = ".";
+
+    const enemyKingChar = side === "w" ? "k" : "K";
+    const enemyKingIdx = nextB.indexOf(enemyKingChar);
+    const givesCheck = enemyKingIdx >= 0 && isAttackedBy(nextB, enemyKingIdx, side === "w");
+    const destDefended = isAttackedBy(nextB, toIdx, side !== "w");
+    const capVal = isEP ? 1 : (pVal[cap] || 0);
+    const isSacrifice = destDefended && (pVal[piece] || 0) > capVal && piece !== "k";
+
+    const nextKey = nextB.join("") + "|" + (side === "w" ? "b" : "w");
+    const repCount = state.posVisitCounts?.[nextKey] || 0;
+    const isKingActiveEnd = (piece === "k") && (toF >= 2 && toF <= 5) && (toR >= 2 && toR <= 5);
+    const centerDist = (f, r) => Math.abs(f - 3.5) + Math.abs(r - 3.5);
+    const movedTowardCenter = centerDist(toF, toR) < centerDist(fromF, fromR);
+    const isForward = (side === "w" ? toR < fromR : toR > fromR);
+
+    // Open/semi-open file check for rooks
+    let hasFriendlyPawnOnToFile = false;
+    const friendlyPawn = side === "w" ? "P" : "p";
+    for (let rr = 0; rr < 8; rr++) {
+        if (b64[rr * 8 + toF] === friendlyPawn) { hasFriendlyPawnOnToFile = true; break; }
+    }
+    const isOpenRookFile = (piece === "r") && !hasFriendlyPawnOnToFile;
+
+    // Castled king-shield pawn push check
+    const ourKIdx = b64.indexOf(side === "w" ? "K" : "k");
+    const ourKF = ourKIdx >= 0 ? (ourKIdx % 8) : -1;
+    const weakensCastledShield = (piece === "p") && !isCapture && (
+        (ourKF >= 5 && fromF >= 5 && Math.abs(toR - fromR) === 1) ||
+        (ourKF <= 2 && fromF <= 2 && Math.abs(toR - fromR) === 1)
+    );
+    const isCentralPawn = (piece === "p") && (toF >= 2 && toF <= 5) && isForward;
+    const isEndgamePawnPush = (piece === "p") && (side === "w" ? toR <= 2 : toR >= 5);
+    const ekR = enemyKingIdx >= 0 ? Math.floor(enemyKingIdx / 8) : -1;
+    const ekF = enemyKingIdx >= 0 ? (enemyKingIdx % 8) : -1;
+    const nearEnemyKing = enemyKingIdx >= 0 && piece !== "k" && (Math.abs(toR - ekR) + Math.abs(toF - ekF)) <= 3 && !isSacrifice;
+    const isQueenTrade = (piece === "q" && cap === "q");
+
+    // --- Recurring Human Chess Patterns (non-board-specific) ---
+    // 1) Supported Knight Outpost (center/enemy half, pawn-backed, not kickable by adjacent enemy pawns)
+    const pawnSupportR = side === "w" ? toR + 1 : toR - 1;
+    const enemyPawn = side === "w" ? "p" : "P";
+    const inOutpostZone = side === "w" ? (toR >= 2 && toR <= 4) : (toR >= 3 && toR <= 5);
+    let isSupportedOutpost = false;
+    if (piece === "n" && inOutpostZone && toF >= 1 && toF <= 6 && pawnSupportR >= 0 && pawnSupportR < 8) {
+        const hasSupport = (toF > 0 && b64[pawnSupportR * 8 + toF - 1] === friendlyPawn) ||
+                           (toF < 7 && b64[pawnSupportR * 8 + toF + 1] === friendlyPawn);
+        let kickable = false;
+        for (const df of [-1, 1]) {
+            const cf = toF + df;
+            if (cf < 0 || cf > 7) continue;
+            const startR = side === "w" ? 0 : toR + 1;
+            const endR   = side === "w" ? toR - 1 : 7;
+            for (let rr = startR; rr <= endR; rr++) {
+                if (b64[rr * 8 + cf] === enemyPawn) { kickable = true; break; }
+            }
+        }
+        if (hasSupport && !kickable) isSupportedOutpost = true;
+    }
+
+    // 2) Rook on 7th/2nd rank or Doubled Rooks on same file
+    const friendlyRook = side === "w" ? "R" : "r";
+    const friendlyQueen = side === "w" ? "Q" : "q";
+    const friendlyBishop = side === "w" ? "B" : "b";
+    let hasOtherRookOnFile = false;
+    let hasBattery = false;
+    for (let rr = 0; rr < 8; rr++) {
+        if (rr !== fromR && b64[rr * 8 + toF] === friendlyRook) hasOtherRookOnFile = true;
+    }
+    if (piece === "q" || piece === "b") {
+        for (const [dr, df] of [[-1,-1],[-1,1],[1,-1],[1,1]]) {
+            let rr = toR + dr, ff = toF + df;
+            while (rr >= 0 && rr < 8 && ff >= 0 && ff < 8) {
+                const c = b64[rr * 8 + ff];
+                if (c !== ".") {
+                    if ((piece === "q" && c === friendlyBishop) || (piece === "b" && c === friendlyQueen)) hasBattery = true;
+                    break;
+                }
+                rr += dr; ff += df;
+            }
+        }
+    }
+    if (piece === "q" || piece === "r") {
+        for (const [dr, df] of [[-1,0],[1,0],[0,-1],[0,1]]) {
+            let rr = toR + dr, ff = toF + df;
+            while (rr >= 0 && rr < 8 && ff >= 0 && ff < 8) {
+                const c = b64[rr * 8 + ff];
+                if (c !== ".") {
+                    if ((piece === "q" && c === friendlyRook) || (piece === "r" && c === friendlyQueen)) hasBattery = true;
+                    break;
+                }
+                rr += dr; ff += df;
+            }
+        }
+    }
+    const isRook7th = (piece === "r") && (side === "w" ? toR === 1 : toR === 6);
+    const isDoubledRooks = (piece === "r") && hasOtherRookOnFile;
+    const isBackRankDev = (piece === "n" && (side === "w" ? (fromR === 7 && toR <= 5) : (fromR === 0 && toR >= 2))) ||
+                          (piece === "b" && (side === "w" ? (fromR === 7 && toR <= 5) : (fromR === 0 && toR >= 2)));
+    const isWeirdRookLift = (piece === "r") && !isCapture && !givesCheck && !isOpenRookFile && !isDoubledRooks &&
+                            (toF === 0 || toF === 7) && (side === "w" ? (fromR === 7 && toR === 6) : (fromR === 0 && toR === 1));
+    const isPoisonedGrab = (piece === "q") && isCapture && !isRecapture && (toF <= 1 || toF >= 6) && (side === "w" ? toR <= 2 : toR >= 5) && destDefended;
+
+    let score = 0;
+    if (isCastling) score += 28;
+    if (isSupportedOutpost) score += 18;
+    if (isCenterDev) score += 18;
+    if (isRook7th || isDoubledRooks) score += 16;
+    if (isBackRankDev) score += 14;
+    if (hasBattery) score += 12;
+    if (movedTowardCenter && !isRetreat && piece !== "k" && piece !== "r") score += 10;
+    if (isForward && (piece === "n" || piece === "b" || piece === "q")) score += 8;
+    if (isOpenRookFile) score += 16;
+    if (isCentralPawn) score += 10;
+    if (nearEnemyKing) score += 10;
+    if (givesCheck) score += 12;
+    if (isRecapture) score += 18;
+
+    if (isWeirdRookLift) score -= 28;
+    if (isPoisonedGrab) score -= 18;
+    if (isEdgePawn) score -= 22;
+    else if (weakensCastledShield) score -= 18;
+    if (isRetreat) score -= 20;
+    if (isQuietKing && !isKingActiveEnd) score -= 24;
+    if (piece === "r" && !isCapture && !isOpenRookFile && !isDoubledRooks && (side === "w" ? (fromR === 7 && toR === 7) : (fromR === 0 && toR === 0))) score -= 12;
+
+    const isFreeCapture = isCapture && (!destDefended || capVal >= (pVal[piece] || 0));
+    if (isFreeCapture && !isPoisonedGrab) score += 26 + capVal * 4;
+    else if (isCapture && !isSacrifice && !isPoisonedGrab) score += 10 + capVal * 2;
+
+    return { score, isCapture, isFreeCapture, capVal, isSacrifice, isRetreat, givesCheck, isRecapture, isQuietKing, isKingActiveEnd, isEndgamePawnPush, isQueenTrade, nearEnemyKing, repCount, piece, isWeirdRookLift };
+}
+
+function analyzeBoardGeometry(b64, side) {
+    if (!b64) return { tensionPairs: 0, hangingUs: [], hangingThem: [], myKingExposed: 0, oppKingExposed: 0 };
+    const pVal = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+    const isWhite = (side === "w");
+    const isFriendly = (c) => c !== "." && (isWhite ? c === c.toUpperCase() : c === c.toLowerCase());
+    const isEnemy = (c) => c !== "." && !isFriendly(c);
+
+    let tensionPairs = 0;
+    const hangingUs = [];
+    const hangingThem = [];
+
+    for (let i = 0; i < 64; i++) {
+        const c = b64[i];
+        if (c === "." || c.toLowerCase() === "k") continue;
+        const v = pVal[c.toLowerCase()] || 0;
+        const atkByW = isAttackedBy(b64, i, true);
+        const atkByB = isAttackedBy(b64, i, false);
+        if (isFriendly(c) && atkByB) {
+            tensionPairs++;
+            if (!atkByW) hangingUs.push({ idx: i, piece: c.toLowerCase(), val: v });
+        } else if (isEnemy(c) && atkByW) {
+            tensionPairs++;
+            if (!atkByB) hangingThem.push({ idx: i, piece: c.toLowerCase(), val: v });
+        }
+    }
+
+    const kingExposure = (kChar, enemyIsWhite) => {
+        const kIdx = b64.indexOf(kChar);
+        if (kIdx < 0) return 0;
+        const kr = Math.floor(kIdx / 8), kf = kIdx % 8;
+        let exp = 0;
+        for (let dr = -1; dr <= 1; dr++) {
+            for (let df = -1; df <= 1; df++) {
+                const rr = kr + dr, ff = kf + df;
+                if (rr < 0 || rr > 7 || ff < 0 || ff > 7) continue;
+                if (isAttackedBy(b64, rr * 8 + ff, enemyIsWhite)) exp++;
+            }
+        }
+        return exp;
+    };
+
+    return {
+        tensionPairs,
+        hangingUs,
+        hangingThem,
+        myKingExposed: kingExposure(isWhite ? "K" : "k", !isWhite),
+        oppKingExposed: kingExposure(isWhite ? "k" : "K", isWhite)
+    };
+}
+
+function getAttackedSquares(b64, fromIdx) {
+    const out = new Set();
+    if (!b64 || fromIdx < 0 || fromIdx > 63) return out;
+    const raw = b64[fromIdx];
+    if (!raw || raw === ".") return out;
+    const isWhite = (raw === raw.toUpperCase());
+    const p = raw.toLowerCase();
+    const r = Math.floor(fromIdx / 8), f = fromIdx % 8;
+    const add = (rr, ff) => {
+        if (rr >= 0 && rr < 8 && ff >= 0 && ff < 8) {
+            const sq = String.fromCharCode(97 + ff) + (8 - rr);
+            out.add(sq);
+        }
+    };
+    if (p === "p") {
+        const dr = isWhite ? -1 : 1;
+        add(r + dr, f - 1); add(r + dr, f + 1);
+    } else if (p === "n") {
+        for (const [dr, df] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) add(r + dr, f + df);
+    } else if (p === "k") {
+        for (let dr = -1; dr <= 1; dr++) for (let df = -1; df <= 1; df++) if (dr || df) add(r + dr, f + df);
+    } else {
+        const dirs = [];
+        if (p === "b" || p === "q") dirs.push([-1,-1],[-1,1],[1,-1],[1,1]);
+        if (p === "r" || p === "q") dirs.push([-1,0],[1,0],[0,-1],[0,1]);
+        for (const [dr, df] of dirs) {
+            let rr = r + dr, ff = f + df;
+            while (rr >= 0 && rr < 8 && ff >= 0 && ff < 8) {
+                add(rr, ff);
+                if (b64[rr * 8 + ff] !== ".") break;
+                rr += dr; ff += df;
+            }
+        }
+    }
+    return out;
+}
+
+function computeCognitiveContext(chosenMove, chosenObj, chosenFeat, landscape, affect, tr) {
+    const b64 = tr?.b64;
+    const side = tr?.side || "w";
+    const ply = tr?.ply || 0;
+    const fromSq = chosenMove.slice(0, 2);
+    const toSq = chosenMove.slice(2, 4);
+    const fromIdx = (8 - parseInt(fromSq[1], 10)) * 8 + (fromSq.charCodeAt(0) - 97);
+
+    // 1) Did WE threaten this exact square/king previously (either last turn OR already sitting on it before opp moved)?
+    const ourThreats = state.ourLastThreatenedSet instanceof Set ? state.ourLastThreatenedSet : new Set();
+    let wasOurThreatSetup = ourThreats.has(toSq);
+    if (!wasOurThreatSetup && state.oppPrevBoard64 && fromIdx >= 0 && fromIdx <= 63) {
+        const prevPiece = state.oppPrevBoard64[fromIdx];
+        if (prevPiece && prevPiece !== "." && (side === "w" ? prevPiece === prevPiece.toUpperCase() : prevPiece === prevPiece.toLowerCase())) {
+            if (getAttackedSquares(state.oppPrevBoard64, fromIdx).has(toSq)) wasOurThreatSetup = true;
+        }
+    }
+    if (!wasOurThreatSetup && b64 && chosenFeat.givesCheck) {
+        const ekSqIdx = b64.indexOf(side === "w" ? "k" : "K");
+        if (ekSqIdx >= 0) {
+            const ekSq = String.fromCharCode(97 + (ekSqIdx % 8)) + (8 - Math.floor(ekSqIdx / 8));
+            if (ourThreats.has(ekSq)) wasOurThreatSetup = true;
+        }
+    }
+
+    // 2) Did opponent's LAST move create a real new threat (ignores routine opening pawn attacks!)
+    let oppCreatedThreat = !!tr?.oppGaveCheck;
+    if (!oppCreatedThreat && b64 && state.oppLastTo) {
+        const oppToIdx = (8 - parseInt(state.oppLastTo[1], 10)) * 8 + (state.oppLastTo.charCodeAt(0) - 97);
+        const oppAtk = getAttackedSquares(b64, oppToIdx);
+        const pVal = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+        const isFriendly = (c) => c !== "." && (side === "w" ? c === c.toUpperCase() : c === c.toLowerCase());
+        for (const sq of oppAtk) {
+            const idx = (8 - parseInt(sq[1], 10)) * 8 + (sq.charCodeAt(0) - 97);
+            const ch = b64[idx];
+            if (isFriendly(ch)) {
+                const val = pVal[ch.toLowerCase()] || 0;
+                const defended = isAttackedBy(b64, idx, side === "w");
+                if (ch.toLowerCase() === "k" || (val >= 3 && !defended) || (val === 1 && !defended && ply > 8)) {
+                    oppCreatedThreat = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    // 3) Visual Saliency [0..1]
+    let moveSaliency = 0.35;
+    if (chosenFeat.isRecapture) moveSaliency += 0.45;
+    if (state.lastOurTo && fromSq === state.lastOurTo) moveSaliency += 0.25;
+    if (wasOurThreatSetup) moveSaliency += 0.25;
+    if (chosenFeat.givesCheck && (chosenFeat.piece === "q" || chosenFeat.piece === "r")) moveSaliency += 0.18;
+    if (chosenFeat.isCapture && chosenFeat.capVal >= 3) moveSaliency += 0.15;
+
+    const sqXY = (sq) => (sq && sq.length >= 2) ? { f: sq.charCodeAt(0) - 97, r: 8 - parseInt(sq[1], 10) } : null;
+    const fXY = sqXY(fromSq), tXY = sqXY(toSq), oXY = sqXY(state.oppLastTo);
+    if (fXY && tXY) {
+        const span = Math.max(Math.abs(tXY.f - fXY.f), Math.abs(tXY.r - fXY.r));
+        if (span >= 5 && !chosenFeat.isRecapture) moveSaliency -= 0.22;
+    }
+    if (oXY && fXY) {
+        const attnDist = Math.max(Math.abs(fXY.f - oXY.f), Math.abs(fXY.r - oXY.r));
+        if (attnDist >= 5 && !wasOurThreatSetup) moveSaliency -= 0.18;
+    }
+    if (chosenFeat.isRetreat && !chosenFeat.givesCheck) moveSaliency -= 0.20;
+    if (!chosenFeat.isCapture && !chosenFeat.givesCheck && !chosenFeat.isCastling) moveSaliency -= 0.12;
+    moveSaliency = Math.max(0.05, Math.min(1.0, moveSaliency));
+
+    // 4) Expectation Score [0..1]
+    const prevMoverCp = typeof tr?.prevExpectedMoverCp === "number" ? tr.prevExpectedMoverCp : (chosenObj?.cpMover || 0);
+    const suddenReversal = (prevMoverCp <= -110 && (chosenObj?.cpMover >= 150 || chosenObj?.type === "mate"));
+    let expectationScore = 0.52;
+    if (tr?.onPlannedLine) expectationScore += 0.34;
+    if (chosenFeat.isRecapture) expectationScore += 0.26;
+    if (wasOurThreatSetup) expectationScore += 0.24;
+    if (affect.bailoutShock && !wasOurThreatSetup) expectationScore -= 0.45;
+    if (suddenReversal && !wasOurThreatSetup) expectationScore -= 0.38;
+    if (oppCreatedThreat && !tr?.onPlannedLine) expectationScore -= 0.24;
+    if (tr?.oppDeviated && !chosenFeat.isRecapture) expectationScore -= 0.16;
+    expectationScore = Math.max(0.0, Math.min(1.0, expectationScore));
+
+    const forcedCheckTension = Boolean(tr?.oppGaveCheck && (tr?.legalCount || 20) <= 4 && landscape.gap12 >= 80 && !chosenFeat.isRecapture);
+
+    return { wasOurThreatSetup, oppCreatedThreat, moveSaliency, expectationScore, suddenReversal, forcedCheckTension };
+}
+
+function computeOpponentFingerprint() {
+    const hist = Array.isArray(state.oppThinkHistory) ? state.oppThinkHistory : [];
+    if (hist.length < 3) return { meanMs: 1200, stdMs: 800, instantRate: 0, isRobotic: false };
+    const n = hist.length;
+    const mean = hist.reduce((a, b) => a + b, 0) / n;
+    const variance = hist.reduce((a, b) => a + (b - mean) * (b - mean), 0) / n;
+    const std = Math.sqrt(variance);
+    const instantRate = hist.filter(t => t < 380).length / n;
+    const cv = mean > 50 ? (std / mean) : 0;
+    const isRobotic = (n >= 4 && (cv < 0.24 || instantRate >= 0.72));
+    return { meanMs: mean, stdMs: std, instantRate, isRobotic };
+}
+
+function computeDepthInversion(move, deepRank, deepCp, tr) {
+    const snaps = tr?.snapshotsByDepth || {};
+    const depths = Object.keys(snaps).map(Number).filter(n => !Number.isNaN(n)).sort((a, b) => a - b);
+    if (depths.length < 2) return { shallowRank: deepRank, rankJump: 0, cpGainFromShallow: 0, isHiddenEngineTactic: false, isPoisonedTrap: false };
+
+    let shallowD = depths.find(d => d >= 4 && d <= 6);
+    if (shallowD === undefined) shallowD = depths.find(d => d >= 2 && d <= 7);
+    if (shallowD === undefined || shallowD >= depths[depths.length - 1] - 2) {
+        return { shallowRank: deepRank, rankJump: 0, cpGainFromShallow: 0, isHiddenEngineTactic: false, isPoisonedTrap: false };
+    }
+
+    const sMap = snaps[shallowD] || {};
+    const sEntries = Object.entries(sMap)
+        .map(([idx, obj]) => ({ rank: parseInt(idx, 10), obj }))
+        .filter(x => x.obj && x.obj.move)
+        .sort((a, b) => a.rank - b.rank);
+    if (sEntries.length < 2) return { shallowRank: deepRank, rankJump: 0, cpGainFromShallow: 0, isHiddenEngineTactic: false, isPoisonedTrap: false };
+
+    const found = sEntries.find(x => x.obj.move === move);
+    const shallowRank = found ? found.rank : (sEntries.length + 1);
+    const shallowCp = found ? found.obj.cpMover : (sEntries[sEntries.length - 1].obj.cpMover - 35);
+    const rankJump = shallowRank - deepRank;
+    const cpGainFromShallow = deepCp - shallowCp;
+
+    const isHiddenEngineTactic = (deepRank === 1 && rankJump >= 2 && cpGainFromShallow >= 75);
+    const isPoisonedTrap = (shallowRank === 1 && rankJump <= -2 && cpGainFromShallow <= -75);
+
+    return { shallowRank, rankJump, cpGainFromShallow, isHiddenEngineTactic, isPoisonedTrap };
+}
+
+function computePositionLandscape(mpv, tr) {
+    const list = [1, 2, 3, 4, 5].map(i => mpv?.[i]).filter(p => p && p.move);
+    const pv1 = list[0] || null;
+    const pv2 = list[1] || null;
+    const pv3 = list[2] || null;
+
+    let sharpness = 0.25, drawLock = 0.45;
+    if (pv1?.wdl && pv1.wdl.length === 3) {
+        const [w, d, l] = pv1.wdl;
+        drawLock = Math.max(0, Math.min(1, d / 1000));
+        sharpness = Math.max(0, Math.min(1, ((2 * Math.min(w, l)) / (w + l + 1)) * (1 - drawLock * 0.65)));
+    } else {
+        const geom = tr?.boardGeom;
+        const vol = Math.min(1, (tr?.volatilityIntegral || 0) / 80);
+        const tens = geom ? Math.min(1, geom.tensionPairs / 8) : 0.25;
+        sharpness = Math.max(0, Math.min(1, 0.55 * vol + 0.45 * tens));
+        drawLock = Math.max(0, Math.min(1, 1 - sharpness - Math.min(0.6, Math.abs(pv1?.cpMover || 0) / 400)));
+    }
+
+    let entropy = 0;
+    if (list.length > 1 && pv1) {
+        const ws = list.map(p => Math.exp(-Math.max(0, pv1.cpMover - p.cpMover) / 26));
+        const sum = ws.reduce((a, b) => a + b, 0) || 1;
+        for (const w of ws) {
+            const pr = w / sum;
+            if (pr > 1e-6) entropy -= pr * Math.log(pr);
+        }
+    }
+
+    const gap12 = (pv1 && pv2) ? Math.max(0, pv1.cpMover - pv2.cpMover) : 0;
+    const gap23 = (pv2 && pv3) ? Math.max(0, pv2.cpMover - pv3.cpMover) : 0;
+
+    let cliffType = "NORMAL";
+    if (gap12 >= 80) cliffType = "FORCED_ONLY";
+    else if (gap12 <= 22 && gap23 >= 65) cliffType = "DUAL_CLIFF";
+    else if (entropy >= 1.32 && gap12 <= 18) cliffType = "OPEN_CROSSROADS";
+
+    const lastD = tr?.lastCompletedDepth || (pv1?.depth || 10);
+    const selD = pv1?.seldepth || tr?.seldepthByDepth?.[lastD] || lastD;
+    const extRatio = lastD > 0 ? (selD / lastD) : 1.0;
+
+    let branchingSpike = 1.0;
+    const nPrev = tr?.nodesByDepth?.[lastD - 1];
+    const nCurr = tr?.nodesByDepth?.[lastD];
+    if (nPrev > 0 && nCurr > 0) branchingSpike = nCurr / nPrev;
+
+    return { sharpness, drawLock, entropy, gap12, gap23, cliffType, extRatio, branchingSpike, lastD };
+}
+
+function computeAestheticSuspicion(uci, feat, inv, tr, landscape) {
+    if (!uci || uci.length < 4) return 0;
+    const geom = tr?.boardGeom || { tensionPairs: 0, hangingUs: [], myKingExposed: 0 };
+    const fromF = uci.charCodeAt(0) - 97, fromR = 8 - parseInt(uci[1], 10);
+    const toF = uci.charCodeAt(2) - 97, toR = 8 - parseInt(uci[3], 10);
+    const fromIdx = fromR * 8 + fromF;
+    let susp = 0;
+
+    if (inv.isHiddenEngineTactic) susp += 42;
+    else if (inv.rankJump >= 2 && inv.cpGainFromShallow >= 45) susp += 22;
+
+    const isEdgePush = (feat.piece === "p") && (toF === 0 || toF === 7) && !feat.isCapture && Math.abs(toR - fromR) === 1;
+    if (isEdgePush && geom.tensionPairs >= 2 && !feat.givesCheck) susp += 32;
+
+    if (feat.isWeirdRookLift) susp += 34;
+
+    const bigHanging = (geom.hangingUs || []).find(h => h.val >= 3);
+    if (bigHanging && fromIdx !== bigHanging.idx && !feat.isCapture && !feat.givesCheck && inv.rankJump >= 1) {
+        susp += 42;
+    }
+
+    if (feat.isRetreat && !feat.givesCheck && landscape.sharpness >= 0.45) susp += 26;
+    if (feat.isQuietKing && !feat.isKingActiveEnd && (tr?.matPhase || 0) < 0.65 && geom.myKingExposed >= 2) susp += 34;
+    if (uci.length > 4 && uci[4] !== "q") susp += 40;
+
+    return susp;
+}
+
+function getAutoSkillBounds() {
+    if (settings.engineMode === "local") {
+        const m = getEngineById(settings.localModelId || "sf19_lite");
+        if (m.format === "onnx") return { floor: 600, ceil: 2600 };
+        if (!settings.humanMode) {
+            if (m.hasNNUE) return { floor: 1320, ceil: 3190 };
+            return { floor: 600, ceil: 2800 };
+        }
+    }
+    return { floor: 600, ceil: 3190 };
+}
+
+function getLatestEvalForYou(fen) {
+    const mySide = (state.playingAs === 2) ? "b" : "w";
+    const readSnap = (snap) => {
+        if (!snap) return null;
+        if (snap.isCheckmate) return (mySide === snap.side) ? -7.0 : 7.0;
+        if (snap.mate !== null && snap.mate !== undefined && snap.mate !== 0) {
+            const m = parseInt(snap.mate, 10) || 0;
+            const s = (mySide === "b" ? -m : m);
+            return s >= 0 ? 7.0 : -7.0;
+        }
+        if (snap.evalWhite !== null && snap.evalWhite !== undefined) {
+            const ew = parseFloat(snap.evalWhite);
+            if (!Number.isNaN(ew)) return mySide === "b" ? -ew : ew;
+        }
+        return null;
+    };
+    const curVal = fen ? readSnap(state.gradeSnapshots?.[fen]) : null;
+    if (curVal !== null) return curVal;
+    const postVal = state.lastOurPostMoveFen ? readSnap(state.gradeSnapshots?.[state.lastOurPostMoveFen]) : null;
+    if (postVal !== null) return postVal;
+    if (typeof state.lastExpectedWhiteCp === "number") {
+        const ew = state.lastExpectedWhiteCp / 100;
+        return mySide === "b" ? -ew : ew;
+    }
+    return 0;
+}
+
+function getEvalForYouFromPV(pvObj, fen) {
+    if (!pvObj) return getLatestEvalForYou(fen);
+    const side = (fen?.split(" ")[1]) || "w";
+    const mySide = (state.playingAs === 2) ? "b" : "w";
+    if (pvObj.type === "mate") {
+        const wm = (typeof pvObj.whiteVal === "number") ? pvObj.whiteVal : (side === "b" ? -pvObj.rawVal : pvObj.rawVal);
+        const s = (mySide === "b") ? -wm : wm;
+        return s >= 0 ? 7.0 : -7.0;
+    }
+    const wc = (typeof pvObj.whiteVal === "number") ? pvObj.whiteVal : (side === "b" ? -pvObj.cpMover : pvObj.cpMover);
+    if (typeof wc === "number" && !Number.isNaN(wc)) {
+        return (mySide === "b" ? -wc : wc) / 100;
+    }
+    return getLatestEvalForYou(fen);
+}
+
+function computeAutoSkillElo(evalForYou = 0) {
+    const { floor, ceil } = getAutoSkillBounds();
+    const minE = Math.min(ceil - 50, Math.max(floor, parseInt(settings.autoSkillMin, 10) || 1000));
+    const maxE = Math.min(ceil, Math.max(minE + 50, parseInt(settings.autoSkillMax, 10) || Math.min(ceil, 2400)));
+    const avgE = Math.min(maxE, Math.max(minE, parseInt(settings.autoSkillAvg, 10) || 1600));
+
+    const ev = Number.isFinite(evalForYou) ? Math.max(-7, Math.min(7, evalForYou)) : 0;
+    const u = Math.max(0, Math.min(1, (-ev + 7) / 14));
+    const p = Math.max(0.01, Math.min(0.99, (avgE - minE) / (maxE - minE)));
+    const k = Math.log(p) / Math.log(0.5);
+    const s = 0.5 - 0.5 * Math.cos(Math.PI * u);
+    const shaped = Math.pow(s, k);
+    return Math.round(Math.min(maxE, Math.max(minE, minE + (maxE - minE) * shaped)));
+}
+
+function eloToHumanPreset(elo) {
+    const e = Math.min(3190, Math.max(600, Number(elo) || 1500));
+    const anchors = [
+        { elo: 600,  name: "beginner",     ...HUMAN_PRESETS.beginner,     suspWeight: 1.50 },
+        { elo: 950,  name: "novice",       ...HUMAN_PRESETS.novice,       suspWeight: 1.40 },
+        { elo: 1250, name: "casual",       ...HUMAN_PRESETS.casual,       suspWeight: 1.30 },
+        { elo: 1500, name: "intermediate", ...HUMAN_PRESETS.intermediate, suspWeight: 1.22 },
+        { elo: 1750, name: "club",         ...HUMAN_PRESETS.club,         suspWeight: 1.15 },
+        { elo: 2050, name: "expert",       ...HUMAN_PRESETS.expert,       suspWeight: 0.95 },
+        { elo: 2350, name: "master",       ...HUMAN_PRESETS.master,       suspWeight: 0.65 },
+        { elo: 2550, name: "hikaru",       ...HUMAN_PRESETS.hikaru,       suspWeight: 0.38 },
+        { elo: 2700, name: "gm",           ...HUMAN_PRESETS.gm,           suspWeight: 0.22 },
+        { elo: 3190, name: "stealth",      ...HUMAN_PRESETS.stealth,      suspWeight: 0.10 }
+    ];
+    if (e <= anchors[0].elo) return anchors[0];
+    if (e >= anchors[anchors.length - 1].elo) return anchors[anchors.length - 1];
+    for (let i = 0; i < anchors.length - 1; i++) {
+        const a = anchors[i], b = anchors[i + 1];
+        if (e >= a.elo && e <= b.elo) {
+            const t = (e - a.elo) / (b.elo - a.elo);
+            const lerp = (x, y) => x + (y - x) * t;
+            return {
+                name: t < 0.5 ? a.name : b.name,
+                targetTop1:    lerp(a.targetTop1,    b.targetTop1),
+                targetAcpl:    lerp(a.targetAcpl,    b.targetAcpl),
+                temp:          lerp(a.temp,          b.temp),
+                critMissRate:  lerp(a.critMissRate,  b.critMissRate),
+                maxCritLoss:   lerp(a.maxCritLoss,   b.maxCritLoss),
+                baseBudget:    lerp(a.baseBudget,    b.baseBudget),
+                minEvenFloor:  lerp(a.minEvenFloor,  b.minEvenFloor),
+                tankScale:     lerp(a.tankScale,     b.tankScale),
+                minDepthAdj:   Math.round(lerp(a.minDepthAdj, b.minDepthAdj)),
+                maxHumanDepth: Math.round(lerp(a.maxHumanDepth, b.maxHumanDepth)),
+                suspWeight:    lerp(a.suspWeight,    b.suspWeight)
+            };
+        }
+    }
+    return anchors[4];
+}
+
+function pickAutoSkillMove(bestMove, mpv, fen, targetElo) {
+    const pv1 = mpv?.[1];
+    if (!pv1 || !pv1.move) return { move: bestMove };
+    if (targetElo >= 2850) return pv1;
+    if (pv1.type === "mate" && pv1.rawVal > 0 && (pv1.rawVal === 1 || (pv1.rawVal === 2 && targetElo >= 900))) return pv1;
+
+    const p = eloToHumanPreset(targetElo);
+    const side = (fen?.split(" ")[1] || "w");
+    const b64 = fenToBoard64(fen);
+    const cands = [1, 2, 3, 4, 5].map(i => mpv?.[i]).filter(x =>
+        x && x.move && (pv1.cpMover - x.cpMover) <= p.baseBudget && x.cpMover >= p.minEvenFloor
+    );
+    if (cands.length <= 1) return pv1;
+
+    const temp = Math.max(4, p.temp);
+    const scored = cands.map((x, idx) => {
+        const loss = Math.max(0, pv1.cpMover - x.cpMover);
+        const feat = b64 ? analyzeMoveFeatures(x.move, b64, side, state.oppLastTo) : { score: 0 };
+        const u = (feat.score * 0.45) - loss * (targetElo >= 2200 ? 1.15 : 0.65) - (idx === 0 ? 0 : 4);
+        return { x, u };
+    });
+    const maxU = Math.max(...scored.map(s => s.u));
+    const weights = scored.map(s => Math.exp((s.u - maxU) / temp));
+    const sum = weights.reduce((a, b) => a + b, 0) || 1;
+    let r = Math.random() * sum;
+    for (let i = 0; i < scored.length; i++) {
+        r -= weights[i];
+        if (r <= 0) return scored[i].x;
+    }
+    return pv1;
+}
+
+function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landscape, affect, oppProfile, ctx, tr, myMs, incMs, panic) {
+    const matPhase = tr?.matPhase ?? 0.2;
+    const openingFactor = tr?.openingFactor ?? 0;
+    const legalCount = tr?.legalCount ?? 20;
+    const paceMs = tr?.paceMs || 520;
+    const ply = tr?.ply || 0;
+    const cpNow = chosenObj?.cpMover ?? 0;
+    const prevMoverCp = typeof tr?.prevExpectedMoverCp === "number" ? tr.prevExpectedMoverCp : cpNow;
+    const mateVal = (chosenObj && chosenObj.type === "mate") ? chosenObj.rawVal : 0;
+    const isMateIn1 = (mateVal === 1);
+    const isSimpleMate2 = (mateVal === 2 && (chosenFeat.givesCheck || tr?.onPlannedLine || ctx.wasOurThreatSetup || ctx.moveSaliency >= 0.48));
+    const scr = getScrambleConfig();
+    const isScramble = Boolean(settings.scrambleMode && (tr?.isScramble || (tr?.hasClock && myMs <= scr.threshMs)));
+    const taper = isScramble ? 1 : (settings.scrambleMode && typeof tr?.taper === "number" ? tr.taper : 0);
+    const tcTotalEst = tr?.hasClock ? (myMs + incMs * 25) : 180000;
+    const isBulletTc = Boolean(tr?.hasClock && tcTotalEst < 110000);
+    const isBlitzTc = Boolean(tr?.hasClock && tcTotalEst >= 110000 && tcTotalEst < 360000);
+    const tcAutoMult = (settings.humanTimingMode !== "custom") ? (isBulletTc ? 0.36 : (isBlitzTc ? 0.78 : 1.0)) : 1.0;
+    const fastScale = (typeof tr?.fastScale === "number" ? tr.fastScale : (tr?.hasClock ? Math.min(1, Math.max(0.22, (myMs + incMs * 16) / 135000)) : 0.75)) * (isBulletTc && settings.humanTimingMode !== "custom" ? 0.55 : 1.0);
+    const geomTension = tr?.boardGeom?.tensionPairs || 0;
+
+    const sqXY = (sq) => (sq && sq.length >= 2) ? { f: sq.charCodeAt(0) - 97, r: 8 - parseInt(sq[1], 10) } : null;
+    const fromXY = sqXY(chosenMove.slice(0, 2));
+    const toXY = sqXY(chosenMove.slice(2, 4));
+    const oppXY = sqXY(state.oppLastTo);
+    const isCastlingMove = (chosenFeat.piece === "k" && fromXY && toXY && Math.abs(toXY.f - fromXY.f) === 2);
+
+    const recordAndReturn = (ms, lbl) => {
+        const actualElapsed = performance.now() - state.analysisStartTime;
+        state.lastTelemetryTag = actualElapsed > ms + 90 ? (lbl + "*") : lbl;
+        if (!state.recentThinkTimes) state.recentThinkTimes = [];
+        state.recentThinkTimes.push(Math.round(Math.max(ms, actualElapsed)));
+        if (state.recentThinkTimes.length > 8) state.recentThinkTimes.shift();
+        return ms;
+    };
+
+    const traj = (isSimMouseOn() && !document.hidden) ? estimateCursorTrajectoryMs(chosenMove, isScramble) : null;
+    state._lastPlannedTrajMs = traj ? traj.totalMs : 0;
+
+    if (isScramble) {
+        const isFullSendScr = settings.scramblePremoveMode === "fullsend";
+        if (isFullSendScr) {
+            state._lastPlannedTrajMs = 0;
+            const fsMs = (myMs <= 10500 || scr.minMs <= 150) ? 0 : Math.round(Math.min(45, scr.minMs * 0.12) * Math.random());
+            return recordAndReturn(fsMs, "FULL-SEND");
+        }
+        const lowScale = myMs < 11500 ? Math.max(0.14, Math.min(1.0, (myMs - 200) / 11300)) : 1.0;
+        const sMin = scr.minMs <= 0 ? 0 : Math.max(20, scr.minMs * lowScale);
+        const sMaxBase = scr.maxMs <= 0 ? 0 : Math.max(sMin + (scr.minMs <= 0 ? 20 : 25), scr.maxMs * lowScale);
+        const sMax = sMaxBase <= 0 ? 0 : (myMs <= 10000 ? Math.min(sMaxBase, Math.max(sMin, myMs * 0.05)) : sMaxBase);
+        if (sMax <= 0) {
+            state._lastPlannedTrajMs = 0;
+            return recordAndReturn(0, "SCRAM-0");
+        }
+        const sSpan = Math.max(20, sMax - sMin);
+        const isOnly = (legalCount <= 1);
+        const isObviousM1 = isMateIn1 && (tr?.onPlannedLine || ctx.wasOurThreatSetup || chosenFeat.givesCheck || ctx.moveSaliency >= 0.42);
+        const isFastReflex = !affect.winToLossShock && Boolean(
+            chosenFeat.isRecapture ||
+            (tr?.onPlannedLine && tr?.plannedReply && chosenMove.slice(0, 4) === tr.plannedReply.slice(0, 4)) ||
+            (chosenFeat.isFreeCapture && !tr?.oppGaveCheck)
+        );
+        const isSurpriseOrHard = !isFullSendScr && Boolean(
+            affect.winToLossShock ||
+            affect.bigAdvLoss ||
+            (tr?.oppGaveCheck && legalCount > 2) ||
+            (ctx.oppCreatedThreat && !chosenFeat.isRecapture) ||
+            (affect.bailoutShock && !ctx.wasOurThreatSetup) ||
+            ctx.suddenReversal ||
+            chosenFeat.isSacrifice ||
+            (landscape.gap12 >= 85 && landscape.sharpness >= 0.45) ||
+            (tr?.flipCount || 0) >= 1
+        );
+
+        let rawScr;
+        let sTag = isFullSendScr ? "FULL-SEND" : "SCRAMBLE";
+        if (isOnly) {
+            rawScr = scr.minMs <= 0 ? Math.round(Math.min(sMax, 20)) : Math.min(sMax, Math.max(25, sMin * (0.55 + Math.random() * 0.35)));
+            sTag = "SCRAM-ONLY";
+            state._scramBurstLeft = (state._scramBurstLeft || 0) + 1;
+        } else if (isObviousM1) {
+            rawScr = scr.minMs <= 0 ? Math.round(Math.min(sMax, 25)) : Math.min(sMax, Math.max(30, sMin * (0.60 + Math.random() * 0.35)));
+            sTag = "SCRAM-M1";
+        } else if (isFastReflex) {
+            rawScr = sMin + sSpan * Math.pow(Math.random(), 2.2) * 0.42;
+            sTag = chosenFeat.isRecapture ? "SCRAM-RECAP" : "SCRAM-SNAP";
+            state._scramBurstLeft = Math.max(0, (state._scramBurstLeft || 1) - 1);
+        } else if (isSurpriseOrHard) {
+            rawScr = sMin + sSpan * (affect.winToLossShock ? (0.55 + Math.random() * 0.38) : (0.42 + Math.random() * 0.46));
+            sTag = (affect.winToLossShock || affect.bigAdvLoss) ? "SCRAM-SHOCK" : (tr?.oppGaveCheck ? "SCRAM-CHK" : "SCRAM-SHARP");
+            state._scramBurstLeft = 2 + Math.floor(Math.random() * 3);
+        } else {
+            const u1 = Math.max(1e-6, Math.random()), u2 = Math.random();
+            const z = Math.max(-1.4, Math.min(1.4, Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)));
+            const center = Math.max(20, sMin + sSpan * (isFullSendScr ? 0.25 : 0.35));
+            rawScr = scr.minMs <= 0 ? (sSpan * Math.min(0.80, Math.max(0.05, 0.25 * Math.exp(z * 0.30)))) : (center * Math.exp(z * 0.30));
+            if ((state._scramBurstLeft || 0) > 0) {
+                state._scramBurstLeft--;
+                rawScr = sMin + sSpan * (0.04 + Math.random() * 0.32);
+                sTag = isFullSendScr ? "FULL-FAST" : "SCRAM-FAST";
+            } else {
+                state._scramBurstLeft = 2 + Math.floor(Math.random() * 3);
+                if (!isFullSendScr && Math.random() < 0.48) {
+                    rawScr = sMin + sSpan * (0.52 + Math.random() * 0.42);
+                    sTag = "SCRAM-SCAN";
+                }
+            }
+        }
+
+        const rec = Array.isArray(state.recentThinkTimes) ? state.recentThinkTimes : [];
+        if (rec.length >= 3 && !isOnly && !isObviousM1 && !isFullSendScr) {
+            const win3 = rec.slice(-3).concat([rawScr]);
+            const wMin = Math.min(...win3), wMax = Math.max(...win3);
+            if ((wMax - wMin) < Math.max(80, sSpan * 0.30)) {
+                if (isFastReflex || Math.random() < 0.56) {
+                    rawScr = sMin + sSpan * (0.03 + Math.random() * 0.24);
+                    sTag = "SCRAM-FAST";
+                } else {
+                    rawScr = sMin + sSpan * (0.62 + Math.random() * 0.34);
+                    sTag = "SCRAM-SCAN";
+                }
+            }
+        }
+
+        rawScr = Math.min(sMax, Math.max(sMin, rawScr));
+        const distAdjMs = (traj && sMax > 80 && !isFullSendScr) ? Math.round(traj.distRatio * Math.min(45, sMax * 0.12)) : 0;
+        const adjTarget = Math.min(sMax, Math.max(sMin, rawScr + distAdjMs));
+        if (sMax <= 80 || isFullSendScr || myMs <= 8000) state._lastPlannedTrajMs = 0;
+        const overhead = Math.max(30, Math.min(100, settings.localMoveOverhead || 80));
+        const safeCap = Math.max(15, Math.min(myMs * 0.14, myMs - overhead - 100));
+        const finalScrMs = Math.round(Math.min(safeCap, Math.max(sMin, adjTarget)));
+        return recordAndReturn(finalScrMs, sTag);
+    }
+
+    if (legalCount <= 1) {
+        return recordAndReturn(Math.round(125 + Math.random() * 175), "ONLY-MOVE");
+    }
+
+    if (isMateIn1) {
+        const obviousM1 = (
+            tr?.onPlannedLine ||
+            ctx.wasOurThreatSetup ||
+            chosenFeat.givesCheck ||
+            ctx.moveSaliency >= 0.45 ||
+            (prevMoverCp >= 180 && !ctx.suddenReversal)
+        );
+        let mateMs, mTag;
+        if (obviousM1 && !ctx.suddenReversal) {
+            mateMs = 170 + Math.random() * 480;
+            mTag = "SNAP-M1";
+        } else {
+            const shockFactor = (ctx.suddenReversal ? 1.20 : 1.0) * (1.12 - ctx.moveSaliency * 0.38);
+            mateMs = Math.min(1850, (520 + Math.random() * 820) * shockFactor * (1 - 0.50 * panic));
+            mTag = "NOTICE-M1";
+        }
+        const overhead = Math.max(100, settings.localMoveOverhead || 120);
+        const safeCap = Math.max(130, Math.min(myMs * 0.24, myMs - overhead - 250));
+        return recordAndReturn(Math.round(Math.min(safeCap, Math.max(120, mateMs))), mTag);
+    }
+
+    const bigSurprise = (affect.bailoutShock && !ctx.wasOurThreatSetup) || ctx.suddenReversal || Boolean(affect.winToLossShock);
+    const isQuietNonForcing = !chosenFeat.isCapture && !chosenFeat.isRecapture && !chosenFeat.givesCheck && !isCastlingMove && !chosenFeat.isEndgamePawnPush;
+
+    // --- A) Markov Cognitive Regime Update (FLOW <-> EVAL <-> CAUTIOUS) ---
+    if (!state.timingRegime) { state.timingRegime = "EVAL"; state.regimeMovesLeft = 2; }
+    state.regimeMovesLeft = (state.regimeMovesLeft || 1) - 1;
+
+    if (bigSurprise || affect.bigAdvLoss || ctx.oppCreatedThreat || tr?.isTank || ctx.forcedCheckTension) {
+        state.timingRegime = "CAUTIOUS";
+        state.regimeMovesLeft = 2 + Math.floor(Math.random() * 2);
+    } else if (state.regimeMovesLeft <= 0) {
+        const canFlow = (cpNow >= 280 || tr?.onPlannedLine || ctx.expectationScore >= 0.68 || landscape.sharpness < 0.35);
+        const r = Math.random();
+        if (state.timingRegime === "FLOW") {
+            state.timingRegime = r < 0.65 ? "EVAL" : "CAUTIOUS";
+            state.regimeMovesLeft = 2 + Math.floor(Math.random() * 2);
+        } else if (state.timingRegime === "CAUTIOUS") {
+            state.timingRegime = (canFlow && r < 0.45) ? "FLOW" : "EVAL";
+            state.regimeMovesLeft = 2 + Math.floor(Math.random() * 3);
+        } else {
+            if (canFlow && r < 0.48) {
+                state.timingRegime = "FLOW";
+                state.regimeMovesLeft = 2 + Math.floor(Math.random() * 3);
+            } else if (landscape.sharpness >= 0.48 && r > 0.72) {
+                state.timingRegime = "CAUTIOUS";
+                state.regimeMovesLeft = 2;
+            } else {
+                state.timingRegime = "EVAL";
+                state.regimeMovesLeft = 2 + Math.floor(Math.random() * 2);
+            }
+        }
+    }
+    const regimeMult = state.timingRegime === "FLOW" ? 0.58 : (state.timingRegime === "CAUTIOUS" ? 1.30 : 1.0);
+
+    // --- 1) T_saccade ---
+    let T_saccade = (isScramble ? 40 : 75) + (traj ? Math.round(traj.distRatio * (80 + Math.random() * 180)) : 0);
+    if (fromXY && toXY) {
+        const span = Math.max(Math.abs(toXY.f - fromXY.f), Math.abs(toXY.r - fromXY.r));
+        T_saccade += span * (isScramble ? 7 : 12);
+        if (oppXY && !chosenFeat.isRecapture) {
+            const attnJump = Math.max(Math.abs(fromXY.f - oppXY.f), Math.abs(fromXY.r - oppXY.r));
+            T_saccade += attnJump * (isScramble ? 8 : 16);
+            const flankSwitch = (oppXY.f <= 2 && fromXY.f >= 5) || (oppXY.f >= 5 && fromXY.f <= 2);
+            if (flankSwitch && !isScramble) T_saccade += 105 + Math.random() * 125;
+        }
+    }
+    if (isCastlingMove) T_saccade = Math.max(40, T_saccade - 75);
+
+    // --- 2) T_recognition ---
+    let T_recognition = 0;
+    let tag = "CALC";
+    const oppThink = tr?.oppThinkMs || 0;
+    const isPlannedForcingOrSimple = chosenFeat.isCapture || chosenFeat.givesCheck || chosenFeat.isRecapture || (geomTension < 2 && landscape.gap12 < 50);
+    const allowSnapAfterLongOpp = (oppThink < 9500) || chosenFeat.isRecapture || chosenFeat.isCapture || chosenFeat.givesCheck || ctx.wasOurThreatSetup;
+    const isPlannedFollow = tr?.onPlannedLine && tr?.plannedReply && chosenMove.slice(0, 4) === tr.plannedReply.slice(0, 4) && isPlannedForcingOrSimple && allowSnapAfterLongOpp;
+    const expectedTrapHit = ctx.wasOurThreatSetup && (affect.bailoutShock || cpNow >= 220) && !ctx.suddenReversal;
+    const isAttackFlow = tr?.onPlannedLine && (cpNow >= 300 || mateVal >= 2) && (chosenFeat.givesCheck || chosenFeat.nearEnemyKing) && !bigSurprise && !chosenFeat.isSacrifice;
+    const isEasyWinningConvert = !bigSurprise && !ctx.oppCreatedThreat && (cpNow >= 360 && matPhase >= 0.35 && landscape.sharpness < 0.45 && !chosenInv?.isHiddenEngineTactic && mateVal === 0 && ctx.expectationScore >= 0.48);
+    const dueForConvCheck = isEasyWinningConvert && (ply - (state.lastConvCheckPly ?? -10)) >= 8 && Math.random() < 0.55;
+
+    const isLowCrunch = Boolean(tr?.hasClock && myMs <= 34000 && incMs < 2500);
+    const isWinningConvert = (cpNow >= 320 || mateVal >= 2);
+    const pvArr = chosenObj?.pv ? String(chosenObj.pv).split(" ") : [];
+    const isHardTactic = !isLowCrunch && !(isWinningConvert && myMs <= 50000) && Boolean(
+        chosenFeat.isSacrifice ||
+        chosenInv?.isHiddenEngineTactic ||
+        (mateVal >= 3 && prevMoverCp < 320) ||
+        (landscape.gap12 >= 90 && landscape.sharpness >= 0.48 && landscape.extRatio >= 1.38) ||
+        ((tr?.flipCount || 0) >= 2 && (tr?.maxEvalSwing || 0) >= 75) ||
+        (pvArr.length >= 4 && chosenFeat.givesCheck && landscape.gap12 >= 80 && landscape.extRatio >= 1.42)
+    );
+    const wasInTacticalSeq = (state.tacticalChainLeft || 0) > 0;
+    const isTacticalStart = Boolean(!isScramble && !isLowCrunch && ply >= 18 && isHardTactic && !wasInTacticalSeq && (ply - (state.lastTankPly ?? -12)) >= 9);
+    if (isTacticalStart) {
+        state.tacticalChainLeft = (chosenFeat.isSacrifice || chosenInv?.isHiddenEngineTactic || mateVal >= 3) ? 3 : 2;
+    } else if (wasInTacticalSeq) {
+        state.tacticalChainLeft = isLowCrunch ? 0 : Math.max(0, (state.tacticalChainLeft || 0) - 1);
+        if (!isLowCrunch && isHardTactic && (chosenFeat.isSacrifice || landscape.gap12 >= 90)) {
+            state.tacticalChainLeft = Math.max(state.tacticalChainLeft, 1);
+        }
+    }
+    const inTacticalSeq = isTacticalStart || (!isLowCrunch && wasInTacticalSeq && ply >= 18);
+
+    // Smooth opening-to-middlegame complexity ramp (0.0 at ply<=5, smoothly 1.0 at ply>=19)
+    const openingRamp = Math.min(1, Math.max(0, (ply - 5) / 14));
+    const isOpeningPhase = (ply <= 12 && openingRamp < 0.55 && !bigSurprise && !ctx.oppCreatedThreat && !inTacticalSeq);
+    const endgameExtraSlow = (myMs > 270000 && matPhase >= 0.70) ? Math.min(0.32, (myMs - 270000) / 500000) : 0;
+    const midCurve = 1.12 + 0.18 * (1 - Math.abs(matPhase - 0.35) / 0.35);
+    const endCurve = 0.74 - 0.14 * Math.min(1, Math.max(0, (matPhase - 0.70) / 0.30)) + endgameExtraSlow;
+    const targetCurve = matPhase < 0.70 ? midCurve : endCurve;
+    const phaseCalcMult = (0.18 * (1 - openingRamp)) + (targetCurve * openingRamp);
+    const midPaceScale = Math.min(4.8, Math.max(1.0, (paceMs / 1600) * (0.35 + 0.75 * openingRamp) * (matPhase < 0.70 ? 1.08 : (0.76 + endgameExtraSlow))));
+
+    if (isScramble && !bigSurprise && !(tr?.isTank && ply >= 18)) {
+        T_recognition = 65 + Math.random() * 145;
+        tag = "SCRAMBLE";
+    } else if (ply <= 3) {
+        T_recognition = 80 + Math.random() * 240;
+        tag = "BOOK";
+    } else if (ctx.forcedCheckTension) {
+        T_recognition = (260 + Math.random() * 340) * Math.min(2.6, midPaceScale);
+        tag = "CHK-CHOICE";
+    } else if ((isSimpleMate2 || (mateVal >= 2 && (isLowCrunch || isWinningConvert))) && !bigSurprise) {
+        T_recognition = (190 + Math.random() * 440) * (isLowCrunch ? 0.65 : Math.min(1.3, Math.max(0.85, paceMs / 3500)));
+        tag = mateVal <= 2 ? "MATE2" : "WIN-CONV";
+    } else if (isPlannedFollow && !bigSurprise && !inTacticalSeq) {
+        const seqDrop = Math.min(95, (state.plannedStreak || 1) * 32);
+        const snapScale = isOpeningPhase ? 1.15 : Math.min(2.4, Math.max(0.85, paceMs / 2600));
+        T_recognition = Math.max(70, (185 - seqDrop + Math.random() * 240) * snapScale);
+        tag = chosenFeat.givesCheck ? "CHK-FLOW" : "PV-SNAP";
+    } else if (expectedTrapHit) {
+        T_recognition = (380 + Math.random() * 580) * Math.min(2.2, midPaceScale);
+        tag = "TRAP-HIT";
+    } else if (chosenFeat.isRecapture && !bigSurprise && !inTacticalSeq) {
+        T_recognition = (85 + Math.random() * 240) * Math.min(2.4, Math.max(0.85, paceMs / 3200));
+        tag = "RECAP";
+    } else if (!bigSurprise && !inTacticalSeq && !ctx.oppCreatedThreat && ((ply <= 9 && landscape.gap12 < 85) || (openingFactor > 0.38 && !tr?.oppDeviated && landscape.gap12 < 55))) {
+        const bookPace = ply >= 6 ? Math.min(2.0, Math.max(1.0, paceMs / 3200)) : 1.0;
+        T_recognition = ((ply >= 6 && Math.random() < 0.35)
+            ? (420 + Math.random() * 560)
+            : (160 + Math.random() * 420)) * bookPace;
+        tag = "BOOK";
+    } else if (isAttackFlow && !inTacticalSeq && Math.random() < 0.72) {
+        T_recognition = (260 + Math.random() * 640) * Math.min(3.0, midPaceScale);
+        tag = "ATK-FLOW";
+    } else if (isEasyWinningConvert && !inTacticalSeq && (!dueForConvCheck || isLowCrunch) && (state.timingRegime === "FLOW" || isLowCrunch || Math.random() < 0.75)) {
+        T_recognition = ((isQuietNonForcing ? 240 : 120) + Math.random() * 320) * (isLowCrunch ? 0.65 : Math.min(2.4, Math.max(0.75, midPaceScale)));
+        tag = "CONVERT";
+    } else {
+        T_recognition = (180 + Math.random() * 230) * Math.min(2.0, Math.max(0.8, (paceMs / 2800) * (0.4 + 0.6 * openingRamp)));
+        if (dueForConvCheck && !isLowCrunch && myMs > 38000) {
+            state.lastConvCheckPly = ply;
+            T_recognition += (1100 + Math.random() * 1300) * Math.min(2.2, Math.max(1.0, paceMs / 3000));
+            tag = "CONV-CHK";
+        } else if (!state.hasExitedTheory && ply >= 12 && ((tr?.volatilityIntegral || 0) >= 28 || tr?.oppDeviated || ctx.oppCreatedThreat)) {
+            state.hasExitedTheory = true;
+            T_recognition += (650 + Math.random() * 950) * Math.min(2.0, Math.max(1.0, (paceMs / 3000) * openingRamp));
+            tag = "THEORY-EXIT";
+        }
+    }
+
+    // --- 3) T_calc ---
+    let T_calc = 0;
+    const isFastRoutine = !inTacticalSeq && !affect.winToLossShock && (tag === "SCRAMBLE" || tag === "MATE2" || tag === "WIN-CONV" || tag === "PV-SNAP" || tag === "CHK-FLOW" || tag === "TRAP-HIT" || tag === "RECAP" || tag === "BOOK" || tag === "ATK-FLOW" || tag === "CONVERT");
+    if (!isFastRoutine) {
+        const volNorm = Math.min(1.5, (tr?.volatilityIntegral || 0) / 55);
+        const extOver = Math.max(0, landscape.extRatio - 1.22);
+        const entNorm = Math.min(1.4, landscape.entropy / 1.35);
+        const load = 0.34 * entNorm + 0.32 * landscape.sharpness + 0.22 * volNorm + 0.20 * extOver;
+
+        const tierMultMap = { quick: 0.48, settled_early: 0.68, deliberate: 0.96, volatile: 1.32 };
+        const tierMult = tierMultMap[tr?.tier] || 0.80;
+        const calcFade = (1 - 0.82 * taper);
+        T_calc = paceMs * 0.56 * tierMult * regimeMult * phaseCalcMult * calcFade * (0.46 + Math.pow(load, 1.15) * 1.05);
+
+        if (ctx.moveSaliency < 0.35) T_calc *= (1.15 + (0.35 - ctx.moveSaliency) * 0.70);
+        if (ctx.expectationScore < 0.40) T_calc *= (1.12 + (0.40 - ctx.expectationScore) * 0.65);
+        if (ctx.forcedCheckTension) T_calc = Math.max(T_calc, (800 + Math.random() * 1400) * Math.min(2.0, Math.max(0.45, (paceMs / 3200) * openingRamp)) * calcFade);
+
+        if (oppThink >= 2500 && !bigSurprise && !tr?.isTank && !inTacticalSeq && ctx.expectationScore >= 0.42) {
+            const baseCredit = Math.max(0.45, 1 - Math.min(0.55, (oppThink - 1800) / 13000));
+            const ponderCredit = tr?.oppDeviated ? (0.52 + 0.48 * baseCredit) : baseCredit;
+            T_calc *= ponderCredit;
+            if (ponderCredit <= 0.62 && tag === "CALC") tag = "PONDERED";
+        } else if (oppThink > 0 && oppThink < 500 && !tr?.isTank && tag === "CALC") {
+            T_calc *= (1.15 + Math.random() * 0.25);
+        }
+
+        if (chosenFeat.isRetreat && !chosenFeat.givesCheck) T_calc += (260 + Math.random() * 440) * Math.min(2.0, Math.max(0.35, (paceMs / 3200) * openingRamp)) * calcFade;
+        if (landscape.cliffType === "DUAL_CLIFF") {
+            T_calc += (350 + Math.random() * 720) * Math.min(2.0, Math.max(0.35, (paceMs / 3200) * openingRamp)) * calcFade;
+            if (tag === "CALC") tag = "DUAL";
+        } else if (landscape.sharpness >= 0.52 && tag === "CALC") {
+            tag = "SHARP";
+        }
+
+        if (mateVal >= 2 && !isSimpleMate2 && !isLowCrunch && prevMoverCp < 320 && myMs > 30000) {
+            const minMateCalc = ((mateVal >= 3 ? 1900 : 1100) + Math.random() * 2100) * Math.min(2.0, Math.max(0.4, paceMs / 3200)) * calcFade;
+            T_calc = Math.max(T_calc, minMateCalc);
+            tag = "MATE-CALC";
+        }
+
+        if (ply >= 18 && !isLowCrunch && !isBulletTc && (isTacticalStart || tr?.isTank) && taper < 0.40 && myMs > 42000) {
+            state.lastTankPly = ply;
+            const actualElapsed = performance.now() - state.analysisStartTime;
+            const minTankMs = Math.min(10500, Math.max(1100, Math.min(paceMs * 1.45, Math.max(3200 * fastScale, paceMs * (isTacticalStart ? 1.15 : (matPhase < 0.70 ? 1.02 : 0.78))))));
+            T_calc = Math.max(T_calc, actualElapsed + 200, (minTankMs + Math.random() * 2200 * fastScale) * calcFade);
+            tag = isTacticalStart ? "TACTIC-START" : "TANK";
+        } else if (wasInTacticalSeq && !isLowCrunch && ply >= 18 && taper < 0.50 && myMs > 25000) {
+            const seqFloor = Math.max(450, Math.max(1400 * fastScale, paceMs * (0.65 + 0.25 * load)));
+            T_calc = Math.max(T_calc, (seqFloor + Math.random() * 1400 * fastScale) * calcFade);
+            tag = "TACTIC-SEQ";
+        }
+    }
+
+    // --- 4) T_verify ---
+    let T_verify = 0;
+    const surpriseRamp = 0.25 + 0.75 * openingRamp;
+    const verifyScale = (0.35 + 0.65 * fastScale) * (1 - 0.80 * taper);
+    if (affect.winToLossShock && !isScramble && ply >= 10) {
+        const dropScale = Math.min(1.65, Math.max(1.0, (affect.advDropCp || 300) / 320));
+        const recapFactor = chosenFeat.isRecapture ? 0.55 : 1.0;
+        const minCollapseShock = (1600 + Math.random() * 2000) * dropScale * recapFactor * surpriseRamp * verifyScale * (1 - 0.55 * panic);
+        T_verify += minCollapseShock;
+        tag = "COLLAPSE!";
+    } else if (affect.bigAdvLoss && !isScramble && ply >= 10 && !isLowCrunch) {
+        const dropScale = Math.min(1.40, Math.max(0.85, (affect.advDropCp || 200) / 240));
+        const recapFactor = chosenFeat.isRecapture ? 0.45 : 1.0;
+        T_verify += (650 + Math.random() * 950) * dropScale * recapFactor * surpriseRamp * verifyScale * (1 - 0.55 * panic);
+        if (tag === "CALC" || tag === "SHARP" || tag === "RECAP" || tag === "CONVERT" || tag === "PV-SNAP") tag = "ADV-LOSS";
+    } else if (bigSurprise && !chosenFeat.isRecapture && !isScramble && ply >= 10 && !isLowCrunch) {
+        const blunderScale = Math.min(1.55, Math.max(1.0, (affect.blunderGain || 150) / 240));
+        const salBoost = 1.20 - ctx.moveSaliency * 0.40;
+        const minShock = (1200 + Math.random() * 1700) * blunderScale * salBoost * surpriseRamp * verifyScale * (1 - 0.55 * panic);
+        T_verify += minShock;
+        tag = "SURPRISE!";
+    } else if (ctx.oppCreatedThreat && !tr?.onPlannedLine && !chosenFeat.isRecapture && !isScramble && !isFastRoutine && !isLowCrunch) {
+        T_verify += (380 + Math.random() * 580) * surpriseRamp * verifyScale * (1 - 0.50 * panic);
+        if (tag === "CALC") tag = "THREAT-CHK";
+    } else if (ply >= 14 && !isLowCrunch && tr?.oppDeviated && oppThink >= 6500 && !chosenFeat.isRecapture && !isScramble && !isFastRoutine &&
+               ((tr?.maxEvalSwing || 0) >= 40 || landscape.sharpness >= 0.48 || landscape.gap12 >= 50)) {
+        T_verify += (380 + Math.random() * 580) * openingRamp * verifyScale * (1 - 0.55 * panic);
+        tag = "OPP-TANK";
+    }
+
+    if (ply >= 18 && !isLowCrunch && chosenInv?.isHiddenEngineTactic && panic < 0.45 && taper < 0.45 && myMs > Math.max(22000, scr.threshMs) && !isFastRoutine) {
+        const minEureka = (4000 + Math.random() * 2400) * (0.35 + 0.65 * fastScale);
+        if ((T_saccade + T_recognition + T_calc + T_verify) < minEureka) {
+            T_verify += minEureka - (T_saccade + T_recognition + T_calc + T_verify);
+            tag = "EUREKA";
+        }
+    }
+
+    // --- 5) T_narrative ---
+    let narrativeMult = 1.0;
+    if (affect.flagMode && !bigSurprise) {
+        narrativeMult *= 0.42;
+        tag = "FLAG";
+    } else if (isLowCrunch) {
+        narrativeMult *= (isWinningConvert ? 0.52 : 0.65);
+        if (isWinningConvert && tag === "CALC") tag = "CRUNCH-WIN";
+    } else if (affect.conversionBias && matPhase >= 0.55 && !chosenInv?.isHiddenEngineTactic && !isFastRoutine && !bigSurprise && tag !== "CONV-CHK") {
+        narrativeMult *= (state.timingRegime === "FLOW" ? 0.62 : 0.85);
+    }
+    if (oppProfile.isRobotic && !isFastRoutine && !isLowCrunch && !affect.flagMode && tag !== "TANK" && tag !== "EUREKA" && !bigSurprise) {
+        narrativeMult *= (1.08 + Math.random() * 0.18);
+        if (tag === "CALC") tag = "CONTRAST";
+    }
+
+    const panicCompress = isScramble ? 0.35 : (1 - 0.48 * panic);
+    let rawTotal = (T_saccade + (T_recognition + T_calc + T_verify) * tcAutoMult) * narrativeMult * panicCompress;
+
+    // Log-normal jitter applied BEFORE distribution shaper (wider in slower middlegames for organic variety)
+    const u1 = Math.max(1e-6, Math.random()), u2 = Math.random();
+    const zMax = (ply <= 6 && tag === "BOOK") ? 0.65 : (isLowCrunch ? 1.15 : 1.90);
+    const z = Math.max(-1.65, Math.min(zMax, Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)));
+    const sigmaJit = (!isOpeningPhase && !isScramble && !isLowCrunch && paceMs >= 4000) ? 0.40 : (isLowCrunch ? 0.22 : 0.28);
+    rawTotal *= Math.exp(z * sigmaJit);
+
+    let minFloorMs = ply === 0
+        ? (!isCgSite() && !isScramble ? (isBulletTc ? 380 + Math.random() * 200 : 620 + Math.random() * 300) : (isBulletTc ? 65 : 110))
+        : (isBulletTc ? 75 : 120);
+    if (!isScramble && !isLowCrunch && !isBulletTc && !affect.flagMode && ply >= 14 && isQuietNonForcing && !chosenFeat.isRecapture && !isSimpleMate2) {
+        const quietScale = (0.45 + 0.55 * fastScale) * (1 - 0.72 * taper);
+        minFloorMs = Math.max(120, ((chosenFeat.isRetreat || chosenFeat.isWeirdRookLift)
+            ? (860 + Math.random() * 440)
+            : (640 + Math.random() * 340)) * quietScale);
+        rawTotal = Math.max(rawTotal, minFloorMs);
+    } else if (ply === 0) {
+        rawTotal = Math.max(rawTotal, minFloorMs);
+    }
+
+    if (!isScramble && settings.scrambleMode && taper > 0) {
+        const scrTarget = scr.minMs + Math.random() * (scr.maxMs - scr.minMs);
+        const blend = 0.85 * taper;
+        rawTotal = rawTotal * (1 - blend) + scrTarget * blend;
+        minFloorMs = Math.min(minFloorMs, Math.max(80, scr.minMs));
+    }
+
+    const isCustomTiming = settings.humanTimingMode === "custom";
+    let customMinMs = 0, customMaxMs = 0;
+    if (isCustomTiming) {
+        customMinMs = Math.min(180, Math.max(0, parseFloat(settings.minDelay) || 0)) * 1000;
+        customMaxMs = Math.min(180, Math.max(customMinMs / 1000, parseFloat(settings.maxDelay) || 0)) * 1000;
+    }
+
+    // --- 6) Statistical Distribution Shaper (Range-Band Collapse + Rolling CV Enforcer) ---
+    const rec = Array.isArray(state.recentThinkTimes) ? state.recentThinkTimes : [];
+    if (!isCustomTiming && !isBulletTc && rec.length >= 3 && ply >= 12 && !isScramble && !isLowCrunch && !isWinningConvert && !affect.flagMode && tag !== "TANK" && tag !== "TACTIC-START" && tag !== "EUREKA" && tag !== "CONV-CHK" && !bigSurprise && !isSimpleMate2) {
+        const win4 = rec.slice(-3).concat([rawTotal]);
+        const wMin = Math.min(...win4), wMax = Math.max(...win4);
+        const wMean = win4.reduce((a, b) => a + b, 0) / 4;
+        const bandCollapsed = (wMax - wMin) <= Math.max(420, wMean * 0.44);
+
+        const recMean = rec.reduce((a, b) => a + b, 0) / rec.length;
+        const recVar = rec.reduce((a, b) => a + (b - recMean) * (b - recMean), 0) / rec.length;
+        const recCV = recMean > 80 ? (Math.sqrt(recVar) / recMean) : 0;
+        const tooMetronomic = (rec.length >= 5 && recCV < 0.54 && Math.abs(rawTotal - recMean) < recMean * 0.40);
+
+        if (bandCollapsed || tooMetronomic) {
+            const goFast = !inTacticalSeq && ((!isQuietNonForcing && (state.timingRegime === "FLOW" || Math.random() < 0.52)) ||
+                           (isQuietNonForcing && wMean > 1300 && Math.random() < 0.44));
+            if (goFast) {
+                rawTotal = Math.max(minFloorMs, rawTotal * (0.28 + Math.random() * 0.22));
+                state.timingRegime = "FLOW";
+                state.regimeMovesLeft = 2;
+            } else {
+                const maxUp = Math.min(13500, Math.max(1200, paceMs * 1.85));
+                rawTotal = Math.min(maxUp, Math.max(rawTotal * (1.28 + 0.24 * openingRamp + Math.random() * 0.35), wMax + (350 + 400 * openingRamp) + Math.random() * 600));
+                state.timingRegime = "CAUTIOUS";
+                state.regimeMovesLeft = 2;
+            }
+        }
+    }
+
+    // Gradual opening-to-middlegame ceiling so opening moves never spike artificially
+    if (!isScramble && !isCustomTiming && ply < 22) {
+        const tScale = Math.min(1.2, Math.max(isBulletTc ? 0.16 : 0.32, (paceMs / 7500) * tcAutoMult));
+        const openCeilingMs = ply <= 5
+            ? (1650 + Math.random() * 650) * tScale
+            : (ply <= 11
+                ? (2600 + (ply - 5) * 380) * tScale
+                : (ply <= 17
+                    ? (4800 + (ply - 11) * 750) * tScale
+                    : (9500 + (ply - 17) * 1400) * tScale));
+        rawTotal = Math.min(rawTotal, Math.max(minFloorMs, openCeilingMs));
+    }
+
+    if (isCustomTiming) {
+        const compU = Math.max(0, Math.min(1, rawTotal / Math.max(1200, paceMs * 1.6)));
+        const spanMs = Math.max(0, customMaxMs - customMinMs);
+        rawTotal = customMinMs + spanMs * Math.min(1, Math.max(0, 0.15 + 0.55 * compU + 0.30 * Math.random()));
+        if (ply === 0 && !isCgSite() && customMaxMs >= 600) rawTotal = Math.max(rawTotal, Math.min(customMaxMs, minFloorMs));
+        minFloorMs = Math.min(minFloorMs, customMinMs);
+    }
+
+    const overhead = Math.max(100, settings.localMoveOverhead || 120);
+    const safeCapMs = isCustomTiming
+        ? Math.max(60, Math.min(customMaxMs || 180000, myMs * 0.35, myMs - overhead - 200))
+        : (isLowCrunch
+            ? Math.max(90, Math.min(isBulletTc ? 900 : 1250, myMs * 0.085, myMs - overhead - 200))
+            : Math.max(110, Math.min(isBulletTc ? 2400 : 14000, myMs * (isBulletTc ? 0.085 : 0.14), myMs - overhead - 250)));
+    const safeRaw = Number.isFinite(rawTotal) ? rawTotal : paceMs;
+    const trajFloorNorm = traj ? Math.min(safeCapMs, traj.totalMs) : minFloorMs;
+    const targetTotalMs = Math.round(Math.min(safeCapMs, Math.max(minFloorMs, trajFloorNorm, safeRaw)));
+
+    return recordAndReturn(targetTotalMs, tag);
+}
+
+function computeHumanGradientDecision(bestMove, mpv, fen, clocks) {
+    const parts = (fen || "").split(" ");
+    const side = parts[1] || "w";
+    const tr = state.searchTrace || {};
+    const matPhase = tr.matPhase ?? 0.2;
+    const endgameFactor = Math.pow(matPhase, 1.35);
+
+    const myMs = clocks ? (side === "w" ? clocks.wMs : clocks.bMs) : 60000;
+    const oppMs = clocks ? (side === "w" ? clocks.bMs : clocks.wMs) : 60000;
+    const incMs = clocks ? clocks.incMs : 0;
+    const scr = getScrambleConfig();
+    const effectiveMs = myMs + incMs * 16;
+    const panic = (clocks && myMs <= scr.threshMs)
+        ? Math.max(0.55, Math.min(1.0, 0.55 + 0.45 * (1 - myMs / Math.max(1000, scr.threshMs))))
+        : (1 / (1 + Math.exp((effectiveMs - 16000) / 5500)));
+
+    const legalCount = tr.legalCount ?? 20;
+    const pv1 = mpv?.[1] || null;
+    const pv2 = mpv?.[2] || null;
+    const pv3 = mpv?.[3] || null;
+    const pv4 = mpv?.[4] || null;
+    const pv5 = mpv?.[5] || null;
+    const pv6 = mpv?.[6] || null;
+    const pv7 = mpv?.[7] || null;
+    const b64 = tr.b64 || fenToBoard64(fen);
+
+    const landscape = computePositionLandscape(mpv, tr);
+    const oppProfile = computeOpponentFingerprint();
+
+    // Update Narrative Affect Vector across last 6 plies
+    const clampAffectCp = (v) => Math.max(-650, Math.min(650, v));
+    const currWhiteCpLive = pv1 ? (side === "w" ? pv1.cpMover : -pv1.cpMover) : null;
+    if (!state.recentWhiteEvalHistory) state.recentWhiteEvalHistory = [];
+    if (currWhiteCpLive !== null) {
+        state.recentWhiteEvalHistory.push(currWhiteCpLive);
+        if (state.recentWhiteEvalHistory.length > 6) state.recentWhiteEvalHistory.shift();
+    }
+    const prevWhiteCp = typeof state.lastExpectedWhiteCp === "number" ? state.lastExpectedWhiteCp : currWhiteCpLive;
+    tr.prevExpectedMoverCp = (typeof prevWhiteCp === "number") ? (side === "w" ? prevWhiteCp : -prevWhiteCp) : (pv1?.cpMover || 0);
+    const oppBlunderGain = (currWhiteCpLive !== null && prevWhiteCp !== null)
+        ? ((side === "w" ? 1 : -1) * (clampAffectCp(currWhiteCpLive) - clampAffectCp(prevWhiteCp))) : 0;
+    const peakRecentCp = state.recentWhiteEvalHistory.length
+        ? Math.max(...state.recentWhiteEvalHistory.map(c => side === "w" ? c : -c)) : (pv1?.cpMover || 0);
+    const cpNow = pv1?.cpMover || 0;
+    const cpNowCapped = clampAffectCp(cpNow);
+    const prevMoverCapped = clampAffectCp(tr.prevExpectedMoverCp);
+
+    const curPly = tr.ply ?? (((parseInt(parts[5], 10) || 1) - 1) * 2 + (side === "b" ? 1 : 0));
+    const prevWinStreak = state.winningStreakPlies || 0;
+    const prevWinPeak = state.sustainedWinPeakCp || 0;
+    const hadSustainedWin = prevWinStreak >= 4 && prevWinPeak >= 180;
+    const advShockCdOk = (curPly - (state.lastAdvantageLossShockPly ?? -99)) >= 14;
+    const advDropCdOk = (curPly - (state.lastAdvDropPly ?? -99)) >= 10;
+
+    const winToLossShock = Boolean(
+        hadSustainedWin &&
+        advShockCdOk &&
+        cpNowCapped <= -70 &&
+        (prevWinPeak - cpNowCapped) >= 260
+    );
+    const bigAdvLoss = Boolean(
+        !winToLossShock &&
+        advDropCdOk &&
+        cpNowCapped < 280 &&
+        prevMoverCapped >= 120 &&
+        (prevMoverCapped - cpNowCapped) >= 180 &&
+        (prevWinStreak >= 2 || prevMoverCapped >= 220)
+    );
+
+    if (winToLossShock) {
+        state.lastAdvantageLossShockPly = curPly;
+        state.lastAdvDropPly = curPly;
+        state.winningStreakPlies = 0;
+        state.sustainedWinPeakCp = 0;
+    } else {
+        if (bigAdvLoss) state.lastAdvDropPly = curPly;
+        if (cpNow >= 140) {
+            state.winningStreakPlies = prevWinStreak + 1;
+            state.sustainedWinPeakCp = Math.max(prevWinPeak, cpNow);
+        } else if (cpNow >= 60 && prevWinStreak > 0) {
+            state.sustainedWinPeakCp = Math.max(cpNow, Math.round(prevWinPeak * 0.92));
+        } else {
+            state.winningStreakPlies = 0;
+            state.sustainedWinPeakCp = 0;
+        }
+    }
+
+    const affect = {
+        bailoutShock: (oppBlunderGain >= 95 && cpNow >= -80),
+        blunderGain: oppBlunderGain,
+        winToLossShock,
+        bigAdvLoss,
+        advDropCp: Math.max(0, winToLossShock ? (prevWinPeak - cpNow) : (tr.prevExpectedMoverCp - cpNow)),
+        missedWinTilt: (peakRecentCp >= 200 && (peakRecentCp - cpNow) >= 140),
+        conversionBias: (cpNow >= 180),
+        flagMode: ((myMs - oppMs) >= 20000 && oppMs <= 25000 && cpNow >= -180)
+    };
+
+    let chosenObj = pv1;
+    let chosenMove = bestMove;
+
+    const shallowSet = new Set();
+    for (const hd of [2, 3, 4, 5]) {
+        if (tr.movesByDepth?.[hd]) shallowSet.add(tr.movesByDepth[hd]);
+    }
+    const depthOk = (p) => p && p.move && Math.abs((p.depth || 0) - (pv1?.depth || 0)) <= 2;
+
+    let activePresetName = settings.humanPreset || "master";
+    let preset = HUMAN_PRESETS[activePresetName] || HUMAN_PRESETS.master;
+    const suspWeightMap = { beginner: 1.50, novice: 1.40, casual: 1.30, intermediate: 1.22, club: 1.15, expert: 0.95, master: 0.65, tal: 0.55, hikaru: 0.38, gm: 0.22, stealth: 0.10 };
+    let suspWeight = suspWeightMap[activePresetName] ?? 0.65;
+    if (settings.autoSkill) {
+        const evForYou = getEvalForYouFromPV(pv1, fen);
+        const autoElo = computeAutoSkillElo(evForYou);
+        state._activeAutoSkillElo = autoElo;
+        state._activeAutoSkillEval = evForYou;
+        const dyn = eloToHumanPreset(autoElo);
+        preset = dyn;
+        activePresetName = dyn.name;
+        suspWeight = dyn.suspWeight;
+    }
+    const isHighTier = (activePresetName === "hikaru" || activePresetName === "gm" || activePresetName === "stealth");
+    const isLowTier = (activePresetName === "beginner" || activePresetName === "novice" || activePresetName === "casual" || activePresetName === "intermediate");
+    const isHikaru = (activePresetName === "hikaru");
+    const isImmediateMate = pv1 && pv1.type === "mate" && pv1.rawVal > 0 && (
+        pv1.rawVal === 1 ||
+        (pv1.rawVal === 2 && activePresetName !== "beginner" && activePresetName !== "novice")
+    );
+
+    const sqXY = (sq) => (sq && sq.length >= 2) ? { f: sq.charCodeAt(0) - 97, r: 8 - parseInt(sq[1], 10) } : null;
+    const oppXY = sqXY(state.oppLastTo);
+    const ourXY = sqXY(state.lastOurTo);
+
+    const selGapEarly = ((tr.seldepthByDepth?.[landscape.lastD]) || landscape.lastD) - landscape.lastD;
+    const pv1MissedEarly = pv1 ? !shallowSet.has(pv1.move) : false;
+    let mom = state.humanMomentum || 0;
+    let streak = state.momentumStreak || 0;
+
+    if (streak >= 3) { mom = -0.35; streak = 0; }
+    else if (pv1MissedEarly || selGapEarly >= 8 || (tr.flipCount || 0) >= 2) mom = Math.max(-0.85, mom - 0.35);
+    else mom = mom * 0.65;
+
+    const isUncertain = pv1MissedEarly || selGapEarly >= 8 || mom < -0.15;
+    const isHotMomentum = !isUncertain && mom > 0.30;
+
+    const scoreHumanIntent = (p, rankIdx, cpRef) => {
+        const feat = analyzeMoveFeatures(p.move, b64, side, state.oppLastTo);
+        const inv = computeDepthInversion(p.move, rankIdx, p.cpMover, tr);
+        const susp = computeAestheticSuspicion(p.move, feat, inv, tr, landscape);
+
+        let h = feat.score - susp * suspWeight;
+
+        // Narrative & Psychological Biases
+        if (cpRef >= -90 && feat.repCount >= 2) h -= 5000;
+        else if (cpRef >= -60 && feat.repCount === 1) h -= 240;
+
+        if (affect.flagMode) {
+            if (feat.isQueenTrade || (feat.isCapture && feat.capVal >= 5)) h -= 22;
+            if (feat.givesCheck || feat.nearEnemyKing) h += 16;
+        } else if (affect.conversionBias) {
+            if (feat.isCapture) h += (feat.isQueenTrade ? 38 : 24);
+            if (p.wdl && p.wdl[2] <= 40) h += 12;
+        } else if (Math.abs(cpRef) < 75 && feat.isQueenTrade) {
+            h -= (isHikaru ? 20 : 10);
+        }
+
+        if (affect.missedWinTilt && (feat.givesCheck || feat.nearEnemyKing || feat.isCapture)) h += 14;
+        if (cpRef > 60 && matPhase >= 0.65 && feat.isKingActiveEnd) h += 20;
+        if (matPhase >= 0.65 && feat.isEndgamePawnPush) h += 20;
+        if (cpRef < -120) {
+            if (feat.isCapture && !feat.isRecapture) h -= 14;
+            if (feat.givesCheck || feat.nearEnemyKing) h += 18;
+        }
+        if (isHotMomentum && (feat.givesCheck || feat.nearEnemyKing || feat.isCapture)) h += 12;
+        if (activePresetName === "tal") {
+            if (feat.givesCheck) h += 16;
+            if (feat.isSacrifice) h += 24;
+            if (feat.nearEnemyKing) h += 14;
+            if (feat.isQueenTrade && cpRef < 150) h -= 18;
+        }
+        if (isUncertain) {
+            if (feat.isSacrifice && !feat.isRecapture) h -= 24;
+            if (feat.isCastling || feat.isQueenTrade || (!feat.isCapture && !feat.isRetreat)) h += 10;
+        }
+
+        // Horizon Gating: strongly penalize depth-12+ miracles when not in a Tank (except Stealth)
+        if (inv.isHiddenEngineTactic && !tr.isTank && activePresetName !== "stealth") {
+            h -= Math.round(48 * suspWeight);
+        }
+        // Temptation of shallow traps for lower tiers
+        if (inv.isPoisonedTrap && (activePresetName === "club" || activePresetName === "expert")) {
+            h += 14;
+        }
+
+        // 2D Spatial Attention Heatmap + Plan Continuity
+        const toXY = sqXY(p.move.slice(2, 4));
+        if (toXY && state.attentionMap) {
+            const heat = state.attentionMap[toXY.r * 8 + toXY.f] || 0;
+            h += heat * 8;
+            if (heat < 0.15 && !feat.isCapture && !feat.givesCheck && !feat.nearEnemyKing) h -= 8;
+        }
+        if (state.lastOurTo && p.move.slice(0, 2) === state.lastOurTo) h += 10;
+        if (oppXY && toXY) {
+            const dOpp = Math.abs(toXY.f - oppXY.f) + Math.abs(toXY.r - oppXY.r);
+            if (dOpp <= 2) h += 9;
+            else if (Math.abs(toXY.f - oppXY.f) >= 4 && !feat.isCapture && !feat.givesCheck && !feat.nearEnemyKing) h -= 10;
+        }
+        if (ourXY && toXY) {
+            const dOur = Math.abs(toXY.f - ourXY.f) + Math.abs(toXY.r - ourXY.r);
+            if (dOur <= 2 && feat.piece !== "k") h += 6;
+        }
+        if (shallowSet.has(p.move)) h += 14;
+        if (tr.plannedReply && p.move.slice(0, 4) === tr.plannedReply.slice(0, 4)) h += 16;
+
+        return { feat, inv, susp, h };
+    };
+
+    const pv1Feat = analyzeMoveFeatures(pv1?.move || bestMove, b64, side, state.oppLastTo);
+    const gap12Live = landscape.gap12;
+    const formFactor = state.gameFormFactor || 1.0;
+    const effTargetTop1 = Math.min(0.88, Math.max(0.10, preset.targetTop1 * (2 - formFactor)));
+    const effTargetAcpl = Math.max(3, (preset.targetAcpl || 15) * formFactor);
+    const curTop1Rate = (state.nonForcedCount || 0) >= 3 ? (state.top1Count / state.nonForcedCount) : effTargetTop1;
+    const top1Excess = Math.max(0, curTop1Rate - effTargetTop1);
+    const curAcpl = (state.humanMoveCount || 0) >= 3 ? ((state.humanCpLossSum || 0) / state.humanMoveCount) : effTargetAcpl;
+    const acplDeficit = Math.max(0, effTargetAcpl - curAcpl);
+    const acplSurplus = Math.max(0, curAcpl - effTargetAcpl * 1.35);
+
+    let chosenInv = { shallowRank: 1, rankJump: 0, cpGainFromShallow: 0, isHiddenEngineTactic: false, isPoisonedTrap: false };
+
+    const hangsQueenMove = (uci, feat) => {
+        if (!b64 || !uci || uci.length < 4 || feat.piece !== "q" || feat.isQueenTrade) return false;
+        const ff = uci.charCodeAt(0) - 97, fr = 8 - parseInt(uci[1], 10);
+        const tf = uci.charCodeAt(2) - 97, trIdx = 8 - parseInt(uci[3], 10);
+        if (ff < 0 || ff > 7 || fr < 0 || fr > 7 || tf < 0 || tf > 7 || trIdx < 0 || trIdx > 7) return false;
+        const nb = b64.slice();
+        nb[trIdx * 8 + tf] = nb[fr * 8 + ff];
+        nb[fr * 8 + ff] = ".";
+        return (seeCapture(nb, trIdx * 8 + tf, side !== "w") - (feat.capVal || 0)) >= 6;
+    };
+
+    if (pv1 && pv2 && legalCount > 2 && !isImmediateMate && myMs > 3500) {
+        const cp = pv1.cpMover;
+        let pickedCritMiss = false;
+
+        if (pv1.type === "mate" && pv1.rawVal >= 3 && pv2 && depthOk(pv2) && pv2.cpMover >= 450 && activePresetName !== "stealth") {
+            const pracAlts = [pv2, pv3].filter(p => depthOk(p) && p.cpMover >= 450);
+            const pracChance = activePresetName === "gm" ? 0.35 : 0.62;
+            if (pracAlts.length > 0 && Math.random() < pracChance) {
+                const bestPrac = pracAlts.map(p => ({ p, ...scoreHumanIntent(p, 2, p.cpMover) })).sort((a, b) => b.h - a.h)[0];
+                chosenObj = bestPrac.p;
+                chosenMove = bestPrac.p.move;
+                chosenInv = bestPrac.inv;
+                pickedCritMiss = true;
+            }
+        }
+
+        const freePieceFloor = (activePresetName === "beginner" || activePresetName === "novice") ? 5 : 3;
+        const isFreeBigPiece = pv1Feat.isFreeCapture && (pv1Feat.capVal || 0) >= freePieceFloor;
+        const skipCritMissInOpening = isHighTier && (tr.ply || 0) <= 4;
+        const acplBoost = acplDeficit > 4 ? Math.min(0.24, acplDeficit / 85) : (acplSurplus > 10 ? -Math.min(0.18, acplSurplus / 100) : 0);
+        if (!pickedCritMiss && gap12Live >= 40 && !pv1Feat.isRecapture && !isFreeBigPiece && !skipCritMissInOpening && preset.critMissRate > 0) {
+            let safeFloor, maxLoss, missChance;
+            if (cp >= 140) {
+                safeFloor = isHighTier ? Math.max(95, cp - preset.maxCritLoss) : (cp >= 250 ? 60 : Math.max(15, cp - preset.maxCritLoss));
+                maxLoss = Math.min(320, isHighTier ? preset.maxCritLoss : (isUncertain ? (preset.maxCritLoss + 70) : (preset.maxCritLoss + 35)));
+                missChance = isHotMomentum ? preset.critMissRate * 0.72 : Math.min(isLowTier ? 0.78 : 0.65, preset.critMissRate + (isHighTier ? 0.02 : 0.10));
+            } else if (cp <= -100) {
+                safeFloor = cp - preset.maxCritLoss;
+                maxLoss = Math.min(320, preset.maxCritLoss);
+                missChance = Math.min(0.75, preset.critMissRate + (isHighTier ? 0.03 : 0.08));
+            } else {
+                safeFloor = isHighTier ? preset.minEvenFloor : Math.max(-280, preset.minEvenFloor);
+                maxLoss = Math.min(320, isHighTier ? preset.maxCritLoss : (isUncertain ? (preset.maxCritLoss + 55) : preset.maxCritLoss));
+                missChance = (isUncertain && !isHighTier)
+                    ? Math.min(isLowTier ? 0.80 : 0.68, preset.critMissRate + 0.14)
+                    : (isHotMomentum ? preset.critMissRate * 0.68 : preset.critMissRate);
+            }
+            if (landscape.sharpness >= 0.55 && !isHighTier) missChance = Math.min(isLowTier ? 0.82 : 0.72, missChance + 0.06);
+            if (panic >= 0.74) missChance *= 0.65;
+            missChance = Math.max(0.01, Math.min(0.84, missChance + acplBoost));
+
+            const critAlts = [pv2, pv3, pv4, pv5, pv6, pv7]
+                .map((p, i) => ({ p, rank: i + 2 }))
+                .filter(x => depthOk(x.p))
+                .map(x => ({ p: x.p, ...scoreHumanIntent(x.p, x.rank, cp), loss: pv1.cpMover - x.p.cpMover }))
+                .filter(x => x.loss >= 35 && x.loss <= maxLoss && x.p.cpMover >= safeFloor && !hangsQueenMove(x.p.move, x.feat) && x.feat.score >= (isLowTier ? -30 : -16) && !(cp >= -60 && x.feat.repCount >= 1));
+
+            if (critAlts.length > 0 && Math.random() < missChance) {
+                critAlts.sort((a, b) => b.h - a.h);
+                const pickIdx = isLowTier
+                    ? Math.floor(Math.random() * critAlts.length)
+                    : ((critAlts.length > 1 && Math.random() < 0.36) ? 1 : 0);
+                chosenObj = critAlts[pickIdx].p;
+                chosenMove = critAlts[pickIdx].p.move;
+                chosenInv = critAlts[pickIdx].inv;
+                pickedCritMiss = true;
+            }
+        }
+
+        if (!pickedCritMiss) {
+            let budgetCp;
+            if (cp < -120) budgetCp = Math.round(preset.baseBudget * (isHighTier ? 1.15 : 1.40));
+            else if (cp > 140) budgetCp = Math.max(isHighTier ? 22 : 65, Math.round(preset.baseBudget * (isHighTier ? 1.35 : 1.80)));
+            else budgetCp = Math.round(preset.baseBudget * (1 - 0.30 * endgameFactor) * (1 - 0.40 * panic) * (1 + (isHighTier ? 0.08 : 0.25) * landscape.sharpness));
+
+            if (acplDeficit > 4 && activePresetName !== "stealth") {
+                budgetCp = Math.round(budgetCp * (1 + Math.min(1.05, acplDeficit / Math.max(8, effTargetAcpl))));
+            } else if (acplSurplus > 10) {
+                budgetCp = Math.max(8, Math.round(budgetCp * 0.72));
+            }
+            if (isHighTier && (tr.ply || 0) <= 8) budgetCp = Math.min(budgetCp, activePresetName === "hikaru" ? 26 : 18);
+
+            const pv1Repeats = pv1Feat.repCount >= 1 && cp >= -90;
+            const repExtraBudget = pv1Repeats ? (pv1Feat.repCount >= 2 ? 95 : 55) : 0;
+            const effBudgetCp = Math.max(budgetCp, repExtraBudget);
+            const nonCritFloor = cp >= 140 ? (isHighTier ? Math.max(95, cp - effBudgetCp) : (isLowTier ? -140 : 40)) : (cp <= -100 ? cp - effBudgetCp : preset.minEvenFloor);
+            let cands = [pv1, pv2, pv3, pv4, pv5, pv6, pv7]
+                .map((p, idx) => ({ p, idx }))
+                .filter(x => x.p && x.p.move && (x.idx === 0 || (depthOk(x.p) && x.p.cpMover >= nonCritFloor)) && (pv1.cpMover - x.p.cpMover) <= effBudgetCp)
+                .map(x => {
+                    const res = scoreHumanIntent(x.p, x.idx + 1, cp);
+                    const cpLoss = Math.max(0, pv1.cpMover - x.p.cpMover);
+                    return { p: x.p, idx: x.idx, ...res, cpLoss };
+                });
+            if (cp >= -90 && cands.some(c => c.feat.repCount < 2 && c.p.cpMover >= -90)) {
+                cands = cands.filter(c => c.feat.repCount < 2);
+            }
+            if (!hangsQueenMove(pv1.move, pv1Feat) && cands.some(c => !hangsQueenMove(c.p.move, c.feat))) {
+                cands = cands.filter(c => !hangsQueenMove(c.p.move, c.feat));
+            }
+
+            const hasCleanAlt = cands.some(c => c.idx > 0 && c.feat.score >= -10);
+            const lossSlope = acplDeficit > 5 ? (isHighTier ? 0.85 : 0.45) : (isHighTier ? 1.20 : 0.65);
+            const iprNudge = (acplDeficit > 4 && hasCleanAlt && activePresetName !== "stealth") ? -Math.min(28, acplDeficit * 1.4) : 0;
+            cands.forEach(c => {
+                const effLoss = Math.max(0, c.cpLoss - (isHighTier ? 5 : 10));
+                const top1Adj = (c.idx === 0 && hasCleanAlt && (top1Excess > 0 || iprNudge < 0))
+                    ? (-(top1Excess * (isHighTier ? 45 : 110) + (isHighTier ? 4 : 10)) + iprNudge) : 0;
+                const altFloorPenalty = (c.idx > 0 && c.feat.score < -10) ? -22 : 0;
+                c.utility = c.h + top1Adj + altFloorPenalty - effLoss * lossSlope;
+            });
+
+            if (cands.length > 1) {
+                const tempBase = Math.max(6, preset.temp || 14);
+                const temp = landscape.cliffType === "OPEN_CROSSROADS" ? tempBase * 1.28 : tempBase;
+                const maxU = Math.max(...cands.map(c => c.utility));
+                const weights = cands.map(c => Math.exp((c.utility - maxU) / temp));
+                const sumW = weights.reduce((a, b) => a + b, 0);
+                let r = Math.random() * sumW;
+                let pick = cands[0];
+                for (let i = 0; i < cands.length; i++) {
+                    r -= weights[i];
+                    if (r <= 0) { pick = cands[i]; break; }
+                }
+                chosenObj = pick.p;
+                chosenMove = pick.p.move || bestMove;
+                chosenInv = pick.inv;
+            } else if (cands.length === 1) {
+                chosenInv = cands[0].inv;
+            }
+        }
+
+        const finalFeat = analyzeMoveFeatures(chosenMove, b64, side, state.oppLastTo);
+        if (chosenMove === pv1.move && (finalFeat.givesCheck || finalFeat.nearEnemyKing || finalFeat.isSacrifice)) {
+            state.humanMomentum = Math.min(1.0, mom + 0.42);
+            state.momentumStreak = streak + 1;
+        } else {
+            state.humanMomentum = mom;
+            state.momentumStreak = Math.max(0, streak - 1);
+        }
+
+        state.nonForcedCount = (state.nonForcedCount || 0) + 1;
+        if (chosenMove === pv1.move) state.top1Count = (state.top1Count || 0) + 1;
+        state.humanMoveCount = (state.humanMoveCount || 0) + 1;
+        const chosenLoss = Math.min(400, Math.max(0, (pv1?.cpMover || 0) - (chosenObj?.cpMover || 0)));
+        state.humanCpLossSum = (state.humanCpLossSum || 0) + chosenLoss;
+    } else if (pv1) {
+        chosenInv = computeDepthInversion(chosenMove, 1, pv1.cpMover, tr);
+    }
+
+    const chosenFeat = analyzeMoveFeatures(chosenMove, b64, side, state.oppLastTo);
+
+    const actualThinkMs = performance.now() - state.analysisStartTime;
+    const pvArr = chosenObj?.pv ? chosenObj.pv.split(" ") : null;
+    const deviatedFromPlan = tr.onPlannedLine && tr.plannedReply && chosenMove.slice(0, 4) !== tr.plannedReply.slice(0, 4);
+    if (pvArr && pvArr.length >= 2 && (tr.isScramble || tr.isTank || actualThinkMs >= 550 || chosenFeat.givesCheck || chosenFeat.isCapture || deviatedFromPlan)) {
+        state.plannedPV = pvArr.slice(1);
+    } else if (!tr.onPlannedLine || deviatedFromPlan || !state.plannedPV || state.plannedPV.length < 2) {
+        state.plannedPV = [];
+    }
+
+    const ctx = computeCognitiveContext(chosenMove, chosenObj, chosenFeat, landscape, affect, tr);
+    const targetTotalMs = computeHumanTiming(
+        chosenMove, chosenObj, chosenFeat, chosenInv,
+        landscape, affect, oppProfile, ctx, tr, myMs, incMs, panic
+    );
+
+    const currWhiteCp = chosenObj ? (side === "w" ? chosenObj.cpMover : -chosenObj.cpMover) : null;
+    state.lastOurTo = chosenMove.slice(2, 4);
+    state.lastExpectedWhiteCp = currWhiteCp;
+    state._lastPlayedAnalyzedFen = fen;
+    state._lastPlayedAnalyzedMove = chosenMove;
+
+    return { move: chosenMove, pvObj: chosenObj, targetTotalMs };
+}
+
+function avoidUnnecessaryRepetition(bestMove, mpv, fen) {
+    const pv1 = mpv?.[1];
+    if (!pv1 || !pv1.move || pv1.cpMover < -50 || !fen) return pv1 || { move: bestMove };
+    const b64 = fenToBoard64(fen);
+    const side = (fen.split(" ")[1] || "w");
+    if (!b64) return pv1;
+    const f1 = analyzeMoveFeatures(pv1.move, b64, side, state.oppLastTo);
+    if (f1.repCount < 2) return pv1;
+    const alts = [2, 3, 4, 5].map(i => mpv?.[i]).filter(p => p && p.move && p.cpMover >= -50 && (pv1.cpMover - p.cpMover) <= 50);
+    for (const a of alts) {
+        if (analyzeMoveFeatures(a.move, b64, side, state.oppLastTo).repCount < 2) return a;
+    }
+    return pv1;
+}
+
+function pickMaiaCandidate(cands, temp, topP = 0.95) {
+    if (!Array.isArray(cands) || !cands.length) return null;
+    if (!temp || temp <= 0.05) return cands[0];
+    let pool = cands;
+    if (typeof topP === "number" && topP > 0 && topP < 1.0) {
+        let acc = 0;
+        pool = [];
+        for (const c of cands) {
+            pool.push(c);
+            acc += (c.probability || 0);
+            if (acc >= topP) break;
+        }
+    }
+    if (!pool.length) pool = cands;
+    const invT = 1 / Math.max(0.05, temp);
+    const weights = pool.map(c => Math.pow(Math.max(1e-7, c.probability || 0), invT));
+    const sum = weights.reduce((a, b) => a + b, 0) || 1;
+    let r = Math.random() * sum;
+    for (let i = 0; i < pool.length; i++) {
+        r -= weights[i];
+        if (r <= 0) return pool[i];
+    }
+    return pool[0];
+}
+
+Object.assign(exports, {
+    analyzeMoveFeatures,
+    analyzeBoardGeometry,
+    getAttackedSquares,
+    computeCognitiveContext,
+    computeOpponentFingerprint,
+    computeDepthInversion,
+    computePositionLandscape,
+    computeAestheticSuspicion,
+    getAutoSkillBounds,
+    getLatestEvalForYou,
+    getEvalForYouFromPV,
+    computeAutoSkillElo,
+    eloToHumanPreset,
+    pickAutoSkillMove,
+    computeHumanTiming,
+    computeHumanGradientDecision,
+    avoidUnnecessaryRepetition,
+    pickMaiaCandidate
+});

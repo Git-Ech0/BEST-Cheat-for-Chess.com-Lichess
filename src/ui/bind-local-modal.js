@@ -1,0 +1,347 @@
+const { getEngineById } = require("../engines/registry.js");
+const { state, settings } = require("../core/state.js");
+const { saveSetting, saveModelSetting, loadModelSettings } = require("../core/storage.js");
+const { ChessMini } = require("../chess/chess-mini.js");
+const { GradeVisual } = require("../visuals/grade-promo-visuals.js");
+const { DefenseVisual } = require("../visuals/tactical-overlays.js");
+const { PV, MultiBest } = require("../visuals/pv-multibest.js");
+const { setEngineStatus } = require("../engines/engine-core.js");
+const { openCache, readCache, cancelActiveLocalDownloads } = require("../engines/cache-download.js");
+const { destroyGraderEngine } = require("../engines/grader.js");
+const { loadLocalEngine, reinstallEngine, uninstallEngine } = require("../engines/loader.js");
+const { cancelHoverMove } = require("../automation/hover-premove.js");
+const { cancelOppTurnPrecompute } = require("../automation/precompute.js");
+const { openModalOv, closeModalOv, syncLocalSettingsInputs, updateLocalSettingsUI } = require("./theme.js");
+const { syncAllUI, updateUI } = require("./update-ui.js");
+
+function checkPerfPresetDeviation(changedKey) {
+    const cur = settings.localPerfPreset || "standard";
+    if (cur === "custom") return;
+    const m = getEngineById(settings.localModelId || "sf19_lite");
+    const defHash = m.defaults?.hashMB ?? 64;
+    let deviated = false;
+    if (cur === "low") {
+        deviated = Boolean(
+            (m.format !== "onnx" && settings.depth > 15) ||
+            (m.format !== "onnx" && changedKey === "depth" && state._lowPresetDepth !== undefined && settings.depth !== state._lowPresetDepth) ||
+            (m.hasHash && settings.localHashMB !== 16) ||
+            settings.moveGrading ||
+            (changedKey === "gradeDepth" && settings.gradeDepth !== 12) ||
+            settings.showMultiBest ||
+            settings.showPVArrows ||
+            settings.pieceDefenseDisplay !== "off" ||
+            settings.autoPremove ||
+            !settings.autoTimeMgmt
+        );
+    } else if (cur === "standard") {
+        deviated = Boolean(
+            (m.format !== "onnx" && settings.depth !== Math.min(18, m.maxDepth)) ||
+            (m.hasHash && settings.localHashMB !== defHash) ||
+            settings.moveGrading ||
+            settings.gradeDepth !== 15 ||
+            settings.gradeOrder !== "silent" ||
+            settings.showMultiBest ||
+            settings.showPVArrows ||
+            settings.pieceDefenseDisplay !== "off" ||
+            !settings.autoTimeMgmt
+        );
+    } else if (cur === "high") {
+        if (changedKey === "localHashMB" && m.hasHash && settings.localHashMB !== Math.max(64, defHash)) deviated = true;
+        if (m.format !== "onnx" && changedKey === "depth" && settings.depth < Math.min(18, m.maxDepth)) deviated = true;
+        if (changedKey === "gradeDepth" && settings.gradeDepth < 15) deviated = true;
+    }
+    if (deviated) {
+        saveSetting("localPerfPreset", "custom");
+        updateLocalSettingsUI();
+        updateUI();
+    }
+};
+
+function bindLocalModal(shadow) {
+    state.ui.localBtn.onclick = () => {
+        loadModelSettings(settings.localModelId);
+        syncLocalSettingsInputs();
+        updateLocalSettingsUI();
+        openModalOv(state.ui.localModalOv);
+    };
+    state.ui.localModalClose.onclick = () => closeModalOv(state.ui.localModalOv);
+    if (state.ui.modalOv) {
+        state.ui.modalOv.onclick = (e) => { if (e.target === state.ui.modalOv) closeModalOv(state.ui.modalOv); };
+    }
+    if (state.ui.localModalOv) {
+        state.ui.localModalOv.onclick = (e) => { if (e.target === state.ui.localModalOv) closeModalOv(state.ui.localModalOv); };
+    }
+
+    shadow.getElementById("btnLocalInstall").onclick   = () => { loadLocalEngine(true); updateLocalSettingsUI(); };
+    shadow.getElementById("btnLocalReinstall").onclick = () => reinstallEngine();
+    shadow.getElementById("btnLocalUninstall").onclick = () => { if (confirm("Uninstall local engine and clear cache?")) uninstallEngine(); };
+    const inpSrvUrl = shadow.getElementById("inpLocalServerUrl");
+    const chkSrvDir = shadow.getElementById("chkLocalServerDirect");
+    if (inpSrvUrl) {
+        inpSrvUrl.oninput = (e) => {
+            saveSetting("localServerUrl", String(e.target.value || "").trim().replace(/\/+$/, ""));
+            updateLocalSettingsUI();
+        };
+        inpSrvUrl.onchange = (e) => {
+            saveSetting("localServerUrl", String(e.target.value || "").trim().replace(/\/+$/, ""));
+            e.target.value = settings.localServerUrl;
+            updateLocalSettingsUI();
+        };
+    }
+    if (chkSrvDir) {
+        chkSrvDir.onchange = (e) => {
+            saveSetting("localServerDirect", e.target.checked);
+            updateLocalSettingsUI();
+        };
+    }
+    const btnExpFile = shadow.getElementById("btnLocalExportFile");
+    const btnImpFile = shadow.getElementById("btnLocalImportFile");
+    const inpImpFile = shadow.getElementById("inpLocalImportFile");
+    if (btnExpFile) {
+        btnExpFile.onclick = () => {
+            const m = getEngineById(settings.localModelId || "sf19_lite");
+            const isOnnx = m.format === "onnx";
+            const key = isOnnx ? (m.cacheKey + "_onnx") : (m.format === "wasm" ? (m.cacheKey + "_wasm") : m.cacheKey);
+            const fname = isOnnx ? `${m.cacheKey}.onnx` : (m.format === "wasm" ? `${m.cacheKey}.wasm` : `${m.cacheKey}.js`);
+            openCache((_, db) => {
+                if (!db) return;
+                readCache(db, key, (__, data) => {
+                    if (!data) { alert("Model not yet downloaded in this container. Click Install / Launch first."); return; }
+                    const blob = new Blob([data], { type: "application/octet-stream" });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url; a.download = fname; a.click();
+                    setTimeout(() => URL.revokeObjectURL(url), 2500);
+                });
+            });
+        };
+    }
+    if (btnImpFile && inpImpFile) {
+        btnImpFile.onclick = () => inpImpFile.click();
+        inpImpFile.onchange = async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (!file) return;
+            const m = getEngineById(settings.localModelId || "sf19_lite");
+            const buf = await file.arrayBuffer();
+            const bytes = new Uint8Array(buf);
+            const key = m.format === "onnx" ? (m.cacheKey + "_onnx") : (m.format === "wasm" ? (m.cacheKey + "_wasm") : m.cacheKey);
+            openCache((_, db) => {
+                if (!db) return;
+                try {
+                    const tx = db.transaction("engines", "readwrite");
+                    tx.objectStore("engines").put(m.format === "asmjs" ? new TextDecoder().decode(bytes) : bytes, key);
+                    tx.oncomplete = () => {
+                        updateLocalSettingsUI();
+                        loadLocalEngine(true);
+                    };
+                    tx.onerror = () => {
+                        setEngineStatus("error", "IndexedDB write failed (quota exceeded?). Use Shared Folder instead.");
+                        updateLocalSettingsUI();
+                    };
+                } catch (err) {
+                    setEngineStatus("error", err?.message || "IndexedDB write failed");
+                    updateLocalSettingsUI();
+                }
+            });
+        };
+    }
+
+    const sendOpt = (name, val) => {
+        if (!state.localEngine) return;
+        const m = getEngineById(settings.localModelId || "sf19_lite");
+        if (m.format === "onnx") return;
+        try { state.localEngine.postMessage(`setoption name ${name} value ${val}`); } catch (_) {}
+    };
+    const ms = (key, val) => saveModelSetting(key, val);
+
+    const applyLocalPerfPreset = (preset) => {
+        const m = getEngineById(settings.localModelId || "sf19_lite");
+        const defHash = m.defaults?.hashMB ?? 64;
+        saveSetting("localPerfPreset", preset);
+        if (preset === "low") {
+            if (m.format !== "onnx" && settings.depth > 15) {
+                saveSetting("depth", 15);
+                if (state.ui.inpDepth) state.ui.inpDepth.value = 15;
+            }
+            state._lowPresetDepth = settings.depth;
+            if (m.hasHash) { ms("localHashMB", 16); sendOpt("Hash", 16); }
+            saveSetting("moveGrading", false);
+            saveSetting("gradeDepth", 12);
+            saveSetting("showMultiBest", false);
+            saveSetting("showPVArrows", false);
+            saveSetting("showDefenseBoxes", false);
+            saveSetting("showThreatArrows", false);
+            saveSetting("showPinOverlays", false);
+            saveSetting("pieceDefenseDisplay", "off");
+            saveSetting("autoPremove", false);
+            saveSetting("autoTimeMgmt", true);
+            cancelOppTurnPrecompute();
+            cancelHoverMove();
+            PV.clear();
+            MultiBest.clear();
+            DefenseVisual.clear();
+            GradeVisual.clear();
+            state.lastGrade = null; state.lastUserGrade = null; state.lastOppGrade = null;
+            state.pendingGrades = []; state.graderQueue = []; state.graderCandQueue = [];
+            if (!settings.autoSkill) destroyGraderEngine();
+        } else if (preset === "standard") {
+            if (m.format !== "onnx") {
+                const stdD = Math.min(18, m.maxDepth);
+                saveSetting("depth", stdD);
+                if (state.ui.inpDepth) state.ui.inpDepth.value = stdD;
+            }
+            if (m.hasHash) { ms("localHashMB", defHash); sendOpt("Hash", defHash); }
+            saveSetting("moveGrading", false);
+            saveSetting("gradeDepth", 15);
+            saveSetting("gradeOrder", "silent");
+            saveSetting("showMultiBest", false);
+            saveSetting("showPVArrows", false);
+            saveSetting("showDefenseBoxes", false);
+            saveSetting("showThreatArrows", false);
+            saveSetting("showPinOverlays", false);
+            saveSetting("pieceDefenseDisplay", "off");
+            saveSetting("autoTimeMgmt", true);
+            if (state._hoverState && state._hoverState.oppFen) {
+                try {
+                    if (new ChessMini(state._hoverState.oppFen).genLegalMoves().length !== 1) cancelHoverMove();
+                } catch (_) {}
+            }
+            PV.clear();
+            MultiBest.clear();
+            DefenseVisual.clear();
+            GradeVisual.clear();
+            state.lastGrade = null; state.lastUserGrade = null; state.lastOppGrade = null;
+            state.pendingGrades = []; state.graderQueue = []; state.graderCandQueue = [];
+            if (!settings.autoSkill) destroyGraderEngine();
+        } else if (preset === "high") {
+            const highHash = Math.max(64, defHash);
+            if (m.hasHash && settings.localHashMB < highHash) {
+                ms("localHashMB", highHash);
+                sendOpt("Hash", highHash);
+            }
+            if ((parseInt(settings.gradeDepth, 10) || 15) < 15) saveSetting("gradeDepth", 15);
+        }
+        syncAllUI();
+        updateLocalSettingsUI();
+        updateUI();
+    };
+
+    const perfPresetSel = shadow.getElementById("selLocalPerfPreset");
+    if (perfPresetSel) {
+        perfPresetSel.onchange = (e) => applyLocalPerfPreset(e.target.value);
+    }
+
+    const localModelSel = shadow.getElementById("localModelSel");
+    localModelSel.onchange = (e) => {
+        const newId = e.target.value;
+        state._localDlGen = (state._localDlGen || 0) + 1;
+        cancelActiveLocalDownloads();
+        if (state.localEngine) {
+            try { state.localEngine.terminate(); } catch(_) {}
+            state.localEngine = null;
+        }
+        state.engineLoadingInProgress = false;
+        state._wasmBlockedByCsp = false;
+        state._cspSwitchAttempted = false;
+        state._workerCrashTimes = [];
+        state._lobbyStandby = false;
+        saveSetting("localModelId", newId);
+        loadModelSettings(newId);
+        const m = getEngineById(newId);
+        if (m.format !== "onnx") {
+            const maxCap = settings.localPerfPreset === "low" ? Math.min(15, m.maxDepth) : m.maxDepth;
+            if (settings.depth > maxCap) {
+                saveSetting("depth", maxCap);
+            } else if (settings.localPerfPreset === "standard") {
+                saveSetting("depth", Math.min(18, m.maxDepth));
+            } else if (settings.localPerfPreset === "low" && settings.depth < 2) {
+                saveSetting("depth", Math.min(15, m.maxDepth));
+            }
+            if (state.ui.inpDepth) state.ui.inpDepth.value = settings.depth;
+        }
+        if (settings.localPerfPreset === "low" && m.hasHash) saveModelSetting("localHashMB", 16, newId);
+        syncLocalSettingsInputs();
+        if (typeof state._renderAutoSkillSlider === "function") state._renderAutoSkillSlider(true);
+        setEngineStatus("not_installed", "");
+        updateLocalSettingsUI();
+        updateUI();
+        loadLocalEngine(true);
+    };
+
+    syncLocalSettingsInputs();
+    updateLocalSettingsUI();
+
+    shadow.getElementById("localHashMB").onchange = (e) => {
+        const v = Math.min(2048, Math.max(1, parseInt(e.target.value) || 64));
+        e.target.value = v;
+        ms("localHashMB", v); sendOpt("Hash", v);
+        checkPerfPresetDeviation("localHashMB");
+    };
+    shadow.getElementById("localMoveOverhead").oninput = (e) => {
+        const raw = parseInt(e.target.value, 10);
+        const v = Number.isNaN(raw) ? 100 : Math.max(0, raw);
+        ms("localMoveOverhead", v); sendOpt("Move Overhead", v);
+    };
+    const skillNum   = shadow.getElementById("localSkillLevel");
+    const skillRange = shadow.getElementById("localSkillLevelRange");
+    const applySkill = (v) => { ms("localSkillLevel", v); sendOpt("Skill Level", v); };
+    skillNum.oninput   = (e) => { const v = Math.min(20, Math.max(0, parseInt(e.target.value)||0)); skillRange.value = v; applySkill(v); };
+    skillRange.oninput = (e) => { skillNum.value = e.target.value; applySkill(parseInt(e.target.value)); };
+
+    const limitChk = shadow.getElementById("localLimitStrength");
+    const eloRow   = shadow.getElementById("localEloRow");
+    const eloInp   = shadow.getElementById("localElo");
+    limitChk.onchange = (e) => {
+        ms("localLimitStrength", e.target.checked);
+        eloRow.style.display = e.target.checked ? "flex" : "none";
+        sendOpt("UCI_LimitStrength", e.target.checked);
+    };
+    eloInp.oninput = (e) => {
+        const v = Math.min(3190, Math.max(1320, parseInt(e.target.value)||1320));
+        ms("localElo", v); sendOpt("UCI_Elo", v);
+    };
+    shadow.getElementById("localShowWDL").onchange = (e) => {
+        ms("localShowWDL", e.target.checked); sendOpt("UCI_ShowWDL", e.target.checked);
+    };
+    shadow.getElementById("localMinThinkingTime").oninput = (e) => {
+        const raw = parseInt(e.target.value, 10);
+        const v = Number.isNaN(raw) ? 20 : Math.max(0, raw);
+        ms("localMinThinkTime", v); sendOpt("Minimum Thinking Time", v);
+    };
+    const maiaEloNum   = shadow.getElementById("localMaiaElo");
+    const maiaEloRange = shadow.getElementById("localMaiaEloRange");
+    if (maiaEloNum && maiaEloRange) {
+        maiaEloNum.oninput = (e) => {
+            const v = Math.min(2600, Math.max(600, parseInt(e.target.value, 10) || 1500));
+            maiaEloRange.value = v;
+            ms("localMaiaElo", v);
+        };
+        maiaEloRange.oninput = (e) => {
+            const v = parseInt(e.target.value, 10) || 1500;
+            maiaEloNum.value = v;
+            ms("localMaiaElo", v);
+        };
+    }
+    const maiaTempEl  = shadow.getElementById("localMaiaTemp");
+    const maiaTempLbl = shadow.getElementById("localMaiaTempLbl");
+    if (maiaTempEl) {
+        maiaTempEl.oninput = (e) => {
+            const v = Math.min(1.5, Math.max(0, parseFloat(e.target.value) || 0));
+            if (maiaTempLbl) maiaTempLbl.textContent = v.toFixed(1);
+            ms("localMaiaTemp", v);
+        };
+    }
+    const maiaTopPEl  = shadow.getElementById("localMaiaTopP");
+    const maiaTopPLbl = shadow.getElementById("localMaiaTopPLbl");
+    if (maiaTopPEl) {
+        maiaTopPEl.oninput = (e) => {
+            const v = Math.min(1.0, Math.max(0.1, parseFloat(e.target.value) || 0.95));
+            if (maiaTopPLbl) maiaTopPLbl.textContent = v.toFixed(2);
+            ms("localMaiaTopP", v);
+        };
+    }
+
+}
+
+Object.assign(exports, { bindLocalModal, checkPerfPresetDeviation });

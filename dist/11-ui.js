@@ -1,0 +1,7058 @@
+// ============================================================================
+// BEST Cheat for Chess.com & Lichess v17.6.2 — 11-ui.js
+// Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
+// Generated from src/ by scripts/build.mjs (unminified, readable source).
+// ============================================================================
+(function () {
+    "use strict";
+
+    const __BC = (typeof globalThis !== "undefined" ? globalThis : window).__BEST_CHESS_MODULES__;
+    if (!__BC) throw new Error("[BestChess] Module registry not initialized (load 01-core.js first).");
+
+    // --- module: ui/styles.css ---
+    __BC.define("ui/styles.css", function (module) {
+        module.exports = `:host { all: initial; }
+* {
+    box-sizing: border-box;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    pointer-events: auto;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+}
+
+/* Sleek Custom Scrollbars */
+* {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.22) rgba(0, 0, 0, 0.2);
+}
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+::-webkit-scrollbar-track {
+    background: rgba(0, 0, 0, 0.18);
+    border-radius: 4px;
+}
+::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.18);
+    border-radius: 4px;
+    border: 1px solid rgba(255, 255, 255, 0.05);
+}
+::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.32);
+}
+::-webkit-scrollbar-thumb:active {
+    background: var(--bot-primary, #388bfd);
+}
+::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
+#enginePanel, #modal, #localModal, #gradeVariantsModal, #musicModal, #historyModal, #replayModal, #studioModal, #hideItemsModal, #openingsModal, #discordToast {
+
+
+    --bot-bg: {{THEME_BG}};
+    --bot-b: {{THEME_BORDER}};
+    --bot-p: {{THEME_PRIMARY}};
+    --bot-t: {{THEME_TEXT}};
+    --bot-primary: {{THEME_PRIMARY}};
+}
+
+#enginePanel {
+    position: fixed;
+    width: {{SAVED_W}};
+    height: {{SAVED_H}};
+    min-width: {{MIN_W}}px;
+    max-width: calc(100vw - 24px);
+    max-height: calc(100vh - 24px);
+    background: var(--bot-bg);
+    border: 1px solid var(--bot-b);
+    color: var(--bot-t);
+    z-index: 9999;
+    font-size: 13px;
+    line-height: 1.4;
+    box-shadow: 0 20px 48px -8px rgba(0,0,0,0.75), 0 0 0 1px rgba(255,255,255,0.06) inset;
+    display: flex;
+    flex-direction: column;
+    resize: both;
+    overflow: hidden;
+    opacity: {{MENU_OPACITY}};
+    border-radius: 14px;
+    backdrop-filter: blur(10px);
+    contain: layout style;
+}
+
+
+#enginePanel.ui-hidden {
+    display: none !important;
+}
+#enginePanel[data-compact="true"]:not(.minified) {
+    --bot-row-h: 22px;
+    --bot-gap: 4px;
+}
+#enginePanel[data-compact="true"] #panelHeader { height: 32px; }
+#enginePanel[data-compact="true"] #panelContent { padding: 7px 10px; }
+#enginePanel[data-compact="true"] #panelInner { gap: 5px; }
+#enginePanel[data-compact="true"] .hero-card { height: 42px; min-height: 42px; max-height: 42px; padding: 3px 9px; }
+#enginePanel[data-compact="true"] .hero-card div[style*="font-size:20px"] { font-size: 16px !important; height: 19px !important; min-height: 19px !important; line-height: 19px !important; }
+#enginePanel[data-compact="true"] .btn-stack > button { height: 28px; }
+#enginePanel[data-compact="true"] .sect { padding-top: 5px; }
+#enginePanel[data-compact="true"] input, #enginePanel[data-compact="true"] select { height: 22px; font-size: 11px; }
+#enginePanel.minified {
+    width: auto !important;
+    height: 36px !important;
+    resize: none !important;
+    min-height: 0 !important;
+    min-width: 0 !important;
+    max-width: min(94vw, 480px) !important;
+    overflow: hidden !important;
+    background: var(--bot-bg) !important;
+    border: 1px solid var(--bot-b) !important;
+    color: var(--bot-t) !important;
+    border-radius: 999px !important;
+    padding: 0 8px 0 6px !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06) inset !important;
+    backdrop-filter: blur(20px) saturate(180%);
+    cursor: grab;
+    touch-action: none;
+}
+#enginePanel.minified:active { cursor: grabbing; }
+#enginePanel.minified #panelHeader,
+#enginePanel.minified #panelContent {
+    display: none !important;
+}
+#miniHud {
+    display: none;
+    align-items: center;
+    gap: 7px;
+    height: 100%;
+    white-space: nowrap;
+    user-select: none;
+    font-size: 11.5px;
+}
+#enginePanel.minified #miniHud {
+    display: flex !important;
+}
+#hudIcon {
+    width: 20px;
+    height: 20px;
+    color: var(--bot-primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    filter: drop-shadow(0 0 4px rgba(46, 160, 67, 0.45));
+}
+#hudIcon svg { width: 16px; height: 16px; display: block; }
+.hud-sep {
+    width: 1px;
+    height: 14px;
+    background: var(--bot-b);
+    flex-shrink: 0;
+}
+.hud-adv {
+    font-weight: 600;
+    max-width: 115px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.hud-move {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-weight: 800;
+    font-size: 12.5px;
+    color: var(--bot-primary);
+    letter-spacing: 0.02em;
+}
+.hud-time {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    color: var(--bot-accent-blue, #58a6ff);
+    min-width: 32px;
+    text-align: right;
+}
+.hud-grade {
+    display: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    color: #fff;
+    font-size: 9.5px;
+    font-weight: 900;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+#hudChevron {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--bot-t);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 9px;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+#hudChevron:hover {
+    background: rgba(255, 255, 255, 0.18);
+}
+
+#panelHeader {
+    background: linear-gradient(180deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0.01) 100%);
+    border-bottom: 1px solid var(--bot-b);
+    color: var(--bot-t);
+    padding: 0 12px;
+    font-weight: 600;
+    font-size: 12.5px;
+    letter-spacing: 0.03em;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 5px;
+    cursor: move;
+    height: 38px;
+    flex-shrink: 0;
+    user-select: none;
+    touch-action: none;
+}
+#panelHeader .header-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+.ver-badge {
+    font-size: 10px;
+    font-weight: 700;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--bot-t-sec);
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--bot-b);
+    border-radius: 5px;
+    padding: 1px 5px;
+    line-height: 1.3;
+    max-width: 56px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    user-select: text;
+}
+#panelHeader .header-right {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+}
+.engine-live-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--bot-p);
+    box-shadow: 0 0 8px var(--bot-p);
+}
+#minBtn {
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px; height: 22px;
+    background: rgba(255,255,255,0.08);
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--bot-t);
+    letter-spacing: 0;
+    line-height: 1;
+    user-select: none;
+    transition: background 0.15s, color 0.15s;
+    border: none;
+    outline: none;
+    padding: 0;
+}
+#minBtn:hover { background: rgba(255,255,255,0.18); }
+
+#panelContent {
+    padding: 10px 13px;
+    display: block;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overflow-anchor: none !important;
+    scrollbar-gutter: stable;
+    flex: 1 1 auto;
+    min-height: 0;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+}
+#panelContent * {
+    overflow-anchor: none !important;
+}
+#panelInner {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+#delayDisplay, #pzPaceDisplay {
+    height: 16px;
+    line-height: 16px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex-shrink: 0;
+}
+
+.hero-card {
+    background: linear-gradient(180deg, rgba(255,255,255,0.04) 0%, rgba(255,255,255,0.01) 100%);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 10px;
+    padding: 6px 11px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    height: 58px;
+    min-height: 58px;
+    max-height: 58px;
+    overflow: hidden;
+    flex-shrink: 0;
+    min-width: 0;
+    box-sizing: border-box;
+}
+#moveResult, #statusBox {
+    width: 100%;
+    min-width: 0;
+    overflow: hidden;
+}
+.score-pill {
+    display: inline-flex; align-items: center; justify-content: center;
+    padding: 1px 7px; border-radius: 6px;
+    background: rgba(46, 160, 67, 0.15); border: 1px solid rgba(46, 160, 67, 0.3);
+    color: var(--bot-primary); font-size: 12.5px; font-weight: 800;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+}
+
+.seg-control {
+    display: flex; background: rgba(0,0,0,0.3);
+    border: 1px solid var(--bot-b); border-radius: 8px;
+    padding: 2px; gap: 2px;
+}
+.seg-btn {
+    flex: 1; background: transparent; border: none;
+    color: #8b949e; font-size: 11.5px; font-weight: 600;
+    padding: 5px 0; border-radius: 6px; cursor: pointer;
+    transition: all 0.15s ease;
+}
+.seg-btn.active {
+    background: rgba(255,255,255,0.1); color: #fff;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.4);
+}
+
+.sect {
+    border-top: 1px solid var(--bot-b);
+    padding-top: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--bot-gap, 7px);
+}
+.sect-title {
+    color: var(--bot-t-sec);
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-bottom: 1px;
+}
+
+.row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    min-height: var(--bot-row-h, 28px);
+}
+.row label {
+    font-size: 12px;
+    color: var(--bot-t);
+    opacity: 0.92;
+}
+
+input, select, textarea {
+    background: var(--bot-input-bg);
+    color: var(--bot-t);
+    border: 1px solid var(--bot-b);
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    height: 26px;
+    transition: border-color 0.15s;
+}
+textarea {
+    height: auto;
+    min-height: 36px;
+    padding: 4px 7px;
+    font-size: 11px;
+    line-height: 1.35;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    resize: vertical;
+}
+select { background-color: var(--bot-select-bg); color: var(--bot-select-t); cursor: pointer; }
+select option { background-color: var(--bot-select-bg); color: var(--bot-select-t); }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--bot-p); }
+input[type="number"] { width: 56px; text-align: center; }
+
+.toggle-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--bot-gap, 7px);
+}
+.switch-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    min-height: var(--bot-row-h, 28px);
+    cursor: pointer;
+    user-select: none;
+    font-size: 12px;
+}
+.switch-row input { display: none; }
+.switch-pill {
+    width: 30px; height: 16px; border-radius: 8px;
+    background: var(--bot-track-bg);
+    position: relative; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    flex-shrink: 0;
+}
+.switch-pill::after {
+    content: ""; position: absolute; top: 2px; left: 2px;
+    width: 12px; height: 12px; border-radius: 50%;
+    background: #ffffff;
+    transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.4);
+}
+.switch-row input:checked + .switch-pill {
+    background: var(--bot-p);
+}
+.switch-row input:checked + .switch-pill::after {
+    transform: translateX(14px);
+}
+
+input[type=range] {
+    -webkit-appearance: none;
+    width: 100%;
+    background: transparent;
+    height: 16px;
+}
+input[type=range]::-webkit-slider-runnable-track {
+    width: 100%; height: 4px; cursor: pointer;
+    background: rgba(255,255,255,0.12); border-radius: 2px;
+}
+input[type=range]::-webkit-slider-thumb {
+    height: 14px; width: 14px; border-radius: 50%;
+    background: var(--bot-p); cursor: pointer;
+    -webkit-appearance: none; margin-top: -5px;
+    border: 1px solid rgba(0,0,0,0.4);
+    box-shadow: 0 1px 4px rgba(0,0,0,0.4);
+}
+
+button {
+    background: var(--bot-p);
+    border: none;
+    padding: 0 12px;
+    height: 30px;
+    color: #ffffff;
+    font-weight: 600;
+    font-size: 12px;
+    cursor: pointer;
+    border-radius: 6px;
+    transition: filter 0.15s, transform 0.1s;
+    white-space: nowrap;
+}
+button:hover { filter: brightness(1.12); }
+button:active { transform: scale(0.98); }
+button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
+
+.btn-action-primary {
+    width: 100%; height: 34px; font-size: 12.5px;
+    background: linear-gradient(135deg, #2ea043 0%, #238636 100%) !important;
+    color: #fff !important;
+    border: 1px solid rgba(255,255,255,0.15) !important;
+    box-shadow: 0 4px 14px rgba(46, 160, 67, 0.35);
+}
+.btn-action-secondary {
+    width: 100%; height: 30px; font-size: 12px;
+    background: var(--bot-btn-bg) !important;
+    color: var(--bot-t) !important;
+    border: 1px solid var(--bot-btn-b) !important;
+}
+.btn-action-secondary:hover { background: var(--bot-card-b) !important; }
+
+.btn-stack { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+.btn-stack > button { width: 100%; height: 34px; box-sizing: border-box; }
+.icon-hdr-btn {
+    padding: 0 8px; height: 24px; min-width: 26px; font-size: 11px; font-weight: 700;
+    background: rgba(255,255,255,0.08); color: var(--bot-t);
+    border: 1px solid rgba(255,255,255,0.12); border-radius: 5px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+}
+.icon-hdr-btn svg { width: 14px; height: 14px; display: block; }
+.col-features > .sect { border-top: none !important; padding-top: 0 !important; }
+#modal.modal-two-col { width: min(680px, 95vw); }
+#modal.modal-two-col .modal-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+}
+@media (max-width: 580px) {
+    #modal.modal-two-col .modal-body { grid-template-columns: minmax(0, 1fr); }
+}
+.modal-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.vis-card {
+    background: var(--bot-card-bg);
+    border: 1px solid var(--bot-card-b);
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+.vis-card-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    color: var(--bot-t-sec);
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding-bottom: 5px;
+    border-bottom: 1px solid var(--bot-b);
+}
+.vis-lbl-dot {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+}
+.vis-swatch {
+    width: 15px;
+    height: 15px;
+    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.vis-swatch svg { width: 11px; height: 11px; display: block; }
+.seg-compact .seg-btn { font-size: 10.5px; padding: 4px 6px; }
+#advUiModal { width: min(440px, 94vw); }
+#musicModal { width: min(456px, 94vw); }
+#historyModal { width: min(640px, 95vw); max-height: 90vh; }
+#replayModal { width: min(920px, 96vw); max-height: 92vh; }
+#replayModalOv { z-index: 10005; }
+.gh-list { display: flex; flex-direction: column; gap: 7px; max-height: 58vh; overflow-y: auto; padding-right: 2px; contain: layout style; }
+.gh-card {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 9px 11px; border-radius: 9px; cursor: pointer;
+    background: var(--bot-card-bg); border: 1px solid var(--bot-card-b);
+    content-visibility: auto;
+    contain-intrinsic-size: 62px;
+    transition: border-color 0.15s, background 0.15s;
+}
+
+.gh-card:hover { border-color: var(--bot-primary); background: rgba(255,255,255,0.06); }
+.gh-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.gh-card-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.gh-outcome { font-size: 9.5px; font-weight: 800; padding: 1px 6px; border-radius: 999px; letter-spacing: 0.04em; flex-shrink: 0; }
+.gh-color-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; display: inline-block; }
+.gh-title-tag { font-size: 9.5px; font-weight: 800; padding: 0 4px; border-radius: 4px; background: rgba(210,153,34,0.22); color: #e3b341; flex-shrink: 0; }
+.gh-players { font-size: 12px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gh-card-meta { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 10.5px; color: var(--bot-t-sec); }
+.gh-card-sub { font-size: 10.5px; color: var(--bot-t-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gh-card-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+.gh-open-btn { height: 28px; padding: 0 10px; font-size: 11px; border-radius: 6px; background: var(--bot-primary); color: #fff; }
+.gh-del-btn { width: 26px; height: 28px; padding: 0; font-size: 15px; border-radius: 6px; background: var(--bot-btn-bg); color: #f85149; border: 1px solid rgba(248,81,73,0.3); }
+.rp-layout { display: grid; grid-template-columns: minmax(280px, 430px) minmax(240px, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 720px) { .rp-layout { grid-template-columns: minmax(0, 1fr); } }
+.rp-left { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.rp-right { display: flex; flex-direction: column; gap: 8px; min-width: 0; height: 100%; }
+.rp-player-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; border-radius: 7px; background: var(--bot-card-bg); border: 1px solid var(--bot-card-b); }
+.rp-acc-pill { font-size: 10px; font-weight: 700; font-family: monospace; padding: 1px 5px; border-radius: 5px; background: rgba(46,160,67,0.18); color: #3fb950; }
+.rp-clock { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 700; padding: 2px 7px; border-radius: 5px; background: var(--bot-input-bg); border: 1px solid var(--bot-b); transition: border-color 0.15s, color 0.15s, box-shadow 0.15s; }
+.rp-clock.active-turn { border-color: var(--bot-primary); color: var(--bot-primary); box-shadow: 0 0 8px rgba(46, 160, 67, 0.28); }
+.rp-live-prog-wrap { width: 100%; height: 3px; border-radius: 2px; background: var(--bot-track-bg); overflow: hidden; }
+.rp-live-prog-fill { height: 100%; width: 0%; background: var(--bot-primary); }
+.rp-board-row { display: flex; align-items: stretch; gap: 7px; }
+.rp-eval-wrap { width: 20px; position: relative; border-radius: 4px; overflow: hidden; background: #262421; border: 1px solid rgba(255,255,255,0.12); flex-shrink: 0; }
+.rp-eval-wrap .sf-eval-bar { position: absolute; inset: 0; width: 100%; height: 100%; }
+.rp-eval-wrap .sf-eval-bar.sf-eval-flipped { transform: scaleY(-1); }
+.rp-eval-wrap .sf-eval-bar.sf-eval-flipped .sf-eval-score { transform: scaleY(-1); }
+.rp-eval-wrap .sf-eval-fill { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.rp-eval-wrap .sf-eval-color { position: absolute; inset: 0; transition: transform 0.25s ease; }
+.rp-eval-wrap .sf-eval-black { background: #262421; }
+.rp-eval-wrap .sf-eval-white { background: #ffffff; }
+.rp-eval-wrap .sf-eval-score { position: absolute; left: 0; right: 0; text-align: center; font-size: 8.5px; font-weight: 800; font-family: monospace; z-index: 3; pointer-events: none; }
+.rp-eval-wrap .sf-eval-dark { color: #262421; }
+.rp-eval-wrap .sf-eval-light { color: #ffffff; }
+.rp-board { position: relative; flex: 1; aspect-ratio: 1 / 1; display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); border-radius: 6px; overflow: hidden; border: 1px solid var(--bot-b); user-select: none; }
+.rp-sq { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+.rp-sq.light { background: #eeeed2; color: #769656; }
+.rp-sq.dark { background: #769656; color: #eeeed2; }
+.rp-sq.last.light { background: #f6f669; }
+.rp-sq.last.dark { background: #baca2b; }
+.rp-sq svg { width: 88%; height: 88%; z-index: 2; pointer-events: none; }
+.rp-coord-r { position: absolute; top: 1px; left: 2px; font-size: 8.5px; font-weight: 700; line-height: 1; pointer-events: none; z-index: 1; opacity: 0.85; }
+.rp-coord-f { position: absolute; bottom: 1px; right: 2px; font-size: 8.5px; font-weight: 700; line-height: 1; pointer-events: none; z-index: 1; opacity: 0.85; }
+.rp-sq-tint { position: absolute; inset: 0; opacity: 0.25; pointer-events: none; z-index: 1; }
+.rp-sq-badge { position: absolute; top: 2px; right: 2px; width: 38%; height: 38%; min-width: 14px; min-height: 14px; border-radius: 50%; color: #fff; font-size: 9px; font-weight: 900; display: flex; align-items: center; justify-content: center; border: 1.5px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.55); z-index: 4; pointer-events: none; }
+.rp-arrow-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; filter: drop-shadow(0 0.5px 1px rgba(0,0,0,0.65)); }
+.rp-timeline-box { background: var(--bot-card-bg); border: 1px solid var(--bot-card-b); border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; }
+.rp-eval-curve { width: 100%; height: 54px; display: block; border-radius: 5px; cursor: pointer; }
+.rp-ctrl-bar { display: flex; align-items: center; justify-content: space-between; gap: 5px; flex-wrap: wrap; }
+.rp-callout { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 6px 9px; border-radius: 8px; background: var(--bot-card-bg); border: 1px solid var(--bot-card-b); min-height: 32px; }
+.rp-grade-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; color: #fff; font-size: 11px; font-weight: 700; }
+.rp-mv-list { display: flex; flex-direction: column; gap: 2px; max-height: 360px; overflow-y: auto; padding-right: 2px; }
+.rp-mv-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) minmax(0, 1fr); gap: 4px; align-items: center; }
+.rp-mv-num { font-size: 11px; font-family: monospace; color: var(--bot-t-sec); text-align: right; padding-right: 4px; }
+.rp-mv-cell { display: flex; align-items: center; justify-content: space-between; gap: 4px; height: 26px; padding: 0 7px; border-radius: 5px; background: var(--bot-card-bg); color: var(--bot-t); border: 1px solid transparent; font-size: 11.5px; text-align: left; }
+.rp-mv-cell.empty { background: transparent; pointer-events: none; }
+.rp-mv-cell:hover { border-color: var(--bot-b); }
+.rp-mv-cell.active { background: rgba(88,166,255,0.18); border-color: #58a6ff; }
+.rp-mv-badge { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 50%; color: #fff; font-size: 8.5px; font-weight: 900; margin-right: 4px; vertical-align: middle; }
+.rp-mv-time { font-size: 10px; font-family: monospace; color: var(--bot-t-sec); }
+.rp-stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rp-stat-card { padding: 8px 10px; border-radius: 8px; background: var(--bot-card-bg); border: 1px solid var(--bot-card-b); }
+.rp-anal-box { padding: 8px 10px; border-radius: 8px; background: var(--bot-card-bg); border: 1px solid var(--bot-card-b); }
+.icon-hdr-btn.music-active {
+    color: var(--bot-primary) !important;
+    border-color: var(--bot-primary) !important;
+    box-shadow: 0 0 8px rgba(46, 160, 67, 0.35);
+}
+#musicGenres { display: flex; flex-wrap: wrap; gap: 5px; }
+.music-now-card {
+    background: var(--bot-card-bg);
+    border: 1px solid var(--bot-card-b);
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.music-ctrl-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+.music-ctrl-btn {
+    width: 34px; height: 30px; padding: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: var(--bot-btn-bg); color: var(--bot-t);
+    border: 1px solid var(--bot-btn-b); border-radius: 7px;
+}
+.music-ctrl-btn svg, .music-play-btn svg { width: 14px; height: 14px; display: block; }
+.modal-close-btn svg { width: 13px; height: 13px; display: block; }
+.music-ctrl-btn.active {
+    border-color: var(--bot-primary);
+    color: var(--bot-primary);
+    background: rgba(46, 160, 67, 0.14);
+}
+.music-play-btn {
+    width: 44px; height: 34px; padding: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 999px;
+    background: var(--bot-primary); color: #fff;
+}
+#musicQueueList {
+    display: flex; flex-direction: column; gap: 4px;
+    max-height: 175px; overflow-y: auto;
+    padding-right: 2px; contain: layout style;
+}
+.music-q-item {
+    width: 100%; height: auto; padding: 6px 8px;
+    background: var(--bot-card-bg); color: var(--bot-t);
+    border: 1px solid transparent; border-radius: 7px;
+    content-visibility: auto; contain-intrinsic-size: 36px;
+    display: flex; align-items: center; gap: 8px; text-align: left;
+}
+
+.music-q-item:hover { border-color: var(--bot-b); }
+.music-q-item.active {
+    border-color: var(--bot-primary);
+    background: rgba(46, 160, 67, 0.12);
+}
+.music-q-idx { width: 18px; font-size: 11px; color: var(--bot-t-sec); font-family: monospace; text-align: center; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
+.music-q-idx svg { width: 10px; height: 10px; display: block; }
+.music-q-item.active .music-q-idx { color: var(--bot-primary); font-weight: 800; }
+.music-q-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.music-q-title { font-size: 11.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-q-sub { font-size: 10px; color: var(--bot-t-sec); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-q-dur { font-size: 10.5px; color: var(--bot-t-sec); font-family: monospace; flex-shrink: 0; }
+
+
+.help-chip {
+    height: 23px; padding: 0 9px; font-size: 11px; font-weight: 600; border-radius: 999px;
+    background: var(--bot-btn-bg); color: var(--bot-t-sec); border: 1px solid var(--bot-b);
+}
+.help-chip.active {
+    background: rgba(var(--adv-accent-rgb, 88, 166, 255), 0.18);
+    color: var(--bot-t);
+    border-color: var(--adv-accent, #58a6ff);
+}
+.gear-btn {
+    width: 28px; height: 28px; min-width: 28px; padding: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: var(--bot-btn-bg); color: var(--bot-t);
+    border: 1px solid var(--bot-btn-b); border-radius: 7px;
+}
+.gear-btn svg { width: 14px; height: 14px; display: block; }
+.gear-btn.active {
+    border-color: var(--adv-accent, #58a6ff);
+    color: var(--adv-accent, #58a6ff);
+    background: rgba(var(--adv-accent-rgb, 88, 166, 255), 0.16);
+}
+.skin-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.skin-btn {
+    height: 30px; padding: 0 6px; font-size: 10.5px; font-weight: 700;
+    border-radius: 7px; border: 1px solid var(--bot-b); color: #fff;
+}
+
+.dual-slider-wrap {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    padding: 6px 6px 13px 6px;
+    user-select: none;
+    touch-action: none;
+}
+.dual-track {
+    position: relative;
+    width: 100%;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--bot-track-bg);
+    cursor: pointer;
+}
+.dual-fill {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    border-radius: 2px;
+    background: var(--bot-primary);
+}
+.dual-avg-tick {
+    position: absolute;
+    top: -3px;
+    width: 2px;
+    height: 10px;
+    border-radius: 1px;
+    background: #f0f6fc;
+    opacity: 0.8;
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+.dual-dot {
+    position: absolute;
+    top: 50%;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--bot-primary);
+    border: 1.5px solid #ffffff;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.55);
+    transform: translate(-50%, -50%);
+    cursor: grab;
+    z-index: 2;
+}
+.dual-dot:active { cursor: grabbing; transform: translate(-50%, -50%) scale(1.14); }
+.dual-dot-lbl {
+    position: absolute;
+    top: 13px;
+    font-size: 9.5px;
+    line-height: 1;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--bot-t-sec);
+    transform: translateX(-50%);
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+/* === ADVANCED UI THEME OVERHAUL === */
+[data-ui="advanced"] {
+    --bot-primary: var(--adv-accent, #58a6ff) !important;
+    background-color: var(--adv-surface-bg, var(--bot-bg)) !important;
+    border-radius: var(--adv-radius, 14px) !important;
+    backdrop-filter: blur(var(--adv-blur, 22px)) saturate(var(--adv-sat, 190%)) !important;
+    -webkit-backdrop-filter: blur(var(--adv-blur, 22px)) saturate(var(--adv-sat, 190%)) !important;
+    border-color: rgba(var(--adv-accent-rgb, 88, 166, 255), calc(0.16 + 0.24 * var(--adv-glow, 0.55))) !important;
+    box-shadow:
+        0 24px 56px -12px rgba(0, 0, 0, 0.78),
+        0 0 calc(28px * var(--adv-glow, 0.55)) rgba(var(--adv-accent-rgb, 88, 166, 255), calc(0.18 * var(--adv-glow, 0.55))),
+        0 0 0 1px rgba(255, 255, 255, 0.08) inset !important;
+    font-size: calc(13px * var(--adv-font-scale, 1));
+}
+[data-ui="advanced"]#enginePanel.minified {
+    background: var(--adv-surface-bg, var(--bot-bg)) !important;
+}
+[data-ui="advanced"] .row label,
+[data-ui="advanced"] .switch-row,
+[data-ui="advanced"] input,
+[data-ui="advanced"] select,
+[data-ui="advanced"] button {
+    font-size: calc(12px * var(--adv-font-scale, 1));
+}
+[data-ui="advanced"] .seg-btn {
+    font-size: calc(11.5px * var(--adv-font-scale, 1));
+}
+[data-ui="advanced"] .sect-title {
+    font-size: calc(10.5px * var(--adv-font-scale, 1));
+}
+[data-ui="advanced"][data-grad="on"] {
+    background-image:
+        radial-gradient(120% 80% at 10% 0%, rgba(var(--adv-accent-rgb, 88, 166, 255), 0.14) 0%, transparent 55%),
+        radial-gradient(100% 70% at 100% 100%, rgba(var(--adv-accent-rgb, 88, 166, 255), 0.07) 0%, transparent 50%) !important;
+}
+[data-ui="advanced"] #panelContent {
+    padding: var(--bot-pad, 11px 13px);
+}
+[data-ui="advanced"] #panelInner {
+    gap: calc(var(--bot-gap, 7px) + 2px);
+}
+[data-ui="advanced"] #panelHeader,
+[data-ui="advanced"] .modal-header,
+[data-ui="advanced"] #tallyHeader {
+    border-bottom-color: rgba(var(--adv-accent-rgb, 88, 166, 255), 0.2);
+}
+[data-ui="advanced"][data-hdr="gradient"] #panelHeader,
+[data-ui="advanced"][data-hdr="gradient"] .modal-header {
+    background: linear-gradient(90deg, rgba(var(--adv-accent-rgb, 88, 166, 255), 0.16) 0%, rgba(255,255,255,0.03) 65%, transparent 100%) !important;
+}
+[data-ui="advanced"][data-hdr="minimal"] #panelHeader,
+[data-ui="advanced"][data-hdr="minimal"] .modal-header {
+    background: transparent !important;
+}
+[data-ui="advanced"][data-hdr="accentBar"] #panelHeader,
+[data-ui="advanced"][data-hdr="accentBar"] .modal-header {
+    box-shadow: inset 0 2px 0 var(--adv-accent, #58a6ff);
+    background: rgba(255,255,255,0.03) !important;
+}
+[data-ui="advanced"] .hero-card {
+    border-radius: var(--adv-radius-sm, 9px);
+    border-color: rgba(var(--adv-accent-rgb, 88, 166, 255), 0.22);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255,255,255,0.07);
+}
+[data-ui="advanced"][data-card="glass"] .hero-card,
+[data-ui="advanced"][data-card="glass"] .vis-card {
+    background: linear-gradient(150deg, rgba(255,255,255,0.075) 0%, rgba(255,255,255,0.02) 100%);
+}
+[data-ui="advanced"][data-card="elevated"] .hero-card,
+[data-ui="advanced"][data-card="elevated"] .vis-card {
+    background: rgba(255,255,255,0.06);
+    box-shadow: 0 8px 22px rgba(0,0,0,0.34), inset 0 1px 0 rgba(255,255,255,0.09);
+}
+[data-ui="advanced"][data-card="outlined"] .hero-card,
+[data-ui="advanced"][data-card="outlined"] .vis-card {
+    background: transparent;
+    border: 1px solid rgba(var(--adv-accent-rgb, 88, 166, 255), 0.35);
+    box-shadow: none;
+}
+[data-ui="advanced"][data-card="neon"] .hero-card,
+[data-ui="advanced"][data-card="neon"] .vis-card {
+    background: rgba(var(--adv-accent-rgb, 88, 166, 255), 0.06);
+    border: 1px solid rgba(var(--adv-accent-rgb, 88, 166, 255), 0.55);
+    box-shadow: 0 0 calc(16px * var(--adv-glow, 0.55)) rgba(var(--adv-accent-rgb, 88, 166, 255), 0.22), inset 0 0 10px rgba(var(--adv-accent-rgb, 88, 166, 255), 0.08);
+}
+[data-ui="advanced"] .engine-live-dot {
+    background: var(--adv-accent, #58a6ff);
+    box-shadow: 0 0 10px var(--adv-accent, #58a6ff);
+}
+[data-ui="advanced"] .sect-title {
+    color: var(--adv-accent, #58a6ff);
+    opacity: 0.9;
+}
+[data-ui="advanced"] input,
+[data-ui="advanced"] select,
+[data-ui="advanced"] .seg-control,
+[data-ui="advanced"] .btn-action-secondary,
+[data-ui="advanced"] .icon-hdr-btn {
+    border-radius: var(--adv-radius-sm, 7px);
+}
+[data-ui="advanced"] input:focus,
+[data-ui="advanced"] select:focus {
+    border-color: var(--adv-accent, #58a6ff);
+    box-shadow: 0 0 0 2px rgba(var(--adv-accent-rgb, 88, 166, 255), 0.24);
+}
+[data-ui="advanced"] .seg-btn.active {
+    background: linear-gradient(135deg, rgba(var(--adv-accent-rgb, 88, 166, 255), 0.32), rgba(var(--adv-accent-rgb, 88, 166, 255), 0.16));
+    color: #fff;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.3), inset 0 0 0 1px rgba(var(--adv-accent-rgb, 88, 166, 255), 0.45);
+}
+[data-ui="advanced"] .switch-row input:checked + .switch-pill {
+    background: var(--adv-accent, #58a6ff);
+    box-shadow: 0 0 calc(10px * var(--adv-glow, 0.55)) rgba(var(--adv-accent-rgb, 88, 166, 255), 0.55);
+}
+[data-ui="advanced"] input[type=range]::-webkit-slider-thumb {
+    background: var(--adv-accent, #58a6ff);
+    box-shadow: 0 0 calc(8px * var(--adv-glow, 0.55)) rgba(var(--adv-accent-rgb, 88, 166, 255), 0.65);
+}
+[data-ui="advanced"] .btn-action-primary {
+    background: linear-gradient(135deg, var(--adv-accent, #58a6ff) 0%, rgba(var(--adv-accent-rgb, 88, 166, 255), 0.72) 100%) !important;
+    border-radius: var(--adv-radius-sm, 8px);
+    box-shadow: 0 6px 18px rgba(var(--adv-accent-rgb, 88, 166, 255), calc(0.45 * var(--adv-glow, 0.55)));
+}
+[data-ui="advanced"][data-pill="tinted"] .score-pill {
+    background: rgba(var(--adv-accent-rgb, 88, 166, 255), 0.18);
+    border-color: rgba(var(--adv-accent-rgb, 88, 166, 255), 0.45);
+    color: var(--adv-accent, #58a6ff);
+}
+[data-ui="advanced"][data-pill="solid"] .score-pill {
+    background: var(--adv-accent, #58a6ff);
+    border-color: transparent;
+    color: #0b0f14;
+}
+[data-ui="advanced"][data-pill="outline"] .score-pill {
+    background: transparent;
+    border-color: var(--adv-accent, #58a6ff);
+    color: var(--adv-accent, #58a6ff);
+}
+[data-ui="advanced"][data-anim="on"] button,
+[data-ui="advanced"][data-anim="on"] .hero-card,
+[data-ui="advanced"][data-anim="on"] .switch-pill {
+    transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+[data-ui="advanced"][data-anim="on"] .icon-hdr-btn:hover,
+[data-ui="advanced"][data-anim="on"] .btn-action-secondary:hover {
+    border-color: rgba(var(--adv-accent-rgb, 88, 166, 255), 0.45) !important;
+}
+[data-ui="advanced"][data-anim="off"][data-menu-anim="low"] * {
+    transition: none !important;
+}
+
+/* === MENU ANIMATION LEVELS (LOW / MEDIUM / HIGH) === */
+@keyframes sfStartupMed {
+    0% { opacity: 0; transform: translate3d(0, -10px, 0) scale(0.97); }
+    100% { opacity: var(--sf-menu-op, 0.96); transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes sfStartupHigh {
+    0% { opacity: 0; transform: translate3d(0, -18px, 0) scale(0.91); }
+    62% { opacity: var(--sf-menu-op, 0.96); transform: translate3d(0, 3px, 0) scale(1.018); }
+    100% { opacity: var(--sf-menu-op, 0.96); transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes sfStartupMini {
+    0% { opacity: 0; transform: translate3d(0, -10px, 0) scale(0.84); }
+    65% { opacity: var(--sf-menu-op, 0.96); transform: translate3d(0, 2px, 0) scale(1.05); }
+    100% { opacity: var(--sf-menu-op, 0.96); transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes sfCascadeIn {
+    0% { opacity: 0; transform: translate3d(0, 8px, 0); }
+    100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes sfSheenSweep {
+    0% { transform: translateX(-135%) skewX(-18deg); opacity: 0; }
+    20% { opacity: 0.9; }
+    80% { opacity: 0.7; }
+    100% { transform: translateX(155%) skewX(-18deg); opacity: 0; }
+}
+@keyframes sfPanelExpandMed {
+    0% { opacity: 0.35; transform: scale(0.95) translate3d(0, -6px, 0); }
+    100% { opacity: var(--sf-menu-op, 0.96); transform: scale(1) translate3d(0, 0, 0); }
+}
+@keyframes sfPanelExpandHigh {
+    0% { opacity: 0.2; transform: scale(0.90) translate3d(0, -10px, 0); }
+    65% { opacity: var(--sf-menu-op, 0.96); transform: scale(1.018) translate3d(0, 2px, 0); }
+    100% { opacity: var(--sf-menu-op, 0.96); transform: scale(1) translate3d(0, 0, 0); }
+}
+@keyframes sfHudPopMed {
+    0% { opacity: 0.45; transform: scale(0.92); }
+    100% { opacity: var(--sf-menu-op, 0.96); transform: scale(1); }
+}
+@keyframes sfHudPopHigh {
+    0% { opacity: 0.35; transform: scale(0.84); }
+    65% { opacity: var(--sf-menu-op, 0.96); transform: scale(1.06); }
+    100% { opacity: var(--sf-menu-op, 0.96); transform: scale(1); }
+}
+@keyframes sfOvIn {
+    0% { opacity: 0; }
+    100% { opacity: 1; }
+}
+@keyframes sfOvOut {
+    0% { opacity: 1; }
+    100% { opacity: 0; }
+}
+@keyframes sfModalInMed {
+    0% { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.96); }
+    100% { opacity: var(--sf-menu-op, 0.96); transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes sfModalOutMed {
+    0% { opacity: var(--sf-menu-op, 0.96); transform: translate3d(0, 0, 0) scale(1); }
+    100% { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.96); }
+}
+@keyframes sfModalInHigh {
+    0% { opacity: 0; transform: translate3d(0, 18px, 0) scale(0.90); }
+    62% { opacity: var(--sf-menu-op, 0.96); transform: translate3d(0, -2px, 0) scale(1.018); }
+    100% { opacity: var(--sf-menu-op, 0.96); transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes sfModalOutHigh {
+    0% { opacity: var(--sf-menu-op, 0.96); transform: translate3d(0, 0, 0) scale(1); }
+    100% { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.92); }
+}
+@keyframes sfTabInMed {
+    0% { opacity: 0; transform: translate3d(0, 5px, 0); }
+    100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes sfTabInHigh {
+    0% { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.985); }
+    100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes sfAccIn {
+    0% { opacity: 0; transform: translate3d(0, -6px, 0); }
+    100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes sfLivePulse {
+    0% { box-shadow: 0 0 6px var(--bot-primary), 0 0 0 0 rgba(46, 160, 67, 0.55); }
+    70% { box-shadow: 0 0 10px var(--bot-primary), 0 0 0 6px rgba(46, 160, 67, 0); }
+    100% { box-shadow: 0 0 6px var(--bot-primary), 0 0 0 0 rgba(46, 160, 67, 0); }
+}
+@keyframes sfAdvLivePulse {
+    0% { box-shadow: 0 0 8px var(--adv-accent, #58a6ff), 0 0 0 0 rgba(var(--adv-accent-rgb, 88, 166, 255), 0.6); }
+    70% { box-shadow: 0 0 12px var(--adv-accent, #58a6ff), 0 0 0 7px rgba(var(--adv-accent-rgb, 88, 166, 255), 0); }
+    100% { box-shadow: 0 0 8px var(--adv-accent, #58a6ff), 0 0 0 0 rgba(var(--adv-accent-rgb, 88, 166, 255), 0); }
+}
+@keyframes sfMoveFlashMed {
+    0% { border-color: var(--bot-primary); box-shadow: 0 0 0 1px var(--bot-primary); }
+    100% { }
+}
+@keyframes sfMoveFlashHigh {
+    0% { border-color: var(--bot-primary); box-shadow: 0 0 16px rgba(46, 160, 67, 0.35), inset 0 0 10px rgba(46, 160, 67, 0.14); transform: scale(1.015); }
+    60% { transform: scale(1); }
+    100% { }
+}
+@keyframes sfAdvMoveFlashHigh {
+    0% { border-color: var(--adv-accent, #58a6ff); box-shadow: 0 0 18px rgba(var(--adv-accent-rgb, 88, 166, 255), 0.42), inset 0 0 12px rgba(var(--adv-accent-rgb, 88, 166, 255), 0.16); transform: scale(1.015); }
+    60% { transform: scale(1); }
+    100% { }
+}
+
+/* --- MEDIUM ANIMATION PRESET --- */
+#enginePanel[data-menu-anim="medium"].sf-startup-anim:not(.minified) {
+    animation: sfStartupMed 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+#enginePanel[data-menu-anim="medium"].minified.sf-startup-anim {
+    animation: sfStartupMini 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+#enginePanel[data-menu-anim="medium"].sf-panel-expand {
+    animation: sfPanelExpandMed 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+#enginePanel[data-menu-anim="medium"].sf-hud-pop {
+    animation: sfHudPopMed 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+#enginePanel[data-menu-anim="medium"].sf-preview-pop,
+#modal[data-menu-anim="medium"].sf-preview-pop {
+    animation: sfHudPopMed 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+[data-menu-anim="medium"].modal-overlay {
+    animation: sfOvIn 0.16s ease-out both;
+}
+[data-menu-anim="medium"].modal-overlay.sf-closing {
+    animation: sfOvOut 0.15s ease-in forwards;
+    pointer-events: none;
+}
+[data-menu-anim="medium"].modal-overlay .modal-window {
+    animation: sfModalInMed 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+[data-menu-anim="medium"].modal-overlay.sf-closing .modal-window {
+    animation: sfModalOutMed 0.15s ease-in forwards;
+}
+#tallyPanel[data-menu-anim="medium"] {
+    animation: sfModalInMed 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+[data-menu-anim="medium"] .sf-tab-enter {
+    animation: sfTabInMed 0.18s ease-out both;
+}
+[data-menu-anim="medium"] .hero-card.sf-move-flash {
+    animation: sfMoveFlashMed 0.45s ease-out;
+}
+[data-menu-anim="medium"] button,
+[data-menu-anim="medium"] .hero-card,
+[data-menu-anim="medium"] .gh-card,
+[data-menu-anim="medium"] input,
+[data-menu-anim="medium"] select {
+    transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), color 0.16s ease, filter 0.16s ease !important;
+}
+[data-menu-anim="medium"] .switch-pill,
+[data-menu-anim="medium"] .switch-pill::after {
+    transition: transform 0.22s cubic-bezier(0.34, 1.4, 0.64, 1), background 0.18s ease, box-shadow 0.18s ease !important;
+}
+[data-menu-anim="medium"] .icon-hdr-btn:hover,
+[data-menu-anim="medium"] .btn-action-primary:hover,
+[data-menu-anim="medium"] .gh-card:hover,
+[data-menu-anim="medium"] .lang-item:hover {
+    transform: translateY(-1px);
+}
+
+/* --- HIGH ANIMATION PRESET --- */
+#enginePanel[data-menu-anim="high"].sf-startup-anim:not(.minified) {
+    animation: sfStartupHigh 0.46s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+#enginePanel[data-menu-anim="high"].sf-startup-anim:not(.minified)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 8;
+    pointer-events: none;
+    background: linear-gradient(115deg, transparent 22%, rgba(255, 255, 255, 0.14) 50%, transparent 78%);
+    animation: sfSheenSweep 0.68s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+#enginePanel[data-menu-anim="high"][data-ui="advanced"].sf-startup-anim:not(.minified)::after {
+    background: linear-gradient(115deg, transparent 22%, rgba(var(--adv-accent-rgb, 88, 166, 255), 0.22) 50%, transparent 78%);
+}
+#enginePanel[data-menu-anim="high"].sf-startup-anim:not(.minified) #heroGrid > .hero-card:nth-child(1) {
+    animation: sfCascadeIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) 0.04s both;
+}
+#enginePanel[data-menu-anim="high"].sf-startup-anim:not(.minified) #heroGrid > .hero-card:nth-child(2) {
+    animation: sfCascadeIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+#enginePanel[data-menu-anim="high"].sf-startup-anim:not(.minified) #gradeBanner,
+#enginePanel[data-menu-anim="high"].sf-startup-anim:not(.minified) #pzTempSolDisplay {
+    animation: sfCascadeIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) 0.11s both;
+}
+#enginePanel[data-menu-anim="high"].sf-startup-anim:not(.minified) #panelTabs {
+    animation: sfCascadeIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+}
+#enginePanel[data-menu-anim="high"].sf-startup-anim:not(.minified) .col-engine {
+    animation: sfCascadeIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both;
+}
+#enginePanel[data-menu-anim="high"].sf-startup-anim:not(.minified) .col-features {
+    animation: sfCascadeIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) 0.18s both;
+}
+#enginePanel[data-menu-anim="high"].sf-startup-anim:not(.minified) .btn-stack {
+    animation: sfCascadeIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) 0.22s both;
+}
+#enginePanel[data-menu-anim="high"].minified.sf-startup-anim {
+    animation: sfStartupMini 0.42s cubic-bezier(0.22, 1.25, 0.36, 1) both;
+}
+#enginePanel[data-menu-anim="high"].sf-panel-expand {
+    animation: sfPanelExpandHigh 0.32s cubic-bezier(0.22, 1.24, 0.36, 1) both;
+}
+#enginePanel[data-menu-anim="high"].sf-panel-expand #panelInner > * {
+    animation: sfCascadeIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) 0.04s both;
+}
+#enginePanel[data-menu-anim="high"].sf-hud-pop {
+    animation: sfHudPopHigh 0.28s cubic-bezier(0.34, 1.45, 0.64, 1) both;
+}
+#enginePanel[data-menu-anim="high"].sf-preview-pop,
+#modal[data-menu-anim="high"].sf-preview-pop {
+    animation: sfHudPopHigh 0.3s cubic-bezier(0.22, 1.25, 0.36, 1) both;
+}
+[data-menu-anim="high"].modal-overlay {
+    animation: sfOvIn 0.22s ease-out both;
+}
+[data-menu-anim="high"].modal-overlay.sf-closing {
+    animation: sfOvOut 0.21s ease-in forwards;
+    pointer-events: none;
+}
+[data-menu-anim="high"].modal-overlay .modal-window {
+    animation: sfModalInHigh 0.3s cubic-bezier(0.22, 1.22, 0.36, 1) both;
+}
+[data-menu-anim="high"].modal-overlay.sf-closing .modal-window {
+    animation: sfModalOutHigh 0.21s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+[data-menu-anim="high"].modal-overlay .modal-window .sect {
+    animation: sfCascadeIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) 0.05s both;
+}
+#tallyPanel[data-menu-anim="high"] {
+    animation: sfModalInHigh 0.3s cubic-bezier(0.22, 1.22, 0.36, 1) both;
+}
+[data-menu-anim="high"] .sf-tab-enter {
+    animation: sfTabInHigh 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+[data-menu-anim="high"] .engine-live-dot {
+    animation: sfLivePulse 2.4s ease-in-out infinite;
+}
+[data-menu-anim="high"][data-ui="advanced"] .engine-live-dot {
+    animation: sfAdvLivePulse 2.4s ease-in-out infinite;
+}
+[data-menu-anim="high"] .hero-card.sf-move-flash {
+    animation: sfMoveFlashHigh 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+}
+[data-menu-anim="high"][data-ui="advanced"] .hero-card.sf-move-flash {
+    animation: sfAdvMoveFlashHigh 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+}
+[data-menu-anim="high"] button,
+[data-menu-anim="high"] .hero-card,
+[data-menu-anim="high"] .gh-card,
+[data-menu-anim="high"] .score-pill,
+[data-menu-anim="high"] input,
+[data-menu-anim="high"] select {
+    transition: background 0.22s ease, border-color 0.22s ease, box-shadow 0.24s cubic-bezier(0.22, 1, 0.36, 1), transform 0.24s cubic-bezier(0.22, 1.35, 0.36, 1), color 0.18s ease, filter 0.18s ease !important;
+}
+[data-menu-anim="high"] .icon-hdr-btn svg {
+    transition: transform 0.24s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+[data-menu-anim="high"] .switch-pill {
+    transition: background 0.22s ease, box-shadow 0.22s ease, transform 0.2s ease !important;
+}
+[data-menu-anim="high"] .switch-pill::after {
+    transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease !important;
+}
+[data-menu-anim="high"] .switch-row:hover .switch-pill {
+    transform: scale(1.05);
+}
+[data-menu-anim="high"] input[type=range]::-webkit-slider-thumb {
+    transition: transform 0.2s cubic-bezier(0.22, 1.4, 0.36, 1), box-shadow 0.2s ease;
+}
+[data-menu-anim="high"] input[type=range]:hover::-webkit-slider-thumb {
+    transform: scale(1.18);
+}
+[data-menu-anim="high"] .icon-hdr-btn:hover {
+    transform: translateY(-1.5px);
+}
+[data-menu-anim="high"] .icon-hdr-btn:hover svg {
+    transform: scale(1.14);
+}
+[data-menu-anim="high"] .btn-action-primary:hover {
+    transform: translateY(-1.5px);
+    box-shadow: 0 8px 22px rgba(46, 160, 67, 0.45);
+}
+[data-menu-anim="high"][data-ui="advanced"] .btn-action-primary:hover {
+    box-shadow: 0 8px 24px rgba(var(--adv-accent-rgb, 88, 166, 255), calc(0.55 * var(--adv-glow, 0.55) + 0.15));
+}
+[data-menu-anim="high"] .btn-action-secondary:hover,
+[data-menu-anim="high"] .help-chip:hover {
+    transform: translateY(-1px);
+}
+[data-menu-anim="high"] .hero-card:hover {
+    transform: translateY(-1px);
+}
+[data-menu-anim="high"] .gh-card:hover,
+[data-menu-anim="high"] .lang-item:hover {
+    transform: translateY(-1.5px);
+}
+[data-menu-anim="high"] .music-q-item:hover {
+    transform: translateX(3px);
+}
+[data-menu-anim="high"] button:active {
+    transform: scale(0.96) !important;
+}
+#gradeVariantsModal { width: min(560px, 95vw); }
+.gv-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 7px; }
+@media (max-width: 520px) { .gv-grid { grid-template-columns: minmax(0, 1fr); } }
+.gv-card {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 7px 9px; border-radius: 8px; cursor: pointer;
+    background: var(--bot-card-bg); border: 1px solid var(--bot-card-b);
+    content-visibility: auto; contain-intrinsic-size: 46px;
+    user-select: none; transition: border-color 0.15s, background 0.15s;
+}
+
+.gv-card:hover { border-color: var(--bot-b); }
+.gv-card.active { border-color: var(--bot-primary); background: rgba(46, 160, 67, 0.1); }
+.gv-card input { display: none; }
+.gv-card input:checked + .switch-pill { background: var(--bot-p); }
+.gv-card input:checked + .switch-pill::after { transform: translateX(14px); }
+[data-ui="advanced"] .gv-card input:checked + .switch-pill {
+    background: var(--adv-accent, #58a6ff);
+    box-shadow: 0 0 calc(10px * var(--adv-glow, 0.55)) rgba(var(--adv-accent-rgb, 88, 166, 255), 0.55);
+}
+@media (pointer: coarse), (max-width: 640px) {
+    .gv-card input:checked + .switch-pill::after { transform: translateX(16px); }
+}
+.gv-card input:checked + .switch-pill { background: var(--bot-p); }
+.gv-card input:checked + .switch-pill::after { transform: translateX(14px); }
+[data-ui="advanced"] .gv-card input:checked + .switch-pill {
+    background: var(--adv-accent, #58a6ff);
+    box-shadow: 0 0 calc(10px * var(--adv-glow, 0.55)) rgba(var(--adv-accent-rgb, 88, 166, 255), 0.55);
+}
+@media (pointer: coarse), (max-width: 640px) {
+    .gv-card input:checked + .switch-pill::after { transform: translateX(16px); }
+}
+.gv-badge {
+    width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    color: #fff; font-weight: 900; font-size: 9.5px; border: 1.5px solid #fff;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.45);
+}
+.gv-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.gv-name { font-size: 11.5px; font-weight: 700; color: var(--bot-t); }
+.gv-desc { font-size: 10px; color: var(--bot-t-sec); line-height: 1.3; }
+#openingsModal { width: min(560px, 95vw); max-height: 90vh; }
+.op-player-bar {
+    display: flex; flex-direction: column; gap: 6px;
+    padding: 8px 10px; border-radius: 9px;
+    background: var(--bot-card-bg); border: 1px solid var(--bot-card-b);
+}
+.op-toolbar {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 6px; flex-wrap: wrap;
+}
+.op-list {
+    display: flex; flex-direction: column; gap: 5px;
+    max-height: 52vh; overflow-y: auto; padding-right: 2px;
+    contain: layout style;
+}
+.op-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 6px 9px; border-radius: 8px;
+    background: var(--bot-card-bg); border: 1px solid var(--bot-card-b);
+    content-visibility: auto;
+    contain-intrinsic-size: 40px;
+    transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+
+.op-row.on { border-color: rgba(255, 255, 255, 0.14); opacity: 1; }
+.op-row.off { opacity: 0.46; }
+.op-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.op-name { font-size: 12px; font-weight: 700; color: var(--bot-t); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.op-meta { font-size: 10px; color: var(--bot-t-sec); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.op-right { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+.op-pct-wrap { display: inline-flex; align-items: center; gap: 4px; margin-right: 2px; }
+.op-pct {
+    font-size: 10px; font-weight: 800; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    padding: 2px 5px; border-radius: 5px; line-height: 1.1; white-space: nowrap;
+}
+.op-pct-w { background: rgba(253, 224, 71, 0.16); color: #fde047; border: 1px solid rgba(253, 224, 71, 0.4); }
+.op-pct-b { background: rgba(88, 166, 255, 0.16); color: #58a6ff; border: 1px solid rgba(88, 166, 255, 0.4); }
+.op-ctog {
+    width: 28px; height: 24px; padding: 0; border-radius: 6px;
+    font-size: 11px; font-weight: 800;
+    border: 1px solid var(--bot-b); background: var(--bot-input-bg); color: var(--bot-t-sec);
+    opacity: 0.36; transition: all 0.15s ease;
+    display: inline-flex; align-items: center; justify-content: center;
+}
+.op-ctog:hover { opacity: 0.85; }
+.op-wtog.on {
+    opacity: 1;
+    background: rgba(255, 255, 255, 0.94); color: #0d1117;
+    border-color: #fde047;
+    box-shadow: 0 0 7px rgba(253, 224, 71, 0.55);
+}
+.op-btog.on {
+    opacity: 1;
+    background: #161b22; color: #58a6ff;
+    border-color: #58a6ff;
+    box-shadow: 0 0 7px rgba(88, 166, 255, 0.55);
+}
+
+#langModal { width: min(320px, 92vw); }
+
+#langList { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
+.lang-item {
+    display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px;
+    background: var(--bot-card-bg); color: var(--bot-t); border: 1px solid var(--bot-b);
+    border-radius: 7px; font-size: 12px; font-weight: 600; justify-content: flex-start;
+}
+.lang-item.active { border-color: var(--bot-primary); background: rgba(46, 160, 67, 0.14); }
+.lang-flag { width: 20px; height: 14px; display: inline-flex; flex-shrink: 0; border-radius: 2px; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,0.18); }
+.lang-flag svg { width: 100%; height: 100%; display: block; }
+.lang-name { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; }
+.lang-check { font-size: 11px; color: var(--bot-primary); font-weight: 800; }
+#heroGrid { display: flex; flex-direction: column; gap: 8px; }
+#panelGrid { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.panel-col { display: flex; flex-direction: column; min-width: 0; }
+#panelTabs { display: none; }
+#enginePanel[data-layout="double"] #heroGrid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+}
+#enginePanel[data-layout="double"] #panelGrid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
+}
+#enginePanel[data-layout="double"] .btn-stack {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+}
+#enginePanel[data-layout="tabs"] #panelTabs {
+    display: flex;
+}
+#enginePanel[data-layout="tabs"][data-tab="engine"] .col-features {
+    display: none !important;
+}
+#enginePanel[data-layout="tabs"][data-tab="features"] .col-engine {
+    display: none !important;
+}
+#enginePanel[data-layout="tabs"] .col-features > .sect {
+    border-top: none;
+    padding-top: 0;
+}
+#enginePanel[data-mode="puzzle"][data-layout]:not(.minified) {
+    width: 326px !important;
+    min-width: 320px !important;
+    height: auto !important;
+}
+#enginePanel[data-mode="puzzle"][data-layout] .game-only-ctrl,
+#enginePanel[data-mode="puzzle"][data-layout] #heroGrid,
+#enginePanel[data-mode="puzzle"][data-layout] #panelTabs,
+#enginePanel[data-mode="puzzle"][data-layout] .btn-stack {
+    display: none !important;
+}
+#enginePanel[data-mode="puzzle"][data-layout] #panelGrid {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 8px !important;
+}
+#enginePanel[data-mode="puzzle"][data-layout] .col-engine,
+#enginePanel[data-mode="puzzle"][data-layout] .col-features {
+    display: flex !important;
+}
+#enginePanel[data-mode="puzzle"][data-layout] .col-features > #sectPuzzleControls {
+    border-top: none !important;
+    padding-top: 0 !important;
+}
+#enginePanel[data-mode="game"] .puzzle-only-ctrl {
+    display: none !important;
+}
+#enginePanel[data-mode="puzzle"][data-layout] #sectPuzzleControls {
+    display: flex !important;
+}
+#tallyPanel {
+    position: fixed;
+    top: {{REPORT_TOP}}px;
+    right: {{REPORT_RIGHT}};
+    left: {{REPORT_LEFT}};
+    width: {{REPORT_W}};
+    height: {{REPORT_H}};
+    min-width: {{REPORT_MIN_W}}px;
+    min-height: {{REPORT_MIN_H}}px;
+    max-width: calc(100vw - 24px);
+    max-height: calc(100vh - 24px);
+    background: var(--bot-bg);
+    color: var(--bot-t);
+    border: 1px solid var(--bot-b);
+    border-radius: 12px;
+    box-shadow: 0 20px 48px rgba(0,0,0,0.65);
+    z-index: 10001;
+    display: none;
+    flex-direction: column;
+    resize: both;
+    overflow: hidden;
+    contain: layout style;
+    backdrop-filter: blur(10px);
+    opacity: {{MENU_OPACITY}};
+}
+
+#tallyHeader {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--bot-b);
+    background: rgba(255,255,255,0.03);
+    cursor: move;
+    user-select: none;
+    touch-action: none;
+    font-size: 12px;
+    font-weight: 700;
+}
+#discordToast {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    width: min(304px, calc(100vw - 24px));
+    background: var(--bot-bg);
+    color: var(--bot-t);
+    border: 1px solid var(--bot-b);
+    border-radius: 14px;
+    box-shadow: 0 20px 48px -8px rgba(0,0,0,0.75), 0 0 0 1px rgba(255,255,255,0.06) inset;
+    backdrop-filter: blur(10px);
+    z-index: 10002;
+
+    padding: 12px 14px;
+    display: none;
+    flex-direction: column;
+    gap: 9px;
+    opacity: 0;
+    transform: translateX(calc(100% + 32px));
+    transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+    pointer-events: auto;
+}
+#discordToast.visible {
+    opacity: var(--bot-toast-op, {{MENU_OPACITY}});
+    transform: translateX(0);
+}
+#discordToast .toast-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+#discordToast .toast-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--bot-t);
+    min-width: 0;
+}
+#discordToast .toast-icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    background: rgba(88, 101, 242, 0.18);
+    border: 1px solid rgba(88, 101, 242, 0.38);
+    color: #7289da;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+#discordToast .toast-icon svg { width: 14px; height: 14px; display: block; }
+#discordToast .toast-desc {
+    font-size: 11.5px;
+    color: var(--bot-t-sec);
+    line-height: 1.4;
+}
+#discordToast .toast-link {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 30px;
+    padding: 0 12px;
+    border-radius: 7px;
+    background: #5865f2;
+    color: #ffffff;
+    text-decoration: none;
+    font-size: 12px;
+    font-weight: 600;
+    border: 1px solid rgba(255,255,255,0.14);
+    transition: filter 0.15s, transform 0.1s;
+}
+#discordToast .toast-link:hover { filter: brightness(1.1); }
+#discordToast .toast-link:active { transform: scale(0.98); }
+#discordToast .toast-url {
+    font-size: 10.5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--bot-t-sec);
+    text-align: center;
+    user-select: all;
+}
+
+
+.modal-overlay {
+    position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+    background: rgba(0, 0, 0, 0.28) !important;
+    z-index: 10000;
+    display: none;
+    justify-content: center;
+    align-items: center;
+}
+.modal-window {
+    background: var(--bot-bg);
+    color: var(--bot-t);
+    border: 1px solid var(--bot-b);
+    border-radius: 14px;
+    width: min(380px, 94vw);
+    height: auto;
+    max-height: 92vh;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.7);
+    overflow: hidden;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+
+    transform: translateZ(0);
+    contain: layout;
+    opacity: {{MENU_OPACITY}};
+    transition: opacity 0.15s ease;
+}
+#localModal {
+    width: min(460px, 94vw);
+}
+.modal-header {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--bot-b);
+    background: rgba(255,255,255,0.02);
+    flex-shrink: 0;
+}
+.modal-header h3 { margin: 0; font-size: 13.5px; font-weight: 700; color: var(--bot-t); }
+.modal-close-btn {
+    display: flex; align-items: center; justify-content: center;
+    background: transparent; color: var(--bot-t-sec); font-size: 18px; line-height: 1;
+    height: 24px; width: 24px; padding: 0; border-radius: 5px;
+}
+.modal-close-btn:hover { background: var(--bot-btn-bg); color: var(--bot-t); }
+
+.modal-body {
+    padding: 14px 16px;
+    overflow-y: auto;
+    flex: 0 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    contain: content;
+    will-change: scroll-position;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    color: var(--bot-t);
+}
+#sectHighlightColor .row > label {
+    min-width: 74px;
+}
+
+.status-badge {
+    padding: 3px 9px;
+    border-radius: 20px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+.status-badge.active {
+    background: rgba(46, 160, 67, 0.18);
+    color: #3fb950;
+    border: 1px solid rgba(63, 185, 80, 0.4);
+}
+.status-badge.cached {
+    background: rgba(56, 139, 253, 0.18);
+    color: #58a6ff;
+    border: 1px solid rgba(88, 166, 255, 0.4);
+}
+.status-badge.downloading {
+    background: rgba(210, 153, 34, 0.18);
+    color: #d29922;
+    border: 1px solid rgba(210, 153, 34, 0.4);
+}
+.status-badge.uninstalled {
+    background: rgba(139, 148, 158, 0.12);
+    color: var(--bot-t-sec);
+    border: 1px solid rgba(139, 148, 158, 0.25);
+}
+.status-badge.error {
+    background: rgba(248, 81, 73, 0.18);
+    color: #f85149;
+    border: 1px solid rgba(248, 81, 73, 0.4);
+}
+.progress-track {
+    width: 100%; height: 8px; border-radius: 4px;
+    background: var(--bot-track-bg); overflow: hidden;
+    position: relative; margin-top: 4px;
+    border: 1px solid rgba(255,255,255,0.05);
+}
+.progress-fill {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, #1f6feb 0%, #2ea043 50%, #3fb950 100%);
+    border-radius: 4px;
+    transition: width 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.slider-group { display: flex; align-items: center; gap: 8px; flex: 1; }
+.slider-group span { font-size: 11px; color: var(--bot-t-sec); min-width: 14px; }
+@media (max-width: 640px) {
+    #enginePanel:not(.minified) {
+        width: min(336px, calc(100vw - 16px)) !important;
+        min-width: 240px !important;
+        max-width: calc(100vw - 16px) !important;
+        max-height: calc(100dvh - 16px) !important;
+    }
+    #enginePanel[data-layout="double"] #heroGrid,
+    #enginePanel[data-layout="double"] #panelGrid,
+    #enginePanel[data-layout="double"] .btn-stack {
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 8px !important;
+    }
+    #enginePanel.minified {
+        max-width: calc(100vw - 16px) !important;
+    }
+    .modal-overlay {
+        padding: 8px;
+        height: 100dvh;
+    }
+    .modal-window, #modal.modal-two-col, #localModal, #advUiModal {
+        width: min(440px, calc(100vw - 16px)) !important;
+        max-height: 90dvh !important;
+    }
+    #tallyPanel {
+        width: min(290px, calc(100vw - 16px)) !important;
+        min-width: 220px !important;
+        max-width: calc(100vw - 16px) !important;
+        max-height: calc(100dvh - 16px) !important;
+    }
+    #discordToast {
+        right: 8px;
+        bottom: 8px;
+        width: min(304px, calc(100vw - 16px));
+    }
+}
+@media (pointer: coarse), (max-width: 640px) {
+    #enginePanel, #tallyPanel { resize: none !important; }
+    .row, .switch-row { min-height: 34px !important; }
+    button { min-height: 32px; }
+    .icon-hdr-btn { min-width: 32px; height: 28px; }
+    #minBtn { width: 28px; height: 28px; }
+    .switch-pill { width: 36px; height: 20px; border-radius: 10px; }
+    .switch-pill::after { width: 16px; height: 16px; }
+    .switch-row input:checked + .switch-pill::after { transform: translateX(16px); }
+    input[type=range] { height: 24px; }
+    input[type=range]::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -8px; }
+    .dual-dot { width: 18px; height: 18px; }
+}
+`;
+    });
+
+    // --- module: ui/templates/panel-html.js ---
+    __BC.define("ui/templates/panel-html.js", function (module, exports, require) {
+        const { LOCAL_ENGINES } = require("engines/registry.js");
+        const { state, settings } = require("core/state.js");
+        const { getScriptVersion, isPuzzlePage, isMultiplayerPuzzlePage, isLichessTrainingPage } = require("core/config.js");
+        const { MUSIC_ICONS } = require("features/music-player.js");
+        const { t, escapeHtml } = require("i18n/index.js");
+        const rawStyles = require("ui/styles.css");
+
+        function renderStyles({ settings, savedW, savedH, initSize, reportGeom }) {
+            const tokens = {
+                "{{THEME_BG}}": settings.themeBg,
+                "{{THEME_BORDER}}": settings.themeBorder,
+                "{{THEME_PRIMARY}}": settings.themePrimary,
+                "{{THEME_TEXT}}": settings.themeText,
+                "{{SAVED_W}}": savedW,
+                "{{SAVED_H}}": savedH,
+                "{{MIN_W}}": initSize.minW,
+                "{{MENU_OPACITY}}": settings.menuOpacity,
+                "{{REPORT_TOP}}": reportGeom.y === "auto" ? 64 : reportGeom.y,
+                "{{REPORT_RIGHT}}": reportGeom.x === "auto" ? reportGeom.right + "px" : "auto",
+                "{{REPORT_LEFT}}": reportGeom.x === "auto" ? "auto" : reportGeom.x + "px",
+                "{{REPORT_W}}": reportGeom.w,
+                "{{REPORT_H}}": reportGeom.h,
+                "{{REPORT_MIN_W}}": reportGeom.minW,
+                "{{REPORT_MIN_H}}": reportGeom.minH
+            };
+            let css = rawStyles;
+            for (const [tok, val] of Object.entries(tokens)) {
+                css = css.split(tok).join(String(val));
+            }
+            return css;
+        }
+
+        function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, reportGeom, isMini }) {
+            const style = renderStyles({ settings, savedW, savedH, initSize, reportGeom });
+            return `
+        <style>${style}</style>
+        <div id="enginePanel" data-layout="${initLayout}" data-compact="${settings.compactMode ? "true" : "false"}" data-tab="${state.activeMainTab || "engine"}" data-mode="${isPuzzlePage() ? "puzzle" : "game"}" class="${isMini ? "minified" : ""}${state.uiVisible ? "" : " ui-hidden"}">
+            <div id="miniHud" data-i18n-title="miniHud" title="Drag to move · Click to expand">
+                <span id="hudIcon">${STOCKFISH_ICON}</span>
+                <span id="hudScore" class="score-pill">0.0</span>
+                <span id="hudAdv" class="hud-adv" data-i18n="readyLbl">Ready</span>
+                <span class="hud-sep"></span>
+                <span id="hudMove" class="hud-move">--</span>
+                <span class="hud-sep"></span>
+                <span id="hudTime" class="hud-time">0.0s</span>
+                <span id="hudGrade" class="hud-grade"></span>
+                <span id="hudChevron" data-i18n-title="expandPanel" title="Expand Panel">▲</span>
+            </div>
+            <div id="panelHeader">
+                <div class="header-left">
+                    <span class="engine-live-dot"></span>
+                    <span id="minBtn" data-i18n-title="minBtn" title="Collapse to Mini HUD">▼</span>
+                    <span id="scriptVerBadge" class="ver-badge" title="Script Version: ${escapeHtml(getScriptVersion())}">${escapeHtml(getScriptVersion())}</span>
+                </div>
+                <div class="header-right">
+                    <button id="btnVisuals" class="icon-hdr-btn" data-i18n="visuals" data-i18n-title="visuals" style="padding:0 10px; font-weight:600;">Visuals</button>
+                    <button id="btnStudio" class="icon-hdr-btn" data-i18n="studio" data-i18n-title="studio" style="padding:0 9px; font-weight:600;" title="Custom Pieces, Board, Mouse &amp; Sounds">Studio</button>
+                    <button id="btnHistory" class="icon-hdr-btn" data-i18n-title="history" title="Game History" aria-label="History"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg></button>
+                    <button id="btnMusic" class="icon-hdr-btn" data-i18n-title="music" title="Background Music" aria-label="Music"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></button>
+                    <button id="btnLang" class="icon-hdr-btn" data-i18n-title="language" title="Language" aria-label="Language"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></button>
+                    <button id="btnDiscord" class="icon-hdr-btn" data-i18n-title="discord" title="Join our Discord community server." aria-label="Discord"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg></button>
+                </div>
+            </div>
+            <div id="panelContent">
+                <div id="panelInner">
+                <div id="heroGrid">
+                    <!-- Move Recommendation Card -->
+                    <div class="hero-card">
+                        <div id="moveResult">${state.lastMoveResult}</div>
+                    </div>
+
+                    <!-- Live Position & Eval Status Card -->
+                    <div class="hero-card">
+                        <div id="statusBox">${state.lastLiveResult}</div>
+                    </div>
+                </div>
+                <div id="sessionMiniBar" class="game-only-ctrl" style="display:flex; align-items:center; justify-content:space-between; gap:6px; height:24px; min-height:24px; padding:0 9px; border-radius:6px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b); font-size:11px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; white-space:nowrap; overflow:hidden; flex-shrink:0;"><span data-i18n="sessionLbl" style="color:var(--bot-t-sec); font-weight:600;">Session:</span> <span><b>0W</b> - <b>0L</b> <span style="color:#8b949e; font-weight:700;">(+0)</span></span></div>
+                <div id="gradeBanner" data-i18n-title="gradeBanner" title="Click to open Report panel" style="display:none; align-items:center; justify-content:space-between; gap:6px; height:34px; min-height:34px; max-height:34px; padding:0 10px; border-radius:8px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); font-size:11.5px; cursor:pointer; user-select:none; overflow:hidden; white-space:nowrap; flex-shrink:0; box-sizing:border-box;"></div>
+                <div id="pzTempSolDisplay" class="hero-card" style="display:none; flex-direction:row; align-items:center; justify-content:space-between; gap:8px; height:48px; min-height:48px; max-height:48px; padding:0 12px; border-color:rgba(63,185,80,0.35); background:linear-gradient(135deg, rgba(46,160,67,0.14) 0%, rgba(255,255,255,0.03) 100%);">
+                    <span id="pzSolLbl" style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:#3fb950;">Solution</span>
+                    <span id="pzSolVal" style="font-size:19px; font-weight:800; color:var(--bot-primary); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; letter-spacing:0.03em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">--</span>
+                </div>
+
+                <div id="panelTabs" class="seg-control">
+                    <button type="button" id="tabEngine" class="seg-btn ${state.activeMainTab !== "features" ? "active" : ""}" data-i18n="tabEngine">Engine</button>
+                    <button type="button" id="tabFeatures" class="seg-btn ${state.activeMainTab === "features" ? "active" : ""}" data-i18n="tabFeatures">Features</button>
+                </div>
+
+                <div id="panelGrid">
+                <div class="panel-col col-engine">
+                <!-- Engine Mode & Depth Section -->
+                <div class="sect" style="border-top:none; padding-top:0;">
+                    <div class="sect-title game-only-ctrl" data-i18n="engineMode">Engine Mode</div>
+                    <label class="switch-row game-only-ctrl" id="rowAutoFallback" data-i18n-title="autoSwitch">
+                        <span data-i18n="autoSwitch">Auto-Switch</span>
+                        <input type="checkbox" id="chkAutoFallback" ${settings.autoFallback ? "checked" : ""}>
+                        <span class="switch-pill"></span>
+                    </label>
+                    <div class="seg-control game-only-ctrl" data-i18n-title="mode">
+                        <button id="segCloud" class="seg-btn ${settings.engineMode!=='local'?'active':''}" data-i18n="cloud">Cloud</button>
+                        <button id="segLocal" class="seg-btn ${settings.engineMode==='local'?'active':''}" data-i18n="local">Local</button>
+                    </div>
+                    <label class="switch-row game-only-ctrl" id="rowAutoTime" data-i18n-title="autoTime">
+                        <span data-i18n="autoTime">Auto Time (Clock)</span>
+                        <input type="checkbox" id="chkAutoTime" ${settings.autoTimeMgmt ? "checked" : ""}>
+                        <span class="switch-pill"></span>
+                    </label>
+                    <div id="clockDisplay" class="game-only-ctrl" style="display:none; font-size:11px; color:#58a6ff; font-family:monospace; font-variant-numeric:tabular-nums; text-align:right; height:16px; line-height:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${t("clockDetecting")}</div>
+                    <div class="row game-only-ctrl" id="rowDepth" data-i18n-title="depth">
+                        <label><span data-i18n="searchDepth">Search Depth</span> <span style="color:var(--bot-t-sec); font-size:11px;">(max <span id="lblMaxDepth">25</span>)</span></label>
+                        <input type="number" id="inpDepth" min="1" max="25" value="${settings.depth}">
+                    </div>
+                    <div id="lblDepthNote" class="game-only-ctrl" style="display:none; font-size:10.5px; color:#d29922; text-align:right;"></div>
+                    <label class="switch-row game-only-ctrl" id="rowOpeningBook" data-i18n-title="openingBook">
+                        <span data-i18n="openingBook">Opening Book (Varied)</span>
+                        <input type="checkbox" id="chkOpeningBook" ${settings.openingBook ? "checked" : ""}>
+                        <span class="switch-pill"></span>
+                    </label>
+                    <div class="row game-only-ctrl" id="rowOpeningsBtn" data-i18n-title="openingsBtn">
+                        <label data-i18n="openingsLbl">Openings</label>
+                        <button type="button" id="btnOpenings" class="btn-action-secondary" style="width:146px; height:26px; font-size:11px; padding:0 8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">All On (84)</button>
+                    </div>
+
+                    <div class="game-only-ctrl" id="wrapGameEngineExtras" style="display:flex; flex-direction:column; gap:var(--bot-gap, 7px);">
+                    <div class="row" id="rowFocus" data-i18n-title="focus">
+                        <label data-i18n="engineFocus">Engine Focus</label>
+                        <select id="selFocus" style="width:146px; font-size:11.5px;">
+                            <option value="balanced" data-i18n="focusBalanced" ${settings.engineFocus==="balanced"?"selected":""}>Balanced (#1 Best)</option>
+                            <option value="aggressive" data-i18n="focusAggressive" ${settings.engineFocus==="aggressive"?"selected":""}>Aggressive (Tactics)</option>
+                            <option value="tal" data-i18n="focusTal" ${settings.engineFocus==="tal"?"selected":""}>Mikhail Tal (Attack/Sac)</option>
+                            <option value="brilliant" data-i18n="focusBrilliant" ${settings.engineFocus==="brilliant"?"selected":""}>Brilliant Hunter (!!)</option>
+                            <option value="gambit" data-i18n="focusGambit" ${settings.engineFocus==="gambit"?"selected":""}>Gambits &amp; Sacrifices</option>
+                            <option value="traps" data-i18n="focusTraps" ${settings.engineFocus==="traps"?"selected":""}>Traps &amp; Scholar's Mate</option>
+                            <option value="initiative" data-i18n="focusInitiative" ${settings.engineFocus==="initiative"?"selected":""}>Initiative / Pressure</option>
+                            <option value="safety" data-i18n="focusSafety" ${settings.engineFocus==="safety"?"selected":""}>King Safety (Solid)</option>
+                            <option value="conversion" data-i18n="focusConversion" ${settings.engineFocus==="conversion"?"selected":""}>Conversion (Endgame)</option>
+                            <option value="custom" data-i18n="focusCustom" ${settings.engineFocus==="custom"?"selected":""}>Custom...</option>
+                        </select>
+                    </div>
+                    <div id="lblFocusNote" style="display:none; font-size:10.5px; color:#d29922; text-align:right;"></div>
+                    <div id="rowFocusCustom" style="display:${settings.engineFocus==="custom"?"flex":"none"}; flex-direction:column; gap:5px; padding:7px 9px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                        <div class="row"><label style="font-size:11px;" data-i18n="atkTactics">Attack / Tactics</label><div class="slider-group"><input type="range" id="inpFocusAtk" min="0" max="100" step="5" value="${settings.focusAttack}"><span id="lblFocusAtk" style="width:28px; text-align:right; font-family:monospace;">${settings.focusAttack}</span></div></div>
+                        <div class="row"><label style="font-size:11px;" data-i18n="kingSafety">King Safety</label><div class="slider-group"><input type="range" id="inpFocusSaf" min="0" max="100" step="5" value="${settings.focusSafety}"><span id="lblFocusSaf" style="width:28px; text-align:right; font-family:monospace;">${settings.focusSafety}</span></div></div>
+                        <div class="row"><label style="font-size:11px;" data-i18n="simplify">Simplify / Trades</label><div class="slider-group"><input type="range" id="inpFocusSim" min="0" max="100" step="5" value="${settings.focusSimplify}"><span id="lblFocusSim" style="width:28px; text-align:right; font-family:monospace;">${settings.focusSimplify}</span></div></div>
+                        <div class="row"><label style="font-size:11px;" data-i18n="maxRisk">Max Risk (cp)</label><div class="slider-group"><input type="range" id="inpFocusTol" min="10" max="100" step="5" value="${settings.focusTolerance}"><span id="lblFocusTol" style="width:28px; text-align:right; font-family:monospace;">${settings.focusTolerance}</span></div></div>
+                    </div>
+                    <label class="switch-row" id="rowPlayInsufDraw" data-i18n-title="playInsufficientDraw">
+                        <span data-i18n="playInsufDrawLbl">Insuff. Material Draw Aim</span>
+                        <input type="checkbox" id="chkPlayInsufDraw" ${settings.playInsufficientDraw ? "checked" : ""}>
+                        <span class="switch-pill"></span>
+                    </label>
+                    <label class="switch-row" id="rowAutoSkill" data-i18n-title="autoSkill">
+                        <span style="display:inline-flex; align-items:center; gap:6px; min-width:0; white-space:nowrap; overflow:hidden;">
+                            <span data-i18n="autoSkill">Auto-Skill</span>
+                            <span id="lblAutoSkillLive" style="display:${settings.autoSkill ? "inline" : "none"}; font-size:10px; line-height:1; font-family:monospace; color:#58a6ff; font-weight:700; white-space:nowrap;">${settings.autoSkillAvg}</span>
+                        </span>
+                        <input type="checkbox" id="chkAutoSkill" ${settings.autoSkill ? "checked" : ""}>
+                        <span class="switch-pill"></span>
+                    </label>
+                    <div id="rowAutoSkillOpts" style="display:${settings.autoSkill ? "flex" : "none"}; flex-direction:column; gap:4px; padding:5px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                        <div id="lblAutoSkillMode" style="font-size:10.5px; color:#58a6ff; font-weight:600;"></div>
+                        <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+                            <div style="display:flex; align-items:center; gap:4px;">
+                                <span style="font-size:10.5px; color:var(--bot-t-sec);" data-i18n="autoSkillAvg">Average</span>
+                                <input type="number" id="inpAutoSkillAvg" min="600" max="3190" step="10" value="${settings.autoSkillAvg}" style="width:48px; height:22px; padding:1px 3px; font-size:11px;">
+                            </div>
+                            <div style="display:flex; align-items:center; gap:3px;">
+                                <input type="number" id="inpAutoSkillMin" min="600" max="3140" step="10" value="${settings.autoSkillMin}" style="width:46px; height:22px; padding:1px 3px; font-size:11px;">
+                                <span style="color:var(--bot-t-sec); font-size:10px;">–</span>
+                                <input type="number" id="inpAutoSkillMax" min="650" max="3190" step="10" value="${settings.autoSkillMax}" style="width:46px; height:22px; padding:1px 3px; font-size:11px;">
+                            </div>
+                        </div>
+                        <div style="display:flex; align-items:center; gap:7px;">
+                            <span style="font-size:10.5px; color:var(--bot-t-sec); flex-shrink:0;" data-i18n="autoSkillRange">Range</span>
+                            <div class="dual-slider-wrap" id="autoSkillSlider">
+                                <div class="dual-track" id="autoSkillTrack">
+                                    <div class="dual-fill" id="autoSkillFill"></div>
+                                    <div class="dual-avg-tick" id="autoSkillAvgTick" title="Average"></div>
+                                    <div class="dual-dot" id="autoSkillDotMin" title="Min Elo"></div>
+                                    <div class="dual-dot" id="autoSkillDotMax" title="Max Elo"></div>
+                                </div>
+                                <span class="dual-dot-lbl" id="lblAutoSkillDotMin">${settings.autoSkillMin}</span>
+                                <span class="dual-dot-lbl" id="lblAutoSkillDotMax">${settings.autoSkillMax}</span>
+                            </div>
+                        </div>
+                    </div>
+                    </div>
+                    <label class="switch-row game-only-ctrl" id="chkSilentRow" data-i18n-title="silent">
+                        <span data-i18n="silentMode">Silent Mode</span>
+                        <input type="checkbox" id="chkSilent" ${settings.silentMode ? "checked" : ""}>
+                        <span class="switch-pill"></span>
+                    </label>
+                    <label class="switch-row game-only-ctrl" id="chkEvalBarRow" data-i18n-title="evalBar">
+                        <span data-i18n="evalBar">Evaluation Bar</span>
+                        <input type="checkbox" id="chkEvalBar" ${settings.showEvalBar ? "checked" : ""}>
+                        <span class="switch-pill"></span>
+                    </label>
+                    <div class="row" id="rowUiKeybind" data-i18n-title="uiKey">
+                        <label data-i18n="toggleUiKey">Toggle UI Key</label>
+                        <button id="btnUiKeybind" style="width:90px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.uiKeybind || "None"}</button>
+                    </div>
+                    <label class="switch-row game-only-ctrl" id="chkStreamerRow" data-i18n-title="streamer">
+                        <span data-i18n="streamerMode">Streamer Mode</span>
+                        <input type="checkbox" id="chkStreamer" ${settings.streamerMode ? "checked" : ""}>
+                        <span class="switch-pill"></span>
+                    </label>
+                    <div id="rowStreamerOpts" class="game-only-ctrl" style="display:${settings.streamerMode ? "flex" : "none"}; flex-direction:column; gap:5px; padding:7px 9px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                        <div class="row" data-i18n-title="streamerStyle">
+                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="streamerStyle">Privacy Style</label>
+                            <select id="selStreamerStyle" style="width:118px; font-size:11.5px;">
+                                <option value="blur" data-i18n="streamerBlur" ${settings.streamerStyle!=="hide"?"selected":""}>Blur</option>
+                                <option value="hide" data-i18n="streamerHide" ${settings.streamerStyle==="hide"?"selected":""}>Hide</option>
+                            </select>
+                        </div>
+                        <label class="switch-row" data-i18n-title="streamerOverlays">
+                            <span style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="streamerOverlays">Hide Overlays</span>
+                            <input type="checkbox" id="chkStreamerOverlays" ${settings.streamerHideOverlays ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <button type="button" id="btnStreamerHideUI" class="btn-action-secondary" style="height:26px; font-size:11px;" data-i18n="streamerHideUi" data-i18n-title="streamerHideUi">Hide Panel (Alt+H to show)</button>
+                    </div>
+                </div>
+
+                </div>
+                <div class="panel-col col-features">
+                <!-- Puzzle Panel Controls (shown exclusively on Puzzle pages) -->
+                <div class="sect puzzle-only-ctrl" id="sectPuzzleControls">
+                    <div class="sect-title" data-i18n="puzzleControls">Puzzle Controls</div>
+                    <div class="toggle-list">
+                        <label class="switch-row" data-i18n-title="autoMove">
+                            <span data-i18n="autoSolve">Auto-Solve</span>
+                            <input type="checkbox" id="chkPzMove" ${settings.pzAutoMove ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <div class="row" data-i18n-title="pzSpeed">
+                            <label data-i18n="puzzleSpeed">Speed</label>
+                            <div class="seg-control" id="segPzSpeed" style="width:178px;">
+                                <button type="button" class="seg-btn ${settings.pzSpeed==="instant"?"active":""}" data-pzspd="instant" data-i18n="spdInstant" style="font-size:10.5px;">Instant</button>
+                                <button type="button" class="seg-btn ${settings.pzSpeed==="fast"?"active":""}" data-pzspd="fast" data-i18n="spdFast" style="font-size:10.5px;">Fast</button>
+                                <button type="button" class="seg-btn ${settings.pzSpeed==="medium"?"active":""}" data-pzspd="medium" data-i18n="spdMedium" style="font-size:10.5px;">Medium</button>
+                                <button type="button" class="seg-btn ${settings.pzSpeed==="slow"?"active":""}" data-pzspd="slow" data-i18n="spdSlow" style="font-size:10.5px;">Slow</button>
+                            </div>
+                        </div>
+                        <label class="switch-row" id="rowPzBarelyBeat" style="display:${isMultiplayerPuzzlePage() ? "flex" : "none"};" data-i18n-title="barelyBeat">
+                            <span data-i18n="barelyBeat">Barely Beat</span>
+                            <input type="checkbox" id="chkPzBarelyBeat" ${settings.pzBarelyBeat ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <label class="switch-row" id="rowPzStopRating" style="display:${isLichessTrainingPage() ? "flex" : "none"};" data-i18n-title="pzStopRating">
+                            <span data-i18n="pzStopRating">Stop at Rating</span>
+                            <input type="checkbox" id="chkPzStopRating" ${settings.pzStopRatingEnabled ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <div class="row" id="rowPzStopRatingVal" style="display:${(isLichessTrainingPage() && settings.pzStopRatingEnabled) ? "flex" : "none"};" data-i18n-title="pzStopRatingVal">
+                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="targetRatingShort">Target Rating</label>
+                            <input type="number" id="inpPzStopRating" min="400" max="5000" step="10" value="${settings.pzStopRating ?? 3999}" style="width:64px;">
+                        </div>
+                        <label class="switch-row" data-i18n-title="silent">
+                            <span data-i18n="silentMode">Silent Mode</span>
+                            <input type="checkbox" id="chkPzSilent" ${settings.pzSilentMode ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <label class="switch-row" id="rowPzQueue" style="display:${isMultiplayerPuzzlePage() ? "flex" : "none"};" data-i18n-title="autoQueue">
+                            <span data-i18n="autoQueue">Auto-Queue</span>
+                            <input type="checkbox" id="chkPzQueue" ${settings.autoQueue ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <div id="rowPzQueueDelay" style="display:${(isMultiplayerPuzzlePage() && settings.autoQueue) ? "flex" : "none"}; flex-direction:column; gap:5px; padding:6px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                            <div class="row" data-i18n-title="autoQueueDelay">
+                                <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="queueDelay">Queue Delay (s)</label>
+                                <div style="display:flex; align-items:center; gap:5px;">
+                                    <input type="number" id="inpPzQueueMin" style="width:48px;" min="0.5" max="180" step="0.5" value="${settings.autoQueueMinDelay ?? settings.autoQueueDelay ?? 2}">
+                                    <span style="color:var(--bot-t-sec); font-size:10.5px;">–</span>
+                                    <input type="number" id="inpPzQueueMax" style="width:48px;" min="0.5" max="180" step="0.5" value="${settings.autoQueueMaxDelay ?? settings.autoQueueDelay ?? 5}">
+                                </div>
+                            </div>
+                            <div class="row" data-i18n-title="queueMaxGames">
+                                <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="queueMaxGames">Stop After (games)</label>
+                                <div style="display:flex; align-items:center; gap:6px;">
+                                    <span id="lblPzQueueProgress" style="font-size:10.5px; color:#58a6ff; font-family:monospace;">0 / ${(settings.autoQueueMaxGames > 0) ? settings.autoQueueMaxGames : "∞"}</span>
+                                    <input type="number" id="inpPzQueueMaxGames" style="width:52px;" min="0" max="999" step="1" value="${settings.autoQueueMaxGames ?? 0}">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row" id="rowPzMoveKeybind" style="display:${settings.pzAutoMove ? 'none' : 'flex'};" data-i18n-title="moveKey">
+                            <label data-i18n="manualMoveKey">Manual Move Key</label>
+                            <button id="btnPzMoveKeybind" style="width:90px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.pzMoveKeybind || "None"}</button>
+                        </div>
+                    </div>
+                    <div id="pzPaceDisplay" style="font-size:11px; color:#58a6ff; font-family:monospace; text-align:right;">${t("pzPaceReady")}</div>
+                </div>
+                <!-- Features -->
+                <div class="sect game-only-ctrl" id="sectGameFeatures">
+                    <div class="sect-title" data-i18n="features">Features</div>
+                    <div class="toggle-list">
+                        <label class="switch-row" data-i18n-title="autoRun">
+                            <span data-i18n="autoAnalyze">Auto-Analyze</span>
+                            <input type="checkbox" id="chkRun" ${settings.autoRun ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <label class="switch-row" data-i18n-title="grade">
+                            <span data-i18n="moveGrading">Move Grading</span>
+                            <input type="checkbox" id="chkGrade" ${settings.moveGrading ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <div class="row" id="rowGradeDepth" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeDepth">
+                            <label style="color:var(--bot-t-sec); font-size:11.5px;"><span data-i18n="gradingDepth">Grading Depth</span> <span style="font-size:10.5px;">(10–20)</span></label>
+                            <input type="number" id="inpGradeDepth" min="10" max="20" value="${settings.gradeDepth || 15}">
+                        </div>
+                        <div class="row" id="rowGradeOrder" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeOrder">
+                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeOrder">Grading Order</label>
+                            <select id="selGradeOrder" style="width:142px; font-size:11.5px;">
+                                <option value="silent" data-i18n="orderSilent" ${settings.gradeOrder==="silent"?"selected":""}>Silent (Idle)</option>
+                                <option value="afterEval" data-i18n="orderAfterEval" ${settings.gradeOrder==="afterEval"?"selected":""}>After Position</option>
+                                <option value="priority" data-i18n="orderPriority" ${settings.gradeOrder==="priority"?"selected":""}>Priority (Instant)</option>
+                            </select>
+                        </div>
+                        <div class="row" id="rowGradeDisplay" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeDisplay">
+                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeDisplay">Grade Display</label>
+                            <select id="selGradeDisplay" style="width:142px; font-size:11.5px;">
+                                <option value="both" data-i18n="dispBoth" ${settings.gradeDisplay==="both"?"selected":""}>Both (You &amp; Opp)</option>
+                                <option value="you" data-i18n="dispYou" ${settings.gradeDisplay==="you"?"selected":""}>You Only</option>
+                                <option value="opp" data-i18n="dispOpp" ${settings.gradeDisplay==="opp"?"selected":""}>Opponent Only</option>
+                            </select>
+                        </div>
+                        <div class="row" id="rowGradeEngine" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeEngine">
+                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeEngineLbl">Grading Engine</label>
+                            <select id="selGradeEngine" style="width:142px; font-size:11.5px;">
+                                <option value="sf19_lite" ${settings.gradeEngine!=="sf19_full"?"selected":""}>SF19 Lite (1.8 MB)</option>
+                                <option value="sf19_full" ${settings.gradeEngine==="sf19_full"?"selected":""}>SF19 Full (94.6 MB)</option>
+                            </select>
+                        </div>
+                        <div class="row" id="rowGradeVariants" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeVariants">
+                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeVariantsLbl">Grade Variants</label>
+                            <button type="button" id="btnGradeVariants" class="btn-action-secondary" style="width:142px; height:26px; font-size:11px; padding:0 8px;">Standard</button>
+                        </div>
+                        <label class="switch-row" data-i18n-title="autoMove">
+                            <span data-i18n="autoMove">Auto-Move</span>
+                            <input type="checkbox" id="chkMove" ${settings.autoMove ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <label class="switch-row" id="rowSimulateMouse" style="display:${settings.autoMove ? "flex" : "none"};" data-i18n-title="simulateMouse">
+                            <span data-i18n="simulateMouse">Simulate Mouse</span>
+                            <input type="checkbox" id="chkSimulateMouse" ${settings.simulateMouse ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <div id="rowSimMouseOpts" style="display:${(settings.autoMove && settings.simulateMouse) ? "flex" : "none"}; flex-direction:column; gap:4px; padding:5px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                            <label class="switch-row" data-i18n-title="simThinkMarkings">
+                                <span style="color:var(--bot-t-sec); font-size:11px;" data-i18n="simThinkMarkingsLbl">Thinking Arrows/Highlights</span>
+                                <input type="checkbox" id="chkSimMarkings" ${settings.simThinkMarkings ? "checked" : ""}>
+                                <span class="switch-pill"></span>
+                            </label>
+                            <label class="switch-row" data-i18n-title="simCuriosity">
+                                <span style="color:var(--bot-t-sec); font-size:11px;" data-i18n="simCuriosityLbl">Profile Hover Curiosity</span>
+                                <input type="checkbox" id="chkSimCuriosity" ${settings.simCuriosity ? "checked" : ""}>
+                                <span class="switch-pill"></span>
+                            </label>
+                        </div>
+                        <label class="switch-row" id="rowPremove" data-i18n-title="autoPremove">
+                            <span data-i18n="autoPremove">Premove</span>
+                            <input type="checkbox" id="chkPremove" ${settings.autoPremove ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <label class="switch-row" id="rowPremoveScrOnly" style="display:${settings.autoPremove ? "flex" : "none"}; padding-left:8px;" data-i18n-title="premoveScrambleOnly">
+                            <span style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="pmScrOnlyLbl">Premove Scramble Only</span>
+                            <input type="checkbox" id="chkPremoveScrambleOnly" ${settings.premoveScrambleOnly ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <label class="switch-row" id="rowHover" data-i18n-title="autoHover">
+                            <span data-i18n="autoHover">Piece Hovering</span>
+                            <input type="checkbox" id="chkHover" ${settings.autoHover ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <label class="switch-row" data-i18n-title="humanMode">
+                            <span data-i18n="humanMode">Humanized Mode</span>
+                            <input type="checkbox" id="chkHumanMode" ${settings.humanMode ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <div class="row" id="rowHumanPreset" style="display:${settings.humanMode ? "flex" : "none"};" data-i18n-title="humanPreset">
+                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="humanProfile">Human Profile</label>
+                            <select id="selHumanPreset" style="width:142px; font-size:11.5px;">
+                                <option value="beginner" ${settings.humanPreset==="beginner"?"selected":""}>Beginner (~600)</option>
+                                <option value="novice" ${settings.humanPreset==="novice"?"selected":""}>Novice (~950)</option>
+                                <option value="casual" ${settings.humanPreset==="casual"?"selected":""}>Casual (~1250)</option>
+                                <option value="intermediate" ${settings.humanPreset==="intermediate"?"selected":""}>Intermediate (~1500)</option>
+                                <option value="club" ${settings.humanPreset==="club"?"selected":""}>Club (~1750)</option>
+                                <option value="expert" ${settings.humanPreset==="expert"?"selected":""}>Expert (~2050)</option>
+                                <option value="master" ${settings.humanPreset==="master"?"selected":""}>Master (~2350)</option>
+                                <option value="tal" ${settings.humanPreset==="tal"?"selected":""}>Tal (Sac Attack)</option>
+                                <option value="hikaru" ${settings.humanPreset==="hikaru"?"selected":""}>Hikaru (Blitz GM)</option>
+                                <option value="gm" ${settings.humanPreset==="gm"?"selected":""}>GM (~2650)</option>
+                                <option value="stealth" ${settings.humanPreset==="stealth"?"selected":""}>Stealth (Max Win)</option>
+                            </select>
+                        </div>
+                        <div id="lblHumanNote" style="display:none; font-size:10.5px; color:#58a6ff; text-align:right;"></div>
+                        <div class="row" id="rowHumanTiming" style="display:${settings.humanMode ? "flex" : "none"};" data-i18n-title="humanTiming">
+                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="humanTimingLbl">Timing Mode</label>
+                            <div class="seg-control seg-compact" id="segHumanTiming" style="width:144px;">
+                                <button type="button" class="seg-btn ${(settings.humanTimingMode||"auto")!=="custom"?"active":""}" data-htime="auto" data-i18n="htAuto" style="font-size:10px;">Auto</button>
+                                <button type="button" class="seg-btn ${settings.humanTimingMode==="custom"?"active":""}" data-htime="custom" data-i18n="htCustom" style="font-size:10px;">Custom</button>
+                            </div>
+                        </div>
+                        <label class="switch-row" id="rowScrambleMode" data-i18n-title="scrambleMode">
+                            <span data-i18n="scrambleMode">Scramble Mode</span>
+                            <input type="checkbox" id="chkScrambleMode" ${settings.scrambleMode ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <div id="rowScrambleOpts" style="display:${settings.scrambleMode ? "flex" : "none"}; flex-direction:column; gap:5px; padding:6px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                            <div class="row" data-i18n-title="scrambleThresh">
+                                <label style="color:var(--bot-t-sec); font-size:11.5px;"><span data-i18n="scrambleBelow">Scramble Below (s)</span> <span style="font-size:10px;">(1–60)</span></label>
+                                <input type="number" id="inpScrambleSec" min="1" max="60" step="1" value="${settings.scrambleThresholdSec ?? 13}">
+                            </div>
+                            <div class="row" data-i18n-title="scrambleSpeed">
+                                <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="scrambleSpeed">Scramble Speed (s)</label>
+                                <div style="display:flex; align-items:center; gap:5px;">
+                                    <input type="number" id="inpScrambleMin" style="width:48px;" min="0" max="3" step="0.1" value="${settings.scrambleMinDelay ?? 0.2}">
+                                    <span style="color:var(--bot-t-sec); font-size:10.5px;">–</span>
+                                    <input type="number" id="inpScrambleMax" style="width:48px;" min="0" max="3" step="0.1" value="${settings.scrambleMaxDelay ?? 0.7}">
+                                </div>
+                            </div>
+                            <div class="row" data-i18n-title="scramblePremove" title="Smart checks top plausible replies before premoving; Full Send premoves almost every move under Scramble to avoid flagging.">
+                                <label data-i18n="scramblePremoveLbl" style="color:var(--bot-t-sec); font-size:11.5px;">Scramble Premove</label>
+                                <div class="seg-control seg-compact" id="segScramblePm" style="width:144px;">
+                                    <button type="button" class="seg-btn ${(settings.scramblePremoveMode||"smart")!=="fullsend"?"active":""}" data-scrpm="smart" data-i18n="scrPmSmart" style="font-size:10px;">Smart</button>
+                                    <button type="button" class="seg-btn ${settings.scramblePremoveMode==="fullsend"?"active":""}" data-scrpm="fullsend" data-i18n="scrPmFullSend" style="font-size:10px;">Full Send</button>
+                                </div>
+                            </div>
+                        </div>
+                        <label class="switch-row" data-i18n-title="autoQueue">
+                            <span data-i18n="autoQueue">Auto-Queue</span>
+                            <input type="checkbox" id="chkQueue" ${settings.autoQueue ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <div id="rowQueueDelay" style="display:${settings.autoQueue ? "flex" : "none"}; flex-direction:column; gap:5px; padding:6px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                            <div class="row" data-i18n-title="autoQueueDelay">
+                                <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="queueDelay">Queue Delay (s)</label>
+                                <div style="display:flex; align-items:center; gap:5px;">
+                                    <input type="number" id="inpQueueMin" style="width:48px;" min="0.5" max="180" step="0.5" value="${settings.autoQueueMinDelay ?? settings.autoQueueDelay ?? 2}">
+                                    <span style="color:var(--bot-t-sec); font-size:10.5px;">–</span>
+                                    <input type="number" id="inpQueueMax" style="width:48px;" min="0.5" max="180" step="0.5" value="${settings.autoQueueMaxDelay ?? settings.autoQueueDelay ?? 5}">
+                                </div>
+                            </div>
+                            <div class="row" data-i18n-title="queueMaxGames">
+                                <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="queueMaxGames">Stop After (games)</label>
+                                <div style="display:flex; align-items:center; gap:6px;">
+                                    <span id="lblQueueProgress" style="font-size:10.5px; color:#58a6ff; font-family:monospace;">0 / ${(settings.autoQueueMaxGames > 0) ? settings.autoQueueMaxGames : "∞"}</span>
+                                    <input type="number" id="inpQueueMaxGames" style="width:52px;" min="0" max="999" step="1" value="${settings.autoQueueMaxGames ?? 0}">
+                                </div>
+                            </div>
+                            <label class="switch-row" data-i18n-title="autoRematch">
+                                <span style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="autoRematch">Auto-Rematch</span>
+                                <input type="checkbox" id="chkAutoRematch" ${settings.autoRematch ? "checked" : ""}>
+                                <span class="switch-pill"></span>
+                            </label>
+                            <div id="rowRematchOpts" style="display:${settings.autoRematch ? "flex" : "none"}; flex-direction:column; gap:5px; padding-top:2px; border-top:1px solid var(--bot-b);">
+                                <div class="row" data-i18n-title="rematchMode">
+                                    <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="rematchMode">Rematch</label>
+                                    <div class="seg-control seg-compact" id="segRematchMode" style="width:154px;">
+                                        <button type="button" class="seg-btn ${(settings.autoRematchMode||"accept")==="accept"?"active":""}" data-rmmode="accept" data-i18n="rmAccept" style="font-size:10px;">Accept</button>
+                                        <button type="button" class="seg-btn ${settings.autoRematchMode==="request"?"active":""}" data-rmmode="request" data-i18n="rmRequest" style="font-size:10px;">Request</button>
+                                        <button type="button" class="seg-btn ${settings.autoRematchMode==="both"?"active":""}" data-rmmode="both" data-i18n="rmBoth" style="font-size:10px;">Both</button>
+                                    </div>
+                                </div>
+                                <div class="row" data-i18n-title="rematchDelay">
+                                    <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="rematchDelay">Rematch Delay (s)</label>
+                                    <input type="number" id="inpRematchDelay" style="width:52px;" min="0.3" max="60" step="0.5" value="${settings.autoRematchDelay ?? 1.5}">
+                                </div>
+                            </div>
+                        </div>
+                        <label class="switch-row" id="rowAutoAbort" data-i18n-title="autoAbortLowGames">
+                            <span data-i18n="autoAbortLbl">Auto-Abort Low-Game Accts</span>
+                            <input type="checkbox" id="chkAutoAbort" ${settings.autoAbortLowGames ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <div class="row" id="rowAutoAbortGames" style="display:${settings.autoAbortLowGames ? "flex" : "none"}; padding-left:8px;">
+                            <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="minGamesLbl">Min Games Threshold</label>
+                            <input type="number" id="inpAutoAbortMinGames" style="width:56px;" min="1" max="5000" step="10" value="${settings.autoAbortMinGames ?? 150}">
+                        </div>
+                        <label class="switch-row" id="rowAutoDraw" data-i18n-title="autoDrawEnabled">
+                            <span data-i18n="autoDrawLbl">Auto-Draw (Unwinnable)</span>
+                            <input type="checkbox" id="chkAutoDraw" ${settings.autoDrawEnabled ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <div class="row" id="rowMoveKeybind" style="display:${settings.autoMove ? 'none' : 'flex'};" data-i18n-title="moveKey">
+                            <label data-i18n="manualMoveKey">Manual Move Key</label>
+                            <button id="btnMoveKeybind" style="width:90px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.moveKeybind || "None"}</button>
+                        </div>
+                        <div class="row" id="rowDelayWindow" style="display:${(!settings.humanMode || settings.humanTimingMode === "custom") ? "flex" : "none"};" data-i18n-title="delayWindow">
+                            <label data-i18n="delayWindow">Delay Window (s)</label>
+                            <div style="display:flex; align-items:center; gap:6px;">
+                                <input type="number" id="inpMin" style="width:52px;" min="0" max="180" value="${settings.minDelay}" step="0.1">
+                                <span style="color:var(--bot-t-sec); font-size:11px;">–</span>
+                                <input type="number" id="inpMax" style="width:52px;" min="0" max="180" value="${settings.maxDelay}" step="0.1">
+                            </div>
+                        </div>
+                    </div>
+                    <div id="delayDisplay" style="font-size:11px; color:#58a6ff; font-family:monospace; text-align:right;">${t("nextDelayNA")}</div>
+                </div>
+
+                </div>
+                </div>
+
+                <!-- Action Buttons -->
+                <div class="btn-stack" style="margin-top:2px;">
+                    <button id="btnAnalyze" class="btn-action-primary" data-i18n="analyzePos" data-i18n-title="analyze">Analyze Position</button>
+                    <button id="localBtn" class="btn-action-secondary" data-i18n="localEngines" data-i18n-title="localBtn">Local Engines</button>
+                </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Separate Report Panel -->
+        <div id="tallyPanel">
+            <div id="tallyHeader">
+                <span data-i18n="tallyTitle">Report</span>
+                <button id="tallyCloseBtn" class="modal-close-btn" data-i18n-title="close" title="Close">×</button>
+            </div>
+            <div id="gradeBreakdown" style="display:flex; flex-direction:column; gap:6px; padding:10px 12px; font-size:11.5px; flex:1; min-height:0; overflow-y:auto;"></div>
+        </div>
+
+        <!-- One-Time Discord Slide-Out Notification -->
+        <div id="discordToast" role="status" aria-live="polite">
+            <div class="toast-top">
+                <div class="toast-brand">
+                    <span class="toast-icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg></span>
+                    <span data-i18n="discordTitle">Join our Discord</span>
+                </div>
+                <button id="discordToastClose" class="modal-close-btn" data-i18n-title="close" title="Close">×</button>
+            </div>
+            <div class="toast-desc" data-i18n="discordDesc">Get updates, support, and connect with the community.</div>
+            <a class="toast-link" href="https://discord.gg/Er5uRRpjmq" target="_blank" rel="noopener noreferrer">
+                <span data-i18n="discordJoin">Join Discord Server</span>
+            </a>
+            <div class="toast-url">https://discord.gg/Er5uRRpjmq</div>
+        </div>
+
+
+
+
+        <!-- Move Grade Variants Modal -->
+        <div id="gradeVariantsModalOv" class="modal-overlay">
+            <div id="gradeVariantsModal" class="modal-window">
+                <div class="modal-header">
+                    <h3 data-i18n="gradeVariantsTitle">Custom Move Grade Variants</h3>
+                    <button id="gradeVariantsModalClose" class="modal-close-btn">×</button>
+                </div>
+                <div class="modal-body">
+                    <div style="font-size:11.5px; color:var(--bot-t-sec);" data-i18n="gvSubDesc">Toggle community &amp; meme move classifications to layer on top of Standard grading.</div>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                        <button type="button" id="btnGvStandard" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;" data-i18n="gvStdPreset">Standard (Default)</button>
+                        <button type="button" id="btnGvCommunity" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;" data-i18n="gvCommPreset">Community Pack</button>
+                        <button type="button" id="btnGvAll" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;" data-i18n="gvAllPreset">Enable All</button>
+                    </div>
+                    <div id="gradeVariantsList" class="gv-grid"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Language Selector Modal -->
+        <div id="langModalOv" class="modal-overlay">
+            <div id="langModal" class="modal-window">
+                <div class="modal-header">
+                    <h3 data-i18n="langTitle">Select Language</h3>
+                    <button id="langModalClose" class="modal-close-btn">×</button>
+                </div>
+                <div class="modal-body">
+                    <div id="langList"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Background Music Player Modal -->
+        <div id="musicModalOv" class="modal-overlay">
+            <div id="musicModal" class="modal-window">
+                <div class="modal-header">
+                    <h3 data-i18n="musicTitle">Background Music</h3>
+                    <button id="musicModalClose" class="modal-close-btn" aria-label="Close">${MUSIC_ICONS.close}</button>
+                </div>
+                <div class="modal-body">
+                    <div class="seg-control">
+                        <button type="button" id="musicTabYoutube" class="seg-btn ${settings.musicTab!=="tracks"&&settings.musicTab!=="radio"?"active":""}">YouTube</button>
+                        <button type="button" id="musicTabTracks" class="seg-btn ${settings.musicTab==="tracks"?"active":""}" data-i18n="musicTracksTab">Tracks (Open)</button>
+                        <button type="button" id="musicTabRadio" class="seg-btn ${settings.musicTab==="radio"?"active":""}" data-i18n="musicRadioTab">Live Radio</button>
+                    </div>
+                    <div style="display:flex; gap:6px; align-items:center;">
+                        <input type="text" id="musicSearchInp" placeholder="Search mood or artist (e.g. piano, synth)..." style="flex:1; height:28px;">
+                        <button type="button" id="musicSearchBtn" class="btn-action-secondary" style="width:auto; height:28px; padding:0 10px; font-size:11px;" data-i18n="musicSearchBtn">Search</button>
+                    </div>
+                    <div id="musicGenres"></div>
+                    <div class="music-now-card">
+                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                            <div style="min-width:0; flex:1;">
+                                <div id="musicTrackTitle" style="font-size:12.5px; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">No track selected</div>
+                                <div id="musicTrackArtist" style="font-size:11px; color:var(--bot-t-sec); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Ambient / Focus</div>
+                            </div>
+                            <span id="musicTrackSrc" class="status-badge cached" style="display:none; flex-shrink:0;">Audius</span>
+                        </div>
+                        <div style="display:flex; align-items:center; gap:8px;">
+                            <span id="musicCurTime" style="font-size:10.5px; color:var(--bot-t-sec); font-family:monospace; min-width:34px;">0:00</span>
+                            <input type="range" id="musicSeek" min="0" max="100" step="0.5" value="0" style="flex:1;">
+                            <span id="musicDurTime" style="font-size:10.5px; color:var(--bot-t-sec); font-family:monospace; min-width:34px; text-align:right;">0:00</span>
+                        </div>
+                        <div class="music-ctrl-row">
+                            <button type="button" id="musicShuffleBtn" class="music-ctrl-btn" data-i18n-title="musicShuffleTt" title="Shuffle" aria-label="Shuffle">${MUSIC_ICONS.shuffle}</button>
+                            <button type="button" id="musicPrevBtn" class="music-ctrl-btn" data-i18n-title="musicPrevTt" title="Previous" aria-label="Previous">${MUSIC_ICONS.prev}</button>
+                            <button type="button" id="musicPlayBtn" class="music-play-btn" data-i18n-title="musicPlayTt" title="Play / Pause" aria-label="Play / Pause">${MUSIC_ICONS.play}</button>
+                            <button type="button" id="musicNextBtn" class="music-ctrl-btn" data-i18n-title="musicNextTt" title="Next" aria-label="Next">${MUSIC_ICONS.next}</button>
+                            <button type="button" id="musicLoopBtn" class="music-ctrl-btn" data-i18n-title="musicLoopTt" title="Loop Track" aria-label="Loop">${MUSIC_ICONS.loop}</button>
+                            <button type="button" id="musicRefreshBtn" class="music-ctrl-btn" data-i18n-title="musicRefreshTt" title="Load More / Refresh" aria-label="Refresh">${MUSIC_ICONS.refresh}</button>
+                        </div>
+                        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:2px;">
+                            <span id="musicStatusTxt" data-i18n="musicPromptTracks" style="font-size:10.5px; color:#58a6ff; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Pick a genre or press Play.</span>
+                            <div style="display:flex; align-items:center; gap:5px; width:135px; flex-shrink:0;">
+                                <button type="button" id="musicMuteBtn" class="music-ctrl-btn" style="width:24px; height:22px; border:none; background:transparent;" data-i18n-title="musicMuteTt" title="Mute" aria-label="Mute">${MUSIC_ICONS.volHigh}</button>
+                                <input type="range" id="musicVolRange" min="0" max="100" step="1" value="${Math.round((settings.musicVolume ?? 0.45) * 100)}" style="flex:1;">
+                                <span id="musicVolLbl" style="font-size:10.5px; font-family:monospace; color:var(--bot-t-sec); min-width:30px; text-align:right;">${Math.round((settings.musicVolume ?? 0.45) * 100)}%</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="sect" style="padding-top:6px;">
+                        <div class="sect-title" style="display:flex; justify-content:space-between;">
+                            <span id="musicQueueTitle">Playlist (Audius · Openverse · Archive)</span>
+                        </div>
+                        <div id="musicQueueList"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+
+        <!-- Dedicated Game History Modal -->
+        <div id="historyModalOv" class="modal-overlay">
+            <div id="historyModal" class="modal-window">
+                <div class="modal-header">
+                    <h3 data-i18n="historyTitle">Game History</h3>
+                    <button id="historyModalClose" class="modal-close-btn">×</button>
+                </div>
+                <div class="modal-body">
+                    <label class="switch-row" style="padding:3px 10px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);" data-i18n-title="saveHistory">
+                        <span data-i18n="saveHistory" style="font-weight:600;">Save Game History</span>
+                        <input type="checkbox" id="chkSaveHistory" ${settings.saveGameHistory ? "checked" : ""}>
+                        <span class="switch-pill"></span>
+                    </label>
+                    <div id="ghSessionBoard"></div>
+                    <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                        <input type="text" id="ghSearchInp" data-i18n-ph="ghSearchPh" placeholder="Search player, opening, site, result..." style="flex:1; min-width:150px; height:30px;">
+                        <select id="ghOutcomeFilter" style="width:104px; height:30px;">
+                            <option value="all" data-i18n="ghAllResults">All Results</option>
+                            <option value="win" data-i18n="ghWins">Wins</option>
+                            <option value="loss" data-i18n="ghLosses">Losses</option>
+                            <option value="draw" data-i18n="ghDraws">Draws</option>
+                            <option value="unfinished" data-i18n="ghUnfinished">Unfinished</option>
+                        </select>
+                        <select id="ghSiteFilter" style="width:104px; height:30px;">
+                            <option value="all" data-i18n="ghAllSites">All Sites</option>
+                            <option value="chesscom">Chess.com</option>
+                            <option value="lichess">Lichess</option>
+                        </select>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <span id="ghSummary" style="font-size:11px; color:var(--bot-t-sec); font-family:monospace;">0</span>
+                        <div style="display:flex; gap:6px;">
+                            <button type="button" id="ghExportAllBtn" class="btn-action-secondary" style="width:auto; height:26px; padding:0 10px; font-size:11px;" data-i18n="ghExportJson">Export JSON</button>
+                            <button type="button" id="ghClearAllBtn" class="btn-action-secondary" style="width:auto; height:26px; padding:0 10px; font-size:11px; color:#f85149 !important; border-color:rgba(248,81,73,0.3) !important;" data-i18n="ghClearAll">Clear All</button>
+                        </div>
+                    </div>
+                    <div id="ghList" class="gh-list"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Movie-Like Game Replay & Review Modal -->
+        <div id="replayModalOv" class="modal-overlay">
+            <div id="replayModal" class="modal-window">
+                <div class="modal-header">
+                    <div style="min-width:0;">
+                        <h3 id="rpHeaderTitle" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" data-i18n="rpTitle">Game Replay</h3>
+                        <div id="rpHeaderSub" style="font-size:10.5px; color:var(--bot-t-sec);"></div>
+                    </div>
+                    <button id="replayModalClose" class="modal-close-btn">×</button>
+                </div>
+                <div class="modal-body">
+                    <div class="rp-layout">
+                        <div class="rp-left">
+                            <div id="rpPlayerTop" class="rp-player-bar"></div>
+                            <div class="rp-board-row">
+                                <div class="rp-eval-wrap">
+                                    <div id="rpEvalBarInner" class="sf-eval-bar">
+                                        <span id="rpEvalScore" class="sf-eval-score sf-eval-dark" style="bottom:6px;">0.0</span>
+                                        <div class="sf-eval-fill">
+                                            <div class="sf-eval-color sf-eval-black"></div>
+                                            <div id="rpEvalWhite" class="sf-eval-color sf-eval-white" style="transform:translate3d(0px,50%,0px);"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div id="rpBoard" class="rp-board"></div>
+                            </div>
+                            <div id="rpPlayerBot" class="rp-player-bar"></div>
+                            <div class="rp-timeline-box">
+                                <svg id="rpEvalCurve" class="rp-eval-curve" viewBox="0 0 400 54" preserveAspectRatio="none" data-i18n-title="rpCurveTt"></svg>
+                                <div style="display:flex; align-items:center; gap:8px;">
+                                    <input type="range" id="rpScrubber" min="0" max="0" value="0" style="flex:1;">
+                                    <span id="rpPlyLbl" style="font-size:11px; font-family:monospace; color:var(--bot-t-sec); min-width:48px; text-align:right;">0 / 0</span>
+                                </div>
+                                <div class="rp-ctrl-bar">
+                                    <div style="display:flex; align-items:center; gap:4px;">
+                                        <button type="button" id="rpFirstBtn" class="music-ctrl-btn" data-i18n-title="rpFirstTt" title="Start (Home)">|&lt;</button>
+                                        <button type="button" id="rpPrevBtn" class="music-ctrl-btn" data-i18n-title="rpPrevTt" title="Previous (Left)">&lt;</button>
+                                        <button type="button" id="rpPlayBtn" class="music-play-btn" data-i18n-title="rpPlayTt" title="Play / Pause Movie (Space)">${MUSIC_ICONS.play}</button>
+                                        <button type="button" id="rpNextBtn" class="music-ctrl-btn" data-i18n-title="rpNextTt" title="Next (Right)">&gt;</button>
+                                        <button type="button" id="rpLastBtn" class="music-ctrl-btn" data-i18n-title="rpLastTt" title="End (End)">&gt;|</button>
+                                    </div>
+                                    <div style="display:flex; align-items:center; gap:5px;">
+                                        <select id="rpSpeedSel" style="height:28px; font-size:11px;" data-i18n-title="rpSpeedTt">
+                                            <option value="real" data-i18n="rpSpdReal1" selected>1x (Real Time)</option>
+                                            <option value="real-0.5" data-i18n="rpSpdReal05">0.5x (Real Time)</option>
+                                            <option value="real-2" data-i18n="rpSpdReal2">2x (Real Time)</option>
+                                            <option value="real-4" data-i18n="rpSpdReal4">4x (Real Time)</option>
+                                            <option value="real-8" data-i18n="rpSpdReal8">8x (Real Time)</option>
+                                            <option value="fixed-1" data-i18n="rpSpdFixed">Fixed (0.9s/move)</option>
+                                        </select>
+                                        <button type="button" id="rpFlipBtn" class="music-ctrl-btn" style="width:auto; padding:0 8px; font-size:11px;" data-i18n-title="rpFlipTt" title="Flip Board (F)" data-i18n="rpFlip">Flip</button>
+                                        <button type="button" id="rpBestBtn" class="music-ctrl-btn active" style="width:auto; padding:0 8px; font-size:11px;" data-i18n-title="rpBestTt" title="Toggle Best-Move Arrow" data-i18n="rpBest">Best</button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="rpMoveCallout" class="rp-callout"></div>
+                        </div>
+                        <div class="rp-right">
+                            <div class="seg-control">
+                                <button type="button" id="rpTabMoves" class="seg-btn active" data-i18n="rpTabMoves">Moves &amp; Timings</button>
+                                <button type="button" id="rpTabAnalytics" class="seg-btn" data-i18n="rpTabAnalytics">Review Analytics</button>
+                            </div>
+                            <div id="rpPaneMoves" style="display:flex; flex-direction:column; gap:8px; flex:1; min-height:0;">
+                                <div id="rpMoveList" class="rp-mv-list"></div>
+                            </div>
+                            <div id="rpPaneAnalytics" style="display:none; flex-direction:column; gap:8px; flex:1; min-height:0; overflow-y:auto;">
+                                <div id="rpAnalyticsBody" style="display:flex; flex-direction:column; gap:8px;"></div>
+                            </div>
+                            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:auto;">
+                                <button type="button" id="rpGradeBtn" class="btn-action-primary" style="flex:1; min-width:130px; height:30px; font-size:11.5px;" data-i18n="rpGradeMissing">★ Grade Missing</button>
+                                <button type="button" id="rpCopyPgnBtn" class="btn-action-secondary" style="width:auto; padding:0 10px; height:30px; font-size:11px;" data-i18n="rpCopyPgn">Copy PGN</button>
+                                <button type="button" id="rpExportJsonBtn" class="btn-action-secondary" style="width:auto; padding:0 10px; height:30px; font-size:11px;">JSON</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 4-Tab Customization Studio Modal -->
+        <div id="studioModalOv" class="modal-overlay">
+            <div id="studioModal" class="modal-window" style="width:min(540px, 95vw); max-height:90vh;">
+                <div class="modal-header">
+                    <h3>Customization Studio</h3>
+                    <button id="studioModalClose" class="modal-close-btn">×</button>
+                </div>
+                <div class="modal-body" style="gap:10px;">
+                    <div class="seg-control" id="studioTabs">
+                        <button type="button" class="seg-btn active" data-stab="pieces">Pieces</button>
+                        <button type="button" class="seg-btn" data-stab="board">Board</button>
+                        <button type="button" class="seg-btn" data-stab="mouse">Mouse</button>
+                        <button type="button" class="seg-btn" data-stab="sounds">Sounds</button>
+                    </div>
+
+                    <div id="stPanePieces" class="st-pane" style="display:flex; flex-direction:column; gap:8px;">
+                        <div class="vis-card">
+                            <label class="switch-row"><span style="font-weight:700;">Enable Custom Pieces</span><input type="checkbox" id="pmEnabled"><span class="switch-pill"></span></label>
+                            <div class="row"><label>Preset</label><select id="pmPreset" style="width:190px;"></select></div>
+                            <div class="row"><label>Render Style</label>
+                                <select id="pmStyle" style="width:190px;">
+                                    <option value="classic">Classic Staunton</option>
+                                    <option value="glass">Frosted Glass Gradient</option>
+                                    <option value="outline">Clean Outline</option>
+                                    <option value="silhouette">Solid Silhouette</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="vis-card">
+                            <div class="vis-card-title"><span>Colors &amp; Opacity</span></div>
+                            <div class="row"><label>White Fill / Stroke</label><div style="display:flex; gap:6px;"><input type="color" id="pmWhiteFill" style="width:44px; padding:1px;"><input type="color" id="pmWhiteStroke" style="width:44px; padding:1px;"></div></div>
+                            <div class="row"><label>Black Fill / Stroke</label><div style="display:flex; gap:6px;"><input type="color" id="pmBlackFill" style="width:44px; padding:1px;"><input type="color" id="pmBlackStroke" style="width:44px; padding:1px;"></div></div>
+                            <div class="row"><label>Piece Scale (%)</label><div class="slider-group"><input type="range" id="pmScale" min="65" max="115" step="1"><span id="lblPmScale" style="width:36px; text-align:right; font-family:monospace;">100%</span></div></div>
+                            <div class="row"><label>White Opacity</label><div class="slider-group"><input type="range" id="pmWhiteOpacity" min="20" max="100" step="2"><span id="lblPmWOp" style="width:36px; text-align:right; font-family:monospace;">100%</span></div></div>
+                            <div class="row"><label>Black Opacity</label><div class="slider-group"><input type="range" id="pmBlackOpacity" min="20" max="100" step="2"><span id="lblPmBOp" style="width:36px; text-align:right; font-family:monospace;">100%</span></div></div>
+                        </div>
+                        <div class="vis-card">
+                            <div class="vis-card-title"><span>Lighting, Filters &amp; Motion</span></div>
+                            <div class="row"><label>Drop Shadow / Color</label><div class="slider-group"><input type="range" id="pmShadowBlur" min="0" max="20" step="1"><span id="lblPmSh" style="width:28px; font-family:monospace;">4px</span><input type="color" id="pmShadowColor" style="width:38px; padding:1px;"></div></div>
+                            <div class="row"><label>White / Black Glow</label><div style="display:flex; gap:8px; flex:1;"><input type="range" id="pmWhiteGlow" min="0" max="16" step="1"><input type="range" id="pmBlackGlow" min="0" max="16" step="1"></div></div>
+                            <div class="row"><label>Hue Rotate</label><div class="slider-group"><input type="range" id="pmHue" min="0" max="360" step="5"><span id="lblPmHue" style="width:34px; text-align:right; font-family:monospace;">0°</span></div></div>
+                            <div class="row"><label>Sat / Bright / Contrast</label><div style="display:flex; gap:6px; flex:1;"><input type="range" id="pmSaturate" min="0" max="200" step="5"><input type="range" id="pmBrightness" min="50" max="150" step="5"><input type="range" id="pmContrast" min="50" max="150" step="5"></div></div>
+                            <div class="row"><label>Slide Speed (-1 = Site)</label><input type="number" id="pmAnimMs" min="-1" max="300" step="10" style="width:68px;"></div>
+                        </div>
+                    </div>
+
+                    <div id="stPaneBoard" class="st-pane" style="display:none; flex-direction:column; gap:8px;">
+                        <div class="vis-card">
+                            <label class="switch-row"><span style="font-weight:700;">Enable Custom Board</span><input type="checkbox" id="bmEnabled"><span class="switch-pill"></span></label>
+                            <div class="row"><label>Preset</label><select id="bmPreset" style="width:190px;"></select></div>
+                            <div class="row"><label>Light / Dark Squares</label><div style="display:flex; gap:6px;"><input type="color" id="bmLightColor" style="width:44px; padding:1px;"><input type="color" id="bmDarkColor" style="width:44px; padding:1px;"></div></div>
+                            <div class="row"><label>Surface Texture</label>
+                                <select id="bmTexture" style="width:190px;">
+                                    <option value="flat">Smooth Flat</option>
+                                    <option value="wood">Wood Grain</option>
+                                    <option value="marble">Marble Veins</option>
+                                    <option value="metal">Brushed Metal</option>
+                                    <option value="canvas">Woven Canvas</option>
+                                    <option value="grid">Micro Matrix Grid</option>
+                                </select>
+                            </div>
+                            <div class="row"><label>Texture Strength</label><div class="slider-group"><input type="range" id="bmTexStrength" min="0" max="100" step="5"><span id="lblBmTex" style="width:36px; text-align:right; font-family:monospace;">35%</span></div></div>
+                        </div>
+                        <div class="vis-card">
+                            <div class="vis-card-title"><span>Highlights, Frame &amp; Coords</span></div>
+                            <div class="row"><label>Last-Move Color / Opacity</label><div class="slider-group"><input type="color" id="bmLastMoveColor" style="width:38px; padding:1px;"><input type="range" id="bmLastMoveOpacity" min="0" max="100" step="5"><span id="lblBmLm" style="width:34px; font-family:monospace;">50%</span></div></div>
+                            <div class="row"><label>Check Pulse Color</label><input type="color" id="bmCheckColor" style="width:44px; padding:1px;"></div>
+                            <div class="row"><label>Frame Border (px / Color)</label><div class="slider-group"><input type="range" id="bmBorderWidth" min="0" max="12" step="1"><span id="lblBmBw" style="width:28px; font-family:monospace;">0px</span><input type="color" id="bmBorderColor" style="width:38px; padding:1px;"></div></div>
+                            <div class="row"><label>Corner Radius / Tile Bevel</label><div style="display:flex; gap:8px; flex:1;"><input type="range" id="bmRadius" min="0" max="20" step="1"><input type="range" id="bmTileBevel" min="0" max="100" step="5"></div></div>
+                            <div class="row"><label>Coordinates / Color</label><div style="display:flex; gap:6px;"><select id="bmCoordsMode" style="width:110px;"><option value="site">Site Default</option><option value="show">Force Show</option><option value="hide">Hide</option></select><input type="color" id="bmCoordsColor" style="width:38px; padding:1px;"></div></div>
+                            <div class="row"><label>Bright / Contrast / Sat</label><div style="display:flex; gap:6px; flex:1;"><input type="range" id="bmBrightness" min="60" max="140" step="5"><input type="range" id="bmContrast" min="60" max="140" step="5"><input type="range" id="bmSaturate" min="0" max="180" step="5"></div></div>
+                        </div>
+                    </div>
+
+                    <div id="stPaneMouse" class="st-pane" style="display:none; flex-direction:column; gap:8px;">
+                        <div class="vis-card">
+                            <div class="row"><label style="font-weight:700;">Mouse Preset</label><select id="mmPreset" style="width:190px;"></select></div>
+                            <div class="row"><label>Cursor Shape</label>
+                                <select id="mmShape" style="width:190px;">
+                                    <option value="arrow">Classic Arrow</option>
+                                    <option value="mac">macOS Pointer</option>
+                                    <option value="crosshair">Precision Crosshair</option>
+                                    <option value="dot">Minimal Dot</option>
+                                    <option value="ring">Target Ring</option>
+                                    <option value="hand">Grab Hand</option>
+                                    <option value="hidden">Invisible (Physics Only)</option>
+                                </select>
+                            </div>
+                            <div class="row"><label>Size / Opacity</label><div style="display:flex; gap:8px; flex:1;"><input type="range" id="mmSize" min="10" max="40" step="1"><input type="range" id="mmOpacity" min="0" max="100" step="5"></div></div>
+                            <div class="row"><label>Fill / Outline Color</label><div style="display:flex; gap:6px;"><input type="color" id="mmColor" style="width:44px; padding:1px;"><input type="color" id="mmStroke" style="width:44px; padding:1px;"></div></div>
+                            <label class="switch-row"><span>Drag Ring / Color / Size</span><div style="display:flex; align-items:center; gap:6px;"><input type="color" id="mmRingColor" style="width:36px; padding:1px;"><input type="number" id="mmRingSize" min="10" max="36" style="width:48px;"><input type="checkbox" id="mmRingEnabled"><span class="switch-pill"></span></div></label>
+                            <label class="switch-row"><span>Cursor Trail</span><input type="checkbox" id="mmTrailEnabled"><span class="switch-pill"></span></label>
+                            <div class="row"><label>Trail Style / Color</label><div style="display:flex; gap:6px;"><select id="mmTrailStyle" style="width:110px;"><option value="dots">Dots</option><option value="ribbon">Glow Ribbon</option><option value="sparks">Sparks</option></select><input type="color" id="mmTrailColor" style="width:38px; padding:1px;"></div></div>
+                            <div class="row"><label>Trail Width / Fade (ms)</label><div style="display:flex; gap:8px; flex:1;"><input type="range" id="mmTrailWidth" min="2" max="12" step="0.5"><input type="range" id="mmTrailFadeMs" min="80" max="650" step="20"></div></div>
+                            <label class="switch-row"><span>Click Ripple Effect</span><input type="checkbox" id="mmClickRipple"><span class="switch-pill"></span></label>
+                        </div>
+                        <div class="vis-card">
+                            <div class="vis-card-title"><span>Cursor Physics &amp; Humanization</span></div>
+                            <div class="row"><label>Speed Multiplier</label><div class="slider-group"><input type="range" id="mmSpeedMult" min="0.4" max="2.5" step="0.05"><span id="lblMmSpd" style="width:38px; font-family:monospace;">1.00x</span></div></div>
+                            <div class="row"><label>Curve Arc Strength</label><div class="slider-group"><input type="range" id="mmArcMult" min="0" max="2" step="0.05"><span id="lblMmArc" style="width:38px; font-family:monospace;">100%</span></div></div>
+                            <div class="row"><label>Handedness Wrist Arc</label><select id="mmHandedness" style="width:140px;"><option value="right">Right-Handed</option><option value="left">Left-Handed</option><option value="neutral">Neutral</option></select></div>
+                            <div class="row"><label>Overshoot / Micro-Tremor</label><div style="display:flex; gap:8px; flex:1;"><input type="range" id="mmOvershootRate" min="0" max="100" step="2"><input type="range" id="mmTremorMult" min="0" max="2" step="0.05"></div></div>
+                            <div class="row"><label>Zig-Zag Wave %</label><div class="slider-group"><input type="range" id="mmZigZag" min="0" max="100" step="5"><span id="lblMmZig" style="width:36px; font-family:monospace;">0%</span></div></div>
+                            <div class="row"><label>Press Dwell / Attempt Mult</label><div style="display:flex; gap:8px; flex:1;"><input type="range" id="mmDwellMult" min="0.3" max="2.0" step="0.05"><input type="range" id="mmAttemptMult" min="0" max="2" step="0.1"></div></div>
+                            <div class="row"><label>Idle Drift / Pre-Aim %</label><div style="display:flex; gap:6px;"><select id="mmIdleFreq" style="width:92px;"><option value="off">Off</option><option value="low">Low</option><option value="normal">Normal</option><option value="high">High</option></select><input type="number" id="mmPreAimRate" min="0" max="100" step="5" style="width:54px;"></div></div>
+                        </div>
+                    </div>
+
+                    <div id="stPaneSounds" class="st-pane" style="display:none; flex-direction:column; gap:8px;">
+                        <div class="vis-card">
+                            <div class="row"><label style="font-weight:700;">Sound Pack</label><select id="smPack" style="width:190px;"></select></div>
+                            <div class="row"><label>Volume</label><div class="slider-group"><input type="range" id="smVolume" min="0" max="100" step="2"><span id="lblSmVol" style="width:36px; font-family:monospace;">65%</span></div></div>
+                            <div class="row"><label>Pitch Shift</label><div class="slider-group"><input type="range" id="smPitch" min="0.6" max="1.6" step="0.05"><span id="lblSmPitch" style="width:38px; font-family:monospace;">1.00x</span></div></div>
+                            <div class="row"><label>Tone Warmth / Reverb</label><div style="display:flex; gap:8px; flex:1;"><input type="range" id="smWarmth" min="400" max="8000" step="100"><input type="range" id="smReverb" min="0" max="100" step="5"></div></div>
+                        </div>
+                        <div class="vis-card">
+                            <div class="vis-card-title"><span>Events &amp; Sound Tester</span></div>
+                            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                                <div style="display:flex; align-items:center; gap:5px;"><button type="button" class="icon-hdr-btn" data-sndtest="move" style="height:20px; padding:0 6px;">▶</button><label class="switch-row" style="flex:1;"><span>Move</span><input type="checkbox" id="smEvtMove"><span class="switch-pill"></span></label></div>
+                                <div style="display:flex; align-items:center; gap:5px;"><button type="button" class="icon-hdr-btn" data-sndtest="capture" style="height:20px; padding:0 6px;">▶</button><label class="switch-row" style="flex:1;"><span>Capture</span><input type="checkbox" id="smEvtCapture"><span class="switch-pill"></span></label></div>
+                                <div style="display:flex; align-items:center; gap:5px;"><button type="button" class="icon-hdr-btn" data-sndtest="check" style="height:20px; padding:0 6px;">▶</button><label class="switch-row" style="flex:1;"><span>Check</span><input type="checkbox" id="smEvtCheck"><span class="switch-pill"></span></label></div>
+                                <div style="display:flex; align-items:center; gap:5px;"><button type="button" class="icon-hdr-btn" data-sndtest="castle" style="height:20px; padding:0 6px;">▶</button><label class="switch-row" style="flex:1;"><span>Castle</span><input type="checkbox" id="smEvtCastle"><span class="switch-pill"></span></label></div>
+                                <div style="display:flex; align-items:center; gap:5px;"><button type="button" class="icon-hdr-btn" data-sndtest="promo" style="height:20px; padding:0 6px;">▶</button><label class="switch-row" style="flex:1;"><span>Promotion</span><input type="checkbox" id="smEvtPromo"><span class="switch-pill"></span></label></div>
+                                <div style="display:flex; align-items:center; gap:5px;"><button type="button" class="icon-hdr-btn" data-sndtest="start" style="height:20px; padding:0 6px;">▶</button><label class="switch-row" style="flex:1;"><span>Game Start</span><input type="checkbox" id="smEvtStart"><span class="switch-pill"></span></label></div>
+                                <div style="display:flex; align-items:center; gap:5px;"><button type="button" class="icon-hdr-btn" data-sndtest="end" style="height:20px; padding:0 6px;">▶</button><label class="switch-row" style="flex:1;"><span>Game End</span><input type="checkbox" id="smEvtEnd"><span class="switch-pill"></span></label></div>
+                                <div style="display:flex; align-items:center; gap:5px;"><button type="button" class="icon-hdr-btn" data-sndtest="lowTime" style="height:20px; padding:0 6px;">▶</button><label class="switch-row" style="flex:1;"><span>Low Clock</span><input type="checkbox" id="smEvtLowTime"><span class="switch-pill"></span></label></div>
+                                <div style="display:flex; align-items:center; gap:5px;"><button type="button" class="icon-hdr-btn" data-sndtest="ready" style="height:20px; padding:0 6px;">▶</button><label class="switch-row" style="flex:1;"><span>Engine Ready</span><input type="checkbox" id="smEvtBestReady"><span class="switch-pill"></span></label></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Hide Main Panel Elements Modal -->
+        <div id="hideItemsModalOv" class="modal-overlay" style="z-index:10004;">
+            <div id="hideItemsModal" class="modal-window" style="width:min(460px, 94vw); max-height:86vh;">
+                <div class="modal-header">
+                    <h3 data-i18n="hideItemsTitle">Hide Main Panel Elements</h3>
+                    <button id="hideItemsModalClose" class="modal-close-btn">×</button>
+                </div>
+                <div class="modal-body" style="gap:8px;">
+                    <div data-i18n="hideItemsDesc" style="font-size:11px; color:var(--bot-t-sec);">Hide optional sections or header icons. Visuals and Collapse remain visible so you can always restore them.</div>
+                    <div style="display:flex; gap:6px;">
+                        <button type="button" id="btnHideShowAll" data-i18n="hideShowAll" class="btn-action-secondary" style="flex:1; height:26px; font-size:11px;">Show All</button>
+                        <button type="button" id="btnHideMinimal" data-i18n="hideMinimal" class="btn-action-secondary" style="flex:1; height:26px; font-size:11px;">Minimal Panel</button>
+                    </div>
+                    <div id="hideItemsList" style="display:grid; grid-template-columns:1fr 1fr; gap:6px;"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Openings Repertoire & Player Book Popup Modal -->
+        <div id="openingsModalOv" class="modal-overlay">
+            <div id="openingsModal" class="modal-window">
+                <div class="modal-header">
+                    <h3 data-i18n="openingsTitle">Openings &amp; Player Book</h3>
+                    <button id="openingsModalClose" class="modal-close-btn">×</button>
+                </div>
+                <div class="modal-body" style="gap:9px;">
+                    <div class="op-player-bar" data-i18n-title="playerBook">
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                            <span class="sect-title" style="margin:0;" data-i18n="playerBook">Player Opening Book</span>
+                            <span id="lblOpeningsPlayerStatus" style="font-size:10px; color:var(--bot-t-sec); font-family:monospace; max-width:65%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${t("openingsNoPlayer")}</span>
+                        </div>
+                        <div style="display:flex; gap:5px; align-items:center;">
+                            <select id="selOpeningsPlayerSite" style="width:94px; font-size:11px;">
+                                <option value="chesscom" ${(settings.playerBookSite||"chesscom")==="chesscom"?"selected":""}>Chess.com</option>
+                                <option value="lichess" ${settings.playerBookSite==="lichess"?"selected":""}>Lichess</option>
+                                <option value="local" data-i18n="pbLocalHist" ${settings.playerBookSite==="local"?"selected":""}>Local Hist</option>
+                            </select>
+                            <input type="text" id="inpOpeningsPlayerUser" data-i18n-ph="pbUserPh" placeholder="Username..." value="${escapeHtml(settings.playerBookUser || "")}" style="flex:1; min-width:0; font-size:11px; height:26px;">
+                            <button type="button" id="btnOpeningsPlayerMine" data-i18n="pbMine" data-i18n-title="pbMine" class="btn-action-secondary" style="width:auto; height:26px; padding:0 8px; font-size:10.5px;">Mine</button>
+                            <button type="button" id="btnOpeningsPlayerScan" data-i18n="pbScan" class="btn-action-primary" style="width:auto; height:26px; padding:0 10px; font-size:10.5px;">Scan</button>
+                            <button type="button" id="btnOpeningsPlayerClear" data-i18n="openingsClearPlayer" class="btn-action-secondary" style="display:none; width:auto; height:26px; padding:0 8px; font-size:10.5px; color:#f85149 !important; border-color:rgba(248,81,73,0.35) !important;">Clear</button>
+                        </div>
+                    </div>
+                    <div class="op-toolbar">
+                        <div id="openingsCats" style="display:flex; gap:4px; flex-wrap:wrap;">
+                            <button type="button" class="help-chip active" data-opcat="all" data-i18n="openingsCatAll">All</button>
+                            <button type="button" class="help-chip" data-opcat="e4" data-i18n="openingsCatE4">1. e4</button>
+                            <button type="button" class="help-chip" data-opcat="d4" data-i18n="openingsCatD4">1. d4</button>
+                            <button type="button" class="help-chip" data-opcat="flank" data-i18n="openingsCatFlank">Flank</button>
+                            <button type="button" class="help-chip" data-opcat="gambit" data-i18n="openingsCatGambit">Gambits</button>
+                        </div>
+                        <div style="display:flex; gap:4px; align-items:center;">
+                            <button type="button" id="btnOpeningsToggleW" data-i18n="openingsToggleW" class="btn-action-secondary" style="width:auto; height:23px; padding:0 7px; font-size:10px;">All W</button>
+                            <button type="button" id="btnOpeningsToggleB" data-i18n="openingsToggleB" class="btn-action-secondary" style="width:auto; height:23px; padding:0 7px; font-size:10px;">All B</button>
+                            <button type="button" id="btnOpeningsAllOn" data-i18n="openingsAllOn" class="btn-action-secondary" style="width:auto; height:23px; padding:0 7px; font-size:10px;">All On</button>
+                            <button type="button" id="btnOpeningsAllOff" data-i18n="openingsAllOff" class="btn-action-secondary" style="width:auto; height:23px; padding:0 7px; font-size:10px;">All Off</button>
+                        </div>
+                    </div>
+                    <div id="openingsCatalogList" class="op-list"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Two-Column Visuals Modal -->
+        <div id="modalOv" class="modal-overlay">
+
+            <div id="modal" class="modal-window modal-two-col">
+                <div class="modal-header">
+                    <h3 data-i18n="visuals">Visuals</h3>
+                    <button id="modalClose" class="modal-close-btn">×</button>
+                </div>
+                <div class="modal-body">
+                    <div class="modal-col">
+                    <div class="vis-card">
+                        <div class="vis-card-title"><span data-i18n="boardHighlights">Board Highlights</span></div>
+                        <div class="row" data-i18n-title="visType">
+                            <label data-i18n="styleMode">Style Mode</label>
+                            <select id="visType" style="width:152px;">
+                                <option value="arrow" data-i18n="visArrow">Vector Arrow</option>
+                                <option value="outline" data-i18n="visOutline">Outline</option>
+                                <option value="nativeArrow" data-i18n="visNative">Native Board Arrow</option>
+                                <option value="none" data-i18n="optOff">Off</option>
+                            </select>
+                        </div>
+                        <div class="row" id="rowOutlineWidth" style="display:${settings.visualType==="outline"?"flex":"none"};" data-i18n-title="outlineWidth">
+                            <label data-i18n="outlineWidthLbl">Outline Width</label>
+                            <div class="slider-group">
+                                <input type="range" id="inpOutlineW" min="1" max="6" step="0.5" value="${settings.outlineWidth || 2}">
+                                <span id="lblOutlineW" style="width:32px; text-align:right; font-family:monospace;">${settings.outlineWidth || 2}px</span>
+                            </div>
+                        </div>
+                        <label class="switch-row" data-i18n-title="pv">
+                            <span data-i18n="showBestLine">Show Best Line Arrows</span>
+                            <input type="checkbox" id="chkPV" ${settings.showPVArrows ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <label class="switch-row" id="rowMultiBest" data-i18n-title="multiBest">
+                            <span data-i18n="showMultiBest">Show Multi-Best Arrows</span>
+                            <input type="checkbox" id="chkMultiBest" ${settings.showMultiBest ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <div class="row" id="rowMultiBestCount" style="display:${settings.showMultiBest ? "flex" : "none"};" data-i18n-title="multiBestCount">
+                            <label data-i18n="multiBestCount">Arrow Count</label>
+                            <div class="slider-group">
+                                <input type="range" id="inpMultiBestCount" min="1" max="5" step="1" value="${settings.multiBestCount ?? 3}">
+                                <span id="lblMultiBestCount" style="width:20px; text-align:right; font-family:monospace;">${settings.multiBestCount ?? 3}</span>
+                            </div>
+                        </div>
+                        <div class="row" id="rowMultiBestMode" style="display:${settings.showMultiBest ? "flex" : "none"};" data-i18n-title="multiBestBadge">
+                            <label data-i18n="multiBestLabels">Arrow Labels</label>
+                            <select id="selMultiBestMode" style="width:152px;">
+                                <option value="both" data-i18n="mbModeBoth" ${(settings.multiBestBadgeMode||"both")==="both"?"selected":""}>Grade + #</option>
+                                <option value="grade" data-i18n="mbModeGrade" ${settings.multiBestBadgeMode==="grade"?"selected":""}>Grade Only</option>
+                                <option value="rank" data-i18n="mbModeRank" ${settings.multiBestBadgeMode==="rank"?"selected":""}># Only</option>
+                            </select>
+                        </div>
+                        <label class="switch-row" data-i18n-title="hoverGhostBoard" title="Hover over an engine arrow to show semi-transparent ghost pieces 1–3 moves ahead.">
+                            <span data-i18n="hoverGhostBoard">Hover Ghost Board</span>
+                            <input type="checkbox" id="chkGhostBoard" ${settings.showGhostBoard ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <div class="row" id="rowGhostPlies" style="display:${settings.showGhostBoard ? "flex" : "none"};">
+                            <label data-i18n="ghostLookahead">Ghost Lookahead</label>
+                            <div class="slider-group">
+                                <input type="range" id="inpGhostPlies" min="2" max="6" step="1" value="${settings.ghostBoardPlies ?? 4}">
+                                <span id="lblGhostPlies" style="width:46px; text-align:right; font-family:monospace;">${((settings.ghostBoardPlies ?? 4) / 2).toFixed(1)} ${t("mvShort")}</span>
+                            </div>
+                        </div>
+                        <div class="row" id="rowGhostOpacity" style="display:${settings.showGhostBoard ? "flex" : "none"};">
+                            <label data-i18n="ghostOpacity">Ghost Opacity</label>
+                            <div class="slider-group">
+                                <input type="range" id="inpGhostOpacity" min="0.25" max="0.9" step="0.05" value="${settings.ghostBoardOpacity ?? 0.65}">
+                                <span id="lblGhostOpacity" style="width:36px; text-align:right; font-family:monospace;">${Math.round((settings.ghostBoardOpacity ?? 0.65) * 100)}%</span>
+                            </div>
+                        </div>
+                        <div class="row" id="rowArrowWidth" data-i18n-title="arrowW">
+                            <label data-i18n="arrowWidth">Arrow Width</label>
+                            <div class="slider-group">
+                                <input type="range" id="inpArrowW" min="8" max="45" step="1" value="${settings.arrowWidth || 15}">
+                                <span id="lblArrowW" style="width:32px; text-align:right; font-family:monospace;">${settings.arrowWidth || 15}</span>
+                            </div>
+                        </div>
+                        <div class="row" id="rowArrowOpacity" data-i18n-title="arrowOp">
+                            <label data-i18n="arrowOpacity">Arrow Opacity</label>
+                            <div class="slider-group">
+                                <input type="range" id="inpArrowOp" min="0.2" max="1" step="0.05" value="${settings.arrowOpacity || 0.85}">
+                                <span id="lblArrowOp" style="width:36px; text-align:right; font-family:monospace;">${Math.round((settings.arrowOpacity || 0.85) * 100)}%</span>
+                            </div>
+                        </div>
+                        <div class="row" id="rowDuration" data-i18n-title="dur">
+                            <label data-i18n="fadeDuration">Fade Duration</label>
+                            <div class="slider-group">
+                                <input type="range" id="visDuration" min="0" max="5" step="0.1" value="${Math.min(5, Math.max(0, parseFloat(settings.visualDuration) || 0))}">
+                                <span id="visDurationText" style="width:52px; text-align:right; font-family:monospace;">0.6s</span>
+                            </div>
+                        </div>
+                        <label class="switch-row" id="rowFadeOut" data-i18n-title="fade">
+                            <span data-i18n="smoothFade">Smooth Fade Out</span>
+                            <input type="checkbox" id="chkFadeOut" ${settings.visualFadeOut ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <label class="switch-row" data-i18n-title="persist">
+                            <span data-i18n="persistMove">Persist Until Move Played</span>
+                            <input type="checkbox" id="chkPersist" ${settings.highlightPersist ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                    </div>
+
+                    <div class="vis-card" id="sectHighlightColor" data-i18n-title="color">
+                        <div class="vis-card-title"><span data-i18n="highlightColor">Highlight Color</span></div>
+                        <div class="row">
+                            <div id="colorPreview" style="width:32px; height:32px; border-radius:6px; border:1px solid #555; background:${settings.highlightColor}; flex-shrink:0;"></div>
+                            <div style="display:flex; gap:6px; flex:1; justify-content:flex-end;">
+                                <input type="number" id="inpR" min="0" max="255" placeholder="R" style="width:48px;">
+                                <input type="number" id="inpG" min="0" max="255" placeholder="G" style="width:48px;">
+                                <input type="number" id="inpB" min="0" max="255" placeholder="B" style="width:48px;">
+                            </div>
+                        </div>
+                        <div class="row"><label data-i18n="hue">Hue</label><div class="slider-group"><input type="range" id="sliderH" min="0" max="360" value="${state.h}"></div></div>
+                        <div class="row"><label data-i18n="saturation">Saturation</label><div class="slider-group"><input type="range" id="sliderS" min="0" max="100" value="${state.s}"></div></div>
+                        <div class="row"><label data-i18n="brightness">Brightness</label><div class="slider-group"><input type="range" id="sliderL" min="0" max="100" value="${state.l}"></div></div>
+                        <div class="row"><label data-i18n="hexCode">Hex Code</label><input type="text" id="inpHex" style="font-family:monospace; text-align:center; width:90px;"></div>
+                    </div>
+                    </div>
+
+                    <div class="modal-col">
+                    <div class="vis-card" id="sectTacticalOverlays">
+                        <div class="vis-card-title"><span data-i18n="tacticalOverlays">Tactical Overlays</span></div>
+                        <div class="row" data-i18n-title="defSide">
+                            <label data-i18n="defenseSide">Highlight Side</label>
+                            <div class="seg-control seg-compact" id="segDefSide" style="width:176px;">
+                                <button type="button" class="seg-btn ${(settings.pieceDefenseSide||"you")==="you"?"active":""}" data-defside="you" data-i18n="sideYou">You</button>
+                                <button type="button" class="seg-btn ${settings.pieceDefenseSide==="opp"?"active":""}" data-defside="opp" data-i18n="sideOpp">Opponent</button>
+                                <button type="button" class="seg-btn ${settings.pieceDefenseSide==="both"?"active":""}" data-defside="both" data-i18n="sideBothShort">Both</button>
+                            </div>
+                        </div>
+                        <label class="switch-row" data-i18n-title="defBoxes">
+                            <span class="vis-lbl-dot">
+                                <span class="vis-swatch" style="background:rgba(63,185,80,0.2); border:1.5px solid #3fb950;"></span>
+                                <span data-i18n="defBoxesLbl">Defense Boxes</span>
+                            </span>
+                            <input type="checkbox" id="chkDefBoxes" ${settings.showDefenseBoxes ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <label class="switch-row" data-i18n-title="threatArrows">
+                            <span class="vis-lbl-dot">
+                                <span class="vis-swatch" style="background:rgba(248,81,73,0.18); border:1.5px solid rgba(248,81,73,0.75); color:#f85149;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="19" x2="19" y2="5"/><polyline points="10 5 19 5 19 14"/></svg></span>
+                                <span data-i18n="threatArrowsLbl">Threat Arrows</span>
+                            </span>
+                            <input type="checkbox" id="chkThreatArrows" ${settings.showThreatArrows ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <label class="switch-row" data-i18n-title="pinOverlays">
+                            <span class="vis-lbl-dot">
+                                <span class="vis-swatch" style="background:rgba(168,85,247,0.24); border:1.5px solid #c084fc; color:#e9d5ff;"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z"/></svg></span>
+                                <span data-i18n="pinOverlaysLbl">Pin Rays &amp; Badges</span>
+                            </span>
+                            <input type="checkbox" id="chkPinOverlays" ${settings.showPinOverlays ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <div class="row" id="rowPinScope" style="display:${settings.showPinOverlays ? "flex" : "none"};" data-i18n-title="pinScope">
+                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="pinScopeLbl">Pin Scope</label>
+                            <div class="seg-control seg-compact" id="segPinScope" style="width:152px;">
+                                <button type="button" class="seg-btn ${(settings.pinScope||"all")==="all"?"active":""}" data-pinscope="all" data-i18n="pinAll">All Pins</button>
+                                <button type="button" class="seg-btn ${settings.pinScope==="king"?"active":""}" data-pinscope="king" data-i18n="pinKingOnly">King Only</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="vis-card">
+                        <div class="vis-card-title"><span data-i18n="mainPanel">Main Panel</span></div>
+                        <div class="row" id="rowPanelLayout" data-i18n-title="panelLayout">
+                            <label data-i18n="panelFormat">Panel Format</label>
+                            <div class="seg-control" id="segPanelLayout" style="width:186px;">
+                                <button type="button" class="seg-btn ${initLayout==="single"?"active":""}" data-layout="single" data-i18n="fmtSingle" style="font-size:10px;">Single col</button>
+                                <button type="button" class="seg-btn ${initLayout==="double"?"active":""}" data-layout="double" data-i18n="fmtDouble" style="font-size:10px;">Double col</button>
+                                <button type="button" class="seg-btn ${initLayout==="tabs"?"active":""}" data-layout="tabs" data-i18n="fmtTabs" style="font-size:10px;">Two tab</button>
+                            </div>
+                        </div>
+                        <label class="switch-row" data-i18n-title="compactMode">
+                            <span data-i18n="compactModeLbl">Compact Height</span>
+                            <input type="checkbox" id="chkCompactMode" ${settings.compactMode ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <label class="switch-row" data-i18n-title="panicHideOverlays">
+                            <span data-i18n="panicOverlaysLbl">Panic Key Hides Overlays</span>
+                            <input type="checkbox" id="chkPanicOverlays" ${settings.panicHideOverlays !== false ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <div class="row" data-i18n-title="uiStyle">
+                            <label data-i18n="uiStyle">UI Style</label>
+                            <div style="display:flex; align-items:center; gap:6px; width:186px;">
+                                <div class="seg-control" id="segUiPreset" style="flex:1;">
+                                    <button type="button" class="seg-btn ${settings.uiPreset!=="advanced"?"active":""}" data-uipreset="basic" data-i18n="uiBasic" style="font-size:10.5px;">Basic</button>
+                                    <button type="button" class="seg-btn ${settings.uiPreset==="advanced"?"active":""}" data-uipreset="advanced" data-i18n="uiAdvanced" style="font-size:10.5px;">Advanced</button>
+                                </div>
+                                <button type="button" id="btnAdvUi" class="gear-btn ${settings.uiPreset==="advanced"?"active":""}" data-i18n-title="advGear" title="Advanced UI Settings" aria-label="Advanced UI Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.42 1H21a2 2 0 1 1 0 4h-.09c-.65 0-1.16.4-1.51 1z"/></svg></button>
+                            </div>
+                        </div>
+                        <div class="row" data-i18n-title="menuAnim">
+                            <label data-i18n="menuAnim">Menu Animations</label>
+                            <div class="seg-control" id="segMenuAnim" style="width:186px;">
+                                <button type="button" class="seg-btn ${settings.menuAnimationLevel!=="medium"&&settings.menuAnimationLevel!=="high"?"active":""}" data-animlvl="low" data-i18n="animLow" style="font-size:10.5px;">Low</button>
+                                <button type="button" class="seg-btn ${settings.menuAnimationLevel==="medium"?"active":""}" data-animlvl="medium" data-i18n="animMedium" style="font-size:10.5px;">Medium</button>
+                                <button type="button" class="seg-btn ${settings.menuAnimationLevel==="high"?"active":""}" data-animlvl="high" data-i18n="animHigh" style="font-size:10.5px;">High</button>
+                            </div>
+                        </div>
+                        <div class="row" data-i18n-title="anchor">
+                            <label data-i18n="screenAnchor">Screen Anchor</label>
+                            <select id="selMenuPos" style="width:150px;">
+                                <option value="custom" data-i18n="anchCustom">Custom (Draggable)</option>
+                                <option value="top-left" data-i18n="anchTL">Top Left</option>
+                                <option value="top-right" data-i18n="anchTR">Top Right</option>
+                                <option value="bottom-left" data-i18n="anchBL">Bottom Left</option>
+                                <option value="bottom-right" data-i18n="anchBR">Bottom Right</option>
+                            </select>
+                        </div>
+                        <div class="row" data-i18n-title="opacity">
+                            <label data-i18n="glassOpacity">Glass Opacity</label>
+                            <div class="slider-group">
+                                <input type="range" id="inpMenuOp" min="0.2" max="1" step="0.02" value="${settings.menuOpacity}">
+                                <span id="lblMenuOp" style="width:40px; text-align:right;">${Math.round(settings.menuOpacity*100)}%</span>
+                            </div>
+                        </div>
+                        <div class="row" data-i18n-title="theme">
+                            <label data-i18n="themePresets">Theme Presets</label>
+                            <div style="display:flex; gap:8px;">
+                                <button id="btnThemeDark" class="btn-action-secondary" data-i18n="dark" style="width:auto; padding:0 12px; height:28px;">Dark</button>
+                                <button id="btnThemeLight" class="btn-action-secondary" data-i18n="light" style="width:auto; padding:0 12px; height:28px;">Light</button>
+                            </div>
+                        </div>
+                        <div class="row" id="rowFakeTitle" data-i18n-title="fakeTitle">
+                            <label data-i18n="fakeTitle">Fake Title (Visual Only)</label>
+                            <select id="selFakeTitle" style="width:150px;">
+                                <option value="off" data-i18n="optOff" ${settings.fakeTitle==="off"?"selected":""}>Off</option>
+                                <option value="GM" ${settings.fakeTitle==="GM"?"selected":""}>GM</option>
+                                <option value="IM" ${settings.fakeTitle==="IM"?"selected":""}>IM</option>
+                                <option value="FM" ${settings.fakeTitle==="FM"?"selected":""}>FM</option>
+                                <option value="NM" ${settings.fakeTitle==="NM"?"selected":""}>NM</option>
+                                <option value="CM" ${settings.fakeTitle==="CM"?"selected":""}>CM</option>
+                                <option value="WGM" ${settings.fakeTitle==="WGM"?"selected":""}>WGM</option>
+                                <option value="WIM" ${settings.fakeTitle==="WIM"?"selected":""}>WIM</option>
+                            </select>
+                        </div>
+                        <div class="row" id="rowFakeBadge" data-i18n-title="fakeBadge">
+                            <label data-i18n="fakeBadge">Fake Badge (Visual Only)</label>
+                            <select id="selFakeBadge" style="width:150px;">
+                                <option value="off" data-i18n="optOff" ${settings.fakeMembership==="off"?"selected":""}>Off</option>
+                                <option value="diamond" data-i18n="badgeDiamond" ${settings.fakeMembership==="diamond"?"selected":""}>Diamond</option>
+                                <option value="platinum" data-i18n="badgePlatinum" ${settings.fakeMembership==="platinum"?"selected":""}>Platinum</option>
+                                <option value="gold" data-i18n="badgeGold" ${settings.fakeMembership==="gold"?"selected":""}>Gold</option>
+                                <option value="patron" data-i18n="badgePatron" ${settings.fakeMembership==="patron"?"selected":""}>Lichess Patron</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <label data-i18n="hidePanelItemsLbl">Hide Panel Items</label>
+                        <button type="button" id="btnHidePanelItems" class="btn-action-secondary" style="width:150px; height:28px; font-size:11px;">Customize (0 hidden)</button>
+                    </div>
+                    <button id="btnReset" class="btn-action-secondary" data-i18n-title="reset" data-i18n="resetSettings" style="color:#f85149 !important; border-color:rgba(248,81,73,0.3) !important;">Reset Settings</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Advanced UI Customization Modal -->
+        <div id="advUiModalOv" class="modal-overlay">
+            <div id="advUiModal" class="modal-window">
+                <div class="modal-header">
+                    <h3 data-i18n="advUiTitle">Advanced UI Customization</h3>
+                    <button id="advUiModalClose" class="modal-close-btn">×</button>
+                </div>
+                <div class="modal-body">
+                    <div class="sect" style="border:none; padding:0;">
+                        <div class="sect-title" data-i18n="advSkins">Quick Style Skins</div>
+                        <div class="skin-row">
+                            <button type="button" class="skin-btn" data-skin="cyber" style="background:linear-gradient(135deg,#0d1b2a,#1b4965);">Cyber</button>
+                            <button type="button" class="skin-btn" data-skin="emerald" style="background:linear-gradient(135deg,#0f2419,#1b6b3a);">Emerald</button>
+                            <button type="button" class="skin-btn" data-skin="violet" style="background:linear-gradient(135deg,#1d1433,#6246ea);">Violet</button>
+                            <button type="button" class="skin-btn" data-skin="ember" style="background:linear-gradient(135deg,#2b1410,#c2410c);">Ember</button>
+                            <button type="button" class="skin-btn" data-skin="frost" style="background:linear-gradient(135deg,#e2e8f0,#3b82f6); color:#0f172a;">Frost</button>
+                        </div>
+                    </div>
+
+                    <div class="sect">
+                        <div class="sect-title" data-i18n="advSurface">Surface &amp; Cards</div>
+                        <div class="row">
+                            <label data-i18n="advAccent">Accent Color</label>
+                            <div style="display:flex; align-items:center; gap:6px;">
+                                <input type="color" id="advAccentColor" value="${settings.advAccentColor || "#58a6ff"}" style="width:36px; padding:1px; cursor:pointer;">
+                                <input type="text" id="advAccentHex" value="${settings.advAccentColor || "#58a6ff"}" style="width:78px; font-family:monospace; text-align:center;">
+                            </div>
+                        </div>
+                        <div class="row">
+                            <label data-i18n="advCardStyle">Card Style</label>
+                            <select id="advCardStyle" style="width:146px;">
+                                <option value="glass" data-i18n="advCardGlass">Frosted Glass</option>
+                                <option value="elevated" data-i18n="advCardElev">Elevated Depth</option>
+                                <option value="outlined" data-i18n="advCardLine">Crisp Hairline</option>
+                                <option value="neon" data-i18n="advCardNeon">Neon Edge</option>
+                            </select>
+                        </div>
+                        <label class="switch-row">
+                            <span data-i18n="advGradient">Ambient Mesh Gradient</span>
+                            <input type="checkbox" id="advGradientBg" ${settings.advGradientBg !== false ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <div class="row">
+                            <label data-i18n="advRadius">Corner Radius</label>
+                            <div class="slider-group">
+                                <input type="range" id="advRadius" min="6" max="22" step="1" value="${settings.advRadius ?? 14}">
+                                <span id="lblAdvRadius" style="width:34px; text-align:right; font-family:monospace;">${settings.advRadius ?? 14}px</span>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <label data-i18n="advBlur">Backdrop Blur</label>
+                            <div class="slider-group">
+                                <input type="range" id="advBlur" min="0" max="32" step="1" value="${settings.advBlur ?? 22}">
+                                <span id="lblAdvBlur" style="width:34px; text-align:right; font-family:monospace;">${settings.advBlur ?? 22}px</span>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <label data-i18n="advGlow">Accent Glow</label>
+                            <div class="slider-group">
+                                <input type="range" id="advGlow" min="0" max="100" step="5" value="${settings.advGlow ?? 55}">
+                                <span id="lblAdvGlow" style="width:34px; text-align:right; font-family:monospace;">${settings.advGlow ?? 55}%</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="sect">
+                        <div class="sect-title" data-i18n="advTypography">Layout &amp; Typography</div>
+                        <div class="row">
+                            <label data-i18n="advDensity">Row Density</label>
+                            <select id="advDensity" style="width:146px;">
+                                <option value="compact" data-i18n="advDensCompact">Compact</option>
+                                <option value="normal" data-i18n="advDensNormal">Normal</option>
+                                <option value="spacious" data-i18n="advDensSpacious">Spacious</option>
+                            </select>
+                        </div>
+                        <div class="row">
+                            <label data-i18n="advFontScale">Text Scale</label>
+                            <div class="slider-group">
+                                <input type="range" id="advFontScale" min="90" max="115" step="5" value="${settings.advFontScale ?? 100}">
+                                <span id="lblAdvFontScale" style="width:38px; text-align:right; font-family:monospace;">${settings.advFontScale ?? 100}%</span>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <label data-i18n="advHeaderStyle">Header Style</label>
+                            <select id="advHeaderStyle" style="width:146px;">
+                                <option value="gradient" data-i18n="advHdrGrad">Gradient</option>
+                                <option value="minimal" data-i18n="advHdrMin">Minimal</option>
+                                <option value="accentBar" data-i18n="advHdrBar">Accent Strip</option>
+                            </select>
+                        </div>
+                        <div class="row">
+                            <label data-i18n="advScorePill">Score Pill Style</label>
+                            <select id="advScorePillStyle" style="width:146px;">
+                                <option value="tinted" data-i18n="advPillTint">Tinted Glow</option>
+                                <option value="solid" data-i18n="advPillSolid">Solid Accent</option>
+                                <option value="outline" data-i18n="advPillOut">Outlined</option>
+                            </select>
+                        </div>
+                        <label class="switch-row">
+                            <span data-i18n="advAnimations">Smooth Micro-Animations</span>
+                            <input type="checkbox" id="advAnimations" ${settings.advAnimations !== false ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                    </div>
+
+                    <div class="sect">
+                        <button type="button" id="btnAdvReset" class="btn-action-secondary" data-i18n="advReset">Reset Advanced Style</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Local Engines Modal -->
+        <div id="localModalOv" class="modal-overlay">
+            <div id="localModal" class="modal-window">
+                <div class="modal-header">
+                    <h3 data-i18n="localEngines">Local Engines</h3>
+                    <button id="localModalClose" class="modal-close-btn">×</button>
+                </div>
+                <div class="modal-body">
+                    <div class="sect" style="border:none; padding:0;" data-i18n-title="modelSel">
+                        <div class="sect-title" style="display:flex; justify-content:space-between; align-items:center;">
+                            <span data-i18n="activeModel">Active Engine Model</span>
+                            <span id="activeModelBadge" class="status-badge uninstalled">Ready</span>
+                        </div>
+                        <select id="localModelSel" style="width:100%; height:34px; font-size:12px; font-weight:600; padding:4px 8px; border-radius:6px;">
+                            ${LOCAL_ENGINES.map(e => `<option value="${e.id}"${(settings.localModelId||"sf19_lite")===e.id?" selected":""}>${e.label}</option>`).join("")}
+                        </select>
+                        <div class="row" data-i18n-title="perfPreset" style="margin-top:6px;">
+                            <label data-i18n="perfPreset">Performance Preset</label>
+                            <select id="selLocalPerfPreset" style="width:185px; font-size:12px; font-weight:600;">
+                                <option value="low" data-i18n="perfLow" ${(settings.localPerfPreset||"standard")==="low"?"selected":""}>Low (Max Depth 15)</option>
+                                <option value="standard" data-i18n="perfStandard" ${(settings.localPerfPreset||"standard")==="standard"?"selected":""}>Standard (Default)</option>
+                                <option value="high" data-i18n="perfHigh" ${(settings.localPerfPreset||"standard")==="high"?"selected":""}>High (Unrestricted)</option>
+                                <option value="custom" data-i18n="perfCustom" ${(settings.localPerfPreset||"standard")==="custom"?"selected":""}>Custom</option>
+                            </select>
+                        </div>
+                        <div id="lblPerfPresetDesc" style="font-size:11px; color:var(--bot-t-sec); text-align:right; line-height:1.3;"></div>
+                    </div>
+
+                    <div class="sect" style="background:var(--bot-card-bg); border:1px solid var(--bot-card-b); border-radius:8px; padding:12px; gap:8px;">
+                        <div class="sect-title" style="display:flex; justify-content:space-between; align-items:center;">
+                            <span data-i18n="storageInv">Local Storage Inventory</span>
+                            <span data-i18n="idbCacheLbl" style="font-size:11px; color:var(--bot-t-sec);">IndexedDB Cache</span>
+                        </div>
+
+                        <div id="localAssetInventory" style="display:flex; flex-direction:column; gap:6px; font-size:11.5px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 10px; background:var(--bot-input-bg); border:1px solid var(--bot-b); border-radius:6px;">
+                                <span style="color:var(--bot-t); font-weight:500;" data-i18n="runnerScript">Runner Script (JS)</span>
+                                <span id="assetStatusJs" style="font-family:monospace; color:var(--bot-t-sec); font-size:11px; white-space:nowrap;">Checking...</span>
+                            </div>
+                            <div id="rowAssetWasm" style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 10px; background:var(--bot-input-bg); border:1px solid var(--bot-b); border-radius:6px;">
+                                <span style="color:var(--bot-t); font-weight:500;" data-i18n="neuralWeights">Neural Weights (WASM / NNUE)</span>
+                                <span id="assetStatusWasm" style="font-family:monospace; color:var(--bot-t-sec); font-size:11px; white-space:nowrap;">Checking...</span>
+                            </div>
+                        </div>
+
+                        <div id="progressContainer">
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                                <span id="progressPhaseLabel" style="font-size:11.5px; font-weight:600; color:var(--bot-accent-blue);">Ready</span>
+                                <span id="progressDetailLabel" style="font-size:11px; font-family:monospace; color:var(--bot-t-sec);">0%</span>
+                            </div>
+                            <div class="progress-track">
+                                <div class="progress-fill" id="localProgressFill"></div>
+                            </div>
+                        </div>
+
+                        <div style="display:flex; gap:8px;">
+                            <button id="btnLocalInstall" class="btn-action-primary" data-i18n="installLaunch" style="flex:1.4; height:32px; font-weight:600;">Install / Launch</button>
+                            <button id="btnLocalReinstall" class="btn-action-secondary" data-i18n="redownload" style="flex:1; height:32px;">Re-download</button>
+                            <button id="btnLocalUninstall" class="btn-action-secondary" data-i18n="clearCache" style="flex:1; height:32px; color:#f85149 !important; border-color:rgba(248,81,73,0.3) !important;">Clear Cache</button>
+                        </div>
+                        <div style="border-top:1px solid var(--bot-b); margin-top:4px; padding-top:8px; display:flex; flex-direction:column; gap:6px;">
+                            <div class="sect-title" data-i18n="sharedFolderTitle">Shared Folder (Firefox Containers)</div>
+                            <div class="row" data-i18n-title="localServerUrl">
+                                <label style="font-size:11.5px;" data-i18n="localServerLbl">Local Folder URL</label>
+                                <input type="text" id="inpLocalServerUrl" placeholder="http://127.0.0.1:8765" value="${escapeHtml(settings.localServerUrl || "")}" style="width:180px; font-family:monospace; font-size:11px;">
+                            </div>
+                            <label class="switch-row" data-i18n-title="localServerDirect">
+                                <span style="font-size:11.5px;" data-i18n="localServerDirectLbl">Stream Direct (Zero Container Disk Copy)</span>
+                                <input type="checkbox" id="chkLocalServerDirect" ${settings.localServerDirect !== false ? "checked" : ""}>
+                                <span class="switch-pill"></span>
+                            </label>
+                            <div style="display:flex; gap:6px;">
+                                <button type="button" id="btnLocalExportFile" class="btn-action-secondary" style="flex:1; height:26px; font-size:11px;" data-i18n="localExportBtn">Save Model File</button>
+                                <button type="button" id="btnLocalImportFile" class="btn-action-secondary" style="flex:1; height:26px; font-size:11px;" data-i18n="localImportBtn">Load File</button>
+                                <input type="file" id="inpLocalImportFile" accept=".onnx,.wasm,.js" style="display:none;">
+                            </div>
+                            <div id="lblSharedServerHint" style="font-size:10px; color:var(--bot-t-sec); line-height:1.3;" data-i18n="sharedFolderHint">Firefox isolates IndexedDB per container &amp; blocks file://. Put your .onnx/.wasm in one folder, run "python -m http.server 8765" there, and enter http://127.0.0.1:8765 above.</div>
+                        </div>
+                    </div>
+
+                    <div class="sect">
+                        <div class="sect-title" id="lblLocalParamsTitle" data-i18n="uciParams">UCI Parameters &amp; Strength</div>
+                        <div id="localStrengthBanner" style="display:none; font-size:11px; color:#58a6ff; background:rgba(88,166,255,0.1); border:1px solid rgba(88,166,255,0.28); border-radius:6px; padding:5px 8px;"></div>
+                        <div class="row" id="rowHash" data-i18n-title="hash">
+                            <label data-i18n="hashMem">Hash Memory (MB)</label>
+                            <input type="number" id="localHashMB" min="1" max="2048" value="${settings.localHashMB}">
+                        </div>
+                        <div class="row" id="rowMoveOverhead" data-i18n-title="overhead">
+                            <label data-i18n="moveOverhead">Move Overhead (ms)</label>
+                            <input type="number" id="localMoveOverhead" min="0" max="5000" value="${settings.localMoveOverhead}">
+                        </div>
+                        <div id="rowSkillLevel" style="display:flex; flex-direction:column; gap:4px;" data-i18n-title="skill">
+                            <div class="row">
+                                <label data-i18n="skillLevel">Skill Level (0–20)</label>
+                                <input type="number" id="localSkillLevel" min="0" max="20" value="${settings.localSkillLevel}">
+                            </div>
+                            <input type="range" id="localSkillLevelRange" min="0" max="20" step="1" value="${settings.localSkillLevel}">
+                        </div>
+                        <div id="rowLimitStrength" style="display:flex; flex-direction:column; gap:6px;" data-i18n-title="limitStr">
+                            <label class="switch-row">
+                                <span data-i18n="eloCap">Elo Cap Limiter</span>
+                                <input type="checkbox" id="localLimitStrength" ${settings.localLimitStrength ? "checked" : ""}>
+                                <span class="switch-pill"></span>
+                            </label>
+                            <div class="row" id="localEloRow" style="${settings.localLimitStrength ? "display:flex;" : "display:none;"}">
+                                <label data-i18n="targetElo">Target Elo</label>
+                                <input type="number" id="localElo" min="1320" max="3190" value="${settings.localElo}">
+                            </div>
+                        </div>
+                        <div class="row" id="rowMinThink" data-i18n-title="minThink">
+                            <label data-i18n="minMoveTime">Min Move Time (ms)</label>
+                            <input type="number" id="localMinThinkingTime" min="0" max="5000" value="${settings.localMinThinkTime}">
+                        </div>
+                        <div id="rowMaiaElo" style="display:none; flex-direction:column; gap:4px;" data-i18n-title="maiaElo">
+                            <div class="row">
+                                <label data-i18n="targetRating">Target Rating (600–2600)</label>
+                                <input type="number" id="localMaiaElo" min="600" max="2600" step="50" value="${settings.localMaiaElo}">
+                            </div>
+                            <input type="range" id="localMaiaEloRange" min="600" max="2600" step="50" value="${settings.localMaiaElo}">
+                        </div>
+                        <div class="row" id="rowMaiaTemp" style="display:none;" data-i18n-title="maiaTemp">
+                            <label data-i18n="moveVariety">Move Variety (Temp)</label>
+                            <div class="slider-group">
+                                <input type="range" id="localMaiaTemp" min="0" max="1.2" step="0.1" value="${settings.localMaiaTemp}">
+                                <span id="localMaiaTempLbl" style="width:32px; text-align:right; font-family:monospace;">${Number(settings.localMaiaTemp || 0).toFixed(1)}</span>
+                            </div>
+                        </div>
+                        <div class="row" id="rowMaiaTopP" style="display:none;" data-i18n-title="maiaTopP">
+                            <label data-i18n="nucleusSamp">Nucleus Sampling (Top-p)</label>
+                            <div class="slider-group">
+                                <input type="range" id="localMaiaTopP" min="0.5" max="1.0" step="0.05" value="${settings.localMaiaTopP}">
+                                <span id="localMaiaTopPLbl" style="width:32px; text-align:right; font-family:monospace;">${Number(settings.localMaiaTopP ?? 0.95).toFixed(2)}</span>
+                            </div>
+                        </div>
+                        <label class="switch-row" id="rowWDLHidden" style="display:none;">
+                            <span>WDL Output (Win/Draw/Loss)</span>
+                            <input type="checkbox" id="localShowWDL" ${settings.localShowWDL ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+        </div>
+        `;
+        }
+
+        Object.assign(exports, { renderStyles, buildPanelHtml });
+    });
+
+    // --- module: ui/theme.js ---
+    __BC.define("ui/theme.js", function (module, exports, require) {
+        const { getEngineById } = require("engines/registry.js");
+        const { state, settings } = require("core/state.js");
+        const { hexToRgb, rgbToHex, hslToRgb } = require("core/colors.js");
+        const { isPuzzlePage, isSupportedScriptPage } = require("core/config.js");
+        const { lsGet, getSiteKey, SITE_UI_DEFAULTS, saveSetting } = require("core/storage.js");
+        const { Visuals } = require("visuals/visual-manager.js");
+        const { getEffectiveLocalModelId } = require("engines/engine-core.js");
+        const { inspectModelStorage } = require("engines/cache-download.js");
+        const updateUI = (...args) => require("ui/update-ui.js").updateUI(...args);
+        const { t } = require("i18n/index.js");
+
+        function syncColor() {
+            const rgb = hslToRgb(state.h, state.s, state.l);
+            const hex = rgbToHex(rgb.r, rgb.g, rgb.b);
+            settings.highlightColor = hex;
+            saveSetting("highlightColor", hex);
+            if (state.ui.inpR) {
+                state.ui.inpR.value = rgb.r; state.ui.inpG.value = rgb.g; state.ui.inpB.value = rgb.b;
+                state.ui.inpHex.value = hex;
+                state.ui.colorPreview.style.background = hex;
+                state.ui.sliderH.value = state.h; state.ui.sliderS.value = state.s; state.ui.sliderL.value = state.l;
+            }
+            Visuals.removeByType('bestmove');
+            if (state.currentBestMove) Visuals.add(state.currentBestMove, 'bestmove');
+        }
+
+        function applyTheme() {
+            if (!state.shadow) return;
+            // Dark unless explicitly set to a light background
+            const isDark = !(settings.themeBg && (
+                settings.themeBg.includes("245, 247, 250") ||
+                settings.themeBg.includes("246, 248, 250") ||
+                settings.themeBg.includes("255, 255, 255") ||
+                settings.themeBg === "rgba(255, 255, 255, 0.96)"
+            ));
+
+            const themeVars = isDark ? {
+                "--bot-bg": settings.themeBg || "rgba(15, 19, 24, 0.94)",
+                "--bot-t": settings.themeText || "#f0f6fc",
+                "--bot-t-sec": "#8b949e",
+                "--bot-t-sub": "#6e7681",
+                "--bot-b": settings.themeBorder || "rgba(255, 255, 255, 0.12)",
+                "--bot-p": settings.themePrimary || "#2ea043",
+                "--bot-primary": settings.themePrimary || "#2ea043",
+                "--bot-accent-blue": "#58a6ff",
+                "--bot-card-bg": "rgba(255, 255, 255, 0.04)",
+                "--bot-card-b": "rgba(255, 255, 255, 0.08)",
+                "--bot-input-bg": "rgba(0, 0, 0, 0.35)",
+                "--bot-select-bg": "#1b2028",
+                "--bot-select-t": "#f0f6fc",
+                "--bot-btn-bg": "rgba(255, 255, 255, 0.06)",
+                "--bot-btn-b": "rgba(255, 255, 255, 0.12)",
+                "--bot-track-bg": "rgba(255, 255, 255, 0.14)",
+                "--bot-pill-bg": "rgba(255, 255, 255, 0.14)",
+                "--bot-seg-bg": "rgba(0, 0, 0, 0.3)",
+                "--bot-seg-active": "rgba(255, 255, 255, 0.12)",
+                "--bot-seg-active-t": "#ffffff",
+                "--bot-header-bg": "linear-gradient(180deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0.01) 100%)",
+                "--bot-info-bg": "rgba(0, 0, 0, 0.3)",
+                "--bot-scrollbar-thumb": "rgba(255, 255, 255, 0.22)",
+                "--bot-scrollbar-track": "rgba(0, 0, 0, 0.18)",
+                "--bot-overlay-bg": "rgba(0, 0, 0, 0.32)",
+            } : {
+                "--bot-bg": "rgba(255, 255, 255, 0.96)",
+                "--bot-t": "#111827",
+                "--bot-t-sec": "#374151",
+                "--bot-t-sub": "#6b7280",
+                "--bot-b": "rgba(0, 0, 0, 0.15)",
+                "--bot-p": "#1a7f37",
+                "--bot-primary": "#1a7f37",
+                "--bot-accent-blue": "#0969da",
+                "--bot-card-bg": "rgba(0, 0, 0, 0.03)",
+                "--bot-card-b": "rgba(0, 0, 0, 0.08)",
+                "--bot-input-bg": "#f3f4f6",
+                "--bot-select-bg": "#ffffff",
+                "--bot-select-t": "#111827",
+                "--bot-btn-bg": "rgba(0, 0, 0, 0.05)",
+                "--bot-btn-b": "rgba(0, 0, 0, 0.15)",
+                "--bot-track-bg": "rgba(0, 0, 0, 0.14)",
+                "--bot-pill-bg": "rgba(0, 0, 0, 0.14)",
+                "--bot-seg-bg": "rgba(0, 0, 0, 0.06)",
+                "--bot-seg-active": "#ffffff",
+                "--bot-seg-active-t": "#111827",
+                "--bot-header-bg": "rgba(0, 0, 0, 0.02)",
+                "--bot-info-bg": "rgba(0, 0, 0, 0.04)",
+                "--bot-scrollbar-thumb": "rgba(0, 0, 0, 0.22)",
+                "--bot-scrollbar-track": "rgba(0, 0, 0, 0.05)",
+                "--bot-overlay-bg": "rgba(0, 0, 0, 0.18)",
+            };
+
+            const host = state.shadow.host;
+            if (host) {
+                Object.keys(themeVars).forEach(k => host.style.setProperty(k, themeVars[k]));
+            }
+
+            const modals = [state.ui.panel, state.ui.modal, state.ui.localModal, state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal, state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.openingsModal];
+
+
+            modals.forEach(m => {
+                if (!m) return;
+                Object.keys(themeVars).forEach(k => m.style.setProperty(k, themeVars[k]));
+                m.style.backgroundColor = themeVars["--bot-bg"];
+                m.style.color = themeVars["--bot-t"];
+                m.style.borderColor = themeVars["--bot-b"];
+                m.style.opacity = settings.menuOpacity;
+                m.style.setProperty("--sf-menu-op", String(settings.menuOpacity));
+            });
+            if (state.ui.discordToast) {
+                const dt = state.ui.discordToast;
+                Object.keys(themeVars).forEach(k => dt.style.setProperty(k, themeVars[k]));
+                dt.style.backgroundColor = themeVars["--bot-bg"];
+                dt.style.color = themeVars["--bot-t"];
+                dt.style.borderColor = themeVars["--bot-b"];
+                dt.style.setProperty("--bot-toast-op", settings.menuOpacity);
+            }
+
+            applyAdvancedUI();
+            updateUI();
+            updateLocalSettingsUI();
+        }
+
+        function applyAdvancedUI() {
+            if (!state.shadow) return;
+            const isAdv = (settings.uiPreset === "advanced");
+            const mode = isAdv ? "advanced" : "basic";
+            const host = state.shadow.host;
+            const targets = [
+                state.ui.panel, state.ui.modal, state.ui.localModal,
+                state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal,
+                state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.openingsModal,
+                state.ui.discordToast
+
+            ];
+
+            targets.forEach(el => {
+                if (!el) return;
+                el.setAttribute("data-ui", mode);
+                el.setAttribute("data-card", settings.advCardStyle || "glass");
+                el.setAttribute("data-hdr", settings.advHeaderStyle || "gradient");
+                el.setAttribute("data-pill", settings.advScorePillStyle || "tinted");
+                el.setAttribute("data-anim", settings.advAnimations === false ? "off" : "on");
+                el.setAttribute("data-grad", settings.advGradientBg === false ? "off" : "on");
+            });
+
+            const densityMap = {
+                compact:  { rowH: "24px", gap: "5px", pad: "9px 11px" },
+                normal:   { rowH: "28px", gap: "7px", pad: "11px 13px" },
+                spacious: { rowH: "32px", gap: "9px", pad: "13px 15px" }
+            };
+            const dens = isAdv ? (densityMap[settings.advDensity] || densityMap.normal) : { rowH: "28px", gap: "7px", pad: "10px 13px" };
+            const acc = settings.advAccentColor || "#58a6ff";
+            const rgb = hexToRgb(acc);
+            const rawRad = parseInt(settings.advRadius, 10);
+            const rad = isAdv ? Math.min(22, Math.max(6, Number.isNaN(rawRad) ? 14 : rawRad)) : 14;
+            const rawBlur = parseInt(settings.advBlur, 10);
+            const blur = isAdv ? Math.min(32, Math.max(0, Number.isNaN(rawBlur) ? 22 : rawBlur)) : 20;
+            const rawGlow = parseInt(settings.advGlow, 10);
+            const glow = isAdv ? Math.min(100, Math.max(0, Number.isNaN(rawGlow) ? 55 : rawGlow)) / 100 : 0;
+            const rawScale = parseInt(settings.advFontScale, 10);
+            const fontScale = isAdv ? Math.min(115, Math.max(90, Number.isNaN(rawScale) ? 100 : rawScale)) / 100 : 1;
+            const isDark = !(settings.themeBg && (
+                settings.themeBg.includes("245, 247, 250") ||
+                settings.themeBg.includes("246, 248, 250") ||
+                settings.themeBg.includes("255, 255, 255") ||
+                settings.themeBg === "rgba(255, 255, 255, 0.96)"
+            ));
+            const cardStyle = settings.advCardStyle || "glass";
+            const surfAlpha = cardStyle === "elevated" ? (isDark ? 0.86 : 0.90) : (cardStyle === "outlined" ? (isDark ? 0.68 : 0.74) : (isDark ? 0.74 : 0.80));
+            const advSurfaceBg = isDark ? `rgba(15, 19, 24, ${surfAlpha})` : `rgba(255, 255, 255, ${surfAlpha})`;
+
+            const vars = {
+                "--bot-row-h": dens.rowH,
+                "--bot-gap": dens.gap,
+                "--bot-pad": dens.pad,
+                "--adv-accent": acc,
+                "--adv-accent-rgb": `${rgb.r}, ${rgb.g}, ${rgb.b}`,
+                "--adv-radius": `${rad}px`,
+                "--adv-radius-sm": `${Math.max(4, Math.round(rad * 0.55))}px`,
+                "--adv-blur": `${blur}px`,
+                "--adv-sat": blur > 0 ? "190%" : "100%",
+                "--adv-surface-bg": advSurfaceBg,
+                "--adv-glow": glow.toFixed(2),
+                "--adv-font-scale": fontScale.toFixed(2)
+            };
+            if (host) Object.entries(vars).forEach(([k, v]) => host.style.setProperty(k, v));
+            targets.forEach(el => {
+                if (!el) return;
+                Object.entries(vars).forEach(([k, v]) => el.style.setProperty(k, v));
+            });
+            applyMenuAnimations();
+        }
+
+        function applyMenuAnimations() {
+            if (!state.shadow) return;
+            const raw = settings.menuAnimationLevel;
+            const lvl = (raw === "medium" || raw === "high") ? raw : "low";
+            const host = state.shadow.host;
+            if (host) host.setAttribute("data-menu-anim", lvl);
+            const targets = [
+                state.ui.panel, state.ui.modal, state.ui.modalOv,
+                state.ui.localModal, state.ui.localModalOv,
+                state.ui.tallyPanel,
+                state.ui.gradeVariantsModal, state.ui.gradeVariantsModalOv,
+                state.ui.langModal, state.ui.langModalOv,
+                state.ui.advUiModal, state.ui.advUiModalOv,
+                state.ui.musicModal, state.ui.musicModalOv,
+                state.ui.historyModal, state.ui.historyModalOv,
+                state.ui.replayModal, state.ui.replayModalOv,
+                state.ui.studioModal, state.ui.studioModalOv,
+                state.ui.hideItemsModal, state.ui.hideItemsModalOv,
+                state.ui.openingsModal, state.ui.openingsModalOv,
+                state.ui.discordToast
+
+            ];
+            targets.forEach(el => {
+                if (el) el.setAttribute("data-menu-anim", lvl);
+            });
+        }
+
+        function triggerStartupAnimation() {
+            const p = state.ui?.panel;
+            if (!p || state._startupAnimDone) return;
+            if (!isSupportedScriptPage() || !state.uiVisible || p.classList.contains("ui-hidden")) return;
+            state._startupAnimDone = true;
+            const lvl = settings.menuAnimationLevel || "low";
+            if (lvl !== "medium" && lvl !== "high") return;
+            if (p._startupTimer) clearTimeout(p._startupTimer);
+            p.style.transform = "";
+            p.classList.remove("sf-startup-anim");
+            void p.offsetWidth;
+            p.classList.add("sf-startup-anim");
+            p._startupTimer = setTimeout(() => {
+                p._startupTimer = null;
+                p.classList.remove("sf-startup-anim");
+                if (!p.classList.contains("minified")) p.style.transform = "none";
+            }, lvl === "high" ? 720 : 380);
+        }
+
+        function triggerTransientAnim(el, cls, ms = 320, keepTransformNone = false) {
+            if (!el) return;
+            const lvl = settings.menuAnimationLevel || "low";
+            if (lvl !== "medium" && lvl !== "high") return;
+            if (el._animTimers && el._animTimers[cls]) clearTimeout(el._animTimers[cls]);
+            if (!el._animTimers) el._animTimers = {};
+            if (keepTransformNone) el.style.transform = "";
+            el.classList.remove(cls);
+            void el.offsetWidth;
+            el.classList.add(cls);
+            el._animTimers[cls] = setTimeout(() => {
+                delete el._animTimers[cls];
+                el.classList.remove(cls);
+                if (keepTransformNone && !el.classList.contains("minified") && !el.classList.contains("sf-startup-anim")) {
+                    el.style.transform = "none";
+                }
+            }, ms);
+        }
+
+        function openModalOv(ov, afterOpen = null) {
+            if (!ov) return;
+            if (ov._closeTimer) { clearTimeout(ov._closeTimer); ov._closeTimer = null; }
+            ov.classList.remove("sf-closing");
+            if (ov.style.display !== "flex") ov.style.display = "flex";
+            if (afterOpen) afterOpen();
+        }
+
+        function closeModalOv(ov, afterClose = null) {
+            if (!ov || ov.style.display === "none") return;
+            const lvl = settings.menuAnimationLevel || "low";
+            if (lvl !== "medium" && lvl !== "high") {
+                ov.classList.remove("sf-closing");
+                ov.style.display = "none";
+                if (afterClose) afterClose();
+                return;
+            }
+            if (ov.classList.contains("sf-closing")) return;
+            ov.classList.add("sf-closing");
+            const dur = lvl === "high" ? 210 : 150;
+            ov._closeTimer = setTimeout(() => {
+                ov._closeTimer = null;
+                ov.classList.remove("sf-closing");
+                ov.style.display = "none";
+                if (afterClose) afterClose();
+            }, dur);
+        }
+
+        function hideModalOvImmediate(ov) {
+            if (!ov) return;
+            if (ov._closeTimer) { clearTimeout(ov._closeTimer); ov._closeTimer = null; }
+            ov.classList.remove("sf-closing");
+            ov.style.display = "none";
+        }
+
+        function applyMenuPosition() {
+            const p = state.ui.panel;
+            if (!p) return;
+            const site = getSiteKey();
+            const vw = window.visualViewport?.width || window.innerWidth;
+            const vh = window.visualViewport?.height || window.innerHeight;
+            const margin = vw <= 640 ? "8px" : "12px";
+            if (!p.classList.contains("sf-startup-anim") && !p.classList.contains("sf-panel-expand") && !p.classList.contains("sf-hud-pop") && !p.classList.contains("sf-preview-pop")) {
+                p.style.transform = "none";
+            }
+            p.style.top = ""; p.style.bottom = ""; p.style.left = ""; p.style.right = "";
+            if (settings.menuPosition === "custom") {
+                let savedX; try { savedX = GM_getValue(`bot_${site}_pX`); } catch(_) {} if (savedX === undefined || savedX === null) savedX = lsGet(`bot_${site}_pX`, "auto");
+                let savedY; try { savedY = GM_getValue(`bot_${site}_pY`); } catch(_) {} if (savedY === undefined || savedY === null) savedY = lsGet(`bot_${site}_pY`, "0");
+                if (savedX === "auto") { p.style.right = margin; p.style.left = "auto"; }
+                else p.style.left = savedX + "px";
+                p.style.top = savedY + "px";
+                const rect = p.getBoundingClientRect();
+                if (rect.left < 0) p.style.left = "0px";
+                if (rect.top < 0) p.style.top = "0px";
+                if (rect.right > vw) p.style.left = Math.max(0, vw - rect.width) + "px";
+                if (rect.bottom > vh) p.style.top = Math.max(0, vh - rect.height) + "px";
+            } else if (settings.menuPosition === "top-left") { p.style.top = margin; p.style.left = margin; }
+            else if (settings.menuPosition === "top-right") { p.style.top = margin; p.style.right = margin; }
+            else if (settings.menuPosition === "bottom-left") { p.style.bottom = margin; p.style.left = margin; }
+            else if (settings.menuPosition === "bottom-right") { p.style.bottom = margin; p.style.right = margin; }
+        }
+
+        function syncLocalSettingsInputs() {
+            if (!state.shadow) return;
+            const g = (id) => state.shadow.getElementById(id);
+            const setVal = (id, val) => { const el = g(id); if (el) el.value = val; };
+            const setChk = (id, val) => { const el = g(id); if (el) el.checked = !!val; };
+
+            setVal("localHashMB",          settings.localHashMB);
+            setVal("localMoveOverhead",    settings.localMoveOverhead);
+            setVal("localSkillLevel",      settings.localSkillLevel);
+            setVal("localSkillLevelRange", settings.localSkillLevel);
+            setChk("localLimitStrength",   settings.localLimitStrength);
+            setVal("localElo",             settings.localElo);
+            setChk("localShowWDL",         settings.localShowWDL);
+            setVal("localMinThinkingTime", settings.localMinThinkTime);
+            setVal("localMaiaElo",         settings.localMaiaElo);
+            setVal("localMaiaEloRange",    settings.localMaiaElo);
+            setVal("localMaiaTemp",        settings.localMaiaTemp);
+            const mtLbl = g("localMaiaTempLbl");
+            if (mtLbl) mtLbl.textContent = Number(settings.localMaiaTemp || 0).toFixed(1);
+            setVal("localMaiaTopP",        settings.localMaiaTopP);
+            const mtpLbl = g("localMaiaTopPLbl");
+            if (mtpLbl) mtpLbl.textContent = Number(settings.localMaiaTopP ?? 0.95).toFixed(2);
+
+            const eloRow = g("localEloRow");
+            if (eloRow) eloRow.style.display = settings.localLimitStrength ? "flex" : "none";
+        }
+
+        function updateLocalSettingsUI() {
+            if (!state.shadow) return;
+            const effModelId = getEffectiveLocalModelId();
+            const isCspFallback = effModelId !== (settings.localModelId || "sf19_lite");
+            const m = getEngineById(effModelId);
+
+            const badgeEl       = state.shadow.getElementById("activeModelBadge");
+            const assetJs       = state.shadow.getElementById("assetStatusJs");
+            const assetWasm     = state.shadow.getElementById("assetStatusWasm");
+            const rowWasm       = state.shadow.getElementById("rowAssetWasm");
+            const fillBar       = state.shadow.getElementById("localProgressFill");
+            const phaseEl       = state.shadow.getElementById("progressPhaseLabel");
+            const detailEl      = state.shadow.getElementById("progressDetailLabel");
+            const btnInstall    = state.shadow.getElementById("btnLocalInstall");
+            const btnReinstall  = state.shadow.getElementById("btnLocalReinstall");
+            const btnUninstall  = state.shadow.getElementById("btnLocalUninstall");
+
+            const isReady     = state.engineStatus === "ready";
+            const isLoading   = state.engineStatus === "loading" || state.engineLoadingInProgress;
+            const uiGen       = (state._localUiGen = (state._localUiGen || 0) + 1);
+
+            if (btnInstall)   btnInstall.disabled   = (isReady && !state._lobbyStandby) || isLoading;
+            if (btnReinstall) btnReinstall.disabled  = isLoading;
+            if (btnUninstall) btnUninstall.disabled  = isLoading;
+
+            if (rowWasm) rowWasm.style.display = m.format === "asmjs" ? "none" : "flex";
+
+            inspectModelStorage(m, (storage) => {
+                if (!state.shadow || uiGen !== state._localUiGen || effModelId !== getEffectiveLocalModelId()) return;
+                const nowReady = state.engineStatus === "ready";
+                const nowError = state.engineStatus === "error";
+                const nowLoading = state.engineStatus === "loading" || state.engineLoadingInProgress;
+                if (assetJs) assetJs.textContent = storage.jsStatus;
+                if (assetWasm) assetWasm.textContent = storage.wasmStatus;
+
+                if (badgeEl) {
+                    if (nowLoading) {
+                        badgeEl.className = "status-badge downloading";
+                        badgeEl.textContent = "DOWNLOADING";
+                    } else if (nowError) {
+                        badgeEl.className = "status-badge error";
+                        badgeEl.textContent = "ERROR";
+                    } else if (nowReady) {
+                        badgeEl.className = "status-badge active";
+                        badgeEl.textContent = "ACTIVE";
+                    } else if (storage.isCached) {
+                        badgeEl.className = "status-badge cached";
+                        badgeEl.textContent = "SAVED";
+                    } else {
+                        badgeEl.className = "status-badge uninstalled";
+                        badgeEl.textContent = "NOT INSTALLED";
+                    }
+                }
+
+                if (!nowLoading) {
+                    if (nowError) {
+                        if (phaseEl) phaseEl.textContent = state.engineErrorDetail || "Initialization failed";
+                        if (detailEl) detailEl.textContent = "Failed";
+                        if (fillBar) { fillBar.style.width = "100%"; fillBar.style.background = "#f85149"; }
+                    } else if (nowReady) {
+                        if (phaseEl) phaseEl.textContent = state._lobbyStandby ? "Ready (Waiting for game)" : (isCspFallback ? "Engine Ready (Pure-JS SF19 · Site CSP)" : "Engine Ready");
+                        if (detailEl) detailEl.textContent = state._lobbyStandby ? "Standby on Lichess Home" : "Active in Worker";
+                        if (fillBar) { fillBar.style.width = "100%"; fillBar.style.background = "linear-gradient(90deg, #238636, #2ea043, #3fb950)"; }
+                    } else if (storage.isCached) {
+                        if (phaseEl) phaseEl.textContent = "Cached (Offline Ready)";
+                        if (detailEl) detailEl.textContent = storage.totalMB > 0 ? `${storage.totalMB} MB` : "Ready";
+                        if (fillBar) { fillBar.style.width = "100%"; fillBar.style.background = "linear-gradient(90deg, #1f6feb, #388bfd)"; }
+                    } else if (settings.localServerUrl && /^https?:\/\//i.test(settings.localServerUrl)) {
+                        if (phaseEl) phaseEl.textContent = "Shared Folder Ready";
+                        if (detailEl) detailEl.textContent = settings.localServerDirect ? "Zero IDB Copy" : "Server + IDB";
+                        if (fillBar) { fillBar.style.width = "100%"; fillBar.style.background = "linear-gradient(90deg, #1f6feb, #388bfd)"; }
+                    } else {
+                        if (phaseEl) phaseEl.textContent = "Not Installed";
+                        if (detailEl) detailEl.textContent = "0%";
+                        if (fillBar) { fillBar.style.width = "0%"; }
+                    }
+                }
+            });
+
+            const show = (id, visible) => {
+                const el = state.shadow.getElementById(id);
+                if (el) el.style.display = visible ? "" : "none";
+            };
+            const isMaia = m.format === "onnx";
+            show("rowHash",          m.hasHash);
+            show("rowMoveOverhead",  m.hasMoveOverhead);
+            show("rowSkillLevel",    m.hasSkillLevel);
+            show("rowLimitStrength", m.hasNNUE);
+            show("rowMinThink",      m.hasMinThink);
+            show("rowMaiaElo",       isMaia);
+            show("rowMaiaTemp",      isMaia);
+            show("rowMaiaTopP",      isMaia);
+            const lblParams = state.shadow.getElementById("lblLocalParamsTitle");
+            if (lblParams) lblParams.textContent = isMaia ? t("maiaParams") : t("uciParams");
+
+            const isPzNow = isPuzzlePage();
+            const strengthManagedBy = (!isPzNow && settings.autoSkill)
+                ? "autoskill"
+                : ((!isPzNow && settings.humanMode && !isMaia) ? "human" : "");
+            const strengthBanner = state.shadow.getElementById("localStrengthBanner");
+            if (strengthBanner) {
+                if (strengthManagedBy === "autoskill") {
+                    strengthBanner.style.display = "block";
+                    strengthBanner.textContent = `⚡ ${t("localManagedAutoSkill")} (${state._activeAutoSkillElo || settings.autoSkillAvg} Elo)`;
+                } else if (strengthManagedBy === "human") {
+                    strengthBanner.style.display = "block";
+                    strengthBanner.textContent = `🧠 ${t("localManagedHuman")} (${settings.humanPreset || "master"})`;
+                } else {
+                    strengthBanner.style.display = "none";
+                }
+            }
+            const disStrength = Boolean(strengthManagedBy);
+            ["localSkillLevel", "localSkillLevelRange", "localLimitStrength", "localElo", "localMaiaElo", "localMaiaEloRange"].forEach(id => {
+                const el = state.shadow.getElementById(id);
+                if (el) el.disabled = disStrength;
+            });
+            ["rowSkillLevel", "rowLimitStrength", "rowMaiaElo"].forEach(id => {
+                const el = state.shadow.getElementById(id);
+                if (el) el.style.opacity = disStrength ? "0.45" : "1";
+            });
+
+            const perfSel = state.shadow.getElementById("selLocalPerfPreset");
+            if (perfSel) perfSel.value = settings.localPerfPreset || "standard";
+            const perfDesc = state.shadow.getElementById("lblPerfPresetDesc");
+            if (perfDesc) {
+                const pKey = settings.localPerfPreset || "standard";
+                const dMap = { low: "perfDescLow", standard: "perfDescStandard", high: "perfDescHigh", custom: "perfDescCustom" };
+                perfDesc.textContent = t(dMap[pKey] || "perfDescStandard");
+            }
+
+            if (state.ui.inpDepth)    state.ui.inpDepth.max = m.maxDepth;
+            if (state.ui.lblMaxDepth) state.ui.lblMaxDepth.innerText = (settings.localPerfPreset === "low") ? Math.min(15, m.maxDepth) : m.maxDepth;
+        }
+
+
+        const PANEL_LAYOUT_DEFAULTS = {
+            single: { w: "326px", h: "auto", minW: 320 },
+            double: { w: "560px", h: "auto", minW: 480 },
+            tabs:   { w: "328px", h: "auto", minW: 320 }
+        };
+
+        function getPanelMinWidth(fmt) {
+            const sz = getLayoutStoredSize(fmt);
+            let minW = sz.minW;
+            if (state.shadow && window.innerWidth > 640) {
+                const hdr = state.shadow.getElementById("panelHeader");
+                const hl = hdr?.querySelector(".header-left");
+                const hr = hdr?.querySelector(".header-right");
+                if (hl && hr) {
+                    const need = Math.ceil(hl.getBoundingClientRect().width + hr.getBoundingClientRect().width + 29);
+                    if (need > minW) minW = need;
+                }
+            }
+            return minW;
+        }
+
+
+        function getSiteDefaults() {
+            return SITE_UI_DEFAULTS[getSiteKey()] || SITE_UI_DEFAULTS.cc;
+        }
+
+        function getLayoutStoredSize(fmt) {
+            const site = getSiteKey();
+            const key = PANEL_LAYOUT_DEFAULTS[fmt] ? fmt : "double";
+            const def = getSiteDefaults().panel[key] || PANEL_LAYOUT_DEFAULTS[key];
+            let w; try { w = GM_getValue(`bot_${site}_panelW_${key}`); } catch(_) {}
+            if (w === undefined || w === null || w === "") w = lsGet(`bot_${site}_panelW_${key}`, def.w);
+            let h; try { h = GM_getValue(`bot_${site}_panelH_${key}`); } catch(_) {}
+            if (h === undefined || h === null || h === "") h = lsGet(`bot_${site}_panelH_${key}`, def.h);
+            return { w: w || def.w, h: h || def.h, minW: def.minW };
+        }
+
+        function getReportStoredGeometry() {
+            const site = getSiteKey();
+            const def = getSiteDefaults().tally;
+            const read = (k, d) => {
+                let v; try { v = GM_getValue(`bot_${site}_${k}`); } catch(_) {}
+                if (v === undefined || v === null || v === "") v = lsGet(`bot_${site}_${k}`, d);
+                return (v === undefined || v === null || v === "") ? d : v;
+            };
+            return {
+                w: read("tallyW", def.w),
+                h: read("tallyH", def.h),
+                x: read("tallyX", def.x),
+                y: read("tallyY", def.y),
+                minW: def.minW,
+                minH: def.minH,
+                right: def.right
+            };
+        }
+
+        function applyTallyPositionAndSize() {
+            const tp = state.ui?.tallyPanel;
+            if (!tp) return;
+            const g = getReportStoredGeometry();
+            tp.style.minWidth = g.minW + "px";
+            tp.style.minHeight = g.minH + "px";
+            tp.style.width = g.w;
+            tp.style.height = g.h;
+            tp.style.bottom = "";
+            if (g.x === "auto") {
+                tp.style.left = "auto";
+                tp.style.right = g.right + "px";
+            } else {
+                tp.style.right = "auto";
+                tp.style.left = Math.max(0, Number(g.x) || 0) + "px";
+            }
+            tp.style.top = Math.max(0, Number(g.y) || 0) + "px";
+            if (tp.style.display === "flex") {
+                const tr = tp.getBoundingClientRect();
+                if (tr.right > window.innerWidth) {
+                    tp.style.right = "auto";
+                    tp.style.left = Math.max(0, window.innerWidth - tr.width - 12) + "px";
+                }
+                if (tr.bottom > window.innerHeight) tp.style.top = Math.max(0, window.innerHeight - tr.height - 12) + "px";
+            }
+        }
+
+        Object.assign(exports, {
+            syncColor,
+            applyTheme,
+            applyAdvancedUI,
+            applyMenuAnimations,
+            triggerStartupAnimation,
+            triggerTransientAnim,
+            openModalOv,
+            closeModalOv,
+            hideModalOvImmediate,
+            applyMenuPosition,
+            syncLocalSettingsInputs,
+            updateLocalSettingsUI,
+            PANEL_LAYOUT_DEFAULTS,
+            getPanelMinWidth,
+            getSiteDefaults,
+            getLayoutStoredSize,
+            getReportStoredGeometry,
+            applyTallyPositionAndSize
+        });
+    });
+
+    // --- module: ui/ui-elements.js ---
+    __BC.define("ui/ui-elements.js", function (module, exports, require) {
+        const { state } = require("core/state.js");
+
+        function collectUiRefs(shadow, panel) {
+            return {
+                panel: panel,
+                header: shadow.getElementById("panelHeader"),
+                minBtn: shadow.getElementById("minBtn"),
+                miniHud: shadow.getElementById("miniHud"),
+                hudChevron: shadow.getElementById("hudChevron"),
+                hudScore: shadow.getElementById("hudScore"),
+                hudAdv: shadow.getElementById("hudAdv"),
+                hudMove: shadow.getElementById("hudMove"),
+                hudTime: shadow.getElementById("hudTime"),
+                hudGrade: shadow.getElementById("hudGrade"),
+                moveResult: shadow.getElementById("moveResult"),
+                liveOutput: shadow.getElementById("statusBox"),
+                gradeBanner: shadow.getElementById("gradeBanner"),
+                tallyPanel: shadow.getElementById("tallyPanel"),
+                tallyHeader: shadow.getElementById("tallyHeader"),
+                tallyCloseBtn: shadow.getElementById("tallyCloseBtn"),
+                gradeBreakdown: shadow.getElementById("gradeBreakdown"),
+                tabEngine: shadow.getElementById("tabEngine"),
+                tabFeatures: shadow.getElementById("tabFeatures"),
+                rowPanelLayout: shadow.getElementById("rowPanelLayout"),
+                segPanelLayout: shadow.getElementById("segPanelLayout"),
+                segUiPreset: shadow.getElementById("segUiPreset"),
+                segMenuAnim: shadow.getElementById("segMenuAnim"),
+                btnAdvUi: shadow.getElementById("btnAdvUi"),
+                advUiModalOv: shadow.getElementById("advUiModalOv"),
+                advUiModal: shadow.getElementById("advUiModal"),
+                advUiModalClose: shadow.getElementById("advUiModalClose"),
+                delayDisplay: shadow.getElementById("delayDisplay"),
+                btnAnalyze: shadow.getElementById("btnAnalyze"),
+                segCloud: shadow.getElementById("segCloud"),
+                segLocal: shadow.getElementById("segLocal"),
+                inpDepth: shadow.getElementById("inpDepth"),
+                chkAutoTime: shadow.getElementById("chkAutoTime"),
+                rowAutoTime: shadow.getElementById("rowAutoTime"),
+                chkAutoFallback: shadow.getElementById("chkAutoFallback"),
+                rowAutoFallback: shadow.getElementById("rowAutoFallback"),
+                clockDisplay: shadow.getElementById("clockDisplay"),
+                rowOpeningBook: shadow.getElementById("rowOpeningBook"),
+                chkOpeningBook: shadow.getElementById("chkOpeningBook"),
+                rowOpeningsBtn: shadow.getElementById("rowOpeningsBtn"),
+                btnOpenings: shadow.getElementById("btnOpenings"),
+
+                chkGhostBoard: shadow.getElementById("chkGhostBoard"),
+                rowGhostPlies: shadow.getElementById("rowGhostPlies"),
+                inpGhostPlies: shadow.getElementById("inpGhostPlies"),
+                lblGhostPlies: shadow.getElementById("lblGhostPlies"),
+                rowGhostOpacity: shadow.getElementById("rowGhostOpacity"),
+                inpGhostOpacity: shadow.getElementById("inpGhostOpacity"),
+                lblGhostOpacity: shadow.getElementById("lblGhostOpacity"),
+                rowDepth: shadow.getElementById("rowDepth"),
+                lblDepthNote: shadow.getElementById("lblDepthNote"),
+                rowFocus: shadow.getElementById("rowFocus"),
+                selFocus: shadow.getElementById("selFocus"),
+                lblFocusNote: shadow.getElementById("lblFocusNote"),
+                rowFocusCustom: shadow.getElementById("rowFocusCustom"),
+                inpFocusAtk: shadow.getElementById("inpFocusAtk"),
+                lblFocusAtk: shadow.getElementById("lblFocusAtk"),
+                inpFocusSaf: shadow.getElementById("inpFocusSaf"),
+                lblFocusSaf: shadow.getElementById("lblFocusSaf"),
+                inpFocusSim: shadow.getElementById("inpFocusSim"),
+                lblFocusSim: shadow.getElementById("lblFocusSim"),
+                inpFocusTol: shadow.getElementById("inpFocusTol"),
+                lblFocusTol: shadow.getElementById("lblFocusTol"),
+                chkAutoSkill: shadow.getElementById("chkAutoSkill"),
+                rowAutoSkillOpts: shadow.getElementById("rowAutoSkillOpts"),
+                lblAutoSkillMode: shadow.getElementById("lblAutoSkillMode"),
+                lblAutoSkillLive: shadow.getElementById("lblAutoSkillLive"),
+                inpAutoSkillAvg: shadow.getElementById("inpAutoSkillAvg"),
+                inpAutoSkillMin: shadow.getElementById("inpAutoSkillMin"),
+                inpAutoSkillMax: shadow.getElementById("inpAutoSkillMax"),
+                autoSkillSlider: shadow.getElementById("autoSkillSlider"),
+                autoSkillTrack: shadow.getElementById("autoSkillTrack"),
+                autoSkillFill: shadow.getElementById("autoSkillFill"),
+                autoSkillAvgTick: shadow.getElementById("autoSkillAvgTick"),
+                autoSkillDotMin: shadow.getElementById("autoSkillDotMin"),
+                autoSkillDotMax: shadow.getElementById("autoSkillDotMax"),
+                lblAutoSkillDotMin: shadow.getElementById("lblAutoSkillDotMin"),
+                lblAutoSkillDotMax: shadow.getElementById("lblAutoSkillDotMax"),
+                chkRun: shadow.getElementById("chkRun"),
+                chkSilent: shadow.getElementById("chkSilent"),
+                chkStreamer: shadow.getElementById("chkStreamer"),
+                rowStreamerOpts: shadow.getElementById("rowStreamerOpts"),
+                selStreamerStyle: shadow.getElementById("selStreamerStyle"),
+                chkStreamerOverlays: shadow.getElementById("chkStreamerOverlays"),
+                btnStreamerHideUI: shadow.getElementById("btnStreamerHideUI"),
+                chkGrade: shadow.getElementById("chkGrade"),
+                rowGradeDepth: shadow.getElementById("rowGradeDepth"),
+                inpGradeDepth: shadow.getElementById("inpGradeDepth"),
+                rowGradeOrder: shadow.getElementById("rowGradeOrder"),
+                selGradeOrder: shadow.getElementById("selGradeOrder"),
+                rowGradeDisplay: shadow.getElementById("rowGradeDisplay"),
+                selGradeDisplay: shadow.getElementById("selGradeDisplay"),
+                rowGradeEngine: shadow.getElementById("rowGradeEngine"),
+                selGradeEngine: shadow.getElementById("selGradeEngine"),
+                rowGradeVariants: shadow.getElementById("rowGradeVariants"),
+                btnGradeVariants: shadow.getElementById("btnGradeVariants"),
+                gradeVariantsModalOv: shadow.getElementById("gradeVariantsModalOv"),
+                gradeVariantsModal: shadow.getElementById("gradeVariantsModal"),
+                gradeVariantsModalClose: shadow.getElementById("gradeVariantsModalClose"),
+                chkMove: shadow.getElementById("chkMove"),
+                rowSimulateMouse: shadow.getElementById("rowSimulateMouse"),
+                chkSimulateMouse: shadow.getElementById("chkSimulateMouse"),
+                rowSimMouseOpts: shadow.getElementById("rowSimMouseOpts"),
+                chkSimMarkings: shadow.getElementById("chkSimMarkings"),
+                chkSimCuriosity: shadow.getElementById("chkSimCuriosity"),
+                chkPremove: shadow.getElementById("chkPremove"),
+                rowPremoveScrOnly: shadow.getElementById("rowPremoveScrOnly"),
+                chkPremoveScrambleOnly: shadow.getElementById("chkPremoveScrambleOnly"),
+                chkPlayInsufDraw: shadow.getElementById("chkPlayInsufDraw"),
+                chkAutoAbort: shadow.getElementById("chkAutoAbort"),
+                rowAutoAbortGames: shadow.getElementById("rowAutoAbortGames"),
+                inpAutoAbortMinGames: shadow.getElementById("inpAutoAbortMinGames"),
+                chkAutoDraw: shadow.getElementById("chkAutoDraw"),
+                rowOutlineWidth: shadow.getElementById("rowOutlineWidth"),
+                inpOutlineW: shadow.getElementById("inpOutlineW"),
+                lblOutlineW: shadow.getElementById("lblOutlineW"),
+                chkCompactMode: shadow.getElementById("chkCompactMode"),
+                chkPanicOverlays: shadow.getElementById("chkPanicOverlays"),
+                rowHover: shadow.getElementById("rowHover"),
+                chkHover: shadow.getElementById("chkHover"),
+                chkHumanMode: shadow.getElementById("chkHumanMode"),
+                rowHumanPreset: shadow.getElementById("rowHumanPreset"),
+                selHumanPreset: shadow.getElementById("selHumanPreset"),
+                lblHumanNote: shadow.getElementById("lblHumanNote"),
+                rowHumanTiming: shadow.getElementById("rowHumanTiming"),
+                chkScrambleMode: shadow.getElementById("chkScrambleMode"),
+                rowScrambleOpts: shadow.getElementById("rowScrambleOpts"),
+                inpScrambleSec: shadow.getElementById("inpScrambleSec"),
+                inpScrambleMin: shadow.getElementById("inpScrambleMin"),
+                inpScrambleMax: shadow.getElementById("inpScrambleMax"),
+                chkEvalBar: shadow.getElementById("chkEvalBar"),
+                chkSaveHistory: shadow.getElementById("chkSaveHistory"),
+                chkPV: shadow.getElementById("chkPV"),
+                rowMultiBest: shadow.getElementById("rowMultiBest"),
+                chkMultiBest: shadow.getElementById("chkMultiBest"),
+                rowMultiBestCount: shadow.getElementById("rowMultiBestCount"),
+                inpMultiBestCount: shadow.getElementById("inpMultiBestCount"),
+                lblMultiBestCount: shadow.getElementById("lblMultiBestCount"),
+                rowMultiBestMode: shadow.getElementById("rowMultiBestMode"),
+                selMultiBestMode: shadow.getElementById("selMultiBestMode"),
+
+                chkDefBoxes: shadow.getElementById("chkDefBoxes"),
+                chkThreatArrows: shadow.getElementById("chkThreatArrows"),
+                chkPinOverlays: shadow.getElementById("chkPinOverlays"),
+                segDefSide: shadow.getElementById("segDefSide"),
+                rowPinScope: shadow.getElementById("rowPinScope"),
+                segPinScope: shadow.getElementById("segPinScope"),
+                simCursor: state.ui?.simCursor || null,
+                inpArrowW: shadow.getElementById("inpArrowW"),
+                lblArrowW: shadow.getElementById("lblArrowW"),
+                inpArrowOp: shadow.getElementById("inpArrowOp"),
+                lblArrowOp: shadow.getElementById("lblArrowOp"),
+                chkQueue: shadow.getElementById("chkQueue"),
+                rowQueueDelay: shadow.getElementById("rowQueueDelay"),
+                inpQueueMin: shadow.getElementById("inpQueueMin"),
+                inpQueueMax: shadow.getElementById("inpQueueMax"),
+                inpQueueMaxGames: shadow.getElementById("inpQueueMaxGames"),
+                chkAutoRematch: shadow.getElementById("chkAutoRematch"),
+                rowRematchOpts: shadow.getElementById("rowRematchOpts"),
+                inpRematchDelay: shadow.getElementById("inpRematchDelay"),
+                rowMoveKeybind: shadow.getElementById("rowMoveKeybind"),
+                btnMoveKeybind: shadow.getElementById("btnMoveKeybind"),
+                btnUiKeybind: shadow.getElementById("btnUiKeybind"),
+                rowDelayWindow: shadow.getElementById("rowDelayWindow"),
+                inpMin: shadow.getElementById("inpMin"),
+                inpMax: shadow.getElementById("inpMax"),
+                btnReset: shadow.getElementById("btnReset"),
+                lblMaxDepth: shadow.getElementById("lblMaxDepth"),
+                wrapGameEngineExtras: shadow.getElementById("wrapGameEngineExtras"),
+                sectPuzzleControls: shadow.getElementById("sectPuzzleControls"),
+                sectGameFeatures: shadow.getElementById("sectGameFeatures"),
+                chkPzMove: shadow.getElementById("chkPzMove"),
+                segPzSpeed: shadow.getElementById("segPzSpeed"),
+                rowPzBarelyBeat: shadow.getElementById("rowPzBarelyBeat"),
+                chkPzBarelyBeat: shadow.getElementById("chkPzBarelyBeat"),
+                rowPzStopRating: shadow.getElementById("rowPzStopRating"),
+                chkPzStopRating: shadow.getElementById("chkPzStopRating"),
+                rowPzStopRatingVal: shadow.getElementById("rowPzStopRatingVal"),
+                inpPzStopRating: shadow.getElementById("inpPzStopRating"),
+                chkPzSilent: shadow.getElementById("chkPzSilent"),
+                rowPzQueue: shadow.getElementById("rowPzQueue"),
+                chkPzQueue: shadow.getElementById("chkPzQueue"),
+                rowPzQueueDelay: shadow.getElementById("rowPzQueueDelay"),
+                inpPzQueueMin: shadow.getElementById("inpPzQueueMin"),
+                inpPzQueueMax: shadow.getElementById("inpPzQueueMax"),
+                inpPzQueueMaxGames: shadow.getElementById("inpPzQueueMaxGames"),
+                rowPzMoveKeybind: shadow.getElementById("rowPzMoveKeybind"),
+                btnPzMoveKeybind: shadow.getElementById("btnPzMoveKeybind"),
+                pzPaceDisplay: shadow.getElementById("pzPaceDisplay"),
+                pzTempSolDisplay: shadow.getElementById("pzTempSolDisplay"),
+                pzSolLbl: shadow.getElementById("pzSolLbl"),
+                pzSolVal: shadow.getElementById("pzSolVal"),
+                btnVisuals: shadow.getElementById("btnVisuals"),
+                btnLang: shadow.getElementById("btnLang"),
+                btnDiscord: shadow.getElementById("btnDiscord"),
+                discordToast: shadow.getElementById("discordToast"),
+                discordToastClose: shadow.getElementById("discordToastClose"),
+                localBtn: shadow.getElementById("localBtn"),
+                modalOv: shadow.getElementById("modalOv"),
+                modal: shadow.getElementById("modal"),
+                modalClose: shadow.getElementById("modalClose"),
+                langModalOv: shadow.getElementById("langModalOv"),
+                langModal: shadow.getElementById("langModal"),
+                langModalClose: shadow.getElementById("langModalClose"),
+                btnHistory: shadow.getElementById("btnHistory"),
+                historyModalOv: shadow.getElementById("historyModalOv"),
+                historyModal: shadow.getElementById("historyModal"),
+                historyModalClose: shadow.getElementById("historyModalClose"),
+                replayModalOv: shadow.getElementById("replayModalOv"),
+                replayModal: shadow.getElementById("replayModal"),
+                replayModalClose: shadow.getElementById("replayModalClose"),
+                btnMusic: shadow.getElementById("btnMusic"),
+                musicModalOv: shadow.getElementById("musicModalOv"),
+                musicModal: shadow.getElementById("musicModal"),
+                musicModalClose: shadow.getElementById("musicModalClose"),
+                studioModalOv: shadow.getElementById("studioModalOv"),
+                studioModal: shadow.getElementById("studioModal"),
+                hideItemsModalOv: shadow.getElementById("hideItemsModalOv"),
+                hideItemsModal: shadow.getElementById("hideItemsModal"),
+                openingsModalOv: shadow.getElementById("openingsModalOv"),
+                openingsModal: shadow.getElementById("openingsModal"),
+                openingsModalClose: shadow.getElementById("openingsModalClose"),
+
+
+                localModalOv: shadow.getElementById("localModalOv"),
+                localModal: shadow.getElementById("localModal"),
+                localModalClose: shadow.getElementById("localModalClose"),
+                visType: shadow.getElementById("visType"),
+                sliderH: shadow.getElementById("sliderH"),
+                sliderS: shadow.getElementById("sliderS"),
+                sliderL: shadow.getElementById("sliderL"),
+                colorPreview: shadow.getElementById("colorPreview"),
+                inpR: shadow.getElementById("inpR"),
+                inpG: shadow.getElementById("inpG"),
+                inpB: shadow.getElementById("inpB"),
+                inpHex: shadow.getElementById("inpHex"),
+                btnThemeDark: shadow.getElementById("btnThemeDark"),
+                btnThemeLight: shadow.getElementById("btnThemeLight"),
+                rowFakeTitle: shadow.getElementById("rowFakeTitle"),
+                selFakeTitle: shadow.getElementById("selFakeTitle"),
+                rowFakeBadge: shadow.getElementById("rowFakeBadge"),
+                selFakeBadge: shadow.getElementById("selFakeBadge"),
+                inpMenuOp: shadow.getElementById("inpMenuOp"),
+                lblMenuOp: shadow.getElementById("lblMenuOp"),
+                selMenuPos: shadow.getElementById("selMenuPos")
+            };
+        }
+
+        Object.assign(exports, { collectUiRefs });
+    });
+
+    // --- module: ui/bind-helpers.js ---
+    __BC.define("ui/bind-helpers.js", function (module, exports, require) {
+        const { getEngineById } = require("engines/registry.js");
+        const { state, settings } = require("core/state.js");
+        const { isSimMouseOn } = require("core/config.js");
+        const { saveSetting } = require("core/storage.js");
+        const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
+        const { OpeningBook } = require("chess/openings-book.js");
+        const { Visuals } = require("visuals/visual-manager.js");
+        const { SimCursor } = require("visuals/sim-cursor.js");
+        const { isMaiaLocalActive, GradeVisual, PromoVisual } = require("visuals/grade-promo-visuals.js");
+        const { DefenseVisual } = require("visuals/tactical-overlays.js");
+        const { PV, MultiBest } = require("visuals/pv-multibest.js");
+        const { GhostBoard } = require("visuals/ghost-board.js");
+        const { EvalBar } = require("visuals/eval-bar.js");
+        const { sendEngineInitCommands } = require("engines/engine-core.js");
+        const { destroyGraderEngine, initGraderEngine, enqueueGraderFen } = require("engines/grader.js");
+        const { triggerAutoMove } = require("analysis/dispatch.js");
+        const { cancelOppTurnPrecompute } = require("automation/precompute.js");
+        const { toggleAutoQueue } = require("automation/auto-queue.js");
+        const { updateLocalSettingsUI } = require("ui/theme.js");
+        const { updateUI } = require("ui/update-ui.js");
+        const { checkPerfPresetDeviation } = require("ui/bind-local-modal.js");
+
+        const getEvtXY = (ev) => {
+            if (ev?.touches?.length) return { x: ev.touches[0].clientX, y: ev.touches[0].clientY };
+            if (ev?.changedTouches?.length) return { x: ev.changedTouches[0].clientX, y: ev.changedTouches[0].clientY };
+            return { x: ev?.clientX || 0, y: ev?.clientY || 0 };
+        };
+        const bindUnifiedDrag = (el, onStart, onDrag, onEnd) => {
+            if (!el) return;
+            const startHandler = (e) => {
+                if (!e.isTrusted || e._sfSim) return;
+                if (e.type === "mousedown" && e.button !== 0) return;
+                if (e.type === "touchstart" && e.touches?.length > 1) return;
+                const pt = getEvtXY(e);
+                if (onStart(e, pt) === false) return;
+                if (e.cancelable) e.preventDefault();
+                state._uiDragging = true;
+                const isTouch = e.type === "touchstart";
+                const mvEv = isTouch ? "touchmove" : "mousemove";
+                const upEv = isTouch ? "touchend" : "mouseup";
+                const cnEv = isTouch ? "touchcancel" : null;
+                const moveFn = (mv) => {
+                    if (!mv.isTrusted || mv._sfSim) return;
+                    if (isTouch && mv.cancelable) mv.preventDefault();
+                    onDrag(mv, getEvtXY(mv));
+                };
+                const endFn = (up) => {
+                    if (up && (!up.isTrusted || up._sfSim) && up.type !== "blur") return;
+                    window.removeEventListener(mvEv, moveFn, true);
+                    window.removeEventListener(upEv, endFn, true);
+                    window.removeEventListener("blur", endFn, true);
+                    if (cnEv) window.removeEventListener(cnEv, endFn, true);
+                    state._uiDragging = false;
+                    state._activeDragMove = null;
+                    state._activeDragEnd = null;
+                    if (onEnd) onEnd(up, getEvtXY(up));
+                };
+                startHandler._sfOwn = true;
+                moveFn._sfOwn = true;
+                endFn._sfOwn = true;
+                state._activeDragMove = moveFn;
+                state._activeDragEnd = endFn;
+                window.addEventListener(mvEv, moveFn, { passive: false, capture: true });
+                window.addEventListener(upEv, endFn, true);
+                window.addEventListener("blur", endFn, true);
+                if (cnEv) window.addEventListener(cnEv, endFn, true);
+            };
+            startHandler._sfOwn = true;
+            el.addEventListener("mousedown", startHandler);
+            el.addEventListener("touchstart", startHandler, { passive: false });
+        };
+
+        function bindSettingControl(el, key, type = "val") {
+            if (!el) return;
+            el.addEventListener(type === "chk" ? "change" : "input", (e) => {
+                let val = type === "chk" ? e.target.checked : type === "num" ? parseFloat(e.target.value) : e.target.value;
+                if (type === "num") {
+                    if (Number.isNaN(val)) return;
+                    if (key === "depth") {
+                        const maxD = parseInt(state.ui.inpDepth?.max) || 25;
+                        val = Math.min(maxD, Math.max(1, Math.round(val)));
+                    } else if (key === "minDelay" || key === "maxDelay") {
+                        val = Math.min(180, Math.max(0, val));
+                        if (String(e.target.value) !== "" && parseFloat(e.target.value) !== val) e.target.value = val;
+                    } else if (key === "autoQueueDelay") {
+                        val = Math.min(60, Math.max(1, Math.round(val)));
+                        if (String(e.target.value) !== "" && parseInt(e.target.value, 10) !== val) e.target.value = val;
+                    }
+                }
+                saveSetting(key, val);
+                if (key === "autoMove" && val === true) triggerAutoMove();
+                if (key === "autoQueue") toggleAutoQueue();
+                if (key === "scrambleMode" && !val) cancelOppTurnPrecompute();
+                if (key === "showEvalBar") {
+                    if (val) EvalBar.create();
+                    else EvalBar.destroy();
+                }
+                if (key === "showPVArrows") {
+                    if (val && !settings.silentMode) PV.update(state.currentPV);
+                    else PV.clear();
+                }
+                if (key === "showMultiBest") {
+                    if (state.ui.rowMultiBestCount) state.ui.rowMultiBestCount.style.display = val ? "flex" : "none";
+                    if (state.ui.rowMultiBestMode) state.ui.rowMultiBestMode.style.display = val ? "flex" : "none";
+                    if (val && !settings.silentMode) {
+                        if (isMaiaLocalActive()) initGraderEngine();
+                        if (state.lastCandidates?.length) MultiBest.update(state.lastCandidates, state.lastSentFEN);
+                    } else {
+                        MultiBest.clear();
+                        if (!settings.moveGrading) destroyGraderEngine();
+                    }
+                }
+
+                if (key === "silentMode") {
+                    if (val) {
+                        Visuals.removeByType('bestmove');
+                        Visuals.removeByType('analysis');
+                        PV.clear();
+                        GhostBoard.clear();
+                        PromoVisual.clear();
+                        MultiBest.clear();
+                        DefenseVisual.clear();
+                        SimCursor.hide();
+                        GradeVisual.clear();
+                        EvalBar.destroy();
+                    } else {
+                        if (state.currentBestMove) Visuals.add(state.currentBestMove, 'bestmove');
+                        if (settings.showPVArrows) PV.update(state.currentPV);
+                        if (settings.showMultiBest && state.lastCandidates?.length) MultiBest.update(state.lastCandidates, state.lastSentFEN);
+                        DefenseVisual.update(state.lastSeenFEN);
+                        PromoVisual.draw();
+                        const curPt = state._simMouse || state._lastMouse;
+                        if (isSimMouseOn() && curPt) SimCursor.move(curPt.x, curPt.y, false);
+                        if (settings.moveGrading) GradeVisual.sync();
+                        if (settings.showEvalBar && !isStreamerHideOverlays()) EvalBar.create();
+                    }
+                }
+                if (key === "humanMode") {
+                    if (!val && !settings.autoSkill && state._humanForcedFullStrength && settings.engineMode === "local" && state.localEngine && state.engineStatus === "ready" && getEngineById(settings.localModelId).format !== "onnx") {
+                        state._humanForcedFullStrength = false;
+                        sendEngineInitCommands(settings.localModelId);
+                    }
+                    if (typeof state._renderAutoSkillSlider === "function") state._renderAutoSkillSlider(true);
+                    updateLocalSettingsUI();
+                }
+                if (key === "moveGrading") {
+                    if (val) {
+                        initGraderEngine();
+                        OpeningBook.ensureLoaded();
+                        if (state.lastSeenFEN) enqueueGraderFen(state.lastSeenFEN, true);
+                        if (settings.showMultiBest && state.lastCandidates?.length && state.lastSentFEN === state.lastSeenFEN) {
+                            MultiBest.queueCandidates(state.lastCandidates, state.lastSentFEN);
+                        }
+                    } else {
+                        GradeVisual.clear();
+                        state.lastGrade = null;
+                        state.lastUserGrade = null;
+                        state.lastOppGrade = null;
+                        state.pendingGrades = [];
+                        state.graderQueue = [];
+                        state.graderCandQueue = [];
+                        if (!settings.autoSkill && !(settings.showMultiBest && isMaiaLocalActive())) destroyGraderEngine();
+                    }
+                }
+
+                if (["depth", "autoTimeMgmt", "moveGrading", "showMultiBest", "showPVArrows", "autoPremove"].includes(key)) {
+                    checkPerfPresetDeviation(key);
+                }
+                updateUI();
+            });
+        };
+
+        Object.assign(exports, { getEvtXY, bindUnifiedDrag, bindSettingControl });
+    });
+
+    // --- module: ui/bind-local-modal.js ---
+    __BC.define("ui/bind-local-modal.js", function (module, exports, require) {
+        const { getEngineById } = require("engines/registry.js");
+        const { state, settings } = require("core/state.js");
+        const { saveSetting, saveModelSetting, loadModelSettings } = require("core/storage.js");
+        const { ChessMini } = require("chess/chess-mini.js");
+        const { GradeVisual } = require("visuals/grade-promo-visuals.js");
+        const { DefenseVisual } = require("visuals/tactical-overlays.js");
+        const { PV, MultiBest } = require("visuals/pv-multibest.js");
+        const { setEngineStatus } = require("engines/engine-core.js");
+        const { openCache, readCache, cancelActiveLocalDownloads } = require("engines/cache-download.js");
+        const { destroyGraderEngine } = require("engines/grader.js");
+        const { loadLocalEngine, reinstallEngine, uninstallEngine } = require("engines/loader.js");
+        const { cancelHoverMove } = require("automation/hover-premove.js");
+        const { cancelOppTurnPrecompute } = require("automation/precompute.js");
+        const { openModalOv, closeModalOv, syncLocalSettingsInputs, updateLocalSettingsUI } = require("ui/theme.js");
+        const { syncAllUI, updateUI } = require("ui/update-ui.js");
+
+        function checkPerfPresetDeviation(changedKey) {
+            const cur = settings.localPerfPreset || "standard";
+            if (cur === "custom") return;
+            const m = getEngineById(settings.localModelId || "sf19_lite");
+            const defHash = m.defaults?.hashMB ?? 64;
+            let deviated = false;
+            if (cur === "low") {
+                deviated = Boolean(
+                    (m.format !== "onnx" && settings.depth > 15) ||
+                    (m.format !== "onnx" && changedKey === "depth" && state._lowPresetDepth !== undefined && settings.depth !== state._lowPresetDepth) ||
+                    (m.hasHash && settings.localHashMB !== 16) ||
+                    settings.moveGrading ||
+                    (changedKey === "gradeDepth" && settings.gradeDepth !== 12) ||
+                    settings.showMultiBest ||
+                    settings.showPVArrows ||
+                    settings.pieceDefenseDisplay !== "off" ||
+                    settings.autoPremove ||
+                    !settings.autoTimeMgmt
+                );
+            } else if (cur === "standard") {
+                deviated = Boolean(
+                    (m.format !== "onnx" && settings.depth !== Math.min(18, m.maxDepth)) ||
+                    (m.hasHash && settings.localHashMB !== defHash) ||
+                    settings.moveGrading ||
+                    settings.gradeDepth !== 15 ||
+                    settings.gradeOrder !== "silent" ||
+                    settings.showMultiBest ||
+                    settings.showPVArrows ||
+                    settings.pieceDefenseDisplay !== "off" ||
+                    !settings.autoTimeMgmt
+                );
+            } else if (cur === "high") {
+                if (changedKey === "localHashMB" && m.hasHash && settings.localHashMB !== Math.max(64, defHash)) deviated = true;
+                if (m.format !== "onnx" && changedKey === "depth" && settings.depth < Math.min(18, m.maxDepth)) deviated = true;
+                if (changedKey === "gradeDepth" && settings.gradeDepth < 15) deviated = true;
+            }
+            if (deviated) {
+                saveSetting("localPerfPreset", "custom");
+                updateLocalSettingsUI();
+                updateUI();
+            }
+        };
+
+        function bindLocalModal(shadow) {
+            state.ui.localBtn.onclick = () => {
+                loadModelSettings(settings.localModelId);
+                syncLocalSettingsInputs();
+                updateLocalSettingsUI();
+                openModalOv(state.ui.localModalOv);
+            };
+            state.ui.localModalClose.onclick = () => closeModalOv(state.ui.localModalOv);
+            if (state.ui.modalOv) {
+                state.ui.modalOv.onclick = (e) => { if (e.target === state.ui.modalOv) closeModalOv(state.ui.modalOv); };
+            }
+            if (state.ui.localModalOv) {
+                state.ui.localModalOv.onclick = (e) => { if (e.target === state.ui.localModalOv) closeModalOv(state.ui.localModalOv); };
+            }
+
+            shadow.getElementById("btnLocalInstall").onclick   = () => { loadLocalEngine(true); updateLocalSettingsUI(); };
+            shadow.getElementById("btnLocalReinstall").onclick = () => reinstallEngine();
+            shadow.getElementById("btnLocalUninstall").onclick = () => { if (confirm("Uninstall local engine and clear cache?")) uninstallEngine(); };
+            const inpSrvUrl = shadow.getElementById("inpLocalServerUrl");
+            const chkSrvDir = shadow.getElementById("chkLocalServerDirect");
+            if (inpSrvUrl) {
+                inpSrvUrl.oninput = (e) => {
+                    saveSetting("localServerUrl", String(e.target.value || "").trim().replace(/\/+$/, ""));
+                    updateLocalSettingsUI();
+                };
+                inpSrvUrl.onchange = (e) => {
+                    saveSetting("localServerUrl", String(e.target.value || "").trim().replace(/\/+$/, ""));
+                    e.target.value = settings.localServerUrl;
+                    updateLocalSettingsUI();
+                };
+            }
+            if (chkSrvDir) {
+                chkSrvDir.onchange = (e) => {
+                    saveSetting("localServerDirect", e.target.checked);
+                    updateLocalSettingsUI();
+                };
+            }
+            const btnExpFile = shadow.getElementById("btnLocalExportFile");
+            const btnImpFile = shadow.getElementById("btnLocalImportFile");
+            const inpImpFile = shadow.getElementById("inpLocalImportFile");
+            if (btnExpFile) {
+                btnExpFile.onclick = () => {
+                    const m = getEngineById(settings.localModelId || "sf19_lite");
+                    const isOnnx = m.format === "onnx";
+                    const key = isOnnx ? (m.cacheKey + "_onnx") : (m.format === "wasm" ? (m.cacheKey + "_wasm") : m.cacheKey);
+                    const fname = isOnnx ? `${m.cacheKey}.onnx` : (m.format === "wasm" ? `${m.cacheKey}.wasm` : `${m.cacheKey}.js`);
+                    openCache((_, db) => {
+                        if (!db) return;
+                        readCache(db, key, (__, data) => {
+                            if (!data) { alert("Model not yet downloaded in this container. Click Install / Launch first."); return; }
+                            const blob = new Blob([data], { type: "application/octet-stream" });
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement("a");
+                            a.href = url; a.download = fname; a.click();
+                            setTimeout(() => URL.revokeObjectURL(url), 2500);
+                        });
+                    });
+                };
+            }
+            if (btnImpFile && inpImpFile) {
+                btnImpFile.onclick = () => inpImpFile.click();
+                inpImpFile.onchange = async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    const m = getEngineById(settings.localModelId || "sf19_lite");
+                    const buf = await file.arrayBuffer();
+                    const bytes = new Uint8Array(buf);
+                    const key = m.format === "onnx" ? (m.cacheKey + "_onnx") : (m.format === "wasm" ? (m.cacheKey + "_wasm") : m.cacheKey);
+                    openCache((_, db) => {
+                        if (!db) return;
+                        try {
+                            const tx = db.transaction("engines", "readwrite");
+                            tx.objectStore("engines").put(m.format === "asmjs" ? new TextDecoder().decode(bytes) : bytes, key);
+                            tx.oncomplete = () => {
+                                updateLocalSettingsUI();
+                                loadLocalEngine(true);
+                            };
+                            tx.onerror = () => {
+                                setEngineStatus("error", "IndexedDB write failed (quota exceeded?). Use Shared Folder instead.");
+                                updateLocalSettingsUI();
+                            };
+                        } catch (err) {
+                            setEngineStatus("error", err?.message || "IndexedDB write failed");
+                            updateLocalSettingsUI();
+                        }
+                    });
+                };
+            }
+
+            const sendOpt = (name, val) => {
+                if (!state.localEngine) return;
+                const m = getEngineById(settings.localModelId || "sf19_lite");
+                if (m.format === "onnx") return;
+                try { state.localEngine.postMessage(`setoption name ${name} value ${val}`); } catch (_) {}
+            };
+            const ms = (key, val) => saveModelSetting(key, val);
+
+            const applyLocalPerfPreset = (preset) => {
+                const m = getEngineById(settings.localModelId || "sf19_lite");
+                const defHash = m.defaults?.hashMB ?? 64;
+                saveSetting("localPerfPreset", preset);
+                if (preset === "low") {
+                    if (m.format !== "onnx" && settings.depth > 15) {
+                        saveSetting("depth", 15);
+                        if (state.ui.inpDepth) state.ui.inpDepth.value = 15;
+                    }
+                    state._lowPresetDepth = settings.depth;
+                    if (m.hasHash) { ms("localHashMB", 16); sendOpt("Hash", 16); }
+                    saveSetting("moveGrading", false);
+                    saveSetting("gradeDepth", 12);
+                    saveSetting("showMultiBest", false);
+                    saveSetting("showPVArrows", false);
+                    saveSetting("showDefenseBoxes", false);
+                    saveSetting("showThreatArrows", false);
+                    saveSetting("showPinOverlays", false);
+                    saveSetting("pieceDefenseDisplay", "off");
+                    saveSetting("autoPremove", false);
+                    saveSetting("autoTimeMgmt", true);
+                    cancelOppTurnPrecompute();
+                    cancelHoverMove();
+                    PV.clear();
+                    MultiBest.clear();
+                    DefenseVisual.clear();
+                    GradeVisual.clear();
+                    state.lastGrade = null; state.lastUserGrade = null; state.lastOppGrade = null;
+                    state.pendingGrades = []; state.graderQueue = []; state.graderCandQueue = [];
+                    if (!settings.autoSkill) destroyGraderEngine();
+                } else if (preset === "standard") {
+                    if (m.format !== "onnx") {
+                        const stdD = Math.min(18, m.maxDepth);
+                        saveSetting("depth", stdD);
+                        if (state.ui.inpDepth) state.ui.inpDepth.value = stdD;
+                    }
+                    if (m.hasHash) { ms("localHashMB", defHash); sendOpt("Hash", defHash); }
+                    saveSetting("moveGrading", false);
+                    saveSetting("gradeDepth", 15);
+                    saveSetting("gradeOrder", "silent");
+                    saveSetting("showMultiBest", false);
+                    saveSetting("showPVArrows", false);
+                    saveSetting("showDefenseBoxes", false);
+                    saveSetting("showThreatArrows", false);
+                    saveSetting("showPinOverlays", false);
+                    saveSetting("pieceDefenseDisplay", "off");
+                    saveSetting("autoTimeMgmt", true);
+                    if (state._hoverState && state._hoverState.oppFen) {
+                        try {
+                            if (new ChessMini(state._hoverState.oppFen).genLegalMoves().length !== 1) cancelHoverMove();
+                        } catch (_) {}
+                    }
+                    PV.clear();
+                    MultiBest.clear();
+                    DefenseVisual.clear();
+                    GradeVisual.clear();
+                    state.lastGrade = null; state.lastUserGrade = null; state.lastOppGrade = null;
+                    state.pendingGrades = []; state.graderQueue = []; state.graderCandQueue = [];
+                    if (!settings.autoSkill) destroyGraderEngine();
+                } else if (preset === "high") {
+                    const highHash = Math.max(64, defHash);
+                    if (m.hasHash && settings.localHashMB < highHash) {
+                        ms("localHashMB", highHash);
+                        sendOpt("Hash", highHash);
+                    }
+                    if ((parseInt(settings.gradeDepth, 10) || 15) < 15) saveSetting("gradeDepth", 15);
+                }
+                syncAllUI();
+                updateLocalSettingsUI();
+                updateUI();
+            };
+
+            const perfPresetSel = shadow.getElementById("selLocalPerfPreset");
+            if (perfPresetSel) {
+                perfPresetSel.onchange = (e) => applyLocalPerfPreset(e.target.value);
+            }
+
+            const localModelSel = shadow.getElementById("localModelSel");
+            localModelSel.onchange = (e) => {
+                const newId = e.target.value;
+                state._localDlGen = (state._localDlGen || 0) + 1;
+                cancelActiveLocalDownloads();
+                if (state.localEngine) {
+                    try { state.localEngine.terminate(); } catch(_) {}
+                    state.localEngine = null;
+                }
+                state.engineLoadingInProgress = false;
+                state._wasmBlockedByCsp = false;
+                state._cspSwitchAttempted = false;
+                state._workerCrashTimes = [];
+                state._lobbyStandby = false;
+                saveSetting("localModelId", newId);
+                loadModelSettings(newId);
+                const m = getEngineById(newId);
+                if (m.format !== "onnx") {
+                    const maxCap = settings.localPerfPreset === "low" ? Math.min(15, m.maxDepth) : m.maxDepth;
+                    if (settings.depth > maxCap) {
+                        saveSetting("depth", maxCap);
+                    } else if (settings.localPerfPreset === "standard") {
+                        saveSetting("depth", Math.min(18, m.maxDepth));
+                    } else if (settings.localPerfPreset === "low" && settings.depth < 2) {
+                        saveSetting("depth", Math.min(15, m.maxDepth));
+                    }
+                    if (state.ui.inpDepth) state.ui.inpDepth.value = settings.depth;
+                }
+                if (settings.localPerfPreset === "low" && m.hasHash) saveModelSetting("localHashMB", 16, newId);
+                syncLocalSettingsInputs();
+                if (typeof state._renderAutoSkillSlider === "function") state._renderAutoSkillSlider(true);
+                setEngineStatus("not_installed", "");
+                updateLocalSettingsUI();
+                updateUI();
+                loadLocalEngine(true);
+            };
+
+            syncLocalSettingsInputs();
+            updateLocalSettingsUI();
+
+            shadow.getElementById("localHashMB").onchange = (e) => {
+                const v = Math.min(2048, Math.max(1, parseInt(e.target.value) || 64));
+                e.target.value = v;
+                ms("localHashMB", v); sendOpt("Hash", v);
+                checkPerfPresetDeviation("localHashMB");
+            };
+            shadow.getElementById("localMoveOverhead").oninput = (e) => {
+                const raw = parseInt(e.target.value, 10);
+                const v = Number.isNaN(raw) ? 100 : Math.max(0, raw);
+                ms("localMoveOverhead", v); sendOpt("Move Overhead", v);
+            };
+            const skillNum   = shadow.getElementById("localSkillLevel");
+            const skillRange = shadow.getElementById("localSkillLevelRange");
+            const applySkill = (v) => { ms("localSkillLevel", v); sendOpt("Skill Level", v); };
+            skillNum.oninput   = (e) => { const v = Math.min(20, Math.max(0, parseInt(e.target.value)||0)); skillRange.value = v; applySkill(v); };
+            skillRange.oninput = (e) => { skillNum.value = e.target.value; applySkill(parseInt(e.target.value)); };
+
+            const limitChk = shadow.getElementById("localLimitStrength");
+            const eloRow   = shadow.getElementById("localEloRow");
+            const eloInp   = shadow.getElementById("localElo");
+            limitChk.onchange = (e) => {
+                ms("localLimitStrength", e.target.checked);
+                eloRow.style.display = e.target.checked ? "flex" : "none";
+                sendOpt("UCI_LimitStrength", e.target.checked);
+            };
+            eloInp.oninput = (e) => {
+                const v = Math.min(3190, Math.max(1320, parseInt(e.target.value)||1320));
+                ms("localElo", v); sendOpt("UCI_Elo", v);
+            };
+            shadow.getElementById("localShowWDL").onchange = (e) => {
+                ms("localShowWDL", e.target.checked); sendOpt("UCI_ShowWDL", e.target.checked);
+            };
+            shadow.getElementById("localMinThinkingTime").oninput = (e) => {
+                const raw = parseInt(e.target.value, 10);
+                const v = Number.isNaN(raw) ? 20 : Math.max(0, raw);
+                ms("localMinThinkTime", v); sendOpt("Minimum Thinking Time", v);
+            };
+            const maiaEloNum   = shadow.getElementById("localMaiaElo");
+            const maiaEloRange = shadow.getElementById("localMaiaEloRange");
+            if (maiaEloNum && maiaEloRange) {
+                maiaEloNum.oninput = (e) => {
+                    const v = Math.min(2600, Math.max(600, parseInt(e.target.value, 10) || 1500));
+                    maiaEloRange.value = v;
+                    ms("localMaiaElo", v);
+                };
+                maiaEloRange.oninput = (e) => {
+                    const v = parseInt(e.target.value, 10) || 1500;
+                    maiaEloNum.value = v;
+                    ms("localMaiaElo", v);
+                };
+            }
+            const maiaTempEl  = shadow.getElementById("localMaiaTemp");
+            const maiaTempLbl = shadow.getElementById("localMaiaTempLbl");
+            if (maiaTempEl) {
+                maiaTempEl.oninput = (e) => {
+                    const v = Math.min(1.5, Math.max(0, parseFloat(e.target.value) || 0));
+                    if (maiaTempLbl) maiaTempLbl.textContent = v.toFixed(1);
+                    ms("localMaiaTemp", v);
+                };
+            }
+            const maiaTopPEl  = shadow.getElementById("localMaiaTopP");
+            const maiaTopPLbl = shadow.getElementById("localMaiaTopPLbl");
+            if (maiaTopPEl) {
+                maiaTopPEl.oninput = (e) => {
+                    const v = Math.min(1.0, Math.max(0.1, parseFloat(e.target.value) || 0.95));
+                    if (maiaTopPLbl) maiaTopPLbl.textContent = v.toFixed(2);
+                    ms("localMaiaTopP", v);
+                };
+            }
+
+        }
+
+        Object.assign(exports, { bindLocalModal, checkPerfPresetDeviation });
+    });
+
+    // --- module: ui/bind-studio.js ---
+    __BC.define("ui/bind-studio.js", function (module, exports, require) {
+        const { settings } = require("core/state.js");
+        const { saveSetting } = require("core/storage.js");
+        const { PIECE_PRESETS, BOARD_PRESETS, MOUSE_PRESETS, SOUND_PACKS, PieceMods, BoardMods, MouseMods, SoundMods } = require("features/studio-mods.js");
+        const { openModalOv, closeModalOv } = require("ui/theme.js");
+
+        function bindStudioModal(shadow) {
+            const studioOv = shadow.getElementById("studioModalOv");
+            const btnStudio = shadow.getElementById("btnStudio");
+            const gSt = (id) => shadow.getElementById(id);
+            const syncStudioInputs = () => {
+                const setV = (id, v) => { const e = gSt(id); if (e) e.value = v; };
+                const setC = (id, v) => { const e = gSt(id); if (e) e.checked = Boolean(v); };
+                setC("pmEnabled", settings.pmEnabled); setV("pmPreset", settings.pmPreset); setV("pmStyle", settings.pmStyle);
+                setV("pmWhiteFill", settings.pmWhiteFill); setV("pmWhiteStroke", settings.pmWhiteStroke);
+                setV("pmBlackFill", settings.pmBlackFill); setV("pmBlackStroke", settings.pmBlackStroke);
+                setV("pmScale", settings.pmScale); if (gSt("lblPmScale")) gSt("lblPmScale").textContent = settings.pmScale + "%";
+                setV("pmWhiteOpacity", settings.pmWhiteOpacity); if (gSt("lblPmWOp")) gSt("lblPmWOp").textContent = settings.pmWhiteOpacity + "%";
+                setV("pmBlackOpacity", settings.pmBlackOpacity); if (gSt("lblPmBOp")) gSt("lblPmBOp").textContent = settings.pmBlackOpacity + "%";
+                setV("pmShadowBlur", settings.pmShadowBlur); if (gSt("lblPmSh")) gSt("lblPmSh").textContent = settings.pmShadowBlur + "px";
+                setV("pmShadowColor", settings.pmShadowColor); setV("pmWhiteGlow", settings.pmWhiteGlow); setV("pmBlackGlow", settings.pmBlackGlow);
+                setV("pmHue", settings.pmHue); if (gSt("lblPmHue")) gSt("lblPmHue").textContent = settings.pmHue + "°";
+                setV("pmSaturate", settings.pmSaturate); setV("pmBrightness", settings.pmBrightness); setV("pmContrast", settings.pmContrast); setV("pmAnimMs", settings.pmAnimMs);
+                setC("bmEnabled", settings.bmEnabled); setV("bmPreset", settings.bmPreset);
+                setV("bmLightColor", settings.bmLightColor); setV("bmDarkColor", settings.bmDarkColor);
+                setV("bmTexture", settings.bmTexture); setV("bmTexStrength", settings.bmTexStrength); if (gSt("lblBmTex")) gSt("lblBmTex").textContent = settings.bmTexStrength + "%";
+                setV("bmLastMoveColor", settings.bmLastMoveColor); setV("bmLastMoveOpacity", settings.bmLastMoveOpacity); if (gSt("lblBmLm")) gSt("lblBmLm").textContent = settings.bmLastMoveOpacity + "%";
+                setV("bmCheckColor", settings.bmCheckColor); setV("bmBorderWidth", settings.bmBorderWidth); if (gSt("lblBmBw")) gSt("lblBmBw").textContent = settings.bmBorderWidth + "px";
+                setV("bmBorderColor", settings.bmBorderColor); setV("bmRadius", settings.bmRadius); setV("bmTileBevel", settings.bmTileBevel);
+                setV("bmCoordsMode", settings.bmCoordsMode); setV("bmCoordsColor", settings.bmCoordsColor);
+                setV("bmBrightness", settings.bmBrightness); setV("bmContrast", settings.bmContrast); setV("bmSaturate", settings.bmSaturate);
+                setV("mmPreset", settings.mmPreset); setV("mmShape", settings.mmShape);
+                setV("mmSize", settings.mmSize); setV("mmOpacity", settings.mmOpacity);
+                setV("mmColor", settings.mmColor); setV("mmStroke", settings.mmStroke);
+                setC("mmRingEnabled", settings.mmRingEnabled); setV("mmRingColor", settings.mmRingColor); setV("mmRingSize", settings.mmRingSize);
+                setC("mmTrailEnabled", settings.mmTrailEnabled); setV("mmTrailStyle", settings.mmTrailStyle); setV("mmTrailColor", settings.mmTrailColor);
+                setV("mmTrailWidth", settings.mmTrailWidth); setV("mmTrailFadeMs", settings.mmTrailFadeMs); setC("mmClickRipple", settings.mmClickRipple);
+                setV("mmSpeedMult", settings.mmSpeedMult); if (gSt("lblMmSpd")) gSt("lblMmSpd").textContent = Number(settings.mmSpeedMult).toFixed(2) + "x";
+                setV("mmArcMult", settings.mmArcMult); if (gSt("lblMmArc")) gSt("lblMmArc").textContent = Math.round(settings.mmArcMult * 100) + "%";
+                setV("mmHandedness", settings.mmHandedness); setV("mmOvershootRate", settings.mmOvershootRate);
+                setV("mmTremorMult", settings.mmTremorMult); setV("mmDwellMult", settings.mmDwellMult);
+                setV("mmAttemptMult", settings.mmAttemptMult); setV("mmIdleFreq", settings.mmIdleFreq); setV("mmPreAimRate", settings.mmPreAimRate);
+                setV("smPack", settings.smPack); setV("smVolume", settings.smVolume); if (gSt("lblSmVol")) gSt("lblSmVol").textContent = settings.smVolume + "%";
+                setV("smPitch", settings.smPitch); if (gSt("lblSmPitch")) gSt("lblSmPitch").textContent = Number(settings.smPitch).toFixed(2) + "x";
+                setV("smWarmth", settings.smWarmth); setV("smReverb", settings.smReverb);
+                ["Move","Capture","Check","Castle","Promo","Start","End","LowTime","BestReady"].forEach(ev => setC(`smEvt${ev}`, settings[`smEvt${ev}`]));
+            };
+            if (gSt("pmPreset")) gSt("pmPreset").innerHTML = Object.entries(PIECE_PRESETS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
+            if (gSt("bmPreset")) gSt("bmPreset").innerHTML = Object.entries(BOARD_PRESETS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
+            if (gSt("mmPreset")) gSt("mmPreset").innerHTML = Object.entries(MOUSE_PRESETS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
+            if (gSt("smPack")) gSt("smPack").innerHTML = SOUND_PACKS.map(p => `<option value="${p.id}">${p.label}</option>`).join("");
+            if (btnStudio && studioOv) btnStudio.onclick = () => openModalOv(studioOv, syncStudioInputs);
+            if (gSt("studioModalClose")) gSt("studioModalClose").onclick = () => closeModalOv(studioOv);
+            if (studioOv) studioOv.onclick = (e) => { if (e.target === studioOv) closeModalOv(studioOv); };
+            shadow.querySelectorAll("#studioTabs .seg-btn").forEach(btn => {
+                btn.onclick = () => {
+                    const tab = btn.dataset.stab;
+                    shadow.querySelectorAll("#studioTabs .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.stab === tab));
+                    shadow.querySelectorAll(".st-pane").forEach(p => { p.style.display = p.id === `stPane${tab[0].toUpperCase() + tab.slice(1)}` ? "flex" : "none"; });
+                };
+            });
+            if (gSt("pmPreset")) gSt("pmPreset").onchange = (e) => {
+                const p = PIECE_PRESETS[e.target.value];
+                saveSetting("pmPreset", e.target.value);
+                if (p) {
+                    saveSetting("pmEnabled", p.enabled);
+                    if (p.enabled) {
+                        saveSetting("pmStyle", p.style); saveSetting("pmWhiteFill", p.wF); saveSetting("pmWhiteStroke", p.wS);
+                        saveSetting("pmBlackFill", p.bF); saveSetting("pmBlackStroke", p.bS); saveSetting("pmScale", p.scale);
+                        saveSetting("pmWhiteOpacity", p.wOp); saveSetting("pmBlackOpacity", p.bOp); saveSetting("pmShadowBlur", p.shB);
+                        saveSetting("pmShadowColor", p.shC); saveSetting("pmWhiteGlow", p.wG); saveSetting("pmBlackGlow", p.bG);
+                        saveSetting("pmHue", p.hue); saveSetting("pmSaturate", p.sat); saveSetting("pmBrightness", p.bri); saveSetting("pmContrast", p.con);
+                    }
+                }
+                syncStudioInputs(); PieceMods.apply();
+            };
+            if (gSt("bmPreset")) gSt("bmPreset").onchange = (e) => {
+                const b = BOARD_PRESETS[e.target.value];
+                saveSetting("bmPreset", e.target.value);
+                if (b) {
+                    saveSetting("bmEnabled", b.enabled);
+                    if (b.enabled) {
+                        saveSetting("bmLightColor", b.light); saveSetting("bmDarkColor", b.dark); saveSetting("bmTexture", b.tex);
+                        saveSetting("bmTexStrength", b.texS); saveSetting("bmLastMoveColor", b.lm); saveSetting("bmLastMoveOpacity", b.lmOp);
+                        saveSetting("bmCheckColor", b.chk); saveSetting("bmBorderWidth", b.bw); saveSetting("bmBorderColor", b.bc);
+                        saveSetting("bmRadius", b.rad); saveSetting("bmTileBevel", b.bev); saveSetting("bmCoordsColor", b.coordCol);
+                    }
+                }
+                syncStudioInputs(); BoardMods.apply();
+            };
+            if (gSt("mmPreset")) gSt("mmPreset").onchange = (e) => {
+                const m = MOUSE_PRESETS[e.target.value];
+                saveSetting("mmPreset", e.target.value);
+                if (m) {
+                    saveSetting("mmShape", m.shape); saveSetting("mmSize", m.size); saveSetting("mmColor", m.col); saveSetting("mmStroke", m.strk);
+                    saveSetting("mmOpacity", m.op); saveSetting("mmRingEnabled", m.rOn); saveSetting("mmRingColor", m.rCol); saveSetting("mmRingSize", m.rSz);
+                    saveSetting("mmTrailEnabled", m.tOn); saveSetting("mmTrailStyle", m.tSty); saveSetting("mmTrailColor", m.tCol);
+                    saveSetting("mmTrailWidth", m.tW); saveSetting("mmTrailFadeMs", m.tFade); saveSetting("mmClickRipple", m.rip);
+                    saveSetting("mmSpeedMult", m.spd); saveSetting("mmArcMult", m.arc); saveSetting("mmHandedness", m.hand);
+                    saveSetting("mmOvershootRate", m.over); saveSetting("mmTremorMult", m.trem); saveSetting("mmDwellMult", m.dwell);
+                    saveSetting("mmIdleFreq", m.idle); saveSetting("mmPreAimRate", m.pre); saveSetting("mmAttemptMult", m.att);
+                }
+                syncStudioInputs(); MouseMods.applyStyle();
+            };
+            const bindSt = (id, key, type, onApply) => {
+                const el = gSt(id);
+                if (!el) return;
+                el.addEventListener(type === "chk" || type === "sel" ? "change" : "input", (e) => {
+                    const v = type === "chk" ? e.target.checked : (type === "num" ? parseFloat(e.target.value) : e.target.value);
+                    if (type === "num" && Number.isNaN(v)) return;
+                    saveSetting(key, v);
+                    syncStudioInputs();
+                    if (onApply) onApply(v);
+                });
+            };
+            [
+                ["pmEnabled","pmEnabled","chk",()=>PieceMods.apply()], ["pmStyle","pmStyle","sel",()=>PieceMods.apply()],
+                ["pmWhiteFill","pmWhiteFill","val",()=>PieceMods.apply()], ["pmWhiteStroke","pmWhiteStroke","val",()=>PieceMods.apply()],
+                ["pmBlackFill","pmBlackFill","val",()=>PieceMods.apply()], ["pmBlackStroke","pmBlackStroke","val",()=>PieceMods.apply()],
+                ["pmScale","pmScale","num",()=>PieceMods.apply()], ["pmWhiteOpacity","pmWhiteOpacity","num",()=>PieceMods.apply()],
+                ["pmBlackOpacity","pmBlackOpacity","num",()=>PieceMods.apply()], ["pmShadowBlur","pmShadowBlur","num",()=>PieceMods.apply()],
+                ["pmShadowColor","pmShadowColor","val",()=>PieceMods.apply()], ["pmWhiteGlow","pmWhiteGlow","num",()=>PieceMods.apply()],
+                ["pmBlackGlow","pmBlackGlow","num",()=>PieceMods.apply()], ["pmHue","pmHue","num",()=>PieceMods.apply()],
+                ["pmSaturate","pmSaturate","num",()=>PieceMods.apply()], ["pmBrightness","pmBrightness","num",()=>PieceMods.apply()],
+                ["pmContrast","pmContrast","num",()=>PieceMods.apply()], ["pmAnimMs","pmAnimMs","num",()=>PieceMods.apply()],
+                ["bmEnabled","bmEnabled","chk",()=>BoardMods.apply()], ["bmLightColor","bmLightColor","val",()=>BoardMods.apply()],
+                ["bmDarkColor","bmDarkColor","val",()=>BoardMods.apply()], ["bmTexture","bmTexture","sel",()=>BoardMods.apply()],
+                ["bmTexStrength","bmTexStrength","num",()=>BoardMods.apply()], ["bmLastMoveColor","bmLastMoveColor","val",()=>BoardMods.apply()],
+                ["bmLastMoveOpacity","bmLastMoveOpacity","num",()=>BoardMods.apply()], ["bmCheckColor","bmCheckColor","val",()=>BoardMods.apply()],
+                ["bmBorderWidth","bmBorderWidth","num",()=>BoardMods.apply()], ["bmBorderColor","bmBorderColor","val",()=>BoardMods.apply()],
+                ["bmRadius","bmRadius","num",()=>BoardMods.apply()], ["bmTileBevel","bmTileBevel","num",()=>BoardMods.apply()],
+                ["bmCoordsMode","bmCoordsMode","sel",()=>BoardMods.apply()], ["bmCoordsColor","bmCoordsColor","val",()=>BoardMods.apply()],
+                ["bmBrightness","bmBrightness","num",()=>BoardMods.apply()], ["bmContrast","bmContrast","num",()=>BoardMods.apply()],
+                ["bmSaturate","bmSaturate","num",()=>BoardMods.apply()],
+                ["mmShape","mmShape","sel",()=>MouseMods.applyStyle()], ["mmSize","mmSize","num",()=>MouseMods.applyStyle()],
+                ["mmOpacity","mmOpacity","num",()=>MouseMods.applyStyle()], ["mmColor","mmColor","val",()=>MouseMods.applyStyle()],
+                ["mmStroke","mmStroke","val",()=>MouseMods.applyStyle()], ["mmRingEnabled","mmRingEnabled","chk",()=>MouseMods.applyStyle()],
+                ["mmRingColor","mmRingColor","val",()=>MouseMods.applyStyle()], ["mmRingSize","mmRingSize","num",()=>MouseMods.applyStyle()],
+                ["mmTrailEnabled","mmTrailEnabled","chk"], ["mmTrailStyle","mmTrailStyle","sel"],
+                ["mmTrailColor","mmTrailColor","val"], ["mmTrailWidth","mmTrailWidth","num"], ["mmTrailFadeMs","mmTrailFadeMs","num"],
+                ["mmClickRipple","mmClickRipple","chk"], ["mmSpeedMult","mmSpeedMult","num"], ["mmArcMult","mmArcMult","num"],
+                ["mmHandedness","mmHandedness","sel",()=>MouseMods.applyStyle()], ["mmOvershootRate","mmOvershootRate","num"],
+                ["mmTremorMult","mmTremorMult","num"], ["mmDwellMult","mmDwellMult","num"], ["mmAttemptMult","mmAttemptMult","num"],
+                ["mmIdleFreq","mmIdleFreq","sel"], ["mmPreAimRate","mmPreAimRate","num"],
+                ["smPack","smPack","sel",()=>SoundMods.play("move")], ["smVolume","smVolume","num"], ["smPitch","smPitch","num"],
+                ["smWarmth","smWarmth","num"], ["smReverb","smReverb","num"],
+                ["smEvtMove","smEvtMove","chk"], ["smEvtCapture","smEvtCapture","chk"], ["smEvtCheck","smEvtCheck","chk"],
+                ["smEvtCastle","smEvtCastle","chk"], ["smEvtPromo","smEvtPromo","chk"], ["smEvtStart","smEvtStart","chk"],
+                ["smEvtEnd","smEvtEnd","chk"], ["smEvtLowTime","smEvtLowTime","chk"], ["smEvtBestReady","smEvtBestReady","chk"]
+            ].forEach(args => bindSt(...args));
+            shadow.querySelectorAll("[data-sndtest]").forEach(btn => {
+                btn.onclick = (e) => { e.preventDefault(); e.stopPropagation(); SoundMods.play(btn.dataset.sndtest, settings.smPack === "off" ? "wood" : settings.smPack); };
+            });
+            PieceMods.apply(); BoardMods.apply(); MouseMods.applyStyle();
+        }
+
+        Object.assign(exports, { bindStudioModal });
+    });
+
+    // --- module: ui/bind-advanced-ui.js ---
+    __BC.define("ui/bind-advanced-ui.js", function (module, exports, require) {
+        const { state, DEFAULT_SETTINGS, settings } = require("core/state.js");
+        const { saveSetting } = require("core/storage.js");
+        const { GameHistory } = require("features/game-history.js");
+        const { PlayerOpeningBook } = require("chess/player-openings.js");
+        const { OpeningRepertoire } = require("chess/openings-repertoire.js");
+        const { GhostBoard } = require("visuals/ghost-board.js");
+        const { applyTheme, applyAdvancedUI, applyMenuAnimations, triggerTransientAnim, openModalOv, closeModalOv, applyMenuPosition, PANEL_LAYOUT_DEFAULTS, getPanelMinWidth, getLayoutStoredSize } = require("ui/theme.js");
+        const { t, escapeHtml } = require("i18n/index.js");
+
+        function bindAdvancedUi(shadow) {
+            const HIDEABLE_PANEL_ITEMS = [
+                { id: "verBadge",     k: "hpVerBadge",     sel: "#scriptVerBadge" },
+                { id: "hdrStudio",    k: "studio",         sel: "#btnStudio" },
+                { id: "hdrHistory",   k: "history",        sel: "#btnHistory" },
+                { id: "hdrMusic",     k: "music",          sel: "#btnMusic" },
+                { id: "hdrLang",      k: "language",       sel: "#btnLang" },
+                { id: "hdrDiscord",   fixed: "Discord",    sel: "#btnDiscord" },
+                { id: "bestMoveCard", k: "hpBestMoveCard", sel: "#heroGrid > .hero-card:nth-child(1)" },
+                { id: "liveEvalCard", k: "hpLiveEvalCard", sel: "#heroGrid > .hero-card:nth-child(2)" },
+                { id: "sessionBar",   k: "hpSessionBar",   sel: "#sessionMiniBar" },
+                { id: "gradeBanner",  k: "hpGradeBanner",  sel: "#gradeBanner" },
+                { id: "delayLabel",   k: "hpDelayLabel",   sel: "#delayDisplay" },
+                { id: "autoFallback", k: "autoSwitch",     sel: "#rowAutoFallback" },
+                { id: "autoTime",     k: "autoTime",       sel: "#rowAutoTime, #clockDisplay" },
+                { id: "openingBook",  k: "openingBook",    sel: "#rowOpeningBook" },
+                { id: "openingsBtn",  k: "openingsLbl",    sel: "#rowOpeningsBtn" },
+
+                { id: "scrambleMode", k: "scrambleMode",   sel: "#rowScrambleMode, #rowScrambleOpts" },
+                { id: "engineFocus",  k: "engineFocus",    sel: "#rowFocus, #lblFocusNote, #rowFocusCustom" },
+                { id: "autoSkill",    k: "autoSkill",      sel: "#rowAutoSkill, #rowAutoSkillOpts" },
+                { id: "silentMode",   k: "silentMode",     sel: "#chkSilentRow" },
+                { id: "evalBar",      k: "evalBar",        sel: "#chkEvalBarRow" },
+                { id: "uiKeybind",    k: "toggleUiKey",    sel: "#rowUiKeybind" },
+                { id: "streamerMode", k: "streamerMode",   sel: "#chkStreamerRow, #rowStreamerOpts" },
+                { id: "analyzeBtn",   k: "analyzePos",     sel: "#btnAnalyze" },
+                { id: "localBtn",     k: "localEngines",   sel: "#localBtn" }
+            ];
+            const applyHiddenPanelItems = () => {
+                const hm = settings.hiddenPanelItems || {};
+                let rules = "";
+                let hiddenCnt = 0;
+                for (const item of HIDEABLE_PANEL_ITEMS) {
+                    if (hm[item.id]) {
+                        hiddenCnt++;
+                        rules += `${item.sel.split(",").map(s => `#enginePanel ${s.trim()}`).join(", ")} { display: none !important; }\n`;
+                    }
+                }
+                if (hm.bestMoveCard && hm.liveEvalCard) rules += "#enginePanel #heroGrid { display: none !important; }\n";
+                if (hm.analyzeBtn && hm.localBtn) rules += "#enginePanel .btn-stack { display: none !important; }\n";
+                let styleEl = shadow.getElementById("sf-hidden-panel-css");
+                if (!styleEl) {
+                    styleEl = document.createElement("style");
+                    styleEl.id = "sf-hidden-panel-css";
+                    shadow.appendChild(styleEl);
+                }
+                styleEl.textContent = rules;
+                const btnHide = shadow.getElementById("btnHidePanelItems");
+                if (btnHide) btnHide.textContent = `${t("customizeShort")} (${hiddenCnt} ${t("hiddenShort")})`;
+            };
+            const renderHideItemsList = () => {
+                const list = shadow.getElementById("hideItemsList");
+                if (!list) return;
+                const hm = settings.hiddenPanelItems || {};
+                list.innerHTML = HIDEABLE_PANEL_ITEMS.map(item => `
+                    <label class="switch-row" style="padding:3px 8px; border-radius:6px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                        <span style="font-size:11px;">${escapeHtml(item.fixed || t(item.k))}</span>
+                        <input type="checkbox" data-hideitem="${item.id}" ${hm[item.id] ? "checked" : ""}>
+                        <span class="switch-pill"></span>
+                    </label>
+                `).join("");
+                list.querySelectorAll("[data-hideitem]").forEach(inp => {
+                    inp.onchange = (e) => {
+                        const next = { ...(settings.hiddenPanelItems || {}), [e.target.dataset.hideitem]: e.target.checked };
+                        saveSetting("hiddenPanelItems", next);
+                        applyHiddenPanelItems();
+                    };
+                });
+            };
+            state._applyHiddenPanelItems = applyHiddenPanelItems;
+            state._renderHideItemsList = renderHideItemsList;
+            if (shadow.getElementById("btnHidePanelItems")) {
+                shadow.getElementById("btnHidePanelItems").onclick = () => openModalOv(state.ui.hideItemsModalOv, renderHideItemsList);
+            }
+            if (shadow.getElementById("hideItemsModalClose")) shadow.getElementById("hideItemsModalClose").onclick = () => closeModalOv(state.ui.hideItemsModalOv);
+            if (state.ui.hideItemsModalOv) state.ui.hideItemsModalOv.onclick = (e) => { if (e.target === state.ui.hideItemsModalOv) closeModalOv(state.ui.hideItemsModalOv); };
+            if (shadow.getElementById("btnHideShowAll")) shadow.getElementById("btnHideShowAll").onclick = () => {
+                saveSetting("hiddenPanelItems", {});
+                applyHiddenPanelItems();
+                renderHideItemsList();
+            };
+            if (shadow.getElementById("btnHideMinimal")) shadow.getElementById("btnHideMinimal").onclick = () => {
+                const minMap = { verBadge: true, hdrStudio: true, hdrHistory: true, hdrMusic: true, hdrLang: true, hdrDiscord: true, sessionBar: true, delayLabel: true, autoFallback: true, openingBook: true, engineFocus: true, autoSkill: true, uiKeybind: true, streamerMode: true };
+                saveSetting("hiddenPanelItems", minMap);
+                applyHiddenPanelItems();
+                renderHideItemsList();
+            };
+            applyHiddenPanelItems();
+            GameHistory.loadAll(() => GameHistory.refreshSessionUI());
+            GhostBoard.ensureListener();
+            OpeningRepertoire.bindUI();
+            if (settings.playerBookEnabled) PlayerOpeningBook.ensureLoaded();
+
+            shadow.querySelectorAll("#segScramblePm .seg-btn").forEach(btn => {
+                btn.onclick = () => {
+                    const m = btn.dataset.scrpm === "fullsend" ? "fullsend" : "smart";
+                    saveSetting("scramblePremoveMode", m);
+                    shadow.querySelectorAll("#segScramblePm .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.scrpm === m));
+                };
+            });
+            if (state.ui.chkGhostBoard) {
+                state.ui.chkGhostBoard.onchange = (e) => {
+                    saveSetting("showGhostBoard", e.target.checked);
+                    if (state.ui.rowGhostPlies) state.ui.rowGhostPlies.style.display = e.target.checked ? "flex" : "none";
+                    if (state.ui.rowGhostOpacity) state.ui.rowGhostOpacity.style.display = e.target.checked ? "flex" : "none";
+                    if (!e.target.checked) GhostBoard.clear();
+                };
+            }
+            if (state.ui.inpGhostPlies) {
+                state.ui.inpGhostPlies.oninput = (e) => {
+                    const v = Math.min(6, Math.max(2, parseInt(e.target.value, 10) || 4));
+                    saveSetting("ghostBoardPlies", v);
+                    if (state.ui.lblGhostPlies) state.ui.lblGhostPlies.textContent = (v / 2).toFixed(1) + " " + t("mvShort");
+                };
+            }
+            if (state.ui.inpGhostOpacity) {
+                state.ui.inpGhostOpacity.oninput = (e) => {
+                    const v = Math.min(0.9, Math.max(0.25, parseFloat(e.target.value) || 0.65));
+                    saveSetting("ghostBoardOpacity", v);
+                    if (state.ui.lblGhostOpacity) state.ui.lblGhostOpacity.textContent = Math.round(v * 100) + "%";
+                };
+            }
+
+
+            const applyPanelLayout = (fmt) => {
+                const layout = PANEL_LAYOUT_DEFAULTS[fmt] ? fmt : "double";
+                saveSetting("panelLayout", layout);
+                state.ui.panel.dataset.layout = layout;
+                const sz = getLayoutStoredSize(layout);
+                state.ui.panel.style.minWidth = getPanelMinWidth(layout) + "px";
+                if (!state.ui.panel.classList.contains("minified")) {
+                    state.ui.panel.style.width = sz.w;
+                    state.ui.panel.style.height = sz.h;
+                }
+                if (state.ui.segPanelLayout) {
+                    state.ui.segPanelLayout.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.layout === layout));
+                }
+                applyMenuPosition();
+            };
+            if (state.ui.segPanelLayout) {
+                state.ui.segPanelLayout.querySelectorAll(".seg-btn").forEach(btn => {
+                    btn.onclick = () => applyPanelLayout(btn.dataset.layout);
+                });
+            }
+            const applyUiPreset = (preset) => {
+                const val = preset === "advanced" ? "advanced" : "basic";
+                saveSetting("uiPreset", val);
+                if (state.ui.segUiPreset) {
+                    state.ui.segUiPreset.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.uipreset === val));
+                }
+                if (state.ui.btnAdvUi) state.ui.btnAdvUi.classList.toggle("active", val === "advanced");
+                applyAdvancedUI();
+            };
+            if (state.ui.segUiPreset) {
+                state.ui.segUiPreset.querySelectorAll(".seg-btn").forEach(btn => {
+                    btn.onclick = () => applyUiPreset(btn.dataset.uipreset);
+                });
+            }
+            const applyMenuAnimLevel = (lvl) => {
+                const val = (lvl === "medium" || lvl === "high") ? lvl : "low";
+                saveSetting("menuAnimationLevel", val);
+                if (state.ui.segMenuAnim) {
+                    state.ui.segMenuAnim.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.animlvl === val));
+                }
+                applyMenuAnimations();
+                if (val === "medium" || val === "high") {
+                    triggerTransientAnim(state.ui.panel, "sf-preview-pop", 340, true);
+                    triggerTransientAnim(state.ui.modal, "sf-preview-pop", 340);
+                }
+            };
+            if (state.ui.segMenuAnim) {
+                state.ui.segMenuAnim.querySelectorAll(".seg-btn").forEach(btn => {
+                    btn.onclick = () => applyMenuAnimLevel(btn.dataset.animlvl);
+                });
+            }
+            if (state.ui.btnAdvUi) {
+                state.ui.btnAdvUi.onclick = () => {
+                    if (settings.uiPreset !== "advanced") applyUiPreset("advanced");
+                    openModalOv(state.ui.advUiModalOv);
+                };
+            }
+            if (state.ui.advUiModalClose) state.ui.advUiModalClose.onclick = () => closeModalOv(state.ui.advUiModalOv);
+            if (state.ui.advUiModalOv) state.ui.advUiModalOv.onclick = (e) => { if (e.target === state.ui.advUiModalOv) closeModalOv(state.ui.advUiModalOv); };
+
+            const syncAdvControls = () => {
+                const g = (id) => shadow.getElementById(id);
+                if (g("advAccentColor")) g("advAccentColor").value = settings.advAccentColor || "#58a6ff";
+                if (g("advAccentHex")) g("advAccentHex").value = settings.advAccentColor || "#58a6ff";
+                if (g("advCardStyle")) g("advCardStyle").value = settings.advCardStyle || "glass";
+                if (g("advGradientBg")) g("advGradientBg").checked = settings.advGradientBg !== false;
+                if (g("advRadius")) g("advRadius").value = settings.advRadius ?? 14;
+                if (g("lblAdvRadius")) g("lblAdvRadius").textContent = (settings.advRadius ?? 14) + "px";
+                if (g("advBlur")) g("advBlur").value = settings.advBlur ?? 22;
+                if (g("lblAdvBlur")) g("lblAdvBlur").textContent = (settings.advBlur ?? 22) + "px";
+                if (g("advGlow")) g("advGlow").value = settings.advGlow ?? 55;
+                if (g("lblAdvGlow")) g("lblAdvGlow").textContent = (settings.advGlow ?? 55) + "%";
+                if (g("advDensity")) g("advDensity").value = settings.advDensity || "normal";
+                if (g("advFontScale")) g("advFontScale").value = settings.advFontScale ?? 100;
+                if (g("lblAdvFontScale")) g("lblAdvFontScale").textContent = (settings.advFontScale ?? 100) + "%";
+                if (g("advHeaderStyle")) g("advHeaderStyle").value = settings.advHeaderStyle || "gradient";
+                if (g("advScorePillStyle")) g("advScorePillStyle").value = settings.advScorePillStyle || "tinted";
+                if (g("advAnimations")) g("advAnimations").checked = settings.advAnimations !== false;
+            };
+            const bindAdv = (id, key, type, suffix = "", lblId = null) => {
+                const el = shadow.getElementById(id);
+                if (!el) return;
+                el.addEventListener(type === "chk" || type === "sel" ? "change" : "input", (e) => {
+                    const v = type === "chk" ? e.target.checked : type === "num" ? parseInt(e.target.value, 10) : e.target.value;
+                    saveSetting(key, v);
+                    if (lblId) { const l = shadow.getElementById(lblId); if (l) l.textContent = v + suffix; }
+                    applyAdvancedUI();
+                });
+            };
+            const advCol = shadow.getElementById("advAccentColor");
+            const advHex = shadow.getElementById("advAccentHex");
+            if (advCol) advCol.oninput = (e) => {
+                saveSetting("advAccentColor", e.target.value);
+                if (advHex) advHex.value = e.target.value;
+                applyAdvancedUI();
+            };
+            if (advHex) advHex.oninput = (e) => {
+                if (/^#?[0-9A-F]{6}$/i.test(e.target.value)) {
+                    const hx = e.target.value.startsWith("#") ? e.target.value : "#" + e.target.value;
+                    saveSetting("advAccentColor", hx);
+                    if (advCol) advCol.value = hx;
+                    applyAdvancedUI();
+                }
+            };
+            bindAdv("advCardStyle", "advCardStyle", "sel");
+            bindAdv("advGradientBg", "advGradientBg", "chk");
+            bindAdv("advRadius", "advRadius", "num", "px", "lblAdvRadius");
+            bindAdv("advBlur", "advBlur", "num", "px", "lblAdvBlur");
+            bindAdv("advGlow", "advGlow", "num", "%", "lblAdvGlow");
+            bindAdv("advDensity", "advDensity", "sel");
+            bindAdv("advFontScale", "advFontScale", "num", "%", "lblAdvFontScale");
+            bindAdv("advHeaderStyle", "advHeaderStyle", "sel");
+            bindAdv("advScorePillStyle", "advScorePillStyle", "sel");
+            bindAdv("advAnimations", "advAnimations", "chk");
+            shadow.querySelectorAll(".skin-btn").forEach(btn => {
+                btn.onclick = () => {
+                    const skins = {
+                        cyber:   { acc: "#38bdf8", glow: 65, card: "glass", dark: true },
+                        emerald: { acc: "#3fb950", glow: 55, card: "glass", dark: true },
+                        violet:  { acc: "#a78bfa", glow: 70, card: "neon",  dark: true },
+                        ember:   { acc: "#fb923c", glow: 60, card: "elevated", dark: true },
+                        frost:   { acc: "#2563eb", glow: 35, card: "glass", dark: false }
+                    };
+                    const sk = skins[btn.dataset.skin];
+                    if (!sk) return;
+                    saveSetting("advAccentColor", sk.acc);
+                    saveSetting("advGlow", sk.glow);
+                    saveSetting("advCardStyle", sk.card);
+                    if (sk.dark) {
+                        saveSetting("themeBg", "rgba(15, 19, 24, 0.94)");
+                        saveSetting("themeText", "#f0f6fc");
+                        saveSetting("themeBorder", "rgba(255, 255, 255, 0.12)");
+                    } else {
+                        saveSetting("themeBg", "rgba(255, 255, 255, 0.96)");
+                        saveSetting("themeText", "#111827");
+                        saveSetting("themeBorder", "rgba(0, 0, 0, 0.15)");
+                    }
+                    syncAdvControls();
+                    applyTheme();
+                };
+            });
+            const btnAdvReset = shadow.getElementById("btnAdvReset");
+            if (btnAdvReset) {
+                btnAdvReset.onclick = () => {
+                    ["advAccentColor","advCardStyle","advGradientBg","advRadius","advBlur","advGlow","advDensity","advFontScale","advHeaderStyle","advAnimations","advScorePillStyle"]
+                        .forEach(k => saveSetting(k, DEFAULT_SETTINGS[k]));
+                    syncAdvControls();
+                    applyAdvancedUI();
+                };
+            }
+            syncAdvControls();
+            const setMainTab = (tab) => {
+                state.activeMainTab = tab;
+                state.ui.panel.dataset.tab = tab;
+                if (state.ui.tabEngine) state.ui.tabEngine.classList.toggle("active", tab === "engine");
+                if (state.ui.tabFeatures) state.ui.tabFeatures.classList.toggle("active", tab === "features");
+                const tgt = state.ui.panel?.querySelector(tab === "features" ? ".col-features" : ".col-engine");
+                triggerTransientAnim(tgt, "sf-tab-enter", 280);
+            };
+            if (state.ui.tabEngine) state.ui.tabEngine.onclick = () => setMainTab("engine");
+            if (state.ui.tabFeatures) state.ui.tabFeatures.onclick = () => setMainTab("features");
+
+        }
+
+        Object.assign(exports, { bindAdvancedUi });
+    });
+
+    // --- module: ui/bind-visuals-modal.js ---
+    __BC.define("ui/bind-visuals-modal.js", function (module, exports, require) {
+        const { state, settings } = require("core/state.js");
+        const { hexToRgb, rgbToHsl } = require("core/colors.js");
+        const { getActiveDepth, isSimMouseOn, isSilentOn, getActiveGame } = require("core/config.js");
+        const { getSiteKey, gmSave, saveSetting } = require("core/storage.js");
+        const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
+        const { Visuals } = require("visuals/visual-manager.js");
+        const { SimCursor } = require("visuals/sim-cursor.js");
+        const { GRADE_META, CUSTOM_GRADE_DEFS, getCustomGradeCount, gradeBadgeInnerHtml, isMaiaLocalActive, GradeVisual, PromoVisual } = require("visuals/grade-promo-visuals.js");
+        const { syncTacticalDisplaySetting, DefenseVisual } = require("visuals/tactical-overlays.js");
+        const { PV, resetGradeTally, buildCandidatesFromMultiPV, MultiBest } = require("visuals/pv-multibest.js");
+        const { GhostBoard } = require("visuals/ghost-board.js");
+        const { EvalBar } = require("visuals/eval-bar.js");
+        const { destroyGraderEngine, initGraderEngine, pumpGraderQueue, enqueueGraderFen, computeAndShowGrade, getActiveTimelineAndIdx, refreshGradesForTimeline } = require("engines/grader.js");
+        const { analyze, isUserTurn } = require("analysis/dispatch.js");
+        const { syncColor, applyTheme, openModalOv, closeModalOv, applyMenuPosition, applyTallyPositionAndSize } = require("ui/theme.js");
+        const { scheduleEnforceBounds, updateUI } = require("ui/update-ui.js");
+        const { t, escapeHtml } = require("i18n/index.js");
+        const { bindUnifiedDrag, bindSettingControl: bind } = require("ui/bind-helpers.js");
+        const { checkPerfPresetDeviation } = require("ui/bind-local-modal.js");
+
+        function bindVisualsModal(shadow) {
+            const durSlider = shadow.getElementById("visDuration");
+            const durText = shadow.getElementById("visDurationText");
+            const rowFade = shadow.getElementById("rowFadeOut");
+            const chkFade = shadow.getElementById("chkFadeOut");
+
+            const initDur = Math.min(5, Math.max(0, parseFloat(settings.visualDuration) || 0));
+            durSlider.value = initDur;
+            chkFade.checked = settings.visualFadeOut;
+            const updateDurUI = () => {
+                const secs = Math.min(5, Math.max(0, Math.round((parseFloat(durSlider.value) || 0) * 10) / 10));
+                saveSetting("visualDuration", secs);
+                if (secs <= 0) {
+                    durText.innerText = "0.0s";
+                    if (rowFade) rowFade.style.display = "none";
+                } else {
+                    durText.innerText = secs.toFixed(1) + "s";
+                    if (rowFade) rowFade.style.display = "flex";
+                }
+            };
+            durSlider.oninput = updateDurUI;
+            chkFade.onchange = (e) => saveSetting("visualFadeOut", e.target.checked);
+            const chkPersist = shadow.getElementById("chkPersist");
+            if (chkPersist) { chkPersist.checked = settings.highlightPersist; chkPersist.onchange = (e) => saveSetting("highlightPersist", e.target.checked); }
+            updateDurUI();
+
+            if (settings.visualType === "boxes") saveSetting("visualType", "arrow");
+            state.ui.visType.onchange = (e) => {
+                saveSetting("visualType", e.target.value);
+                const hideCol = (settings.visualType === "nativeArrow" || settings.visualType === "none");
+                const rowDur = shadow.getElementById("rowDuration");
+                const sectColor = shadow.getElementById("sectHighlightColor");
+                if (rowDur) rowDur.style.display = settings.visualType === "none" ? "none" : "flex";
+                if (sectColor) sectColor.style.display = hideCol ? "none" : "flex";
+                if (state.ui.rowOutlineWidth) state.ui.rowOutlineWidth.style.display = settings.visualType === "outline" ? "flex" : "none";
+                updateDurUI();
+                Visuals.removeByType('bestmove');
+                if (state.currentBestMove && settings.visualType !== "none") Visuals.add(state.currentBestMove, 'bestmove');
+            };
+            state.ui.visType.value = settings.visualType;
+            if (state.ui.inpOutlineW) {
+                state.ui.inpOutlineW.oninput = (e) => {
+                    const v = Math.min(6, Math.max(1, parseFloat(e.target.value) || 2));
+                    saveSetting("outlineWidth", v);
+                    if (state.ui.lblOutlineW) state.ui.lblOutlineW.textContent = v + "px";
+                    if (settings.visualType === "outline" && state.currentBestMove) {
+                        Visuals.removeByType('bestmove');
+                        Visuals.add(state.currentBestMove, 'bestmove');
+                    }
+                };
+            }
+            if (state.ui.chkCompactMode) {
+                state.ui.chkCompactMode.onchange = (e) => {
+                    saveSetting("compactMode", e.target.checked);
+                    if (state.ui.panel) state.ui.panel.dataset.compact = e.target.checked ? "true" : "false";
+                    applyMenuPosition();
+                };
+            }
+            if (state.ui.chkPanicOverlays) {
+                state.ui.chkPanicOverlays.onchange = (e) => {
+                    saveSetting("panicHideOverlays", e.target.checked);
+                    refreshOverlayVis();
+                };
+            }
+
+            state.ui.btnThemeDark.onclick = () => {
+                settings.themeBg = "rgba(15, 19, 24, 0.94)";
+                settings.themeText = "#f0f6fc";
+                settings.themeBorder = "rgba(255, 255, 255, 0.12)";
+                settings.themePrimary = "#2ea043";
+                settings.menuOpacity = 0.94;
+                saveSetting("themeBg", settings.themeBg);
+                saveSetting("themeText", settings.themeText);
+                saveSetting("themeBorder", settings.themeBorder);
+                saveSetting("themePrimary", settings.themePrimary);
+                saveSetting("menuOpacity", settings.menuOpacity);
+                if (state.ui.inpMenuOp) state.ui.inpMenuOp.value = settings.menuOpacity;
+                if (state.ui.lblMenuOp) state.ui.lblMenuOp.innerText = Math.round(settings.menuOpacity * 100) + "%";
+                applyTheme();
+            };
+            state.ui.btnThemeLight.onclick = () => {
+                settings.themeBg = "rgba(255, 255, 255, 0.96)";
+                settings.themeText = "#111827";
+                settings.themeBorder = "rgba(0, 0, 0, 0.15)";
+                settings.themePrimary = "#1a7f37";
+                settings.menuOpacity = 0.96;
+                saveSetting("themeBg", settings.themeBg);
+                saveSetting("themeText", settings.themeText);
+                saveSetting("themeBorder", settings.themeBorder);
+                saveSetting("themePrimary", settings.themePrimary);
+                saveSetting("menuOpacity", settings.menuOpacity);
+                if (state.ui.inpMenuOp) state.ui.inpMenuOp.value = settings.menuOpacity;
+                if (state.ui.lblMenuOp) state.ui.lblMenuOp.innerText = Math.round(settings.menuOpacity * 100) + "%";
+                applyTheme();
+            };
+
+            state.ui.inpMenuOp.oninput = (e) => {
+                const op = parseFloat(e.target.value);
+                saveSetting("menuOpacity", op);
+                state.ui.lblMenuOp.innerText = Math.round(op * 100) + "%";
+                applyTheme();
+            };
+
+            bind(state.ui.inpDepth, "depth", "num");
+            bind(state.ui.chkAutoTime, "autoTimeMgmt", "chk");
+            bind(state.ui.chkAutoFallback, "autoFallback", "chk");
+            bind(state.ui.chkRun, "autoRun", "chk");
+            bind(state.ui.chkSilent, "silentMode", "chk");
+            const refreshOverlayVis = () => {
+                if (isStreamerHideOverlays() || settings.silentMode) {
+                    Visuals.removeByType('bestmove');
+                    Visuals.removeByType('analysis');
+                    PV.clear();
+                    GhostBoard.clear();
+                    MultiBest.clear();
+                    DefenseVisual.clear();
+                    PromoVisual.clear();
+                    SimCursor.hide();
+                } else {
+                    if (state.currentBestMove) Visuals.add(state.currentBestMove, 'bestmove');
+                    if (settings.showPVArrows) PV.update(state.currentPV);
+                    if (settings.showMultiBest && state.lastCandidates?.length) MultiBest.update(state.lastCandidates, state.lastSentFEN);
+                    DefenseVisual.update(state.lastSeenFEN);
+                    PromoVisual.draw();
+                    if (isSimMouseOn() && state._lastMouse) SimCursor.move(state._lastMouse.x, state._lastMouse.y, false);
+                }
+                if (isStreamerHideOverlays()) {
+                    GradeVisual.clear();
+                    EvalBar.destroy();
+                } else {
+                    if (settings.moveGrading) GradeVisual.sync();
+                    if (settings.showEvalBar) EvalBar.create();
+                }
+            };
+            state._refreshOverlayVis = refreshOverlayVis;
+
+            bind(state.ui.chkGrade, "moveGrading", "chk");
+            if (state.ui.inpGradeDepth) {
+                state.ui.inpGradeDepth.addEventListener("change", (e) => {
+                    const v = Math.min(20, Math.max(10, parseInt(e.target.value, 10) || 15));
+                    e.target.value = v;
+                    saveSetting("gradeDepth", v);
+                    checkPerfPresetDeviation("gradeDepth");
+                    state.gradeSnapshots = {};
+                    if (settings.moveGrading && state.lastSeenFEN) enqueueGraderFen(state.lastSeenFEN);
+                });
+            }
+            if (state.ui.selGradeOrder) {
+                state.ui.selGradeOrder.onchange = (e) => {
+                    saveSetting("gradeOrder", e.target.value);
+                    checkPerfPresetDeviation("gradeOrder");
+                    if (e.target.value === "priority" && settings.moveGrading) pumpGraderQueue();
+                };
+            }
+            if (state.ui.selGradeDisplay) {
+                state.ui.selGradeDisplay.onchange = (e) => {
+                    saveSetting("gradeDisplay", e.target.value);
+                    GradeVisual.sync();
+                    updateUI();
+                };
+            }
+            const updateGradeVariantsBtn = () => {
+                if (!state.ui.btnGradeVariants) return;
+                const cnt = getCustomGradeCount();
+                state.ui.btnGradeVariants.textContent = cnt === 0
+                    ? t("gvStandard")
+                    : `${t("gvCustom")} (${cnt}/${CUSTOM_GRADE_DEFS.length})`;
+            };
+            const renderGradeVariantsModal = () => {
+                const list = shadow.getElementById("gradeVariantsList");
+                if (!list) return;
+                const cg = settings.customGrades || {};
+                list.innerHTML = CUSTOM_GRADE_DEFS.map(def => {
+                    const m = GRADE_META[def.code];
+                    const on = Boolean(cg[def.code]);
+                    const trLbl = t("grade_" + m.code);
+                    const lbl = (trLbl && trLbl !== "grade_" + m.code) ? trLbl : m.label;
+                    const trDesc = t("gvDesc_" + def.code);
+                    const desc = (trDesc && trDesc !== "gvDesc_" + def.code) ? trDesc : def.desc;
+                    return `
+                        <label class="gv-card ${on ? "active" : ""}" data-gv="${def.code}">
+                            <span class="gv-badge" style="background:${m.color};">${gradeBadgeInnerHtml(m, 12)}</span>
+                            <span class="gv-info">
+                                <span class="gv-name">${escapeHtml(lbl)} <span style="opacity:0.6; font-family:monospace; font-size:10px;">${escapeHtml(m.symbol)}</span></span>
+                                <span class="gv-desc">${escapeHtml(desc)}</span>
+                            </span>
+                            <input type="checkbox" data-gvchk="${def.code}" ${on ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                    `;
+                }).join("");
+                list.querySelectorAll("[data-gvchk]").forEach(inp => {
+                    inp.onchange = (e) => {
+                        const code = e.target.dataset.gvchk;
+                        const next = { ...(settings.customGrades || {}), [code]: e.target.checked };
+                        saveSetting("customGrades", next);
+                        e.target.closest(".gv-card")?.classList.toggle("active", e.target.checked);
+                        updateGradeVariantsBtn();
+                        regradeCurrentTimeline();
+                    };
+                });
+            };
+            state._updateGradeVariantsBtn = updateGradeVariantsBtn;
+            state._renderGradeVariantsModal = renderGradeVariantsModal;
+            const regradeCurrentTimeline = () => {
+                if (!settings.moveGrading) return;
+                const { timeline, idx } = getActiveTimelineAndIdx();
+                state.gradesByMoveKey = {};
+                if (timeline && timeline.length > 1) {
+                    for (let i = 1; i < timeline.length; i++) {
+                        const e = timeline[i];
+                        if (e?.prevFen && e?.mvInfo?.uci && state.gradeSnapshots[e.prevFen] && state.gradeSnapshots[e.fen]) {
+                            computeAndShowGrade(e.prevFen, e.fen, e.mvInfo);
+                        }
+                    }
+                    refreshGradesForTimeline(timeline, idx);
+                    GradeVisual.sync();
+                }
+                if (settings.showMultiBest && MultiBest.cands.length) MultiBest.draw();
+                updateUI();
+            };
+            if (state.ui.selGradeEngine) {
+                state.ui.selGradeEngine.onchange = (e) => {
+                    const val = e.target.value === "sf19_full" ? "sf19_full" : "sf19_lite";
+                    saveSetting("gradeEngine", val);
+                    state.gradeSnapshots = {};
+                    state.gradesByMoveKey = {};
+                    state.lastGrade = null;
+                    state.lastUserGrade = null;
+                    state.lastOppGrade = null;
+                    state.gradeTally = resetGradeTally();
+                    destroyGraderEngine();
+                    if (settings.moveGrading) {
+                        initGraderEngine();
+                        if (state.lastSeenFEN) enqueueGraderFen(state.lastSeenFEN, true);
+                    }
+                    updateUI();
+                };
+            }
+            if (state.ui.btnGradeVariants) {
+                state.ui.btnGradeVariants.onclick = () => {
+                    openModalOv(state.ui.gradeVariantsModalOv, () => renderGradeVariantsModal());
+                };
+            }
+            if (state.ui.gradeVariantsModalClose) state.ui.gradeVariantsModalClose.onclick = () => closeModalOv(state.ui.gradeVariantsModalOv);
+            if (state.ui.gradeVariantsModalOv) state.ui.gradeVariantsModalOv.onclick = (e) => { if (e.target === state.ui.gradeVariantsModalOv) closeModalOv(state.ui.gradeVariantsModalOv); };
+            const setCustomGradePreset = (codes) => {
+                const next = {};
+                for (const c of codes) next[c] = true;
+                saveSetting("customGrades", next);
+                renderGradeVariantsModal();
+                updateGradeVariantsBtn();
+                regradeCurrentTimeline();
+            };
+            if (shadow.getElementById("btnGvStandard")) shadow.getElementById("btnGvStandard").onclick = () => setCustomGradePreset([]);
+            if (shadow.getElementById("btnGvCommunity")) shadow.getElementById("btnGvCommunity").onclick = () => setCustomGradePreset(["genius", "checkmate", "onlyMove", "novelty", "theoryPlus", "interesting", "lucky", "botez", "mouseSlip", "superBlunder"]);
+            if (shadow.getElementById("btnGvAll")) shadow.getElementById("btnGvAll").onclick = () => setCustomGradePreset(CUSTOM_GRADE_DEFS.map(d => d.code));
+            updateGradeVariantsBtn();
+
+            bind(state.ui.chkPV, "showPVArrows", "chk");
+            bind(state.ui.chkMultiBest, "showMultiBest", "chk");
+            if (state.ui.inpMultiBestCount) {
+                state.ui.inpMultiBestCount.oninput = (e) => {
+                    const v = Math.min(5, Math.max(1, parseInt(e.target.value, 10) || 3));
+                    saveSetting("multiBestCount", v);
+                    if (state.ui.lblMultiBestCount) state.ui.lblMultiBestCount.textContent = v;
+                    if (settings.showMultiBest && !isSilentOn()) {
+                        if (state.localMultiPV && Object.keys(state.localMultiPV).length && state.lastSentFEN) {
+                            state.lastCandidates = buildCandidatesFromMultiPV(state.localMultiPV, state.lastSentFEN, state.currentBestMove);
+                            MultiBest.update(state.lastCandidates, state.lastSentFEN);
+                        } else if (state.lastCandidates?.length) {
+                            MultiBest.update(state.lastCandidates, state.lastSentFEN);
+                        }
+                        if (!state.isThinking && !isMaiaLocalActive() && !(settings.engineMode !== "local" && state.activeCloudApi !== "chessapi") && isUserTurn(getActiveGame()) && (state.lastCandidates?.length || 0) < v) {
+                            analyze(getActiveDepth(), null, true);
+                        }
+                    }
+                };
+            }
+            if (state.ui.selMultiBestMode) {
+                state.ui.selMultiBestMode.onchange = (e) => {
+                    saveSetting("multiBestBadgeMode", e.target.value);
+                    if (settings.showMultiBest && !settings.silentMode) {
+                        if (e.target.value !== "rank" && state.lastCandidates?.length && state.lastSentFEN) {
+                            MultiBest.queueCandidates(state.lastCandidates, state.lastSentFEN);
+                        }
+                        MultiBest.draw();
+                    }
+                };
+            }
+
+            const onTacticalToggle = () => {
+                syncTacticalDisplaySetting();
+                if (state.ui.rowPinScope) state.ui.rowPinScope.style.display = settings.showPinOverlays ? "flex" : "none";
+                checkPerfPresetDeviation("pieceDefenseDisplay");
+                DefenseVisual.update(state.lastSeenFEN);
+                updateUI();
+            };
+            if (state.ui.chkDefBoxes) {
+                state.ui.chkDefBoxes.onchange = (e) => {
+                    saveSetting("showDefenseBoxes", e.target.checked);
+                    onTacticalToggle();
+                };
+            }
+            if (state.ui.chkThreatArrows) {
+                state.ui.chkThreatArrows.onchange = (e) => {
+                    saveSetting("showThreatArrows", e.target.checked);
+                    onTacticalToggle();
+                };
+            }
+            if (state.ui.chkPinOverlays) {
+                state.ui.chkPinOverlays.onchange = (e) => {
+                    saveSetting("showPinOverlays", e.target.checked);
+                    onTacticalToggle();
+                };
+            }
+            if (state.ui.segDefSide) {
+                state.ui.segDefSide.querySelectorAll(".seg-btn").forEach(btn => {
+                    btn.onclick = () => {
+                        const v = btn.dataset.defside || "you";
+                        saveSetting("pieceDefenseSide", v);
+                        state.ui.segDefSide.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.defside === v));
+                        DefenseVisual.update(state.lastSeenFEN);
+                    };
+                });
+            }
+            if (state.ui.segPinScope) {
+                state.ui.segPinScope.querySelectorAll(".seg-btn").forEach(btn => {
+                    btn.onclick = () => {
+                        const v = btn.dataset.pinscope || "all";
+                        saveSetting("pinScope", v);
+                        state.ui.segPinScope.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.pinscope === v));
+                        DefenseVisual.update(state.lastSeenFEN);
+                    };
+                });
+            }
+
+            if (state.ui.inpArrowW) {
+                state.ui.inpArrowW.oninput = (e) => {
+                    const v = Math.min(45, Math.max(8, parseInt(e.target.value, 10) || 15));
+                    saveSetting("arrowWidth", v);
+                    if (state.ui.lblArrowW) state.ui.lblArrowW.textContent = v;
+                    if (settings.visualType === "arrow" && state.currentBestMove) { Visuals.removeByType("bestmove"); Visuals.add(state.currentBestMove, "bestmove"); }
+                    if (settings.showPVArrows) { PV.clear(); PV.update(state.currentPV); }
+                    if (settings.showMultiBest) { MultiBest.draw(); }
+                };
+            }
+            if (state.ui.inpArrowOp) {
+                state.ui.inpArrowOp.oninput = (e) => {
+                    const v = Math.min(1, Math.max(0.2, parseFloat(e.target.value) || 0.85));
+                    saveSetting("arrowOpacity", v);
+                    if (state.ui.lblArrowOp) state.ui.lblArrowOp.textContent = Math.round(v * 100) + "%";
+                    if (settings.visualType === "arrow" && state.currentBestMove) { Visuals.removeByType("bestmove"); Visuals.add(state.currentBestMove, "bestmove"); }
+                    if (settings.showPVArrows) { PV.clear(); PV.update(state.currentPV); }
+                    if (settings.showMultiBest) { MultiBest.draw(); }
+                };
+            }
+            if (state.ui.gradeBanner) {
+                state.ui.gradeBanner.onclick = () => {
+                    state.gradeBreakdownOpen = !state.gradeBreakdownOpen;
+                    updateUI();
+                    if (state.gradeBreakdownOpen) applyTallyPositionAndSize();
+                };
+            }
+            if (state.ui.tallyCloseBtn) {
+                state.ui.tallyCloseBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    state.gradeBreakdownOpen = false;
+                    updateUI();
+                };
+            }
+            if (state.ui.tallyHeader && state.ui.tallyPanel) {
+                let tallyOffset = null;
+                bindUnifiedDrag(state.ui.tallyHeader,
+                    (e, pt) => {
+                        if (e.target === state.ui.tallyCloseBtn) return false;
+                        tallyOffset = { x: pt.x - state.ui.tallyPanel.offsetLeft, y: pt.y - state.ui.tallyPanel.offsetTop };
+                    },
+                    (mv, pt) => {
+                        const vw = window.visualViewport?.width || window.innerWidth;
+                        const vh = window.visualViewport?.height || window.innerHeight;
+                        const x = Math.max(0, Math.min(pt.x - tallyOffset.x, vw - state.ui.tallyPanel.offsetWidth));
+                        const y = Math.max(0, Math.min(pt.y - tallyOffset.y, vh - state.ui.tallyPanel.offsetHeight));
+                        state.ui.tallyPanel.style.left = x + "px";
+                        state.ui.tallyPanel.style.top = y + "px";
+                        state.ui.tallyPanel.style.right = "auto";
+                        const sKey = getSiteKey();
+                        gmSave(`bot_${sKey}_tallyX`, x);
+                        gmSave(`bot_${sKey}_tallyY`, y);
+                    }
+                );
+                new ResizeObserver(() => {
+                    const tp = state.ui?.tallyPanel;
+                    if (!tp || tp.style.display !== "flex") return;
+                    const sKey = getSiteKey();
+                    if (tp.style.width) gmSave(`bot_${sKey}_tallyW`, tp.style.width);
+                    if (tp.style.height) gmSave(`bot_${sKey}_tallyH`, tp.style.height);
+                    scheduleEnforceBounds();
+                }).observe(state.ui.tallyPanel);
+            }
+
+            [state.ui.sliderH, state.ui.sliderS, state.ui.sliderL].forEach(el => {
+                el.oninput = () => {
+                    state.h = parseFloat(state.ui.sliderH.value);
+                    state.s = parseFloat(state.ui.sliderS.value);
+                    state.l = parseFloat(state.ui.sliderL.value);
+                    syncColor();
+                };
+            });
+
+            const applyRgb = () => {
+                const r = Math.min(255, Math.max(0, parseInt(state.ui.inpR.value) || 0));
+                const g = Math.min(255, Math.max(0, parseInt(state.ui.inpG.value) || 0));
+                const b = Math.min(255, Math.max(0, parseInt(state.ui.inpB.value) || 0));
+                const hsl = rgbToHsl(r, g, b);
+                state.h = hsl.h; state.s = hsl.s; state.l = hsl.l;
+                syncColor();
+            };
+            if (state.ui.inpR) state.ui.inpR.oninput = applyRgb;
+            if (state.ui.inpG) state.ui.inpG.oninput = applyRgb;
+            if (state.ui.inpB) state.ui.inpB.oninput = applyRgb;
+
+            state.ui.inpHex.oninput = (e) => {
+                if (/^#?[0-9A-F]{6}$/i.test(e.target.value)) {
+                    const hex = e.target.value.startsWith("#") ? e.target.value : "#" + e.target.value;
+                    const rgb = hexToRgb(hex);
+                    const hsl = rgbToHsl(rgb.r, rgb.g, rgb.b);
+                    state.h = hsl.h; state.s = hsl.s; state.l = hsl.l;
+                    syncColor();
+                }
+            };
+        }
+
+        Object.assign(exports, { bindVisualsModal });
+    });
+
+    // --- module: ui/bind-controls.js ---
+    __BC.define("ui/bind-controls.js", function (module, exports, require) {
+        const { getEngineById } = require("engines/registry.js");
+        const { state, settings } = require("core/state.js");
+        const { sfDbg, isCgSite, isPuzzlePage, isLichessTrainingPage, isPzStopRatingReached, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, getActiveGame } = require("core/config.js");
+        const { getSiteKey, gmSave, saveSetting } = require("core/storage.js");
+        const { _cgCache, syncCgState } = require("chess/chessground-adapter.js");
+        const { isStreamerHideOverlays, applyStreamerMode, applyCosmetics } = require("features/cosmetics-streamer.js");
+        const { MusicPlayer } = require("features/music-player.js");
+        const { GameHistory } = require("features/game-history.js");
+        const { OpeningBook } = require("chess/openings-book.js");
+        const { Visuals, isActiveGameInProgress } = require("visuals/visual-manager.js");
+        const { SimCursor } = require("visuals/sim-cursor.js");
+        const { isMaiaLocalActive, PromoVisual } = require("visuals/grade-promo-visuals.js");
+        const { DefenseVisual } = require("visuals/tactical-overlays.js");
+        const { PV, MultiBest } = require("visuals/pv-multibest.js");
+        const { EvalBar } = require("visuals/eval-bar.js");
+        const { sendEngineInitCommands } = require("engines/engine-core.js");
+        const { destroyGraderEngine, initGraderEngine, enqueueGraderFen } = require("engines/grader.js");
+        const { loadLocalEngine } = require("engines/loader.js");
+        const { getAutoSkillBounds } = require("analysis/human-gradient.js");
+        const { analyze, updateCalculatedDelay, isUserTurn, triggerAutoMove } = require("analysis/dispatch.js");
+        const { cancelHoverMove, tryPremoveMove } = require("automation/hover-premove.js");
+        const { cancelOppTurnPrecompute } = require("automation/precompute.js");
+        const { updateAutoQueueProgressUI, stopAutoQueueLimitReached, checkAutoQueue, toggleAutoQueue, resetSettings } = require("automation/auto-queue.js");
+        const { getCcDomMoveInfo } = require("automation/game-transitions.js");
+        const { syncColor, triggerTransientAnim, openModalOv, closeModalOv, hideModalOvImmediate, applyMenuPosition, updateLocalSettingsUI, PANEL_LAYOUT_DEFAULTS, getPanelMinWidth, getLayoutStoredSize } = require("ui/theme.js");
+        const { scheduleEnforceBounds, updateUI } = require("ui/update-ui.js");
+        const { t, renderLangList } = require("i18n/index.js");
+        const { bindUnifiedDrag, bindSettingControl: bind } = require("ui/bind-helpers.js");
+
+        function bindMainControls(shadow) {
+            // MODE SWITCHER
+            const setMode = (m) => {
+                if (m !== "local") m = "cloud";
+                saveSetting("engineMode", m);
+                state.ui.segCloud.classList.toggle("active", m === "cloud");
+                state.ui.segLocal.classList.toggle("active", m === "local");
+                state.isThinking = false;
+                state.lastSanitizedBoardFEN = "";
+                if (m === "local") {
+                    if (state.currentCloudRequest) {
+                        try { state.currentCloudRequest.abort(); } catch(_) {}
+                        state.currentCloudRequest = null;
+                    }
+                    if (!state.localEngine && !state.engineLoadingInProgress) loadLocalEngine();
+                } else {
+                    if (state.isLocalSearching && state.localEngine) {
+                        try { state.localEngine.postMessage("stop"); } catch(_) {}
+                        state.isLocalSearching = false;
+                    }
+                    if (state.currentCloudRequest) {
+                        try { state.currentCloudRequest.abort(); } catch(_) {}
+                        state.currentCloudRequest = null;
+                    }
+                    if (settings.openingBook) OpeningBook.ensureLoaded();
+                }
+                if (typeof state._renderAutoSkillSlider === "function") state._renderAutoSkillSlider(true);
+                updateUI();
+            };
+            state.ui.segCloud.onclick = () => setMode("cloud");
+            state.ui.segLocal.onclick = () => setMode("local");
+
+            state.ui.selMenuPos.value = settings.menuPosition;
+            state.ui.btnAnalyze.onclick = () => {
+                sfDbg("BTN_ANALYZE_CLICK", {
+                    isThinking: state.isThinking,
+                    best: state.currentBestMove,
+                    playInFlight: state._playMoveInFlight,
+                    userTurn: isUserTurn(getActiveGame()),
+                    autoMove: isAutoMoveOn(),
+                    autoRun: isAutoRunOn(),
+                    fen: state.lastSeenFEN
+                });
+                if (state._autoMoveTimerId) { clearTimeout(state._autoMoveTimerId); state._autoMoveTimerId = null; }
+                if (isCgSite()) {
+                    syncCgState();
+                    state.isBrowsingHistory = (_cgCache.viewedPly < _cgCache.latestPly);
+                } else if (!isPuzzlePage() && typeof getCcDomMoveInfo === "function") {
+                    const ccB = getCcDomMoveInfo().domBrowsing;
+                    if (ccB === false) state.isBrowsingHistory = false;
+                }
+                state.isThinking = false;
+                state._pzMoveLockUntil = 0;
+                state._pzAttemptedMove = null;
+                state._attemptedStartPosMove = false;
+                state._playMoveInFlight = 0;
+                state._premoveGraceUntil = 0;
+                state._turnIdleSince = 0;
+                state._hoverDropScheduled = false;
+                state._hoverDropScheduledAt = 0;
+                SimCursor._moveGen = (SimCursor._moveGen || 0) + 1;
+                SimCursor.abortAttempt();
+                cancelHoverMove();
+                SimCursor.active = false;
+                SimCursor.setDragging(false);
+                state.currentBestMove = null;
+                state.lastSanitizedBoardFEN = "";
+                if (settings.engineMode === "local" && state.engineStatus === "error" && !state.localEngine && !state.engineLoadingInProgress) {
+                    loadLocalEngine();
+                }
+                analyze(getActiveDepth(), null, true);
+            };
+
+            state.ui.btnReset.onclick = resetSettings;
+            state.ui.btnVisuals.onclick = () => openModalOv(state.ui.modalOv, () => syncColor());
+            state.ui.modalClose.onclick = () => closeModalOv(state.ui.modalOv);
+            if (state.ui.btnLang) {
+                state.ui.btnLang.onclick = () => openModalOv(state.ui.langModalOv, () => renderLangList());
+            }
+            if (state.ui.btnDiscord) {
+                state.ui.btnDiscord.onclick = () => {
+                    window.open("https://discord.gg/Er5uRRpjmq", "_blank", "noopener,noreferrer");
+                };
+            }
+            if (state.ui.discordToastClose) {
+                state.ui.discordToastClose.onclick = () => {
+                    const toast = state.ui?.discordToast;
+                    if (!toast) return;
+                    toast.classList.remove("visible");
+                    clearTimeout(toast._hideTimer);
+                    toast._hideTimer = setTimeout(() => {
+                        if (!toast.classList.contains("visible")) toast.style.display = "none";
+                    }, 380);
+                };
+            }
+            if (state.ui.langModalClose) state.ui.langModalClose.onclick = () => closeModalOv(state.ui.langModalOv);
+            if (state.ui.langModalOv) state.ui.langModalOv.onclick = (e) => { if (e.target === state.ui.langModalOv) closeModalOv(state.ui.langModalOv); };
+            MusicPlayer.bindUI();
+            GameHistory.bindUI();
+
+
+            const toggleMin = () => {
+                const isMiniNow = state.ui.panel.classList.toggle("minified");
+                const sKey = getSiteKey();
+                gmSave(`bot_${sKey}_isMini`, isMiniNow);
+                state.ui.panel.classList.remove("sf-startup-anim", "sf-panel-expand", "sf-hud-pop");
+                if (!isMiniNow) {
+                    if (isPuzzlePage()) {
+                        const pzMin = Math.max(320, getPanelMinWidth("single"));
+                        state.ui.panel.style.minWidth = pzMin + "px";
+                        state.ui.panel.style.width = Math.max(326, pzMin) + "px";
+                        state.ui.panel.style.height = "auto";
+                    } else {
+                        const fmt = settings.panelLayout || "double";
+                        const sz = getLayoutStoredSize(fmt);
+                        state.ui.panel.style.minWidth = getPanelMinWidth(fmt) + "px";
+                        state.ui.panel.style.width = sz.w;
+                        state.ui.panel.style.height = sz.h;
+                    }
+                    applyMenuPosition();
+                    triggerTransientAnim(state.ui.panel, "sf-panel-expand", 360, true);
+                } else {
+                    triggerTransientAnim(state.ui.panel, "sf-hud-pop", 320, true);
+                }
+            };
+            state.ui.minBtn.onclick = (e) => { e.stopPropagation(); toggleMin(); };
+
+            if (state.ui.miniHud) {
+                let hudStartPt = null, hudOffset = null, hudMoved = false;
+                bindUnifiedDrag(state.ui.miniHud,
+                    (e, pt) => {
+                        if (settings.menuPosition !== "custom") { saveSetting("menuPosition", "custom"); state.ui.selMenuPos.value = "custom"; }
+                        hudStartPt = pt;
+                        hudOffset = { x: pt.x - state.ui.panel.offsetLeft, y: pt.y - state.ui.panel.offsetTop };
+                        hudMoved = false;
+                    },
+                    (mv, pt) => {
+                        if (Math.hypot(pt.x - hudStartPt.x, pt.y - hudStartPt.y) > 4) hudMoved = true;
+                        if (!hudMoved) return;
+                        const vw = window.visualViewport?.width || window.innerWidth;
+                        const vh = window.visualViewport?.height || window.innerHeight;
+                        let x = Math.max(0, Math.min(pt.x - hudOffset.x, vw - state.ui.panel.offsetWidth));
+                        let y = Math.max(0, Math.min(pt.y - hudOffset.y, vh - state.ui.panel.offsetHeight));
+                        state.ui.panel.style.left = x + "px"; state.ui.panel.style.top = y + "px";
+                        state.ui.panel.style.right = "auto"; state.ui.panel.style.bottom = "auto";
+                        const sKey = getSiteKey();
+                        gmSave(`bot_${sKey}_pX`, x);
+                        gmSave(`bot_${sKey}_pY`, y);
+                    },
+                    () => { if (!hudMoved) toggleMin(); }
+                );
+            }
+
+            state.ui.selMenuPos.onchange = (e) => { saveSetting("menuPosition", e.target.value); applyMenuPosition(); };
+
+            let hdrOffset = null;
+            bindUnifiedDrag(state.ui.header,
+                (e, pt) => {
+                    if (e.target?.closest?.("button, #minBtn")) return false;
+                    if (state.ui.panel.classList.contains("minified")) return false;
+                    if (settings.menuPosition !== 'custom') { saveSetting("menuPosition", 'custom'); state.ui.selMenuPos.value = 'custom'; }
+                    hdrOffset = { x: pt.x - state.ui.panel.offsetLeft, y: pt.y - state.ui.panel.offsetTop };
+                },
+                (mv, pt) => {
+                    const vw = window.visualViewport?.width || window.innerWidth;
+                    const vh = window.visualViewport?.height || window.innerHeight;
+                    let x = Math.max(0, Math.min(pt.x - hdrOffset.x, vw - state.ui.panel.offsetWidth));
+                    let y = Math.max(0, Math.min(pt.y - hdrOffset.y, vh - state.ui.panel.offsetHeight));
+                    state.ui.panel.style.left = x + "px"; state.ui.panel.style.top = y + "px";
+                    state.ui.panel.style.right = "auto"; state.ui.panel.style.bottom = "auto";
+                    const sKey = getSiteKey();
+                    gmSave(`bot_${sKey}_pX`, x);
+                    gmSave(`bot_${sKey}_pY`, y);
+                }
+            );
+
+            new ResizeObserver((entries) => {
+                const rect = entries?.[0]?.contentRect;
+                const curW = rect ? Math.round(rect.width) : 0;
+                const curH = rect ? Math.round(rect.height) : 0;
+                if (state._lastPanelObsW === curW && state._lastPanelObsH === curH) return;
+                state._lastPanelObsW = curW;
+                state._lastPanelObsH = curH;
+                if (!state.ui.panel.classList.contains("minified") && state.ui.panel.dataset.mode !== "puzzle" && window.innerWidth > 640) {
+                    const sKey = getSiteKey();
+                    const fmt = PANEL_LAYOUT_DEFAULTS[settings.panelLayout] ? settings.panelLayout : "double";
+                    if (state.ui.panel.style.width && state.ui.panel.style.width !== "auto") gmSave(`bot_${sKey}_panelW_${fmt}`, state.ui.panel.style.width);
+                    if (state.ui.panel.style.height && state.ui.panel.style.height !== "auto") gmSave(`bot_${sKey}_panelH_${fmt}`, state.ui.panel.style.height);
+                }
+                scheduleEnforceBounds();
+            }).observe(state.ui.panel);
+
+            if (state.ui.selFakeTitle) {
+                state.ui.selFakeTitle.onchange = (e) => {
+                    saveSetting("fakeTitle", e.target.value);
+                    applyCosmetics();
+                };
+            }
+            if (state.ui.selFakeBadge) {
+                state.ui.selFakeBadge.onchange = (e) => {
+                    saveSetting("fakeMembership", e.target.value);
+                    applyCosmetics();
+                };
+            }
+            if (state.ui.chkStreamer) {
+                state.ui.chkStreamer.onchange = (e) => {
+                    saveSetting("streamerMode", e.target.checked);
+                    if (state.ui.rowStreamerOpts) state.ui.rowStreamerOpts.style.display = e.target.checked ? "flex" : "none";
+                    applyStreamerMode();
+                    applyCosmetics();
+                    refreshOverlayVis();
+                    updateUI();
+                };
+            }
+            if (state.ui.selStreamerStyle) {
+                state.ui.selStreamerStyle.onchange = (e) => {
+                    saveSetting("streamerStyle", e.target.value);
+                    applyStreamerMode();
+                };
+            }
+            if (state.ui.chkStreamerOverlays) {
+                state.ui.chkStreamerOverlays.onchange = (e) => {
+                    saveSetting("streamerHideOverlays", e.target.checked);
+                    refreshOverlayVis();
+                    updateUI();
+                };
+            }
+            if (state.ui.btnStreamerHideUI) {
+                state.ui.btnStreamerHideUI.onclick = () => {
+                    state.uiVisible = false;
+                    saveSetting("uiHidden", true);
+                    if (state.ui?.panel) state.ui.panel.classList.add("ui-hidden");
+                    refreshOverlayVis();
+                    hideModalOvImmediate(state.ui?.modalOv);
+                    hideModalOvImmediate(state.ui?.localModalOv);
+                    hideModalOvImmediate(state.ui?.advUiModalOv);
+                    hideModalOvImmediate(state.ui?.gradeVariantsModalOv);
+                    hideModalOvImmediate(state.ui?.langModalOv);
+                    hideModalOvImmediate(state.ui?.musicModalOv);
+                    hideModalOvImmediate(state.ui?.historyModalOv);
+                    hideModalOvImmediate(state.ui?.studioModalOv);
+                    hideModalOvImmediate(state.ui?.hideItemsModalOv);
+                    hideModalOvImmediate(state.ui?.openingsModalOv);
+                    if (state.ui?.replayModalOv && state.ui.replayModalOv.style.display === "flex" && typeof GameHistory !== "undefined") GameHistory.closeReplay(true);
+
+                    if (state.ui?.tallyPanel) state.ui.tallyPanel.style.display = "none";
+
+                    if (state.ui?.discordToast) {
+                        state.ui.discordToast.classList.remove("visible");
+                        state.ui.discordToast.style.display = "none";
+                    }
+                };
+            }
+
+            bind(state.ui.chkOpeningBook, "openingBook", "chk");
+            if (state.ui.chkOpeningBook) {
+                state.ui.chkOpeningBook.addEventListener("change", (e) => {
+                    if (e.target.checked) OpeningBook.ensureLoaded();
+                });
+            }
+            bind(state.ui.chkMove, "autoMove", "chk");
+            bind(state.ui.chkSimulateMouse, "simulateMouse", "chk");
+            bind(state.ui.chkSimMarkings, "simThinkMarkings", "chk");
+            bind(state.ui.chkSimCuriosity, "simCuriosity", "chk");
+            bind(state.ui.chkPremove, "autoPremove", "chk");
+            bind(state.ui.chkPremoveScrambleOnly, "premoveScrambleOnly", "chk");
+            bind(state.ui.chkPlayInsufDraw, "playInsufficientDraw", "chk");
+            bind(state.ui.chkAutoAbort, "autoAbortLowGames", "chk");
+            if (state.ui.chkAutoAbort) {
+                state.ui.chkAutoAbort.addEventListener("change", (e) => {
+                    if (state.ui.rowAutoAbortGames) state.ui.rowAutoAbortGames.style.display = e.target.checked ? "flex" : "none";
+                });
+            }
+            if (state.ui.inpAutoAbortMinGames) {
+                state.ui.inpAutoAbortMinGames.addEventListener("change", (e) => {
+                    const v = Math.min(5000, Math.max(1, parseInt(e.target.value, 10) || 150));
+                    e.target.value = v;
+                    saveSetting("autoAbortMinGames", v);
+                });
+            }
+            bind(state.ui.chkAutoDraw, "autoDrawEnabled", "chk");
+            if (state.ui.chkPremove) {
+                state.ui.chkPremove.addEventListener("change", (e) => {
+                    if (state.ui.rowPremoveScrOnly) state.ui.rowPremoveScrOnly.style.display = e.target.checked ? "flex" : "none";
+                });
+            }
+            bind(state.ui.chkHover, "autoHover", "chk");
+            if (state.ui.chkHover) {
+                state.ui.chkHover.addEventListener("change", (e) => {
+                    if (!e.target.checked) cancelHoverMove();
+                });
+            }
+            if (state.ui.chkMove) {
+                state.ui.chkMove.addEventListener("change", (e) => {
+                    if (state.ui.rowSimulateMouse) state.ui.rowSimulateMouse.style.display = e.target.checked ? "flex" : "none";
+                    if (!e.target.checked) {
+                        state._siteMouseDown = false;
+                        cancelOppTurnPrecompute();
+                        cancelHoverMove();
+                        SimCursor.hide();
+                    } else if (isSimMouseOn()) {
+                        if (!isSilentOn() && !isStreamerHideOverlays()) {
+                            const pt = state._simMouse || state._lastMouse;
+                            if (pt) SimCursor.move(pt.x, pt.y, false);
+                        }
+                        if (isActiveGameInProgress() && !document.hidden && !state._uiDragging) {
+                            SimCursor.ensureIdle();
+                        }
+                    }
+                });
+            }
+            if (state.ui.chkSimulateMouse) {
+                state.ui.chkSimulateMouse.addEventListener("change", (e) => {
+                    if (!e.target.checked) {
+                        state._siteMouseDown = false;
+                        SimCursor.abortAttempt();
+                        cancelHoverMove();
+                        SimCursor.hide();
+                    } else if (isSimMouseOn()) {
+                        if (!isSilentOn() && !isStreamerHideOverlays()) {
+                            const pt = state._simMouse || state._lastMouse || { x: Math.round(window.innerWidth * 0.5), y: Math.round(window.innerHeight * 0.5) };
+                            SimCursor.move(pt.x, pt.y, false);
+                        }
+                        if (isActiveGameInProgress() && !document.hidden && !state._uiDragging) {
+                            SimCursor.ensureIdle();
+                        }
+                    }
+                });
+            }
+            if (state.ui.chkPremove) {
+                state.ui.chkPremove.addEventListener("change", (e) => {
+                    if (e.target.checked && state._hoverState && !isUserTurn(getActiveGame())) {
+                        const m = state._hoverState.move;
+                        const f = state._hoverState.oppFen;
+                        cancelHoverMove();
+                        tryPremoveMove(m, f);
+                    }
+                });
+            }
+            bind(state.ui.chkHumanMode, "humanMode", "chk");
+            bind(state.ui.selHumanPreset, "humanPreset", "val");
+            bind(state.ui.chkScrambleMode, "scrambleMode", "chk");
+            shadow.querySelectorAll("#segHumanTiming .seg-btn").forEach(btn => {
+                btn.onclick = () => {
+                    const tm = btn.dataset.htime === "custom" ? "custom" : "auto";
+                    saveSetting("humanTimingMode", tm);
+                    shadow.querySelectorAll("#segHumanTiming .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.htime === tm));
+                    updateUI();
+                };
+            });
+            if (state.ui.inpScrambleSec) {
+                state.ui.inpScrambleSec.addEventListener("change", (e) => {
+                    const v = Math.min(60, Math.max(1, Math.round(parseFloat(e.target.value) || 13)));
+                    e.target.value = v;
+                    saveSetting("scrambleThresholdSec", v);
+                });
+            }
+            if (state.ui.inpScrambleMin) {
+                state.ui.inpScrambleMin.addEventListener("change", (e) => {
+                    const raw = parseFloat(e.target.value);
+                    const v = Number.isNaN(raw) ? 0.2 : Math.min(3.0, Math.max(0, Math.round(raw * 10) / 10));
+                    e.target.value = v;
+                    saveSetting("scrambleMinDelay", v);
+                    const curMax = parseFloat(settings.scrambleMaxDelay);
+                    if (v > (Number.isNaN(curMax) ? 0.7 : curMax)) {
+                        saveSetting("scrambleMaxDelay", v);
+                        if (state.ui.inpScrambleMax) state.ui.inpScrambleMax.value = v;
+                    }
+                });
+            }
+            if (state.ui.inpScrambleMax) {
+                state.ui.inpScrambleMax.addEventListener("change", (e) => {
+                    const rawMin = parseFloat(settings.scrambleMinDelay);
+                    const minV = Number.isNaN(rawMin) ? 0.2 : Math.min(3.0, Math.max(0, rawMin));
+                    const raw = parseFloat(e.target.value);
+                    const v = Number.isNaN(raw) ? Math.max(minV, 0.7) : Math.min(3.0, Math.max(minV, Math.round(raw * 10) / 10));
+                    e.target.value = v;
+                    saveSetting("scrambleMaxDelay", v);
+                });
+            }
+            bind(state.ui.chkEvalBar, "showEvalBar", "chk");
+            if (state.ui.chkSaveHistory) {
+                state.ui.chkSaveHistory.onchange = (e) => {
+                    const on = Boolean(e.target.checked);
+                    saveSetting("saveGameHistory", on);
+                    if (!on) {
+                        clearTimeout(GameHistory._saveTimer);
+                        state.activeGameRecord = null;
+                    } else if (!isPuzzlePage() && isSupportedScriptPage() && state.lastSeenFEN) {
+                        const g = getActiveGame();
+                        if (isCgSite()) GameHistory.startGame(state.lastSeenFEN, g, _cgCache.startFen, _cgCache.timeline);
+                        else GameHistory.startGame(state.lastSeenFEN, g, state.ccTimeline?.[0]?.fen || state.lastSeenFEN, state.ccTimeline);
+                        if (state.ui?.historyModalOv?.style.display === "flex") {
+                            GameHistory.loadAll(() => GameHistory.renderHistoryList());
+                        }
+                    }
+                };
+            }
+            bind(state.ui.selFocus, "engineFocus", "val");
+            const bindFocusRange = (el, lbl, key, minV, maxV) => {
+                if (!el) return;
+                el.oninput = (e) => {
+                    const v = Math.min(maxV, Math.max(minV, parseInt(e.target.value, 10) || 0));
+                    if (lbl) lbl.textContent = v;
+                    saveSetting(key, v);
+                };
+            };
+            bindFocusRange(state.ui.inpFocusAtk, state.ui.lblFocusAtk, "focusAttack", 0, 100);
+            bindFocusRange(state.ui.inpFocusSaf, state.ui.lblFocusSaf, "focusSafety", 0, 100);
+            bindFocusRange(state.ui.inpFocusSim, state.ui.lblFocusSim, "focusSimplify", 0, 100);
+            bindFocusRange(state.ui.inpFocusTol, state.ui.lblFocusTol, "focusTolerance", 10, 100);
+
+            const AS_MIN_GAP = 50;
+            const renderAutoSkillSlider = (syncNums = true) => {
+                const { floor, ceil } = getAutoSkillBounds();
+                const mn = Math.min(ceil - AS_MIN_GAP, Math.max(floor, parseInt(settings.autoSkillMin, 10) || 1000));
+                const mx = Math.min(ceil, Math.max(mn + AS_MIN_GAP, parseInt(settings.autoSkillMax, 10) || Math.min(ceil, 2400)));
+                const av = Math.min(mx, Math.max(mn, parseInt(settings.autoSkillAvg, 10) || 1600));
+                settings.autoSkillMin = mn; settings.autoSkillMax = mx; settings.autoSkillAvg = av;
+
+                if (syncNums) {
+                    if (state.ui.inpAutoSkillMin) { state.ui.inpAutoSkillMin.min = floor; state.ui.inpAutoSkillMin.max = ceil - AS_MIN_GAP; state.ui.inpAutoSkillMin.value = mn; }
+                    if (state.ui.inpAutoSkillMax) { state.ui.inpAutoSkillMax.min = floor + AS_MIN_GAP; state.ui.inpAutoSkillMax.max = ceil; state.ui.inpAutoSkillMax.value = mx; }
+                    if (state.ui.inpAutoSkillAvg) { state.ui.inpAutoSkillAvg.min = floor; state.ui.inpAutoSkillAvg.max = ceil; state.ui.inpAutoSkillAvg.value = av; }
+                }
+                const span = Math.max(1, ceil - floor);
+                const toPct = (v) => ((v - floor) / span) * 100;
+                const pMin = toPct(mn), pMax = toPct(mx), pAvg = toPct(av);
+                if (state.ui.autoSkillFill) {
+                    state.ui.autoSkillFill.style.left = pMin + "%";
+                    state.ui.autoSkillFill.style.width = Math.max(0, pMax - pMin) + "%";
+                }
+                if (state.ui.autoSkillAvgTick) state.ui.autoSkillAvgTick.style.left = pAvg + "%";
+                if (state.ui.autoSkillDotMin) state.ui.autoSkillDotMin.style.left = pMin + "%";
+                if (state.ui.autoSkillDotMax) state.ui.autoSkillDotMax.style.left = pMax + "%";
+
+                let lblMinPos = Math.max(8, Math.min(92, pMin));
+                let lblMaxPos = Math.max(8, Math.min(92, pMax));
+                if (lblMaxPos - lblMinPos < 18) {
+                    const mid = (lblMinPos + lblMaxPos) / 2;
+                    lblMinPos = Math.max(8, mid - 9);
+                    lblMaxPos = Math.min(92, mid + 9);
+                }
+                if (state.ui.lblAutoSkillDotMin) {
+                    state.ui.lblAutoSkillDotMin.textContent = mn;
+                    state.ui.lblAutoSkillDotMin.style.left = lblMinPos + "%";
+                }
+                if (state.ui.lblAutoSkillDotMax) {
+                    state.ui.lblAutoSkillDotMax.textContent = mx;
+                    state.ui.lblAutoSkillDotMax.style.left = lblMaxPos + "%";
+                }
+            };
+            state._renderAutoSkillSlider = renderAutoSkillSlider;
+
+            const saveAutoSkillVals = () => {
+                saveSetting("autoSkillMin", settings.autoSkillMin);
+                saveSetting("autoSkillMax", settings.autoSkillMax);
+                saveSetting("autoSkillAvg", settings.autoSkillAvg);
+                updateUI();
+            };
+
+            if (state.ui.chkAutoSkill) {
+                state.ui.chkAutoSkill.onchange = (e) => {
+                    saveSetting("autoSkill", e.target.checked);
+                    if (state.ui.rowAutoSkillOpts) state.ui.rowAutoSkillOpts.style.display = e.target.checked ? "flex" : "none";
+                    if (state.ui.lblAutoSkillLive) state.ui.lblAutoSkillLive.style.display = e.target.checked ? "inline" : "none";
+                    if (e.target.checked) {
+                        initGraderEngine();
+                        if (state.lastSeenFEN) enqueueGraderFen(state.lastSeenFEN, true);
+                    } else {
+                        if (settings.engineMode === "local" && state.localEngine && state.engineStatus === "ready" && getEngineById(settings.localModelId).format !== "onnx") {
+                            state._humanForcedFullStrength = false;
+                            sendEngineInitCommands(settings.localModelId);
+                        }
+                        if (!settings.moveGrading && !(settings.showMultiBest && isMaiaLocalActive())) destroyGraderEngine();
+                    }
+                    renderAutoSkillSlider(true);
+                    updateLocalSettingsUI();
+                    updateUI();
+                };
+            }
+            if (state.ui.inpAutoSkillAvg) {
+                state.ui.inpAutoSkillAvg.onchange = (e) => {
+                    const raw = parseInt(e.target.value, 10);
+                    if (!Number.isNaN(raw)) settings.autoSkillAvg = Math.min(settings.autoSkillMax, Math.max(settings.autoSkillMin, raw));
+                    renderAutoSkillSlider(true);
+                    saveAutoSkillVals();
+                };
+            }
+            if (state.ui.inpAutoSkillMin) {
+                state.ui.inpAutoSkillMin.onchange = (e) => {
+                    const { floor } = getAutoSkillBounds();
+                    const raw = parseInt(e.target.value, 10);
+                    if (!Number.isNaN(raw)) {
+                        settings.autoSkillMin = Math.min(settings.autoSkillMax - AS_MIN_GAP, Math.max(floor, raw));
+                        if (settings.autoSkillAvg < settings.autoSkillMin) settings.autoSkillAvg = settings.autoSkillMin;
+                    }
+                    renderAutoSkillSlider(true);
+                    saveAutoSkillVals();
+                };
+            }
+            if (state.ui.inpAutoSkillMax) {
+                state.ui.inpAutoSkillMax.onchange = (e) => {
+                    const { ceil } = getAutoSkillBounds();
+                    const raw = parseInt(e.target.value, 10);
+                    if (!Number.isNaN(raw)) {
+                        settings.autoSkillMax = Math.min(ceil, Math.max(settings.autoSkillMin + AS_MIN_GAP, raw));
+                        if (settings.autoSkillAvg > settings.autoSkillMax) settings.autoSkillAvg = settings.autoSkillMax;
+                    }
+                    renderAutoSkillSlider(true);
+                    saveAutoSkillVals();
+                };
+            }
+            if (state.ui.autoSkillTrack) {
+                const clientXToElo = (clientX) => {
+                    const { floor, ceil } = getAutoSkillBounds();
+                    const rect = state.ui.autoSkillTrack.getBoundingClientRect();
+                    const frac = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+                    return Math.round((floor + frac * (ceil - floor)) / 10) * 10;
+                };
+                let dualWhich = "min";
+                const applyDualVal = (clientX) => {
+                    const { floor, ceil } = getAutoSkillBounds();
+                    const elo = clientXToElo(clientX);
+                    if (dualWhich === "min") {
+                        settings.autoSkillMin = Math.min(settings.autoSkillMax - AS_MIN_GAP, Math.max(floor, elo));
+                        if (settings.autoSkillAvg < settings.autoSkillMin) settings.autoSkillAvg = settings.autoSkillMin;
+                    } else {
+                        settings.autoSkillMax = Math.min(ceil, Math.max(settings.autoSkillMin + AS_MIN_GAP, elo));
+                        if (settings.autoSkillAvg > settings.autoSkillMax) settings.autoSkillAvg = settings.autoSkillMax;
+                    }
+                    renderAutoSkillSlider(true);
+                    saveAutoSkillVals();
+                };
+                if (state.ui.autoSkillDotMin) {
+                    bindUnifiedDrag(state.ui.autoSkillDotMin,
+                        (e, pt) => { e.stopPropagation(); dualWhich = "min"; applyDualVal(pt.x); },
+                        (mv, pt) => applyDualVal(pt.x)
+                    );
+                }
+                if (state.ui.autoSkillDotMax) {
+                    bindUnifiedDrag(state.ui.autoSkillDotMax,
+                        (e, pt) => { e.stopPropagation(); dualWhich = "max"; applyDualVal(pt.x); },
+                        (mv, pt) => applyDualVal(pt.x)
+                    );
+                }
+                bindUnifiedDrag(state.ui.autoSkillTrack,
+                    (e, pt) => {
+                        e.stopPropagation();
+                        const elo = clientXToElo(pt.x);
+                        dualWhich = Math.abs(elo - settings.autoSkillMin) <= Math.abs(elo - settings.autoSkillMax) ? "min" : "max";
+                        applyDualVal(pt.x);
+                    },
+                    (mv, pt) => applyDualVal(pt.x)
+                );
+            }
+            renderAutoSkillSlider(true);
+
+            bind(state.ui.chkQueue, "autoQueue", "chk");
+            const syncQueueInputs = () => {
+                if (state.ui.inpQueueMin) state.ui.inpQueueMin.value = settings.autoQueueMinDelay ?? 2;
+                if (state.ui.inpQueueMax) state.ui.inpQueueMax.value = settings.autoQueueMaxDelay ?? 5;
+                if (state.ui.inpQueueMaxGames) state.ui.inpQueueMaxGames.value = settings.autoQueueMaxGames ?? 0;
+                if (state.ui.inpPzQueueMin) state.ui.inpPzQueueMin.value = settings.autoQueueMinDelay ?? 2;
+                if (state.ui.inpPzQueueMax) state.ui.inpPzQueueMax.value = settings.autoQueueMaxDelay ?? 5;
+                if (state.ui.inpPzQueueMaxGames) state.ui.inpPzQueueMaxGames.value = settings.autoQueueMaxGames ?? 0;
+                updateAutoQueueProgressUI();
+            };
+            const bindQueueMin = (el) => {
+                if (!el) return;
+                el.addEventListener("change", (e) => {
+                    const raw = parseFloat(e.target.value);
+                    const v = Number.isNaN(raw) ? 2 : Math.min(180, Math.max(0.5, Math.round(raw * 10) / 10));
+                    saveSetting("autoQueueMinDelay", v);
+                    if ((parseFloat(settings.autoQueueMaxDelay) || 0) < v) saveSetting("autoQueueMaxDelay", v);
+                    syncQueueInputs();
+                });
+            };
+            const bindQueueMax = (el) => {
+                if (!el) return;
+                el.addEventListener("change", (e) => {
+                    const minV = Math.max(0.5, parseFloat(settings.autoQueueMinDelay) || 2);
+                    const raw = parseFloat(e.target.value);
+                    const v = Number.isNaN(raw) ? Math.max(minV, 5) : Math.min(180, Math.max(minV, Math.round(raw * 10) / 10));
+                    saveSetting("autoQueueMaxDelay", v);
+                    syncQueueInputs();
+                });
+            };
+            const bindQueueMaxGames = (el) => {
+                if (!el) return;
+                el.addEventListener("change", (e) => {
+                    const v = Math.min(999, Math.max(0, Math.round(parseFloat(e.target.value) || 0)));
+                    saveSetting("autoQueueMaxGames", v);
+                    syncQueueInputs();
+                    if (v > 0 && (state.autoQueuePlayedCount || 0) >= v && settings.autoQueue) stopAutoQueueLimitReached();
+                });
+            };
+            bindQueueMin(state.ui.inpQueueMin);
+            bindQueueMax(state.ui.inpQueueMax);
+            bindQueueMaxGames(state.ui.inpQueueMaxGames);
+            bindQueueMin(state.ui.inpPzQueueMin);
+            bindQueueMax(state.ui.inpPzQueueMax);
+            bindQueueMaxGames(state.ui.inpPzQueueMaxGames);
+            if (state.ui.chkAutoRematch) {
+                state.ui.chkAutoRematch.onchange = (e) => {
+                    saveSetting("autoRematch", e.target.checked);
+                    if (state.ui.rowRematchOpts) state.ui.rowRematchOpts.style.display = e.target.checked ? "flex" : "none";
+                    if (settings.autoQueue) checkAutoQueue();
+                };
+            }
+            shadow.querySelectorAll("#segRematchMode .seg-btn").forEach(btn => {
+                btn.onclick = () => {
+                    const m = ["accept", "request", "both"].includes(btn.dataset.rmmode) ? btn.dataset.rmmode : "accept";
+                    saveSetting("autoRematchMode", m);
+                    shadow.querySelectorAll("#segRematchMode .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.rmmode === m));
+                };
+            });
+            if (state.ui.inpRematchDelay) {
+                state.ui.inpRematchDelay.addEventListener("change", (e) => {
+                    const raw = parseFloat(e.target.value);
+                    const v = Number.isNaN(raw) ? 1.5 : Math.min(60, Math.max(0.3, Math.round(raw * 10) / 10));
+                    e.target.value = v;
+                    saveSetting("autoRematchDelay", v);
+                });
+            }
+            bind(state.ui.inpMin, "minDelay", "num");
+            bind(state.ui.inpMax, "maxDelay", "num");
+            state.ui.inpMin.addEventListener("input", updateCalculatedDelay);
+            state.ui.inpMax.addEventListener("input", updateCalculatedDelay);
+            state.ui.inpMin.addEventListener("change", () => {
+                const minV = Math.min(180, Math.max(0, parseFloat(settings.minDelay) || 0));
+                saveSetting("minDelay", minV);
+                state.ui.inpMin.value = minV;
+                if (minV > (parseFloat(settings.maxDelay) || 0)) {
+                    saveSetting("maxDelay", minV);
+                    state.ui.inpMax.value = minV;
+                }
+                updateCalculatedDelay();
+            });
+            state.ui.inpMax.addEventListener("change", () => {
+                const maxV = Math.min(180, Math.max(0, parseFloat(settings.maxDelay) || 0));
+                const clampedMax = Math.max(parseFloat(settings.minDelay) || 0, maxV);
+                saveSetting("maxDelay", clampedMax);
+                state.ui.inpMax.value = clampedMax;
+                updateCalculatedDelay();
+            });
+            updateCalculatedDelay();
+
+            state.ui.chkMove.addEventListener("change", (e) => {
+                state.ui.rowMoveKeybind.style.display = e.target.checked ? "none" : "flex";
+            });
+
+            const bindKeyButton = (btn, key) => {
+                if (!btn) return;
+                btn.onclick = (e) => {
+                    e.stopPropagation();
+                    if (typeof state._cancelKeybindCapture === "function") state._cancelKeybindCapture();
+                    state._capturingKeybind = true;
+                    btn.innerText = t("pressKey");
+                    const cleanup = () => {
+                        window.removeEventListener("keydown", keyHandler, true);
+                        state._capturingKeybind = false;
+                        if (state._cancelKeybindCapture === cleanup) state._cancelKeybindCapture = null;
+                    };
+                    const restoreLabel = () => {
+                        btn.innerText = (!settings[key] || settings[key] === "None") ? t("none") : settings[key];
+                    };
+                    state._cancelKeybindCapture = () => { cleanup(); restoreLabel(); };
+                    const keyHandler = (ev) => {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+                        cleanup();
+                        const keyName = ev.key === " " ? "Space" : ev.key;
+                        settings[key] = (keyName === "Escape") ? "None" : keyName;
+                        saveSetting(key, settings[key]);
+                        restoreLabel();
+                        try { btn.blur(); } catch (_) {}
+                    };
+                    window.addEventListener("keydown", keyHandler, true);
+                };
+            };
+            bindKeyButton(state.ui.btnMoveKeybind, "moveKeybind");
+            bindKeyButton(state.ui.btnPzMoveKeybind, "pzMoveKeybind");
+            bindKeyButton(state.ui.btnUiKeybind, "uiKeybind");
+
+            if (state.ui.chkPzMove) state.ui.chkPzMove.onchange = (e) => {
+                saveSetting("pzAutoMove", e.target.checked);
+                if (state.ui.rowPzMoveKeybind) state.ui.rowPzMoveKeybind.style.display = e.target.checked ? "none" : "flex";
+                if (e.target.checked) triggerAutoMove();
+                updateUI();
+            };
+            if (state.ui.segPzSpeed) {
+                state.ui.segPzSpeed.querySelectorAll(".seg-btn").forEach(btn => {
+                    btn.onclick = () => {
+                        const spd = btn.dataset.pzspd || "medium";
+                        saveSetting("pzSpeed", spd);
+                        state.ui.segPzSpeed.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.pzspd === spd));
+                        updateUI();
+                    };
+                });
+            }
+            if (state.ui.chkPzBarelyBeat) state.ui.chkPzBarelyBeat.onchange = (e) => { saveSetting("pzBarelyBeat", e.target.checked); updateUI(); };
+            if (state.ui.chkPzStopRating) state.ui.chkPzStopRating.onchange = (e) => {
+                saveSetting("pzStopRatingEnabled", e.target.checked);
+                if (state.ui.rowPzStopRatingVal) state.ui.rowPzStopRatingVal.style.display = (isLichessTrainingPage() && e.target.checked) ? "flex" : "none";
+                if (isPzStopRatingReached()) {
+                    if (state._autoMoveTimerId) { clearTimeout(state._autoMoveTimerId); state._autoMoveTimerId = null; }
+                    state.currentBestMove = null;
+                    state.pendingManualMove = false;
+                    Visuals.removeByType('bestmove');
+                    PV.clear();
+                } else if (isLichessTrainingPage()) {
+                    state.lastSanitizedBoardFEN = "";
+                }
+                updateUI();
+            };
+            if (state.ui.inpPzStopRating) {
+                state.ui.inpPzStopRating.addEventListener("input", (e) => {
+                    const v = parseInt(e.target.value, 10);
+                    if (!Number.isNaN(v) && v >= 400 && v <= 5000) {
+                        saveSetting("pzStopRating", v);
+                        if (!isPzStopRatingReached() && isLichessTrainingPage()) state.lastSanitizedBoardFEN = "";
+                        updateUI();
+                    }
+                });
+                state.ui.inpPzStopRating.addEventListener("change", (e) => {
+                    const v = Math.min(5000, Math.max(400, parseInt(e.target.value, 10) || 3999));
+                    e.target.value = v;
+                    saveSetting("pzStopRating", v);
+                    if (isPzStopRatingReached()) {
+                        if (state._autoMoveTimerId) { clearTimeout(state._autoMoveTimerId); state._autoMoveTimerId = null; }
+                        state.currentBestMove = null;
+                        state.pendingManualMove = false;
+                        Visuals.removeByType('bestmove');
+                        PV.clear();
+                    } else if (isLichessTrainingPage()) {
+                        state.lastSanitizedBoardFEN = "";
+                    }
+                    updateUI();
+                });
+            }
+            if (state.ui.chkPzSilent) state.ui.chkPzSilent.onchange = (e) => {
+                saveSetting("pzSilentMode", e.target.checked);
+                if (e.target.checked) {
+                    Visuals.removeByType('bestmove');
+                    Visuals.removeByType('analysis');
+                    PV.clear(); MultiBest.clear(); DefenseVisual.clear(); PromoVisual.clear(); EvalBar.destroy();
+                } else {
+                    if (state.currentBestMove) Visuals.add(state.currentBestMove, 'bestmove');
+                    if (settings.showPVArrows) PV.update(state.currentPV);
+                    if (settings.showMultiBest && state.lastCandidates?.length) MultiBest.update(state.lastCandidates, state.lastSentFEN);
+                    DefenseVisual.update(state.lastSeenFEN);
+                    PromoVisual.draw();
+                }
+                updateUI();
+            };
+            if (state.ui.chkPzQueue) state.ui.chkPzQueue.onchange = (e) => {
+                saveSetting("autoQueue", e.target.checked);
+                if (state.ui.chkQueue) state.ui.chkQueue.checked = e.target.checked;
+                if (state.ui.rowPzQueueDelay) state.ui.rowPzQueueDelay.style.display = e.target.checked ? "flex" : "none";
+                toggleAutoQueue();
+                updateUI();
+            };
+        }
+
+        Object.assign(exports, { bindMainControls });
+    });
+
+    // --- module: ui/create-ui.js ---
+    __BC.define("ui/create-ui.js", function (module, exports, require) {
+        const { RT } = require("core/runtime.js");
+        const { state, settings } = require("core/state.js");
+        const { isMobileOrLowRam, isPuzzlePage, isLichessTrainingNoEnginePage, isSupportedScriptPage, isSimMouseOn } = require("core/config.js");
+        const { lsGet, getSiteKey, gmSave } = require("core/storage.js");
+        const { applyStreamerMode, applyCosmetics } = require("features/cosmetics-streamer.js");
+        const { PieceMods, BoardMods } = require("features/studio-mods.js");
+        const { OpeningBook } = require("chess/openings-book.js");
+        const { isLiveGameActive } = require("visuals/visual-manager.js");
+        const { SimCursor } = require("visuals/sim-cursor.js");
+        const { setEngineStatus } = require("engines/engine-core.js");
+        const { initGraderEngine } = require("engines/grader.js");
+        const { loadLocalEngine } = require("engines/loader.js");
+        const { applyTheme, triggerStartupAnimation, applyMenuPosition, updateLocalSettingsUI, PANEL_LAYOUT_DEFAULTS, getLayoutStoredSize, getReportStoredGeometry, applyTallyPositionAndSize } = require("ui/theme.js");
+        const { applyLanguage } = require("i18n/index.js");
+        const { STOCKFISH_ICON } = require("engines/registry.js");
+        const { buildPanelHtml } = require("ui/templates/panel-html.js");
+        const { collectUiRefs } = require("ui/ui-elements.js");
+        const { bindStudioModal } = require("ui/bind-studio.js");
+        const { bindAdvancedUi } = require("ui/bind-advanced-ui.js");
+        const { bindLocalModal } = require("ui/bind-local-modal.js");
+        const { bindMainControls } = require("ui/bind-controls.js");
+        const { bindVisualsModal } = require("ui/bind-visuals-modal.js");
+
+        function createUI() {
+
+            if (state.ui.panel) return;
+
+            let shadowMount = state._shadowMount;
+            if (!shadowMount || !shadowMount.isConnected) {
+                shadowMount = document.createElement("div");
+                shadowMount.style.cssText = "position:absolute; top:0; left:0; width:0; height:0; border:none; padding:0; margin:0; z-index:2147483647; pointer-events:none;";
+                state._shadowMount = shadowMount;
+                state.shadow = shadowMount.attachShadow({ mode: "closed" });
+                (document.fullscreenElement || document.body || document.documentElement).appendChild(shadowMount);
+                const _stopUiLeak = (ev) => {
+                    if (ev.isTrusted && !ev._sfSim && isLiveGameActive() && isSimMouseOn()) {
+                        ev.stopPropagation();
+                    }
+                };
+                _stopUiLeak._sfOwn = true;
+                ["mousemove", "pointermove", "mouseover", "mouseout", "mouseenter", "mouseleave", "mousedown", "pointerdown", "mouseup", "pointerup", "click", "dblclick", "auxclick", "contextmenu", "touchstart", "touchmove", "touchend", "touchcancel"].forEach((evT) => {
+                    shadowMount.addEventListener(evT, _stopUiLeak, false);
+                });
+            }
+            RT.sfUiMount = shadowMount;
+            RT.sfUiRoot = state.shadow;
+
+            const shadow = state.shadow;
+            const initLayout = PANEL_LAYOUT_DEFAULTS[settings.panelLayout] ? settings.panelLayout : "double";
+            const initSize = getLayoutStoredSize(initLayout);
+            const savedW = initSize.w;
+            const savedH = initSize.h;
+            const siteKey = getSiteKey();
+            const reportGeom = getReportStoredGeometry();
+            let isMini; try { isMini = GM_getValue(`bot_${siteKey}_isMini`); } catch(_) {} if (isMini === undefined || isMini === null) isMini = lsGet(`bot_${siteKey}_isMini`, false);
+
+
+            const html = buildPanelHtml({
+                STOCKFISH_ICON,
+                initLayout,
+                savedW,
+                savedH,
+                initSize,
+                reportGeom,
+                isMini
+            });
+
+            shadow.innerHTML = html;
+            const panel = shadow.getElementById("enginePanel");
+            if (!isMini) {
+                panel.style.width = savedW || initSize.w;
+                panel.style.height = savedH || "auto";
+            }
+
+            state.ui = collectUiRefs(shadow, panel);
+
+            SimCursor.ensureLayer();
+            applyMenuPosition();
+            applyTallyPositionAndSize();
+            applyTheme();
+            applyLanguage();
+            applyStreamerMode();
+            applyCosmetics();
+            const nowSyncMods = performance.now();
+            if (!state._lastModsSyncAt || (nowSyncMods - state._lastModsSyncAt) >= 450) {
+                state._lastModsSyncAt = nowSyncMods;
+                if (typeof PieceMods !== "undefined") PieceMods.sync();
+                if (typeof BoardMods !== "undefined") BoardMods.sync();
+            }
+
+            triggerStartupAnimation();
+
+            const discordToastKey = "bot_discordToastSeen_v1";
+            let discordToastSeen;
+            try { discordToastSeen = GM_getValue(discordToastKey); } catch(_) {}
+            if (discordToastSeen === undefined || discordToastSeen === null) discordToastSeen = lsGet(discordToastKey, false);
+            if (!discordToastSeen && state.ui.discordToast && state.uiVisible) {
+                gmSave(discordToastKey, true);
+                state.ui.discordToast.style.display = "flex";
+                requestAnimationFrame(() => {
+                    requestAnimationFrame(() => {
+                        if (state.ui?.discordToast && state.uiVisible) state.ui.discordToast.classList.add("visible");
+                    });
+                });
+            }
+            const bootEngines = () => {
+                if (!isPuzzlePage() && isSupportedScriptPage() && (settings.moveGrading || (settings.engineMode !== "local" && settings.openingBook))) {
+                    if (settings.moveGrading) initGraderEngine();
+                    setTimeout(() => OpeningBook.ensureLoaded(), isMobileOrLowRam() ? 2200 : 800);
+                }
+                if (state.localEngine) {
+                    setEngineStatus("ready", "");
+                } else if (settings.engineMode === "local" && !state.engineLoadingInProgress && !isLichessTrainingNoEnginePage()) {
+                    loadLocalEngine();
+                }
+            };
+            updateLocalSettingsUI();
+            if (document.readyState === "loading") {
+                document.addEventListener("DOMContentLoaded", () => setTimeout(bootEngines, 200), { once: true });
+            } else {
+                setTimeout(bootEngines, 120);
+            }
+
+            bindMainControls(shadow);
+            bindStudioModal(shadow);
+            bindAdvancedUi(shadow);
+            bindLocalModal(shadow);
+            bindVisualsModal(shadow);
+        }
+
+        Object.assign(exports, { createUI });
+    });
+
+    // --- module: ui/update-ui.js ---
+    __BC.define("ui/update-ui.js", function (module, exports, require) {
+        const { getEngineById } = require("engines/registry.js");
+        const { state, settings } = require("core/state.js");
+        const { rgbToHex, hslToRgb } = require("core/colors.js");
+        const { isPuzzlePage, isLichessTrainingPage, getLichessTrainingRating, isPzStopRatingReached, isMultiplayerPuzzlePage, isMultiplayerMode, isAutoMoveOn, isSimMouseOn, isSilentOn, getActiveGame } = require("core/config.js");
+        const { saveSetting } = require("core/storage.js");
+        const { getRawBoardFEN, sanitizeFEN } = require("chess/board-fen.js");
+        const { readRawClocks, fmtClockMs } = require("analysis/clocks.js");
+        const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
+        const { OpeningRepertoire } = require("chess/openings-repertoire.js");
+        const { getTargetGradeDepth, GRADE_META, CUSTOM_GRADE_DEFS, isCustomGradeOn, getCustomGradeCount, gradeBadgeInnerHtml } = require("visuals/grade-promo-visuals.js");
+        const { resetGradeTally, getTallyAccText } = require("visuals/pv-multibest.js");
+        const { getLatestEvalForYou } = require("analysis/human-gradient.js");
+        const { getActiveModelTitle, formatMoveResult, formatLiveResult } = require("analysis/dispatch.js");
+        const { getChessComTempPuzzleSolution } = require("puzzles/solution-reader.js");
+        const { updateAutoQueueProgressUI } = require("automation/auto-queue.js");
+        const { applyMenuAnimations, applyMenuPosition, syncLocalSettingsInputs, updateLocalSettingsUI, PANEL_LAYOUT_DEFAULTS, getPanelMinWidth, getSiteDefaults, getLayoutStoredSize } = require("ui/theme.js");
+        const { t, escapeHtml } = require("i18n/index.js");
+
+        function enforceBounds() {
+            const vw = window.visualViewport?.width || window.innerWidth;
+            const vh = window.visualViewport?.height || window.innerHeight;
+            if (state.ui?.panel && !state.ui.panel.classList.contains("ui-hidden")) {
+                const rect = state.ui.panel.getBoundingClientRect();
+                if (state.ui.panel.classList.contains("minified")) {
+                    if (settings.menuPosition === "custom") {
+                        if (rect.right > vw + 1) state.ui.panel.style.left = Math.max(0, vw - rect.width) + "px";
+                        if (rect.bottom > vh + 1) state.ui.panel.style.top = Math.max(0, vh - rect.height) + "px";
+                        if (rect.left < 0) state.ui.panel.style.left = "0px";
+                        if (rect.top < 0) state.ui.panel.style.top = "0px";
+                    }
+                } else {
+                    const minW = vw <= 640 ? 240 : (isPuzzlePage() ? Math.max(320, getPanelMinWidth("single")) : getPanelMinWidth(settings.panelLayout || "double"));
+                    if (rect.right > vw + 2) {
+                        if (vw <= 640) state.ui.panel.style.left = Math.max(0, vw - rect.width - 8) + "px";
+                        else state.ui.panel.style.width = Math.max(minW, Math.floor(vw - rect.left)) + "px";
+                    }
+                    const isBottomAnchor = (settings.menuPosition === "bottom-left" || settings.menuPosition === "bottom-right");
+                    if (rect.bottom > vh + 2) {
+                        if (vw <= 640) state.ui.panel.style.top = Math.max(0, vh - rect.height - 8) + "px";
+                        else if (!isBottomAnchor && state.ui.panel.style.height && state.ui.panel.style.height !== "auto") {
+                            state.ui.panel.style.height = Math.max(200, Math.floor(vh - rect.top)) + "px";
+                        }
+                    }
+                    if (rect.left < 0) state.ui.panel.style.left = "0px";
+                    if (rect.top < 0) state.ui.panel.style.top = "0px";
+                }
+            }
+            if (state.ui?.tallyPanel && state.ui.tallyPanel.style.display === "flex") {
+                const tr = state.ui.tallyPanel.getBoundingClientRect();
+                const td = getSiteDefaults().tally;
+                if (tr.right > vw + 1) state.ui.tallyPanel.style.width = Math.max(Math.min(td.minW, vw - 16), vw - tr.left) + "px";
+                if (tr.bottom > vh + 1) state.ui.tallyPanel.style.height = Math.max(td.minH, vh - tr.top) + "px";
+                if (tr.left < 0) { state.ui.tallyPanel.style.right = "auto"; state.ui.tallyPanel.style.left = "0px"; }
+                if (tr.top < 0) state.ui.tallyPanel.style.top = "0px";
+            }
+        }
+        let _boundsRaf = 0;
+        function scheduleEnforceBounds() {
+            if (_boundsRaf) return;
+            _boundsRaf = requestAnimationFrame(() => {
+                _boundsRaf = 0;
+                enforceBounds();
+            });
+        }
+
+        function syncAllUI() {
+            if (!state.shadow) return;
+            const g = (id) => state.shadow.getElementById(id);
+            const setVal = (id, val) => { const el = g(id); if (el) el.value = val; };
+            const setChk = (id, val) => { const el = g(id); if (el) el.checked = !!val; };
+
+            // Main panel inputs
+            setVal("inpDepth",     settings.depth);
+            setChk("chkAutoTime",     settings.autoTimeMgmt);
+            setChk("chkAutoFallback", settings.autoFallback);
+            setChk("chkRun",       settings.autoRun);
+            setChk("chkSilent",    settings.silentMode);
+            setChk("chkStreamer",  settings.streamerMode);
+            setVal("selStreamerStyle", settings.streamerStyle || "blur");
+            setChk("chkStreamerOverlays", settings.streamerHideOverlays);
+            if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = settings.streamerMode ? "flex" : "none";
+            setChk("chkGrade",     settings.moveGrading);
+            setVal("inpGradeDepth", settings.gradeDepth || 15);
+            if (g("rowGradeDepth")) g("rowGradeDepth").style.display = settings.moveGrading ? "flex" : "none";
+            setVal("selGradeOrder",   settings.gradeOrder || "silent");
+            if (g("rowGradeOrder")) g("rowGradeOrder").style.display = settings.moveGrading ? "flex" : "none";
+            setVal("selGradeDisplay", settings.gradeDisplay || "both");
+            if (g("rowGradeDisplay")) g("rowGradeDisplay").style.display = settings.moveGrading ? "flex" : "none";
+            setVal("selGradeEngine", settings.gradeEngine || "sf19_lite");
+            if (g("rowGradeEngine")) g("rowGradeEngine").style.display = settings.moveGrading ? "flex" : "none";
+            if (g("rowGradeVariants")) g("rowGradeVariants").style.display = settings.moveGrading ? "flex" : "none";
+            if (g("btnGradeVariants")) {
+                const cnt = getCustomGradeCount();
+                g("btnGradeVariants").textContent = cnt === 0 ? t("gvStandard") : `${t("gvCustom")} (${cnt}/${CUSTOM_GRADE_DEFS.length})`;
+            }
+            setChk("chkOpeningBook", settings.openingBook);
+            if (typeof OpeningRepertoire !== "undefined") OpeningRepertoire.syncUi();
+
+            state.shadow.querySelectorAll("#segScramblePm .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.scrpm === (settings.scramblePremoveMode || "smart")));
+            setChk("chkGhostBoard", settings.showGhostBoard);
+            if (g("rowGhostPlies")) g("rowGhostPlies").style.display = settings.showGhostBoard ? "flex" : "none";
+            if (g("rowGhostOpacity")) g("rowGhostOpacity").style.display = settings.showGhostBoard ? "flex" : "none";
+            setVal("inpGhostPlies", settings.ghostBoardPlies ?? 4);
+            if (g("lblGhostPlies")) g("lblGhostPlies").textContent = ((settings.ghostBoardPlies ?? 4) / 2).toFixed(1) + " " + t("mvShort");
+            setVal("inpGhostOpacity", settings.ghostBoardOpacity ?? 0.65);
+            if (g("lblGhostOpacity")) g("lblGhostOpacity").textContent = Math.round((settings.ghostBoardOpacity ?? 0.65) * 100) + "%";
+            setChk("chkMove",          settings.autoMove);
+            setChk("chkSimulateMouse", settings.simulateMouse);
+            if (g("rowSimulateMouse")) g("rowSimulateMouse").style.display = settings.autoMove ? "flex" : "none";
+            if (g("rowSimMouseOpts")) g("rowSimMouseOpts").style.display = (settings.autoMove && settings.simulateMouse) ? "flex" : "none";
+            setChk("chkSimMarkings",   settings.simThinkMarkings);
+            setChk("chkSimCuriosity",  settings.simCuriosity);
+            setChk("chkPremove",       settings.autoPremove);
+            if (g("rowPremoveScrOnly")) g("rowPremoveScrOnly").style.display = settings.autoPremove ? "flex" : "none";
+            setChk("chkPremoveScrambleOnly", settings.premoveScrambleOnly);
+            setChk("chkPlayInsufDraw", settings.playInsufficientDraw);
+            setChk("chkAutoAbort",     settings.autoAbortLowGames);
+            if (g("rowAutoAbortGames")) g("rowAutoAbortGames").style.display = settings.autoAbortLowGames ? "flex" : "none";
+            setVal("inpAutoAbortMinGames", settings.autoAbortMinGames ?? 150);
+            setChk("chkAutoDraw",      settings.autoDrawEnabled);
+            setChk("chkCompactMode",   settings.compactMode);
+            if (g("enginePanel")) g("enginePanel").dataset.compact = settings.compactMode ? "true" : "false";
+            setChk("chkPanicOverlays", settings.panicHideOverlays !== false);
+            setVal("inpOutlineW",      settings.outlineWidth || 2);
+            if (g("lblOutlineW")) g("lblOutlineW").textContent = (settings.outlineWidth || 2) + "px";
+            if (g("rowOutlineWidth")) g("rowOutlineWidth").style.display = settings.visualType === "outline" ? "flex" : "none";
+            setChk("chkHover",         settings.autoHover);
+            setChk("chkHumanMode", settings.humanMode);
+            setVal("selHumanPreset", settings.humanPreset || "master");
+            state.shadow.querySelectorAll("#segHumanTiming .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.htime === (settings.humanTimingMode || "auto")));
+            setChk("chkScrambleMode", settings.scrambleMode);
+            setVal("inpScrambleSec", settings.scrambleThresholdSec ?? 13);
+            setVal("inpScrambleMin", settings.scrambleMinDelay ?? 0.2);
+            setVal("inpScrambleMax", settings.scrambleMaxDelay ?? 0.7);
+            setChk("chkEvalBar",   settings.showEvalBar);
+            setChk("chkSaveHistory", settings.saveGameHistory);
+            setVal("selFocus",     settings.engineFocus || "balanced");
+            setVal("inpFocusAtk",  settings.focusAttack ?? 50);
+            if (g("lblFocusAtk")) g("lblFocusAtk").textContent = settings.focusAttack ?? 50;
+            setVal("inpFocusSaf",  settings.focusSafety ?? 50);
+            if (g("lblFocusSaf")) g("lblFocusSaf").textContent = settings.focusSafety ?? 50;
+            setVal("inpFocusSim",  settings.focusSimplify ?? 50);
+            if (g("lblFocusSim")) g("lblFocusSim").textContent = settings.focusSimplify ?? 50;
+            setVal("inpFocusTol",  settings.focusTolerance ?? 35);
+            if (g("lblFocusTol")) g("lblFocusTol").textContent = settings.focusTolerance ?? 35;
+            setChk("chkAutoSkill", settings.autoSkill);
+            if (g("rowAutoSkillOpts")) g("rowAutoSkillOpts").style.display = settings.autoSkill ? "flex" : "none";
+            if (typeof state._renderAutoSkillSlider === "function") state._renderAutoSkillSlider(true);
+            setChk("chkPV",        settings.showPVArrows);
+            setChk("chkMultiBest", settings.showMultiBest);
+            setVal("inpMultiBestCount", settings.multiBestCount ?? 3);
+            if (g("lblMultiBestCount")) g("lblMultiBestCount").textContent = settings.multiBestCount ?? 3;
+            if (g("rowMultiBestCount")) g("rowMultiBestCount").style.display = settings.showMultiBest ? "flex" : "none";
+            setVal("selMultiBestMode", settings.multiBestBadgeMode || "both");
+            if (g("rowMultiBestMode")) g("rowMultiBestMode").style.display = settings.showMultiBest ? "flex" : "none";
+            setChk("chkDefBoxes", settings.showDefenseBoxes);
+            setChk("chkThreatArrows", settings.showThreatArrows);
+            setChk("chkPinOverlays", settings.showPinOverlays);
+            if (g("rowPinScope")) g("rowPinScope").style.display = settings.showPinOverlays ? "flex" : "none";
+            if (g("segDefSide")) g("segDefSide").querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.defside === (settings.pieceDefenseSide || "you")));
+            if (g("segPinScope")) g("segPinScope").querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.pinscope === (settings.pinScope || "all")));
+
+            setVal("inpArrowW",    settings.arrowWidth || 15);
+            if (g("lblArrowW")) g("lblArrowW").textContent = settings.arrowWidth || 15;
+            setVal("inpArrowOp",   settings.arrowOpacity || 0.85);
+            if (g("lblArrowOp")) g("lblArrowOp").textContent = Math.round((settings.arrowOpacity || 0.85) * 100) + "%";
+            setChk("chkQueue",     settings.autoQueue);
+            setVal("inpQueueMin", settings.autoQueueMinDelay ?? settings.autoQueueDelay ?? 2);
+            setVal("inpQueueMax", settings.autoQueueMaxDelay ?? settings.autoQueueDelay ?? 5);
+            setVal("inpQueueMaxGames", settings.autoQueueMaxGames ?? 0);
+            setChk("chkAutoRematch", settings.autoRematch);
+            if (g("rowRematchOpts")) g("rowRematchOpts").style.display = settings.autoRematch ? "flex" : "none";
+            state.shadow.querySelectorAll("#segRematchMode .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.rmmode === (settings.autoRematchMode || "accept")));
+            setVal("inpRematchDelay", settings.autoRematchDelay ?? 1.5);
+            if (g("rowQueueDelay")) g("rowQueueDelay").style.display = settings.autoQueue ? "flex" : "none";
+            setVal("inpLocalServerUrl", settings.localServerUrl || "");
+            setChk("chkLocalServerDirect", settings.localServerDirect !== false);
+            updateAutoQueueProgressUI();
+            if (g("rowDelayWindow")) g("rowDelayWindow").style.display = (!settings.humanMode || settings.humanTimingMode === "custom") ? "flex" : "none";
+            setVal("inpMin",       settings.minDelay);
+            setVal("inpMax",       settings.maxDelay);
+            setChk("chkPzMove",    settings.pzAutoMove);
+            setChk("chkPzBarelyBeat", settings.pzBarelyBeat);
+            setChk("chkPzStopRating", settings.pzStopRatingEnabled);
+            setVal("inpPzStopRating", settings.pzStopRating ?? 3999);
+            if (g("rowPzStopRating")) g("rowPzStopRating").style.display = isLichessTrainingPage() ? "flex" : "none";
+            if (g("rowPzStopRatingVal")) g("rowPzStopRatingVal").style.display = (isLichessTrainingPage() && settings.pzStopRatingEnabled) ? "flex" : "none";
+            setChk("chkPzSilent",  settings.pzSilentMode);
+            setChk("chkPzQueue",   settings.autoQueue);
+            setVal("inpPzQueueMin", settings.autoQueueMinDelay ?? settings.autoQueueDelay ?? 2);
+            setVal("inpPzQueueMax", settings.autoQueueMaxDelay ?? settings.autoQueueDelay ?? 5);
+            setVal("inpPzQueueMaxGames", settings.autoQueueMaxGames ?? 0);
+            if (g("rowPzQueueDelay")) g("rowPzQueueDelay").style.display = (isMultiplayerPuzzlePage() && settings.autoQueue) ? "flex" : "none";
+            updateAutoQueueProgressUI();
+            if (g("rowPzMoveKeybind")) g("rowPzMoveKeybind").style.display = settings.pzAutoMove ? "none" : "flex";
+            if (g("btnPzMoveKeybind")) g("btnPzMoveKeybind").textContent = (!settings.pzMoveKeybind || settings.pzMoveKeybind === "None") ? t("none") : settings.pzMoveKeybind;
+            if (g("segPzSpeed")) g("segPzSpeed").querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.pzspd === (settings.pzSpeed || "medium")));
+
+            // Engine mode segments
+            if (settings.engineMode === "sfonline") settings.engineMode = "cloud";
+            const modes = { cloud: g("segCloud"), local: g("segLocal") };
+            Object.entries(modes).forEach(([m, el]) => { if (el) el.classList.toggle("active", settings.engineMode === m); });
+
+            if (settings.visualType === "boxes") saveSetting("visualType", "arrow");
+            const visType = g("visType");
+            if (visType) visType.value = settings.visualType;
+
+            // Fade duration slider
+            const durSlider = g("visDuration");
+            const durText = g("visDurationText");
+            if (durSlider) {
+                const sv = Math.min(5, Math.max(0, parseFloat(settings.visualDuration) || 0));
+                durSlider.value = sv;
+                if (durText) durText.innerText = sv.toFixed(1) + "s";
+                const rowFadeEl = g("rowFadeOut");
+                if (rowFadeEl) rowFadeEl.style.display = sv <= 0 ? "none" : "flex";
+            }
+            setChk("chkFadeOut",   settings.visualFadeOut);
+            setChk("chkPersist",   settings.highlightPersist);
+
+            // Highlight color — inline DOM-only sync (no save, no visual mutation)
+            try {
+                const _rgb = hslToRgb(state.h, state.s, state.l);
+                const _hex = rgbToHex(_rgb.r, _rgb.g, _rgb.b);
+                if (g("inpR")) { g("inpR").value = _rgb.r; g("inpG").value = _rgb.g; g("inpB").value = _rgb.b; }
+                if (g("inpHex")) g("inpHex").value = _hex;
+                if (g("colorPreview")) g("colorPreview").style.background = _hex;
+                if (g("sliderH")) { g("sliderH").value = state.h; g("sliderS").value = state.s; g("sliderL").value = state.l; }
+            } catch(_) {}
+
+            // Appearance
+            const segLayout = g("segPanelLayout");
+            if (segLayout) {
+                const fmt = PANEL_LAYOUT_DEFAULTS[settings.panelLayout] ? settings.panelLayout : "double";
+                segLayout.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.layout === fmt));
+            }
+            const segUi = g("segUiPreset");
+            if (segUi) {
+                const uip = settings.uiPreset === "advanced" ? "advanced" : "basic";
+                segUi.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.uipreset === uip));
+                if (g("btnAdvUi")) g("btnAdvUi").classList.toggle("active", uip === "advanced");
+            }
+            const segAnim = g("segMenuAnim");
+            if (segAnim) {
+                const alvl = (settings.menuAnimationLevel === "medium" || settings.menuAnimationLevel === "high") ? settings.menuAnimationLevel : "low";
+                segAnim.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.animlvl === alvl));
+            }
+            applyMenuAnimations();
+            setVal("selFakeTitle", settings.fakeTitle || "off");
+            setVal("selFakeBadge", settings.fakeMembership || "off");
+            const selMenuPos = g("selMenuPos");
+            if (selMenuPos) selMenuPos.value = settings.menuPosition;
+
+            const inpMenuOp = g("inpMenuOp");
+            const lblMenuOp = g("lblMenuOp");
+            if (inpMenuOp) { inpMenuOp.value = settings.menuOpacity; if (lblMenuOp) lblMenuOp.innerText = Math.round(settings.menuOpacity * 100) + "%"; }
+
+            // Keybind button labels
+            const btnMK = g("btnMoveKeybind");
+            if (btnMK) btnMK.textContent = (!settings.moveKeybind || settings.moveKeybind === "None") ? t("none") : settings.moveKeybind;
+            const btnUK = g("btnUiKeybind");
+            if (btnUK) btnUK.textContent = (!settings.uiKeybind || settings.uiKeybind === "None") ? t("none") : settings.uiKeybind;
+
+            // Show/hide move keybind row
+            const rowMK = g("rowMoveKeybind");
+            if (rowMK) rowMK.style.display = settings.autoMove ? "none" : "flex";
+
+            // Fade/color section visibility when nativeArrow selected
+            const hideCol = (settings.visualType === "nativeArrow" || settings.visualType === "none");
+            const sectColor = g("sectHighlightColor");
+            if (sectColor) sectColor.style.display = hideCol ? "none" : "flex";
+
+            // Local model settings
+            setVal("selLocalPerfPreset", settings.localPerfPreset || "standard");
+            syncLocalSettingsInputs();
+            updateLocalSettingsUI();
+        }
+
+        function updateUI() {
+            if (!state.ui?.panel) return;
+            const isPz = isPuzzlePage();
+            const nextModeAttr = isPz ? "puzzle" : "game";
+            if (state.ui.panel.dataset.mode !== nextModeAttr) {
+                state.ui.panel.dataset.mode = nextModeAttr;
+                if (!state.ui.panel.classList.contains("minified")) {
+                    if (isPz) {
+                        const pzMin = Math.max(320, getPanelMinWidth("single"));
+                        state.ui.panel.style.minWidth = pzMin + "px";
+                        state.ui.panel.style.width = Math.max(326, pzMin) + "px";
+                        state.ui.panel.style.height = "auto";
+                    } else {
+                        const fmt = settings.panelLayout || "double";
+                        const sz = getLayoutStoredSize(fmt);
+                        state.ui.panel.style.minWidth = getPanelMinWidth(fmt) + "px";
+                        state.ui.panel.style.width = sz.w;
+                        state.ui.panel.style.height = sz.h;
+                    }
+                    applyMenuPosition();
+                }
+            }
+            if (!state.ui.panel.classList.contains("minified") && window.innerWidth > 640) {
+                const wantMin = (isPz ? Math.max(320, getPanelMinWidth("single")) : getPanelMinWidth(settings.panelLayout || "double")) + "px";
+                if (state.ui.panel.style.minWidth !== wantMin) state.ui.panel.style.minWidth = wantMin;
+            }
+            const setDisp = (el, v) => { if (el && el.style.display !== v) el.style.display = v; };
+            const setOp = (el, v) => { if (el && el.style.opacity !== v) el.style.opacity = v; };
+            const setDis = (el, v) => { if (el && el.disabled !== Boolean(v)) el.disabled = Boolean(v); };
+            setDisp(state.ui.rowPanelLayout, isPz ? "none" : "flex");
+            setDisp(state.ui.rowMultiBest, isPz ? "none" : "flex");
+            setDisp(state.ui.rowMultiBestCount, (!isPz && settings.showMultiBest) ? "flex" : "none");
+            setDisp(state.ui.rowMultiBestMode, (!isPz && settings.showMultiBest) ? "flex" : "none");
+            setDisp(state.ui.rowFakeTitle, isPz ? "none" : "flex");
+            setDisp(state.ui.rowFakeBadge, isPz ? "none" : "flex");
+            const isMaiaLocal = (settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx");
+            let maxD = 18;
+            if (settings.engineMode === "local") maxD = getEngineById(settings.localModelId || "sf19_lite").maxDepth;
+            const dispMaxD = (settings.engineMode === "local" && settings.localPerfPreset === "low") ? Math.min(15, maxD) : maxD;
+
+            if (state.ui.lblMaxDepth && state.ui.lblMaxDepth.textContent !== String(dispMaxD)) state.ui.lblMaxDepth.textContent = dispMaxD;
+            if (state.ui.inpDepth) {
+                if (String(state.ui.inpDepth.max) !== String(maxD)) state.ui.inpDepth.max = maxD;
+                const usingClock = Boolean(settings.autoTimeMgmt);
+                const showManualDepth = Boolean(!isPz && !usingClock && !isMaiaLocal);
+                if (state.ui.rowDepth) {
+                    setDisp(state.ui.rowDepth, showManualDepth ? "flex" : "none");
+                    setOp(state.ui.rowDepth, (showManualDepth && settings.humanMode) ? "0.45" : "1");
+                }
+                setDis(state.ui.inpDepth, settings.humanMode);
+                if (state.ui.lblDepthNote) {
+                    const showDNote = Boolean(showManualDepth && settings.humanMode);
+                    setDisp(state.ui.lblDepthNote, showDNote ? "block" : "none");
+                    if (showDNote) {
+                        const dnTxt = t("depthManagedHuman");
+                        if (state.ui.lblDepthNote.textContent !== dnTxt) state.ui.lblDepthNote.textContent = dnTxt;
+                    }
+                }
+            }
+            if (!isPz) {
+                setDisp(state.ui.rowSimulateMouse, settings.autoMove ? "flex" : "none");
+                setDisp(state.ui.rowSimMouseOpts, (settings.autoMove && settings.simulateMouse) ? "flex" : "none");
+                setDisp(state.ui.rowPremoveScrOnly, settings.autoPremove ? "flex" : "none");
+                setDisp(state.ui.rowAutoAbortGames, settings.autoAbortLowGames ? "flex" : "none");
+                setOp(state.ui.rowHover, isSimMouseOn() ? "1" : "0.45");
+                setDisp(state.ui.rowAutoTime, "flex");
+                setDisp(state.ui.rowOpeningBook, "flex");
+                if (state.ui.rowHumanPreset) {
+                    const hControlled = Boolean(settings.humanMode && settings.autoSkill);
+                    setDisp(state.ui.rowHumanPreset, settings.humanMode ? "flex" : "none");
+                    setOp(state.ui.rowHumanPreset, hControlled ? "0.45" : "1");
+                    setDis(state.ui.selHumanPreset, hControlled);
+                    if (state.ui.lblHumanNote) {
+                        setDisp(state.ui.lblHumanNote, hControlled ? "block" : "none");
+                        if (hControlled) {
+                            const hnTxt = t("humanManagedAutoSkill");
+                            if (state.ui.lblHumanNote.textContent !== hnTxt) state.ui.lblHumanNote.textContent = hnTxt;
+                        }
+                    }
+                }
+                setDisp(state.ui.rowHumanTiming, settings.humanMode ? "flex" : "none");
+                setDisp(state.ui.rowScrambleOpts, settings.scrambleMode ? "flex" : "none");
+                setDisp(state.ui.rowDelayWindow, (!settings.humanMode || settings.humanTimingMode === "custom") ? "flex" : "none");
+                if (state.ui.rowFocus) {
+                    let reason = "";
+                    if (settings.humanMode) reason = t("focusOffHuman");
+                    else if (settings.autoSkill) reason = t("focusOffAutoSkill");
+                    else if (isMaiaLocal) reason = t("focusOffMaia");
+                    const focusDisabled = Boolean(reason);
+                    setDisp(state.ui.rowFocus, "flex");
+                    setOp(state.ui.rowFocus, focusDisabled ? "0.45" : "1");
+                    setDis(state.ui.selFocus, focusDisabled);
+                    if (state.ui.lblFocusNote) {
+                        setDisp(state.ui.lblFocusNote, focusDisabled ? "block" : "none");
+                        if (focusDisabled && state.ui.lblFocusNote.textContent !== reason) state.ui.lblFocusNote.textContent = reason;
+                    }
+                    setDisp(state.ui.rowFocusCustom, (!focusDisabled && settings.engineFocus === "custom") ? "flex" : "none");
+                }
+                setDisp(state.ui.rowAutoSkillOpts, settings.autoSkill ? "flex" : "none");
+                if (state.ui.lblAutoSkillMode && settings.autoSkill) {
+                    const drvKey = isMaiaLocal
+                        ? "autoSkillDriveMaia"
+                        : (settings.humanMode
+                            ? "autoSkillDriveHuman"
+                            : (settings.engineMode === "local" ? "autoSkillDriveSf" : "autoSkillDriveCloud"));
+                    const drvTxt = t(drvKey);
+                    if (state.ui.lblAutoSkillMode.textContent !== drvTxt) state.ui.lblAutoSkillMode.textContent = drvTxt;
+                }
+                if (state.ui.lblAutoSkillLive) {
+                    setDisp(state.ui.lblAutoSkillLive, settings.autoSkill ? "inline" : "none");
+                    if (settings.autoSkill) {
+                        const ev = (typeof state._activeAutoSkillEval === "number") ? state._activeAutoSkillEval : getLatestEvalForYou(state.lastSeenFEN);
+                        const elo = state._activeAutoSkillElo || settings.autoSkillAvg;
+                        const nextTxt = `${elo} (${ev > 0 ? "+" : ""}${ev.toFixed(1)})`;
+                        if (state.ui.lblAutoSkillLive.textContent !== nextTxt) state.ui.lblAutoSkillLive.textContent = nextTxt;
+                    }
+                }
+                setDisp(state.ui.rowGradeDepth, settings.moveGrading ? "flex" : "none");
+                setDisp(state.ui.rowGradeOrder, settings.moveGrading ? "flex" : "none");
+                setDisp(state.ui.rowGradeDisplay, settings.moveGrading ? "flex" : "none");
+                setDisp(state.ui.rowGradeEngine, settings.moveGrading ? "flex" : "none");
+                setDisp(state.ui.rowGradeVariants, settings.moveGrading ? "flex" : "none");
+                setDisp(state.ui.rowStreamerOpts, settings.streamerMode ? "flex" : "none");
+                const mpMode = isMultiplayerMode();
+                const qRow = state.ui.chkQueue?.closest?.(".switch-row");
+                setDisp(qRow, mpMode ? "flex" : "none");
+                setDisp(state.ui.rowQueueDelay, (mpMode && settings.autoQueue) ? "flex" : "none");
+            } else {
+                const mpPz = isMultiplayerPuzzlePage();
+                const isTr = isLichessTrainingPage();
+                const stopHit = isPzStopRatingReached();
+                setDisp(state.ui.rowPzBarelyBeat, mpPz ? "flex" : "none");
+                setDisp(state.ui.rowPzStopRating, isTr ? "flex" : "none");
+                setDisp(state.ui.rowPzStopRatingVal, (isTr && settings.pzStopRatingEnabled) ? "flex" : "none");
+                setDisp(state.ui.rowPzQueue, mpPz ? "flex" : "none");
+                setDisp(state.ui.rowPzQueueDelay, (mpPz && settings.autoQueue) ? "flex" : "none");
+                setDisp(state.ui.rowPzMoveKeybind, settings.pzAutoMove ? "none" : "flex");
+                if (state.ui.pzPaceDisplay) {
+                    const curR = stopHit ? getLichessTrainingRating() : null;
+                    const tag = state.pzPaceTag ? ` [${state.pzPaceTag}]` : "";
+                    const pTxt = stopHit ? `${t("stoppedRatingLbl")} ${curR} >= ${settings.pzStopRating}` : `${t("pzDelayLbl")} ${state.calculatedDelay || "0.0"}s${tag}`;
+                    if (state.ui.pzPaceDisplay.textContent !== pTxt) state.ui.pzPaceDisplay.textContent = pTxt;
+                }
+            }
+            const isMinifiedPanel = state.ui.panel.classList.contains("minified");
+            if (!isMinifiedPanel && state.ui.pzTempSolDisplay) {
+                const showTempSol = Boolean(isPz && !isSilentOn() && !isStreamerHideOverlays());
+                setDisp(state.ui.pzTempSolDisplay, showTempSol ? "flex" : "none");
+                if (showTempSol) {
+                    const fenNow = state.lastSeenFEN || sanitizeFEN(getRawBoardFEN());
+                    let sol = getChessComTempPuzzleSolution(fenNow);
+                    let lbl = t("solutionLbl");
+                    let lblCol = "#3fb950";
+                    if (isPzStopRatingReached()) {
+                        const curR = getLichessTrainingRating();
+                        lbl = t("targetHitLbl");
+                        lblCol = "#3fb950";
+                        sol = `${curR} / ${settings.pzStopRating}`;
+                    } else if (sol === "--" && fenNow && state.lastSentFEN === fenNow && state.currentBestMove) {
+                        sol = state.currentBestMove;
+                        lbl = t("engineLbl");
+                        lblCol = "#58a6ff";
+                    } else if (sol === "--" && state.isThinking) {
+                        sol = "...";
+                        lbl = t("thinkingLbl");
+                        lblCol = "#58a6ff";
+                    }
+                    if (state.ui.pzSolLbl) {
+                        if (state.ui.pzSolLbl.textContent !== lbl) state.ui.pzSolLbl.textContent = lbl;
+                        if (state.ui.pzSolLbl.style.color !== lblCol) state.ui.pzSolLbl.style.color = lblCol;
+                    }
+                    if (state.ui.pzSolVal && state.ui.pzSolVal.textContent !== sol) state.ui.pzSolVal.textContent = sol;
+                }
+            }
+            if (!isMinifiedPanel && state.ui.clockDisplay) {
+                const showClk = Boolean(!isPz && settings.autoTimeMgmt);
+                setDisp(state.ui.clockDisplay, showClk ? "block" : "none");
+                const nowClk = performance.now();
+                if (showClk && (!state._lastClockUiTick || nowClk - state._lastClockUiTick >= 300)) {
+                    state._lastClockUiTick = nowClk;
+                    const g = getActiveGame();
+                    const raw = readRawClocks(g);
+                    let txt;
+                    if (raw) {
+                        const incSec = Math.round((raw.metaIncMs !== null ? raw.metaIncMs : (state._detectedIncMs || 0)) / 1000);
+                        const dTxt = state.lastConcludedDepth ? ` · D${state.lastConcludedDepth}` : "";
+                        txt = `W ${fmtClockMs(raw.wMs)} · B ${fmtClockMs(raw.bMs)} · +${incSec}s${dTxt}`;
+                    } else {
+                        txt = t("clockNotFound");
+                    }
+                    if (state.ui.clockDisplay.textContent !== txt) state.ui.clockDisplay.textContent = txt;
+                }
+            }
+            const silentNow = isSilentOn();
+            if (!isMinifiedPanel) {
+                const isErrOrDl = (state.lastLiveResult || "").includes("#f85149") || (state.lastLiveResult || "").includes("#d29922");
+                const displayMoveHtml = (silentNow && !isErrOrDl)
+                    ? formatMoveResult(getActiveModelTitle(), state.isThinking ? t("thinkingDots") : (state.currentBestMove ? t("armed") : t("standby")), t("silentMode"))
+                    : state.lastMoveResult;
+                const displayLiveHtml = (silentNow && !isErrOrDl)
+                    ? formatLiveResult("•", {
+                        text: state.isThinking ? t("silentBg") : (state.currentBestMove ? (isAutoMoveOn() ? t("autoMoveArmed") : t("moveReadyKey")) : t("waitingTurn")),
+                        color: state.currentBestMove && !state.isThinking ? "#3fb950" : "#8b949e"
+                    }, "", t("silentHidden"))
+                    : state.lastLiveResult;
+
+                if (state.ui.moveResult && state.ui.moveResult.dataset.lastHtml !== displayMoveHtml) {
+                    state.ui.moveResult.dataset.lastHtml = displayMoveHtml;
+                    state.ui.moveResult.innerHTML = displayMoveHtml;
+                }
+                if (state.ui.liveOutput && state.ui.liveOutput.dataset.lastHtml !== displayLiveHtml) {
+                    state.ui.liveOutput.dataset.lastHtml = displayLiveHtml;
+                    state.ui.liveOutput.innerHTML = displayLiveHtml;
+                }
+                if (state.ui.gradeBanner) {
+                    if (!isPz && settings.moveGrading && !silentNow && !isStreamerHideOverlays()) {
+                        const bannerSig = `${settings.language}|${settings.gradeDisplay}|${settings.gradeEngine}|${state.gradeBreakdownOpen ? 1 : 0}|${state.graderLoading ? state.graderDownloadTxt : 0}|${state.lastUserGrade?.uci || ""}:${state.lastUserGrade?.meta?.code || ""}|${state.lastOppGrade?.uci || ""}:${state.lastOppGrade?.meta?.code || ""}|${state.lastGrade?.uci || ""}:${state.lastGrade?.meta?.code || ""}|${state.gradeTally?.w?.moves || 0}:${state.gradeTally?.b?.moves || 0}`;
+                        if (state._lastBannerSig !== bannerSig) {
+                            state._lastBannerSig = bannerSig;
+                            let gHtml;
+                            const accBadge = (state.gradeTally && (state.gradeTally.w.moves || state.gradeTally.b.moves))
+                                ? `<span style="font-size:10px; color:var(--bot-t-sec); font-family:monospace; margin-left:4px;">W:${getTallyAccText("w")} B:${getTallyAccText("b")} ${state.gradeBreakdownOpen ? "▲" : "▾"}</span>`
+                                : "";
+                            const gDisp = settings.gradeDisplay || "both";
+                            const showU = (gDisp === "both" || gDisp === "you") ? state.lastUserGrade : null;
+                            const showO = (gDisp === "both" || gDisp === "opp") ? state.lastOppGrade : null;
+                            const singleG = showU || showO || (gDisp === "both" ? state.lastGrade : null);
+                            if (showU && showO) {
+                                const u = showU, o = showO;
+                                const whoTxt = (g) => g.who === "You" ? t("youShort") : t("oppShort");
+                                const chip = (g) => `<span style="display:inline-flex; align-items:center; gap:4px; min-width:0;"><span style="display:inline-flex; align-items:center; justify-content:center; width:17px; height:17px; border-radius:50%; background:${g.meta.color}; color:#fff; font-weight:900; font-size:9px; flex-shrink:0;">${gradeBadgeInnerHtml(g.meta, 10)}</span><span style="color:var(--bot-t-sec); font-weight:600; font-size:11px;">${whoTxt(g)}:<span style="color:var(--bot-t); font-family:monospace; margin-left:2px;">${g.uci}</span></span></span>`;
+                                gHtml = `<span style="display:inline-flex; align-items:center; gap:7px; min-width:0; overflow:hidden;">${chip(u)}<span style="color:var(--bot-t-sub);">·</span>${chip(o)}</span><span style="flex-shrink:0;">${accBadge}</span>`;
+                            } else if (singleG) {
+                                const g = singleG;
+                                const whoTxt = g.who === "You" ? t("youShort") : t("oppShort");
+                                const trGLbl = t(`grade_${g.meta.code}`);
+                                const gLbl = (trGLbl && trGLbl !== `grade_${g.meta.code}`) ? trGLbl : g.meta.label;
+                                const lossTxt = parseFloat(g.winLoss) > 0.2 ? `-${g.winLoss}%` : `D${g.depth || getTargetGradeDepth()}`;
+                                gHtml = `<span style="display:inline-flex; align-items:center; gap:6px; min-width:0;"><span style="display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:50%; background:${g.meta.color}; color:#fff; font-weight:900; font-size:10px; flex-shrink:0;">${gradeBadgeInnerHtml(g.meta, 12)}</span><span style="color:var(--bot-t-sec); font-weight:600;">${whoTxt}: <span style="color:var(--bot-t); font-family:monospace;">${g.uci}</span></span></span><span style="display:inline-flex; align-items:center; gap:5px; font-weight:700; color:${g.meta.color}; flex-shrink:0;"><span>${gLbl}</span><span style="font-size:10.5px; opacity:0.8; font-family:monospace;">${lossTxt}</span>${accBadge}</span>`;
+                            } else {
+                                const gEngTag = settings.gradeEngine === "sf19_full" ? "SF19 Full" : "SF19";
+                                const stTxt = state.graderLoading ? (state.graderDownloadTxt || t("loadingGrader")) : `${gEngTag} D${getTargetGradeDepth()} ${t("readyLbl")}`;
+                                gHtml = `<span style="color:var(--bot-t-sec); font-weight:600;">${t("moveGrading")}</span><span style="color:#58a6ff; font-family:monospace; font-size:11px;">${stTxt}${accBadge}</span>`;
+                            }
+                            if (state.ui.gradeBanner.dataset.lastHtml !== gHtml) {
+                                state.ui.gradeBanner.dataset.lastHtml = gHtml;
+                                state.ui.gradeBanner.innerHTML = gHtml;
+                            }
+                        }
+                        setDisp(state.ui.gradeBanner, "flex");
+                    } else {
+                        setDisp(state.ui.gradeBanner, "none");
+                    }
+                }
+            }
+            if (state.ui.tallyPanel && state.ui.gradeBreakdown) {
+                if (!isPz && settings.moveGrading && state.gradeBreakdownOpen && state.uiVisible && !silentNow && !isStreamerHideOverlays()) {
+                    const tallyData = state.gradeTally || resetGradeTally();
+                    const tallySig = `${settings.language}|${settings.gradeDisplay}|${tallyData.w.moves}:${tallyData.b.moves}|${state.lastUserGrade?.uci || ""}:${state.lastUserGrade?.meta?.code || ""}|${state.lastOppGrade?.uci || ""}:${state.lastOppGrade?.meta?.code || ""}|${getCustomGradeCount()}`;
+                    if (state._lastTallySig !== tallySig) {
+                        state._lastTallySig = tallySig;
+                        const baseOrder = ["genius", "brilliant", "checkmate", "onlyMove", "great", "novelty", "theoryPlus", "book", "best", "lucky", "excellent", "interesting", "good", "dubious", "inaccuracy", "mistake", "miss", "missPlus", "mouseSlip", "stalemateThrow", "botez", "blunder", "superBlunder", "megaBlunder", "resign"];
+                        const stdSet = new Set(["brilliant", "great", "best", "excellent", "good", "book", "inaccuracy", "mistake", "miss", "blunder"]);
+                        const activeGradeKeys = baseOrder.filter(k => stdSet.has(k) || isCustomGradeOn(k) || (tallyData.w?.[k] || 0) > 0 || (tallyData.b?.[k] || 0) > 0);
+                        const rows = activeGradeKeys.map(k => {
+                            const m = GRADE_META[k];
+                            const trLbl = t("grade_" + m.code);
+                            const lbl = (trLbl && trLbl !== "grade_" + m.code) ? trLbl : m.label;
+                            return `<div style="display:flex; align-items:center; justify-content:space-between; padding:2px 0;">
+                                <span style="font-family:monospace; font-weight:700; min-width:24px; text-align:center;">${tallyData.w[k] || 0}</span>
+                                <span style="display:inline-flex; align-items:center; gap:6px; color:${m.color}; font-weight:600;"><span style="display:inline-flex; width:17px; height:17px; border-radius:50%; background:${m.color}; color:#fff; font-size:8.5px; font-weight:900; align-items:center; justify-content:center;">${gradeBadgeInnerHtml(m, 10)}</span>${lbl}</span>
+                                <span style="font-family:monospace; font-weight:700; min-width:24px; text-align:center;">${tallyData.b[k] || 0}</span>
+                            </div>`;
+                        }).join("");
+                        const gDispNow = settings.gradeDisplay || "both";
+                        const expCards = [];
+                        if ((gDispNow === "both" || gDispNow === "you") && state.lastUserGrade?.exp) expCards.push(state.lastUserGrade);
+                        if ((gDispNow === "both" || gDispNow === "opp") && state.lastOppGrade?.exp && state.lastOppGrade !== state.lastUserGrade) expCards.push(state.lastOppGrade);
+                        const expCardsHtml = expCards.length ? `<div style="border-top:1px solid var(--bot-b); margin-top:4px; padding-top:6px; display:flex; flex-direction:column; gap:5px;">
+                            <div style="font-size:10px; font-weight:700; text-transform:uppercase; color:var(--bot-t-sec); letter-spacing:0.05em;">${t("expTitle")}</div>
+                            ${expCards.map(g => `
+                                <div style="padding:5px 7px; border-radius:6px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b); display:flex; flex-direction:column; gap:2px;">
+                                    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                                        <span style="font-weight:700; color:${g.meta.color}; font-size:11px;">${g.who === "You" ? t("youShort") : t("oppShort")}: <span style="font-family:monospace; color:var(--bot-t);">${escapeHtml(g.exp.san)}</span> · ${escapeHtml((t("grade_" + g.meta.code) !== "grade_" + g.meta.code) ? t("grade_" + g.meta.code) : g.meta.label)}</span>
+                                        <span style="font-size:10px; font-family:monospace; color:var(--bot-t-sec);">${escapeHtml(g.exp.evalShift)}</span>
+                                    </div>
+                                    <div style="font-size:10.5px; color:var(--bot-t); line-height:1.35;">${escapeHtml(g.exp.why)}</div>
+                                    ${g.exp.line ? `<div style="font-size:10px; font-family:monospace; color:#58a6ff; line-height:1.3;">${escapeHtml(g.exp.line)}</div>` : ""}
+                                </div>
+                            `).join("")}
+                        </div>` : "";
+                        const bdHtml = `<div style="display:flex; justify-content:space-between; align-items:center; font-weight:700; border-bottom:1px solid var(--bot-b); padding-bottom:5px; margin-bottom:2px;"><span>${t("white")} (${getTallyAccText("w")})</span><span>${t("black")} (${getTallyAccText("b")})</span></div>${rows}${expCardsHtml}`;
+                        state.ui.gradeBreakdown.innerHTML = bdHtml;
+                    }
+                    if (state.ui.tallyPanel.style.display !== "flex") state.ui.tallyPanel.style.display = "flex";
+                } else {
+                    if (state.ui.tallyPanel.style.display !== "none") state.ui.tallyPanel.style.display = "none";
+                }
+            }
+
+            if (state.ui.delayDisplay) {
+                const min = Math.max(0, parseFloat(settings.minDelay) || 0);
+                const max = Math.max(min, parseFloat(settings.maxDelay) || 0);
+                const isHumanActive = Boolean(settings.humanMode);
+                const tagTxt = state.lastTelemetryTag ? ` [${state.lastTelemetryTag}]` : "";
+                const txt = isHumanActive
+                    ? `${t("humanPaceLbl")} ${state.calculatedDelay || "0.0"}s${tagTxt}`
+                    : (((min === 0 && max === 0) ? t("delayInstant") : `${t("nextDelayLbl")} ${state.calculatedDelay}s`) + tagTxt);
+                if (state.ui.delayDisplay.textContent !== txt) state.ui.delayDisplay.textContent = txt;
+            }
+            if (state.ui.miniHud && state.ui.panel.classList.contains("minified")) {
+                const hudScoreTxt = silentNow ? "•" : (state.hudEvalTxt || "0.0");
+                const hudAdvObj = silentNow
+                    ? { text: state.isThinking ? t("thinkingDots") : (state.currentBestMove ? (isAutoMoveOn() ? t("armed") : t("readyLbl")) : t("silentLbl")), color: state.currentBestMove && !state.isThinking ? "#3fb950" : "#8b949e" }
+                    : (state.isThinking ? { text: t("thinkingDots"), color: "#58a6ff" } : (state.hudStatus || { text: t("readyLbl"), color: "#8b949e" }));
+                const hudMoveTxt = silentNow ? t("silentLbl") : (state.isThinking && !state.currentBestMove ? "..." : (state.hudMove || "--"));
+
+                const nowMs = performance.now();
+                let hudTimeTxt;
+                if (state.isThinking) {
+                    hudTimeTxt = `${((nowMs - state.analysisStartTime) / 1000).toFixed(1)}s`;
+                } else if (isAutoMoveOn() && state.currentBestMove && state.moveTargetTime > nowMs) {
+                    hudTimeTxt = `${Math.max(0, (state.moveTargetTime - nowMs) / 1000).toFixed(1)}s`;
+                } else {
+                    hudTimeTxt = `${state.calculatedDelay || "0.0"}s`;
+                }
+
+                if (state.ui.hudScore && state.ui.hudScore.textContent !== hudScoreTxt) state.ui.hudScore.textContent = hudScoreTxt;
+                if (state.ui.hudAdv) {
+                    if (state.ui.hudAdv.textContent !== hudAdvObj.text) state.ui.hudAdv.textContent = hudAdvObj.text;
+                    if (state.ui.hudAdv.style.color !== hudAdvObj.color) state.ui.hudAdv.style.color = hudAdvObj.color;
+                }
+                if (state.ui.hudMove && state.ui.hudMove.textContent !== hudMoveTxt) state.ui.hudMove.textContent = hudMoveTxt;
+                if (state.ui.hudTime && state.ui.hudTime.textContent !== hudTimeTxt) state.ui.hudTime.textContent = hudTimeTxt;
+                if (state.ui.hudGrade) {
+                    const hudDisp = settings.gradeDisplay || "both";
+                    const hudG = hudDisp === "you" ? state.lastUserGrade : (hudDisp === "opp" ? state.lastOppGrade : state.lastGrade);
+                    if (!isPz && settings.moveGrading && !silentNow && !isStreamerHideOverlays() && hudG) {
+                        const gm = hudG.meta;
+                        const gInner = gradeBadgeInnerHtml(gm, 11);
+                        state.ui.hudGrade.style.display = "inline-flex";
+                        if (state.ui.hudGrade.dataset.code !== gm.code) {
+                            state.ui.hudGrade.dataset.code = gm.code;
+                            state.ui.hudGrade.innerHTML = gInner;
+                        }
+                        state.ui.hudGrade.style.background = gm.color;
+                        state.ui.hudGrade.title = `${hudG.who}: ${hudG.uci} · ${gm.label}`;
+                    } else {
+                        state.ui.hudGrade.style.display = "none";
+                    }
+                }
+            }
+            if (state.ui.inpDepth && document.activeElement !== state.ui.inpDepth && state.shadow && state.shadow.activeElement !== state.ui.inpDepth) {
+                if (String(state.ui.inpDepth.value) !== String(settings.depth)) state.ui.inpDepth.value = settings.depth;
+            }
+        }
+
+        Object.assign(exports, {
+            enforceBounds,
+            scheduleEnforceBounds,
+            syncAllUI,
+            updateUI
+        });
+    });
+
+})();
