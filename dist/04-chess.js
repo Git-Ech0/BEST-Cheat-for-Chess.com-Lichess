@@ -469,14 +469,25 @@
         const _cgCache = RT.cgCache;
 
         function getCgInitData() {
-            if (_cgCache.initData !== undefined) return _cgCache.initData;
+            if (_cgCache.initData !== undefined && _cgCache.pathAtLoad === location.pathname) {
+                return _cgCache.initData;
+            }
             try {
                 const el = document.getElementById("page-init-data");
-                _cgCache.initData = (el && el.textContent) ? JSON.parse(el.textContent) : null;
+                if (el && el.textContent) {
+                    _cgCache.initData = JSON.parse(el.textContent);
+                    _cgCache.pathAtLoad = location.pathname;
+                    return _cgCache.initData;
+                }
+                if (document.readyState !== "loading") {
+                    _cgCache.initData = null;
+                    _cgCache.pathAtLoad = location.pathname;
+                }
             } catch (_) {
                 _cgCache.initData = null;
+                _cgCache.pathAtLoad = location.pathname;
             }
-            return _cgCache.initData;
+            return _cgCache.initData ?? null;
         }
 
         function getCgDomMoves() {
@@ -939,7 +950,7 @@
                 const secs = parseFloat(m[3]);
                 return Math.max(100, Math.round((hrs * 3600 + mins * 60 + secs) * 1000));
             }
-            const mDec = clean.match(/^(\d{1,2}\.\d)$/) || clean.match(/(\d{1,2}\.\d)(?!\d)/);
+            const mDec = clean.match(/^(\d{1,2}\.\d{1,2})$/) || clean.match(/(\d{1,2}\.\d{1,2})(?!\d)/);
             if (mDec) {
                 return Math.max(100, Math.round(parseFloat(mDec[1]) * 1000));
             }

@@ -18,9 +18,11 @@
         // --- WEBSOCKET CAPTURE FOR LIVE CHESSGROUND GAMES ---
         const _wsState = {
             liveWs: null,
+            liveUrl: "",
             ack: 0,
             lastMovesByPly: {},
             liveClock: null,
+            lastClientMove: null,
             ended: false
         };
 
@@ -90,9 +92,11 @@
                         if (!uStr.includes("chess-api.com") && !uStr.includes("stockfish.online") && !uStr.includes("workers.dev")) {
                             if (uStr.includes("/play/") || uStr.includes("/game/")) {
                                 _wsState.liveWs = ws;
+                                _wsState.liveUrl = uStr;
                                 _wsState.ack = 0;
                                 _wsState.lastMovesByPly = {};
                                 _wsState.liveClock = null;
+                                _wsState.lastClientMove = null;
                                 _wsState.ended = false;
                                 hookWsInstance(ws);
                             } else if (uStr.includes("/racer") || uStr.includes("/storm") || uStr.includes("/training") || uStr.includes("/streak")) {
@@ -117,14 +121,16 @@
                             if (url.includes("/play/") || url.includes("/game/")) {
                                 if (_wsState.liveWs !== this && this.readyState === 1) {
                                     _wsState.liveWs = this;
+                                    _wsState.liveUrl = url;
                                     _wsState.ack = 0;
                                 }
                                 hookWsInstance(this);
                                 if (typeof data === "string" && data.startsWith("{")) {
                                     try {
                                         const j = JSON.parse(data);
-                                        if (j.t === "move" && j.d && typeof j.d.a === "number") {
-                                            _wsState.ack = Math.max(_wsState.ack, j.d.a);
+                                        if (j.t === "move" && j.d) {
+                                            if (typeof j.d.a === "number") _wsState.ack = Math.max(_wsState.ack, j.d.a);
+                                            if (typeof j.d.u === "string") _wsState.lastClientMove = { uci: j.d.u, at: performance.now(), ws: this };
                                         }
                                     } catch (_) {}
                                 }
@@ -263,7 +269,7 @@
                         (typeof this.nodeType === "number" && (RT.sfUiMount?.contains?.(this) || (RT.sfUiRoot && this.getRootNode?.() === RT.sfUiRoot)))))
                     );
                     if ((isFn || isObj) && ptrTypes.has(type) && !isOwnUi) {
-                        if (isLichessHost && this?.tagName === "CG-BOARD" && (type === "mousedown" || type === "touchstart")) {
+                        if (isLichessHost && this?.tagName === "CG-BOARD" && (type === "mousedown" || type === "touchstart" || type === "pointerdown")) {
                             cgBindUntil = performance.now() + 80;
                         }
                         let wrapped = wrapMap.get(listener);
@@ -352,7 +358,10 @@
                     try {
                         const parsed = JSON.parse(txt);
                         capturedScripts.add(el);
-                        if (el.id === "page-init-data") RT.cgCache.initData = parsed;
+                        if (el.id === "page-init-data") {
+                            RT.cgCache.initData = parsed;
+                            RT.cgCache.pathAtLoad = location.pathname;
+                        }
                         pushPayload(parsed);
                     } catch (_) {}
                 };

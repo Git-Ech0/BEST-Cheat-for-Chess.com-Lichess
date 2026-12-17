@@ -401,8 +401,14 @@ function playMove(move, isManual = false) {
                     }
                     if (isPremoveBlockingTurn()) return;
                     const nowRaw = getRawBoardFEN();
+                    const wsAlreadySent = Boolean(
+                        _wsState.lastClientMove &&
+                        _wsState.lastClientMove.ws === _wsState.liveWs &&
+                        (performance.now() - _wsState.lastClientMove.at) < 2000 &&
+                        _wsState.lastClientMove.uci?.slice(0, 4) === uci.slice(0, 4)
+                    );
                     if (!state.isBrowsingHistory && nowRaw && preFen && sanitizeFEN(nowRaw).split(" ")[0] === preFen.split(" ")[0] && isUserTurn(getActiveGame())) {
-                        sendViaWs();
+                        if (!wsAlreadySent) sendViaWs();
                         setTimeout(() => {
                             const r2 = getRawBoardFEN();
                             if (r2 && preFen && !isPremoveBlockingTurn() && sanitizeFEN(r2).split(" ")[0] === preFen.split(" ")[0] && isUserTurn(getActiveGame())) {
@@ -486,9 +492,11 @@ function playMove(move, isManual = false) {
                         } catch (_) {}
                     };
                     let ccMoveDone = false;
+                    let ccWatchdog = 0;
                     const finishCcMove = (endPt) => {
                         if (ccMoveDone) return;
                         ccMoveDone = true;
+                        if (ccWatchdog) { clearTimeout(ccWatchdog); ccWatchdog = 0; }
                         state._playMoveInFlight = 0;
                         SimCursor.setDragging(false);
                         SimCursor.active = false;
@@ -520,6 +528,9 @@ function playMove(move, isManual = false) {
                     const lockFen = state.lastSentFEN;
                     if (lockFen) state.lastSanitizedBoardFEN = lockFen;
                     state._playMoveInFlight = performance.now();
+                    ccWatchdog = setTimeout(() => {
+                        if (!ccMoveDone) finishCcMove(b);
+                    }, Math.max(1200, Math.round(preMs + dwellMs + dragMs + relMs + 400)));
                     SimCursor.setDragging(false);
                     dispatchCurvedMouseSteps(curStart, a, preMs,
                         (x, y) => fireMove(state.board, x, y, 0),
@@ -572,7 +583,7 @@ function playMove(move, isManual = false) {
                     return;
                 }
             }
-            game.move(payload);
+            try { game.move(payload); } catch (_) { state.lastSanitizedBoardFEN = ""; }
             return;
         } else {
             state.currentBestMove = null;

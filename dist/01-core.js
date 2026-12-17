@@ -49,7 +49,8 @@
                 grabInit: null
             },
             cgCache: {
-                initData: null,
+                initData: undefined,
+                pathAtLoad: typeof location !== "undefined" ? location.pathname : "",
                 lastHref: "",
                 lastInitScanAt: 0,
                 lastDomMovesSig: "",

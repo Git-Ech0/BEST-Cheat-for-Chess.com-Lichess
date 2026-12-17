@@ -425,11 +425,20 @@ function xhrText(url, cb, errCb, progCb, aliasNames = []) {
     };
 }
 
+const _cspFetchBlockedHosts = new Set();
+
 function xhrBinaryViaFetch(url, cb, errCb, progCb) {
+    let urlOrigin = "";
+    try { urlOrigin = new URL(url).origin; } catch (_) {}
+    if (urlOrigin && _cspFetchBlockedHosts.has(urlOrigin)) {
+        errCb(new Error("CSP blocked origin: " + urlOrigin));
+        return { abort: () => {} };
+    }
     const doFetch = window.fetch || _pageWin.fetch;
     if (typeof doFetch !== "function") { errCb(new Error("fetch unavailable")); return { abort: () => {} }; }
     const ctrl = typeof AbortController === "function" ? new AbortController() : null;
     let aborted = false;
+    let gotHttpResponse = false;
     let lastActivity = performance.now();
     const timer = setTimeout(() => { try { ctrl?.abort(); } catch (_) {} }, 240000);
     const stallTid = setInterval(() => {
@@ -440,6 +449,7 @@ function xhrBinaryViaFetch(url, cb, errCb, progCb) {
     const cleanup = () => { clearTimeout(timer); clearInterval(stallTid); };
 
     doFetch(url, { method: "GET", signal: ctrl ? ctrl.signal : undefined }).then(async (resp) => {
+        gotHttpResponse = true;
         if (aborted) return;
         if (!resp || resp.status >= 400) throw new Error(`HTTP ${resp?.status || 0}`);
         lastActivity = performance.now();
@@ -481,6 +491,9 @@ function xhrBinaryViaFetch(url, cb, errCb, progCb) {
         cb(bytes);
     }).catch((err) => {
         cleanup();
+        if (!gotHttpResponse && !aborted && urlOrigin && typeof GM_xmlhttpRequest !== "undefined") {
+            _cspFetchBlockedHosts.add(urlOrigin);
+        }
         if (!aborted) errCb(err || new Error("Fetch failed: " + url));
     });
     return {
@@ -658,9 +671,15 @@ function xhrBinary(url, cb, errCb, progCb, aliasNames = []) {
 
     const runLargeFetchMirrors = (mIdx, round, lastErr) => {
         if (aborted) return;
-        while (mIdx < mirrors.length && permanentErrUrls.has(mirrors[mIdx])) mIdx++;
+        const canGmChunk = typeof GM_xmlhttpRequest !== "undefined" || (typeof GM !== "undefined" && typeof GM.xmlHttpRequest === "function");
+        const isFetchBlocked = (u) => {
+            if (!canGmChunk) return false;
+            try { return _cspFetchBlockedHosts.has(new URL(u).origin); } catch (_) { return false; }
+        };
+        while (mIdx < mirrors.length && (permanentErrUrls.has(mirrors[mIdx]) || isFetchBlocked(mirrors[mIdx]))) mIdx++;
         if (mIdx >= mirrors.length) {
-            if (round === 0 && mirrors.some(m => !permanentErrUrls.has(m))) {
+            const anyRetryableHttp = !canGmChunk && round === 0 && mirrors.some(m => !permanentErrUrls.has(m));
+            if (anyRetryableHttp) {
                 retryTid = setTimeout(() => runLargeFetchMirrors(0, 1, lastErr), 650);
             } else {
                 runChunkedMirrors(0, lastErr);

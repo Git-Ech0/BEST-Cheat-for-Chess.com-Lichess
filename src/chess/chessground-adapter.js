@@ -9,14 +9,25 @@ const isValidStandardFen = (...args) => require("../analysis/clocks.js").isValid
 const _cgCache = RT.cgCache;
 
 function getCgInitData() {
-    if (_cgCache.initData !== undefined) return _cgCache.initData;
+    if (_cgCache.initData !== undefined && _cgCache.pathAtLoad === location.pathname) {
+        return _cgCache.initData;
+    }
     try {
         const el = document.getElementById("page-init-data");
-        _cgCache.initData = (el && el.textContent) ? JSON.parse(el.textContent) : null;
+        if (el && el.textContent) {
+            _cgCache.initData = JSON.parse(el.textContent);
+            _cgCache.pathAtLoad = location.pathname;
+            return _cgCache.initData;
+        }
+        if (document.readyState !== "loading") {
+            _cgCache.initData = null;
+            _cgCache.pathAtLoad = location.pathname;
+        }
     } catch (_) {
         _cgCache.initData = null;
+        _cgCache.pathAtLoad = location.pathname;
     }
-    return _cgCache.initData;
+    return _cgCache.initData ?? null;
 }
 
 function getCgDomMoves() {

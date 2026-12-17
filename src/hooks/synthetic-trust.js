@@ -106,7 +106,7 @@ function installSyntheticTrustHook() {
                 (typeof this.nodeType === "number" && (RT.sfUiMount?.contains?.(this) || (RT.sfUiRoot && this.getRootNode?.() === RT.sfUiRoot)))))
             );
             if ((isFn || isObj) && ptrTypes.has(type) && !isOwnUi) {
-                if (isLichessHost && this?.tagName === "CG-BOARD" && (type === "mousedown" || type === "touchstart")) {
+                if (isLichessHost && this?.tagName === "CG-BOARD" && (type === "mousedown" || type === "touchstart" || type === "pointerdown")) {
                     cgBindUntil = performance.now() + 80;
                 }
                 let wrapped = wrapMap.get(listener);

@@ -302,21 +302,21 @@ function updateUI() {
         const wantMin = (isPz ? Math.max(320, getPanelMinWidth("single")) : getPanelMinWidth(settings.panelLayout || "double")) + "px";
         if (state.ui.panel.style.minWidth !== wantMin) state.ui.panel.style.minWidth = wantMin;
     }
-    if (state.ui.rowPanelLayout) state.ui.rowPanelLayout.style.display = isPz ? "none" : "flex";
-    if (state.ui.rowMultiBest) state.ui.rowMultiBest.style.display = isPz ? "none" : "flex";
-    if (state.ui.rowMultiBestCount) state.ui.rowMultiBestCount.style.display = (!isPz && settings.showMultiBest) ? "flex" : "none";
-    if (state.ui.rowMultiBestMode) state.ui.rowMultiBestMode.style.display = (!isPz && settings.showMultiBest) ? "flex" : "none";
-    if (state.ui.rowFakeTitle) state.ui.rowFakeTitle.style.display = isPz ? "none" : "flex";
-    if (state.ui.rowFakeBadge) state.ui.rowFakeBadge.style.display = isPz ? "none" : "flex";
+    const setDisp = (el, v) => { if (el && el.style.display !== v) el.style.display = v; };
+    const setOp = (el, v) => { if (el && el.style.opacity !== v) el.style.opacity = v; };
+    const setDis = (el, v) => { if (el && el.disabled !== Boolean(v)) el.disabled = Boolean(v); };
+    setDisp(state.ui.rowPanelLayout, isPz ? "none" : "flex");
+    setDisp(state.ui.rowMultiBest, isPz ? "none" : "flex");
+    setDisp(state.ui.rowMultiBestCount, (!isPz && settings.showMultiBest) ? "flex" : "none");
+    setDisp(state.ui.rowMultiBestMode, (!isPz && settings.showMultiBest) ? "flex" : "none");
+    setDisp(state.ui.rowFakeTitle, isPz ? "none" : "flex");
+    setDisp(state.ui.rowFakeBadge, isPz ? "none" : "flex");
     const isMaiaLocal = (settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx");
     let maxD = 18;
     if (settings.engineMode === "local") maxD = getEngineById(settings.localModelId || "sf19_lite").maxDepth;
     const dispMaxD = (settings.engineMode === "local" && settings.localPerfPreset === "low") ? Math.min(15, maxD) : maxD;
 
     if (state.ui.lblMaxDepth && state.ui.lblMaxDepth.textContent !== String(dispMaxD)) state.ui.lblMaxDepth.textContent = dispMaxD;
-    const setDisp = (el, v) => { if (el && el.style.display !== v) el.style.display = v; };
-    const setOp = (el, v) => { if (el && el.style.opacity !== v) el.style.opacity = v; };
-    const setDis = (el, v) => { if (el && el.disabled !== Boolean(v)) el.disabled = Boolean(v); };
     if (state.ui.inpDepth) {
         if (String(state.ui.inpDepth.max) !== String(maxD)) state.ui.inpDepth.max = maxD;
         const usingClock = Boolean(settings.autoTimeMgmt);
@@ -420,9 +420,10 @@ function updateUI() {
             if (state.ui.pzPaceDisplay.textContent !== pTxt) state.ui.pzPaceDisplay.textContent = pTxt;
         }
     }
-    if (state.ui.pzTempSolDisplay) {
+    const isMinifiedPanel = state.ui.panel.classList.contains("minified");
+    if (!isMinifiedPanel && state.ui.pzTempSolDisplay) {
         const showTempSol = Boolean(isPz && !isSilentOn() && !isStreamerHideOverlays());
-        state.ui.pzTempSolDisplay.style.display = showTempSol ? "flex" : "none";
+        setDisp(state.ui.pzTempSolDisplay, showTempSol ? "flex" : "none");
         if (showTempSol) {
             const fenNow = state.lastSeenFEN || sanitizeFEN(getRawBoardFEN());
             let sol = getChessComTempPuzzleSolution(fenNow);
@@ -449,7 +450,6 @@ function updateUI() {
             if (state.ui.pzSolVal && state.ui.pzSolVal.textContent !== sol) state.ui.pzSolVal.textContent = sol;
         }
     }
-    const isMinifiedPanel = state.ui.panel.classList.contains("minified");
     if (!isMinifiedPanel && state.ui.clockDisplay) {
         const showClk = Boolean(!isPz && settings.autoTimeMgmt);
         setDisp(state.ui.clockDisplay, showClk ? "block" : "none");

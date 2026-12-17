@@ -35,9 +35,18 @@ function bindMainControls(shadow) {
         state.ui.segCloud.classList.toggle("active", m === "cloud");
         state.ui.segLocal.classList.toggle("active", m === "local");
         state.isThinking = false;
+        state.lastSanitizedBoardFEN = "";
         if (m === "local") {
+            if (state.currentCloudRequest) {
+                try { state.currentCloudRequest.abort(); } catch(_) {}
+                state.currentCloudRequest = null;
+            }
             if (!state.localEngine && !state.engineLoadingInProgress) loadLocalEngine();
         } else {
+            if (state.isLocalSearching && state.localEngine) {
+                try { state.localEngine.postMessage("stop"); } catch(_) {}
+                state.isLocalSearching = false;
+            }
             if (state.currentCloudRequest) {
                 try { state.currentCloudRequest.abort(); } catch(_) {}
                 state.currentCloudRequest = null;

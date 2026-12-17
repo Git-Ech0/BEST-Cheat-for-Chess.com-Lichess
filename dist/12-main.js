@@ -49,26 +49,30 @@
             if (!document.body) return;
             if (document.readyState === "loading" && !document.querySelector(CONFIG.BOARD_SEL)) return;
             if (!isSupportedScriptPage()) {
-                if (state.ui?.panel && !state.ui.panel.classList.contains("ui-hidden")) {
-                    state.ui.panel.classList.add("ui-hidden");
+                if (!state._nonGameCleared) {
+                    state._nonGameCleared = true;
+                    if (state.ui?.panel && !state.ui.panel.classList.contains("ui-hidden")) {
+                        state.ui.panel.classList.add("ui-hidden");
+                    }
+                    if (state.ui?.tallyPanel) state.ui.tallyPanel.style.display = "none";
+                    if (state.ui?.discordToast) {
+                        state.ui.discordToast.classList.remove("visible");
+                        state.ui.discordToast.style.display = "none";
+                    }
+                    Visuals.removeByType('bestmove');
+                    Visuals.removeByType('analysis');
+                    PV.clear();
+                    GhostBoard.clear();
+                    PromoVisual.clear();
+                    MultiBest.clear();
+                    DefenseVisual.clear();
+                    SimCursor.hide();
+                    GradeVisual.clear();
+                    EvalBar.destroy();
                 }
-                if (state.ui?.tallyPanel) state.ui.tallyPanel.style.display = "none";
-                if (state.ui?.discordToast) {
-                    state.ui.discordToast.classList.remove("visible");
-                    state.ui.discordToast.style.display = "none";
-                }
-                Visuals.removeByType('bestmove');
-                Visuals.removeByType('analysis');
-                PV.clear();
-                GhostBoard.clear();
-                PromoVisual.clear();
-                MultiBest.clear();
-                DefenseVisual.clear();
-                SimCursor.hide();
-                GradeVisual.clear();
-                EvalBar.destroy();
                 return;
             }
+            state._nonGameCleared = false;
             if (state.ui?.panel && state.uiVisible && state.ui.panel.classList.contains("ui-hidden")) {
                 state.ui.panel.classList.remove("ui-hidden");
                 triggerStartupAnimation();
@@ -110,19 +114,21 @@
                 EvalBar.destroy();
             }
             if (isPz) {
-                GradeVisual.clear();
-                MultiBest.clear();
-                SimCursor.hide();
+                if (GradeVisual.items.length || GradeVisual.interval || GradeVisual._els?.length) GradeVisual.clear();
+                if (MultiBest.cands.length || MultiBest.interval) MultiBest.clear();
+                if (SimCursor.active || SimCursor.dragging || SimCursor._attempt || (state.ui?.simCursor && state.ui.simCursor.style.display !== "none")) SimCursor.hide();
                 if (state.graderEngine || state.graderSearching) destroyGraderEngine();
             } else if (isSilentOn()) {
-                GradeVisual.clear();
+                if (GradeVisual.items.length || GradeVisual.interval || GradeVisual._els?.length) GradeVisual.clear();
             }
 
+            let resolvedPa = null;
             if (game?.getPlayingAs) {
                 try {
                     const pa = game.getPlayingAs();
                     if (pa === 1 || pa === 2 || pa === "w" || pa === "b" || pa === "white" || pa === "black") {
-                        state.playingAs = (pa === 2 || pa === "b" || pa === "black") ? 2 : 1;
+                        resolvedPa = (pa === 2 || pa === "b" || pa === "black") ? 2 : 1;
+                        state.playingAs = resolvedPa;
                     } else {
                         state.playingAs = isBoardFlipped(state.board) ? 2 : 1;
                     }
@@ -158,6 +164,9 @@
                 else SimCursor.hide();
                 Visuals.removeByType('bestmove');
                 Visuals.removeByType('analysis');
+                PV.clear();
+                DefenseVisual.clear();
+                GhostBoard.clear();
                 EvalBar.reset();
                 GradeVisual.clear();
                 state.lastGrade = null;
@@ -181,7 +190,7 @@
                 state.currentBestMove = null;
                 state.currentPV = [];
                 state.lastSanitizedBoardFEN = "";
-                state.playingAs = isBoardFlipped(state.board) ? 2 : 1;
+                if (!resolvedPa) state.playingAs = isBoardFlipped(state.board) ? 2 : 1;
                 state._autoQueuedGameKey = null;
                 state.pzMoveIdx = 0;
                 state.hudEvalTxt = "0.0";
@@ -270,9 +279,16 @@
                 state.ccTimeline = [];
                 state.ccActiveIdx = 0;
                 if (isCgSite()) {
-                    _wsState.lastMovesByPly = {};
-                    _wsState.lastFensByPly = {};
-                    _wsState.ended = false;
+                    const wsAlreadyForNewPath = Boolean(_wsState.liveUrl && location.pathname && location.pathname.length > 4 && _wsState.liveUrl.includes(location.pathname));
+                    if (!wsAlreadyForNewPath) {
+                        _wsState.lastMovesByPly = {};
+                        _wsState.lastFensByPly = {};
+                        _wsState.liveClock = null;
+                        _wsState.lastClientMove = null;
+                        _wsState.ended = false;
+                    }
+                    _cgCache.initData = undefined;
+                    _cgCache.pathAtLoad = "";
                     _cgCache.lastSig = "";
                 }
                 state._cgTimelineStartFen = null;

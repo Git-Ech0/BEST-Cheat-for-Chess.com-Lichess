@@ -72,7 +72,7 @@ function bindLocalModal(shadow) {
         state.ui.localModalOv.onclick = (e) => { if (e.target === state.ui.localModalOv) closeModalOv(state.ui.localModalOv); };
     }
 
-    shadow.getElementById("btnLocalInstall").onclick   = () => { loadLocalEngine(); updateLocalSettingsUI(); };
+    shadow.getElementById("btnLocalInstall").onclick   = () => { loadLocalEngine(true); updateLocalSettingsUI(); };
     shadow.getElementById("btnLocalReinstall").onclick = () => reinstallEngine();
     shadow.getElementById("btnLocalUninstall").onclick = () => { if (confirm("Uninstall local engine and clear cache?")) uninstallEngine(); };
     const inpSrvUrl = shadow.getElementById("inpLocalServerUrl");
@@ -133,7 +133,7 @@ function bindLocalModal(shadow) {
                     tx.objectStore("engines").put(m.format === "asmjs" ? new TextDecoder().decode(bytes) : bytes, key);
                     tx.oncomplete = () => {
                         updateLocalSettingsUI();
-                        loadLocalEngine();
+                        loadLocalEngine(true);
                     };
                     tx.onerror = () => {
                         setEngineStatus("error", "IndexedDB write failed (quota exceeded?). Use Shared Folder instead.");
@@ -148,7 +148,10 @@ function bindLocalModal(shadow) {
     }
 
     const sendOpt = (name, val) => {
-        if (state.localEngine) state.localEngine.postMessage(`setoption name ${name} value ${val}`);
+        if (!state.localEngine) return;
+        const m = getEngineById(settings.localModelId || "sf19_lite");
+        if (m.format === "onnx") return;
+        try { state.localEngine.postMessage(`setoption name ${name} value ${val}`); } catch (_) {}
     };
     const ms = (key, val) => saveModelSetting(key, val);
 
@@ -232,12 +235,17 @@ function bindLocalModal(shadow) {
     const localModelSel = shadow.getElementById("localModelSel");
     localModelSel.onchange = (e) => {
         const newId = e.target.value;
+        state._localDlGen = (state._localDlGen || 0) + 1;
         cancelActiveLocalDownloads();
         if (state.localEngine) {
             try { state.localEngine.terminate(); } catch(_) {}
             state.localEngine = null;
         }
         state.engineLoadingInProgress = false;
+        state._wasmBlockedByCsp = false;
+        state._cspSwitchAttempted = false;
+        state._workerCrashTimes = [];
+        state._lobbyStandby = false;
         saveSetting("localModelId", newId);
         loadModelSettings(newId);
         const m = getEngineById(newId);
@@ -258,7 +266,7 @@ function bindLocalModal(shadow) {
         setEngineStatus("not_installed", "");
         updateLocalSettingsUI();
         updateUI();
-        loadLocalEngine();
+        loadLocalEngine(true);
     };
 
     syncLocalSettingsInputs();

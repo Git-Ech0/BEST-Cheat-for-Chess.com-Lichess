@@ -18,7 +18,8 @@ const RT = (root.__BEST_CHESS_RT__ = root.__BEST_CHESS_RT__ || {
         grabInit: null
     },
     cgCache: {
-        initData: null,
+        initData: undefined,
+        pathAtLoad: typeof location !== "undefined" ? location.pathname : "",
         lastHref: "",
         lastInitScanAt: 0,
         lastDomMovesSig: "",

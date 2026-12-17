@@ -808,7 +808,11 @@ const MusicPlayer = {
                 this.pageByKey[cacheKey] = 1;
                 combined = this.playlistCache[cacheKey] || [];
             }
-            if (combined.length) this.playlistCache[cacheKey] = combined.slice();
+            if (combined.length) {
+                const cacheKeys = Object.keys(this.playlistCache);
+                if (cacheKeys.length > 24) delete this.playlistCache[cacheKeys[0]];
+                this.playlistCache[cacheKey] = combined.slice();
+            }
             this.listsByTab[tab] = combined.slice();
             if (!isRadio && settings.musicShuffle && this.listsByTab[tab].length > 1) {
                 if (isYt) {
@@ -1249,7 +1253,7 @@ const MusicPlayer = {
                         pending = pending.slice(last);
                         try {
                             const decoded = await ctx.decodeAudioData(slice.buffer);
-                            if (loadGen !== this._loadGen) break;
+                            if (loadGen !== this._loadGen || ctx.state === "closed" || !this.gainNode) break;
                             const src = ctx.createBufferSource();
                             src.buffer = decoded;
                             src.connect(this.gainNode);

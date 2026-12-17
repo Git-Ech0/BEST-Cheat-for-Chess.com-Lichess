@@ -14,7 +14,7 @@ function parseClockStrMs(txt) {
         const secs = parseFloat(m[3]);
         return Math.max(100, Math.round((hrs * 3600 + mins * 60 + secs) * 1000));
     }
-    const mDec = clean.match(/^(\d{1,2}\.\d)$/) || clean.match(/(\d{1,2}\.\d)(?!\d)/);
+    const mDec = clean.match(/^(\d{1,2}\.\d{1,2})$/) || clean.match(/(\d{1,2}\.\d{1,2})(?!\d)/);
     if (mDec) {
         return Math.max(100, Math.round(parseFloat(mDec[1]) * 1000));
     }

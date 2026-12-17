@@ -20,7 +20,10 @@ function installLichessPuzzleHooks() {
             try {
                 const parsed = JSON.parse(txt);
                 capturedScripts.add(el);
-                if (el.id === "page-init-data") RT.cgCache.initData = parsed;
+                if (el.id === "page-init-data") {
+                    RT.cgCache.initData = parsed;
+                    RT.cgCache.pathAtLoad = location.pathname;
+                }
                 pushPayload(parsed);
             } catch (_) {}
         };

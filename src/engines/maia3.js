@@ -47,11 +47,13 @@ async function buildMaia3RuntimeBundle(db, isCancelled = () => false) {
     };
 
     const fetchModule = async (url) => {
+        if (isCancelled()) throw new Error("Cancelled");
         if (modules[url] || visiting.has(url)) return;
         visiting.add(url);
         const shortName = url.split("/").filter(Boolean).slice(-2).join("/");
         updateProgressUI(Math.min(45, 8 + Object.keys(modules).length * 4), "Downloading Maia-3 Runtime", shortName);
         const code = await gmFetchTextPromise(url);
+        if (isCancelled()) throw new Error("Cancelled");
         const deps = [];
         importRe.lastIndex = 0;
         let match;
@@ -66,6 +68,7 @@ async function buildMaia3RuntimeBundle(db, isCancelled = () => false) {
     await fetchModule(ENTRY_URL);
     await fetchModule(ORT_ESM_URL);
 
+    if (isCancelled()) throw new Error("Cancelled");
     updateProgressUI(52, "Downloading ONNX Glue", "ort-wasm-simd-threaded.mjs");
     const ortMjs = await gmFetchTextPromise(ORT_MJS_URL);
 

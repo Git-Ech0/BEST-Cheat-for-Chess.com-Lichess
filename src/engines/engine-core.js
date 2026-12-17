@@ -19,16 +19,20 @@ function setEngineStatus(status, detail = "") {
     state.engineErrorDetail = (status === "error") ? (detail || "Engine error") : "";
     if (status === "error") {
         console.error("[Engine Status Error]", state.engineErrorDetail);
+        if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
+        state._awaitingInitStage = "";
+        state._awaitingInitModelId = null;
         state.isThinking = false;
         state.isLocalSearching = false;
-        state.ignoreLocalBestMoves = 0;
         if (state._searchCapTimer) { clearTimeout(state._searchCapTimer); state._searchCapTimer = null; state._searchCapDeadline = 0; }
     }
     updateLocalSettingsUI();
 }
 
 function sendEngineInitCommands(eng) {
+    if (!state.localEngine) return;
     const m = getEngineById(eng || settings.localModelId);
+    if (m.format === "onnx") return;
     const cmds = ["ucinewgame"];
     if (m.hasHash)         cmds.push(`setoption name Hash value ${settings.localHashMB}`);
     if (m.hasMoveOverhead) cmds.push(`setoption name Move Overhead value ${settings.localMoveOverhead}`);
@@ -59,6 +63,9 @@ function revokeEngineBlobUrls() {
 
 function buildWasmPatchedEngine(jsCode, wasmBytes) {
     revokeEngineBlobUrls();
+    if (!wasmBytes || !(wasmBytes.byteLength || wasmBytes.length)) {
+        throw new Error("Missing WASM binary payload");
+    }
     const wasmBlob = new Blob([wasmBytes], { type: "application/wasm" });
     const wasmBlobUrl = URL.createObjectURL(wasmBlob);
 
@@ -67,10 +74,15 @@ var _wasmBlobUrl = "${wasmBlobUrl}";
 var _origFetch = typeof self.fetch === "function" ? self.fetch : null;
 self.fetch = function(url, opts) {
 if (_origFetch) {
-    if (typeof url === "string" && url.indexOf("blob:") === 0) {
+    var uStr = (typeof url === "string") ? url : (url && url.url ? url.url : "");
+    if (uStr.indexOf("blob:") === 0) {
         return _origFetch.apply(self, arguments);
     }
-    return _origFetch(_wasmBlobUrl, opts);
+    var basePath = uStr.split(/[?#]/)[0];
+    if (basePath.slice(-5) === ".wasm" || uStr.indexOf("://") === -1) {
+        return _origFetch(_wasmBlobUrl, opts);
+    }
+    return _origFetch.apply(self, arguments);
 }
 return Promise.reject(new Error("fetch unavailable in worker"));
 };
@@ -137,18 +149,24 @@ self.postMessage("worker_err:Unhandled Rejection: " + _fmtWorkerErr(ev));
 function finalizeEngine(modelId) {
     if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
     state.engineLoadingInProgress = false;
+    state._awaitingInitModelId = modelId;
+    state._awaitingInitStage = "uci";
     setEngineStatus("loading", "Initializing engine...");
     RT.engineInitTimer = setTimeout(() => {
+        RT.engineInitTimer = null;
         if (state.engineStatus === "loading") {
+            if (state.localEngine) {
+                try { state.localEngine.terminate(); } catch (_) {}
+                state.localEngine = null;
+            }
+            revokeEngineBlobUrls();
             setEngineStatus("error", "Engine initialization timed out (30s). Please click Re-download.");
             updateUI();
             updateLocalSettingsUI();
         }
     }, 30000);
-    const m = getEngineById(modelId);
+    if (!state.localEngine) return;
     state.localEngine.postMessage("uci");
-    sendEngineInitCommands(modelId);
-    state.localEngine.postMessage("isready");
     updateUI();
     updateLocalSettingsUI();
 }
@@ -163,12 +181,17 @@ function getEffectiveLocalModelId() {
 }
 
 function recoverLocalEngineCrash(errDetail) {
+    if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
     if (state._searchCapTimer) { clearTimeout(state._searchCapTimer); state._searchCapTimer = null; state._searchCapDeadline = 0; }
     state.searchTrace = null;
     state.isLocalSearching = false;
     state.isThinking = false;
     state._pendingFenceToken = 0;
+    state._pendingFenceAt = 0;
+    state._fenceReadyPending = 0;
     state._pendingLocalDispatch = null;
+    state._awaitingInitStage = "";
+    state._awaitingInitModelId = null;
     if (state.localEngine) {
         try { state.localEngine.terminate(); } catch (_) {}
         state.localEngine = null;

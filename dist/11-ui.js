@@ -3548,28 +3548,31 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const btnUninstall  = state.shadow.getElementById("btnLocalUninstall");
 
             const isReady     = state.engineStatus === "ready";
-            const isError     = state.engineStatus === "error";
             const isLoading   = state.engineStatus === "loading" || state.engineLoadingInProgress;
+            const uiGen       = (state._localUiGen = (state._localUiGen || 0) + 1);
 
-            if (btnInstall)   btnInstall.disabled   = isReady || isLoading;
+            if (btnInstall)   btnInstall.disabled   = (isReady && !state._lobbyStandby) || isLoading;
             if (btnReinstall) btnReinstall.disabled  = isLoading;
             if (btnUninstall) btnUninstall.disabled  = isLoading;
 
             if (rowWasm) rowWasm.style.display = m.format === "asmjs" ? "none" : "flex";
 
             inspectModelStorage(m, (storage) => {
-                if (!state.shadow) return;
+                if (!state.shadow || uiGen !== state._localUiGen || effModelId !== getEffectiveLocalModelId()) return;
+                const nowReady = state.engineStatus === "ready";
+                const nowError = state.engineStatus === "error";
+                const nowLoading = state.engineStatus === "loading" || state.engineLoadingInProgress;
                 if (assetJs) assetJs.textContent = storage.jsStatus;
                 if (assetWasm) assetWasm.textContent = storage.wasmStatus;
 
                 if (badgeEl) {
-                    if (isLoading) {
+                    if (nowLoading) {
                         badgeEl.className = "status-badge downloading";
                         badgeEl.textContent = "DOWNLOADING";
-                    } else if (isError) {
+                    } else if (nowError) {
                         badgeEl.className = "status-badge error";
                         badgeEl.textContent = "ERROR";
-                    } else if (isReady) {
+                    } else if (nowReady) {
                         badgeEl.className = "status-badge active";
                         badgeEl.textContent = "ACTIVE";
                     } else if (storage.isCached) {
@@ -3581,12 +3584,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     }
                 }
 
-                if (!isLoading) {
-                    if (isError) {
+                if (!nowLoading) {
+                    if (nowError) {
                         if (phaseEl) phaseEl.textContent = state.engineErrorDetail || "Initialization failed";
                         if (detailEl) detailEl.textContent = "Failed";
                         if (fillBar) { fillBar.style.width = "100%"; fillBar.style.background = "#f85149"; }
-                    } else if (isReady) {
+                    } else if (nowReady) {
                         if (phaseEl) phaseEl.textContent = state._lobbyStandby ? "Ready (Waiting for game)" : (isCspFallback ? "Engine Ready (Pure-JS SF19 · Site CSP)" : "Engine Ready");
                         if (detailEl) detailEl.textContent = state._lobbyStandby ? "Standby on Lichess Home" : "Active in Worker";
                         if (fillBar) { fillBar.style.width = "100%"; fillBar.style.background = "linear-gradient(90deg, #238636, #2ea043, #3fb950)"; }
@@ -4277,7 +4280,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state.ui.localModalOv.onclick = (e) => { if (e.target === state.ui.localModalOv) closeModalOv(state.ui.localModalOv); };
             }
 
-            shadow.getElementById("btnLocalInstall").onclick   = () => { loadLocalEngine(); updateLocalSettingsUI(); };
+            shadow.getElementById("btnLocalInstall").onclick   = () => { loadLocalEngine(true); updateLocalSettingsUI(); };
             shadow.getElementById("btnLocalReinstall").onclick = () => reinstallEngine();
             shadow.getElementById("btnLocalUninstall").onclick = () => { if (confirm("Uninstall local engine and clear cache?")) uninstallEngine(); };
             const inpSrvUrl = shadow.getElementById("inpLocalServerUrl");
@@ -4338,7 +4341,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             tx.objectStore("engines").put(m.format === "asmjs" ? new TextDecoder().decode(bytes) : bytes, key);
                             tx.oncomplete = () => {
                                 updateLocalSettingsUI();
-                                loadLocalEngine();
+                                loadLocalEngine(true);
                             };
                             tx.onerror = () => {
                                 setEngineStatus("error", "IndexedDB write failed (quota exceeded?). Use Shared Folder instead.");
@@ -4353,7 +4356,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             }
 
             const sendOpt = (name, val) => {
-                if (state.localEngine) state.localEngine.postMessage(`setoption name ${name} value ${val}`);
+                if (!state.localEngine) return;
+                const m = getEngineById(settings.localModelId || "sf19_lite");
+                if (m.format === "onnx") return;
+                try { state.localEngine.postMessage(`setoption name ${name} value ${val}`); } catch (_) {}
             };
             const ms = (key, val) => saveModelSetting(key, val);
 
@@ -4437,12 +4443,17 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const localModelSel = shadow.getElementById("localModelSel");
             localModelSel.onchange = (e) => {
                 const newId = e.target.value;
+                state._localDlGen = (state._localDlGen || 0) + 1;
                 cancelActiveLocalDownloads();
                 if (state.localEngine) {
                     try { state.localEngine.terminate(); } catch(_) {}
                     state.localEngine = null;
                 }
                 state.engineLoadingInProgress = false;
+                state._wasmBlockedByCsp = false;
+                state._cspSwitchAttempted = false;
+                state._workerCrashTimes = [];
+                state._lobbyStandby = false;
                 saveSetting("localModelId", newId);
                 loadModelSettings(newId);
                 const m = getEngineById(newId);
@@ -4463,7 +4474,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setEngineStatus("not_installed", "");
                 updateLocalSettingsUI();
                 updateUI();
-                loadLocalEngine();
+                loadLocalEngine(true);
             };
 
             syncLocalSettingsInputs();
@@ -5503,9 +5514,18 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state.ui.segCloud.classList.toggle("active", m === "cloud");
                 state.ui.segLocal.classList.toggle("active", m === "local");
                 state.isThinking = false;
+                state.lastSanitizedBoardFEN = "";
                 if (m === "local") {
+                    if (state.currentCloudRequest) {
+                        try { state.currentCloudRequest.abort(); } catch(_) {}
+                        state.currentCloudRequest = null;
+                    }
                     if (!state.localEngine && !state.engineLoadingInProgress) loadLocalEngine();
                 } else {
+                    if (state.isLocalSearching && state.localEngine) {
+                        try { state.localEngine.postMessage("stop"); } catch(_) {}
+                        state.isLocalSearching = false;
+                    }
                     if (state.currentCloudRequest) {
                         try { state.currentCloudRequest.abort(); } catch(_) {}
                         state.currentCloudRequest = null;
@@ -6696,21 +6716,21 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 const wantMin = (isPz ? Math.max(320, getPanelMinWidth("single")) : getPanelMinWidth(settings.panelLayout || "double")) + "px";
                 if (state.ui.panel.style.minWidth !== wantMin) state.ui.panel.style.minWidth = wantMin;
             }
-            if (state.ui.rowPanelLayout) state.ui.rowPanelLayout.style.display = isPz ? "none" : "flex";
-            if (state.ui.rowMultiBest) state.ui.rowMultiBest.style.display = isPz ? "none" : "flex";
-            if (state.ui.rowMultiBestCount) state.ui.rowMultiBestCount.style.display = (!isPz && settings.showMultiBest) ? "flex" : "none";
-            if (state.ui.rowMultiBestMode) state.ui.rowMultiBestMode.style.display = (!isPz && settings.showMultiBest) ? "flex" : "none";
-            if (state.ui.rowFakeTitle) state.ui.rowFakeTitle.style.display = isPz ? "none" : "flex";
-            if (state.ui.rowFakeBadge) state.ui.rowFakeBadge.style.display = isPz ? "none" : "flex";
+            const setDisp = (el, v) => { if (el && el.style.display !== v) el.style.display = v; };
+            const setOp = (el, v) => { if (el && el.style.opacity !== v) el.style.opacity = v; };
+            const setDis = (el, v) => { if (el && el.disabled !== Boolean(v)) el.disabled = Boolean(v); };
+            setDisp(state.ui.rowPanelLayout, isPz ? "none" : "flex");
+            setDisp(state.ui.rowMultiBest, isPz ? "none" : "flex");
+            setDisp(state.ui.rowMultiBestCount, (!isPz && settings.showMultiBest) ? "flex" : "none");
+            setDisp(state.ui.rowMultiBestMode, (!isPz && settings.showMultiBest) ? "flex" : "none");
+            setDisp(state.ui.rowFakeTitle, isPz ? "none" : "flex");
+            setDisp(state.ui.rowFakeBadge, isPz ? "none" : "flex");
             const isMaiaLocal = (settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx");
             let maxD = 18;
             if (settings.engineMode === "local") maxD = getEngineById(settings.localModelId || "sf19_lite").maxDepth;
             const dispMaxD = (settings.engineMode === "local" && settings.localPerfPreset === "low") ? Math.min(15, maxD) : maxD;
 
             if (state.ui.lblMaxDepth && state.ui.lblMaxDepth.textContent !== String(dispMaxD)) state.ui.lblMaxDepth.textContent = dispMaxD;
-            const setDisp = (el, v) => { if (el && el.style.display !== v) el.style.display = v; };
-            const setOp = (el, v) => { if (el && el.style.opacity !== v) el.style.opacity = v; };
-            const setDis = (el, v) => { if (el && el.disabled !== Boolean(v)) el.disabled = Boolean(v); };
             if (state.ui.inpDepth) {
                 if (String(state.ui.inpDepth.max) !== String(maxD)) state.ui.inpDepth.max = maxD;
                 const usingClock = Boolean(settings.autoTimeMgmt);
@@ -6814,9 +6834,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     if (state.ui.pzPaceDisplay.textContent !== pTxt) state.ui.pzPaceDisplay.textContent = pTxt;
                 }
             }
-            if (state.ui.pzTempSolDisplay) {
+            const isMinifiedPanel = state.ui.panel.classList.contains("minified");
+            if (!isMinifiedPanel && state.ui.pzTempSolDisplay) {
                 const showTempSol = Boolean(isPz && !isSilentOn() && !isStreamerHideOverlays());
-                state.ui.pzTempSolDisplay.style.display = showTempSol ? "flex" : "none";
+                setDisp(state.ui.pzTempSolDisplay, showTempSol ? "flex" : "none");
                 if (showTempSol) {
                     const fenNow = state.lastSeenFEN || sanitizeFEN(getRawBoardFEN());
                     let sol = getChessComTempPuzzleSolution(fenNow);
@@ -6843,7 +6864,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     if (state.ui.pzSolVal && state.ui.pzSolVal.textContent !== sol) state.ui.pzSolVal.textContent = sol;
                 }
             }
-            const isMinifiedPanel = state.ui.panel.classList.contains("minified");
             if (!isMinifiedPanel && state.ui.clockDisplay) {
                 const showClk = Boolean(!isPz && settings.autoTimeMgmt);
                 setDisp(state.ui.clockDisplay, showClk ? "block" : "none");

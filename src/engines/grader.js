@@ -39,6 +39,13 @@ function computeGap12WinPct(mpv, side) {
     return Math.max(0, w1 - w2);
 }
 
+function clearGraderInitTimer() {
+    if (state._graderInitTimer) {
+        clearTimeout(state._graderInitTimer);
+        state._graderInitTimer = null;
+    }
+}
+
 function revokeGraderBlobUrls() {
     if (Array.isArray(state.graderBlobUrls)) {
         state.graderBlobUrls.forEach(u => { try { URL.revokeObjectURL(u); } catch (_) {} });
@@ -47,6 +54,8 @@ function revokeGraderBlobUrls() {
 }
 
 function destroyGraderEngine() {
+    clearGraderInitTimer();
+    state._graderGen = (state._graderGen || 0) + 1;
     if (state.graderEngine) {
         try { state.graderEngine.terminate(); } catch (_) {}
         state.graderEngine = null;
@@ -82,8 +91,26 @@ function initGraderEngine() {
     }
     const needed = settings.moveGrading || settings.autoSkill || (settings.showMultiBest && isMaiaLocalActive()) || state._replayGradingActive;
     if (!needed || state.graderEngine || state.graderLoading) return;
+    const gGen = (state._graderGen = (state._graderGen || 0) + 1);
+    const isStaleGrader = () => gGen !== state._graderGen;
     state.graderLoading = true;
     state.graderReady = false;
+    clearGraderInitTimer();
+    state._graderInitTimer = setTimeout(() => {
+        state._graderInitTimer = null;
+        if (!isStaleGrader() && state.graderLoading) {
+            if (state.graderEngine) {
+                try { state.graderEngine.terminate(); } catch (_) {}
+                state.graderEngine = null;
+            }
+            revokeGraderBlobUrls();
+            state.graderLoading = false;
+            state.graderDownloadTxt = "";
+            state.graderReady = false;
+            state.graderSearching = false;
+            updateUI();
+        }
+    }, 30000);
     const graderModelId = state._wasmBlockedByCsp
         ? "sf19_asm"
         : ((settings.gradeEngine === "sf19_full" && (settings.moveGrading || state._replayGradingActive)) ? "sf19_full" : "sf19_lite");
@@ -112,7 +139,18 @@ self.postMessage("worker_err:" + _fmtWorkerErr(ev));
 });
 `;
 
+    const failGraderLoad = () => {
+        if (isStaleGrader()) return;
+        clearGraderInitTimer();
+        state.graderLoading = false;
+        state.graderDownloadTxt = "";
+        state.graderReady = false;
+        state.graderSearching = false;
+        updateUI();
+    };
+
     const launch = (jsCode, wasmBytes) => {
+        if (isStaleGrader()) return;
         try {
             revokeGraderBlobUrls();
             if (sfGrader.format === "asmjs") {
@@ -121,11 +159,14 @@ self.postMessage("worker_err:" + _fmtWorkerErr(ev));
                 const w = new Worker(workerBlobUrl);
                 w.onmessage = handleGraderMessage;
                 w.onerror = () => {
+                    clearGraderInitTimer();
+                    try { w.terminate(); } catch (_) {}
+                    revokeGraderBlobUrls();
                     state.graderLoading = false;
                     state.graderDownloadTxt = "";
                     state.graderReady = false;
                     state.graderSearching = false;
-                    state.graderEngine = null;
+                    if (state.graderEngine === w) state.graderEngine = null;
                 };
                 state.graderEngine = w;
                 w.postMessage("uci");
@@ -137,8 +178,11 @@ var _wasmBlobUrl = "${wasmBlobUrl}";
 var _origFetch = typeof self.fetch === "function" ? self.fetch : null;
 self.fetch = function(url, opts) {
 if (_origFetch) {
-    if (typeof url === "string" && url.indexOf("blob:") === 0) return _origFetch.apply(self, arguments);
-    return _origFetch(_wasmBlobUrl, opts);
+    var uStr = (typeof url === "string") ? url : (url && url.url ? url.url : "");
+    if (uStr.indexOf("blob:") === 0) return _origFetch.apply(self, arguments);
+    var basePath = uStr.split(/[?#]/)[0];
+    if (basePath.slice(-5) === ".wasm" || uStr.indexOf("://") === -1) return _origFetch(_wasmBlobUrl, opts);
+    return _origFetch.apply(self, arguments);
 }
 return Promise.reject(new Error("fetch unavailable"));
 };
@@ -148,20 +192,23 @@ ${errHook}`;
             const w = new Worker(workerBlobUrl + "#" + encodeURIComponent(wasmBlobUrl));
             w.onmessage = handleGraderMessage;
             w.onerror = (err) => {
+                clearGraderInitTimer();
                 const msgTxt = err?.message || "";
                 const hitCsp = isWasmCspError(msgTxt);
                 if (hitCsp) state._wasmBlockedByCsp = true;
                 try { w.terminate(); } catch (_) {}
+                revokeGraderBlobUrls();
                 state.graderLoading = false;
                 state.graderDownloadTxt = "";
                 state.graderReady = false;
                 state.graderSearching = false;
-                state.graderEngine = null;
+                if (state.graderEngine === w) state.graderEngine = null;
                 if (hitCsp && graderModelId !== "sf19_asm") initGraderEngine();
             };
             state.graderEngine = w;
             w.postMessage("uci");
         } catch (_) {
+            clearGraderInitTimer();
             state.graderLoading = false;
             state.graderDownloadTxt = "";
             state.graderReady = false;
@@ -169,7 +216,9 @@ ${errHook}`;
     };
 
     openCache((_, db) => {
+        if (isStaleGrader()) return;
         const getJs = (cb) => {
+            if (isStaleGrader()) return;
             if (graderModelId === "sf19_lite") {
                 const bundled = getBundledSfJs();
                 if (bundled) { cb(bundled); return; }
@@ -177,20 +226,23 @@ ${errHook}`;
             const jsCacheKey = sfGrader.format === "asmjs" ? sfGrader.cacheKey : (sfGrader.cacheKey + "_js");
             if (db) {
                 readCache(db, jsCacheKey, (__, cachedJs) => {
+                    if (isStaleGrader()) return;
                     if (cachedJs) { cb(cachedJs); return; }
-                    xhrText(sfGrader.jsUrl, (js) => { writeCache(db, jsCacheKey, js); cb(js); }, () => { state.graderLoading = false; state.graderDownloadTxt = ""; });
+                    xhrText(sfGrader.jsUrl, (js) => { if (!isStaleGrader()) { writeCache(db, jsCacheKey, js); cb(js); } }, failGraderLoad);
                 });
             } else {
-                xhrText(sfGrader.jsUrl, cb, () => { state.graderLoading = false; state.graderDownloadTxt = ""; });
+                xhrText(sfGrader.jsUrl, (js) => { if (!isStaleGrader()) cb(js); }, failGraderLoad);
             }
         };
         const getWasm = (jsCode) => {
+            if (isStaleGrader()) return;
             if (sfGrader.format === "asmjs") {
                 launch(jsCode, null);
                 return;
             }
             if (db) {
                 readCache(db, sfGrader.cacheKey + "_wasm", (__, cachedWasm) => {
+                    if (isStaleGrader()) return;
                     if (cachedWasm && isValidBinaryPayload(new Uint8Array(cachedWasm), sfGrader.wasmUrl)) {
                         launch(jsCode, cachedWasm);
                         return;
@@ -198,35 +250,38 @@ ${errHook}`;
                     if (cachedWasm) deleteCache(db, sfGrader.cacheKey + "_wasm");
                     xhrBinary(
                         sfGrader.wasmUrl,
-                        (bytes) => { state.graderDownloadTxt = ""; writeCache(db, sfGrader.cacheKey + "_wasm", bytes); launch(jsCode, bytes); },
-                        () => { state.graderLoading = false; state.graderDownloadTxt = ""; },
-                        (pct) => { state.graderDownloadTxt = `${graderModelId === "sf19_full" ? "SF19 Full" : "SF19"} ${pct}%`; updateUI(); }
+                        (bytes) => { if (isStaleGrader()) return; state.graderDownloadTxt = ""; writeCache(db, sfGrader.cacheKey + "_wasm", bytes); launch(jsCode, bytes); },
+                        failGraderLoad,
+                        (pct) => { if (!isStaleGrader()) { state.graderDownloadTxt = `${graderModelId === "sf19_full" ? "SF19 Full" : "SF19"} ${pct}%`; updateUI(); } }
                     );
                 });
             } else {
                 xhrBinary(
                     sfGrader.wasmUrl,
-                    (bytes) => { state.graderDownloadTxt = ""; launch(jsCode, bytes); },
-                    () => { state.graderLoading = false; state.graderDownloadTxt = ""; },
-                    (pct) => { state.graderDownloadTxt = `${graderModelId === "sf19_full" ? "SF19 Full" : "SF19"} ${pct}%`; updateUI(); }
+                    (bytes) => { if (isStaleGrader()) return; state.graderDownloadTxt = ""; launch(jsCode, bytes); },
+                    failGraderLoad,
+                    (pct) => { if (!isStaleGrader()) { state.graderDownloadTxt = `${graderModelId === "sf19_full" ? "SF19 Full" : "SF19"} ${pct}%`; updateUI(); } }
                 );
             }
         };
         getJs((js) => {
-            if (!js) { state.graderLoading = false; state.graderDownloadTxt = ""; return; }
+            if (!js) { failGraderLoad(); return; }
             getWasm(js);
         });
     });
 }
 
 function handleGraderMessage(e) {
+    if (e?.currentTarget && state.graderEngine && state.graderEngine !== e.currentTarget) return;
     const msg = typeof e.data === "string" ? e.data : null;
     if (!msg || !state.graderEngine) return;
     if (msg.startsWith("worker_err:")) {
+        clearGraderInitTimer();
         const errTxt = msg.substring(11);
         const hitCsp = isWasmCspError(errTxt);
         if (hitCsp) state._wasmBlockedByCsp = true;
         try { state.graderEngine.terminate(); } catch (_) {}
+        revokeGraderBlobUrls();
         state.graderEngine = null;
         state.graderLoading = false;
         state.graderDownloadTxt = "";
@@ -246,10 +301,11 @@ function handleGraderMessage(e) {
             "setoption name UCI_ShowWDL value false",
             "setoption name MultiPV value 2",
             "isready"
-        ].forEach(c => state.graderEngine.postMessage(c));
+        ].forEach(c => state.graderEngine?.postMessage(c));
         return;
     }
     if (msg === "readyok") {
+        clearGraderInitTimer();
         state.graderLoading = false;
         state.graderDownloadTxt = "";
         state.graderReady = true;

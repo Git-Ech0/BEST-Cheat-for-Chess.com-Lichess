@@ -363,28 +363,31 @@ function updateLocalSettingsUI() {
     const btnUninstall  = state.shadow.getElementById("btnLocalUninstall");
 
     const isReady     = state.engineStatus === "ready";
-    const isError     = state.engineStatus === "error";
     const isLoading   = state.engineStatus === "loading" || state.engineLoadingInProgress;
+    const uiGen       = (state._localUiGen = (state._localUiGen || 0) + 1);
 
-    if (btnInstall)   btnInstall.disabled   = isReady || isLoading;
+    if (btnInstall)   btnInstall.disabled   = (isReady && !state._lobbyStandby) || isLoading;
     if (btnReinstall) btnReinstall.disabled  = isLoading;
     if (btnUninstall) btnUninstall.disabled  = isLoading;
 
     if (rowWasm) rowWasm.style.display = m.format === "asmjs" ? "none" : "flex";
 
     inspectModelStorage(m, (storage) => {
-        if (!state.shadow) return;
+        if (!state.shadow || uiGen !== state._localUiGen || effModelId !== getEffectiveLocalModelId()) return;
+        const nowReady = state.engineStatus === "ready";
+        const nowError = state.engineStatus === "error";
+        const nowLoading = state.engineStatus === "loading" || state.engineLoadingInProgress;
         if (assetJs) assetJs.textContent = storage.jsStatus;
         if (assetWasm) assetWasm.textContent = storage.wasmStatus;
 
         if (badgeEl) {
-            if (isLoading) {
+            if (nowLoading) {
                 badgeEl.className = "status-badge downloading";
                 badgeEl.textContent = "DOWNLOADING";
-            } else if (isError) {
+            } else if (nowError) {
                 badgeEl.className = "status-badge error";
                 badgeEl.textContent = "ERROR";
-            } else if (isReady) {
+            } else if (nowReady) {
                 badgeEl.className = "status-badge active";
                 badgeEl.textContent = "ACTIVE";
             } else if (storage.isCached) {
@@ -396,12 +399,12 @@ function updateLocalSettingsUI() {
             }
         }
 
-        if (!isLoading) {
-            if (isError) {
+        if (!nowLoading) {
+            if (nowError) {
                 if (phaseEl) phaseEl.textContent = state.engineErrorDetail || "Initialization failed";
                 if (detailEl) detailEl.textContent = "Failed";
                 if (fillBar) { fillBar.style.width = "100%"; fillBar.style.background = "#f85149"; }
-            } else if (isReady) {
+            } else if (nowReady) {
                 if (phaseEl) phaseEl.textContent = state._lobbyStandby ? "Ready (Waiting for game)" : (isCspFallback ? "Engine Ready (Pure-JS SF19 · Site CSP)" : "Engine Ready");
                 if (detailEl) detailEl.textContent = state._lobbyStandby ? "Standby on Lichess Home" : "Active in Worker";
                 if (fillBar) { fillBar.style.width = "100%"; fillBar.style.background = "linear-gradient(90deg, #238636, #2ea043, #3fb950)"; }

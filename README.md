@@ -40,10 +40,11 @@ BEST-Cheat-for-Chess.com-Lichess/
 │   ├── dev-server.mjs           # File watcher + HTTP server for local dev & local engine assets
 │   └── release.mjs              # Version bump + dist build + @require tag sync + git tag/push
 ├── tests/
-│   ├── chess-mini.test.js       # Move generation, castling, en passant, promotion, SAN, FEN tests
-│   ├── i18n.test.js             # Validates all 11 language JSON packs
+│   ├── chess-mini.test.js          # Move generation, castling, en passant, promotion, SAN, FEN tests
+│   ├── i18n.test.js                # Validates all 11 language JSON packs
 │   ├── build-and-userscript.test.js # Verifies dist/ sync, chunk sizes, and @require tags
-│   └── runtime-boot.test.js     # Boots all 12 dist/ chunks + loader in a VM sandbox
+│   ├── runtime-boot.test.js        # Boots all 12 dist/ chunks + loader in a VM sandbox
+│   └── bugfixes-regression.test.js # Regression checks for WS moves, UCI handshake, CSP & clocks
 └── .github/workflows/ci.yml     # Runs build:check & tests on push/PR/tags
 ```
 

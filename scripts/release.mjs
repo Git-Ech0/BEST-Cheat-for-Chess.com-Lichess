@@ -54,7 +54,8 @@ if (!dryRun) {
 }
 
 console.log("[release] Running test suite...");
-execFileSync("node", ["--test", "tests/chess-mini.test.js", "tests/i18n.test.js", "tests/build-and-userscript.test.js", "tests/runtime-boot.test.js"], {
+const testFiles = fs.readdirSync(path.join(REPO_ROOT, "tests")).filter((f) => f.endsWith(".test.js")).sort().map((f) => `tests/${f}`);
+execFileSync("node", ["--test", ...testFiles], {
   cwd: REPO_ROOT,
   stdio: "inherit"
 });

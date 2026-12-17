@@ -9,7 +9,7 @@ const { Visuals } = require("../visuals/visual-manager.js");
 const { getTargetGradeDepth } = require("../visuals/grade-promo-visuals.js");
 const { PV, getMultiBestCount, buildCandidatesFromMultiPV, pickFocusMove } = require("../visuals/pv-multibest.js");
 const { EvalBar, getEvalStatusData } = require("../visuals/eval-bar.js");
-const { setEngineStatus, revokeEngineBlobUrls, isWasmCspError, getEffectiveLocalModelId, recoverLocalEngineCrash } = require("../engines/engine-core.js");
+const { setEngineStatus, sendEngineInitCommands, revokeEngineBlobUrls, isWasmCspError, getEffectiveLocalModelId, recoverLocalEngineCrash } = require("../engines/engine-core.js");
 const { readCache, deleteCache, isValidBinaryPayload, registerLocalDlHandle, xhrBinary, updateProgressUI } = require("../engines/cache-download.js");
 const { pumpGraderQueue, seeCapture } = require("../engines/grader.js");
 const { loadLocalEngine } = require("../engines/loader.js");
@@ -26,6 +26,11 @@ const handleError = (...args) => require("./dispatch.js").handleError(...args);
 const getPuzzleSolutionObj = (...args) => require("../puzzles/solution-reader.js").getPuzzleSolutionObj(...args);
 const updateLocalSettingsUI = (...args) => require("../ui/theme.js").updateLocalSettingsUI(...args);
 const updateUI = (...args) => require("../ui/update-ui.js").updateUI(...args);
+
+function postToLocal(cmd) {
+    if (!state.localEngine) return false;
+    try { state.localEngine.postMessage(cmd); return true; } catch (_) { return false; }
+}
 
 function analyzeLocal(fen, depth) {
     if (!isValidStandardFen(fen)) {
@@ -303,7 +308,7 @@ function analyzeLocal(fen, depth) {
             state._searchCapDeadline = 0;
             if (state.isLocalSearching && state.localEngine && state.searchTrace && !state.searchTrace.stopSent) {
                 state.searchTrace.stopSent = true;
-                state.localEngine.postMessage("stop");
+                postToLocal("stop");
             }
         }, Math.round(ms));
     };
@@ -403,12 +408,12 @@ function analyzeLocal(fen, depth) {
                 state._pendingFenceAt = performance.now();
                 state._fenceReadyPending = (state._fenceReadyPending || 0) + 1;
                 state._pendingLocalDispatch = { cmds, armMs: 0, fen, gen: state._activeSearchGen };
-                state.localEngine.postMessage("stop");
-                state.localEngine.postMessage("isready");
+                postToLocal("stop");
+                postToLocal("isready");
             } else {
                 state._pendingFenceToken = 0;
                 state._pendingFenceAt = 0;
-                cmds.forEach((cmd) => state.localEngine.postMessage(cmd));
+                cmds.forEach((cmd) => postToLocal(cmd));
             }
             return;
         }
@@ -442,18 +447,19 @@ function analyzeLocal(fen, depth) {
         state._pendingFenceAt = performance.now();
         state._fenceReadyPending = (state._fenceReadyPending || 0) + 1;
         state._pendingLocalDispatch = { cmds, armMs, fen, gen: state._activeSearchGen };
-        state.localEngine.postMessage("stop");
-        state.localEngine.postMessage("isready");
+        postToLocal("stop");
+        postToLocal("isready");
     } else {
         state._pendingFenceToken = 0;
         state._pendingFenceAt = 0;
         if (armMs > 0) armStopTimer(armMs);
-        cmds.forEach((cmd) => state.localEngine.postMessage(cmd));
+        cmds.forEach((cmd) => postToLocal(cmd));
     }
 }
 
 
 function handleLocalMessage(e) {
+    if (e?.currentTarget && state.localEngine && state.localEngine !== e.currentTarget) return;
     if (e.data && typeof e.data === "object") {
         const d = e.data;
         const m = getEngineById(settings.localModelId);
@@ -525,6 +531,7 @@ function handleLocalMessage(e) {
         }
         if (d.type === "ready") {
             if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
+            revokeEngineBlobUrls();
             setEngineStatus("ready", "");
             state.lastMoveResult = formatMoveResult(getActiveModelTitle(), `Elo ${settings.localMaiaElo}`, "Ready");
             state.lastLiveResult = formatLiveResult("0.0", { text: "Ready", color: "#8b949e" }, "", "Waiting for turn...");
@@ -733,8 +740,20 @@ function handleLocalMessage(e) {
     }
 
 
+    if (msg === "uciok" || msg.startsWith("uciok")) {
+        if (state._awaitingInitStage === "uci") {
+            state._awaitingInitStage = "ready";
+            const initId = state._awaitingInitModelId || settings.localModelId;
+            state._awaitingInitModelId = null;
+            sendEngineInitCommands(initId);
+            postToLocal("isready");
+            return;
+        }
+    }
+
     if (msg === "uciok" || msg.startsWith("uciok") || msg === "readyok") {
         if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
+        state._awaitingInitStage = "";
         if (msg === "readyok" && state._pendingFenceToken) {
             if ((state._fenceReadyPending || 0) > 1) {
                 state._fenceReadyPending--;
@@ -760,7 +779,7 @@ function handleLocalMessage(e) {
             }
             if (Array.isArray(job.cmds)) {
                 if (job.armMs > 0 && state.searchTrace?.armStopTimer) state.searchTrace.armStopTimer(job.armMs);
-                job.cmds.forEach((cmd) => state.localEngine.postMessage(cmd));
+                job.cmds.forEach((cmd) => postToLocal(cmd));
             }
             return;
         }
@@ -894,7 +913,7 @@ function handleLocalMessage(e) {
                 if (!isPuzzlePage() && settings.localPerfPreset === "low" && dNum >= 15 && !tr.stopSent) {
                     tr.stopSent = true;
                     if (state._searchCapTimer) { clearTimeout(state._searchCapTimer); state._searchCapTimer = null; state._searchCapDeadline = 0; }
-                    state.localEngine.postMessage("stop");
+                    postToLocal("stop");
                 }
                 const mpv1Now = state.localMultiPV?.[1];
                 if (!isPuzzlePage() && settings.humanMode && settings.autoTimeMgmt && !tr.stopSent &&
@@ -903,7 +922,7 @@ function handleLocalMessage(e) {
                     tr.isTank = false;
                     tr.tier = "quick";
                     if (state._searchCapTimer) { clearTimeout(state._searchCapTimer); state._searchCapTimer = null; state._searchCapDeadline = 0; }
-                    state.localEngine.postMessage("stop");
+                    postToLocal("stop");
                 }
 
                 // Live controller: brisk on routine/planned moves, upgrades to a real Tank on turning points
@@ -970,13 +989,13 @@ function handleLocalMessage(e) {
                         tr.isTank = false;
                         tr.tier = "quick";
                         if (state._searchCapTimer) { clearTimeout(state._searchCapTimer); state._searchCapTimer = null; state._searchCapDeadline = 0; }
-                        state.localEngine.postMessage("stop");
+                        postToLocal("stop");
                     } else if (tr.isTank) {
                         // Respect hard ceiling (<=17-19 midgame, <=22 endgame)
                         if (dNum >= (tr.tankMaxD || 18) || (dNum >= baseD + 3 && streak >= 6)) {
                             tr.stopSent = true;
                             if (state._searchCapTimer) { clearTimeout(state._searchCapTimer); state._searchCapTimer = null; state._searchCapDeadline = 0; }
-                            state.localEngine.postMessage("stop");
+                            postToLocal("stop");
                         }
                     } else {
                         const qFeat = analyzeMoveFeatures(curM, tr.b64, tr.side, state.oppLastTo);
@@ -1027,7 +1046,7 @@ function handleLocalMessage(e) {
                             tr.stopSent = true;
                             tr.tier = tier;
                             if (state._searchCapTimer) { clearTimeout(state._searchCapTimer); state._searchCapTimer = null; state._searchCapDeadline = 0; }
-                            state.localEngine.postMessage("stop");
+                            postToLocal("stop");
                         }
                     }
                 }
@@ -1109,7 +1128,7 @@ function handleLocalMessage(e) {
             cmds2.push(tr.posCmd, tr.goDeepCmd);
             state.lastLiveResult = formatLiveResult("...", { text: `Analyzing (${autoElo} Elo)...`, color: "#58a6ff" }, "", "Calculating...");
             updateUI();
-            cmds2.forEach(c => state.localEngine.postMessage(c));
+            cmds2.forEach(c => postToLocal(c));
             return;
         }
         if (state._searchCapTimer) { clearTimeout(state._searchCapTimer); state._searchCapTimer = null; state._searchCapDeadline = 0; }
