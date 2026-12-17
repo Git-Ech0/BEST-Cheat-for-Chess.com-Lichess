@@ -7,7 +7,7 @@ Modular source repository for **BEST Cheat for Chess.com & Lichess (Stockfish 19
 At **v17.6.0**, the monolithic userscript exceeded **2.13 MB** (33,000+ lines), crossing GreasyFork's 2 MB script ceiling.
 This repository decomposes the entire codebase into logical CommonJS-style modules under `src/`, compiles them into **12 ordered, unminified runtime chunks** under `dist/`, and provides:
 
-1. **GreasyFork Production Loader (`userscript/best-cheat.user.js`)** — A tiny loader script containing the `==UserScript==` header and 12 version-pinned `@require` chunks served over jsDelivr (`@v17.6.0`).
+1. **GreasyFork Production Loader (`userscript/best-cheat.user.js`)** — A tiny loader script containing the `==UserScript==` header and 12 version-pinned `@require` chunks served over jsDelivr (`@v17.6.1`).
 2. **Local Hot-Reload Dev Workflow (`npm run dev`)** — Watches `src/` for changes, rebuilds in milliseconds, and serves `/dev-bundle.js` from `http://127.0.0.1:8787` to `userscript/best-cheat.dev.user.js`.
 3. **Automated Tests & Freshness Checks (`npm test`, `npm run build:check`)** — Validates `ChessMini` move generation, all 11 i18n JSON dictionaries, chunk integrity, and full document-start boot order inside a Node VM sandbox.
 4. **One-Command Releases (`npm run release -- <version> --push`)** — Syncs `package.json`, rebuilds `dist/`, updates `@version` and `@require` tags in `userscript/best-cheat.user.js`, runs tests, commits, tags `v<version>`, and optionally pushes to GitHub.
@@ -73,7 +73,7 @@ npm run dev
 
 ## Publishing Updates (GitHub + GreasyFork)
 
-Because `userscript/best-cheat.user.js` uses **version-tagged jsDelivr `@require` URLs** (`...@v17.6.0/dist/01-core.js`), GreasyFork users never receive mismatched code while you push work-in-progress commits to `main`, and GreasyFork's strict `@require` caching stays clean across releases.
+Because `userscript/best-cheat.user.js` uses **version-tagged jsDelivr `@require` URLs** (`...@v17.6.1/dist/01-core.js`), GreasyFork users never receive mismatched code while you push work-in-progress commits to `main`, and GreasyFork's strict `@require` caching stays clean across releases.
 
 ### Release Steps
 ```bash

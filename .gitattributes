@@ -6,3 +6,6 @@
 *.html text eol=lf
 *.md text eol=lf
 *.yml text eol=lf
+
+# Collapse compiled jsDelivr chunks in GitHub PR diffs and exclude from Linguist stats
+dist/** linguist-generated=true
