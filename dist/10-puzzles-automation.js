@@ -1,0 +1,4052 @@
+// ============================================================================
+// BEST Cheat for Chess.com & Lichess v17.6.0 — 10-puzzles-automation.js
+// Puzzle Solvers, Hover/Premove, Opp-Turn Precompute, Move Execution & Auto-Queue
+// Generated from src/ by scripts/build.mjs (unminified, readable source).
+// ============================================================================
+(function () {
+    "use strict";
+
+    const __BC = (typeof globalThis !== "undefined" ? globalThis : window).__BEST_CHESS_MODULES__;
+    if (!__BC) throw new Error("[BestChess] Module registry not initialized (load 01-core.js first).");
+
+    // --- module: puzzles/solution-reader.js ---
+    __BC.define("puzzles/solution-reader.js", function (module, exports, require) {
+        const { RT } = require("core/runtime.js");
+        const { _pageWin, isCgSite } = require("core/config.js");
+        const { _hookedCcWs, _wrappedFns } = require("hooks/ws-capture.js");
+        const { _lichessSolStore } = require("hooks/lichess-puzzles.js");
+        const { isAttackedBy } = require("chess/board-fen.js");
+        const { ChessMini } = require("chess/chess-mini.js");
+
+        // --- PUZZLE SOLUTION READER ---
+        const _tempSolCache = { rawLen: -1, parsed: null, ratedLen: -1, stepsById: {}, byBoard: {}, lastAt: 0, lastFen: "", lastObj: null };
+
+        function decodeRushPuzzleSteps(pz) {
+            if (!pz || typeof pz !== "object") return [];
+            const fenHdr = typeof pz.pgn === "string" ? pz.pgn.match(/\[FEN\s+"([^"]+)"\]/i) : null;
+            const initFen = pz.initialFen || pz.fen || (fenHdr ? fenHdr[1] : (pz.pgn ? "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" : null));
+            if (!initFen) return [];
+            const pairArr = (Array.isArray(pz.secureMoves) && pz.secureMoves.length && pz.secureMoves[0] && typeof pz.secureMoves[0] === "object" && "move" in pz.secureMoves[0])
+                ? pz.secureMoves
+                : ((Array.isArray(pz.moves) && pz.moves.length && pz.moves[0] && typeof pz.moves[0] === "object" && "move" in pz.moves[0]) ? pz.moves : null);
+            const rawMovesStr = pairArr
+                ? pairArr.map(m => `${m?.move || ""}:${m?.counter || ""}`).join("|")
+                : (Array.isArray(pz.solution) ? pz.solution.join(" ")
+                : (Array.isArray(pz.moves) ? pz.moves.map(m => typeof m === "string" ? m : (m?.uci || m?.san || ((m?.from || "") + (m?.to || "") + (m?.promotion || "")))).join(" ")
+                : (typeof pz.moves === "string" ? pz.moves : (typeof pz.line === "string" ? pz.line : (Array.isArray(pz.line) ? pz.line.join(" ") : "")))));
+            const cKey = `${pz.id || ""}|${initFen}|${pz.firstMove || ""}|${(pz.pgn || "").length}|${pz.tcnMoveList || ""}|${rawMovesStr}`;
+            if (_tempSolCache.stepsById[cKey]) return _tempSolCache.stepsById[cKey];
+
+            const TCN = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?";
+            const TCN_PROMO = "{~}(^)[_]@#$";
+            const applyTcn2 = (cmObj, tcn2) => {
+                if (!tcn2 || typeof tcn2 !== "string" || tcn2.length < 2) return null;
+                const a = TCN.indexOf(tcn2[0]);
+                if (a < 0) return null;
+                const from = String.fromCharCode(97 + (a % 8)) + (Math.floor(a / 8) + 1);
+                const ch2 = tcn2[1];
+                const b = TCN.indexOf(ch2);
+                let uci = "";
+                if (b >= 0) {
+                    uci = from + String.fromCharCode(97 + (b % 8)) + (Math.floor(b / 8) + 1);
+                } else {
+                    const pIdx = TCN_PROMO.indexOf(ch2);
+                    if (pIdx < 0) return null;
+                    const promo = ["q","q","q","n","n","n","r","r","r","b","b","b"][pIdx];
+                    const df = [-1, 0, 1][pIdx % 3];
+                    const toF = (a % 8) + df;
+                    const toR = cmObj.turn === "w" ? 8 : 1;
+                    if (toF < 0 || toF > 7) return null;
+                    uci = from + String.fromCharCode(97 + toF) + toR + promo;
+                }
+                const beforeFen = cmObj.fen();
+                const beforeBoard = beforeFen.split(" ")[0];
+                const beforeTurn = cmObj.turn;
+                if (!cmObj.moveUCI(uci)) return null;
+                return { beforeBoard, beforeTurn, san: uci, uci };
+            };
+
+            const steps = [];
+            if (pairArr) {
+                const cmB = new ChessMini(initFen);
+                let setupOk = true;
+                if (typeof pz.firstMove === "string" && pz.firstMove.length >= 2) {
+                    setupOk = Boolean(applyTcn2(cmB, pz.firstMove));
+                }
+                if (setupOk) {
+                    for (const pair of pairArr) {
+                        if (!pair || typeof pair.move !== "string" || pair.move.length < 2) break;
+                        const stMove = applyTcn2(cmB, pair.move);
+                        if (!stMove) break;
+                        steps.push(stMove);
+                        if (typeof pair.counter === "string" && pair.counter.length >= 2) {
+                            const stCnt = applyTcn2(cmB, pair.counter);
+                            if (!stCnt) break;
+                            steps.push(stCnt);
+                        }
+                    }
+                }
+            }
+
+            const cm = new ChessMini(initFen);
+            if (!steps.length && pz.pgn) {
+                const stripped = String(pz.pgn)
+                    .replace(/\[[^\]]*\]/g, " ")
+                    .replace(/\{[\s\S]*?\}/g, " ")
+                    .replace(/\([^)]*\)/g, " ")
+                    .replace(/\d+\.+/g, " ");
+                const toks = stripped.trim().split(/\s+/).filter(tok =>
+                    tok && !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(tok)
+                );
+                for (const san of toks) {
+                    const beforeFen = cm.fen();
+                    const beforeBoard = beforeFen.split(" ")[0];
+                    const beforeTurn = cm.turn;
+                    const legals = cm.genLegalMoves();
+                    if (!cm.moveSAN(san)) break;
+                    const afterBoard = cm.fen().split(" ")[0];
+                    let uci = "";
+                    for (const lm of legals) {
+                        const probe = new ChessMini(beforeFen);
+                        probe.commitMove(lm);
+                        if (probe.fen().split(" ")[0] === afterBoard) {
+                            uci = lm.from + lm.to + (lm.promotion || "");
+                            break;
+                        }
+                    }
+                    steps.push({ beforeBoard, beforeTurn, san, uci });
+                }
+            }
+            if (!steps.length && (pz.tcnMoveList || typeof pz.tcn === "string")) {
+                const tcn = String(pz.tcnMoveList || pz.tcn || "");
+                const cm2 = new ChessMini(initFen);
+                for (let i = 0; i + 1 < tcn.length; i += 2) {
+                    const st = applyTcn2(cm2, tcn.slice(i, i + 2));
+                    if (!st) break;
+                    steps.push(st);
+                }
+            }
+            if (!steps.length && !pairArr && rawMovesStr.trim()) {
+                const toks = rawMovesStr.trim().split(/\s+/).filter(Boolean);
+                const cm3 = new ChessMini(initFen);
+                for (const tok of toks) {
+                    const beforeFen = cm3.fen();
+                    const beforeBoard = beforeFen.split(" ")[0];
+                    const beforeTurn = cm3.turn;
+                    if (/^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(tok)) {
+                        const u = tok.toLowerCase();
+                        if (!cm3.moveUCI(u)) break;
+                        steps.push({ beforeBoard, beforeTurn, san: u, uci: u });
+                    } else {
+                        const legals = cm3.genLegalMoves();
+                        if (!cm3.moveSAN(tok)) break;
+                        const afterBoard = cm3.fen().split(" ")[0];
+                        let uci = "";
+                        for (const lm of legals) {
+                            const probe = new ChessMini(beforeFen);
+                            probe.commitMove(lm);
+                            if (probe.fen().split(" ")[0] === afterBoard) {
+                                uci = lm.from + lm.to + (lm.promotion || "");
+                                break;
+                            }
+                        }
+                        if (uci) steps.push({ beforeBoard, beforeTurn, san: tok, uci });
+                    }
+                }
+            }
+            if (steps.length) {
+                _tempSolCache.stepsById[cKey] = steps;
+                for (let i = 0; i < steps.length; i++) {
+                    const st = steps[i];
+                    if (!st.uci) continue;
+                    const rem = steps.slice(i);
+                    const lastSan = rem[rem.length - 1]?.san || "";
+                    let mate = null;
+                    if (lastSan.endsWith("#") || st.san.endsWith("#")) {
+                        const mMoves = Math.max(1, Math.ceil(rem.length / 2));
+                        mate = (st.beforeTurn === "b") ? -mMoves : mMoves;
+                    }
+                    _tempSolCache.byBoard[`${st.beforeBoard}|${st.beforeTurn}`] = {
+                        san: st.san,
+                        uci: st.uci,
+                        line: rem.map(x => x.uci).filter(Boolean),
+                        mate,
+                        evalWhite: mate !== null ? null : (st.beforeTurn === "b" ? -5.0 : 5.0)
+                    };
+                }
+                const bKeys = Object.keys(_tempSolCache.byBoard);
+                if (bKeys.length > 2500) {
+                    for (let k = 0; k < 400; k++) delete _tempSolCache.byBoard[bKeys[k]];
+                }
+            }
+            return steps;
+        }
+
+        function ingestChessComPuzzlePayload(payload, depth = 0) {
+            if (!payload || typeof payload !== "object" || depth > 6) return;
+            if (Array.isArray(payload)) {
+                for (const item of payload) ingestChessComPuzzlePayload(item, depth + 1);
+                return;
+            }
+            if (payload.initialFen || payload.fen || (payload.pgn && (payload.tcnMoveList || payload.id || payload.solution || payload.moves)) || payload.tcnMoveList) {
+                decodeRushPuzzleSteps(payload);
+            }
+            for (const v of Object.values(payload)) {
+                if (v && typeof v === "object") ingestChessComPuzzlePayload(v, depth + 1);
+            }
+        }
+
+        function tryDecodeCcGzipPayload(str) {
+            if (typeof str !== "string" || typeof DecompressionStream !== "function") return;
+            const matches = str.match(/H4sI[A-Za-z0-9+/=]{16,}/g);
+            if (!matches) return;
+            for (const b64 of matches) {
+                try {
+                    const bin = atob(b64);
+                    const bytes = new Uint8Array(bin.length);
+                    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                    const ds = new DecompressionStream("gzip");
+                    new Response(new Blob([bytes]).stream().pipeThrough(ds)).text().then((txt) => {
+                        try { ingestChessComPuzzlePayload(JSON.parse(txt)); } catch (_) {}
+                    }).catch(() => {});
+                } catch (_) {}
+            }
+        }
+
+        function hookCcWsInstance(ws) {
+            if (!ws || _hookedCcWs.has(ws)) return;
+            _hookedCcWs.add(ws);
+            ws.addEventListener("message", (ev) => {
+                if (typeof ev.data !== "string" || !ev.data) return;
+                if (ev.data.includes("H4sI")) tryDecodeCcGzipPayload(ev.data);
+                if (ev.data.includes("{")) {
+                    const idx = ev.data.indexOf("{");
+                    if (idx >= 0) {
+                        try { ingestChessComPuzzlePayload(JSON.parse(ev.data.slice(idx))); } catch (_) {}
+                    }
+                    if (ev.data.includes("[")) {
+                        const aIdx = ev.data.indexOf("[");
+                        if (aIdx >= 0 && aIdx < idx) {
+                            try { ingestChessComPuzzlePayload(JSON.parse(ev.data.slice(aIdx))); } catch (_) {}
+                        }
+                    }
+                }
+            });
+        }
+
+        function installChessComPuzzleHooks() {
+            try {
+                if (location.hostname.includes("lichess.org")) return;
+                const OrigFetch = _pageWin.fetch;
+                if (OrigFetch && !_wrappedFns.has(OrigFetch)) {
+                    _wrappedFns.add(OrigFetch);
+                    const wrappedFetch = function (input) {
+                        const url = typeof input === "string" ? input : (input?.url || "");
+                        const p = OrigFetch.apply(_pageWin, arguments);
+                        if (/puzzle|battle|rush|tactic|gql/i.test(url)) {
+                            p.then((res) => {
+                                try {
+                                    if (res && res.ok && typeof res.clone === "function") {
+                                        res.clone().text().then((txt) => {
+                                            if (txt && (txt.startsWith("{") || txt.startsWith("["))) {
+                                                try { ingestChessComPuzzlePayload(JSON.parse(txt)); } catch (_) {}
+                                            }
+                                        }).catch(() => {});
+                                    }
+                                } catch (_) {}
+                            }).catch(() => {});
+                        }
+                        return p;
+                    };
+                    _wrappedFns.add(wrappedFetch);
+                    _pageWin.fetch = wrappedFetch;
+                }
+                const XHRProto = _pageWin.XMLHttpRequest?.prototype;
+                if (XHRProto && !_wrappedFns.has(XHRProto)) {
+                    _wrappedFns.add(XHRProto);
+                    const ccXhrUrls = new WeakMap();
+                    const ccXhrBound = new WeakSet();
+                    const origOpen = XHRProto.open;
+                    const origSend = XHRProto.send;
+                    XHRProto.open = function (method, url) {
+                        ccXhrUrls.set(this, String(url || ""));
+                        return origOpen.apply(this, arguments);
+                    };
+                    XHRProto.send = function () {
+                        const u = ccXhrUrls.get(this);
+                        if (u && /puzzle|battle|rush|tactic|gql/i.test(u) && !ccXhrBound.has(this)) {
+                            ccXhrBound.add(this);
+                            this.addEventListener("load", () => {
+                                try {
+                                    const txt = typeof this.responseText === "string" ? this.responseText.trim() : "";
+                                    if (txt && (txt.startsWith("{") || txt.startsWith("["))) {
+                                        ingestChessComPuzzlePayload(JSON.parse(txt));
+                                    }
+                                } catch (_) {}
+                            });
+                        }
+                        return origSend.apply(this, arguments);
+                    };
+                }
+            } catch (_) {}
+        }
+
+        function getChessComPuzzleSolutionObj(fen) {
+            if (!fen || isCgSite()) return null;
+            const now = performance.now();
+            if (fen === _tempSolCache.lastFen && _tempSolCache.lastObj && (now - _tempSolCache.lastAt) < 200) {
+                return _tempSolCache.lastObj;
+            }
+            _tempSolCache.lastAt = now;
+            _tempSolCache.lastFen = fen;
+            let outObj = null;
+            const bPart = fen.split(" ")[0];
+            const sPart = fen.split(" ")[1] || "w";
+            try {
+                const ratedRaw = localStorage.getItem("currentRatedPuzzle");
+                if (ratedRaw && ratedRaw.length !== _tempSolCache.ratedLen) {
+                    _tempSolCache.ratedLen = ratedRaw.length;
+                    try { ingestChessComPuzzlePayload(JSON.parse(ratedRaw)); } catch (_) {}
+                }
+                const storeHit = _tempSolCache.byBoard[`${bPart}|${sPart}`] || null;
+                if (storeHit && storeHit.uci) {
+                    try {
+                        if (new ChessMini(fen).moveUCI(storeHit.uci)) outObj = storeHit;
+                    } catch (_) {}
+                }
+                const raw = !outObj ? localStorage.getItem("json_settings") : null;
+                if (raw) {
+                    if (!_tempSolCache.parsed || _tempSolCache.rawLen !== raw.length) {
+                        _tempSolCache.parsed = JSON.parse(raw);
+                        _tempSolCache.rawLen = raw.length;
+                    }
+                    const data = _tempSolCache.parsed;
+                    const matchPuzzle = (pz) => {
+                        if (!pz || (!pz.initialFen && !pz.fen && !pz.pgn)) return null;
+                        const steps = decodeRushPuzzleSteps(pz);
+                        for (let i = 0; i < steps.length; i++) {
+                            if (steps[i].beforeBoard === bPart && steps[i].beforeTurn === sPart && steps[i].uci) {
+                                const rem = steps.slice(i);
+                                const lastSan = rem[rem.length - 1]?.san || "";
+                                let mate = null;
+                                if (lastSan.endsWith("#") || rem[0].san.endsWith("#")) {
+                                    const mMoves = Math.max(1, Math.ceil(rem.length / 2));
+                                    mate = (sPart === "b") ? -mMoves : mMoves;
+                                }
+                                const evalWhite = mate !== null ? null : (sPart === "b" ? -5.0 : 5.0);
+                                return {
+                                    san: rem[0].san,
+                                    uci: rem[0].uci,
+                                    line: rem.map(x => x.uci).filter(Boolean),
+                                    mate,
+                                    evalWhite
+                                };
+                            }
+                        }
+                        return null;
+                    };
+                    const challenges = data?.rushChallenges;
+                    if (Array.isArray(challenges) && challenges.length) {
+                        const latest = challenges[challenges.length - 1];
+                        const puzzles = Array.isArray(latest?.puzzles) ? latest.puzzles : [];
+                        if (typeof latest?.puzzleIndex === "number" && puzzles[latest.puzzleIndex]) {
+                            outObj = matchPuzzle(puzzles[latest.puzzleIndex]);
+                        }
+                        if (!outObj) {
+                            for (let c = challenges.length - 1; c >= 0 && !outObj; c--) {
+                                const pzList = Array.isArray(challenges[c]?.puzzles) ? challenges[c].puzzles : [];
+                                for (let i = pzList.length - 1; i >= 0; i--) {
+                                    outObj = matchPuzzle(pzList[i]);
+                                    if (outObj) break;
+                                }
+                            }
+                        }
+                    }
+                    if (!outObj && data && typeof data === "object") {
+                        for (const val of Object.values(data)) {
+                            if (!val) continue;
+                            if (Array.isArray(val)) {
+                                for (let i = val.length - 1; i >= 0 && !outObj; i--) {
+                                    if (val[i]?.initialFen || val[i]?.fen) outObj = matchPuzzle(val[i]);
+                                    else if (Array.isArray(val[i]?.puzzles)) {
+                                        for (let j = val[i].puzzles.length - 1; j >= 0; j--) {
+                                            outObj = matchPuzzle(val[i].puzzles[j]);
+                                            if (outObj) break;
+                                        }
+                                    }
+                                }
+                            } else if (typeof val === "object" && (val.initialFen || val.fen)) {
+                                outObj = matchPuzzle(val);
+                            }
+                            if (outObj) break;
+                        }
+                    }
+                }
+            } catch (_) {}
+            _tempSolCache.lastObj = outObj;
+            return outObj;
+        }
+
+        function decodeLichessPuzzleItem(item) {
+            if (!item) return;
+            const pz = item.puzzle || item;
+            const gm = item.game || {};
+            const rawLine = Array.isArray(pz?.solution) ? pz.solution
+                : (Array.isArray(pz?.line) ? pz.line
+                : (typeof pz?.line === "string" ? pz.line.trim().split(/\s+/) : null));
+            const sol = (rawLine && rawLine.length) ? rawLine.filter(Boolean) : null;
+            if (!sol || !sol.length) return;
+            const pId = pz.id || item.id || "";
+            if (pId && _lichessSolStore.stepsById[pId]) return;
+
+            const pgnFenM = (!pz.fen && !gm.fen && typeof gm.pgn === "string") ? gm.pgn.match(/\[FEN\s+"([^"]+)"\]/i) : null;
+            let cm = new ChessMini(pz.fen || gm.fen || (pgnFenM ? pgnFenM[1] : null) || "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+            if (!pz.fen && gm.pgn) {
+                const stripped = String(gm.pgn)
+                    .replace(/\[[^\]]*\]/g, " ")
+                    .replace(/\{[\s\S]*?\}/g, " ")
+                    .replace(/\([^)]*\)/g, " ")
+                    .replace(/\$\d+/g, " ")
+                    .replace(/\d+\.+/g, " ");
+                const toks = stripped.trim().split(/\s+/).filter(tok =>
+                    tok && !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(tok)
+                );
+                const initPly = typeof pz.initialPly === "number" ? pz.initialPly : (toks.length - 1);
+                const postSetupCount = Math.min(toks.length, Math.max(0, initPly + 1));
+                let okAll = true;
+                for (let i = 0; i < postSetupCount; i++) {
+                    if (!cm.moveSAN(toks[i])) { okAll = false; break; }
+                }
+                const firstUci = sol[0];
+                const firstLegal = okAll && cm.genLegalMoves().some(m => (m.from + m.to + (m.promotion || "")) === firstUci);
+                if (!firstLegal && postSetupCount > 0) {
+                    const cmAlt = new ChessMini(gm.fen || "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+                    let okAlt = true;
+                    for (let i = 0; i < postSetupCount - 1; i++) {
+                        if (!cmAlt.moveSAN(toks[i])) { okAlt = false; break; }
+                    }
+                    if (okAlt && cmAlt.genLegalMoves().some(m => (m.from + m.to + (m.promotion || "")) === firstUci)) {
+                        cm = cmAlt;
+                    } else if (!okAll) {
+                        return;
+                    }
+                }
+            } else if (!pz.fen && Array.isArray(item.steps) && item.steps.length) {
+                const plyStep = (typeof pz.initialPly === "number") ? item.steps.find(s => s && s.ply === pz.initialPly) : null;
+                const targetStep = plyStep || item.steps[item.steps.length - 1];
+                if (targetStep?.fen) cm = new ChessMini(targetStep.fen);
+            }
+
+            const steps = [];
+            for (const uci of sol) {
+                if (!uci || uci.length < 4) break;
+                const beforeBoard = cm.fen().split(" ")[0];
+                const beforeTurn = cm.turn;
+                if (!cm.moveUCI(uci)) break;
+                steps.push({ beforeBoard, beforeTurn, san: uci, uci });
+            }
+            if (!steps.length) return;
+            if (pId) _lichessSolStore.stepsById[pId] = steps;
+
+            const totalSteps = steps.length;
+            for (let i = 0; i < totalSteps; i++) {
+                const st = steps[i];
+                const key = `${st.beforeBoard}|${st.beforeTurn}`;
+                const rem = steps.slice(i);
+                let mate = null;
+                try {
+                    const probe = new ChessMini(`${steps[totalSteps - 1].beforeBoard} ${steps[totalSteps - 1].beforeTurn} - - 0 1`);
+                    if (probe.moveUCI(steps[totalSteps - 1].uci)) {
+                        const oppLegals = probe.genLegalMoves();
+                        const kChar = probe.turn === "w" ? "K" : "k";
+                        const kIdx = probe.b.indexOf(kChar);
+                        if (oppLegals.length === 0 && kIdx >= 0 && isAttackedBy(probe.b, kIdx, probe.turn !== "w")) {
+                            const mMoves = Math.max(1, Math.ceil(rem.length / 2));
+                            mate = (st.beforeTurn === "b") ? -mMoves : mMoves;
+                        }
+                    }
+                } catch (_) {}
+                _lichessSolStore.byBoard[key] = {
+                    san: st.uci,
+                    uci: st.uci,
+                    line: rem.map(x => x.uci),
+                    mate,
+                    evalWhite: mate !== null ? null : (st.beforeTurn === "b" ? -5.0 : 5.0)
+                };
+            }
+            const keys = Object.keys(_lichessSolStore.byBoard);
+            if (keys.length > 2500) {
+                for (let k = 0; k < 400; k++) delete _lichessSolStore.byBoard[keys[k]];
+            }
+        }
+
+        function ingestLichessPuzzlePayload(payload, depth = 0) {
+            if (!payload || typeof payload !== "object" || depth > 5) return;
+            if (Array.isArray(payload)) {
+                for (const item of payload) ingestLichessPuzzlePayload(item, depth + 1);
+                return;
+            }
+            if (payload.puzzle && (Array.isArray(payload.puzzle.solution) || payload.puzzle.line)) {
+                decodeLichessPuzzleItem(payload);
+            } else if ((Array.isArray(payload.solution) || payload.line) && (payload.fen || payload.id)) {
+                decodeLichessPuzzleItem(payload);
+            }
+            for (const v of Object.values(payload)) {
+                if (v && typeof v === "object") ingestLichessPuzzlePayload(v, depth + 1);
+            }
+        }
+
+        RT.ingestLichessPuzzlePayload = ingestLichessPuzzlePayload;
+        RT.hookCcWsInstance = hookCcWsInstance;
+
+        while (_lichessSolStore.pendingPayloads.length) {
+            try { ingestLichessPuzzlePayload(_lichessSolStore.pendingPayloads.shift()); } catch (_) {}
+        }
+
+        function getLichessPuzzleSolutionObj(fen) {
+            if (!fen || !isCgSite()) return null;
+            const parts = fen.split(" ");
+            const key = `${parts[0]}|${parts[1] || "w"}`;
+            const hit = _lichessSolStore.byBoard[key] || null;
+            if (!hit || !hit.uci) return null;
+            try {
+                const cm = new ChessMini(fen);
+                if (!cm.moveUCI(hit.uci)) {
+                    let epOk = false;
+                    if (parts[3] === "-" && hit.uci.length === 4 && hit.uci[0] !== hit.uci[2]) {
+                        const epProbe = parts.slice();
+                        epProbe[3] = hit.uci.slice(2, 4);
+                        try { epOk = new ChessMini(epProbe.join(" ")).moveUCI(hit.uci); } catch (_) {}
+                    }
+                    if (!epOk) return null;
+                }
+            } catch (_) {
+                return null;
+            }
+            return hit;
+        }
+
+        function getPuzzleSolutionObj(fen) {
+            if (!fen) return null;
+            return isCgSite() ? getLichessPuzzleSolutionObj(fen) : getChessComPuzzleSolutionObj(fen);
+        }
+
+        function getChessComTempPuzzleSolution(fen) {
+            const hit = getPuzzleSolutionObj(fen);
+            if (!hit) return "--";
+            return hit.uci && hit.san !== hit.uci ? `${hit.san} (${hit.uci})` : (hit.san || hit.uci || "--");
+        }
+
+        Object.assign(exports, {
+            _tempSolCache,
+            decodeRushPuzzleSteps,
+            ingestChessComPuzzlePayload,
+            tryDecodeCcGzipPayload,
+            hookCcWsInstance,
+            installChessComPuzzleHooks,
+            getChessComPuzzleSolutionObj,
+            decodeLichessPuzzleItem,
+            ingestLichessPuzzlePayload,
+            getLichessPuzzleSolutionObj,
+            getPuzzleSolutionObj,
+            getChessComTempPuzzleSolution
+        });
+    });
+
+    // --- module: puzzles/puzzle-pace.js ---
+    __BC.define("puzzles/puzzle-pace.js", function (module, exports, require) {
+        const { state, settings } = require("core/state.js");
+        const { _pageWin, isCgSite, getNormalizedPath, isLichessTrainingNoEnginePage, isMultiplayerPuzzlePage } = require("core/config.js");
+        const { _lichessSolStore } = require("hooks/lichess-puzzles.js");
+        const { parseClockStrMs } = require("analysis/clocks.js");
+        const { ingestLichessPuzzlePayload } = require("puzzles/solution-reader.js");
+
+        // --- PUZZLE PACE & BARELY BEAT ENGINE ---
+        function readPuzzleBattleMetrics() {
+            const path = (location.pathname || "").toLowerCase();
+            const isBattle = path.includes("/battle") || path.includes("/racer");
+            let remSec = null;
+            const timerSel = isCgSite()
+                ? ".puz-clock__time, .racer__clock, .storm__clock, .puz-clock, [class*='clock']"
+                : ".battle-timer-component .timer-label-component, [class*='battle'] [class*='timer'], [class*='battle'] [class*='clock'], [class*='timer'], [class*='clock-time']";
+            const tEls = document.querySelectorAll(timerSel);
+            for (const el of tEls) {
+                if (!el || el.offsetParent === null) continue;
+                const ms = parseClockStrMs(el.textContent);
+                if (ms !== null && ms <= 600000) {
+                    remSec = ms / 1000;
+                    break;
+                }
+            }
+            if (remSec !== null && remSec > (state.pzBattleTotalSec || 180)) {
+                state.pzBattleTotalSec = Math.ceil(remSec / 30) * 30;
+            }
+
+            let myScore = null, oppScore = null;
+            if (isBattle) {
+                if (isCgSite()) {
+                    const tracks = Array.from(document.querySelectorAll(".racer__race__track, .racer__player, .puz-track__player"));
+                    const nums = tracks.map(p => {
+                        const m = (p.querySelector(".racer__race__score, .score, [class*='score']")?.textContent || "").trim().match(/^\d+$/);
+                        return { p, v: m ? parseInt(m[0], 10) : null };
+                    }).filter(x => x.v !== null);
+                    const myIdx = nums.findIndex(x => x.p.classList.contains("racer__race__track--me") || x.p.classList.contains("is-me") || x.p.classList.contains("me"));
+                    if (myIdx !== -1 && nums.length >= 2) {
+                        myScore = nums[myIdx].v;
+                        oppScore = Math.max(...nums.filter((_, i) => i !== myIdx).map(x => x.v));
+                    }
+                } else {
+                    const ccCards = Array.from(document.querySelectorAll(".battle-player-details-playing-component"));
+                    if (ccCards.length >= 2) {
+                        const me = (
+                            _pageWin.context?.user?.username ||
+                            (typeof window !== "undefined" ? window.context?.user?.username : null) ||
+                            _pageWin.chesscom?.user?.username ||
+                            document.querySelector("[data-user-username], .nav-user-popover-username, nav a[href*='/member/']")?.textContent ||
+                            ""
+                        ).trim().toLowerCase();
+                        const parsed = ccCards.map(el => {
+                            const u = (el.querySelector(".battle-player-username")?.textContent || "").trim().toLowerCase();
+                            const sTxt = (el.querySelector(".battle-player-details-playing-score")?.textContent || "").trim();
+                            const v = /^\d+$/.test(sTxt) ? parseInt(sTxt, 10) : null;
+                            return { u, v };
+                        }).filter(x => x.v !== null);
+                        if (parsed.length >= 2) {
+                            let myIdx = me ? parsed.findIndex(x => x.u === me) : 0;
+                            if (myIdx === -1) myIdx = 0;
+                            myScore = parsed[myIdx].v;
+                            oppScore = Math.max(...parsed.filter((_, i) => i !== myIdx).map(x => x.v));
+                        }
+                    }
+                    if (myScore === null) {
+                        const scoreCands = Array.from(document.querySelectorAll("[class*='battle'] [class*='score'], [class*='player-score'], [class*='scoreboard'] span, [class*='battle-header'] span, [class*='versus'] span"))
+                            .filter(el => el.offsetParent !== null && el.children.length === 0 && /^\d{1,2}$/.test(el.textContent.trim()))
+                            .map(el => ({ el, val: parseInt(el.textContent.trim(), 10), r: el.getBoundingClientRect() }));
+                        if (scoreCands.length >= 2) {
+                            const dedup = [];
+                            for (const sc of scoreCands) {
+                                if (!dedup.some(d => Math.hypot(d.r.left - sc.r.left, d.r.top - sc.r.top) < 12)) dedup.push(sc);
+                            }
+                            if (dedup.length >= 2) {
+                                const pair = dedup.slice(0, 2);
+                                const solved = state.pzSolvedCount || 0;
+                                const d0 = Math.abs(pair[0].val - solved), d1 = Math.abs(pair[1].val - solved);
+                                if (d0 <= d1) { myScore = pair[0].val; oppScore = pair[1].val; }
+                                else { myScore = pair[1].val; oppScore = pair[0].val; }
+                            }
+                        }
+                    }
+                }
+            }
+            return { isBattle, remSec, myScore, oppScore };
+        }
+
+        function computePuzzleMoveDelayMs(bestMove, mateNum) {
+            const moveIdx = state.pzMoveIdx || 0;
+            const speed = settings.pzSpeed || "medium";
+            const staticPresets = {
+                instant: { firstMin: 0,    firstMax: 0,    nextMin: 0,    nextMax: 0    },
+                fast:    { firstMin: 550,  firstMax: 1150, nextMin: 320,  nextMax: 720  },
+                medium:  { firstMin: 1800, firstMax: 3400, nextMin: 950,  nextMax: 1950 },
+                slow:    { firstMin: 4200, firstMax: 7800, nextMin: 2200, nextMax: 4400 }
+            };
+            const p = staticPresets[speed] || staticPresets.medium;
+            const jitter = () => 0.80 + Math.random() * 0.42;
+            const useBarelyBeat = Boolean(settings.pzBarelyBeat && isMultiplayerPuzzlePage());
+
+            if (!useBarelyBeat) {
+                if (speed === "instant") {
+                    state.pzPaceTag = `Instant · M${moveIdx + 1}`;
+                    return 0;
+                }
+                const lo = moveIdx === 0 ? p.firstMin : p.nextMin;
+                const hi = moveIdx === 0 ? p.firstMax : p.nextMax;
+                let base = lo + Math.random() * (hi - lo);
+                if (mateNum === 1) base *= 0.82;
+                const finalMs = Math.round(Math.max(180, base * (0.90 + Math.random() * 0.22)));
+                state.pzPaceTag = `${speed[0].toUpperCase() + speed.slice(1)} · M${moveIdx + 1}`;
+                return finalMs;
+            }
+
+            const m = readPuzzleBattleMetrics();
+            const totalSec = state.pzBattleTotalSec || 180;
+            const remSec = m.remSec !== null ? Math.max(2, m.remSec) : totalSec;
+            const elapsedSec = Math.max(4, totalSec - remSec);
+            const myS = m.myScore !== null ? m.myScore : (state.pzSolvedCount || 0);
+            const oppS = m.oppScore !== null ? m.oppScore : myS;
+
+            const lead = myS - oppS;
+            const oppSecPerPuzzle = oppS >= 1
+                ? Math.min(14, Math.max(2.2, elapsedSec / oppS))
+                : Math.min(12, Math.max(6.5, (elapsedSec + 8) * 0.75));
+            const oppRate = 1 / oppSecPerPuzzle;
+            const predOppFinal = oppS + oppRate * remSec;
+
+            let puzzleBudgetMs;
+            if (remSec <= 14 && lead < 2) {
+                puzzleBudgetMs = Math.min(1200, (remSec / Math.max(1, 2.5 - lead)) * 650);
+            } else if (lead < 0) {
+                const catchUpDiv = Math.max(1.6, 2.4 + Math.abs(lead) * 0.65);
+                puzzleBudgetMs = Math.min(2600, (oppSecPerPuzzle * 1000) / catchUpDiv);
+            } else if (lead === 0) {
+                puzzleBudgetMs = Math.min(3400, oppSecPerPuzzle * 1000 * 0.55);
+            } else if (lead <= 2) {
+                const mult = lead === 1 ? 0.95 : 1.20;
+                puzzleBudgetMs = oppSecPerPuzzle * 1000 * mult;
+            } else {
+                const excess = lead - 1.5;
+                const slowMult = 1.40 + Math.min(1.80, excess * 0.35);
+                puzzleBudgetMs = oppSecPerPuzzle * 1000 * slowMult;
+            }
+
+            const safeMaxPuzzleMs = Math.max(800, Math.min(24000, remSec * 420));
+            const minFloor = lead <= 0 ? (speed === "instant" ? 0 : 220) : (lead <= 2 ? 750 : 2200);
+            const moveRatio = moveIdx === 0 ? 0.68 : (0.28 + Math.random() * 0.12);
+            let targetMs = Math.min(safeMaxPuzzleMs, Math.max(minFloor, puzzleBudgetMs)) * moveRatio * jitter();
+
+            if (remSec <= 12 && lead < 2) {
+                targetMs = Math.min(targetMs, moveIdx === 0 ? 680 : 380);
+            }
+            if (mateNum === 1 && lead <= 1) targetMs *= 0.78;
+
+            const finalMs = Math.round(Math.max(lead <= 0 && speed === "instant" ? 0 : 140, targetMs));
+            state.pzPaceTag = `${myS}v${oppS} (Est ${predOppFinal.toFixed(0)}) · M${moveIdx + 1}`;
+            return finalMs;
+        }
+
+        function fetchLichessTrainingSolutionFallback() {
+            if (!isLichessTrainingNoEnginePage()) return;
+            const p = getNormalizedPath();
+            let apiUrl = null, key = null;
+            if (p === "/training/daily") {
+                key = "daily";
+                apiUrl = "https://lichess.org/api/puzzle/daily";
+            } else {
+                const mUrl = p.match(/^\/training\/([a-zA-Z0-9]{5,12})$/);
+                let pzId = (mUrl && !/^(daily|themes|dashboard|coordinate|mix)$/i.test(mUrl[1])) ? mUrl[1] : null;
+                if (!pzId) {
+                    const links = document.querySelectorAll('a[href*="/training/"]');
+                    for (const a of links) {
+                        const href = a.getAttribute("href") || "";
+                        const m = href.match(/^\/training\/([a-zA-Z0-9]{5,12})(?:[?#]|$)/);
+                        if (m && !/^(daily|themes|dashboard|coordinate|mix)$/i.test(m[1])) {
+                            pzId = m[1];
+                            break;
+                        }
+                    }
+                }
+                if (pzId) {
+                    key = pzId;
+                    apiUrl = `https://lichess.org/api/puzzle/${pzId}`;
+                }
+            }
+            if (!apiUrl || !key || _lichessSolStore.fetchedIds.has(key)) return;
+            _lichessSolStore.fetchedIds.add(key);
+            _lichessSolStore.inflightCount++;
+            const done = () => { _lichessSolStore.inflightCount = Math.max(0, _lichessSolStore.inflightCount - 1); };
+            try {
+                const doFetch = _pageWin.fetch || window.fetch;
+                if (typeof doFetch === "function") {
+                    doFetch(apiUrl, { credentials: "same-origin" })
+                        .then(r => (r && r.ok) ? r.json() : null)
+                        .then(j => { if (j) ingestLichessPuzzlePayload(j); })
+                        .catch(() => {})
+                        .finally(done);
+                    return;
+                }
+            } catch (_) {}
+            done();
+        }
+
+        Object.assign(exports, {
+            readPuzzleBattleMetrics,
+            computePuzzleMoveDelayMs,
+            fetchLichessTrainingSolutionFallback
+        });
+    });
+
+    // --- module: automation/hover-premove.js ---
+    __BC.define("automation/hover-premove.js", function (module, exports, require) {
+        const { RT } = require("core/runtime.js");
+        const { state, settings } = require("core/state.js");
+        const { _pageWin, isCgSite, isPuzzlePage, isAutoMoveOn, isSimMouseOn, getActiveGame, isBoardFlipped } = require("core/config.js");
+        const { _wsState, _cgDocMoves, _cgDocUps } = require("hooks/ws-capture.js");
+        const { getRawBoardFEN, sanitizeFEN, fenToBoard64 } = require("chess/board-fen.js");
+        const { ChessMini } = require("chess/chess-mini.js");
+        const { readRawClocks } = require("analysis/clocks.js");
+        const { Visuals, isLiveGameActive } = require("visuals/visual-manager.js");
+        const { SimCursor } = require("visuals/sim-cursor.js");
+        const { PromoVisual } = require("visuals/grade-promo-visuals.js");
+        const { getScrambleConfig, isUserTurn } = require("analysis/dispatch.js");
+        const playCgDomClickMove = (...args) => require("automation/move-executor.js").playCgDomClickMove(...args);
+
+        function dispatchCurvedMouseSteps(startPt, endPt, totalMs, onMovePt, onDone, onAbort = null) {
+            SimCursor.cancelCoast();
+            SimCursor.cancelIdle();
+            if (!isSimMouseOn() || !Number.isFinite(endPt?.x) || !Number.isFinite(endPt?.y)) {
+                SimCursor.active = false;
+                if (onAbort) onAbort();
+                else if (Number.isFinite(endPt?.x) && Number.isFinite(endPt?.y) && onDone) onDone();
+                return;
+            }
+            const myGen = (SimCursor._moveGen = (SimCursor._moveGen || 0) + 1);
+            const sx = Number.isFinite(startPt?.x) ? startPt.x : endPt.x;
+            const sy = Number.isFinite(startPt?.y) ? startPt.y : endPt.y;
+            const dx = endPt.x - sx, dy = endPt.y - sy;
+            const dist = Math.hypot(dx, dy);
+            if (dist < 2) {
+                state._simMouse = { x: endPt.x, y: endPt.y, at: performance.now() };
+                SimCursor.move(endPt.x, endPt.y, false);
+                onMovePt(endPt.x, endPt.y);
+                if (onDone) onDone();
+                return;
+            }
+            const spdM = Math.min(2.5, Math.max(0.4, parseFloat(settings.mmSpeedMult) || 1.0));
+            const arcM = Math.min(2.0, Math.max(0.0, parseFloat(settings.mmArcMult) ?? 1.0));
+            const overProb = Math.min(1.0, Math.max(0.0, (parseFloat(settings.mmOvershootRate) ?? 46) / 100));
+            const tremM = Math.min(2.0, Math.max(0.0, parseFloat(settings.mmTremorMult) ?? 1.0));
+            const zigPct = Math.min(100, Math.max(0, parseFloat(settings.mmZigZag) || 0)) / 100;
+            const zigAmp = zigPct > 0 ? Math.min(18, dist * 0.085) * zigPct * (0.7 + Math.random() * 0.6) : 0;
+            const zigCycles = 2.5 + Math.random() * 2.5;
+            const len = dist || 1;
+            const ux = dx / len, uy = dy / len;
+            const nx = -uy, ny = ux;
+            const dur = (Number.isFinite(totalMs) && totalMs > 0) ? Math.max(16, totalMs / spdM) : 70;
+
+            // Biomechanical wrist-pivot arc bias (consistent handedness + natural variation)
+            const wristX = (window.innerWidth || 1280) * (0.5 + 0.24 * SimCursor._handSide);
+            const wristY = (window.innerHeight || 720) * 1.24;
+            const rx = sx - wristX, ry = sy - wristY;
+            const crossWrist = rx * dy - ry * dx;
+            const bioSign = crossWrist >= 0 ? -1 : 1;
+            const sign = Math.random() < 0.78 ? bioSign : -bioSign;
+            const arc1 = sign * Math.min(42, dist * (0.05 + Math.random() * 0.14)) * arcM;
+            const arc2 = (Math.random() < 0.68 ? sign : -sign) * Math.min(26, dist * (0.02 + Math.random() * 0.09)) * arcM;
+            const t1 = 0.16 + Math.random() * 0.14;
+            const t2 = 0.60 + Math.random() * 0.18;
+
+            // Meyer overlapping submovement: primary ballistic impulse + smooth corrective submovement
+            const hasSubmovement = dist >= 68 && Math.random() < overProb;
+            const overMag = hasSubmovement ? (SimCursor._gauss() * 4.5 + 4.5) : 0;
+            const overSide = hasSubmovement ? (SimCursor._gauss() * 3.8) : 0;
+            const aimX = endPt.x + ux * overMag + nx * overSide;
+            const aimY = endPt.y + uy * overMag + ny * overSide;
+            const adx = aimX - sx, ady = aimY - sy;
+            const p1x = sx + adx * t1 + nx * arc1;
+            const p1y = sy + ady * t1 + ny * arc1;
+            const p2x = sx + adx * t2 + nx * arc2;
+            const p2y = sy + ady * t2 + ny * arc2;
+
+            const tSub = 0.56 + Math.random() * 0.14;
+            const alpha1 = 0.68 + Math.random() * 0.16;
+            const alpha2 = 0.78 + Math.random() * 0.12;
+            const minJerk = (w) => w * w * w * (10 + w * (-15 + 6 * w));
+            const tremorScale = Math.min(1.15, Math.max(0.45, dist / 160)) * tremM;
+            let tStart = null, prevTs = null, rafBackupTimer = 0;
+            SimCursor.active = true;
+            SimCursor._activeSince = performance.now();
+
+            const frame = (ts) => {
+                if (rafBackupTimer) { clearTimeout(rafBackupTimer); rafBackupTimer = 0; }
+                if (myGen !== SimCursor._moveGen || !isSimMouseOn() || isPuzzlePage()) {
+                    SimCursor.active = false;
+                    SimCursor.setDragging(false);
+                    if (onAbort) try { onAbort(); } catch (_) {}
+                    return;
+                }
+                const now = Number.isFinite(ts) ? ts : performance.now();
+                if (tStart === null) { tStart = now; prevTs = now; }
+                const dt = now - prevTs;
+                prevTs = now;
+                const rawT = Math.max(0, Math.min(1, (now - tStart) / dur));
+                const s1 = minJerk(Math.pow(rawT, alpha1));
+                const omt = 1 - s1;
+                const bx = omt * omt * omt * sx + 3 * omt * omt * s1 * p1x + 3 * omt * s1 * s1 * p2x + s1 * s1 * s1 * aimX;
+                const by = omt * omt * omt * sy + 3 * omt * omt * s1 * p1y + 3 * omt * s1 * s1 * p2y + s1 * s1 * s1 * aimY;
+
+                let corrX = 0, corrY = 0;
+                if (hasSubmovement && rawT > tSub) {
+                    const u2 = Math.max(0, Math.min(1, (rawT - tSub) / (1 - tSub)));
+                    const s2 = minJerk(Math.pow(u2, alpha2));
+                    corrX = (endPt.x - aimX) * s2;
+                    corrY = (endPt.y - aimY) * s2;
+                }
+
+                const ou = SimCursor._stepOU(dt, 0.78 * tremorScale, 38);
+                const env = rawT < 0.96 ? (0.18 + 0.82 * Math.sin(Math.PI * s1)) : 0;
+                const zigWave = zigAmp > 0 ? Math.sin(rawT * Math.PI * zigCycles) * zigAmp * Math.sin(Math.PI * rawT) : 0;
+                let x = bx + corrX + ou.x * env + nx * zigWave;
+                let y = by + corrY + ou.y * env + ny * zigWave;
+
+                if (!Number.isFinite(x) || !Number.isFinite(y)) {
+                    x = endPt.x;
+                    y = endPt.y;
+                }
+                state._simMouse = { x, y, at: now };
+                SimCursor.move(x, y, true);
+                try { onMovePt(x, y); } catch (_) {}
+
+                if (rawT < 1) {
+                    rafBackupTimer = setTimeout(() => {
+                        if (myGen === SimCursor._moveGen) frame(performance.now());
+                    }, Math.max(60, Math.min(220, Math.round(dur + 45))));
+                    requestAnimationFrame(frame);
+                } else {
+                    state._simMouse = { x: endPt.x, y: endPt.y, at: now };
+                    SimCursor.move(endPt.x, endPt.y, false);
+                    SimCursor.active = false;
+                    if (onDone) try { onDone(); } catch (_) {}
+                }
+            };
+            rafBackupTimer = setTimeout(() => {
+                if (myGen === SimCursor._moveGen) frame(performance.now());
+            }, Math.max(80, Math.min(240, Math.round(dur + 60))));
+            requestAnimationFrame(frame);
+        }
+
+        function getActiveBoardEl() {
+            if (isCgSite()) {
+                return document.querySelector(".puzzle__board cg-board, .puz-board cg-board, .storm__board cg-board, .racer__board cg-board, .round__app__board cg-board, cg-board");
+            }
+            return state.board || document.querySelector("chess-board#board-primary, wc-chess-board#board-primary, chess-board, wc-chess-board");
+        }
+
+        function getSqClientPt(boardEl, sq, mode = "center") {
+            if (!boardEl || !sq || sq.length < 2) return null;
+            const rect = boardEl.getBoundingClientRect();
+            if (!rect.width || !rect.height) return null;
+            const flipped = isBoardFlipped(boardEl);
+            const sqW = rect.width / 8, sqH = rect.height / 8;
+            const f = sq.charCodeAt(0) - 97, r = parseInt(sq[1], 10) - 1;
+            const col = flipped ? (7 - f) : f;
+            const row = flipped ? r : (7 - r);
+            let ox = 0, oy = 0;
+            if (mode === "jitter") {
+                ox = ((Math.random() + Math.random()) * 0.5 - 0.5) * sqW * 0.44;
+                oy = ((Math.random() + Math.random()) * 0.5 - 0.5) * sqH * 0.44;
+            } else if (mode === "hover") {
+                const ang = Math.random() * Math.PI * 2;
+                const rad = 0.14 + Math.random() * 0.18;
+                ox = Math.cos(ang) * sqW * rad;
+                oy = Math.sin(ang) * sqH * rad;
+            }
+            return { x: rect.left + (col + 0.5) * sqW + ox, y: rect.top + (row + 0.5) * sqH + oy };
+        }
+
+        function watchCgPromoChoice(uci) {
+            if (!uci || uci.length <= 4) return;
+            const pMap = { q: "queen", r: "rook", b: "bishop", n: "knight" };
+            const role = pMap[uci[4].toLowerCase()] || "queen";
+            const ME = _pageWin.MouseEvent || MouseEvent;
+            let tries = 0;
+            const pollPromo = () => {
+                const choice = document.querySelector(`#promotion-choice piece.${role}, .promotion-choice piece.${role}`);
+                if (choice) {
+                    const cr = choice.getBoundingClientRect();
+                    const cx = cr.left + cr.width / 2, cy = cr.top + cr.height / 2;
+                    const mk = (tp, b) => {
+                        const ev = new ME(tp, { bubbles: true, cancelable: true, composed: true, view: _pageWin, clientX: cx, clientY: cy, button: 0, buttons: b });
+                        ev._sfSim = true;
+                        return ev;
+                    };
+                    RT.syntheticActive = true;
+                    try {
+                        choice.dispatchEvent(mk("mousedown", 1));
+                        choice.dispatchEvent(mk("mouseup", 0));
+                        choice.dispatchEvent(mk("click", 0));
+                    } finally { RT.syntheticActive = false; }
+                    return;
+                }
+                if (++tries < 30) setTimeout(pollPromo, 40);
+            };
+            setTimeout(pollPromo, 15);
+        }
+
+        function dismissStaleCcPromo() {
+            const containers = PromoVisual.findContainers();
+            for (const cont of containers) {
+                const closeBtn = cont.querySelector(".close-button, [class*='close']");
+                if (closeBtn) {
+                    try { closeBtn.click(); } catch (_) {}
+                }
+            }
+            PromoVisual.clear();
+        }
+
+        function watchCcPromoChoice(uci) {
+            if (isCgSite()) return;
+            const promoChar = (uci && uci.length > 4) ? uci[4].toLowerCase() : (PromoVisual.getRecommendedPromoChar() || "q");
+            const ME = _pageWin.MouseEvent || MouseEvent;
+            const PE = _pageWin.PointerEvent || PointerEvent;
+            let tries = 0;
+            let clickedOnce = false;
+            const clickTarget = (target) => {
+                const tr = target.getBoundingClientRect();
+                if (!tr.width || !tr.height) return false;
+                const cx = tr.left + tr.width / 2, cy = tr.top + tr.height / 2;
+                const init0 = { bubbles: true, cancelable: true, composed: true, view: _pageWin, clientX: cx, clientY: cy, button: 0, buttons: 0 };
+                const init1 = { ...init0, buttons: 1 };
+                try {
+                    if (typeof PE === "function") {
+                        const pd = new PE("pointerdown", { ...init1, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 });
+                        pd._sfSim = true;
+                        target.dispatchEvent(pd);
+                    }
+                    const md = new ME("mousedown", init1);
+                    md._sfSim = true;
+                    target.dispatchEvent(md);
+                    if (typeof PE === "function") {
+                        const pu = new PE("pointerup", { ...init0, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
+                        pu._sfSim = true;
+                        target.dispatchEvent(pu);
+                    }
+                    const mu = new ME("mouseup", init0);
+                    mu._sfSim = true;
+                    target.dispatchEvent(mu);
+                    const ck = new ME("click", init0);
+                    ck._sfSim = true;
+                    target.dispatchEvent(ck);
+                } catch (_) {}
+                return true;
+            };
+            const pollPromo = () => {
+                const containers = PromoVisual.findContainers();
+                if (containers.length) {
+                    for (const cont of containers) {
+                        const target = PromoVisual.matchPieceEl(cont, promoChar);
+                        if (target && clickTarget(target)) {
+                            PromoVisual.clear();
+                            if (!clickedOnce) {
+                                clickedOnce = true;
+                                setTimeout(() => {
+                                    const stillOpen = PromoVisual.findContainers();
+                                    if (stillOpen.length) {
+                                        const t2 = PromoVisual.matchPieceEl(stillOpen[0], promoChar);
+                                        if (t2) clickTarget(t2);
+                                        setTimeout(() => {
+                                            if (PromoVisual.findContainers().length) dismissStaleCcPromo();
+                                        }, 120);
+                                    }
+                                }, 55);
+                            }
+                            return;
+                        }
+                    }
+                }
+                if (++tries < 40) setTimeout(pollPromo, 20);
+            };
+            pollPromo();
+        }
+
+        function findCcHitTarget(boardEl, pt, sq = "") {
+            if (!boardEl) return document;
+            const deepHit = (root) => {
+                try {
+                    const el = root?.elementFromPoint?.(pt.x, pt.y);
+                    if (el && (el === boardEl || boardEl.contains(el) || boardEl.shadowRoot?.contains(el))) {
+                        if (el.shadowRoot && el !== boardEl) return deepHit(el.shadowRoot) || el;
+                        return el;
+                    }
+                } catch (_) {}
+                return null;
+            };
+            let t = deepHit(boardEl.shadowRoot) || deepHit(document);
+            if (!t && sq && sq.length >= 2) {
+                const sqNum = (sq.charCodeAt(0) - 96) + "" + sq[1];
+                t = boardEl.shadowRoot?.querySelector(`.piece.square-${sqNum}`) || boardEl.querySelector(`.piece.square-${sqNum}`);
+            }
+            return t || boardEl.shadowRoot?.querySelector(".board") || boardEl.querySelector(".board") || boardEl;
+        }
+
+        function dispatchBoardHoverPress(boardEl, pt, fromSq = "", ptrOnly = false) {
+            const ME = _pageWin.MouseEvent || MouseEvent;
+            const PE = _pageWin.PointerEvent || PointerEvent;
+            if (isCgSite()) {
+                const ev = new ME("mousedown", { bubbles: false, cancelable: true, composed: false, view: _pageWin, clientX: pt.x, clientY: pt.y, button: 0, buttons: 1 });
+                ev._sfSim = true;
+                RT.syntheticActive = true;
+                try { boardEl.dispatchEvent(ev); } finally { RT.syntheticActive = false; }
+                return;
+            }
+            const target = findCcHitTarget(boardEl, pt, fromSq);
+            RT.syntheticActive = true;
+            try {
+                const init = { ...SimCursor.makeMouseInit(pt.x, pt.y, 1, true), button: 0, buttons: 1 };
+                if (typeof PE === "function") {
+                    const pe = new PE("pointerdown", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 });
+                    pe._sfSim = true;
+                    target.dispatchEvent(pe);
+                }
+                if (!ptrOnly || typeof PE !== "function") {
+                    const me = new ME("mousedown", init);
+                    me._sfSim = true;
+                    target.dispatchEvent(me);
+                }
+            } catch (_) {} finally { RT.syntheticActive = false; }
+        }
+
+        function dispatchBoardHoverMove(boardEl, pt, btns = 1, ptrOnly = false) {
+            const ME = _pageWin.MouseEvent || MouseEvent;
+            const PE = _pageWin.PointerEvent || PointerEvent;
+            if (isCgSite()) {
+                const ev = new ME("mousemove", { bubbles: false, cancelable: true, composed: false, view: _pageWin, clientX: pt.x, clientY: pt.y, button: 0, buttons: btns });
+                ev._sfSim = true;
+                if (btns === 1 && Array.isArray(_cgDocMoves) && _cgDocMoves.length) {
+                    const pageDoc = _pageWin.document || document;
+                    RT.syntheticActive = true;
+                    try { for (const fn of _cgDocMoves.slice()) { try { fn.call(pageDoc, ev); } catch (_) {} } } finally { RT.syntheticActive = false; }
+                } else {
+                    RT.syntheticActive = true;
+                    try { (btns === 1 ? (_pageWin.document || document) : boardEl).dispatchEvent(ev); } finally { RT.syntheticActive = false; }
+                }
+                return;
+            }
+            RT.syntheticActive = true;
+            try {
+                const tgt = findCcHitTarget(boardEl, pt, "");
+                const init = { ...SimCursor.makeMouseInit(pt.x, pt.y, btns, true), button: 0, buttons: btns };
+                if (typeof PE === "function") {
+                    const pe = new PE("pointermove", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
+                    pe._sfSim = true;
+                    tgt.dispatchEvent(pe);
+                }
+                if (!ptrOnly || typeof PE !== "function") {
+                    const me = new ME("mousemove", init);
+                    me._sfSim = true;
+                    tgt.dispatchEvent(me);
+                }
+            } catch (_) {} finally { RT.syntheticActive = false; }
+        }
+
+        function dispatchBoardHoverRelease(boardEl, pt, uci = null, emitClick = false, sqHint = "", ptrOnly = false) {
+            const ME = _pageWin.MouseEvent || MouseEvent;
+            const PE = _pageWin.PointerEvent || PointerEvent;
+            if (isCgSite()) {
+                const ev = new ME("mouseup", { bubbles: false, cancelable: true, composed: false, view: _pageWin, clientX: pt.x, clientY: pt.y, button: 0, buttons: 0 });
+                ev._sfSim = true;
+                if (Array.isArray(_cgDocUps) && _cgDocUps.length) {
+                    const pageDoc = _pageWin.document || document;
+                    RT.syntheticActive = true;
+                    try { for (const fn of _cgDocUps.slice()) { try { fn.call(pageDoc, ev); } catch (_) {} } } finally { RT.syntheticActive = false; }
+                } else {
+                    RT.syntheticActive = true;
+                    try { (_pageWin.document || document).dispatchEvent(ev); } finally { RT.syntheticActive = false; }
+                }
+                if (uci) watchCgPromoChoice(uci);
+                return;
+            }
+            RT.syntheticActive = true;
+            try {
+                const tgt = findCcHitTarget(boardEl, pt, sqHint);
+                const init = { ...SimCursor.makeMouseInit(pt.x, pt.y, 0, true), button: 0, buttons: 0 };
+                if (typeof PE === "function") {
+                    const pe = new PE("pointerup", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
+                    pe._sfSim = true;
+                    tgt.dispatchEvent(pe);
+                }
+                if (!ptrOnly || typeof PE !== "function") {
+                    const me = new ME("mouseup", init);
+                    me._sfSim = true;
+                    tgt.dispatchEvent(me);
+                    if (emitClick) {
+                        const ck = new ME("click", init);
+                        ck._sfSim = true;
+                        tgt.dispatchEvent(ck);
+                    }
+                }
+            } catch (_) {} finally { RT.syntheticActive = false; }
+            if (uci && uci.length > 4) watchCcPromoChoice(uci);
+        }
+
+        function getBoardSelectedSq(boardEl) {
+            if (!boardEl) return state._maybeSelectedSq || null;
+            if (isCgSite()) {
+                const selEl = boardEl.querySelector("square.selected");
+                if (!selEl || selEl.style?.display === "none" || getComputedStyle(selEl).display === "none") {
+                    state._maybeSelectedSq = null;
+                    return null;
+                }
+                const rect = boardEl.getBoundingClientRect();
+                const sr = selEl.getBoundingClientRect();
+                if (rect.width > 0 && rect.height > 0 && sr.width > 0) {
+                    const flipped = isBoardFlipped(boardEl);
+                    const col = Math.min(7, Math.max(0, Math.round((sr.left - rect.left) / (rect.width / 8))));
+                    const row = Math.min(7, Math.max(0, Math.round((sr.top - rect.top) / (rect.height / 8))));
+                    const f = flipped ? (7 - col) : col;
+                    const rankNum = flipped ? (row + 1) : (8 - row);
+                    return String.fromCharCode(97 + f) + rankNum;
+                }
+                return state._maybeSelectedSq || null;
+            }
+            return state._maybeSelectedSq || null;
+        }
+
+        function canPieceReachSqPm(b64, fromSq, toSq) {
+            if (!b64 || !fromSq || !toSq || fromSq === toSq) return false;
+            const ff = fromSq.charCodeAt(0) - 97, fr = 8 - parseInt(fromSq[1], 10);
+            const tf = toSq.charCodeAt(0) - 97, tr = 8 - parseInt(toSq[1], 10);
+            const idx = fr * 8 + ff;
+            if (idx < 0 || idx > 63 || tf < 0 || tf > 7 || tr < 0 || tr > 7) return false;
+            const ch = b64[idx];
+            if (!ch || ch === ".") return true;
+            const p = ch.toLowerCase();
+            const df = Math.abs(tf - ff), dr = Math.abs(tr - fr);
+            if (p === "n") return (df === 1 && dr === 2) || (df === 2 && dr === 1);
+            if (p === "k") return (df <= 1 && dr <= 1) || (dr === 0 && df === 2);
+            if (p === "p") return df <= 1 && dr >= 1 && dr <= 2;
+            if (p === "b") return df === dr;
+            if (p === "r") return df === 0 || dr === 0;
+            if (p === "q") return df === dr || df === 0 || dr === 0;
+            return true;
+        }
+
+        function deselectBoardSelection(boardEl, knownSq = null, knownPt = null) {
+            if (!boardEl) { state._maybeSelectedSq = null; return false; }
+            const selSq = knownSq || getBoardSelectedSq(boardEl);
+            if (isCgSite()) {
+                const selEl = boardEl.querySelector("square.selected");
+                if (!selEl || selEl.style?.display === "none" || getComputedStyle(selEl).display === "none") {
+                    state._maybeSelectedSq = null;
+                    return true;
+                }
+                const pt = knownPt || (selSq ? getSqClientPt(boardEl, selSq, "center") : null);
+                if (pt) {
+                    dispatchBoardHoverPress(boardEl, pt, selSq || "");
+                    dispatchBoardHoverRelease(boardEl, pt, null);
+                }
+                const stillEl = boardEl.querySelector("square.selected");
+                if (stillEl && stillEl.style?.display !== "none" && getComputedStyle(stillEl).display !== "none") {
+                    const raw = getRawBoardFEN();
+                    const b64 = raw ? fenToBoard64(sanitizeFEN(raw)) : null;
+                    for (let idx = 0; idx < 64; idx++) {
+                        if (b64 && b64[idx] !== ".") continue;
+                        const candSq = String.fromCharCode(97 + (idx % 8)) + (8 - Math.floor(idx / 8));
+                        if (!selSq || !canPieceReachSqPm(b64, selSq, candSq)) {
+                            const safePt = getSqClientPt(boardEl, candSq, "center");
+                            if (safePt) {
+                                dispatchBoardHoverPress(boardEl, safePt, "");
+                                dispatchBoardHoverRelease(boardEl, safePt, null);
+                            }
+                            break;
+                        }
+                    }
+                }
+                const finEl = boardEl.querySelector("square.selected");
+                const cleared = !finEl || finEl.style?.display === "none" || getComputedStyle(finEl).display === "none";
+                if (cleared) state._maybeSelectedSq = null;
+                return cleared;
+            }
+            if (selSq) {
+                const roots = [boardEl, boardEl.shadowRoot].filter(Boolean);
+                const sqCode = `${selSq.charCodeAt(0) - 96}${selSq[1]}`;
+                const isRedHl = (el) => {
+                    const bg = (el.style?.backgroundColor || getComputedStyle(el).backgroundColor || "").replace(/\s+/g, "").toLowerCase();
+                    const m = bg.match(/^rgba?\((\d+),(\d+),(\d+)/);
+                    return Boolean(m && parseInt(m[1], 10) >= 180 && parseInt(m[2], 10) <= 120 && parseInt(m[3], 10) <= 110);
+                };
+                let nonRedCount = 0, sqCount = 0;
+                for (const root of roots) {
+                    for (const el of root.querySelectorAll('.highlight[data-test-element="highlight"], .highlight')) {
+                        if (isRedHl(el)) continue;
+                        nonRedCount++;
+                        if (el.classList.contains(`square-${sqCode}`)) sqCount++;
+                    }
+                }
+                const actuallySelected = sqCount >= 2 || (sqCount >= 1 && nonRedCount > 2) || (sqCount >= 1 && selSq !== state.oppLastTo && selSq !== state.lastOurTo);
+                if (actuallySelected) {
+                    const pt = knownPt || getSqClientPt(boardEl, selSq, "center");
+                    if (pt) {
+                        dispatchBoardHoverPress(boardEl, pt, selSq);
+                        dispatchBoardHoverRelease(boardEl, pt, null, true);
+                    }
+                }
+            }
+            state._maybeSelectedSq = null;
+            return true;
+        }
+
+        function cancelHoverMove() {
+            const hs = state._hoverState;
+            if (!hs) return;
+            hs.aborted = true;
+            if (hs.breathRaf) cancelAnimationFrame(hs.breathRaf);
+            if (hs.abandonTimer) clearTimeout(hs.abandonTimer);
+            if (hs.dwellTimer) clearTimeout(hs.dwellTimer);
+            if (hs.dropTimer) clearTimeout(hs.dropTimer);
+            state._hoverState = null;
+            state._hoverDropScheduled = false;
+            state._hoverDropScheduledAt = 0;
+            if (hs._lockedTurnFen && state.lastSanitizedBoardFEN === hs._lockedTurnFen && !state.isThinking) {
+                state.lastSanitizedBoardFEN = "";
+                if (state.currentBestMove === hs.move) state.currentBestMove = null;
+            }
+            SimCursor._moveGen = (SimCursor._moveGen || 0) + 1;
+            const boardEl = hs.boardEl || getActiveBoardEl();
+            if (boardEl && hs.fromPt && hs.pressed) {
+                hs.pressed = false;
+                dispatchBoardHoverMove(boardEl, hs.fromPt, 1);
+                dispatchBoardHoverRelease(boardEl, hs.fromPt, null);
+                deselectBoardSelection(boardEl, hs.move.slice(0, 2), hs.fromPt);
+                SimCursor.move(hs.fromPt.x, hs.fromPt.y, false);
+            }
+            SimCursor.setDragging(false);
+            SimCursor.active = false;
+        }
+
+        function completeHoverDrop(moveOverride = null) {
+            const hs = state._hoverState;
+            if (!hs) return;
+            const uci = moveOverride || hs.move;
+            hs.aborted = true;
+            if (hs.breathRaf) cancelAnimationFrame(hs.breathRaf);
+            if (hs.abandonTimer) clearTimeout(hs.abandonTimer);
+            if (hs.dwellTimer) clearTimeout(hs.dwellTimer);
+            if (hs.dropTimer) clearTimeout(hs.dropTimer);
+            state._hoverState = null;
+            state._hoverDropScheduled = false;
+            state._hoverDropScheduledAt = 0;
+            const game = getActiveGame();
+            const boardEl = hs.boardEl || getActiveBoardEl();
+            if (!game || !isUserTurn(game) || !boardEl) {
+                SimCursor.setDragging(false);
+                SimCursor.active = false;
+                state.lastSanitizedBoardFEN = "";
+                return;
+            }
+            const preRaw = getRawBoardFEN();
+            const preFen = preRaw ? sanitizeFEN(preRaw) : "";
+            if (preFen) {
+                state.lastSanitizedBoardFEN = preFen;
+                state.lastSentFEN = preFen;
+            }
+            const curPt = state._simMouse;
+            const dropPt = (curPt && Number.isFinite(curPt.x) && Math.hypot(curPt.x - hs.holdPt.x, curPt.y - hs.holdPt.y) < 18)
+                ? { x: curPt.x, y: curPt.y }
+                : hs.holdPt;
+            Visuals.onMovePlayed();
+            state.currentBestMove = null;
+            state.pendingManualMove = false;
+            state._playMoveInFlight = performance.now();
+            dispatchBoardHoverRelease(boardEl, dropPt, uci);
+            SimCursor.setDragging(false);
+            SimCursor.active = false;
+            SimCursor.coastFrom(dropPt, dropPt.x - hs.fromPt.x, dropPt.y - hs.fromPt.y);
+
+            setTimeout(() => {
+                const liveG = getActiveGame();
+                const nowRaw = getRawBoardFEN();
+                const nowFen = nowRaw ? sanitizeFEN(nowRaw) : "";
+                if (!liveG || !isUserTurn(liveG) || hasActivePremove(boardEl) || !preFen || nowFen.split(" ")[0] !== preFen.split(" ")[0]) {
+                    state._playMoveInFlight = 0;
+                    if (!isCgSite() && PromoVisual.findContainers().length > 0) dismissStaleCcPromo();
+                    return;
+                }
+                if (!isCgSite() && PromoVisual.findContainers().length > 0) dismissStaleCcPromo();
+                if (isCgSite()) {
+                    if (document.querySelector("#promotion-choice, .promotion-choice")) {
+                        watchCgPromoChoice(uci);
+                    } else if (_wsState.liveWs && _wsState.liveWs.readyState === 1) {
+                        _wsState.ack = (_wsState.ack || 0) + 1;
+                        _wsState.liveWs.send(JSON.stringify({ t: "move", d: { u: uci, a: _wsState.ack } }));
+                    } else {
+                        playCgDomClickMove(uci, false);
+                    }
+                } else if (typeof liveG.getLegalMoves === "function") {
+                    const from = uci.slice(0, 2), to = uci.slice(2, 4), promo = uci.length > 4 ? uci[4].toLowerCase() : "";
+                    const m = liveG.getLegalMoves().find(x => x.from === from && x.to === to && (!promo || !x.promotion || x.promotion === promo));
+                    if (m) {
+                        const payload = { ...m, animate: false, userGenerated: true };
+                        if (m.promotion || promo) payload.promotion = promo || m.promotion || "q";
+                        try { liveG.move(payload); } catch (_) {}
+                    }
+                }
+                setTimeout(() => {
+                    state._playMoveInFlight = 0;
+                    const checkRaw = getRawBoardFEN();
+                    const checkFen = checkRaw ? sanitizeFEN(checkRaw) : "";
+                    if (preFen && !isStartPosFen(preFen) && !hasActivePremove(boardEl) && checkFen.split(" ")[0] === preFen.split(" ")[0] && isUserTurn(getActiveGame())) {
+                        state.lastSanitizedBoardFEN = "";
+                    }
+                }, 240);
+            }, (isCgSite() || uci.length > 4) ? 240 : 45);
+
+        }
+
+        function isStartPosFen(fen) {
+            return Boolean(fen && String(fen).startsWith("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR"));
+        }
+
+        function isPremoveBlockingTurn() {
+            return performance.now() < (state._premoveGraceUntil || 0) && hasActivePremove(getActiveBoardEl());
+        }
+
+        function hasActivePremove(boardEl, uci = "") {
+            if (!boardEl) return false;
+            if (isCgSite()) {
+                const pmEl = boardEl.querySelector("square.current-premove");
+                return Boolean(pmEl && pmEl.style?.display !== "none" && getComputedStyle(pmEl).display !== "none");
+            }
+            const g = getActiveGame();
+            if (typeof g?.getPremoves === "function" && g.getPremoves().length > 0) return true;
+            if (Array.isArray(g?.premoves) && g.premoves.length > 0) return true;
+            if (typeof g?.premoves?.getAll === "function" && g.premoves.getAll().length > 0) return true;
+            if (typeof g?.premoves?.queue?.length === "number" && g.premoves.queue.length > 0) return true;
+            if (typeof g?.premoves?.premoves?.length === "number" && g.premoves.premoves.length > 0) return true;
+            if (typeof g?.premoves?.list?.length === "number" && g.premoves.list.length > 0) return true;
+            if (typeof g?.premoves?.moves?.length === "number" && g.premoves.moves.length > 0) return true;
+
+            const roots = [boardEl, boardEl.shadowRoot].filter(Boolean);
+            const sqCode = (sq) => (sq && sq.length >= 2) ? `${sq.charCodeAt(0) - 96}${sq[1]}` : "";
+            const fCode = sqCode(uci.slice(0, 2));
+            const tCode = sqCode(uci.slice(2, 4));
+            const isRedPm = (el) => {
+                const rawBg = el.style?.backgroundColor || "";
+                const compBg = (!rawBg || rawBg.includes("var(")) ? (getComputedStyle(el).backgroundColor || "") : rawBg;
+                const bg = compBg.replace(/\s+/g, "").toLowerCase();
+                if (bg === "#f42a32" || bg === "rgb(244,42,50)" || bg.startsWith("rgba(244,42,50,")) return true;
+                const m = bg.match(/^rgba?\((\d+),(\d+),(\d+)/);
+                return Boolean(m && parseInt(m[1], 10) >= 210 && parseInt(m[2], 10) <= 68 && parseInt(m[3], 10) <= 68);
+            };
+            for (const root of roots) {
+                if (root.querySelector('[class*="premove"], [data-test-element*="premove"]')) return true;
+                const highlights = Array.from(root.querySelectorAll('.highlight[data-test-element="highlight"], .highlight'));
+                const redHighlights = highlights.filter(isRedPm);
+                if (redHighlights.length >= 2) return true;
+                if (fCode && tCode && redHighlights.some(el => el.classList.contains(`square-${fCode}`) || el.classList.contains(`square-${tCode}`))) return true;
+            }
+            return false;
+        }
+
+        function startHoverMove(uci, oppFen, opts = {}) {
+            if (!settings.autoHover || state._hoverState || state._premoveState || state._premovePlaced || SimCursor.active || SimCursor.dragging || SimCursor._attempt || !isLiveGameActive() || !isSimMouseOn() || isUserTurn(getActiveGame()) || document.hidden) return;
+            const boardEl = getActiveBoardEl();
+            if (!boardEl || hasActivePremove(boardEl)) return;
+            const rect = boardEl.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            const fromSq = uci.slice(0, 2), toSq = uci.slice(2, 4);
+            const curStart = (state._simMouse && Number.isFinite(state._simMouse.x))
+                ? state._simMouse
+                : { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+            const fromPt = SimCursor.sqToClientPt(fromSq, 0.48, curStart, false) || getSqClientPt(boardEl, fromSq, "jitter");
+            const holdPt = SimCursor.sqToClientPt(toSq, 0.62, fromPt, false) || getSqClientPt(boardEl, toSq, "hover");
+            if (!fromPt || !holdPt) return;
+
+            const hs = {
+                move: uci,
+                oppFen,
+                fromPt,
+                holdPt,
+                boardEl,
+                phase: "moving",
+                pressed: false,
+                aborted: false,
+                startedAt: performance.now(),
+                breathRaf: 0,
+                abandonTimer: 0,
+                dwellTimer: 0,
+                dropTimer: 0,
+                isUnconditional: opts.isUnconditional !== undefined ? Boolean(opts.isUnconditional) : true,
+                expectedNextFens: opts.expectedNextFens || null
+            };
+            state._hoverState = hs;
+            SimCursor.cancelCoast();
+            SimCursor.cancelIdle();
+
+            const sqW = rect.width / 8;
+            const fitts = (d, b, s) => b + s * Math.log2(1 + (Number.isFinite(d) ? d : 120) / Math.max(24, sqW));
+            const preMs = fitts(Math.hypot(fromPt.x - curStart.x, fromPt.y - curStart.y), 54, 42) * Math.max(0.78, Math.min(1.36, SimCursor._logNorm(1.0, 0.16)));
+            const dragMs = fitts(Math.hypot(holdPt.x - fromPt.x, holdPt.y - fromPt.y), 60, 46) * Math.max(0.78, Math.min(1.36, SimCursor._logNorm(1.0, 0.16)));
+            const dwellMs = Math.round(Math.min(70, Math.max(16, SimCursor._logNorm(30, 0.36))));
+            const fromSlip = {
+                x: fromPt.x + (0.4 + Math.random() * 1.3) * SimCursor._handSide,
+                y: fromPt.y + (0.6 + Math.random() * 1.5)
+            };
+
+            const startHoldBreath = () => {
+                let prevTs = performance.now();
+                let lastEmit = 0;
+                let anchorX = hs.holdPt.x, anchorY = hs.holdPt.y;
+                let nextShiftAt = prevTs + 1200 + Math.random() * 1600;
+                const breathFrame = (ts) => {
+                    if (state._hoverState !== hs || hs.aborted || hs.phase !== "holding" || document.hidden || !isSimMouseOn()) {
+                        hs.breathRaf = 0;
+                        return;
+                    }
+                    const now = Number.isFinite(ts) ? ts : performance.now();
+                    const dt = now - prevTs;
+                    prevTs = now;
+                    if (now >= nextShiftAt) {
+                        nextShiftAt = now + 1300 + Math.random() * 1800;
+                        anchorX = hs.holdPt.x + SimCursor._gauss() * 2.4;
+                        anchorY = hs.holdPt.y + SimCursor._gauss() * 2.4;
+                    }
+                    const ou = SimCursor._stepOU(dt, 0.55, 65);
+                    const x = anchorX + ou.x;
+                    const y = anchorY + ou.y;
+                    state._simMouse = { x, y, at: now };
+                    SimCursor.move(x, y, false);
+                    if ((now - lastEmit) >= 44) {
+                        lastEmit = now;
+                        dispatchBoardHoverMove(boardEl, { x, y }, 1);
+                    }
+                    hs.breathRaf = requestAnimationFrame(breathFrame);
+                };
+                hs.breathRaf = requestAnimationFrame(breathFrame);
+                hs.abandonTimer = setTimeout(() => {
+                    if (state._hoverState !== hs || hs.phase !== "holding" || hs.aborted || isUserTurn(getActiveGame()) || !isSimMouseOn()) return;
+                    if (hs.breathRaf) { cancelAnimationFrame(hs.breathRaf); hs.breathRaf = 0; }
+                    hs.phase = "putting_back";
+                    const lastPt = (state._simMouse && Number.isFinite(state._simMouse.x)) ? state._simMouse : hs.holdPt;
+                    const putBackPt = {
+                        x: hs.fromPt.x + Math.max(-4, Math.min(4, SimCursor._gauss() * 1.8)),
+                        y: hs.fromPt.y + Math.max(-4, Math.min(4, SimCursor._gauss() * 1.8))
+                    };
+                    const backMs = fitts(Math.hypot(putBackPt.x - lastPt.x, putBackPt.y - lastPt.y), 52, 38) * Math.max(0.8, Math.min(1.28, SimCursor._logNorm(1.0, 0.14)));
+                    dispatchCurvedMouseSteps(lastPt, putBackPt, backMs,
+                        (x, y) => dispatchBoardHoverMove(boardEl, { x, y }, 1),
+                        () => {
+                            if (state._hoverState !== hs || hs.aborted) return;
+                            hs.fromPt = putBackPt;
+                            cancelHoverMove();
+                            SimCursor.coastFrom(putBackPt, putBackPt.x - lastPt.x, putBackPt.y - lastPt.y);
+                        },
+                        () => { if (state._hoverState === hs) cancelHoverMove(); }
+                    );
+                }, Math.round(3800 + Math.random() * 4200));
+            };
+
+            SimCursor.setDragging(false);
+            dispatchCurvedMouseSteps(curStart, fromPt, preMs,
+                (x, y) => dispatchBoardHoverMove(boardEl, { x, y }, 0),
+                () => {
+                    if (state._hoverState !== hs || hs.aborted || !isLiveGameActive() || !isSimMouseOn() || hasActivePremove(boardEl)) {
+                        if (state._hoverState === hs) cancelHoverMove();
+                        return;
+                    }
+                    if (isUserTurn(getActiveGame())) {
+                        if (state._hoverState === hs) state._hoverState = null;
+                        SimCursor.setDragging(false);
+                        SimCursor.active = false;
+                        return;
+                    }
+                    const prevSel = getBoardSelectedSq(boardEl);
+                    if (prevSel) {
+                        const b64Cur = fenToBoard64(oppFen);
+                        if (prevSel !== fromSq) deselectBoardSelection(boardEl, prevSel);
+                        const remSel = getBoardSelectedSq(boardEl);
+                        if (remSel && remSel !== fromSq && canPieceReachSqPm(b64Cur, remSel, fromSq)) {
+                            if (state._hoverState === hs) cancelHoverMove();
+                            return;
+                        }
+                    }
+                    SimCursor.setDragging(true);
+                    state._maybeSelectedSq = fromSq;
+                    dispatchBoardHoverPress(boardEl, fromPt, fromSq);
+                    hs.pressed = true;
+                    hs.dwellTimer = setTimeout(() => {
+                        if (state._hoverState !== hs || hs.aborted || !isLiveGameActive() || !isSimMouseOn()) {
+                            if (state._hoverState === hs) cancelHoverMove();
+                            return;
+                        }
+                        dispatchBoardHoverMove(boardEl, fromSlip, 1);
+                        dispatchCurvedMouseSteps(fromSlip, holdPt, dragMs,
+                            (x, y) => dispatchBoardHoverMove(boardEl, { x, y }, 1),
+                            () => {
+                                if (state._hoverState !== hs || hs.aborted || !isLiveGameActive() || !isSimMouseOn()) {
+                                    if (state._hoverState === hs) cancelHoverMove();
+                                    return;
+                                }
+                                hs.phase = "holding";
+                                startHoldBreath();
+                                if (isUserTurn(getActiveGame())) {
+                                    const curRaw = getRawBoardFEN();
+                                    const curClean = curRaw ? sanitizeFEN(curRaw) : "";
+                                    const boardKey = curClean ? curClean.split(" ")[0] : "";
+                                    const matchesExp = Boolean(hs.isUnconditional || (hs.expectedNextFens && boardKey && hs.expectedNextFens.has(boardKey)));
+                                    let ok = false;
+                                    try { ok = Boolean(curClean && new ChessMini(curClean).moveUCI(hs.move)); } catch (_) {}
+                                    if (!ok || !matchesExp) {
+                                        cancelHoverMove();
+                                    } else if (!state._hoverDropScheduled) {
+                                        state._hoverDropScheduled = true;
+                                        state._hoverDropScheduledAt = performance.now();
+                                        const dropDelay = Math.round(Math.min(330, Math.max(150, SimCursor._logNorm(210, 0.22))));
+                                        hs.dropTimer = setTimeout(() => {
+                                            state._hoverDropScheduled = false;
+                                            state._hoverDropScheduledAt = 0;
+                                            const liveG = getActiveGame();
+                                            if (state._hoverState !== hs || hs.aborted || !liveG || !isUserTurn(liveG) || !isSimMouseOn()) {
+                                                cancelHoverMove();
+                                                return;
+                                            }
+                                            completeHoverDrop();
+                                        }, dropDelay);
+                                    }
+                                }
+                            },
+                            () => { if (state._hoverState === hs) cancelHoverMove(); }
+                        );
+                    }, dwellMs);
+                },
+                () => { if (state._hoverState === hs) cancelHoverMove(); }
+            );
+        }
+
+        function tryPremoveMove(uci, oppFen) {
+            if (state._premoveState || state._hoverState || state._premovePlaced || state._premovePending || state._pmAttemptedOppFen === oppFen || !isLiveGameActive() || !isAutoMoveOn() || isUserTurn(getActiveGame()) || document.hidden) return;
+            const boardEl = getActiveBoardEl();
+            if (!boardEl || hasActivePremove(boardEl, uci)) return;
+            state._pmAttemptedOppFen = oppFen;
+            const rect = boardEl.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            const fromSq = uci.slice(0, 2), toSq = uci.slice(2, 4);
+            const fromPt = getSqClientPt(boardEl, fromSq, "jitter");
+            const toPt = getSqClientPt(boardEl, toSq, "jitter");
+            if (!fromPt || !toPt) return;
+
+            const verifyPremovePlaced = (pmObj, retryClickOnMiss = true, promoWaits = 0) => {
+                pmObj.verifyTimer = setTimeout(() => {
+                    if (pmObj.aborted || !isLiveGameActive() || !settings.autoPremove || !isAutoMoveOn()) {
+                        state._premovePending = null;
+                        return;
+                    }
+                    const curRaw = getRawBoardFEN();
+                    const curFen = curRaw ? sanitizeFEN(curRaw) : "";
+                    if (isUserTurn(getActiveGame()) || curFen !== oppFen) {
+                        state._premovePending = null;
+                        if (!isCgSite() && PromoVisual.findContainers().length > 0) dismissStaleCcPromo();
+                        return;
+                    }
+                    if (PromoVisual.findContainers().length > 0 && promoWaits < 5) {
+                        if (uci.length > 4 && !isCgSite()) watchCcPromoChoice(uci);
+                        verifyPremovePlaced(pmObj, retryClickOnMiss, promoWaits + 1);
+                        return;
+                    }
+                    if (hasActivePremove(boardEl, uci)) {
+                        state._premovePending = null;
+                        state._premovePlaced = { move: uci, oppFen };
+                        return;
+                    }
+                    if (retryClickOnMiss && !state._pmRetriedThisTurn && (isCgSite() || !hasActivePremove(boardEl))) {
+                        state._pmRetriedThisTurn = true;
+                        if (isCgSite()) {
+                            const selEl = boardEl.querySelector("square.selected");
+                            if (selEl && selEl.style.display !== "none" && getComputedStyle(selEl).display !== "none") {
+                                dispatchBoardHoverPress(boardEl, fromPt, fromSq);
+                                dispatchBoardHoverRelease(boardEl, fromPt, null);
+                            }
+                            dispatchBoardHoverPress(boardEl, fromPt, fromSq);
+                            dispatchBoardHoverRelease(boardEl, fromPt, null, true);
+                            pmObj.stepTimer = setTimeout(() => {
+                                if (pmObj.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) {
+                                    state._premovePending = null;
+                                    return;
+                                }
+                                dispatchBoardHoverPress(boardEl, toPt, "");
+                                dispatchBoardHoverRelease(boardEl, toPt, uci, true);
+                                pmObj.verifyTimer = setTimeout(() => {
+                                    state._premovePending = null;
+                                    if (pmObj.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
+                                    const r2 = getRawBoardFEN();
+                                    if (r2 && sanitizeFEN(r2) === oppFen && hasActivePremove(boardEl, uci)) {
+                                        state._premovePlaced = { move: uci, oppFen };
+                                    }
+                                }, 65);
+                            }, 12);
+                        } else {
+                            dispatchBoardHoverPress(boardEl, fromPt, fromSq, true);
+                            pmObj.stepTimer = setTimeout(() => {
+                                if (pmObj.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) {
+                                    dispatchBoardHoverRelease(boardEl, fromPt, null, false, fromSq, true);
+                                    state._premovePending = null;
+                                    return;
+                                }
+                                dispatchBoardHoverMove(boardEl, { x: (fromPt.x + toPt.x) / 2, y: (fromPt.y + toPt.y) / 2 }, 1, true);
+                                dispatchBoardHoverMove(boardEl, toPt, 1, true);
+                                dispatchBoardHoverRelease(boardEl, toPt, uci, false, uci.slice(2, 4), true);
+                                pmObj.verifyTimer = setTimeout(() => {
+                                    state._premovePending = null;
+                                    if (pmObj.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
+                                    const r2 = getRawBoardFEN();
+                                    if (r2 && sanitizeFEN(r2) === oppFen && hasActivePremove(boardEl, uci)) {
+                                        state._premovePlaced = { move: uci, oppFen };
+                                    }
+                                }, 55);
+                            }, 14);
+                        }
+                        return;
+                    }
+                    state._premovePending = null;
+                }, 42);
+            };
+
+            const fireInstantClickClick = (pmObj) => {
+                if (isCgSite()) {
+                    const selEl = boardEl.querySelector("square.selected");
+                    if (selEl && selEl.style.display !== "none" && getComputedStyle(selEl).display !== "none") {
+                        dispatchBoardHoverPress(boardEl, fromPt, fromSq);
+                        dispatchBoardHoverRelease(boardEl, fromPt, null);
+                    }
+                    state._maybeSelectedSq = fromSq;
+                    dispatchBoardHoverPress(boardEl, fromPt, fromSq);
+                    dispatchBoardHoverRelease(boardEl, fromPt, null);
+                    pmObj.stepTimer = setTimeout(() => {
+                        if (state._premoveState !== pmObj || pmObj.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) {
+                            deselectBoardSelection(boardEl, fromSq, fromPt);
+                            if (state._premoveState === pmObj) state._premoveState = null;
+                            return;
+                        }
+                        state._maybeSelectedSq = null;
+                        dispatchBoardHoverPress(boardEl, toPt, "");
+                        dispatchBoardHoverRelease(boardEl, toPt, uci);
+                        state._premovePending = { move: uci, oppFen, at: performance.now() };
+                        if (isSimMouseOn()) {
+                            state._simMouse = { x: toPt.x, y: toPt.y, at: performance.now() };
+                            SimCursor.move(toPt.x, toPt.y, false);
+                        }
+                        if (state._premoveState === pmObj) state._premoveState = null;
+                        verifyPremovePlaced(pmObj, true);
+                    }, 4);
+                } else {
+                    state._maybeSelectedSq = fromSq;
+                    dispatchBoardHoverPress(boardEl, fromPt, fromSq, true);
+                    dispatchBoardHoverRelease(boardEl, fromPt, null, false, fromSq, true);
+                    pmObj.stepTimer = setTimeout(() => {
+                        if (state._premoveState !== pmObj || pmObj.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) {
+                            deselectBoardSelection(boardEl, fromSq, fromPt);
+                            if (state._premoveState === pmObj) state._premoveState = null;
+                            return;
+                        }
+                        state._maybeSelectedSq = null;
+                        dispatchBoardHoverPress(boardEl, toPt, uci.slice(2, 4), true);
+                        dispatchBoardHoverRelease(boardEl, toPt, uci, false, uci.slice(2, 4), true);
+                        state._premovePending = { move: uci, oppFen, at: performance.now() };
+                        if (isSimMouseOn()) {
+                            state._simMouse = { x: toPt.x, y: toPt.y, at: performance.now() };
+                            SimCursor.move(toPt.x, toPt.y, false);
+                        }
+                        if (state._premoveState === pmObj) state._premoveState = null;
+                        verifyPremovePlaced(pmObj, true);
+                    }, 6);
+                }
+            };
+
+            if (!isSimMouseOn()) {
+                const pmDirect = { move: uci, oppFen, boardEl, fromPt, toPt, fromSq, pressed: false, aborted: false, startedAt: performance.now(), stepTimer: 0, verifyTimer: 0 };
+                state._premoveState = pmDirect;
+                fireInstantClickClick(pmDirect);
+                return;
+            }
+            const pm = { move: uci, oppFen, boardEl, fromPt, toPt, fromSq, pressed: false, aborted: false, startedAt: performance.now(), stepTimer: 0, verifyTimer: 0 };
+            state._premoveState = pm;
+            SimCursor.cancelCoast();
+            SimCursor.cancelIdle();
+
+            const liveB64Pm = fenToBoard64(oppFen);
+            const oppSidePm = (oppFen?.split(" ")[1]) || "w";
+            const mySidePm = oppSidePm === "w" ? "b" : "w";
+            const pmFromIdx = (8 - parseInt(fromSq[1], 10)) * 8 + (fromSq.charCodeAt(0) - 97);
+            const pmPieceCh = (liveB64Pm && pmFromIdx >= 0 && pmFromIdx < 64) ? liveB64Pm[pmFromIdx] : ".";
+            if (pmPieceCh === "." || (mySidePm === "w" ? pmPieceCh !== pmPieceCh.toUpperCase() : pmPieceCh !== pmPieceCh.toLowerCase())) return;
+            const curStart = (state._simMouse && Number.isFinite(state._simMouse.x))
+                ? state._simMouse
+                : { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+            const clocksPm = readRawClocks(getActiveGame());
+            const myMsPm = clocksPm ? (mySidePm === "w" ? clocksPm.wMs : clocksPm.bMs) : 60000;
+            const fastPm = Boolean(clocksPm && myMsPm <= Math.max(15000, getScrambleConfig().threshMs));
+            const sqW = rect.width / 8;
+            const pmPreDist = Math.hypot(fromPt.x - curStart.x, fromPt.y - curStart.y);
+            const pmDragDist = Math.hypot(toPt.x - fromPt.x, toPt.y - fromPt.y);
+            const fitts = (d, b, s) => b + s * Math.log2(1 + (Number.isFinite(d) ? d : 120) / Math.max(24, sqW));
+            const preMs = fastPm
+                ? Math.max(22, pmPreDist / 2.6, fitts(pmPreDist, 18, 22))
+                : Math.max(44, pmPreDist / 1.9, fitts(pmPreDist, 44, 32)) * Math.max(0.76, Math.min(1.34, SimCursor._logNorm(1.0, 0.15)));
+            const dragMs = fastPm
+                ? Math.max(26, pmDragDist / 2.5, fitts(pmDragDist, 22, 24))
+                : Math.max(52, pmDragDist / 1.8, fitts(pmDragDist, 48, 36)) * Math.max(0.76, Math.min(1.34, SimCursor._logNorm(1.0, 0.15)));
+            const pmDwellMs = fastPm ? Math.round(6 + Math.random() * 9) : Math.round(Math.min(48, Math.max(12, SimCursor._logNorm(20, 0.35))));
+            const pmRelMs = fastPm ? Math.round(5 + Math.random() * 7) : Math.round(Math.min(40, Math.max(10, SimCursor._logNorm(16, 0.36))));
+            const pmSlip = { x: fromPt.x + (0.4 + Math.random() * 1.2) * SimCursor._handSide, y: fromPt.y + (0.5 + Math.random() * 1.4) };
+
+            const abortPm = () => {
+                if (pm.stepTimer) clearTimeout(pm.stepTimer);
+                if (pm.verifyTimer) clearTimeout(pm.verifyTimer);
+                if (pm.pressed) {
+                    pm.pressed = false;
+                    dispatchBoardHoverMove(boardEl, fromPt, 1);
+                    dispatchBoardHoverRelease(boardEl, fromPt, null);
+                    deselectBoardSelection(boardEl, fromSq, fromPt);
+                }
+                if (state._premoveState === pm) state._premoveState = null;
+                SimCursor.setDragging(false);
+                SimCursor.active = false;
+            };
+
+            if (fastPm && (getScrambleConfig().minMs <= 450 || settings.scramblePremoveMode === "fullsend")) {
+                const prevSelPm = getBoardSelectedSq(boardEl);
+                if (prevSelPm) deselectBoardSelection(boardEl, prevSelPm);
+                const remSelPm = getBoardSelectedSq(boardEl);
+                if (remSelPm && remSelPm !== fromSq && canPieceReachSqPm(liveB64Pm, remSelPm, fromSq)) {
+                    if (state._premoveState === pm) state._premoveState = null;
+                    return;
+                }
+                fireInstantClickClick(pm);
+                return;
+            }
+
+            SimCursor.setDragging(false);
+            dispatchCurvedMouseSteps(curStart, fromPt, preMs,
+                (x, y) => dispatchBoardHoverMove(boardEl, { x, y }, 0),
+                () => {
+                    if (state._premoveState !== pm || pm.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn()) {
+                        abortPm();
+                        return;
+                    }
+                    const prevSelPm = getBoardSelectedSq(boardEl);
+                    if (prevSelPm) deselectBoardSelection(boardEl, prevSelPm);
+                    const remSelPm = getBoardSelectedSq(boardEl);
+                    if (remSelPm && remSelPm !== fromSq && canPieceReachSqPm(liveB64Pm, remSelPm, fromSq)) {
+                        abortPm();
+                        return;
+                    }
+                    SimCursor.setDragging(true);
+                    state._maybeSelectedSq = fromSq;
+                    dispatchBoardHoverPress(boardEl, fromPt, fromSq);
+                    pm.pressed = true;
+                    pm.stepTimer = setTimeout(() => {
+                        if (state._premoveState !== pm || pm.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn()) {
+                            abortPm();
+                            return;
+                        }
+                        dispatchBoardHoverMove(boardEl, pmSlip, 1);
+                        dispatchCurvedMouseSteps(pmSlip, toPt, dragMs,
+                            (x, y) => dispatchBoardHoverMove(boardEl, { x, y }, 1),
+                            () => {
+                                if (state._premoveState !== pm || pm.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn()) {
+                                    abortPm();
+                                    return;
+                                }
+                                pm.stepTimer = setTimeout(() => {
+                                    if (state._premoveState !== pm || pm.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn()) {
+                                        abortPm();
+                                        return;
+                                    }
+                                    const pmRelPt = { x: toPt.x + SimCursor._gauss() * 0.7, y: toPt.y + 0.4 + Math.random() * 0.8 };
+                                    pm.pressed = false;
+                                    state._maybeSelectedSq = null;
+                                    dispatchBoardHoverRelease(boardEl, pmRelPt, uci);
+                                    state._premovePending = { move: uci, oppFen, at: performance.now() };
+                                    SimCursor.setDragging(false);
+                                    SimCursor.active = false;
+                                    SimCursor.coastFrom(pmRelPt, pmRelPt.x - fromPt.x, pmRelPt.y - fromPt.y);
+                                    if (state._premoveState === pm) state._premoveState = null;
+                                    verifyPremovePlaced(pm, true);
+                                }, pmRelMs);
+                            },
+                            abortPm
+                        );
+                    }, pmDwellMs);
+                },
+                abortPm
+            );
+        }
+
+        Object.assign(exports, {
+            dispatchCurvedMouseSteps,
+            getActiveBoardEl,
+            getSqClientPt,
+            watchCgPromoChoice,
+            dismissStaleCcPromo,
+            watchCcPromoChoice,
+            findCcHitTarget,
+            dispatchBoardHoverPress,
+            dispatchBoardHoverMove,
+            dispatchBoardHoverRelease,
+            getBoardSelectedSq,
+            canPieceReachSqPm,
+            deselectBoardSelection,
+            cancelHoverMove,
+            completeHoverDrop,
+            isStartPosFen,
+            isPremoveBlockingTurn,
+            hasActivePremove,
+            startHoverMove,
+            tryPremoveMove
+        });
+    });
+
+    // --- module: automation/precompute.js ---
+    __BC.define("automation/precompute.js", function (module, exports, require) {
+        const { getEngineById } = require("engines/registry.js");
+        const { state, settings } = require("core/state.js");
+        const { isPuzzlePage, isAutoMoveOn, isSimMouseOn, getActiveGame } = require("core/config.js");
+        const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
+        const { ChessMini } = require("chess/chess-mini.js");
+        const { getClockTimesMs, isValidStandardFen } = require("analysis/clocks.js");
+        const { isLiveGameActive } = require("visuals/visual-manager.js");
+        const { SimCursor } = require("visuals/sim-cursor.js");
+        const { PV } = require("visuals/pv-multibest.js");
+        const { gmRequest } = require("engines/cache-download.js");
+        const { seeCapture } = require("engines/grader.js");
+        const { analyzeMoveFeatures, getLatestEvalForYou, computeAutoSkillElo } = require("analysis/human-gradient.js");
+        const { getScrambleConfig, isUserTurn } = require("analysis/dispatch.js");
+        const { getActiveBoardEl, dispatchBoardHoverMove, dispatchBoardHoverRelease, deselectBoardSelection, isStartPosFen, hasActivePremove, startHoverMove, tryPremoveMove } = require("automation/hover-premove.js");
+
+        function cancelOppTurnPrecompute() {
+            state._precomputeGen = (state._precomputeGen || 0) + 1;
+            state._cgPremoveRetried = false;
+            if (state._precomputeLocalJob) {
+                const j = state._precomputeLocalJob;
+                state._precomputeLocalJob = null;
+                try { if (state.localEngine) state.localEngine.postMessage("stop"); } catch (_) {}
+                if (j.resolve) j.resolve(null);
+            }
+            if (state._precomputeGraderJob) {
+                const gj = state._precomputeGraderJob;
+                state._precomputeGraderJob = null;
+                if (gj.resolve) gj.resolve(null);
+            }
+            if (state._maiaPrecomputeReq) {
+                const mr = state._maiaPrecomputeReq;
+                state._maiaPrecomputeReq = null;
+                if (mr.resolve) mr.resolve(null);
+            }
+            if (state._precomputeCloudReq) {
+                try { state._precomputeCloudReq.abort(); } catch (_) {}
+                state._precomputeCloudReq = null;
+            }
+            if (state._premoveState) {
+                const pm = state._premoveState;
+                pm.aborted = true;
+                if (pm.stepTimer) clearTimeout(pm.stepTimer);
+                if (pm.verifyTimer) clearTimeout(pm.verifyTimer);
+                state._premoveState = null;
+                SimCursor._moveGen = (SimCursor._moveGen || 0) + 1;
+                if (pm.pressed && pm.boardEl && pm.fromPt) {
+                    pm.pressed = false;
+                    dispatchBoardHoverMove(pm.boardEl, pm.fromPt, 1);
+                    dispatchBoardHoverRelease(pm.boardEl, pm.fromPt, null);
+                    deselectBoardSelection(pm.boardEl, pm.fromSq || null, pm.fromPt);
+                }
+                SimCursor.setDragging(false);
+                SimCursor.active = false;
+            }
+        }
+
+        function probeLocalSfPrecompute(fenStr, depth, gen) {
+            return new Promise((resolve) => {
+                if (gen !== state._precomputeGen || !state.localEngine || state.engineStatus !== "ready" || state.isLocalSearching || state.isThinking || state._pendingFenceToken) {
+                    resolve(null);
+                    return;
+                }
+                const job = { resolve, cp1: null, cp2: null };
+                state._precomputeLocalJob = job;
+                state.isLocalSearching = true;
+                if (state._lastMultiPV !== 1) {
+                    state.localEngine.postMessage("setoption name MultiPV value 1");
+                    state._lastMultiPV = 1;
+                }
+                state.localEngine.postMessage(`position fen ${fenStr}`);
+                state.localEngine.postMessage(`go depth ${depth}`);
+            });
+        }
+
+        function probeGraderPrecompute(fenStr, depth, gen) {
+            return new Promise((resolve) => {
+                if (gen !== state._precomputeGen || !state.graderEngine || !state.graderReady || state.graderSearching) {
+                    resolve(null);
+                    return;
+                }
+                const job = { resolve, cp1: null, cp2: null };
+                state._precomputeGraderJob = job;
+                state.graderSearching = true;
+                state.graderEngine.postMessage(`position fen ${fenStr}`);
+                state.graderEngine.postMessage(`go depth ${depth}`);
+            });
+        }
+
+        function probeMaiaPrecompute(fenStr, gen) {
+            return new Promise((resolve) => {
+                if (gen !== state._precomputeGen || !state.localEngine || state.engineStatus !== "ready") {
+                    resolve(null);
+                    return;
+                }
+                const reqId = (state._maiaReqId = (state._maiaReqId || 0) + 1);
+                state._maiaPrecomputeReq = { reqId, resolve };
+                let elo = Math.min(2600, Math.max(600, Number(settings.localMaiaElo) || 1500));
+                if (settings.autoSkill) {
+                    elo = Math.min(2600, Math.max(600, computeAutoSkillElo(getLatestEvalForYou(fenStr))));
+                }
+                const priorFens = Array.isArray(state.fenHistory)
+                    ? state.fenHistory.filter(f => f && f !== fenStr && isValidStandardFen(f)).slice(-6)
+                    : [];
+                state.localEngine.postMessage({ type: "predict", reqId, fen: fenStr, priorFens, selfElo: elo, oppoElo: elo });
+            });
+        }
+
+        function probeCloudPrecompute(fenStr, depth, gen, fastScr = false) {
+            return new Promise((resolve) => {
+                if (gen !== state._precomputeGen) { resolve(null); return; }
+                let done = false;
+                const finish = (v) => { if (!done) { done = true; state._precomputeCloudReq = null; resolve(v); } };
+                try {
+                    const req = gmRequest({
+                        method: "POST",
+                        url: "https://chess-api.com/v1",
+                        headers: { "Content-Type": "application/json" },
+                        data: JSON.stringify({ fen: fenStr, depth: fastScr ? Math.min(9, Math.max(5, depth)) : Math.min(12, Math.max(6, depth)), maxThinkingTime: fastScr ? 20 : 40, taskId: Math.random().toString(36).slice(2) }),
+                        timeout: fastScr ? 450 : 1400,
+                        onload: (res) => {
+                            if (gen !== state._precomputeGen || res.status !== 200) { finish(null); return; }
+                            try {
+                                const j = JSON.parse(res.responseText);
+                                const it = Array.isArray(j) ? j[0] : j;
+                                const mv = it?.move || it?.bestmove || it?.lan || null;
+                                const cp = (typeof it?.centipawns === "number") ? it.centipawns : (it?.eval !== undefined ? Math.round(parseFloat(it.eval) * 100) : null);
+                                const cont = Array.isArray(it?.continuationArr) ? it.continuationArr : [];
+                                const pv = cont.length ? (cont[0] === mv ? cont : [mv, ...cont]) : (mv ? [mv] : []);
+                                finish(mv ? { move: mv, cp1: cp, cp2: null, pv } : null);
+                            } catch (_) { finish(null); }
+                        },
+                        onerror: () => finish(null),
+                        ontimeout: () => finish(null)
+                    });
+                    state._precomputeCloudReq = req;
+                } catch (_) { finish(null); }
+            });
+        }
+
+        async function runOppTurnPrecompute(oppFen, gen) {
+            if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
+            let cmOpp;
+            try { cmOpp = new ChessMini(oppFen); } catch (_) { return; }
+            const oppLegals = cmOpp.genLegalMoves();
+            if (!oppLegals.length) return;
+
+            const perf = settings.localPerfPreset || "standard";
+            if (perf === "low") return;
+
+            const curOppParts = oppFen.split(" ");
+            const curOppPly = ((parseInt(curOppParts[5], 10) || 1) - 1) * 2 + (curOppParts[1] === "b" ? 1 : 0);
+            if (curOppPly === 0) return;
+            const pliesSinceHover = curOppPly - (state._lastHoverPly ?? -10);
+
+            const isOnnx = settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx";
+            const hasLocalSf = (settings.engineMode === "local" && !isOnnx && state.engineStatus === "ready" && state.localEngine) || (state.graderReady && state.graderEngine);
+            const pmClocks = getClockTimesMs(getActiveGame(), oppFen);
+            const pmMyTurn = curOppParts[1] === "w" ? "b" : "w";
+            const pmMyMs = pmClocks ? (pmMyTurn === "w" ? pmClocks.wMs : pmClocks.bMs) : 60000;
+            const scrPm = getScrambleConfig();
+            const isScrPm = Boolean(settings.scrambleMode && pmClocks && pmMyMs <= scrPm.threshMs);
+            const canPremoveRun = Boolean(settings.autoPremove && isAutoMoveOn() && (!settings.premoveScrambleOnly || isScrPm));
+            const canHoverRun = Boolean(!document.hidden && settings.autoHover && isSimMouseOn() && !state._premovePlaced && pliesSinceHover >= (oppLegals.length <= 2 ? 2 : 4));
+            if (!canPremoveRun && !canHoverRun) return;
+            const pmMatCount = (curOppParts[0] || "").replace(/[^qrbnpQRBNP]/g, "").length;
+            const isEndgamePm = pmMatCount <= 10;
+
+            const oppB64 = fenToBoard64(oppFen);
+            const oppSide = cmOpp.turn;
+            const mySide = oppSide === "w" ? "b" : "w";
+            const hasOurPieceAt = (sq) => {
+                if (!oppB64 || !sq || sq.length < 2) return false;
+                const idx = (8 - parseInt(sq[1], 10)) * 8 + (sq.charCodeAt(0) - 97);
+                if (idx < 0 || idx > 63) return false;
+                const ch = oppB64[idx];
+                return ch !== "." && (mySide === "w" ? ch === ch.toUpperCase() : ch === ch.toLowerCase());
+            };
+
+            const plannedOpp = (Array.isArray(state.plannedPV) && state.plannedPV[0]) ? state.plannedPV[0].slice(0, 4) : null;
+            const plannedReply = (Array.isArray(state.plannedPV) && state.plannedPV[1]) ? state.plannedPV[1] : null;
+            const oppReplies = oppLegals.map(m => {
+                const u = m.from + m.to + (m.promotion || "");
+                const p = new ChessMini(oppFen);
+                p.commitMove(m);
+                const nf = p.fen();
+                const isRecapToLast = Boolean(state.lastOurTo && u.slice(2, 4) === state.lastOurTo);
+                let prio = 0;
+                if (plannedOpp && u.slice(0, 4) === plannedOpp) prio += 100;
+                if (isRecapToLast) prio += 90;
+                const feat = oppB64 ? analyzeMoveFeatures(u, oppB64, oppSide, state.lastOurTo) : null;
+                if (feat?.givesCheck) prio += 50;
+                if (feat?.isCapture) prio += 25 + (feat.capVal || 0);
+                return { uci: u, nextFen: nf, prio, isRecapToLast, isPlanned: Boolean(plannedOpp && u.slice(0, 4) === plannedOpp) };
+            }).sort((a, b) => b.prio - a.prio);
+
+            const waitFlagClear = async (chkFn, maxMs = 90) => {
+                const t0 = performance.now();
+                while (chkFn() && (performance.now() - t0) < maxMs) {
+                    if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame())) return false;
+                    await new Promise(r => setTimeout(r, 10));
+                }
+                return !chkFn();
+            };
+
+            const isValidPremoveGeometry = (b64, uci) => {
+                if (!b64 || !uci || uci.length < 4) return false;
+                if (uci.length > 4 && uci[4].toLowerCase() !== "q") return false;
+                const ff = uci.charCodeAt(0) - 97, fr = 8 - parseInt(uci[1], 10);
+                const tf = uci.charCodeAt(2) - 97, tr = 8 - parseInt(uci[3], 10);
+                if (ff < 0 || ff > 7 || fr < 0 || fr > 7 || tf < 0 || tf > 7 || tr < 0 || tr > 7) return false;
+                if (ff === tf && fr === tr) return false;
+                const ch = b64[fr * 8 + ff];
+                if (!ch || ch === ".") return false;
+                const mine = (mySide === "w") ? (ch === ch.toUpperCase()) : (ch === ch.toLowerCase());
+                if (!mine) return false;
+                const p = ch.toLowerCase();
+                const df = Math.abs(tf - ff), dr = Math.abs(tr - fr);
+                if (p === "p") {
+                    const fwd = (mySide === "w") ? (fr - tr) : (tr - fr);
+                    const startR = (mySide === "w") ? 6 : 1;
+                    return (df === 0 && (fwd === 1 || (fr === startR && fwd === 2))) || (df === 1 && fwd === 1);
+                }
+                if (p === "n") return (df === 1 && dr === 2) || (df === 2 && dr === 1);
+                if (p === "b") return df === dr;
+                if (p === "r") return df === 0 || dr === 0;
+                if (p === "q") return df === dr || df === 0 || dr === 0;
+                if (p === "k") return (df <= 1 && dr <= 1) || (dr === 0 && df === 2 && ff === 4);
+                return false;
+            };
+
+            const pickInstantHeuristicPremove = (targetFen, oppMoveToSq) => {
+                try {
+                    const cm = new ChessMini(targetFen);
+                    const legals = cm.genLegalMoves();
+                    if (!legals.length) return null;
+                    const tb64 = cm.b;
+                    const pVals = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+                    let bestU = null, bestSc = -1e9;
+                    for (const m of legals) {
+                        const u = m.from + m.to + (m.promotion || "");
+                        if (!isValidPremoveGeometry(oppB64, u)) continue;
+                        const capCh = tb64[m.toIdx];
+                        const capV = capCh !== "." ? (pVals[capCh.toLowerCase()] || 0) : 0;
+                        const pcV = pVals[m.piece] || 0;
+                        let sc = 0;
+                        if (oppMoveToSq && m.to === oppMoveToSq) sc += 80 + capV * 10;
+                        else if (capV > 0) sc += 40 + (capV - pcV * 0.4) * 8;
+                        if (m.piece === "p") sc += (mySide === "w" ? (7 - m.fromR) : m.fromR) * 3;
+                        else if (m.piece === "k" && Math.abs((m.toIdx % 8) - m.fromF) === 2) sc += 30;
+                        else if (m.piece === "k") sc -= 18;
+                        const simB = cm.applySim(m);
+                        const oppKIdx = simB.indexOf(mySide === "w" ? "k" : "K");
+                        if (oppKIdx >= 0 && isAttackedBy(simB, oppKIdx, mySide === "w")) sc += 22;
+                        if (pcV >= 3 && seeCapture(simB, m.toIdx, mySide !== "w") > capV) sc -= (pcV * 12);
+                        if (sc > bestSc) { bestSc = sc; bestU = u; }
+                    }
+                    return bestU;
+                } catch (_) { return null; }
+            };
+
+            const probeBestMove = async (fenStr, depth = 7) => {
+                if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame())) return null;
+                if (isOnnx && state.localEngine && state.engineStatus === "ready") {
+                    return await probeMaiaPrecompute(fenStr, gen);
+                }
+                if (settings.engineMode === "local" && !isOnnx && state.localEngine && state.engineStatus === "ready") {
+                    if ((state.isLocalSearching || state._pendingFenceToken) && isScrPm) {
+                        await waitFlagClear(() => state.isLocalSearching || state._pendingFenceToken, 95);
+                    }
+                    if (!state.isLocalSearching && !state.isThinking && !state._pendingFenceToken) {
+                        return await probeLocalSfPrecompute(fenStr, depth, gen);
+                    }
+                }
+                if (state.graderReady && state.graderEngine) {
+                    if (state.graderSearching && isScrPm) {
+                        state.graderAborted = true;
+                        state.graderStopSent = true;
+                        try { state.graderEngine.postMessage("stop"); } catch (_) {}
+                        await waitFlagClear(() => state.graderSearching, 70);
+                    }
+                    if (!state.graderSearching) {
+                        return await probeGraderPrecompute(fenStr, depth, gen);
+                    }
+                }
+                if (settings.engineMode === "cloud") {
+                    return await probeCloudPrecompute(fenStr, isScrPm ? Math.min(6, depth + 1) : Math.min(10, depth + 2), gen, isScrPm);
+                }
+                return null;
+            };
+
+            const isDrawRepetition = (move, fenAfterOpp, oppToSq, cpEst) => {
+                if (cpEst !== null && cpEst < -90) return false;
+                const bNext = fenToBoard64(fenAfterOpp);
+                const sNext = fenAfterOpp.split(" ")[1] || "w";
+                return Boolean(bNext && analyzeMoveFeatures(move, bNext, sNext, oppToSq).repCount >= 2);
+            };
+
+            const pValMapPm = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+            const isPremoveTacticallySafe = (candMove, targetFen, checkReplies = oppReplies, topOppRef = null, allowConditionalCapture = false) => {
+                if (!candMove || candMove.length < 4 || !hasOurPieceAt(candMove.slice(0, 2))) return false;
+                if (candMove.length > 4 && candMove[4].toLowerCase() !== "q") return false;
+                let legalOnTarget = false;
+                try { legalOnTarget = Boolean(new ChessMini(targetFen).moveUCI(candMove)); } catch (_) {}
+                if (!legalOnTarget) return false;
+
+                const fromF = candMove.charCodeAt(0) - 97, fromR = 8 - parseInt(candMove[1], 10);
+                const toF = candMove.charCodeAt(2) - 97, toR = 8 - parseInt(candMove[3], 10);
+                const fromIdx = fromR * 8 + fromF, toIdx = toR * 8 + toF;
+                if (fromIdx < 0 || fromIdx > 63 || toIdx < 0 || toIdx > 63) return false;
+
+                if (!isValidPremoveGeometry(oppB64, candMove)) return false;
+
+                const oppIsW = (oppSide === "w");
+                const movedRaw = oppB64 ? oppB64[fromIdx] : ".";
+                const movedVal = pValMapPm[movedRaw.toLowerCase()] || 0;
+                const forcingSet = new Set();
+                if (topOppRef) forcingSet.add(topOppRef);
+                for (const fr of oppReplies) {
+                    if (forcingSet.size >= 5) break;
+                    if (fr.isRecapToLast || fr.prio >= 25) forcingSet.add(fr);
+                }
+
+                for (const r of checkReplies) {
+                    let cmAfter;
+                    try {
+                        cmAfter = new ChessMini(r.nextFen);
+                        if (!cmAfter.moveUCI(candMove)) continue;
+                    } catch (_) { continue; }
+
+                    const bBefore = fenToBoard64(r.nextFen);
+                    const bAfter = fenToBoard64(cmAfter.fen());
+                    if (!bBefore || !bAfter) return false;
+
+                    const movedCh = bBefore[fromIdx].toLowerCase();
+                    const capCh = bBefore[toIdx];
+                    const isEP = (movedCh === "p" && fromF !== toF && capCh === ".");
+                    const capVal = isEP ? 1 : (pValMapPm[capCh.toLowerCase()] || 0);
+                    const destLoss = seeCapture(bAfter, toIdx, oppIsW) - capVal;
+
+                    if (movedVal >= 3) {
+                        if (capVal > 0 && destLoss >= 1) return false;
+                        if (destLoss >= 2) return false;
+                    } else if (capVal > 0 && destLoss >= 1) {
+                        return false;
+                    }
+
+                    if (forcingSet.has(r)) {
+                        for (let idx = 0; idx < 64; idx++) {
+                            if (idx === toIdx) continue;
+                            const ch = bAfter[idx];
+                            if (ch === "." || ch.toLowerCase() === "k") continue;
+                            const mine = (mySide === "w") ? (ch === ch.toUpperCase()) : (ch === ch.toLowerCase());
+                            if (!mine) continue;
+                            const pv = pValMapPm[ch.toLowerCase()] || 0;
+                            if (pv < 3) continue;
+                            const seeAfter = seeCapture(bAfter, idx, oppIsW);
+                            if (seeAfter >= 2) {
+                                const seeBeforeReply = (bBefore[idx] === ch) ? seeCapture(bBefore, idx, oppIsW) : 0;
+                                if (seeAfter > seeBeforeReply) return false;
+                            }
+                        }
+                    }
+                }
+                return true;
+            };
+
+            if (canPremoveRun && !state._premovePlaced && !state._premovePending && state._pmAttemptedOppFen !== oppFen && !hasActivePremove(getActiveBoardEl())) {
+                const isFullSend = Boolean(isScrPm && settings.scramblePremoveMode === "fullsend");
+                const probeDepth = isScrPm ? (isFullSend ? 3 : 4) : 7;
+
+                // 1) Forced single reply -> instant premove
+                if (oppReplies.length === 1) {
+                    const onlyRes = await probeBestMove(oppReplies[0].nextFen, isScrPm ? 4 : 9);
+                    if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
+                    if (onlyRes?.move && hasOurPieceAt(onlyRes.move.slice(0, 2)) && !isDrawRepetition(onlyRes.move, oppReplies[0].nextFen, oppReplies[0].uci.slice(2, 4), onlyRes.cp1)) {
+                        let okOnly = false;
+                        try { okOnly = Boolean(new ChessMini(oppReplies[0].nextFen).moveUCI(onlyRes.move)); } catch (_) {}
+                        if (okOnly) {
+                            tryPremoveMove(onlyRes.move, oppFen);
+                            return;
+                        }
+                    }
+                }
+
+                // 2) Instant 0ms Scramble / Planned-PV Fast Path (uses already-computed PV without extra search lag)
+                const recapReplies = oppReplies.filter(r => r.isRecapToLast);
+                if (isScrPm && plannedOpp && plannedReply && curOppPly >= 2) {
+                    const pOppEntry = oppReplies.find(r => r.isPlanned);
+                    if (pOppEntry) {
+                        let pOk = false;
+                        try { pOk = Boolean(new ChessMini(pOppEntry.nextFen).moveUCI(plannedReply)); } catch (_) {}
+                        if (pOk && hasOurPieceAt(plannedReply.slice(0, 2)) && !isDrawRepetition(plannedReply, pOppEntry.nextFen, pOppEntry.uci.slice(2, 4), 0)) {
+                            const plausibleSet = [pOppEntry, ...oppReplies.filter(r => r !== pOppEntry && (r.isRecapToLast || r.prio >= 45)).slice(0, 3)];
+                            if (isFullSend || isPremoveTacticallySafe(plannedReply, pOppEntry.nextFen, plausibleSet, pOppEntry, true)) {
+                                tryPremoveMove(plannedReply, oppFen);
+                                return;
+                            }
+                        }
+                    }
+                }
+
+                // 3) Self-cancelling Recapture Premove onto our last moved square (only executes if opp captures there)
+                if (recapReplies.length >= 1 && !isFullSend) {
+                    const r0 = recapReplies[0];
+                    let pRecapOk = false;
+                    if (plannedOpp && r0.uci.slice(0, 4) === plannedOpp && plannedReply && plannedReply.slice(2, 4) === state.lastOurTo) {
+                        try { pRecapOk = Boolean(new ChessMini(r0.nextFen).moveUCI(plannedReply)); } catch (_) {}
+                    }
+                    const recapCand = pRecapOk
+                        ? { move: plannedReply, cp1: 0 }
+                        : await probeBestMove(r0.nextFen, probeDepth);
+                    if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
+                    if (recapCand?.move && recapCand.move.slice(2, 4) === state.lastOurTo &&
+                        isPremoveTacticallySafe(recapCand.move, r0.nextFen, recapReplies, r0, true) &&
+                        !isDrawRepetition(recapCand.move, r0.nextFen, r0.uci.slice(2, 4), recapCand.cp1)) {
+                        tryPremoveMove(recapCand.move, oppFen);
+                        return;
+                    }
+                }
+
+                // 4) Small forced / endgame subset (check top plausible replies instead of all 35+ garbage moves)
+                const smallCap = hasLocalSf ? (isScrPm ? 8 : 6) : 3;
+                if (!isFullSend && oppReplies.length <= smallCap) {
+                    const seed = oppReplies[0];
+                    const firstRes = await probeBestMove(seed.nextFen, probeDepth);
+                    if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
+                    const candMove = firstRes?.move;
+                    const checkSubset = isScrPm ? oppReplies.slice(0, 4) : oppReplies;
+                    if (candMove && isPremoveTacticallySafe(candMove, seed.nextFen, checkSubset, seed, true) && !isDrawRepetition(candMove, seed.nextFen, seed.uci.slice(2, 4), firstRes.cp1)) {
+                        let allGood = true;
+                        if (!isScrPm) {
+                            for (let i = 1; i < Math.min(4, oppReplies.length); i++) {
+                                const r = oppReplies[i];
+                                let legalHere = false;
+                                try { legalHere = Boolean(new ChessMini(r.nextFen).moveUCI(candMove)); } catch (_) {}
+                                if (!legalHere) { allGood = false; break; }
+                                const res = await probeBestMove(r.nextFen, probeDepth);
+                                if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
+                                if (!res?.move || res.move !== candMove || isDrawRepetition(candMove, r.nextFen, r.uci.slice(2, 4), res.cp1)) {
+                                    allGood = false;
+                                    break;
+                                }
+                            }
+                        }
+                        if (allGood) {
+                            tryPremoveMove(candMove, oppFen);
+                            return;
+                        }
+                    }
+                }
+
+                // 5) High-frequency Scramble (Smart vs Full Send) & Endgame Premove (single-search PV extraction)
+                const allowAggressivePm = Boolean(isScrPm || (isEndgamePm && oppReplies.length <= 16) || (plannedOpp && plannedReply));
+                const minPmPly = isScrPm ? 2 : 4;
+                if (allowAggressivePm && curOppPly >= minPmPly) {
+                    let topOpp = oppReplies.find(r => r.isPlanned) || null;
+                    let directReplyMove = null;
+                    let directCp = 0;
+
+                    if (!topOpp && oppReplies.length > 1) {
+                        const oppPred = await probeBestMove(oppFen, isScrPm ? (hasLocalSf ? 5 : 7) : 6);
+                        if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
+                        if (oppPred?.move) {
+                            topOpp = oppReplies.find(r => r.uci === oppPred.move) || oppReplies.find(r => r.uci.slice(0, 4) === oppPred.move.slice(0, 4)) || null;
+                            if (topOpp && Array.isArray(oppPred.pv) && oppPred.pv.length >= 2 && oppPred.pv[0]?.slice(0, 4) === topOpp.uci.slice(0, 4)) {
+                                directReplyMove = oppPred.pv[1];
+                                directCp = oppPred.cp1 ?? 0;
+                                state.plannedPV = oppPred.pv.slice();
+                            }
+                        }
+                    }
+                    if (!topOpp) topOpp = recapReplies[0] || oppReplies[0];
+
+                    let candMove = directReplyMove;
+                    let candCp = directCp;
+                    if (!candMove && topOpp.isPlanned && plannedReply) {
+                        try {
+                            if (new ChessMini(topOpp.nextFen).moveUCI(plannedReply)) candMove = plannedReply;
+                        } catch (_) {}
+                    }
+                    if (!candMove) {
+                        const candRes = await probeBestMove(topOpp.nextFen, isScrPm ? 4 : 6);
+                        if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
+                        candMove = candRes?.move || null;
+                        candCp = candRes?.cp1 ?? 0;
+                    }
+                    if (!candMove && isScrPm && (isFullSend || pmMyMs <= 6500)) {
+                        candMove = pickInstantHeuristicPremove(topOpp.nextFen, topOpp.uci.slice(2, 4));
+                    }
+                    if (candMove && isValidPremoveGeometry(oppB64, candMove) && !isDrawRepetition(candMove, topOpp.nextFen, topOpp.uci.slice(2, 4), candCp)) {
+                        const isSelfCancelRecap = Boolean(state.lastOurTo && candMove.slice(2, 4) === state.lastOurTo);
+                        if (isSelfCancelRecap && (isFullSend || isPremoveTacticallySafe(candMove, topOpp.nextFen, recapReplies.length ? recapReplies : [topOpp], topOpp, true))) {
+                            tryPremoveMove(candMove, oppFen);
+                            return;
+                        }
+                        if (isFullSend) {
+                            tryPremoveMove(candMove, oppFen);
+                            return;
+                        }
+                        const plausibleReplies = [topOpp, ...oppReplies.filter(r => r !== topOpp && (r.isRecapToLast || r.prio >= 45)).slice(0, isScrPm ? 3 : 4)];
+                        if (isPremoveTacticallySafe(candMove, topOpp.nextFen, plausibleReplies, topOpp, true)) {
+                            const safeForPremove = isScrPm || isEndgamePm;
+                            if (safeForPremove) {
+                                tryPremoveMove(candMove, oppFen);
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!canHoverRun || state._premovePlaced) return;
+            const hoverStartAt = performance.now();
+
+            // Selective expected-line hover from our already-calculated PV
+            if (plannedOpp && plannedReply && hasOurPieceAt(plannedReply.slice(0, 2))) {
+                const pEntry = oppReplies.find(r => r.isPlanned);
+                if (pEntry) {
+                    const pHoverProb = pEntry.isRecapToLast ? 0.36 : 0.16;
+                    if (Math.random() <= pHoverProb) {
+                        let pLegal = false;
+                        try { pLegal = Boolean(new ChessMini(pEntry.nextFen).moveUCI(plannedReply)); } catch (_) {}
+                        if (pLegal && !isDrawRepetition(plannedReply, pEntry.nextFen, pEntry.uci.slice(2, 4), 0)) {
+                            const expectedBoards = new Set([pEntry.nextFen.split(" ")[0]]);
+                            const hoverDelay = pEntry.isRecapToLast
+                                ? Math.round(Math.min(420, Math.max(170, SimCursor._logNorm(245, 0.25))))
+                                : Math.round(Math.min(560, Math.max(210, SimCursor._logNorm(320, 0.28))));
+                            setTimeout(() => {
+                                if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn() || !settings.autoHover) return;
+                                state._lastHoverPly = curOppPly;
+                                startHoverMove(plannedReply, oppFen, { isUnconditional: false, expectedNextFens: expectedBoards });
+                            }, hoverDelay);
+                            return;
+                        }
+                    }
+                }
+            }
+
+            // Predict opponent's #1 likely reply (recapture or quick depth-6 probe) & occasionally hover our best response
+            let topOppEntry = oppReplies.find(r => r.isRecapToLast) || null;
+            if (!topOppEntry && oppReplies.length > 1) {
+                const oppProbe = await probeBestMove(oppFen, 6);
+                if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn() || !settings.autoHover) return;
+                if (oppProbe?.move) {
+                    topOppEntry = oppReplies.find(r => r.uci === oppProbe.move) || oppReplies.find(r => r.uci.slice(0, 4) === oppProbe.move.slice(0, 4)) || null;
+                }
+            }
+            if (!topOppEntry) topOppEntry = oppReplies[0];
+
+            const ourReplyRes = await probeBestMove(topOppEntry.nextFen, 7);
+            if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn() || !settings.autoHover) return;
+            const candHover = ourReplyRes?.move;
+            if (!candHover || !hasOurPieceAt(candHover.slice(0, 2))) return;
+            if (isDrawRepetition(candHover, topOppEntry.nextFen, topOppEntry.uci.slice(2, 4), ourReplyRes.cp1)) return;
+
+            let currentlyLegal = false;
+            try { currentlyLegal = Boolean(new ChessMini(oppFen).moveUCI(candHover)); } catch (_) {}
+            const hoverProb = (oppLegals.length <= 2 || topOppEntry.isRecapToLast || !currentlyLegal) ? 0.34 : (perf === "standard" ? 0.12 : 0.18);
+            if (Math.random() > hoverProb) return;
+
+            const expectedBoards = new Set([topOppEntry.nextFen.split(" ")[0]]);
+            const secondaryReplies = oppReplies.filter(r => r !== topOppEntry && (r.isRecapToLast || r.prio >= 50)).slice(0, perf === "standard" ? 1 : 2);
+            for (const sec of secondaryReplies) {
+                try {
+                    if (!new ChessMini(sec.nextFen).moveUCI(candHover)) continue;
+                } catch (_) { continue; }
+                const secRes = await probeBestMove(sec.nextFen, 6);
+                if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn() || !settings.autoHover) return;
+                if (secRes?.move === candHover) expectedBoards.add(sec.nextFen.split(" ")[0]);
+            }
+
+            const elapsedHover = performance.now() - hoverStartAt;
+            const targetReactMs = Math.round(Math.min(540, Math.max(185, SimCursor._logNorm(290, 0.28))));
+            const remHoverWait = Math.max(0, targetReactMs - elapsedHover);
+            if (remHoverWait > 25) {
+                setTimeout(() => {
+                    if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn() || !settings.autoHover) return;
+                    state._lastHoverPly = curOppPly;
+                    startHoverMove(candHover, oppFen, { isUnconditional: oppLegals.length === 1, expectedNextFens: expectedBoards });
+                }, remHoverWait);
+            } else {
+                if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn() || !settings.autoHover) return;
+                state._lastHoverPly = curOppPly;
+                startHoverMove(candHover, oppFen, { isUnconditional: oppLegals.length === 1, expectedNextFens: expectedBoards });
+            }
+        }
+
+        function scheduleOppTurnPrecompute(oppFen) {
+            cancelOppTurnPrecompute();
+            if ((settings.localPerfPreset || "standard") === "low") return;
+            if (!oppFen || isStartPosFen(oppFen) || isPuzzlePage() || !isLiveGameActive() || !isAutoMoveOn() || isUserTurn(getActiveGame())) return;
+
+            if (settings.searchMoves?.trim()) return;
+            if (!settings.autoPremove && !(settings.autoHover && isSimMouseOn())) return;
+            if (state._premovePlaced || state._premovePending || state._pmAttemptedOppFen === oppFen || hasActivePremove(getActiveBoardEl())) return;
+            state._precomputeScheduledFen = oppFen;
+            const gen = state._precomputeGen;
+            const clksNow = getClockTimesMs(getActiveGame(), oppFen);
+            const oppSideNow = (oppFen.split(" ")[1] || "w");
+            const myMsNow = clksNow ? (oppSideNow === "w" ? clksNow.bMs : clksNow.wMs) : 60000;
+            const fastStart = Boolean(settings.scrambleMode && clksNow && myMsNow <= getScrambleConfig().threshMs);
+            if (fastStart) {
+                runOppTurnPrecompute(oppFen, gen);
+            } else {
+                setTimeout(() => {
+                    if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
+                    runOppTurnPrecompute(oppFen, gen);
+                }, 45);
+            }
+        }
+
+        Object.assign(exports, {
+            cancelOppTurnPrecompute,
+            probeLocalSfPrecompute,
+            probeGraderPrecompute,
+            probeMaiaPrecompute,
+            probeCloudPrecompute,
+            runOppTurnPrecompute,
+            scheduleOppTurnPrecompute
+        });
+    });
+
+    // --- module: automation/move-executor.js ---
+    __BC.define("automation/move-executor.js", function (module, exports, require) {
+        const { RT } = require("core/runtime.js");
+        const { state, settings } = require("core/state.js");
+        const { _pageWin, sfDbg, isCgSite, isMobileDevice, isPuzzlePage, isAutoRunOn, isSimMouseOn, getActiveGame, isBoardFlipped } = require("core/config.js");
+        const { _wsState, _cgDocMoves, _cgDocUps, _cgDocTouchEnds } = require("hooks/ws-capture.js");
+        const { getRawBoardFEN, sanitizeFEN } = require("chess/board-fen.js");
+        const { readRawClocks } = require("analysis/clocks.js");
+        const { Visuals } = require("visuals/visual-manager.js");
+        const { SimCursor } = require("visuals/sim-cursor.js");
+        const { PromoVisual } = require("visuals/grade-promo-visuals.js");
+        const { getScrambleConfig, isUserTurn } = require("analysis/dispatch.js");
+        const { dispatchCurvedMouseSteps, watchCgPromoChoice, dismissStaleCcPromo, deselectBoardSelection, cancelHoverMove, completeHoverDrop, isStartPosFen, isPremoveBlockingTurn, hasActivePremove } = require("automation/hover-premove.js");
+
+        function playCgDomClickMove(move, curved = false, onFinished = null) {
+            const boardEl = document.querySelector(".puzzle__board cg-board, .puz-board cg-board, .storm__board cg-board, .racer__board cg-board, .round__app__board cg-board, cg-board");
+            if (!boardEl) {
+                sfDbg("CG_CLICK_NO_BOARD", { move, curved });
+                return false;
+            }
+            const rect = boardEl.getBoundingClientRect();
+            if (!rect.width || !rect.height) return false;
+            const flipped = isBoardFlipped(boardEl);
+            const sqW = rect.width / 8, sqH = rect.height / 8;
+            const sqCenter = (sq, jitter = false) => {
+                const f = sq.charCodeAt(0) - 97, r = parseInt(sq[1], 10) - 1;
+                const col = flipped ? (7 - f) : f;
+                const row = flipped ? r : (7 - r);
+                const jx = jitter ? ((Math.random() + Math.random()) * 0.5 - 0.5) * sqW * 0.44 : 0;
+                const jy = jitter ? ((Math.random() + Math.random()) * 0.5 - 0.5) * sqH * 0.44 : 0;
+                return { x: rect.left + (col + 0.5) * sqW + jx, y: rect.top + (row + 0.5) * sqH + jy };
+            };
+            const fallbackStart = { x: rect.left + rect.width * (0.42 + Math.random() * 0.16), y: rect.top + rect.height * (0.42 + Math.random() * 0.16) };
+            const candStart = state._simMouse || state._lastMouse;
+            const curStart = (candStart && Number.isFinite(candStart.x) && Number.isFinite(candStart.y)) ? candStart : fallbackStart;
+            const isScr = Boolean(state.searchTrace?.isScramble);
+            const a = curved ? (SimCursor.sqToClientPt(move.slice(0, 2), 0.52, curStart, isScr) || sqCenter(move.slice(0, 2), true)) : sqCenter(move.slice(0, 2), false);
+            const b = curved ? (SimCursor.sqToClientPt(move.slice(2, 4), 0.52, a, isScr) || sqCenter(move.slice(2, 4), true)) : sqCenter(move.slice(2, 4), false);
+            const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+            const beforeSnap = getRawBoardFEN();
+            const startGen = state._pzSearchGen;
+            const ME = _pageWin.MouseEvent || MouseEvent;
+            const pageDoc = _pageWin.document || document;
+
+            const fireTrusted = (target, evObj) => {
+                RT.syntheticActive = true;
+                try { target.dispatchEvent(evObj); } finally { RT.syntheticActive = false; }
+            };
+
+            const mkMouse = (type, x, y, btns, bubble = false) => {
+                const ev = new ME(type, SimCursor.makeMouseInit(x, y, btns, bubble));
+                ev._sfSim = true;
+                return ev;
+            };
+
+            const isSelVisible = () => {
+                const selEl = boardEl.querySelector("square.selected");
+                return Boolean(selEl && selEl.style.display !== "none" && getComputedStyle(selEl).display !== "none");
+            };
+
+            const dispatchCgDoc = (list, evObj) => {
+                if (Array.isArray(list) && list.length) {
+                    RT.syntheticActive = true;
+                    try {
+                        for (const fn of list.slice()) {
+                            try { fn.call(pageDoc, evObj); } catch (_) {}
+                        }
+                    } finally {
+                        RT.syntheticActive = false;
+                    }
+                    return true;
+                }
+                return false;
+            };
+
+            const fireCgUp = (x, y) => {
+                const upEv = mkMouse("mouseup", x, y, 0, false);
+                if (!dispatchCgDoc(_cgDocUps, upEv)) fireTrusted(pageDoc, upEv);
+            };
+
+            const fireCgMove = (x, y, btns = 1) => {
+                const mvEv = mkMouse("mousemove", x, y, btns, false);
+                if (!dispatchCgDoc(_cgDocMoves, mvEv)) fireTrusted(pageDoc, mvEv);
+            };
+
+            const watchPromo = () => {
+                if (move.length <= 4) return;
+                const pMap = { q: "queen", r: "rook", b: "bishop", n: "knight" };
+                const role = pMap[move[4].toLowerCase()] || "queen";
+                let tries = 0;
+                const pollPromo = () => {
+                    const choice = document.querySelector(`#promotion-choice piece.${role}, .promotion-choice piece.${role}`);
+                    if (choice) {
+                        const cr = choice.getBoundingClientRect();
+                        const cx = cr.left + cr.width / 2, cy = cr.top + cr.height / 2;
+                        fireTrusted(choice, mkMouse("mousedown", cx, cy, 1, true));
+                        fireTrusted(choice, mkMouse("mouseup", cx, cy, 0, true));
+                        fireTrusted(choice, mkMouse("click", cx, cy, 0, true));
+                        return;
+                    }
+                    if (++tries < 30) setTimeout(pollPromo, 40);
+                };
+                setTimeout(pollPromo, 30);
+            };
+
+            if (curved) {
+                const preDist = Math.hypot(a.x - curStart.x, a.y - curStart.y);
+                const dragDist = Math.hypot(b.x - a.x, b.y - a.y);
+                const fitts = (d, base, slope) => base + slope * Math.log2(1 + (Number.isFinite(d) ? d : 120) / Math.max(24, sqW));
+                const scrSpeedJit = Math.max(0.84, Math.min(1.18, SimCursor._logNorm(1.0, 0.10)));
+                const preMs = isScr
+                    ? Math.min(70, Math.max(14, preDist / 4.8)) * scrSpeedJit
+                    : Math.max(46, preDist / 1.85, fitts(preDist, 52, 42)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14)));
+                const dragMs = isScr
+                    ? Math.min(78, Math.max(16, dragDist / 4.5)) * scrSpeedJit
+                    : Math.max(56, dragDist / 1.75, fitts(dragDist, 60, 48)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14)));
+                const dwellMs = Math.round((isScr ? (4 + Math.random() * 5) : Math.min(72, Math.max(15, SimCursor._logNorm(29, 0.38)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
+                const relMs = isScr ? Math.round(3 + Math.random() * 4) : Math.round(Math.min(62, Math.max(12, SimCursor._logNorm(24, 0.40))));
+                const useClickClick = !isScr && !isSelVisible() && dragDist > sqW * 1.2 && Math.random() < 0.24;
+                const pressSlip = (pt) => ({
+                    x: pt.x + (0.4 + Math.random() * 1.4) * SimCursor._handSide,
+                    y: pt.y + (0.6 + Math.random() * 1.6)
+                });
+                let cgDoneSent = false;
+                let cgWatchdog = 0;
+                const finishCgOnce = () => {
+                    if (cgDoneSent) return;
+                    cgDoneSent = true;
+                    if (cgWatchdog) { clearTimeout(cgWatchdog); cgWatchdog = 0; }
+                    if (onFinished) onFinished();
+                };
+                sfDbg("CG_CLICK_CURVED_START", { move, preMs: Math.round(preMs), dragMs: Math.round(dragMs), useClickClick, cgMovesHooks: _cgDocMoves.length, cgUpsHooks: _cgDocUps.length });
+                cgWatchdog = setTimeout(() => {
+                    if (!cgDoneSent) {
+                        sfDbg("CG_CLICK_WATCHDOG_FIRED", { move });
+                        SimCursor.setDragging(false);
+                        SimCursor.active = false;
+                        finishCgOnce();
+                    }
+                }, Math.round(preMs + dragMs + 900));
+
+                SimCursor.setDragging(false);
+                dispatchCurvedMouseSteps(curStart, a, preMs,
+                    (x, y) => fireTrusted(boardEl, mkMouse("mousemove", x, y, 0, true)),
+                    () => {
+                        if (!isSimMouseOn()) { finishCgOnce(); return; }
+                        if (isSelVisible()) deselectBoardSelection(boardEl);
+                        if (useClickClick) {
+                            const aClick = pressSlip(a);
+                            SimCursor.setDragging(true);
+                            fireTrusted(boardEl, mkMouse("mousedown", a.x, a.y, 1, true));
+                            setTimeout(() => {
+                                fireCgUp(aClick.x, aClick.y);
+                                SimCursor.setDragging(false);
+                                state._simMouse = { x: aClick.x, y: aClick.y, at: performance.now() };
+                                SimCursor.move(aClick.x, aClick.y, false);
+                                if (!isSimMouseOn()) { finishCgOnce(); return; }
+                                const midGap = Math.round(Math.min(145, Math.max(48, SimCursor._logNorm(82, 0.28))));
+                                setTimeout(() => {
+                                    if (!isSimMouseOn()) { finishCgOnce(); return; }
+                                    dispatchCurvedMouseSteps(aClick, b, dragMs * 0.92,
+                                        (x, y) => fireTrusted(boardEl, mkMouse("mousemove", x, y, 0, true)),
+                                        () => {
+                                            setTimeout(() => {
+                                                if (!isSimMouseOn()) { finishCgOnce(); return; }
+                                                const bClick = pressSlip(b);
+                                                SimCursor.setDragging(true);
+                                                fireTrusted(boardEl, mkMouse("mousedown", b.x, b.y, 1, true));
+                                                setTimeout(() => {
+                                                    fireCgUp(bClick.x, bClick.y);
+                                                    SimCursor.setDragging(false);
+                                                    SimCursor.active = false;
+                                                    SimCursor.coastFrom(bClick, bClick.x - aClick.x, bClick.y - aClick.y);
+                                                    watchPromo();
+                                                    finishCgOnce();
+                                                }, Math.round(14 + Math.random() * 24));
+                                            }, relMs);
+                                        },
+                                        () => {
+                                            SimCursor.setDragging(false);
+                                            SimCursor.active = false;
+                                            finishCgOnce();
+                                        }
+                                    );
+                                }, midGap);
+                            }, Math.round(16 + Math.random() * 26));
+                            return;
+                        }
+                        SimCursor.setDragging(true);
+                        fireTrusted(boardEl, mkMouse("mousedown", a.x, a.y, 1, true));
+                        const aSlip = pressSlip(a);
+                        setTimeout(() => {
+                            if (!isSimMouseOn()) {
+                                fireCgUp(a.x, a.y);
+                                SimCursor.setDragging(false);
+                                SimCursor.active = false;
+                                finishCgOnce();
+                                return;
+                            }
+                            fireCgMove(aSlip.x, aSlip.y, 1);
+                            dispatchCurvedMouseSteps(aSlip, b, dragMs,
+                                (x, y) => fireCgMove(x, y, 1),
+                                () => {
+                                    setTimeout(() => {
+                                        const bSlip = isScr ? b : { x: b.x + SimCursor._gauss() * 0.7, y: b.y + 0.4 + Math.random() * 0.8 };
+                                        fireCgUp(bSlip.x, bSlip.y);
+                                        SimCursor.setDragging(false);
+                                        SimCursor.active = false;
+                                        SimCursor.coastFrom(bSlip, bSlip.x - a.x, bSlip.y - a.y);
+                                        watchPromo();
+                                        finishCgOnce();
+                                    }, relMs);
+                                },
+                                () => {
+                                    fireCgUp(a.x, a.y);
+                                    SimCursor.setDragging(false);
+                                    SimCursor.active = false;
+                                    finishCgOnce();
+                                }
+                            );
+                        }, dwellMs);
+                    },
+                    () => {
+                        SimCursor.setDragging(false);
+                        SimCursor.active = false;
+                        finishCgOnce();
+                    }
+                );
+                return true;
+            }
+
+            const fireCgTouchTap = (x, y) => {
+                if (!isMobileDevice() || typeof _pageWin.Touch !== "function" && typeof Touch !== "function") return;
+                try {
+                    const TouchCtor = _pageWin.Touch || Touch;
+                    const TouchEvtCtor = _pageWin.TouchEvent || TouchEvent;
+                    const tObj = new TouchCtor({
+                        identifier: Date.now() % 10000,
+                        target: boardEl,
+                        clientX: x,
+                        clientY: y,
+                        pageX: x + window.scrollX,
+                        pageY: y + window.scrollY,
+                        screenX: x,
+                        screenY: y
+                    });
+                    const ts = new TouchEvtCtor("touchstart", { bubbles: true, cancelable: true, composed: true, touches: [tObj], targetTouches: [tObj], changedTouches: [tObj] });
+                    const te = new TouchEvtCtor("touchend", { bubbles: true, cancelable: true, composed: true, touches: [], targetTouches: [], changedTouches: [tObj] });
+                    ts._sfSim = true; te._sfSim = true;
+                    fireTrusted(boardEl, ts);
+                    if (Array.isArray(_cgDocTouchEnds) && _cgDocTouchEnds.length) {
+                        RT.syntheticActive = true;
+                        try { for (const fn of _cgDocTouchEnds.slice()) { try { fn.call(pageDoc, te); } catch (_) {} } } finally { RT.syntheticActive = false; }
+                    } else {
+                        fireTrusted(pageDoc, te);
+                    }
+                } catch (_) {}
+            };
+
+            const runInstantClickMove = () => {
+                if (isSelVisible()) {
+                    fireTrusted(boardEl, mkMouse("mousedown", a.x, a.y, 1, false));
+                    fireCgUp(a.x, a.y);
+                    if (!isSelVisible()) {
+                        fireTrusted(boardEl, mkMouse("mousedown", a.x, a.y, 1, false));
+                        fireCgUp(a.x, a.y);
+                    }
+                } else {
+                    fireTrusted(boardEl, mkMouse("mousedown", a.x, a.y, 1, false));
+                    fireCgUp(a.x, a.y);
+                    if (isMobileDevice() && !isSelVisible()) fireCgTouchTap(a.x, a.y);
+                }
+                fireTrusted(boardEl, mkMouse("mousedown", b.x, b.y, 1, false));
+                fireCgUp(b.x, b.y);
+                if (isMobileDevice() && isSelVisible()) fireCgTouchTap(b.x, b.y);
+            };
+
+            const runTimerDragFallback = () => {
+                if (document.querySelector("#promotion-choice, .promotion-choice")) return;
+                if (state._pzSearchGen !== startGen || getRawBoardFEN() !== beforeSnap || !isUserTurn(getActiveGame())) return;
+                fireTrusted(boardEl, mkMouse("mousedown", a.x, a.y, 1, false));
+                setTimeout(() => {
+                    fireCgMove(mid.x, mid.y);
+                    fireCgMove(b.x, b.y);
+                    setTimeout(() => {
+                        fireCgUp(b.x, b.y);
+                    }, 12);
+                }, 12);
+            };
+
+            runInstantClickMove();
+            setTimeout(runTimerDragFallback, document.hidden ? 1150 : 120);
+            watchPromo();
+            return true;
+        }
+
+        function playMove(move, isManual = false) {
+            SimCursor.abortAttempt();
+            SimCursor._preAimGen = (SimCursor._preAimGen || 0) + 1;
+            SimCursor._preAimedFen = "";
+            if (state._autoMoveTimerId) {
+                clearTimeout(state._autoMoveTimerId);
+                state._autoMoveTimerId = null;
+            }
+            const game = getActiveGame();
+            if (!game || !isUserTurn(game)) {
+                sfDbg("PLAY_ABORT_NOT_TURN", { move, isManual, hasGame: Boolean(game), userTurn: game ? isUserTurn(game) : false });
+                return;
+            }
+            if (state._hoverState) {
+                if (state._hoverState.move.slice(0, 4) === move.slice(0, 4)) {
+                    completeHoverDrop(move);
+                    return;
+                }
+                cancelHoverMove();
+            }
+            const from = move.substring(0, 2), to = move.substring(2, 4);
+            const currentRaw = getRawBoardFEN();
+            const preFen = currentRaw ? sanitizeFEN(currentRaw) : "";
+            if (preFen && state.lastSentFEN && preFen.split(" ")[0] !== state.lastSentFEN.split(" ")[0]) {
+                state.currentBestMove = null;
+                state.lastSanitizedBoardFEN = "";
+                return;
+            }
+            const isPz = isPuzzlePage();
+            if (!isPz) {
+                if (!isManual && isPremoveBlockingTurn()) return;
+                if (isStartPosFen(preFen)) {
+                    const spPending = Boolean(state._attemptedStartPosMove && state._startPosPlayAt && (performance.now() - state._startPosPlayAt) < 2200);
+                    if (spPending && !isManual) return;
+                    state._attemptedStartPosMove = true;
+                    state._startPosPlayAt = performance.now();
+                }
+                state._lastPlayMoveAt = performance.now();
+            }
+
+            if (isCgSite()) {
+                const legals = typeof game.getLegalMoves === "function" ? game.getLegalMoves() : [];
+                const hasPromoChoice = legals.some(m => m.from === from && m.to === to && m.promotion);
+                const promotion = hasPromoChoice ? (move.length > 4 ? move.substring(4, 5).toLowerCase() : "q") : "";
+                const uci = from + to + promotion;
+                const match = legals.find(m => m.from === from && m.to === to && (!promotion || m.promotion === promotion));
+                if (legals.length && !match) {
+                    state.currentBestMove = null;
+                    state.lastSanitizedBoardFEN = "";
+                    return;
+                }
+                if (isPz) {
+                    const pzPreFen = state.lastSentFEN;
+                    state._pzLastPlayAt = performance.now();
+                    state._pzMoveLockUntil = state._pzLastPlayAt + 480;
+                    state._pzAttemptedMove = { fen: pzPreFen, move: uci, at: state._pzLastPlayAt };
+                    Visuals.onMovePlayed();
+                    state.currentBestMove = null;
+                    state.pendingManualMove = false;
+                    playCgDomClickMove(uci);
+                    setTimeout(() => {
+                        if (!isPuzzlePage() || !isAutoRunOn()) return;
+                        if (document.querySelector("#promotion-choice, .promotion-choice")) return;
+                        const nowRaw = getRawBoardFEN();
+                        if (nowRaw && sanitizeFEN(nowRaw) === pzPreFen && isUserTurn(getActiveGame())) {
+                            state.lastSanitizedBoardFEN = "";
+                        }
+                    }, 550);
+                    return;
+                }
+                const sendViaWs = (attempt = 0) => {
+                    if (!isUserTurn(getActiveGame()) || isPremoveBlockingTurn()) {
+                        sfDbg("WS_SEND_ABORT", { uci, attempt, userTurn: isUserTurn(getActiveGame()), pm: isPremoveBlockingTurn() });
+                        return;
+                    }
+                    const liveRaw = getRawBoardFEN();
+                    if (liveRaw && sanitizeFEN(liveRaw).split(" ")[0] !== state.lastSentFEN.split(" ")[0]) {
+                        sfDbg("WS_SEND_BOARD_CHANGED", { uci });
+                        return;
+                    }
+                    if (_wsState.liveWs && _wsState.liveWs.readyState === 1) {
+                        _wsState.ack = (_wsState.ack || 0) + 1;
+                        sfDbg("WS_SEND_MOVE", { uci, ack: _wsState.ack, wsUrl: _wsState.liveWs.url });
+                        _wsState.liveWs.send(JSON.stringify({ t: "move", d: { u: uci, a: _wsState.ack } }));
+                    } else if (attempt < 6) {
+                        setTimeout(() => sendViaWs(attempt + 1), 80);
+                    } else if (!isPremoveBlockingTurn()) {
+                        sfDbg("WS_UNAVAILABLE_FALLBACK_CLICK", { uci, hasWs: Boolean(_wsState.liveWs), readyState: _wsState.liveWs?.readyState });
+                        playCgDomClickMove(uci, false);
+                    }
+                };
+                Visuals.onMovePlayed();
+                state.currentBestMove = null;
+                state.pendingManualMove = false;
+                const myClocksCg = isSimMouseOn() ? readRawClocks(game) : null;
+                const myRemCg = myClocksCg ? ((state.playingAs === 2 || preFen.split(" ")[1] === "b") ? myClocksCg.bMs : myClocksCg.wMs) : 60000;
+                const scrCfgCg = state.searchTrace?.isScramble ? getScrambleConfig() : null;
+                const instantScrCg = Boolean(scrCfgCg && (settings.scramblePremoveMode === "fullsend" || (scrCfgCg.minMs <= 0 && (scrCfgCg.maxMs <= 150 || (parseFloat(state.calculatedDelay) || 0) <= 0.06))));
+                if (isSimMouseOn() && !isMobileDevice() && !document.hidden && myRemCg >= 2000 && !instantScrCg) {
+                    state._playMoveInFlight = performance.now();
+                    const started = playCgDomClickMove(uci, true, () => {
+                        setTimeout(() => {
+                            state._playMoveInFlight = 0;
+                            if (document.querySelector("#promotion-choice, .promotion-choice")) {
+                                watchCgPromoChoice(uci);
+                                return;
+                            }
+                            if (isPremoveBlockingTurn()) return;
+                            const nowRaw = getRawBoardFEN();
+                            if (!state.isBrowsingHistory && nowRaw && preFen && sanitizeFEN(nowRaw).split(" ")[0] === preFen.split(" ")[0] && isUserTurn(getActiveGame())) {
+                                sendViaWs();
+                                setTimeout(() => {
+                                    const r2 = getRawBoardFEN();
+                                    if (r2 && preFen && !isPremoveBlockingTurn() && sanitizeFEN(r2).split(" ")[0] === preFen.split(" ")[0] && isUserTurn(getActiveGame())) {
+                                        state.lastSanitizedBoardFEN = "";
+                                    }
+                                }, scrCfgCg ? 120 : 260);
+                            }
+                        }, scrCfgCg ? 40 : 180);
+                    });
+                    if (started) return;
+                    state._playMoveInFlight = 0;
+                }
+
+                sendViaWs();
+                return;
+            }
+            if (typeof game.getLegalMoves === "function") {
+                const wantPromo = move.length > 4 ? move.substring(4, 5).toLowerCase() : "";
+                const legals = game.getLegalMoves();
+                const m = legals.find(x => x.from === from && x.to === to && (!wantPromo || !x.promotion || x.promotion === wantPromo));
+                if (m) {
+                    if (isPz) {
+                        state._pzLastPlayAt = performance.now();
+                        state._pzMoveLockUntil = state._pzLastPlayAt + 340;
+                        state._pzAttemptedMove = { fen: state.lastSentFEN, move: from + to + wantPromo, at: state._pzLastPlayAt };
+                    }
+                    Visuals.onMovePlayed();
+                    state.currentBestMove = null;
+                    state.pendingManualMove = false;
+                    const myClocksCc = (!isPz && isSimMouseOn()) ? readRawClocks(game) : null;
+                    const myRemCc = myClocksCc ? ((state.playingAs === 2 || preFen.split(" ")[1] === "b") ? myClocksCc.bMs : myClocksCc.wMs) : 60000;
+                    const scrCfgCc = state.searchTrace?.isScramble ? getScrambleConfig() : null;
+                    const lowClockSkipDrag = isMobileDevice() || myRemCc < 2000 || Boolean(scrCfgCc && (myRemCc <= 8000 || settings.scramblePremoveMode === "fullsend" || (scrCfgCc.minMs <= 0 && (scrCfgCc.maxMs <= 150 || (parseFloat(state.calculatedDelay) || 0) <= 0.06))));
+                    const useCurvedCc = Boolean(!isPz && isSimMouseOn() && !document.hidden && !lowClockSkipDrag && state.board);
+                    const payload = { ...m, animate: Boolean(useCurvedCc && !state.searchTrace?.isScramble), userGenerated: true };
+                    if (m.promotion || wantPromo) payload.promotion = wantPromo || m.promotion || "q";
+                    if (useCurvedCc) {
+                        const rect = state.board.getBoundingClientRect();
+                        if (rect.width > 0 && rect.height > 0) {
+                            const flipped = isBoardFlipped(state.board);
+                            const sqW = rect.width / 8, sqH = rect.height / 8;
+                            const fallbackStart = { x: rect.left + rect.width * (0.42 + Math.random() * 0.16), y: rect.top + rect.height * (0.42 + Math.random() * 0.16) };
+                            const candStart = state._simMouse || state._lastMouse;
+                            const curStart = (candStart && Number.isFinite(candStart.x) && Number.isFinite(candStart.y)) ? candStart : fallbackStart;
+                            const isScr = Boolean(state.searchTrace?.isScramble);
+                            const sqPt = (sq, fromRef) => {
+                                const p = SimCursor.sqToClientPt(sq, 0.52, fromRef, isScr);
+                                if (p) return p;
+                                const f = sq.charCodeAt(0) - 97, r = parseInt(sq[1], 10) - 1;
+                                const col = flipped ? (7 - f) : f;
+                                const row = flipped ? r : (7 - r);
+                                return { x: rect.left + (col + 0.5) * sqW, y: rect.top + (row + 0.5) * sqH };
+                            };
+                            const a = sqPt(from, curStart), b = sqPt(to, a);
+                            const preDist = Math.hypot(a.x - curStart.x, a.y - curStart.y);
+                            const dragDist = Math.hypot(b.x - a.x, b.y - a.y);
+                            const fitts = (d, base, slope) => base + slope * Math.log2(1 + (Number.isFinite(d) ? d : 120) / Math.max(24, sqW));
+                            const scrSpeedJit = Math.max(0.84, Math.min(1.18, SimCursor._logNorm(1.0, 0.10)));
+                            const preMs = isScr
+                                ? Math.min(70, Math.max(14, preDist / 4.8)) * scrSpeedJit
+                                : Math.max(46, preDist / 1.85, fitts(preDist, 52, 42)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14)));
+                            const dragMs = isScr
+                                ? Math.min(78, Math.max(16, dragDist / 4.5)) * scrSpeedJit
+                                : Math.max(56, dragDist / 1.75, fitts(dragDist, 60, 48)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14)));
+                            const dwellMs = Math.round((isScr ? (4 + Math.random() * 5) : Math.min(72, Math.max(15, SimCursor._logNorm(29, 0.38)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
+                            const relMs = isScr ? Math.round(3 + Math.random() * 4) : Math.round(Math.min(62, Math.max(12, SimCursor._logNorm(24, 0.40))));
+                            const useClickClick = !isScr && dragDist > sqW * 1.2 && Math.random() < 0.24;
+                            const ME = _pageWin.MouseEvent || MouseEvent;
+                            const PE = _pageWin.PointerEvent || PointerEvent;
+                            const fireMove = (target, x, y, btns = 0) => {
+                                try {
+                                    const init = SimCursor.makeMouseInit(x, y, btns, true);
+                                    if (typeof PE === "function") {
+                                        const pe = new PE("pointermove", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
+                                        pe._sfSim = true;
+                                        target.dispatchEvent(pe);
+                                    }
+                                    const me = new ME("mousemove", init);
+                                    me._sfSim = true;
+                                    target.dispatchEvent(me);
+                                } catch (_) {}
+                            };
+                            let ccMoveDone = false;
+                            const finishCcMove = (endPt) => {
+                                if (ccMoveDone) return;
+                                ccMoveDone = true;
+                                state._playMoveInFlight = 0;
+                                SimCursor.setDragging(false);
+                                SimCursor.active = false;
+                                const liveG = getActiveGame();
+                                const liveRaw = getRawBoardFEN();
+                                if (liveG && isUserTurn(liveG) && !hasActivePremove(state.board) && (!liveRaw || !preFen || sanitizeFEN(liveRaw).split(" ")[0] === preFen.split(" ")[0])) {
+                                    if (PromoVisual.findContainers().length > 0) dismissStaleCcPromo();
+                                    try { liveG.move(payload); } catch (_) {}
+                                    if (!isStartPosFen(preFen)) {
+                                        setTimeout(() => {
+                                            const rChk = getRawBoardFEN();
+                                            const gChk = getActiveGame();
+                                            if (gChk && isUserTurn(gChk) && !hasActivePremove(state.board) && rChk && preFen && sanitizeFEN(rChk).split(" ")[0] === preFen.split(" ")[0]) {
+                                                if (PromoVisual.findContainers().length > 0) dismissStaleCcPromo();
+                                                try { gChk.move(payload); } catch (_) {}
+                                                setTimeout(() => {
+                                                    const rChk2 = getRawBoardFEN();
+                                                    if (rChk2 && preFen && !hasActivePremove(state.board) && sanitizeFEN(rChk2).split(" ")[0] === preFen.split(" ")[0] && isUserTurn(getActiveGame())) {
+                                                        state.lastSanitizedBoardFEN = "";
+                                                    }
+                                                }, isScr ? 75 : 160);
+                                            }
+                                        }, isScr ? 60 : 200);
+                                    }
+                                }
+                                if (endPt) SimCursor.coastFrom(endPt, endPt.x - a.x, endPt.y - a.y);
+                            };
+
+                            const lockFen = state.lastSentFEN;
+                            if (lockFen) state.lastSanitizedBoardFEN = lockFen;
+                            state._playMoveInFlight = performance.now();
+                            SimCursor.setDragging(false);
+                            dispatchCurvedMouseSteps(curStart, a, preMs,
+                                (x, y) => fireMove(state.board, x, y, 0),
+                                () => {
+                                    if (!isSimMouseOn() || document.hidden) { finishCcMove(b); return; }
+                                    if (useClickClick) {
+                                        const aClick = { x: a.x + (0.4 + Math.random() * 1.4) * SimCursor._handSide, y: a.y + (0.6 + Math.random() * 1.6) };
+                                        SimCursor.setDragging(true);
+                                        setTimeout(() => {
+                                            SimCursor.setDragging(false);
+                                            fireMove(state.board, aClick.x, aClick.y, 0);
+                                            if (!isSimMouseOn() || document.hidden) { finishCcMove(b); return; }
+                                            const midGap = Math.round(Math.min(145, Math.max(48, SimCursor._logNorm(82, 0.28))));
+                                            setTimeout(() => {
+                                                if (!isSimMouseOn() || document.hidden) { finishCcMove(b); return; }
+                                                dispatchCurvedMouseSteps(aClick, b, dragMs * 0.92,
+                                                    (x, y) => fireMove(state.board, x, y, 0),
+                                                    () => {
+                                                        setTimeout(() => {
+                                                            if (!isSimMouseOn() || document.hidden) { finishCcMove(b); return; }
+                                                            SimCursor.setDragging(true);
+                                                            setTimeout(() => finishCcMove(b), Math.round(14 + Math.random() * 24));
+                                                        }, relMs);
+                                                    },
+                                                    () => finishCcMove(b)
+                                                );
+                                            }, midGap);
+                                        }, Math.round(16 + Math.random() * 26));
+                                        return;
+                                    }
+                                    SimCursor.setDragging(true);
+                                    const aSlip = { x: a.x + (0.4 + Math.random() * 1.4) * SimCursor._handSide, y: a.y + (0.6 + Math.random() * 1.6) };
+                                    setTimeout(() => {
+                                        if (!isSimMouseOn() || document.hidden) { finishCcMove(b); return; }
+                                        fireMove(state.board, aSlip.x, aSlip.y, 1);
+                                        dispatchCurvedMouseSteps(aSlip, b, dragMs,
+                                            (x, y) => fireMove(state.board, x, y, 1),
+                                            () => {
+                                                setTimeout(() => {
+                                                    const bSlip = isScr ? b : { x: b.x + SimCursor._gauss() * 0.7, y: b.y + 0.4 + Math.random() * 0.8 };
+                                                    finishCcMove(bSlip);
+                                                }, relMs);
+                                            },
+                                            () => finishCcMove(b)
+                                        );
+                                    }, dwellMs);
+                                },
+                                () => finishCcMove(b)
+                            );
+                            return;
+                        }
+                    }
+                    game.move(payload);
+                    return;
+                } else {
+                    state.currentBestMove = null;
+                    state.lastSanitizedBoardFEN = "";
+                }
+            }
+        }
+
+        Object.assign(exports, {
+            playCgDomClickMove,
+            playMove
+        });
+    });
+
+    // --- module: automation/auto-queue.js ---
+    __BC.define("automation/auto-queue.js", function (module, exports, require) {
+        const { RT } = require("core/runtime.js");
+        const { getEngineById } = require("engines/registry.js");
+        const { state, DEFAULT_SETTINGS, settings } = require("core/state.js");
+        const { hexToRgb, rgbToHsl } = require("core/colors.js");
+        const { CONFIG, isPuzzlePage, isMultiplayerMode, isSupportedScriptPage, getActiveGame } = require("core/config.js");
+        const { lsGet, getSiteKey, SITE_ONLY_KEYS, gmSave, saveSetting, saveModelSetting, MODEL_ONLY_KEYS } = require("core/storage.js");
+        const { getCgDomMoves, isCgGameOver } = require("chess/chessground-adapter.js");
+        const { applyStreamerMode, applyCosmetics } = require("features/cosmetics-streamer.js");
+        const { PieceMods, BoardMods, MouseMods } = require("features/studio-mods.js");
+        const { MusicPlayer } = require("features/music-player.js");
+        const { GameHistory } = require("features/game-history.js");
+        const { OpeningBook } = require("chess/openings-book.js");
+        const { PlayerOpeningBook } = require("chess/player-openings.js");
+        const { Visuals, isLiveGameActive } = require("visuals/visual-manager.js");
+        const { SimCursor } = require("visuals/sim-cursor.js");
+        const { PromoVisual } = require("visuals/grade-promo-visuals.js");
+        const { DefenseVisual } = require("visuals/tactical-overlays.js");
+        const { PV, resetGradeTally, MultiBest } = require("visuals/pv-multibest.js");
+        const { GhostBoard } = require("visuals/ghost-board.js");
+        const { EvalBar } = require("visuals/eval-bar.js");
+        const { sendEngineInitCommands } = require("engines/engine-core.js");
+        const { destroyGraderEngine, initGraderEngine } = require("engines/grader.js");
+        const { formatMoveResult, formatLiveResult } = require("analysis/dispatch.js");
+        const { cancelHoverMove } = require("automation/hover-premove.js");
+        const { cancelOppTurnPrecompute } = require("automation/precompute.js");
+        const applyTheme = (...args) => require("ui/theme.js").applyTheme(...args);
+        const applyMenuPosition = (...args) => require("ui/theme.js").applyMenuPosition(...args);
+        const triggerStartupAnimation = (...args) => require("ui/theme.js").triggerStartupAnimation(...args);
+        const getSiteDefaults = (...args) => require("ui/theme.js").getSiteDefaults(...args);
+        const applyTallyPositionAndSize = (...args) => require("ui/theme.js").applyTallyPositionAndSize(...args);
+        // lazy ref for PANEL_LAYOUT_DEFAULTS from ../ui/theme.js
+        const syncAllUI = (...args) => require("ui/update-ui.js").syncAllUI(...args);
+        const updateUI = (...args) => require("ui/update-ui.js").updateUI(...args);
+        const { tt, applyLanguage } = require("i18n/index.js");
+        const createUI = (...args) => require("ui/create-ui.js").createUI(...args);
+
+        function isAutoQueueBtnReady(el) {
+            if (!el || !el.isConnected) return false;
+            if (el.disabled || el.getAttribute("aria-disabled") === "true" || el.dataset?.disabled === "true" || el.dataset?.loading === "true") return false;
+            const cs = getComputedStyle(el);
+            if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0) return false;
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0;
+        }
+
+        function getAutoQueueDelayMs() {
+            const rawMin = parseFloat(settings.autoQueueMinDelay);
+            const rawMax = parseFloat(settings.autoQueueMaxDelay);
+            const def = Math.max(0.5, parseFloat(settings.autoQueueDelay) || 2);
+            const minS = Math.min(180, Math.max(0.5, Number.isNaN(rawMin) ? def : rawMin));
+            const maxS = Math.min(180, Math.max(minS, Number.isNaN(rawMax) ? minS : rawMax));
+            return Math.round((minS + Math.random() * (maxS - minS)) * 1000);
+        }
+
+        function setAutoQueuePlayedCount(cnt) {
+            state.autoQueuePlayedCount = Math.max(0, parseInt(cnt, 10) || 0);
+            gmSave("bot_autoQueuePlayedCount", state.autoQueuePlayedCount);
+            updateAutoQueueProgressUI();
+        }
+
+        function updateAutoQueueProgressUI() {
+            const sh = state.shadow;
+            if (!sh) return;
+            const maxG = Math.max(0, parseInt(settings.autoQueueMaxGames, 10) || 0);
+            const cnt = state.autoQueuePlayedCount || 0;
+            const txt = `${cnt} / ${maxG > 0 ? maxG : "∞"}`;
+            const el1 = sh.getElementById("lblQueueProgress");
+            const el2 = sh.getElementById("lblPzQueueProgress");
+            if (el1) el1.textContent = txt;
+            if (el2) el2.textContent = txt;
+        }
+
+        function stopAutoQueueLimitReached() {
+            saveSetting("autoQueue", false);
+            setAutoQueuePlayedCount(0);
+            gmSave("bot_pendingRematchPath", "");
+            state._pendingRematchGameKey = null;
+            if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
+            if (state._rematchReqTimeout) { clearTimeout(state._rematchReqTimeout); state._rematchReqTimeout = null; }
+            if (state._rematchAccTimeout) { clearTimeout(state._rematchAccTimeout); state._rematchAccTimeout = null; }
+            if (state.newGameObserver) { state.newGameObserver.disconnect(); state.newGameObserver = null; }
+            if (state.ui?.chkQueue) state.ui.chkQueue.checked = false;
+            if (state.ui?.chkPzQueue) state.ui.chkPzQueue.checked = false;
+            updateAutoQueueProgressUI();
+            updateUI();
+        }
+
+        function checkAutoQueue() {
+            if (!settings.autoQueue || !isMultiplayerMode()) return;
+            const maxGames = Math.max(0, parseInt(settings.autoQueueMaxGames, 10) || 0);
+            const isPz = isPuzzlePage();
+            const isLiveHost = location.hostname.includes("lichess.org");
+
+            if (isLiveHost && !isPz) {
+                let pendingRmPath = "";
+                try { pendingRmPath = GM_getValue("bot_pendingRematchPath") || ""; } catch(_) {}
+                if (!pendingRmPath) pendingRmPath = lsGet("bot_pendingRematchPath", "");
+                if (pendingRmPath && location.pathname !== pendingRmPath) {
+                    if (location.pathname === "/") {
+                        gmSave("bot_pendingRematchPath", "");
+                    } else if (isLiveGameActive()) {
+                        gmSave("bot_pendingRematchPath", "");
+                        setAutoQueuePlayedCount((state.autoQueuePlayedCount || 0) + 1);
+                        if (maxGames > 0 && state.autoQueuePlayedCount >= maxGames) {
+                            stopAutoQueueLimitReached();
+                            return;
+                        }
+                    }
+                }
+            }
+
+            if (state._pendingRematchGameKey) {
+                const curGameKeyNow = isLiveHost
+                    ? location.pathname
+                    : `${location.pathname}|${state._gameSessionSeq || 0}`;
+                const curEnded = isLiveHost
+                    ? (isPz ? Boolean(document.querySelector(".puzzle__feedback.win, .puzzle__feedback.loss, .puzzle__feedback.after, .storm--end, .storm--post, .racer--post, .racer__post, .racer__results")) : isCgGameOver(getCgDomMoves().hasResult))
+                    : Boolean(document.querySelector('.game-result-component, .game-over-modal-content, .daily-game-footer-game-over, [class*="game-over-modal"], [class*="game-over-dialog"], [class*="game-result-"]') || getActiveGame()?.isGameOver?.());
+                if (!curEnded && curGameKeyNow !== state._pendingRematchGameKey && isLiveGameActive()) {
+                    state._pendingRematchGameKey = null;
+                    gmSave("bot_pendingRematchPath", "");
+                    setAutoQueuePlayedCount((state.autoQueuePlayedCount || 0) + 1);
+                    if (maxGames > 0 && state.autoQueuePlayedCount >= maxGames) {
+                        stopAutoQueueLimitReached();
+                        return;
+                    }
+                }
+            }
+
+            if (maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames) {
+                stopAutoQueueLimitReached();
+                return;
+            }
+
+            const recordQueuedMatch = () => {
+                setAutoQueuePlayedCount((state.autoQueuePlayedCount || 0) + 1);
+                if (maxGames > 0 && state.autoQueuePlayedCount >= maxGames) {
+                    stopAutoQueueLimitReached();
+                }
+            };
+
+            const qDelayMs = getAutoQueueDelayMs();
+
+            if (isLiveHost) {
+                if (isPz) {
+                    if (state.queueTimeout) return;
+                    const stormApp = document.querySelector(".storm-app, .storm");
+                    const stormEnded = Boolean(stormApp && !stormApp.classList.contains("storm--play"));
+                    const pzEnded = Boolean(stormEnded || document.querySelector(".puzzle__feedback.win, .puzzle__feedback.loss, .puzzle__feedback.after, .storm--end, .storm--post, .racer--post, .racer__post, .racer__results"));
+                    if (!pzEnded) return;
+                    const findCgPzBtn = () => Array.from(document.querySelectorAll(".puzzle__feedback a, .puzzle__feedback button, .puzzle__controls button, .storm--end a, .storm--end button, .storm--post a, .storm--post button, .storm a.button, .storm button, .racer--post a, .racer--post button, .racer__post a, .racer__post button, .racer__results a, .racer__results button, .racer a.button, .racer button"))
+                        .find(el => isAutoQueueBtnReady(el) && (/continue|next|play again|new racer|new race|new run|rematch|retry|again|weiter|suivant|siguiente|próximo|далее|дальше|ещё|еще|再来|下一|devam|sonraki|التالي/i.test(el.textContent) || (stormEnded && (el.classList.contains("puz-side__control__reload") || el.matches('a[href^="/storm"]'))) || el.matches('.racer__post a.button, .racer--post a.button, a[href^="/racer"]')) && !/skip|hint|solution/i.test(el.textContent));
+                    const sig = `${location.pathname}|${state.lastSeenFEN}`;
+                    if (state._lastAutoQueuedSig === sig || !findCgPzBtn()) return;
+                    state.queueTimeout = setTimeout(() => {
+                        state.queueTimeout = null;
+                        if (!settings.autoQueue || !isMultiplayerMode()) return;
+                        if (maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames) { stopAutoQueueLimitReached(); return; }
+                        const liveBtn = findCgPzBtn();
+                        if (liveBtn) {
+                            state._lastAutoQueuedSig = sig;
+                            liveBtn.click();
+                            recordQueuedMatch();
+                        }
+                    }, qDelayMs);
+                    return;
+                }
+
+                const pathKey = location.pathname;
+                const rmDelayMs = Math.min(60, Math.max(0.3, parseFloat(settings.autoRematchDelay) || 1.5)) * 1000;
+                const effQDelayMs = settings.autoRematch ? Math.max(qDelayMs, rmDelayMs + 800) : qDelayMs;
+                if (settings.autoRematch && state._lastAutoQueuedPath !== pathKey) {
+                    const rmMode = settings.autoRematchMode || "accept";
+                    const findCgRematchBtn = () => Array.from(document.querySelectorAll(".rcontrols .follow-up button.rematch, .rcontrols button.rematch")).find(el => isAutoQueueBtnReady(el) && !el.classList.contains("disabled"));
+                    const hasCgOffer = () => Boolean(document.querySelector(".rcontrols .rematch-decline, .rcontrols button.rematch.glowing, .rcontrols .follow-up .rematch.glowing, .rcontrols .rematch-offer"));
+
+                    if ((rmMode === "accept" || rmMode === "both") && hasCgOffer() && !state._rematchAccTimeout && state._rematchAcceptedKey !== pathKey) {
+                        const rmBtn = findCgRematchBtn();
+                        if (rmBtn) {
+                            state._rematchAccTimeout = setTimeout(() => {
+                                state._rematchAccTimeout = null;
+                                if (location.pathname !== pathKey || !settings.autoQueue || !settings.autoRematch || !isMultiplayerMode()) return;
+                                if (maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames) { stopAutoQueueLimitReached(); return; }
+                                const liveRm = findCgRematchBtn();
+                                if (liveRm && state._rematchAcceptedKey !== pathKey) {
+                                    state._rematchAcceptedKey = pathKey;
+                                    if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
+                                    state._pendingRematchGameKey = null;
+                                    gmSave("bot_pendingRematchPath", "");
+                                    liveRm.click();
+                                    recordQueuedMatch();
+                                }
+                            }, rmDelayMs);
+                        }
+                    }
+                    if ((rmMode === "request" || rmMode === "both") && !hasCgOffer() && !state._rematchReqTimeout && state._rematchRequestedKey !== pathKey) {
+                        const rmBtn = findCgRematchBtn();
+                        if (rmBtn) {
+                            state._rematchReqTimeout = setTimeout(() => {
+                                state._rematchReqTimeout = null;
+                                if (location.pathname !== pathKey || !settings.autoQueue || !settings.autoRematch || !isMultiplayerMode() || state._rematchAcceptedKey === pathKey) return;
+                                if (maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames) { stopAutoQueueLimitReached(); return; }
+                                const liveRm = findCgRematchBtn();
+                                if (!liveRm) return;
+                                if (hasCgOffer()) {
+                                    if (rmMode === "both") {
+                                        state._rematchAcceptedKey = pathKey;
+                                        if (state._rematchAccTimeout) { clearTimeout(state._rematchAccTimeout); state._rematchAccTimeout = null; }
+                                        if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
+                                        state._pendingRematchGameKey = null;
+                                        gmSave("bot_pendingRematchPath", "");
+                                        liveRm.click();
+                                        recordQueuedMatch();
+                                    }
+                                    return;
+                                }
+                                if (state._rematchRequestedKey !== pathKey) {
+                                    state._rematchRequestedKey = pathKey;
+                                    state._pendingRematchGameKey = pathKey;
+                                    gmSave("bot_pendingRematchPath", pathKey);
+                                    liveRm.click();
+                                }
+                            }, rmDelayMs);
+                        }
+                    }
+                }
+
+                if (state.queueTimeout) return;
+                const findCgLiveBtn = () => {
+                    const direct = Array.from(document.querySelectorAll(
+                        '.rcontrols .follow-up button.new-opponent, .rcontrols .follow-up a.new-opponent, .rcontrols .follow-up a[href^="/tournament/"], .rcontrols .follow-up a[href^="/swiss/"], .rcontrols a.fbt[href^="/tournament/"], .rcontrols a.fbt[href^="/swiss/"]'
+                    )).find(isAutoQueueBtnReady);
+                    if (direct) return direct;
+                    return Array.from(document.querySelectorAll(".rcontrols a, .rcontrols button"))
+                        .find(el => isAutoQueueBtnReady(el) && /back to tournament|return to tournament|new opponent/i.test(el.textContent || "")) || null;
+                };
+                const waitCgQMs = (settings.autoRematch && state._rematchRequestedKey === pathKey) ? Math.max(effQDelayMs, rmDelayMs + 5000) : effQDelayMs;
+                if (state._lastAutoQueuedPath === pathKey || !findCgLiveBtn()) return;
+                state.queueTimeout = setTimeout(() => {
+                    state.queueTimeout = null;
+                    if (location.pathname !== pathKey || !settings.autoQueue || !isMultiplayerMode() || state._rematchAccTimeout) return;
+                    if (!isCgGameOver(getCgDomMoves().hasResult) || isLiveGameActive()) return;
+                    if (maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames) { stopAutoQueueLimitReached(); return; }
+                    const liveBtn = findCgLiveBtn();
+                    if (liveBtn) {
+                        state._lastAutoQueuedPath = pathKey;
+                        state._pendingRematchGameKey = null;
+                        gmSave("bot_pendingRematchPath", "");
+                        liveBtn.click();
+                        recordQueuedMatch();
+                    }
+                }, waitCgQMs);
+                return;
+            }
+
+            if (isPz) {
+                if (state.queueTimeout) return;
+                const findCcPzBtn = () => Array.from(document.querySelectorAll('[class*="battle-over"] button, button'))
+                    .find(b => {
+                        if (!isAutoQueueBtnReady(b)) return false;
+                        const txt = (b.innerText || b.textContent || "").toLowerCase().trim();
+                        if (/rematch|revancha|revanche|реванш|rövanş|review|analy|share|^play$/i.test(txt)) return false;
+                        if (b.classList.contains("battle-over-buttons-button") || /battle-over-buttons/i.test(b.className || "")) return true;
+                        return /new battle|play again|try again|next puzzle|nueva batalla|nouveau combat|neues duell|nova batalha|новая битва|yeni savaş/i.test(txt);
+                    });
+                const sig = `${location.pathname}|${state.lastSeenFEN}`;
+                if (state._lastAutoQueuedSig === sig || !findCcPzBtn()) return;
+                state.queueTimeout = setTimeout(() => {
+                    state.queueTimeout = null;
+                    if (!settings.autoQueue || !isMultiplayerMode()) return;
+                    if (maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames) { stopAutoQueueLimitReached(); return; }
+                    const liveBtn = findCcPzBtn();
+                    if (liveBtn) {
+                        state._lastAutoQueuedSig = sig;
+                        liveBtn.click();
+                        recordQueuedMatch();
+                    }
+                }, qDelayMs);
+                return;
+            }
+
+            const gameOver = Boolean(
+                document.querySelector('.game-result-component, .game-over-modal-content, .daily-game-footer-game-over, [class*="game-over-modal"], [class*="game-over-dialog"], [class*="game-result-"], [class*="game-over-buttons"]') ||
+                getActiveGame()?.isGameOver?.()
+            );
+            if (!gameOver) return;
+
+            const gameKey = `${location.pathname}|${state._gameSessionSeq || 0}|${state.lastSeenFEN || ""}`;
+            const ccScopeKey = `${location.pathname}|${state._gameSessionSeq || 0}`;
+            const rmDelayMsCc = Math.min(60, Math.max(0.3, parseFloat(settings.autoRematchDelay) || 1.5)) * 1000;
+            const effCcQDelayMs = settings.autoRematch ? Math.max(qDelayMs, rmDelayMsCc + 800) : qDelayMs;
+
+            if (settings.autoRematch && state._autoQueuedGameKey !== gameKey) {
+                const rmMode = settings.autoRematchMode || "accept";
+                const getCcModalBtns = () => {
+                    const containers = Array.from(document.querySelectorAll(
+                        '[class*="game-over-modal"], [class*="game-over-dialog"], .game-over-modal-shell-container, .game-over-modal-shell-content, .game-over-modal-shell-buttons, .game-over-secondary-actions-row-component, .game-over-modal-content, .game-result-component, [class*="game-over-buttons"], .live-game-buttons-component, [class*="live-game-buttons"]'
+                    ));
+                    const seen = new Set();
+                    const out = [];
+                    for (const c of containers) for (const b of c.querySelectorAll("button")) if (!seen.has(b) && isAutoQueueBtnReady(b)) { seen.add(b); out.push(b); }
+                    return out;
+                };
+                const rematchRe = /\b(rematch|revancha|revanche|реванш|rövanş|rövans|rivincita|rewanż|再戦|재대결|再来一局|إعادة)\b/i;
+                const acceptRe = /(accept.*rematch|rematch.*offer|aceptar.*revancha|accepter.*revanche|revancha.*ofrecida|revanche.*angeboten|принять.*реванш|rövanş.*kabul|接受再战)/i;
+                const exclRmRe = /decline|cancel|cancelar|annuler|abbrechen|отмена|отменить|отклон|iptal|recusar|rechazar|refuser|ablehnen|reddet|review/i;
+                const findCcAcceptFrom = (list) => {
+                    const hasDec = list.some(b => /decline|reject|rechazar|refuser|ablehnen|recusar|отклон|reddet/i.test(`${b.innerText || ""} ${b.dataset?.cy || ""}`));
+                    return list.find(b => {
+                        const m = `${b.innerText || ""} ${b.getAttribute("aria-label") || ""} ${b.dataset?.cy || ""}`;
+                        if (exclRmRe.test(m)) return false;
+                        return acceptRe.test(m) || (hasDec && rematchRe.test(m));
+                    }) || null;
+                };
+                const findCcRequestFrom = (list) => list.find(b => {
+                    const m = `${b.innerText || ""} ${b.getAttribute("aria-label") || ""} ${b.dataset?.cy || ""}`;
+                    if (exclRmRe.test(m)) return false;
+                    return rematchRe.test(m) || /rematch/i.test(b.dataset?.cy || "");
+                }) || null;
+
+                const btns = getCcModalBtns();
+                const accNow = findCcAcceptFrom(btns);
+                const reqNow = findCcRequestFrom(btns);
+
+                if ((rmMode === "accept" || rmMode === "both") && accNow && !state._rematchAccTimeout && state._rematchAcceptedKey !== gameKey) {
+                    state._rematchAccTimeout = setTimeout(() => {
+                        state._rematchAccTimeout = null;
+                        if (!settings.autoQueue || !settings.autoRematch || !isMultiplayerMode()) return;
+                        if (maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames) { stopAutoQueueLimitReached(); return; }
+                        const b2 = findCcAcceptFrom(getCcModalBtns());
+                        if (b2 && state._rematchAcceptedKey !== gameKey) {
+                            state._rematchAcceptedKey = gameKey;
+                            if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
+                            state._pendingRematchGameKey = null;
+                            b2.click();
+                            recordQueuedMatch();
+                        }
+                    }, rmDelayMsCc);
+                }
+                if ((rmMode === "request" || rmMode === "both") && !accNow && reqNow && !state._rematchReqTimeout && state._rematchRequestedKey !== gameKey) {
+                    state._rematchReqTimeout = setTimeout(() => {
+                        state._rematchReqTimeout = null;
+                        if (!settings.autoQueue || !settings.autoRematch || !isMultiplayerMode() || state._rematchAcceptedKey === gameKey) return;
+                        if (maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames) { stopAutoQueueLimitReached(); return; }
+                        const listNow = getCcModalBtns();
+                        const offerNow = findCcAcceptFrom(listNow);
+                        if (offerNow) {
+                            if (rmMode === "both") {
+                                state._rematchAcceptedKey = gameKey;
+                                if (state._rematchAccTimeout) { clearTimeout(state._rematchAccTimeout); state._rematchAccTimeout = null; }
+                                if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
+                                state._pendingRematchGameKey = null;
+                                offerNow.click();
+                                recordQueuedMatch();
+                            }
+                            return;
+                        }
+                        const b2 = findCcRequestFrom(listNow);
+                        if (b2 && state._rematchRequestedKey !== gameKey) {
+                            state._rematchRequestedKey = gameKey;
+                            state._pendingRematchGameKey = ccScopeKey;
+                            b2.click();
+                        }
+                    }, rmDelayMsCc);
+                }
+            }
+
+            if (state.queueTimeout) return;
+            const newGameWordRe = /(\bnew\b|play again|\bnuev[oa]s?\b|\bnouve(?:au|lle)s?\b|\bneu(?:e|es|en|er)?\b|\bnov[oa]s?\b|\bnuov[oaie]\b|\bnieuwe?\b|\bnow[ayei]\b|новая|новый|новую|нове|нова|\byeni\b|\bny(?:tt|a|e)?\b|\bnov[áýé]\b|\bnou[ăa]?\b|\búj\b|\buusi\b|\bbaru\b|\bmới\b|新对局|新一局|新游戏|^新\s*\d|新しい|新規|새\s*게임|새\s*대국|جديد|جديدة|नया|नई)/i;
+            const excludeBtnRe = /(rematch|revancha|revanche|реванш|rövanş|rövans|rivincita|rewanż|再戦|재대결|再来一局|إعادة|review|revisión|révision|überprüfung|revisão|обзор|inceleme|analy|share|compartir|partager|teilen|partilhar|поделиться|paylaş|close|cerrar|fermer|schließen|fechar|cancel|cancelar|annuler|abbrechen|отмена|iptal|resign|abort|draw|\bnews\b|\bbot\b|\bcoach\b|\blesson|\bpuzzle|\barchive|\bsetting)/i;
+
+            const findCcLiveBtn = () => {
+                const containers = Array.from(document.querySelectorAll(
+                    '[class*="game-over-modal"], [class*="game-over-dialog"], .game-over-modal-shell-container, .game-over-modal-shell-content, .game-over-modal-shell-buttons, .game-over-secondary-actions-row-component, .game-over-modal-content, .game-result-component, [class*="game-over-buttons"], .live-game-buttons-component, [class*="live-game-buttons"], .daily-game-footer-game-over'
+                ));
+                const seen = new Set();
+                const scopedBtns = [];
+                for (const c of containers) {
+                    for (const b of c.querySelectorAll("button")) {
+                        if (!seen.has(b)) { seen.add(b); scopedBtns.push(b); }
+                    }
+                }
+                const safePool = scopedBtns.length
+                    ? scopedBtns
+                    : Array.from(document.querySelectorAll("button")).filter(b => !b.closest('#sb, nav, .nav-menu-area, [role="tablist"], [class*="sidebar-tabs"]'));
+
+                const readyPool = safePool.filter(b => {
+                    if (!isAutoQueueBtnReady(b)) return false;
+                    if (b.closest('[data-cy="game-over-review-button"]')) return false;
+                    const txt = (b.innerText || b.textContent || "").replace(/\s+/g, " ").trim();
+                    const meta = `${txt} ${b.getAttribute("aria-label") || ""} ${b.dataset?.cy || ""}`;
+                    return !excludeBtnRe.test(meta);
+                });
+
+                const byWord = readyPool.find(b => {
+                    const txt = (b.innerText || b.textContent || "").replace(/\s+/g, " ").trim();
+                    const meta = `${txt} ${b.getAttribute("aria-label") || ""} ${b.dataset?.cy || ""}`;
+                    return newGameWordRe.test(meta) || /new-game|new_game|new-opponent/i.test(b.dataset?.cy || "");
+                });
+                if (byWord) return byWord;
+
+                return readyPool.find(b => {
+                    if (!b.closest('[class*="game-over-buttons"], .game-over-buttons-component, [class*="game-over-modal"]')) return false;
+                    const txt = (b.innerText || b.textContent || "").replace(/\s+/g, " ").trim();
+                    return /\b\d+\s*(?:min|sec|hr|day|m|s|h|dk|мин|сек|分|秒)\b|\b\d+\s*\+\s*\d+\b/i.test(txt);
+                }) || null;
+            };
+
+            const waitCcQMs = (settings.autoRematch && state._rematchRequestedKey === gameKey) ? Math.max(effCcQDelayMs, rmDelayMsCc + 5000) : effCcQDelayMs;
+            if (state._autoQueuedGameKey === gameKey || !findCcLiveBtn()) return;
+            state.queueTimeout = setTimeout(() => {
+                state.queueTimeout = null;
+                if (!settings.autoQueue || !isMultiplayerMode() || state._rematchAccTimeout) return;
+                const stillOver = Boolean(
+                    document.querySelector('.game-result-component, .game-over-modal-content, .daily-game-footer-game-over, [class*="game-over-modal"], [class*="game-over-dialog"], [class*="game-result-"], [class*="game-over-buttons"]') ||
+                    getActiveGame()?.isGameOver?.()
+                );
+                if (!stillOver) return;
+                if (maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames) { stopAutoQueueLimitReached(); return; }
+                const liveBtn = findCcLiveBtn();
+                if (liveBtn) {
+                    state._autoQueuedGameKey = gameKey;
+                    state._pendingRematchGameKey = null;
+                    liveBtn.click();
+                    recordQueuedMatch();
+                }
+            }, waitCcQMs);
+        }
+
+        function toggleAutoQueue() {
+            if (state.newGameObserver) { state.newGameObserver.disconnect(); state.newGameObserver = null; }
+            if (state._aqObsTimer) { clearTimeout(state._aqObsTimer); state._aqObsTimer = null; }
+            if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
+            if (state._rematchReqTimeout) { clearTimeout(state._rematchReqTimeout); state._rematchReqTimeout = null; }
+            if (state._rematchAccTimeout) { clearTimeout(state._rematchAccTimeout); state._rematchAccTimeout = null; }
+            if (!settings.autoQueue) {
+                setAutoQueuePlayedCount(0);
+                gmSave("bot_pendingRematchPath", "");
+                state._pendingRematchGameKey = null;
+            }
+            updateAutoQueueProgressUI();
+            if (settings.autoQueue && document.body) {
+                state.newGameObserver = new MutationObserver(() => {
+                    if (state._aqObsTimer) return;
+                    state._aqObsTimer = setTimeout(() => {
+                        state._aqObsTimer = null;
+                        checkAutoQueue();
+                    }, 260);
+                });
+                state.newGameObserver.observe(document.body, { childList: true, subtree: true });
+                checkAutoQueue();
+            }
+        }
+
+
+        function resetSettings() {
+            // 1. Stop any in-flight search, timers, and clear visuals/markings
+            if (state._autoMoveTimerId) { clearTimeout(state._autoMoveTimerId); state._autoMoveTimerId = null; }
+            if (state._searchCapTimer) { clearTimeout(state._searchCapTimer); state._searchCapTimer = null; state._searchCapDeadline = 0; }
+            if (state.currentCloudRequest) { try { state.currentCloudRequest.abort(); } catch (_) {} state.currentCloudRequest = null; }
+            if (state.isLocalSearching && state.localEngine) { try { state.localEngine.postMessage("stop"); } catch (_) {} }
+            state.isThinking = false;
+            state.isLocalSearching = false;
+            state.pendingManualMove = false;
+            state.currentBestMove = null;
+            state.currentPV = [];
+            state.lastSentFEN = "";
+            state.lastSanitizedBoardFEN = "";
+            state.autoQueuePlayedCount = 0;
+            gmSave("bot_autoQueuePlayedCount", 0);
+            gmSave("bot_pendingRematchPath", "");
+            cancelOppTurnPrecompute();
+            cancelHoverMove();
+            Visuals.removeByType('bestmove');
+            Visuals.removeByType('analysis');
+            PV.clear();
+            GhostBoard.clear();
+            PromoVisual.clear();
+            const board = state.board || document.querySelector(CONFIG.BOARD_SEL);
+            if (board?.game?.markings) {
+                try {
+                    if (typeof board.game.markings.removeAll === 'function') board.game.markings.removeAll();
+                    else if (typeof board.game.markings.clear === 'function') board.game.markings.clear();
+                } catch (_) {}
+            }
+
+            // 2. Reset EvalBar, MultiBest & Move Grading
+            EvalBar.reset();
+            MultiBest.clear();
+            DefenseVisual.clear();
+            SimCursor.hide();
+            destroyGraderEngine();
+            state.lastUserGrade = null;
+            state.lastOppGrade = null;
+            state._chosenDelayMs = 0;
+            state.gradeSnapshots = {};
+            state.gradesByMoveKey = {};
+            state.gradeTally = resetGradeTally();
+            state.gradeBreakdownOpen = false;
+            state.lastCandidates = [];
+            state.activeCloudApi = "chessapi";
+            state.cloudCooldowns = { chessapi: 0, chessvox: 0, sfonline: 0, tablebase: 0 };
+            state.lastCloudSource = "";
+
+            // 3. Forcefully override all settings to DEFAULT_SETTINGS
+            const site = getSiteKey();
+            const siteDefs = getSiteDefaults();
+            Object.keys(DEFAULT_SETTINGS).forEach(k => {
+                const defVal = SITE_ONLY_KEYS.has(k) && siteDefs[k] !== undefined ? siteDefs[k] : DEFAULT_SETTINGS[k];
+                settings[k] = defVal;
+                if (MODEL_ONLY_KEYS.has(k)) {
+                    saveModelSetting(k, defVal, settings.localModelId);
+                } else {
+                    const storageKey = SITE_ONLY_KEYS.has(k) ? `bot_${site}_${k}` : `bot_${k}`;
+                    gmSave(storageKey, defVal);
+                }
+            });
+            if (state.localEngine && state.engineStatus === "ready" && getEngineById(settings.localModelId).format !== "onnx") {
+                sendEngineInitCommands(settings.localModelId);
+            }
+            gmSave(`bot_${site}_menuPosition`, siteDefs.menuPosition);
+            gmSave(`bot_${site}_pX`, "auto");
+            gmSave(`bot_${site}_pY`, "0");
+            ["single", "double", "tabs"].forEach(fmt => {
+                const def = siteDefs.panel[fmt] || require("ui/theme.js").PANEL_LAYOUT_DEFAULTS[fmt];
+                gmSave(`bot_${site}_panelW_${fmt}`, def.w);
+                gmSave(`bot_${site}_panelH_${fmt}`, def.h);
+            });
+            const tDef = siteDefs.tally;
+            gmSave(`bot_${site}_tallyW`, tDef.w);
+            gmSave(`bot_${site}_tallyH`, tDef.h);
+            gmSave(`bot_${site}_tallyX`, tDef.x);
+            gmSave(`bot_${site}_tallyY`, tDef.y);
+            gmSave(`bot_${site}_isMini`, false);
+            gmSave("bot_isMini", false);
+            state.activeMainTab = "engine";
+
+            const hsl = rgbToHsl(...Object.values(hexToRgb(settings.highlightColor)));
+            state.h = hsl.h; state.s = hsl.s; state.l = hsl.l;
+
+            state.calculatedDelay = "0.0";
+            state.uiVisible = true;
+            state._startupAnimDone = true;
+            state.hudEvalTxt = "0.0";
+            state.hudStatus = { text: "Ready", color: "#8b949e" };
+            state.hudMove = "--";
+            state.lastMoveResult = formatMoveResult("Stockfish 19 Lite", "Ready", "--");
+            state.lastLiveResult = formatLiveResult("0.0", { text: "Ready", color: "#8b949e" }, "", "None");
+
+            PlayerOpeningBook.moves = null;
+            PlayerOpeningBook.movesByOp = null;
+            PlayerOpeningBook.loadedKey = "";
+            PlayerOpeningBook.statusState = null;
+
+            // 4. Forcefully destroy and rebuild the UI
+            if (typeof MusicPlayer !== "undefined") MusicPlayer.stop(true);
+
+            if (typeof GameHistory !== "undefined") GameHistory.stopReplay();
+            if (typeof PieceMods !== "undefined") PieceMods.apply();
+            if (typeof BoardMods !== "undefined") BoardMods.apply();
+            if (typeof MouseMods !== "undefined") MouseMods.applyStyle();
+            if (typeof state._applyHiddenPanelItems === "function") state._applyHiddenPanelItems();
+            if (state._simCursorMount) { state._simCursorMount.remove(); state._simCursorMount = null; state._simCursorShadow = null; }
+
+            if (state._shadowMount) { state._shadowMount.remove(); state._shadowMount = null; }
+            RT.sfUiMount = null;
+            RT.sfUiRoot = null;
+            state.shadow = null;
+            state.ui = {};
+
+            createUI();
+            syncAllUI();
+            applyMenuPosition();
+            applyTallyPositionAndSize();
+            applyTheme();
+            applyLanguage();
+            applyStreamerMode();
+            applyCosmetics();
+            const nowSyncMods = performance.now();
+            if (!state._lastModsSyncAt || (nowSyncMods - state._lastModsSyncAt) >= 450) {
+                state._lastModsSyncAt = nowSyncMods;
+                if (typeof PieceMods !== "undefined") PieceMods.sync();
+                if (typeof BoardMods !== "undefined") BoardMods.sync();
+            }
+
+            triggerStartupAnimation();
+
+            const discordToastKey = "bot_discordToastSeen_v1";
+            let discordToastSeen;
+            try { discordToastSeen = GM_getValue(discordToastKey); } catch(_) {}
+            if (discordToastSeen === undefined || discordToastSeen === null) discordToastSeen = lsGet(discordToastKey, false);
+            if (!discordToastSeen && state.ui.discordToast && state.uiVisible) {
+                gmSave(discordToastKey, true);
+                state.ui.discordToast.style.display = "flex";
+                requestAnimationFrame(() => {
+                    requestAnimationFrame(() => {
+                        if (state.ui?.discordToast && state.uiVisible) state.ui.discordToast.classList.add("visible");
+                    });
+                });
+            }
+            if (!isPuzzlePage() && isSupportedScriptPage() && settings.moveGrading) { initGraderEngine(); OpeningBook.ensureLoaded(); }
+            toggleAutoQueue();
+            updateUI();
+        }
+
+        Object.assign(exports, {
+            isAutoQueueBtnReady,
+            getAutoQueueDelayMs,
+            setAutoQueuePlayedCount,
+            updateAutoQueueProgressUI,
+            stopAutoQueueLimitReached,
+            checkAutoQueue,
+            toggleAutoQueue,
+            resetSettings
+        });
+    });
+
+    // --- module: automation/game-transitions.js ---
+    __BC.define("automation/game-transitions.js", function (module, exports, require) {
+        const { state, settings } = require("core/state.js");
+        const { isCgSite, isPuzzlePage, isMultiplayerMode, isAutoMoveOn } = require("core/config.js");
+        const { _wsState } = require("hooks/ws-capture.js");
+        const { fenToBoard64 } = require("chess/board-fen.js");
+        const { ChessMini } = require("chess/chess-mini.js");
+        const { readRawClocks, getClockTimesMs, isValidStandardFen } = require("analysis/clocks.js");
+        const { SoundMods } = require("features/studio-mods.js");
+        const { GameHistory } = require("features/game-history.js");
+        const { Visuals, isLiveGameActive } = require("visuals/visual-manager.js");
+        const { SimCursor } = require("visuals/sim-cursor.js");
+        const { PromoVisual } = require("visuals/grade-promo-visuals.js");
+        const { PV, MultiBest } = require("visuals/pv-multibest.js");
+        const { GhostBoard } = require("visuals/ghost-board.js");
+        const { gmRequest } = require("engines/cache-download.js");
+        const { enqueueGraderFen, syncGradingToViewedState } = require("engines/grader.js");
+        const { getAttackedSquares, getLatestEvalForYou } = require("analysis/human-gradient.js");
+        const { isUserTurn } = require("analysis/dispatch.js");
+        const { getActiveBoardEl, cancelHoverMove, hasActivePremove } = require("automation/hover-premove.js");
+        const { cancelOppTurnPrecompute, scheduleOppTurnPrecompute } = require("automation/precompute.js");
+
+        function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, timelineEntry) {
+            if (trackMove) {
+                const prevParts = prevFen.split(" ");
+                const currParts = clean.split(" ");
+                const myChar = (state.playingAs === 2) ? "b" : "w";
+                if (prevParts[1] === myChar && mvInfo.to) {
+                    state.lastOurFrom = mvInfo.from || (mvInfo.uci ? mvInfo.uci.slice(0, 2) : null);
+                    state.lastOurTo = mvInfo.to;
+                    if (mvInfo.uci) {
+                        if (!Array.isArray(state.recentOurUcis)) state.recentOurUcis = [];
+                        state.recentOurUcis.push(mvInfo.uci);
+                        if (state.recentOurUcis.length > 6) state.recentOurUcis.shift();
+                    }
+                    state.lastOurPostMoveFen = clean;
+                    if (settings.autoSkill && !settings.moveGrading) enqueueGraderFen(clean, true);
+                    const bAfterUs = fenToBoard64(clean);
+                    const sqToIdx = (8 - parseInt(mvInfo.to[1], 10)) * 8 + (mvInfo.to.charCodeAt(0) - 97);
+                    state.ourLastThreatenedSet = bAfterUs ? getAttackedSquares(bAfterUs, sqToIdx) : new Set();
+                } else if (mvInfo.uci) {
+                    state.oppLastTo = mvInfo.to;
+                    state.oppLastUCI = mvInfo.uci;
+                    state.oppLastWasCapture = !!mvInfo.wasCapture;
+                    state.oppPrevBoard64 = fenToBoard64(prevFen);
+                }
+                const moveThinkMs = (typeof state.turnStartedAt === "number") ? Math.max(0, Math.round(nowMs - state.turnStartedAt)) : null;
+                if (prevParts[1] !== currParts[1] && currParts[1] === myChar && typeof state.turnStartedAt === "number") {
+                    const oppElapsed = Math.max(0, nowMs - state.turnStartedAt);
+                    state.oppLastThinkMs = oppElapsed;
+                    if (!Array.isArray(state.oppThinkHistory)) state.oppThinkHistory = [];
+                    state.oppThinkHistory.push(oppElapsed);
+                    if (state.oppThinkHistory.length > 12) state.oppThinkHistory.shift();
+                }
+                if (!Array.isArray(state.fenHistory)) state.fenHistory = [];
+                if (isValidStandardFen(clean) && state.fenHistory[state.fenHistory.length - 1] !== clean) {
+                    state.fenHistory.push(clean);
+                    if (state.fenHistory.length > 10) state.fenHistory.shift();
+                }
+                state.turnStartedAt = nowMs;
+                state._lastRecordedThinkMs = moveThinkMs;
+                if (!state.posVisitCounts) state.posVisitCounts = {};
+                const pKey = (fenToBoard64(clean)?.join("") || clean.split(" ")[0]) + "|" + (currParts[1] || "w");
+                state.posVisitCounts[pKey] = (state.posVisitCounts[pKey] || 0) + 1;
+                if (Array.isArray(state.plannedPV) && state.plannedPV.length) {
+                    if (mvInfo?.uci) {
+                        if (prevParts[1] !== myChar) {
+                            if (state.plannedPV[0]?.slice(0, 4) !== mvInfo.uci.slice(0, 4)) state.plannedPV = [];
+                        } else {
+                            const isFreshAnalyzed = Boolean(
+                                state._lastPlayedAnalyzedFen === prevFen &&
+                                state._lastPlayedAnalyzedMove?.slice(0, 4) === mvInfo.uci.slice(0, 4)
+                            );
+                            if (!isFreshAnalyzed) {
+                                if (state.plannedPV.length >= 2 && state.plannedPV[1]?.slice(0, 4) === mvInfo.uci.slice(0, 4)) {
+                                    state.plannedPV = state.plannedPV.slice(2);
+                                } else {
+                                    state.plannedPV = [];
+                                }
+                            }
+                        }
+                    } else if (prevParts[1] === currParts[1] && prevParts[1] !== myChar) {
+                        let matched2Ply = false;
+                        if (state.plannedPV.length >= 2) {
+                            try {
+                                const cmJump = new ChessMini(prevFen);
+                                if (cmJump.moveUCI(state.plannedPV[0]) && cmJump.moveUCI(state.plannedPV[1]) && cmJump.fen().split(" ")[0] === clean.split(" ")[0]) {
+                                    state.oppLastUCI = state.plannedPV[0];
+                                    state.oppLastTo = state.plannedPV[0].slice(2, 4);
+                                    state.lastOurTo = state.plannedPV[1].slice(2, 4);
+                                    state.plannedPV = state.plannedPV.slice(2);
+                                    matched2Ply = true;
+                                }
+                            } catch (_) {}
+                        }
+                        if (!matched2Ply) state.plannedPV = [];
+                    }
+                }
+            }
+            if (state._autoMoveTimerId) {
+                clearTimeout(state._autoMoveTimerId);
+                state._autoMoveTimerId = null;
+            }
+            state._playMoveInFlight = 0;
+            state._turnIdleSince = 0;
+            state._hoverDropScheduled = false;
+            state._hoverDropScheduledAt = 0;
+            state._attemptedStartPosMove = false;
+            SimCursor._moveGen = (SimCursor._moveGen || 0) + 1;
+            SimCursor._preAimGen = (SimCursor._preAimGen || 0) + 1;
+            SimCursor._preAimedFen = "";
+            SimCursor._attemptFen = "";
+            SimCursor.active = false;
+            SimCursor.setDragging(false);
+            state.isThinking = false;
+            state._pzSearchGen = (state._pzSearchGen || 0) + 1;
+            if (state.isLocalSearching && state.localEngine) {
+                try { state.localEngine.postMessage("stop"); } catch (_) {}
+                if (state._searchCapTimer) { clearTimeout(state._searchCapTimer); state._searchCapTimer = null; state._searchCapDeadline = 0; }
+                if (state.searchTrace) state.searchTrace.gen = -1;
+            }
+            state.currentBestMove = null;
+            state.currentPV = [];
+            state.lastCandidates = [];
+            state.graderCandQueue = [];
+            state.pendingManualMove = false;
+            if (state.currentCloudRequest) {
+                try { state.currentCloudRequest.abort(); } catch (_) {}
+                state.currentCloudRequest = null;
+            }
+            if (settings.autoTimeMgmt || settings.humanMode) getClockTimesMs(game, clean);
+            if (state.isBrowsingHistory) {
+                Visuals.removeByType('bestmove');
+                Visuals.removeByType('analysis');
+                state.lastSanitizedBoardFEN = "";
+            } else {
+                Visuals.onMovePlayed();
+            }
+            PV.clear();
+            GhostBoard.clear();
+            MultiBest.clear();
+            const _hadPm = Boolean((state._premovePlaced || (state._premovePending && hasActivePremove(getActiveBoardEl(), state._premovePending.move))) && !state.isBrowsingHistory && clean.split(" ")[1] === ((state.playingAs === 2) ? "b" : "w"));
+            if (state._simThinkingMarked) {
+                state._simThinkingMarked = false;
+                if (!isCgSite() && settings.visualType !== "nativeArrow") {
+                    try { state.board?.game?.markings?.removeAll?.(); } catch (_) {}
+                }
+            }
+            state._premoveGraceUntil = (_hadPm && hasActivePremove(getActiveBoardEl())) ? (nowMs + (isCgSite() ? 80 : 100)) : 0;
+            if (state._hoverState && (state._hoverState.phase !== "holding" || state.isBrowsingHistory || clean.split(" ")[1] !== ((state.playingAs === 2) ? "b" : "w"))) {
+                cancelHoverMove();
+            }
+            state._premovePlaced = null;
+            state._premovePending = null;
+            state._maybeSelectedSq = null;
+            state._pmAttemptedOppFen = "";
+            state._pmRetriedThisTurn = false;
+            state.lastRecommendedPromo = null;
+            PromoVisual.clear();
+            SimCursor.abortAttempt();
+            cancelOppTurnPrecompute();
+            state._precomputeScheduledFen = "";
+            state.lastSeenFEN = clean;
+            if (trackMove && !isPuzzlePage() && mvInfo?.uci && typeof GameHistory !== "undefined") {
+                const moverWasUs = (prevFen.split(" ")[1] || "w") === ((state.playingAs === 2) ? "b" : "w");
+                GameHistory.recordMove(prevFen, clean, mvInfo, readRawClocks(game), state._lastRecordedThinkMs, moverWasUs ? (state.lastTelemetryTag || "") : "");
+                if (moverWasUs) state.lastTelemetryTag = "";
+            }
+            if (trackMove && !isPuzzlePage() && typeof SoundMods !== "undefined") {
+                const san = mvInfo?.uci ? GameHistory.safeSan(prevFen, mvInfo.uci) : "";
+                if (san.includes("#") || san.includes("+")) SoundMods.play("check");
+                else if (mvInfo?.uci && mvInfo.uci.length > 4) SoundMods.play("promo");
+                else if (san === "O-O" || san === "O-O-O") SoundMods.play("castle");
+                else if (mvInfo?.wasCapture) SoundMods.play("capture");
+                else SoundMods.play("move");
+            }
+            syncGradingToViewedState(clean, timelineEntry);
+            if (trackMove && !isPuzzlePage() && isLiveGameActive() && !isUserTurn(game) && isAutoMoveOn()) {
+                scheduleOppTurnPrecompute(clean);
+            }
+        }
+
+        function getCcDomMoveInfo() {
+            let count = 0;
+            let domBrowsing = null;
+            const roots = [document];
+            document.querySelectorAll("wc-simple-move-list, chess-move-list, .move-list").forEach(el => {
+                if (el?.shadowRoot) roots.push(el.shadowRoot);
+            });
+            const fwdRe = /next|forward|last|end|siguiente|adelante|suivant|dernier|weiter|vor|próximo|вперед|вперёд|конец|下一|最后|sonraki|ileri|التالي/i;
+            for (const root of roots) {
+                const nodes = root.querySelectorAll(".move-list [data-ply], .node, [data-node], .vertical-move-list .node, .move-text-component, [data-whole-move-number]");
+                if (nodes.length > count) count = nodes.length;
+                const btns = root.querySelectorAll('[data-cy="move-list-forward"], [data-cy="move-list-last"], .move-list-buttons-component button, .move-list-buttons button, button[aria-label]');
+                for (const b of btns) {
+                    const meta = `${b.dataset?.cy || ""} ${b.getAttribute("aria-label") || ""} ${b.title || ""}`;
+                    if (fwdRe.test(meta) && !/auto|flip|review|analy/i.test(meta)) {
+                        const isDis = Boolean(b.disabled || b.classList.contains("disabled") || b.getAttribute("aria-disabled") === "true");
+                        if (!isDis) domBrowsing = true;
+                        else if (domBrowsing === null) domBrowsing = false;
+                    }
+                }
+                const nodeItems = Array.from(root.querySelectorAll(".node, [data-node]"))
+                    .filter(n => !n.classList.contains("result") && /[a-h1-8O]/.test(n.textContent || ""));
+                if (nodeItems.length > 0 && domBrowsing === null) {
+                    const sel = nodeItems.findLast ? nodeItems.findLast(n => n.classList.contains("selected") || n.classList.contains("active")) : null;
+                    if (sel) {
+                        const lastN = nodeItems[nodeItems.length - 1];
+                        domBrowsing = (sel !== lastN);
+                    }
+                }
+            }
+            return { count, domBrowsing };
+        }
+
+        function checkAutoAbortLowGames(game, cleanFen) {
+            if (!settings.autoAbortLowGames || isPuzzlePage() || !isMultiplayerMode() || !isLiveGameActive()) return;
+            const parts = (cleanFen || "").split(" ");
+            const ply = ((parseInt(parts[5], 10) || 1) - 1) * 2 + (parts[1] === "b" ? 1 : 0);
+            if (ply > 1) return;
+            const gKey = `${location.pathname}|${state._gameSessionSeq || 0}`;
+            if (state._abortCheckedGameKey === gKey) return;
+            const minGames = Math.max(1, parseInt(settings.autoAbortMinGames, 10) || 150);
+            const minAgeMs = 14 * 86400000;
+            const doAbort = () => {
+                if (!isLiveGameActive()) return;
+                if (isCgSite()) {
+                    const btn = document.querySelector(".rcontrols button.abort");
+                    if (btn && !btn.disabled) btn.click();
+                    else if (_wsState.liveWs && _wsState.liveWs.readyState === 1) _wsState.liveWs.send(JSON.stringify({ t: "abort" }));
+                } else {
+                    const btn = document.querySelector('[data-cy="abort-button"], button[aria-label*="Abort" i], .abort-button-component') ||
+                        Array.from(document.querySelectorAll(".live-game-buttons-component button, .game-controls-controller-component button, .board-layout-sidebar button")).find(b => /\babort\b/i.test(`${b.textContent || ""} ${b.getAttribute("aria-label") || ""}`));
+                    if (btn && !btn.disabled) btn.click();
+                    else if (typeof game?.abort === "function") try { game.abort(); } catch (_) {}
+                }
+            };
+            if (isCgSite()) {
+                const oppCol = state.playingAs === 2 ? "white" : "black";
+                const el = document.querySelector(`.game__meta__players .player.${oppCol} .user-link, .round__app .ruser-top .user-link`);
+                const rawHref = el?.getAttribute("href") || "";
+                const hm = rawHref.match(/\/@\/([^/?#]+)/);
+                const opp = (hm ? hm[1] : (el?.childNodes?.[0]?.textContent || "")).trim();
+                if (!opp || /^anonymous$/i.test(opp)) return;
+                state._abortCheckedGameKey = gKey;
+                gmRequest({
+                    method: "GET",
+                    url: `https://lichess.org/api/user/${encodeURIComponent(opp)}`,
+                    headers: { "Accept": "application/json" },
+                    timeout: 4500,
+                    onload: (r) => {
+                        if (r.status !== 200 || state._abortCheckedGameKey !== gKey) return;
+                        try {
+                            const d = JSON.parse(r.responseText);
+                            const total = d?.count?.all ?? 9999;
+                            const ageOk = d?.createdAt ? ((Date.now() - d.createdAt) >= minAgeMs) : true;
+                            if (total <= minGames || !ageOk) doAbort();
+                        } catch (_) {}
+                    }
+                });
+            } else {
+                const el = document.querySelector('#board-layout-player-top [data-user-block-part="username"], .player-top .cc-user-username-component, .player-top .user-username-component');
+                const opp = (el?.textContent || "").trim().toLowerCase();
+                if (!opp || /^guest/i.test(opp)) return;
+                state._abortCheckedGameKey = gKey;
+                let totalGames = null, joinedMs = null;
+                const evalCheck = () => {
+                    if (state._abortCheckedGameKey !== gKey) return;
+                    if ((totalGames !== null && totalGames <= minGames) || (joinedMs !== null && (Date.now() - joinedMs) < minAgeMs)) doAbort();
+                };
+                gmRequest({
+                    method: "GET", url: `https://api.chess.com/pub/player/${encodeURIComponent(opp)}/stats`,
+                    headers: { "Accept": "application/json" }, timeout: 4500,
+                    onload: (r) => {
+                        if (r.status !== 200) return;
+                        try {
+                            const s = JSON.parse(r.responseText);
+                            let sum = 0;
+                            for (const k of ["chess_bullet", "chess_blitz", "chess_rapid", "chess_daily"]) {
+                                const rec = s?.[k]?.record;
+                                if (rec) sum += (rec.win || 0) + (rec.loss || 0) + (rec.draw || 0);
+                            }
+                            totalGames = sum;
+                            evalCheck();
+                        } catch (_) {}
+                    }
+                });
+                gmRequest({
+                    method: "GET", url: `https://api.chess.com/pub/player/${encodeURIComponent(opp)}`,
+                    headers: { "Accept": "application/json" }, timeout: 4500,
+                    onload: (r) => {
+                        if (r.status !== 200) return;
+                        try {
+                            const p = JSON.parse(r.responseText);
+                            if (typeof p?.joined === "number") { joinedMs = p.joined * 1000; evalCheck(); }
+                        } catch (_) {}
+                    }
+                });
+            }
+        }
+
+        function checkAutoDraw(cleanFen) {
+            if (!settings.autoDrawEnabled || isPuzzlePage() || !isMultiplayerMode() || !isLiveGameActive()) return;
+            const now = performance.now();
+            if (state._autoDrawCheckAt && (now - state._autoDrawCheckAt) < 1200) return;
+            state._autoDrawCheckAt = now;
+            const parts = (cleanFen || "").split(" ");
+            const ply = ((parseInt(parts[5], 10) || 1) - 1) * 2 + (parts[1] === "b" ? 1 : 0);
+            const ev = getLatestEvalForYou(cleanFen);
+            const nonK = (parts[0] || "").replace(/[^qrbnpQRBNP]/g, "").length;
+            const shouldAccept = ev <= -2.5 || (ply >= 56 && Math.abs(ev) <= 0.15);
+            const shouldOffer = (!state._drawOfferedGameSeq || state._drawOfferedGameSeq !== state._gameSessionSeq) &&
+                ((ply >= 36 && ev <= -6.0) || (ply >= 68 && nonK <= 6 && Math.abs(ev) <= 0.15));
+            if (isCgSite()) {
+                const acc = document.querySelector(".rcontrols .draw-yes, .rcontrols button.draw.glowing");
+                if (acc && !acc.disabled && shouldAccept) { acc.click(); return; }
+                if (shouldOffer) {
+                    const offer = document.querySelector(".rcontrols button.draw:not(.active):not(.disabled)");
+                    if (offer && !offer.disabled) { state._drawOfferedGameSeq = state._gameSessionSeq; offer.click(); }
+                }
+            } else {
+                const acc = document.querySelector('[data-cy="draw-accept-button"], button[aria-label*="Accept Draw" i]') ||
+                    Array.from(document.querySelectorAll(".draw-offer-component button, .live-game-buttons-component button")).find(b => /accept/i.test(b.textContent || "") && !/decline/i.test(b.textContent || ""));
+                if (acc && !acc.disabled && shouldAccept) { acc.click(); return; }
+                if (shouldOffer) {
+                    const offer = document.querySelector('[data-cy="draw-button"], button[aria-label*="Offer Draw" i]') ||
+                        Array.from(document.querySelectorAll(".live-game-buttons-component button")).find(b => /\bdraw\b/i.test(`${b.textContent || ""} ${b.getAttribute("aria-label") || ""}`) && !/decline|accept/i.test(b.textContent || ""));
+                    if (offer && !offer.disabled) { state._drawOfferedGameSeq = state._gameSessionSeq; offer.click(); }
+                }
+            }
+        }
+
+        Object.assign(exports, {
+            finishFenTransition,
+            getCcDomMoveInfo,
+            checkAutoAbortLowGames,
+            checkAutoDraw
+        });
+    });
+
+})();

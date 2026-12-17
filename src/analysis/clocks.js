@@ -1,0 +1,190 @@
+const { state } = require("../core/state.js");
+const { isCgSite, isBoardFlipped } = require("../core/config.js");
+const { _wsState } = require("../hooks/ws-capture.js");
+const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
+const { _cgCache, getCgInitData } = require("../chess/chessground-adapter.js");
+
+function parseClockStrMs(txt) {
+    if (!txt) return null;
+    const clean = String(txt).replace(/\s+/g, "");
+    const m = clean.match(/^(?:(\d+):)?(\d{1,2}):(\d{2}(?:\.\d+)?)$/) || clean.match(/(?:(\d+):)?(\d{1,2}):(\d{2}(?:\.\d+)?)/);
+    if (m) {
+        const hrs = m[1] ? parseInt(m[1], 10) : 0;
+        const mins = parseInt(m[2], 10);
+        const secs = parseFloat(m[3]);
+        return Math.max(100, Math.round((hrs * 3600 + mins * 60 + secs) * 1000));
+    }
+    const mDec = clean.match(/^(\d{1,2}\.\d)$/) || clean.match(/(\d{1,2}\.\d)(?!\d)/);
+    if (mDec) {
+        return Math.max(100, Math.round(parseFloat(mDec[1]) * 1000));
+    }
+    return null;
+}
+
+
+function readRawClocks(game) {
+    let wMs = null, bMs = null, metaIncMs = null;
+    if (isCgSite()) {
+        const init = getCgInitData();
+        if (location.pathname === _cgCache.pathAtLoad && typeof init?.data?.clock?.increment === "number") {
+            metaIncMs = Math.max(0, Math.round(init.data.clock.increment * 1000));
+        }
+        const wEl = document.querySelector(".rclock-white .time");
+        const bEl = document.querySelector(".rclock-black .time");
+        if (wEl) wMs = parseClockStrMs(wEl.textContent);
+        if (bEl) bMs = parseClockStrMs(bEl.textContent);
+        if ((wMs === null || bMs === null) && _wsState.liveClock) {
+            wMs = _wsState.liveClock.wMs;
+            bMs = _wsState.liveClock.bMs;
+        }
+        return (wMs !== null && bMs !== null) ? { wMs, bMs, metaIncMs } : null;
+    }
+
+    try {
+        if (game?.clocks) {
+            const c = game.clocks;
+            if (typeof c[1] === "number" && typeof c[2] === "number") { wMs = c[1]; bMs = c[2]; }
+            else if (typeof c.white === "number" && typeof c.black === "number") { wMs = c.white; bMs = c.black; }
+        }
+        const tc = game?.getTimeControl?.() || game?.timeControl;
+        if (tc && typeof tc === "object") {
+            const rawInc = tc.increment ?? tc.incrementSeconds ?? tc.inc;
+            if (typeof rawInc === "number") metaIncMs = Math.max(0, Math.round(rawInc * 1000));
+            else if (typeof tc.timeIncrement === "number") metaIncMs = Math.max(0, Math.round(tc.timeIncrement));
+        } else if (typeof tc === "string" && tc.includes("+")) {
+            const p = parseInt(tc.split("+")[1], 10);
+            if (!Number.isNaN(p)) metaIncMs = Math.max(0, p * 1000);
+        }
+    } catch (_) {}
+
+    if (wMs === null || bMs === null) {
+        const wEl = document.querySelector(".clock-white .clock-time-monospace, .clock-white, [data-cy='clock-white']");
+        const bEl = document.querySelector(".clock-black .clock-time-monospace, .clock-black, [data-cy='clock-black']");
+        if (wEl) wMs = parseClockStrMs(wEl.textContent);
+        if (bEl) bMs = parseClockStrMs(bEl.textContent);
+    }
+
+    if (wMs === null || bMs === null) {
+        const nowC = performance.now();
+        const cc = state._cachedCcClockEls;
+        if (cc && cc.topEl?.isConnected && cc.botEl?.isConnected && (nowC - cc.at) < 2000) {
+            const topMs = parseClockStrMs(cc.topEl.textContent);
+            const botMs = parseClockStrMs(cc.botEl.textContent);
+            if (topMs !== null && botMs !== null) {
+                const playingBlack = (state.playingAs === 2) || isBoardFlipped(state.board);
+                wMs = playingBlack ? topMs : botMs;
+                bMs = playingBlack ? botMs : topMs;
+            } else {
+                state._cachedCcClockEls = null;
+            }
+        }
+        if (wMs === null || bMs === null) {
+            const clocks = Array.from(document.querySelectorAll('.clock-component .clock-time-monospace, [class*="clock-component"] [role="timer"], #board-layout-player-top [class*="clock"], #board-layout-player-bottom [class*="clock"], .clock-top, .clock-bottom, .clock-component, .cc-clock-component, .clock-time-monospace'))
+                .filter(el => {
+                    const cs = getComputedStyle(el);
+                    const r = el.getBoundingClientRect();
+                    return cs.display !== "none" && cs.visibility !== "hidden" && r.width > 0 && r.height > 0 && parseClockStrMs(el.textContent) !== null;
+                });
+
+            if (clocks.length >= 2) {
+                clocks.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+                const topEl = clocks[0];
+                const botEl = clocks[clocks.length - 1];
+                if (Math.abs(botEl.getBoundingClientRect().top - topEl.getBoundingClientRect().top) > 30) {
+                    const topMs = parseClockStrMs(topEl.textContent);
+                    const botMs = parseClockStrMs(botEl.textContent);
+                    if (topMs !== null && botMs !== null) {
+                        state._cachedCcClockEls = { topEl, botEl, at: nowC };
+                        const playingBlack = (state.playingAs === 2) || isBoardFlipped(state.board);
+                        wMs = playingBlack ? topMs : botMs;
+                        bMs = playingBlack ? botMs : topMs;
+                    }
+                }
+            }
+        }
+    }
+
+
+    return (wMs !== null && bMs !== null) ? { wMs, bMs, metaIncMs } : null;
+}
+
+function getClockTimesMs(game, fen) {
+    const raw = readRawClocks(game);
+    if (!raw) {
+        const cached = state._lastValidClocks;
+        if (cached && (performance.now() - cached.at) < 60000) {
+            const elapsed = Math.max(0, performance.now() - cached.at);
+            const sideNow = (fen ? fen.split(" ")[1] : cached.side) || "w";
+            return {
+                wMs: sideNow === "w" ? Math.max(500, Math.round(cached.wMs - elapsed)) : cached.wMs,
+                bMs: sideNow === "b" ? Math.max(500, Math.round(cached.bMs - elapsed)) : cached.bMs,
+                incMs: cached.incMs || 0
+            };
+        }
+        return null;
+    }
+    const { wMs, bMs, metaIncMs } = raw;
+
+
+    const parts = fen ? fen.split(" ") : [];
+    const side = parts[1] || "w";
+    const moveNum = parseInt(parts[5], 10) || 1;
+    const ply = (moveNum - 1) * 2 + (side === "b" ? 1 : 0);
+
+    if (ply === 0) {
+        state._detectedIncMs = 0;
+        state._prevClockW = wMs;
+        state._prevClockB = bMs;
+        state._prevClockPly = 0;
+    } else {
+        if (metaIncMs === null && state._prevClockPly !== undefined && ply > state._prevClockPly) {
+            const jumpW = (state._prevClockW !== null && wMs > state._prevClockW) ? (wMs - state._prevClockW) : 0;
+            const jumpB = (state._prevClockB !== null && bMs > state._prevClockB) ? (bMs - state._prevClockB) : 0;
+            const jump = Math.max(jumpW, jumpB);
+            if (jump > 0 && jump <= 30000) {
+                const snapped = Math.max(1000, Math.round(jump / 1000) * 1000);
+                state._detectedIncMs = Math.max(state._detectedIncMs || 0, snapped);
+            }
+        }
+        state._prevClockW = wMs;
+        state._prevClockB = bMs;
+        state._prevClockPly = ply;
+    }
+
+    const outClocks = { wMs, bMs, incMs: metaIncMs !== null ? metaIncMs : (state._detectedIncMs || 0) };
+    state._lastValidClocks = { ...outClocks, at: performance.now(), side };
+    return outClocks;
+}
+
+
+function fmtClockMs(ms) {
+    const s = ms / 1000;
+    const m = Math.floor(s / 60);
+    const rem = (s % 60).toFixed(s < 10 ? 1 : 0).padStart(s < 10 ? 4 : 2, "0");
+    return `${m}:${rem}`;
+}
+
+function isValidStandardFen(fen) {
+    const chkB64 = fenToBoard64(fen);
+    if (!chkB64) return false;
+    let wkCount = 0, bkCount = 0;
+    for (let i = 0; i < 64; i++) {
+        const ch = chkB64[i];
+        if (ch === "K") wkCount++;
+        else if (ch === "k") bkCount++;
+        if ((i < 8 || i >= 56) && (ch === "p" || ch === "P")) return false;
+    }
+    if (wkCount !== 1 || bkCount !== 1) return false;
+    const sideChk = (String(fen).trim().split(/\s+/)[1] || "w");
+    const oppKChk = chkB64.indexOf(sideChk === "w" ? "k" : "K");
+    if (oppKChk >= 0 && isAttackedBy(chkB64, oppKChk, sideChk === "w")) return false;
+    return true;
+}
+
+Object.assign(exports, {
+    parseClockStrMs,
+    readRawClocks,
+    getClockTimesMs,
+    fmtClockMs,
+    isValidStandardFen
+});

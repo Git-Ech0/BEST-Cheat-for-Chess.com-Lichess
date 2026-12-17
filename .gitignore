@@ -1,0 +1,9 @@
+# Dependencies & OS noise
+node_modules/
+.DS_Store
+Thumbs.db
+
+# Generated local dev bundle (rebuilt dynamically by npm run dev)
+dist/dev-bundle.js
+logs/
+tmp/

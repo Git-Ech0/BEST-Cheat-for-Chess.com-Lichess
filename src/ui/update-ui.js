@@ -1,0 +1,641 @@
+const { getEngineById } = require("../engines/registry.js");
+const { state, settings } = require("../core/state.js");
+const { rgbToHex, hslToRgb } = require("../core/colors.js");
+const { isPuzzlePage, isLichessTrainingPage, getLichessTrainingRating, isPzStopRatingReached, isMultiplayerPuzzlePage, isMultiplayerMode, isAutoMoveOn, isSimMouseOn, isSilentOn, getActiveGame } = require("../core/config.js");
+const { saveSetting } = require("../core/storage.js");
+const { getRawBoardFEN, sanitizeFEN } = require("../chess/board-fen.js");
+const { readRawClocks, fmtClockMs } = require("../analysis/clocks.js");
+const { isStreamerHideOverlays } = require("../features/cosmetics-streamer.js");
+const { OpeningRepertoire } = require("../chess/openings-repertoire.js");
+const { getTargetGradeDepth, GRADE_META, CUSTOM_GRADE_DEFS, isCustomGradeOn, getCustomGradeCount, gradeBadgeInnerHtml } = require("../visuals/grade-promo-visuals.js");
+const { resetGradeTally, getTallyAccText } = require("../visuals/pv-multibest.js");
+const { getLatestEvalForYou } = require("../analysis/human-gradient.js");
+const { getActiveModelTitle, formatMoveResult, formatLiveResult } = require("../analysis/dispatch.js");
+const { getChessComTempPuzzleSolution } = require("../puzzles/solution-reader.js");
+const { updateAutoQueueProgressUI } = require("../automation/auto-queue.js");
+const { applyMenuAnimations, applyMenuPosition, syncLocalSettingsInputs, updateLocalSettingsUI, PANEL_LAYOUT_DEFAULTS, getPanelMinWidth, getSiteDefaults, getLayoutStoredSize } = require("./theme.js");
+const { t, escapeHtml } = require("../i18n/index.js");
+
+function enforceBounds() {
+    const vw = window.visualViewport?.width || window.innerWidth;
+    const vh = window.visualViewport?.height || window.innerHeight;
+    if (state.ui?.panel && !state.ui.panel.classList.contains("ui-hidden")) {
+        const rect = state.ui.panel.getBoundingClientRect();
+        if (state.ui.panel.classList.contains("minified")) {
+            if (settings.menuPosition === "custom") {
+                if (rect.right > vw + 1) state.ui.panel.style.left = Math.max(0, vw - rect.width) + "px";
+                if (rect.bottom > vh + 1) state.ui.panel.style.top = Math.max(0, vh - rect.height) + "px";
+                if (rect.left < 0) state.ui.panel.style.left = "0px";
+                if (rect.top < 0) state.ui.panel.style.top = "0px";
+            }
+        } else {
+            const minW = vw <= 640 ? 240 : (isPuzzlePage() ? Math.max(320, getPanelMinWidth("single")) : getPanelMinWidth(settings.panelLayout || "double"));
+            if (rect.right > vw + 2) {
+                if (vw <= 640) state.ui.panel.style.left = Math.max(0, vw - rect.width - 8) + "px";
+                else state.ui.panel.style.width = Math.max(minW, Math.floor(vw - rect.left)) + "px";
+            }
+            const isBottomAnchor = (settings.menuPosition === "bottom-left" || settings.menuPosition === "bottom-right");
+            if (rect.bottom > vh + 2) {
+                if (vw <= 640) state.ui.panel.style.top = Math.max(0, vh - rect.height - 8) + "px";
+                else if (!isBottomAnchor && state.ui.panel.style.height && state.ui.panel.style.height !== "auto") {
+                    state.ui.panel.style.height = Math.max(200, Math.floor(vh - rect.top)) + "px";
+                }
+            }
+            if (rect.left < 0) state.ui.panel.style.left = "0px";
+            if (rect.top < 0) state.ui.panel.style.top = "0px";
+        }
+    }
+    if (state.ui?.tallyPanel && state.ui.tallyPanel.style.display === "flex") {
+        const tr = state.ui.tallyPanel.getBoundingClientRect();
+        const td = getSiteDefaults().tally;
+        if (tr.right > vw + 1) state.ui.tallyPanel.style.width = Math.max(Math.min(td.minW, vw - 16), vw - tr.left) + "px";
+        if (tr.bottom > vh + 1) state.ui.tallyPanel.style.height = Math.max(td.minH, vh - tr.top) + "px";
+        if (tr.left < 0) { state.ui.tallyPanel.style.right = "auto"; state.ui.tallyPanel.style.left = "0px"; }
+        if (tr.top < 0) state.ui.tallyPanel.style.top = "0px";
+    }
+}
+let _boundsRaf = 0;
+function scheduleEnforceBounds() {
+    if (_boundsRaf) return;
+    _boundsRaf = requestAnimationFrame(() => {
+        _boundsRaf = 0;
+        enforceBounds();
+    });
+}
+
+function syncAllUI() {
+    if (!state.shadow) return;
+    const g = (id) => state.shadow.getElementById(id);
+    const setVal = (id, val) => { const el = g(id); if (el) el.value = val; };
+    const setChk = (id, val) => { const el = g(id); if (el) el.checked = !!val; };
+
+    // Main panel inputs
+    setVal("inpDepth",     settings.depth);
+    setChk("chkAutoTime",     settings.autoTimeMgmt);
+    setChk("chkAutoFallback", settings.autoFallback);
+    setChk("chkRun",       settings.autoRun);
+    setChk("chkSilent",    settings.silentMode);
+    setChk("chkStreamer",  settings.streamerMode);
+    setVal("selStreamerStyle", settings.streamerStyle || "blur");
+    setChk("chkStreamerOverlays", settings.streamerHideOverlays);
+    if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = settings.streamerMode ? "flex" : "none";
+    setChk("chkGrade",     settings.moveGrading);
+    setVal("inpGradeDepth", settings.gradeDepth || 15);
+    if (g("rowGradeDepth")) g("rowGradeDepth").style.display = settings.moveGrading ? "flex" : "none";
+    setVal("selGradeOrder",   settings.gradeOrder || "silent");
+    if (g("rowGradeOrder")) g("rowGradeOrder").style.display = settings.moveGrading ? "flex" : "none";
+    setVal("selGradeDisplay", settings.gradeDisplay || "both");
+    if (g("rowGradeDisplay")) g("rowGradeDisplay").style.display = settings.moveGrading ? "flex" : "none";
+    setVal("selGradeEngine", settings.gradeEngine || "sf19_lite");
+    if (g("rowGradeEngine")) g("rowGradeEngine").style.display = settings.moveGrading ? "flex" : "none";
+    if (g("rowGradeVariants")) g("rowGradeVariants").style.display = settings.moveGrading ? "flex" : "none";
+    if (g("btnGradeVariants")) {
+        const cnt = getCustomGradeCount();
+        g("btnGradeVariants").textContent = cnt === 0 ? t("gvStandard") : `${t("gvCustom")} (${cnt}/${CUSTOM_GRADE_DEFS.length})`;
+    }
+    setChk("chkOpeningBook", settings.openingBook);
+    if (typeof OpeningRepertoire !== "undefined") OpeningRepertoire.syncUi();
+
+    state.shadow.querySelectorAll("#segScramblePm .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.scrpm === (settings.scramblePremoveMode || "smart")));
+    setChk("chkGhostBoard", settings.showGhostBoard);
+    if (g("rowGhostPlies")) g("rowGhostPlies").style.display = settings.showGhostBoard ? "flex" : "none";
+    if (g("rowGhostOpacity")) g("rowGhostOpacity").style.display = settings.showGhostBoard ? "flex" : "none";
+    setVal("inpGhostPlies", settings.ghostBoardPlies ?? 4);
+    if (g("lblGhostPlies")) g("lblGhostPlies").textContent = ((settings.ghostBoardPlies ?? 4) / 2).toFixed(1) + " " + t("mvShort");
+    setVal("inpGhostOpacity", settings.ghostBoardOpacity ?? 0.65);
+    if (g("lblGhostOpacity")) g("lblGhostOpacity").textContent = Math.round((settings.ghostBoardOpacity ?? 0.65) * 100) + "%";
+    setChk("chkMove",          settings.autoMove);
+    setChk("chkSimulateMouse", settings.simulateMouse);
+    if (g("rowSimulateMouse")) g("rowSimulateMouse").style.display = settings.autoMove ? "flex" : "none";
+    if (g("rowSimMouseOpts")) g("rowSimMouseOpts").style.display = (settings.autoMove && settings.simulateMouse) ? "flex" : "none";
+    setChk("chkSimMarkings",   settings.simThinkMarkings);
+    setChk("chkSimCuriosity",  settings.simCuriosity);
+    setChk("chkPremove",       settings.autoPremove);
+    if (g("rowPremoveScrOnly")) g("rowPremoveScrOnly").style.display = settings.autoPremove ? "flex" : "none";
+    setChk("chkPremoveScrambleOnly", settings.premoveScrambleOnly);
+    setChk("chkPlayInsufDraw", settings.playInsufficientDraw);
+    setChk("chkAutoAbort",     settings.autoAbortLowGames);
+    if (g("rowAutoAbortGames")) g("rowAutoAbortGames").style.display = settings.autoAbortLowGames ? "flex" : "none";
+    setVal("inpAutoAbortMinGames", settings.autoAbortMinGames ?? 150);
+    setChk("chkAutoDraw",      settings.autoDrawEnabled);
+    setChk("chkCompactMode",   settings.compactMode);
+    if (g("enginePanel")) g("enginePanel").dataset.compact = settings.compactMode ? "true" : "false";
+    setChk("chkPanicOverlays", settings.panicHideOverlays !== false);
+    setVal("inpOutlineW",      settings.outlineWidth || 2);
+    if (g("lblOutlineW")) g("lblOutlineW").textContent = (settings.outlineWidth || 2) + "px";
+    if (g("rowOutlineWidth")) g("rowOutlineWidth").style.display = settings.visualType === "outline" ? "flex" : "none";
+    setChk("chkHover",         settings.autoHover);
+    setChk("chkHumanMode", settings.humanMode);
+    setVal("selHumanPreset", settings.humanPreset || "master");
+    state.shadow.querySelectorAll("#segHumanTiming .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.htime === (settings.humanTimingMode || "auto")));
+    setChk("chkScrambleMode", settings.scrambleMode);
+    setVal("inpScrambleSec", settings.scrambleThresholdSec ?? 13);
+    setVal("inpScrambleMin", settings.scrambleMinDelay ?? 0.2);
+    setVal("inpScrambleMax", settings.scrambleMaxDelay ?? 0.7);
+    setChk("chkEvalBar",   settings.showEvalBar);
+    setChk("chkSaveHistory", settings.saveGameHistory);
+    setVal("selFocus",     settings.engineFocus || "balanced");
+    setVal("inpFocusAtk",  settings.focusAttack ?? 50);
+    if (g("lblFocusAtk")) g("lblFocusAtk").textContent = settings.focusAttack ?? 50;
+    setVal("inpFocusSaf",  settings.focusSafety ?? 50);
+    if (g("lblFocusSaf")) g("lblFocusSaf").textContent = settings.focusSafety ?? 50;
+    setVal("inpFocusSim",  settings.focusSimplify ?? 50);
+    if (g("lblFocusSim")) g("lblFocusSim").textContent = settings.focusSimplify ?? 50;
+    setVal("inpFocusTol",  settings.focusTolerance ?? 35);
+    if (g("lblFocusTol")) g("lblFocusTol").textContent = settings.focusTolerance ?? 35;
+    setChk("chkAutoSkill", settings.autoSkill);
+    if (g("rowAutoSkillOpts")) g("rowAutoSkillOpts").style.display = settings.autoSkill ? "flex" : "none";
+    if (typeof state._renderAutoSkillSlider === "function") state._renderAutoSkillSlider(true);
+    setChk("chkPV",        settings.showPVArrows);
+    setChk("chkMultiBest", settings.showMultiBest);
+    setVal("inpMultiBestCount", settings.multiBestCount ?? 3);
+    if (g("lblMultiBestCount")) g("lblMultiBestCount").textContent = settings.multiBestCount ?? 3;
+    if (g("rowMultiBestCount")) g("rowMultiBestCount").style.display = settings.showMultiBest ? "flex" : "none";
+    setVal("selMultiBestMode", settings.multiBestBadgeMode || "both");
+    if (g("rowMultiBestMode")) g("rowMultiBestMode").style.display = settings.showMultiBest ? "flex" : "none";
+    setChk("chkDefBoxes", settings.showDefenseBoxes);
+    setChk("chkThreatArrows", settings.showThreatArrows);
+    setChk("chkPinOverlays", settings.showPinOverlays);
+    if (g("rowPinScope")) g("rowPinScope").style.display = settings.showPinOverlays ? "flex" : "none";
+    if (g("segDefSide")) g("segDefSide").querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.defside === (settings.pieceDefenseSide || "you")));
+    if (g("segPinScope")) g("segPinScope").querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.pinscope === (settings.pinScope || "all")));
+
+    setVal("inpArrowW",    settings.arrowWidth || 15);
+    if (g("lblArrowW")) g("lblArrowW").textContent = settings.arrowWidth || 15;
+    setVal("inpArrowOp",   settings.arrowOpacity || 0.85);
+    if (g("lblArrowOp")) g("lblArrowOp").textContent = Math.round((settings.arrowOpacity || 0.85) * 100) + "%";
+    setChk("chkQueue",     settings.autoQueue);
+    setVal("inpQueueMin", settings.autoQueueMinDelay ?? settings.autoQueueDelay ?? 2);
+    setVal("inpQueueMax", settings.autoQueueMaxDelay ?? settings.autoQueueDelay ?? 5);
+    setVal("inpQueueMaxGames", settings.autoQueueMaxGames ?? 0);
+    setChk("chkAutoRematch", settings.autoRematch);
+    if (g("rowRematchOpts")) g("rowRematchOpts").style.display = settings.autoRematch ? "flex" : "none";
+    state.shadow.querySelectorAll("#segRematchMode .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.rmmode === (settings.autoRematchMode || "accept")));
+    setVal("inpRematchDelay", settings.autoRematchDelay ?? 1.5);
+    if (g("rowQueueDelay")) g("rowQueueDelay").style.display = settings.autoQueue ? "flex" : "none";
+    setVal("inpLocalServerUrl", settings.localServerUrl || "");
+    setChk("chkLocalServerDirect", settings.localServerDirect !== false);
+    updateAutoQueueProgressUI();
+    if (g("rowDelayWindow")) g("rowDelayWindow").style.display = (!settings.humanMode || settings.humanTimingMode === "custom") ? "flex" : "none";
+    setVal("inpMin",       settings.minDelay);
+    setVal("inpMax",       settings.maxDelay);
+    setChk("chkPzMove",    settings.pzAutoMove);
+    setChk("chkPzBarelyBeat", settings.pzBarelyBeat);
+    setChk("chkPzStopRating", settings.pzStopRatingEnabled);
+    setVal("inpPzStopRating", settings.pzStopRating ?? 3999);
+    if (g("rowPzStopRating")) g("rowPzStopRating").style.display = isLichessTrainingPage() ? "flex" : "none";
+    if (g("rowPzStopRatingVal")) g("rowPzStopRatingVal").style.display = (isLichessTrainingPage() && settings.pzStopRatingEnabled) ? "flex" : "none";
+    setChk("chkPzSilent",  settings.pzSilentMode);
+    setChk("chkPzQueue",   settings.autoQueue);
+    setVal("inpPzQueueMin", settings.autoQueueMinDelay ?? settings.autoQueueDelay ?? 2);
+    setVal("inpPzQueueMax", settings.autoQueueMaxDelay ?? settings.autoQueueDelay ?? 5);
+    setVal("inpPzQueueMaxGames", settings.autoQueueMaxGames ?? 0);
+    if (g("rowPzQueueDelay")) g("rowPzQueueDelay").style.display = (isMultiplayerPuzzlePage() && settings.autoQueue) ? "flex" : "none";
+    updateAutoQueueProgressUI();
+    if (g("rowPzMoveKeybind")) g("rowPzMoveKeybind").style.display = settings.pzAutoMove ? "none" : "flex";
+    if (g("btnPzMoveKeybind")) g("btnPzMoveKeybind").textContent = (!settings.pzMoveKeybind || settings.pzMoveKeybind === "None") ? t("none") : settings.pzMoveKeybind;
+    if (g("segPzSpeed")) g("segPzSpeed").querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.pzspd === (settings.pzSpeed || "medium")));
+
+    // Engine mode segments
+    if (settings.engineMode === "sfonline") settings.engineMode = "cloud";
+    const modes = { cloud: g("segCloud"), local: g("segLocal") };
+    Object.entries(modes).forEach(([m, el]) => { if (el) el.classList.toggle("active", settings.engineMode === m); });
+
+    if (settings.visualType === "boxes") saveSetting("visualType", "arrow");
+    const visType = g("visType");
+    if (visType) visType.value = settings.visualType;
+
+    // Fade duration slider
+    const durSlider = g("visDuration");
+    const durText = g("visDurationText");
+    if (durSlider) {
+        const sv = Math.min(5, Math.max(0, parseFloat(settings.visualDuration) || 0));
+        durSlider.value = sv;
+        if (durText) durText.innerText = sv.toFixed(1) + "s";
+        const rowFadeEl = g("rowFadeOut");
+        if (rowFadeEl) rowFadeEl.style.display = sv <= 0 ? "none" : "flex";
+    }
+    setChk("chkFadeOut",   settings.visualFadeOut);
+    setChk("chkPersist",   settings.highlightPersist);
+
+    // Highlight color — inline DOM-only sync (no save, no visual mutation)
+    try {
+        const _rgb = hslToRgb(state.h, state.s, state.l);
+        const _hex = rgbToHex(_rgb.r, _rgb.g, _rgb.b);
+        if (g("inpR")) { g("inpR").value = _rgb.r; g("inpG").value = _rgb.g; g("inpB").value = _rgb.b; }
+        if (g("inpHex")) g("inpHex").value = _hex;
+        if (g("colorPreview")) g("colorPreview").style.background = _hex;
+        if (g("sliderH")) { g("sliderH").value = state.h; g("sliderS").value = state.s; g("sliderL").value = state.l; }
+    } catch(_) {}
+
+    // Appearance
+    const segLayout = g("segPanelLayout");
+    if (segLayout) {
+        const fmt = PANEL_LAYOUT_DEFAULTS[settings.panelLayout] ? settings.panelLayout : "double";
+        segLayout.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.layout === fmt));
+    }
+    const segUi = g("segUiPreset");
+    if (segUi) {
+        const uip = settings.uiPreset === "advanced" ? "advanced" : "basic";
+        segUi.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.uipreset === uip));
+        if (g("btnAdvUi")) g("btnAdvUi").classList.toggle("active", uip === "advanced");
+    }
+    const segAnim = g("segMenuAnim");
+    if (segAnim) {
+        const alvl = (settings.menuAnimationLevel === "medium" || settings.menuAnimationLevel === "high") ? settings.menuAnimationLevel : "low";
+        segAnim.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.animlvl === alvl));
+    }
+    applyMenuAnimations();
+    setVal("selFakeTitle", settings.fakeTitle || "off");
+    setVal("selFakeBadge", settings.fakeMembership || "off");
+    const selMenuPos = g("selMenuPos");
+    if (selMenuPos) selMenuPos.value = settings.menuPosition;
+
+    const inpMenuOp = g("inpMenuOp");
+    const lblMenuOp = g("lblMenuOp");
+    if (inpMenuOp) { inpMenuOp.value = settings.menuOpacity; if (lblMenuOp) lblMenuOp.innerText = Math.round(settings.menuOpacity * 100) + "%"; }
+
+    // Keybind button labels
+    const btnMK = g("btnMoveKeybind");
+    if (btnMK) btnMK.textContent = (!settings.moveKeybind || settings.moveKeybind === "None") ? t("none") : settings.moveKeybind;
+    const btnUK = g("btnUiKeybind");
+    if (btnUK) btnUK.textContent = (!settings.uiKeybind || settings.uiKeybind === "None") ? t("none") : settings.uiKeybind;
+
+    // Show/hide move keybind row
+    const rowMK = g("rowMoveKeybind");
+    if (rowMK) rowMK.style.display = settings.autoMove ? "none" : "flex";
+
+    // Fade/color section visibility when nativeArrow selected
+    const hideCol = (settings.visualType === "nativeArrow" || settings.visualType === "none");
+    const sectColor = g("sectHighlightColor");
+    if (sectColor) sectColor.style.display = hideCol ? "none" : "flex";
+
+    // Local model settings
+    setVal("selLocalPerfPreset", settings.localPerfPreset || "standard");
+    syncLocalSettingsInputs();
+    updateLocalSettingsUI();
+}
+
+function updateUI() {
+    if (!state.ui?.panel) return;
+    const isPz = isPuzzlePage();
+    const nextModeAttr = isPz ? "puzzle" : "game";
+    if (state.ui.panel.dataset.mode !== nextModeAttr) {
+        state.ui.panel.dataset.mode = nextModeAttr;
+        if (!state.ui.panel.classList.contains("minified")) {
+            if (isPz) {
+                const pzMin = Math.max(320, getPanelMinWidth("single"));
+                state.ui.panel.style.minWidth = pzMin + "px";
+                state.ui.panel.style.width = Math.max(326, pzMin) + "px";
+                state.ui.panel.style.height = "auto";
+            } else {
+                const fmt = settings.panelLayout || "double";
+                const sz = getLayoutStoredSize(fmt);
+                state.ui.panel.style.minWidth = getPanelMinWidth(fmt) + "px";
+                state.ui.panel.style.width = sz.w;
+                state.ui.panel.style.height = sz.h;
+            }
+            applyMenuPosition();
+        }
+    }
+    if (!state.ui.panel.classList.contains("minified") && window.innerWidth > 640) {
+        const wantMin = (isPz ? Math.max(320, getPanelMinWidth("single")) : getPanelMinWidth(settings.panelLayout || "double")) + "px";
+        if (state.ui.panel.style.minWidth !== wantMin) state.ui.panel.style.minWidth = wantMin;
+    }
+    if (state.ui.rowPanelLayout) state.ui.rowPanelLayout.style.display = isPz ? "none" : "flex";
+    if (state.ui.rowMultiBest) state.ui.rowMultiBest.style.display = isPz ? "none" : "flex";
+    if (state.ui.rowMultiBestCount) state.ui.rowMultiBestCount.style.display = (!isPz && settings.showMultiBest) ? "flex" : "none";
+    if (state.ui.rowMultiBestMode) state.ui.rowMultiBestMode.style.display = (!isPz && settings.showMultiBest) ? "flex" : "none";
+    if (state.ui.rowFakeTitle) state.ui.rowFakeTitle.style.display = isPz ? "none" : "flex";
+    if (state.ui.rowFakeBadge) state.ui.rowFakeBadge.style.display = isPz ? "none" : "flex";
+    const isMaiaLocal = (settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx");
+    let maxD = 18;
+    if (settings.engineMode === "local") maxD = getEngineById(settings.localModelId || "sf19_lite").maxDepth;
+    const dispMaxD = (settings.engineMode === "local" && settings.localPerfPreset === "low") ? Math.min(15, maxD) : maxD;
+
+    if (state.ui.lblMaxDepth && state.ui.lblMaxDepth.textContent !== String(dispMaxD)) state.ui.lblMaxDepth.textContent = dispMaxD;
+    const setDisp = (el, v) => { if (el && el.style.display !== v) el.style.display = v; };
+    const setOp = (el, v) => { if (el && el.style.opacity !== v) el.style.opacity = v; };
+    const setDis = (el, v) => { if (el && el.disabled !== Boolean(v)) el.disabled = Boolean(v); };
+    if (state.ui.inpDepth) {
+        if (String(state.ui.inpDepth.max) !== String(maxD)) state.ui.inpDepth.max = maxD;
+        const usingClock = Boolean(settings.autoTimeMgmt);
+        const showManualDepth = Boolean(!isPz && !usingClock && !isMaiaLocal);
+        if (state.ui.rowDepth) {
+            setDisp(state.ui.rowDepth, showManualDepth ? "flex" : "none");
+            setOp(state.ui.rowDepth, (showManualDepth && settings.humanMode) ? "0.45" : "1");
+        }
+        setDis(state.ui.inpDepth, settings.humanMode);
+        if (state.ui.lblDepthNote) {
+            const showDNote = Boolean(showManualDepth && settings.humanMode);
+            setDisp(state.ui.lblDepthNote, showDNote ? "block" : "none");
+            if (showDNote) {
+                const dnTxt = t("depthManagedHuman");
+                if (state.ui.lblDepthNote.textContent !== dnTxt) state.ui.lblDepthNote.textContent = dnTxt;
+            }
+        }
+    }
+    if (!isPz) {
+        setDisp(state.ui.rowSimulateMouse, settings.autoMove ? "flex" : "none");
+        setDisp(state.ui.rowSimMouseOpts, (settings.autoMove && settings.simulateMouse) ? "flex" : "none");
+        setDisp(state.ui.rowPremoveScrOnly, settings.autoPremove ? "flex" : "none");
+        setDisp(state.ui.rowAutoAbortGames, settings.autoAbortLowGames ? "flex" : "none");
+        setOp(state.ui.rowHover, isSimMouseOn() ? "1" : "0.45");
+        setDisp(state.ui.rowAutoTime, "flex");
+        setDisp(state.ui.rowOpeningBook, "flex");
+        if (state.ui.rowHumanPreset) {
+            const hControlled = Boolean(settings.humanMode && settings.autoSkill);
+            setDisp(state.ui.rowHumanPreset, settings.humanMode ? "flex" : "none");
+            setOp(state.ui.rowHumanPreset, hControlled ? "0.45" : "1");
+            setDis(state.ui.selHumanPreset, hControlled);
+            if (state.ui.lblHumanNote) {
+                setDisp(state.ui.lblHumanNote, hControlled ? "block" : "none");
+                if (hControlled) {
+                    const hnTxt = t("humanManagedAutoSkill");
+                    if (state.ui.lblHumanNote.textContent !== hnTxt) state.ui.lblHumanNote.textContent = hnTxt;
+                }
+            }
+        }
+        setDisp(state.ui.rowHumanTiming, settings.humanMode ? "flex" : "none");
+        setDisp(state.ui.rowScrambleOpts, settings.scrambleMode ? "flex" : "none");
+        setDisp(state.ui.rowDelayWindow, (!settings.humanMode || settings.humanTimingMode === "custom") ? "flex" : "none");
+        if (state.ui.rowFocus) {
+            let reason = "";
+            if (settings.humanMode) reason = t("focusOffHuman");
+            else if (settings.autoSkill) reason = t("focusOffAutoSkill");
+            else if (isMaiaLocal) reason = t("focusOffMaia");
+            const focusDisabled = Boolean(reason);
+            setDisp(state.ui.rowFocus, "flex");
+            setOp(state.ui.rowFocus, focusDisabled ? "0.45" : "1");
+            setDis(state.ui.selFocus, focusDisabled);
+            if (state.ui.lblFocusNote) {
+                setDisp(state.ui.lblFocusNote, focusDisabled ? "block" : "none");
+                if (focusDisabled && state.ui.lblFocusNote.textContent !== reason) state.ui.lblFocusNote.textContent = reason;
+            }
+            setDisp(state.ui.rowFocusCustom, (!focusDisabled && settings.engineFocus === "custom") ? "flex" : "none");
+        }
+        setDisp(state.ui.rowAutoSkillOpts, settings.autoSkill ? "flex" : "none");
+        if (state.ui.lblAutoSkillMode && settings.autoSkill) {
+            const drvKey = isMaiaLocal
+                ? "autoSkillDriveMaia"
+                : (settings.humanMode
+                    ? "autoSkillDriveHuman"
+                    : (settings.engineMode === "local" ? "autoSkillDriveSf" : "autoSkillDriveCloud"));
+            const drvTxt = t(drvKey);
+            if (state.ui.lblAutoSkillMode.textContent !== drvTxt) state.ui.lblAutoSkillMode.textContent = drvTxt;
+        }
+        if (state.ui.lblAutoSkillLive) {
+            setDisp(state.ui.lblAutoSkillLive, settings.autoSkill ? "inline" : "none");
+            if (settings.autoSkill) {
+                const ev = (typeof state._activeAutoSkillEval === "number") ? state._activeAutoSkillEval : getLatestEvalForYou(state.lastSeenFEN);
+                const elo = state._activeAutoSkillElo || settings.autoSkillAvg;
+                const nextTxt = `${elo} (${ev > 0 ? "+" : ""}${ev.toFixed(1)})`;
+                if (state.ui.lblAutoSkillLive.textContent !== nextTxt) state.ui.lblAutoSkillLive.textContent = nextTxt;
+            }
+        }
+        setDisp(state.ui.rowGradeDepth, settings.moveGrading ? "flex" : "none");
+        setDisp(state.ui.rowGradeOrder, settings.moveGrading ? "flex" : "none");
+        setDisp(state.ui.rowGradeDisplay, settings.moveGrading ? "flex" : "none");
+        setDisp(state.ui.rowGradeEngine, settings.moveGrading ? "flex" : "none");
+        setDisp(state.ui.rowGradeVariants, settings.moveGrading ? "flex" : "none");
+        setDisp(state.ui.rowStreamerOpts, settings.streamerMode ? "flex" : "none");
+        const mpMode = isMultiplayerMode();
+        const qRow = state.ui.chkQueue?.closest?.(".switch-row");
+        setDisp(qRow, mpMode ? "flex" : "none");
+        setDisp(state.ui.rowQueueDelay, (mpMode && settings.autoQueue) ? "flex" : "none");
+    } else {
+        const mpPz = isMultiplayerPuzzlePage();
+        const isTr = isLichessTrainingPage();
+        const stopHit = isPzStopRatingReached();
+        setDisp(state.ui.rowPzBarelyBeat, mpPz ? "flex" : "none");
+        setDisp(state.ui.rowPzStopRating, isTr ? "flex" : "none");
+        setDisp(state.ui.rowPzStopRatingVal, (isTr && settings.pzStopRatingEnabled) ? "flex" : "none");
+        setDisp(state.ui.rowPzQueue, mpPz ? "flex" : "none");
+        setDisp(state.ui.rowPzQueueDelay, (mpPz && settings.autoQueue) ? "flex" : "none");
+        setDisp(state.ui.rowPzMoveKeybind, settings.pzAutoMove ? "none" : "flex");
+        if (state.ui.pzPaceDisplay) {
+            const curR = stopHit ? getLichessTrainingRating() : null;
+            const tag = state.pzPaceTag ? ` [${state.pzPaceTag}]` : "";
+            const pTxt = stopHit ? `${t("stoppedRatingLbl")} ${curR} >= ${settings.pzStopRating}` : `${t("pzDelayLbl")} ${state.calculatedDelay || "0.0"}s${tag}`;
+            if (state.ui.pzPaceDisplay.textContent !== pTxt) state.ui.pzPaceDisplay.textContent = pTxt;
+        }
+    }
+    if (state.ui.pzTempSolDisplay) {
+        const showTempSol = Boolean(isPz && !isSilentOn() && !isStreamerHideOverlays());
+        state.ui.pzTempSolDisplay.style.display = showTempSol ? "flex" : "none";
+        if (showTempSol) {
+            const fenNow = state.lastSeenFEN || sanitizeFEN(getRawBoardFEN());
+            let sol = getChessComTempPuzzleSolution(fenNow);
+            let lbl = t("solutionLbl");
+            let lblCol = "#3fb950";
+            if (isPzStopRatingReached()) {
+                const curR = getLichessTrainingRating();
+                lbl = t("targetHitLbl");
+                lblCol = "#3fb950";
+                sol = `${curR} / ${settings.pzStopRating}`;
+            } else if (sol === "--" && fenNow && state.lastSentFEN === fenNow && state.currentBestMove) {
+                sol = state.currentBestMove;
+                lbl = t("engineLbl");
+                lblCol = "#58a6ff";
+            } else if (sol === "--" && state.isThinking) {
+                sol = "...";
+                lbl = t("thinkingLbl");
+                lblCol = "#58a6ff";
+            }
+            if (state.ui.pzSolLbl) {
+                if (state.ui.pzSolLbl.textContent !== lbl) state.ui.pzSolLbl.textContent = lbl;
+                if (state.ui.pzSolLbl.style.color !== lblCol) state.ui.pzSolLbl.style.color = lblCol;
+            }
+            if (state.ui.pzSolVal && state.ui.pzSolVal.textContent !== sol) state.ui.pzSolVal.textContent = sol;
+        }
+    }
+    const isMinifiedPanel = state.ui.panel.classList.contains("minified");
+    if (!isMinifiedPanel && state.ui.clockDisplay) {
+        const showClk = Boolean(!isPz && settings.autoTimeMgmt);
+        setDisp(state.ui.clockDisplay, showClk ? "block" : "none");
+        const nowClk = performance.now();
+        if (showClk && (!state._lastClockUiTick || nowClk - state._lastClockUiTick >= 300)) {
+            state._lastClockUiTick = nowClk;
+            const g = getActiveGame();
+            const raw = readRawClocks(g);
+            let txt;
+            if (raw) {
+                const incSec = Math.round((raw.metaIncMs !== null ? raw.metaIncMs : (state._detectedIncMs || 0)) / 1000);
+                const dTxt = state.lastConcludedDepth ? ` · D${state.lastConcludedDepth}` : "";
+                txt = `W ${fmtClockMs(raw.wMs)} · B ${fmtClockMs(raw.bMs)} · +${incSec}s${dTxt}`;
+            } else {
+                txt = t("clockNotFound");
+            }
+            if (state.ui.clockDisplay.textContent !== txt) state.ui.clockDisplay.textContent = txt;
+        }
+    }
+    const silentNow = isSilentOn();
+    if (!isMinifiedPanel) {
+        const isErrOrDl = (state.lastLiveResult || "").includes("#f85149") || (state.lastLiveResult || "").includes("#d29922");
+        const displayMoveHtml = (silentNow && !isErrOrDl)
+            ? formatMoveResult(getActiveModelTitle(), state.isThinking ? t("thinkingDots") : (state.currentBestMove ? t("armed") : t("standby")), t("silentMode"))
+            : state.lastMoveResult;
+        const displayLiveHtml = (silentNow && !isErrOrDl)
+            ? formatLiveResult("•", {
+                text: state.isThinking ? t("silentBg") : (state.currentBestMove ? (isAutoMoveOn() ? t("autoMoveArmed") : t("moveReadyKey")) : t("waitingTurn")),
+                color: state.currentBestMove && !state.isThinking ? "#3fb950" : "#8b949e"
+            }, "", t("silentHidden"))
+            : state.lastLiveResult;
+
+        if (state.ui.moveResult && state.ui.moveResult.dataset.lastHtml !== displayMoveHtml) {
+            state.ui.moveResult.dataset.lastHtml = displayMoveHtml;
+            state.ui.moveResult.innerHTML = displayMoveHtml;
+        }
+        if (state.ui.liveOutput && state.ui.liveOutput.dataset.lastHtml !== displayLiveHtml) {
+            state.ui.liveOutput.dataset.lastHtml = displayLiveHtml;
+            state.ui.liveOutput.innerHTML = displayLiveHtml;
+        }
+        if (state.ui.gradeBanner) {
+            if (!isPz && settings.moveGrading && !silentNow && !isStreamerHideOverlays()) {
+                const bannerSig = `${settings.language}|${settings.gradeDisplay}|${settings.gradeEngine}|${state.gradeBreakdownOpen ? 1 : 0}|${state.graderLoading ? state.graderDownloadTxt : 0}|${state.lastUserGrade?.uci || ""}:${state.lastUserGrade?.meta?.code || ""}|${state.lastOppGrade?.uci || ""}:${state.lastOppGrade?.meta?.code || ""}|${state.lastGrade?.uci || ""}:${state.lastGrade?.meta?.code || ""}|${state.gradeTally?.w?.moves || 0}:${state.gradeTally?.b?.moves || 0}`;
+                if (state._lastBannerSig !== bannerSig) {
+                    state._lastBannerSig = bannerSig;
+                    let gHtml;
+                    const accBadge = (state.gradeTally && (state.gradeTally.w.moves || state.gradeTally.b.moves))
+                        ? `<span style="font-size:10px; color:var(--bot-t-sec); font-family:monospace; margin-left:4px;">W:${getTallyAccText("w")} B:${getTallyAccText("b")} ${state.gradeBreakdownOpen ? "▲" : "▾"}</span>`
+                        : "";
+                    const gDisp = settings.gradeDisplay || "both";
+                    const showU = (gDisp === "both" || gDisp === "you") ? state.lastUserGrade : null;
+                    const showO = (gDisp === "both" || gDisp === "opp") ? state.lastOppGrade : null;
+                    const singleG = showU || showO || (gDisp === "both" ? state.lastGrade : null);
+                    if (showU && showO) {
+                        const u = showU, o = showO;
+                        const whoTxt = (g) => g.who === "You" ? t("youShort") : t("oppShort");
+                        const chip = (g) => `<span style="display:inline-flex; align-items:center; gap:4px; min-width:0;"><span style="display:inline-flex; align-items:center; justify-content:center; width:17px; height:17px; border-radius:50%; background:${g.meta.color}; color:#fff; font-weight:900; font-size:9px; flex-shrink:0;">${gradeBadgeInnerHtml(g.meta, 10)}</span><span style="color:var(--bot-t-sec); font-weight:600; font-size:11px;">${whoTxt(g)}:<span style="color:var(--bot-t); font-family:monospace; margin-left:2px;">${g.uci}</span></span></span>`;
+                        gHtml = `<span style="display:inline-flex; align-items:center; gap:7px; min-width:0; overflow:hidden;">${chip(u)}<span style="color:var(--bot-t-sub);">·</span>${chip(o)}</span><span style="flex-shrink:0;">${accBadge}</span>`;
+                    } else if (singleG) {
+                        const g = singleG;
+                        const whoTxt = g.who === "You" ? t("youShort") : t("oppShort");
+                        const trGLbl = t(`grade_${g.meta.code}`);
+                        const gLbl = (trGLbl && trGLbl !== `grade_${g.meta.code}`) ? trGLbl : g.meta.label;
+                        const lossTxt = parseFloat(g.winLoss) > 0.2 ? `-${g.winLoss}%` : `D${g.depth || getTargetGradeDepth()}`;
+                        gHtml = `<span style="display:inline-flex; align-items:center; gap:6px; min-width:0;"><span style="display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:50%; background:${g.meta.color}; color:#fff; font-weight:900; font-size:10px; flex-shrink:0;">${gradeBadgeInnerHtml(g.meta, 12)}</span><span style="color:var(--bot-t-sec); font-weight:600;">${whoTxt}: <span style="color:var(--bot-t); font-family:monospace;">${g.uci}</span></span></span><span style="display:inline-flex; align-items:center; gap:5px; font-weight:700; color:${g.meta.color}; flex-shrink:0;"><span>${gLbl}</span><span style="font-size:10.5px; opacity:0.8; font-family:monospace;">${lossTxt}</span>${accBadge}</span>`;
+                    } else {
+                        const gEngTag = settings.gradeEngine === "sf19_full" ? "SF19 Full" : "SF19";
+                        const stTxt = state.graderLoading ? (state.graderDownloadTxt || t("loadingGrader")) : `${gEngTag} D${getTargetGradeDepth()} ${t("readyLbl")}`;
+                        gHtml = `<span style="color:var(--bot-t-sec); font-weight:600;">${t("moveGrading")}</span><span style="color:#58a6ff; font-family:monospace; font-size:11px;">${stTxt}${accBadge}</span>`;
+                    }
+                    if (state.ui.gradeBanner.dataset.lastHtml !== gHtml) {
+                        state.ui.gradeBanner.dataset.lastHtml = gHtml;
+                        state.ui.gradeBanner.innerHTML = gHtml;
+                    }
+                }
+                setDisp(state.ui.gradeBanner, "flex");
+            } else {
+                setDisp(state.ui.gradeBanner, "none");
+            }
+        }
+    }
+    if (state.ui.tallyPanel && state.ui.gradeBreakdown) {
+        if (!isPz && settings.moveGrading && state.gradeBreakdownOpen && state.uiVisible && !silentNow && !isStreamerHideOverlays()) {
+            const tallyData = state.gradeTally || resetGradeTally();
+            const tallySig = `${settings.language}|${settings.gradeDisplay}|${tallyData.w.moves}:${tallyData.b.moves}|${state.lastUserGrade?.uci || ""}:${state.lastUserGrade?.meta?.code || ""}|${state.lastOppGrade?.uci || ""}:${state.lastOppGrade?.meta?.code || ""}|${getCustomGradeCount()}`;
+            if (state._lastTallySig !== tallySig) {
+                state._lastTallySig = tallySig;
+                const baseOrder = ["genius", "brilliant", "checkmate", "onlyMove", "great", "novelty", "theoryPlus", "book", "best", "lucky", "excellent", "interesting", "good", "dubious", "inaccuracy", "mistake", "miss", "missPlus", "mouseSlip", "stalemateThrow", "botez", "blunder", "superBlunder", "megaBlunder", "resign"];
+                const stdSet = new Set(["brilliant", "great", "best", "excellent", "good", "book", "inaccuracy", "mistake", "miss", "blunder"]);
+                const activeGradeKeys = baseOrder.filter(k => stdSet.has(k) || isCustomGradeOn(k) || (tallyData.w?.[k] || 0) > 0 || (tallyData.b?.[k] || 0) > 0);
+                const rows = activeGradeKeys.map(k => {
+                    const m = GRADE_META[k];
+                    const trLbl = t("grade_" + m.code);
+                    const lbl = (trLbl && trLbl !== "grade_" + m.code) ? trLbl : m.label;
+                    return `<div style="display:flex; align-items:center; justify-content:space-between; padding:2px 0;">
+                        <span style="font-family:monospace; font-weight:700; min-width:24px; text-align:center;">${tallyData.w[k] || 0}</span>
+                        <span style="display:inline-flex; align-items:center; gap:6px; color:${m.color}; font-weight:600;"><span style="display:inline-flex; width:17px; height:17px; border-radius:50%; background:${m.color}; color:#fff; font-size:8.5px; font-weight:900; align-items:center; justify-content:center;">${gradeBadgeInnerHtml(m, 10)}</span>${lbl}</span>
+                        <span style="font-family:monospace; font-weight:700; min-width:24px; text-align:center;">${tallyData.b[k] || 0}</span>
+                    </div>`;
+                }).join("");
+                const gDispNow = settings.gradeDisplay || "both";
+                const expCards = [];
+                if ((gDispNow === "both" || gDispNow === "you") && state.lastUserGrade?.exp) expCards.push(state.lastUserGrade);
+                if ((gDispNow === "both" || gDispNow === "opp") && state.lastOppGrade?.exp && state.lastOppGrade !== state.lastUserGrade) expCards.push(state.lastOppGrade);
+                const expCardsHtml = expCards.length ? `<div style="border-top:1px solid var(--bot-b); margin-top:4px; padding-top:6px; display:flex; flex-direction:column; gap:5px;">
+                    <div style="font-size:10px; font-weight:700; text-transform:uppercase; color:var(--bot-t-sec); letter-spacing:0.05em;">${t("expTitle")}</div>
+                    ${expCards.map(g => `
+                        <div style="padding:5px 7px; border-radius:6px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b); display:flex; flex-direction:column; gap:2px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                                <span style="font-weight:700; color:${g.meta.color}; font-size:11px;">${g.who === "You" ? t("youShort") : t("oppShort")}: <span style="font-family:monospace; color:var(--bot-t);">${escapeHtml(g.exp.san)}</span> · ${escapeHtml((t("grade_" + g.meta.code) !== "grade_" + g.meta.code) ? t("grade_" + g.meta.code) : g.meta.label)}</span>
+                                <span style="font-size:10px; font-family:monospace; color:var(--bot-t-sec);">${escapeHtml(g.exp.evalShift)}</span>
+                            </div>
+                            <div style="font-size:10.5px; color:var(--bot-t); line-height:1.35;">${escapeHtml(g.exp.why)}</div>
+                            ${g.exp.line ? `<div style="font-size:10px; font-family:monospace; color:#58a6ff; line-height:1.3;">${escapeHtml(g.exp.line)}</div>` : ""}
+                        </div>
+                    `).join("")}
+                </div>` : "";
+                const bdHtml = `<div style="display:flex; justify-content:space-between; align-items:center; font-weight:700; border-bottom:1px solid var(--bot-b); padding-bottom:5px; margin-bottom:2px;"><span>${t("white")} (${getTallyAccText("w")})</span><span>${t("black")} (${getTallyAccText("b")})</span></div>${rows}${expCardsHtml}`;
+                state.ui.gradeBreakdown.innerHTML = bdHtml;
+            }
+            if (state.ui.tallyPanel.style.display !== "flex") state.ui.tallyPanel.style.display = "flex";
+        } else {
+            if (state.ui.tallyPanel.style.display !== "none") state.ui.tallyPanel.style.display = "none";
+        }
+    }
+
+    if (state.ui.delayDisplay) {
+        const min = Math.max(0, parseFloat(settings.minDelay) || 0);
+        const max = Math.max(min, parseFloat(settings.maxDelay) || 0);
+        const isHumanActive = Boolean(settings.humanMode);
+        const tagTxt = state.lastTelemetryTag ? ` [${state.lastTelemetryTag}]` : "";
+        const txt = isHumanActive
+            ? `${t("humanPaceLbl")} ${state.calculatedDelay || "0.0"}s${tagTxt}`
+            : (((min === 0 && max === 0) ? t("delayInstant") : `${t("nextDelayLbl")} ${state.calculatedDelay}s`) + tagTxt);
+        if (state.ui.delayDisplay.textContent !== txt) state.ui.delayDisplay.textContent = txt;
+    }
+    if (state.ui.miniHud && state.ui.panel.classList.contains("minified")) {
+        const hudScoreTxt = silentNow ? "•" : (state.hudEvalTxt || "0.0");
+        const hudAdvObj = silentNow
+            ? { text: state.isThinking ? t("thinkingDots") : (state.currentBestMove ? (isAutoMoveOn() ? t("armed") : t("readyLbl")) : t("silentLbl")), color: state.currentBestMove && !state.isThinking ? "#3fb950" : "#8b949e" }
+            : (state.isThinking ? { text: t("thinkingDots"), color: "#58a6ff" } : (state.hudStatus || { text: t("readyLbl"), color: "#8b949e" }));
+        const hudMoveTxt = silentNow ? t("silentLbl") : (state.isThinking && !state.currentBestMove ? "..." : (state.hudMove || "--"));
+
+        const nowMs = performance.now();
+        let hudTimeTxt;
+        if (state.isThinking) {
+            hudTimeTxt = `${((nowMs - state.analysisStartTime) / 1000).toFixed(1)}s`;
+        } else if (isAutoMoveOn() && state.currentBestMove && state.moveTargetTime > nowMs) {
+            hudTimeTxt = `${Math.max(0, (state.moveTargetTime - nowMs) / 1000).toFixed(1)}s`;
+        } else {
+            hudTimeTxt = `${state.calculatedDelay || "0.0"}s`;
+        }
+
+        if (state.ui.hudScore && state.ui.hudScore.textContent !== hudScoreTxt) state.ui.hudScore.textContent = hudScoreTxt;
+        if (state.ui.hudAdv) {
+            if (state.ui.hudAdv.textContent !== hudAdvObj.text) state.ui.hudAdv.textContent = hudAdvObj.text;
+            if (state.ui.hudAdv.style.color !== hudAdvObj.color) state.ui.hudAdv.style.color = hudAdvObj.color;
+        }
+        if (state.ui.hudMove && state.ui.hudMove.textContent !== hudMoveTxt) state.ui.hudMove.textContent = hudMoveTxt;
+        if (state.ui.hudTime && state.ui.hudTime.textContent !== hudTimeTxt) state.ui.hudTime.textContent = hudTimeTxt;
+        if (state.ui.hudGrade) {
+            const hudDisp = settings.gradeDisplay || "both";
+            const hudG = hudDisp === "you" ? state.lastUserGrade : (hudDisp === "opp" ? state.lastOppGrade : state.lastGrade);
+            if (!isPz && settings.moveGrading && !silentNow && !isStreamerHideOverlays() && hudG) {
+                const gm = hudG.meta;
+                const gInner = gradeBadgeInnerHtml(gm, 11);
+                state.ui.hudGrade.style.display = "inline-flex";
+                if (state.ui.hudGrade.dataset.code !== gm.code) {
+                    state.ui.hudGrade.dataset.code = gm.code;
+                    state.ui.hudGrade.innerHTML = gInner;
+                }
+                state.ui.hudGrade.style.background = gm.color;
+                state.ui.hudGrade.title = `${hudG.who}: ${hudG.uci} · ${gm.label}`;
+            } else {
+                state.ui.hudGrade.style.display = "none";
+            }
+        }
+    }
+    if (state.ui.inpDepth && document.activeElement !== state.ui.inpDepth && state.shadow && state.shadow.activeElement !== state.ui.inpDepth) {
+        if (String(state.ui.inpDepth.value) !== String(settings.depth)) state.ui.inpDepth.value = settings.depth;
+    }
+}
+
+Object.assign(exports, {
+    enforceBounds,
+    scheduleEnforceBounds,
+    syncAllUI,
+    updateUI
+});

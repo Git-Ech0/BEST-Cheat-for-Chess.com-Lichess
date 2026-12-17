@@ -1,0 +1,3777 @@
+// ============================================================================
+// BEST Cheat for Chess.com & Lichess v17.6.0 — 08-engines.js
+// WASM/ASM Engine Core, IndexedDB Downloader, Maia-3 ONNX Runtime & SF19 Grader
+// Generated from src/ by scripts/build.mjs (unminified, readable source).
+// ============================================================================
+(function () {
+    "use strict";
+
+    const __BC = (typeof globalThis !== "undefined" ? globalThis : window).__BEST_CHESS_MODULES__;
+    if (!__BC) throw new Error("[BestChess] Module registry not initialized (load 01-core.js first).");
+
+    // --- module: engines/engine-core.js ---
+    __BC.define("engines/engine-core.js", function (module, exports, require) {
+        const { RT } = require("core/runtime.js");
+        const { getEngineById } = require("engines/registry.js");
+        const { state, settings } = require("core/state.js");
+        const { isMobileDevice, getActiveDepth } = require("core/config.js");
+        const { getRawBoardFEN, sanitizeFEN } = require("chess/board-fen.js");
+        const openCache = (...args) => require("engines/cache-download.js").openCache(...args);
+        const deleteCache = (...args) => require("engines/cache-download.js").deleteCache(...args);
+        const loadLocalEngine = (...args) => require("engines/loader.js").loadLocalEngine(...args);
+        const getActiveModelTitle = (...args) => require("analysis/dispatch.js").getActiveModelTitle(...args);
+        const formatMoveResult = (...args) => require("analysis/dispatch.js").formatMoveResult(...args);
+        const formatLiveResult = (...args) => require("analysis/dispatch.js").formatLiveResult(...args);
+        const handleError = (...args) => require("analysis/dispatch.js").handleError(...args);
+        const updateLocalSettingsUI = (...args) => require("ui/theme.js").updateLocalSettingsUI(...args);
+        const updateUI = (...args) => require("ui/update-ui.js").updateUI(...args);
+
+        // --- ENGINE CORE ---
+        function setEngineStatus(status, detail = "") {
+            state.engineStatus = status;
+            state.engineErrorDetail = (status === "error") ? (detail || "Engine error") : "";
+            if (status === "error") {
+                console.error("[Engine Status Error]", state.engineErrorDetail);
+                state.isThinking = false;
+                state.isLocalSearching = false;
+                state.ignoreLocalBestMoves = 0;
+                if (state._searchCapTimer) { clearTimeout(state._searchCapTimer); state._searchCapTimer = null; state._searchCapDeadline = 0; }
+            }
+            updateLocalSettingsUI();
+        }
+
+        function sendEngineInitCommands(eng) {
+            const m = getEngineById(eng || settings.localModelId);
+            const cmds = ["ucinewgame"];
+            if (m.hasHash)         cmds.push(`setoption name Hash value ${settings.localHashMB}`);
+            if (m.hasMoveOverhead) cmds.push(`setoption name Move Overhead value ${settings.localMoveOverhead}`);
+            if (m.hasSlowMover)    cmds.push(`setoption name Slow Mover value ${settings.localSlowMover}`);
+            if (m.hasMinThink)     cmds.push(`setoption name Minimum Thinking Time value ${settings.localMinThinkTime}`);
+            const wantWDL = Boolean(m.hasWDL && (settings.humanMode || settings.localShowWDL));
+            if (m.hasWDL) {
+                cmds.push(`setoption name UCI_ShowWDL value ${wantWDL}`);
+                state._lastShowWDL = wantWDL;
+            }
+            if (m.hasSkillLevel)   cmds.push(`setoption name Skill Level value ${settings.localSkillLevel}`);
+            if (m.hasNNUE) {
+                cmds.push(`setoption name UCI_LimitStrength value ${settings.localLimitStrength}`);
+                cmds.push(`setoption name UCI_Elo value ${settings.localElo}`);
+            }
+            if (m.hasContempt) cmds.push(`setoption name Contempt value ${settings.localContempt}`);
+            state._lastMultiPV = 1;
+            cmds.push("setoption name MultiPV value 1");
+            cmds.forEach(c => state.localEngine.postMessage(c));
+        }
+
+        function revokeEngineBlobUrls() {
+            if (Array.isArray(state._engineBlobUrls)) {
+                state._engineBlobUrls.forEach(u => { try { URL.revokeObjectURL(u); } catch (_) {} });
+            }
+            state._engineBlobUrls = [];
+        }
+
+        function buildWasmPatchedEngine(jsCode, wasmBytes) {
+            revokeEngineBlobUrls();
+            const wasmBlob = new Blob([wasmBytes], { type: "application/wasm" });
+            const wasmBlobUrl = URL.createObjectURL(wasmBlob);
+
+            const patchCode = `
+        var _wasmBlobUrl = "${wasmBlobUrl}";
+        var _origFetch = typeof self.fetch === "function" ? self.fetch : null;
+        self.fetch = function(url, opts) {
+        if (_origFetch) {
+            if (typeof url === "string" && url.indexOf("blob:") === 0) {
+                return _origFetch.apply(self, arguments);
+            }
+            return _origFetch(_wasmBlobUrl, opts);
+        }
+        return Promise.reject(new Error("fetch unavailable in worker"));
+        };
+        function _fmtWorkerErr(e) {
+        if (!e) return "Unknown worker error";
+        var inner = e.error || e.reason || null;
+        if (inner) {
+            if (typeof inner === "string") return inner;
+            if (inner.stack) return inner.stack;
+            if (inner.message) return (inner.name ? inner.name + ": " : "") + inner.message;
+            try { return JSON.stringify(inner); } catch(_) { return String(inner); }
+        }
+        if (e.message && e.message !== "Uncaught [object Object]") return e.message;
+        try { return JSON.stringify(e); } catch(_) { return String(e); }
+        }
+        self.addEventListener("error", function(err) {
+        var loc = (err && err.filename) ? (" (" + err.filename + ":" + err.lineno + ":" + (err.colno||0) + ")") : "";
+        self.postMessage("worker_err:" + _fmtWorkerErr(err) + loc);
+        });
+        self.addEventListener("unhandledrejection", function(ev) {
+        self.postMessage("worker_err:Unhandled Rejection: " + _fmtWorkerErr(ev));
+        });
+        `;
+            const workerBlob = new Blob([patchCode + "\n" + jsCode], { type: "application/javascript" });
+            const workerBlobUrl = URL.createObjectURL(workerBlob);
+            state._engineBlobUrls = [wasmBlobUrl, workerBlobUrl];
+            return new Worker(workerBlobUrl + "#" + encodeURIComponent(wasmBlobUrl));
+        }
+
+        function isWasmCspError(msg) {
+            const s = String(msg || "");
+            return /Content Security Policy|wasm-unsafe-eval|unsafe-eval/i.test(s) && /WebAssembly|wasm|CompileError|instantiate/i.test(s);
+        }
+
+        function buildAsmJsEngine(jsCode) {
+            revokeEngineBlobUrls();
+            const errHook = `
+        function _fmtWorkerErr(e) {
+        if (!e) return "Unknown worker error";
+        var inner = e.error || e.reason || null;
+        if (inner) {
+            if (typeof inner === "string") return inner;
+            if (inner.stack) return inner.stack;
+            if (inner.message) return (inner.name ? inner.name + ": " : "") + inner.message;
+            try { return JSON.stringify(inner); } catch(_) { return String(inner); }
+        }
+        if (e.message && e.message !== "Uncaught [object Object]") return e.message;
+        try { return JSON.stringify(e); } catch(_) { return String(e); }
+        }
+        self.addEventListener("error", function(err) {
+        var loc = (err && err.filename) ? (" (" + err.filename + ":" + err.lineno + ":" + (err.colno||0) + ")") : "";
+        self.postMessage("worker_err:" + _fmtWorkerErr(err) + loc);
+        });
+        self.addEventListener("unhandledrejection", function(ev) {
+        self.postMessage("worker_err:Unhandled Rejection: " + _fmtWorkerErr(ev));
+        });
+        `;
+            const blob = new Blob([errHook + "\n" + jsCode], { type: "application/javascript" });
+            const blobUrl = URL.createObjectURL(blob);
+            state._engineBlobUrls = [blobUrl];
+            return new Worker(blobUrl);
+        }
+
+        function finalizeEngine(modelId) {
+            if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
+            state.engineLoadingInProgress = false;
+            setEngineStatus("loading", "Initializing engine...");
+            RT.engineInitTimer = setTimeout(() => {
+                if (state.engineStatus === "loading") {
+                    setEngineStatus("error", "Engine initialization timed out (30s). Please click Re-download.");
+                    updateUI();
+                    updateLocalSettingsUI();
+                }
+            }, 30000);
+            const m = getEngineById(modelId);
+            state.localEngine.postMessage("uci");
+            sendEngineInitCommands(modelId);
+            state.localEngine.postMessage("isready");
+            updateUI();
+            updateLocalSettingsUI();
+        }
+
+        function getEffectiveLocalModelId() {
+            const selId = settings.localModelId || "sf19_lite";
+            if (state._wasmBlockedByCsp) {
+                const m = getEngineById(selId);
+                if (m.format === "wasm") return "sf19_asm";
+            }
+            return selId;
+        }
+
+        function recoverLocalEngineCrash(errDetail) {
+            if (state._searchCapTimer) { clearTimeout(state._searchCapTimer); state._searchCapTimer = null; state._searchCapDeadline = 0; }
+            state.searchTrace = null;
+            state.isLocalSearching = false;
+            state.isThinking = false;
+            state._pendingFenceToken = 0;
+            state._pendingLocalDispatch = null;
+            if (state.localEngine) {
+                try { state.localEngine.terminate(); } catch (_) {}
+                state.localEngine = null;
+            }
+            state.engineLoadingInProgress = false;
+            const mobileWasmFail = Boolean(isMobileDevice() && /WebAssembly|wasm|CompileError|Load failed|fetch unavailable|Worker script error/i.test(String(errDetail || "")));
+            if (isWasmCspError(errDetail) || mobileWasmFail) {
+                state._wasmBlockedByCsp = true;
+                const curM = getEngineById(settings.localModelId || "sf19_lite");
+                if (!state._cspSwitchAttempted && curM.format === "wasm" && settings.engineMode === "local") {
+                    state._cspSwitchAttempted = true;
+                    const retryFenCsp = state.pendingFen || state.lastSentFEN || sanitizeFEN(getRawBoardFEN());
+                    if (retryFenCsp) {
+                        state.pendingFen = retryFenCsp;
+                        state.pendingDepth = Math.min(22, getActiveDepth());
+                    }
+                    state.lastSanitizedBoardFEN = "";
+                    setEngineStatus("loading", "Site CSP blocked WASM — running Pure-JS SF19...");
+                    state.lastMoveResult = formatMoveResult("Stockfish 19 asm.js", "Switching...", "--");
+                    state.lastLiveResult = formatLiveResult("!", { text: "CSP blocked WASM -> Pure-JS", color: "#d29922" }, "", "Loading Stockfish 19 Pure-JS...");
+                    updateUI();
+                    updateLocalSettingsUI();
+                    setTimeout(() => {
+                        if (settings.engineMode === "local" && !state.localEngine && !state.engineLoadingInProgress) {
+                            loadLocalEngine();
+                        }
+                    }, 60);
+                    return true;
+                }
+                state.lastSanitizedBoardFEN = "";
+                return false;
+            }
+            if (/CompileError|magic word|expected magic|section \d+/i.test(String(errDetail || ""))) {
+                const badM = getEngineById(settings.localModelId || "sf19_lite");
+                openCache((_, db) => {
+                    if (!db) return;
+                    deleteCache(db, badM.cacheKey + "_wasm");
+                    deleteCache(db, badM.cacheKey + "_js");
+                });
+            }
+            const now = performance.now();
+            if (!Array.isArray(state._workerCrashTimes)) state._workerCrashTimes = [];
+            state._workerCrashTimes = state._workerCrashTimes.filter(t => (now - t) < 15000);
+            state._workerCrashTimes.push(now);
+
+            const retryFen = state.pendingFen || state.lastSentFEN || sanitizeFEN(getRawBoardFEN());
+            if (state._workerCrashTimes.length <= 3 && settings.engineMode === "local") {
+                if (retryFen) {
+                    state.pendingFen = retryFen;
+                    state.pendingDepth = getActiveDepth();
+                }
+                state.lastSanitizedBoardFEN = "";
+                setEngineStatus("loading", "Restarting crashed engine...");
+                state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Restarting...", "--");
+                state.lastLiveResult = formatLiveResult("!", { text: "Restarting engine...", color: "#d29922" }, "", errDetail || "Recovering");
+                updateUI();
+                updateLocalSettingsUI();
+                setTimeout(() => {
+                    if (settings.engineMode === "local" && !state.localEngine && !state.engineLoadingInProgress) {
+                        loadLocalEngine();
+                    }
+                }, 180);
+                return true;
+            }
+            state.lastSanitizedBoardFEN = "";
+            return false;
+        }
+
+        function onEngineWorkerError(e) {
+            const badLine = (e?.target?._debugLines && e?.lineno) ? ("\n>> " + (e.target._debugLines[e.lineno - 1] || "").slice(Math.max(0, (e.colno || 1) - 80), (e.colno || 1) + 80)) : "";
+            const rawDetail = (e && e.message) ? `${e.message} (${e.filename||"worker"}:${e.lineno||0}:${e.colno||0})` : (e ? String(e) : "Worker script error");
+            console.error("[Engine Worker Error]", rawDetail + badLine, e);
+            if (recoverLocalEngineCrash(rawDetail)) return;
+            const detail = isWasmCspError(rawDetail)
+                ? "This site's Content Security Policy blocks WebAssembly/ONNX in Workers. Use Stockfish 19 asm.js (Zero WASM) or Cloud mode."
+                : rawDetail;
+            handleError("Engine Worker Error", detail);
+            setEngineStatus("error", detail);
+            updateUI();
+            updateLocalSettingsUI();
+        }
+
+        Object.assign(exports, {
+            setEngineStatus,
+            sendEngineInitCommands,
+            revokeEngineBlobUrls,
+            buildWasmPatchedEngine,
+            isWasmCspError,
+            buildAsmJsEngine,
+            finalizeEngine,
+            getEffectiveLocalModelId,
+            recoverLocalEngineCrash,
+            onEngineWorkerError
+        });
+    });
+
+    // --- module: engines/cache-download.js ---
+    __BC.define("engines/cache-download.js", function (module, exports, require) {
+        const { state, settings } = require("core/state.js");
+        const { _pageWin, sfDbg } = require("core/config.js");
+        const getActiveModelTitle = (...args) => require("analysis/dispatch.js").getActiveModelTitle(...args);
+        const formatMoveResult = (...args) => require("analysis/dispatch.js").formatMoveResult(...args);
+        const formatLiveResult = (...args) => require("analysis/dispatch.js").formatLiveResult(...args);
+        const updateUI = (...args) => require("ui/update-ui.js").updateUI(...args);
+
+        // --- CACHE HELPERS ---
+        function openCache(cb) {
+            const dbReq = indexedDB.open("sfEngineCache", 4);
+            dbReq.onupgradeneeded = (e) => {
+                const db = e.target.result;
+                if (!db.objectStoreNames.contains("engines")) db.createObjectStore("engines");
+            };
+            dbReq.onsuccess = (e) => cb(null, e.target.result);
+            dbReq.onerror = () => cb(new Error("IndexedDB open failed"), null);
+        }
+
+
+
+        function readCache(db, key, cb) {
+            try {
+                const req = db.transaction("engines", "readonly").objectStore("engines").get(key);
+                req.onsuccess = (e) => cb(null, e.target.result || null);
+                req.onerror = () => cb(null, null);
+            } catch (e) { cb(null, null); }
+        }
+
+        function writeCache(db, key, data) {
+            try {
+                const tx = db.transaction("engines", "readwrite");
+                tx.objectStore("engines").put(data, key);
+            } catch (e) {}
+        }
+
+        function deleteCache(db, key, cb) {
+            try {
+                const tx = db.transaction("engines", "readwrite");
+                const req = tx.objectStore("engines").delete(key);
+                tx.oncomplete = () => cb && cb();
+                req.onerror = () => cb && cb();
+            } catch (e) { cb && cb(); }
+        }
+
+        // --- DOWNLOAD HELPERS ---
+        function gmRequest(opts) {
+            const gmFn = (typeof GM_xmlhttpRequest === "function")
+                ? GM_xmlhttpRequest
+                : ((typeof GM !== "undefined" && typeof GM.xmlHttpRequest === "function") ? GM.xmlHttpRequest.bind(GM) : null);
+            if (gmFn) {
+                let aborted = false;
+                let settledCb = false;
+                let rawHandle = null;
+                const wrappedOpts = {
+                    ...opts,
+                    onload: (r) => { if (!settledCb) { settledCb = true; opts.onload?.(r); } },
+                    onerror: (e) => { if (!settledCb) { settledCb = true; opts.onerror?.(e); } },
+                    ontimeout: () => { if (!settledCb) { settledCb = true; opts.ontimeout?.(); } }
+                };
+                try {
+                    const res = gmFn(wrappedOpts);
+                    if (res && typeof res.abort === "function") rawHandle = res;
+                    else if (res && typeof res.then === "function") {
+                        Promise.resolve(res).catch((err) => {
+                            if (!aborted && !settledCb) {
+                                settledCb = true;
+                                opts.onerror?.(err || new Error("GM request failed"));
+                            }
+                        });
+                    }
+                } catch (err) {
+                    setTimeout(() => {
+                        if (!aborted && !settledCb) {
+                            settledCb = true;
+                            opts.onerror?.(err);
+                        }
+                    }, 0);
+                }
+                return {
+                    abort: () => {
+                        aborted = true;
+                        try { rawHandle?.abort?.(); } catch (_) {}
+                    }
+                };
+            }
+
+            const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+            let aborted = false;
+            let timedOut = false;
+            let timer = null;
+            if (opts.timeout && opts.timeout > 0) {
+                timer = setTimeout(() => {
+                    timedOut = true;
+                    try { ctrl?.abort(); } catch (_) {}
+                    if (!aborted && typeof opts.ontimeout === "function") opts.ontimeout();
+                }, opts.timeout);
+            }
+
+            const doFetch = window.fetch || _pageWin.fetch;
+            if (typeof doFetch !== "function") {
+                clearTimeout(timer);
+                setTimeout(() => { if (!aborted && typeof opts.onerror === "function") opts.onerror(new Error("No HTTP client available")); }, 0);
+                return { abort: () => { aborted = true; } };
+            }
+
+            const fOpts = {
+                method: opts.method || "GET",
+                headers: opts.headers || undefined,
+                body: opts.data !== undefined ? opts.data : undefined,
+                signal: ctrl ? ctrl.signal : undefined
+            };
+
+            doFetch(opts.url, fOpts).then(async (resp) => {
+                if (aborted || timedOut) return;
+                let hdrText = "";
+                try {
+                    const pairs = [];
+                    resp.headers?.forEach((v, k) => pairs.push(`${k}: ${v}`));
+                    hdrText = pairs.join("\r\n");
+                } catch (_) {}
+
+                if (opts.responseType === "stream") {
+                    clearTimeout(timer);
+                    const streamObj = { readyState: 2, status: resp.status, responseHeaders: hdrText, response: resp.body || null };
+                    if (typeof opts.onloadstart === "function") opts.onloadstart(streamObj);
+                    if (typeof opts.onreadystatechange === "function") opts.onreadystatechange(streamObj);
+                    if (!resp.body && typeof opts.onreadystatechange === "function") {
+                        opts.onreadystatechange({ ...streamObj, readyState: 4 });
+                    }
+                    return;
+                }
+
+                if (opts.responseType === "arraybuffer") {
+                    let buf;
+                    if (typeof opts.onprogress === "function" && resp.body && typeof resp.body.getReader === "function") {
+                        const total = parseInt(resp.headers?.get("content-length") || "0", 10) || 0;
+                        const reader = resp.body.getReader();
+                        const chunks = [];
+                        let loaded = 0;
+                        while (true) {
+                            const { done, value } = await reader.read();
+                            if (done) break;
+                            if (aborted || timedOut) { try { reader.cancel(); } catch (_) {} return; }
+                            if (value) {
+                                chunks.push(value);
+                                loaded += value.byteLength;
+                                opts.onprogress({ lengthComputable: total > 0, loaded, total });
+                            }
+                        }
+                        const joined = new Uint8Array(loaded);
+                        let off = 0;
+                        for (const c of chunks) { joined.set(c, off); off += c.byteLength; }
+                        buf = joined.buffer;
+                    } else {
+                        buf = await resp.arrayBuffer();
+                    }
+                    clearTimeout(timer);
+                    if (aborted || timedOut) return;
+                    if (typeof opts.onload === "function") {
+                        opts.onload({ status: resp.status, responseHeaders: hdrText, response: buf, responseText: "" });
+                    }
+                    return;
+                }
+
+                let txt;
+                if (typeof opts.onprogress === "function" && resp.body && typeof resp.body.getReader === "function") {
+                    const total = parseInt(resp.headers?.get("content-length") || "0", 10) || 0;
+                    const reader = resp.body.getReader();
+                    const dec = new TextDecoder();
+                    let loaded = 0;
+                    txt = "";
+                    while (true) {
+                        const { done, value } = await reader.read();
+                        if (done) break;
+                        if (aborted || timedOut) { try { reader.cancel(); } catch (_) {} return; }
+                        if (value) {
+                            loaded += value.byteLength;
+                            txt += dec.decode(value, { stream: true });
+                            opts.onprogress({ lengthComputable: total > 0, loaded, total });
+                        }
+                    }
+                    txt += dec.decode();
+                } else {
+                    txt = await resp.text();
+                }
+                clearTimeout(timer);
+                if (aborted || timedOut) return;
+                if (typeof opts.onload === "function") {
+                    opts.onload({ status: resp.status, responseHeaders: hdrText, responseText: txt, response: txt });
+                }
+            }).catch((err) => {
+                clearTimeout(timer);
+                if (aborted || timedOut) return;
+                if (typeof opts.onerror === "function") opts.onerror(err);
+            });
+
+            return {
+                abort: () => {
+                    aborted = true;
+                    clearTimeout(timer);
+                    try { ctrl?.abort(); } catch (_) {}
+                }
+            };
+        }
+
+        function getLocalServerUrls(origUrl, aliasNames = []) {
+            const rawBase = String(settings.localServerUrl || "").trim().replace(/\/+$/, "");
+            if (!rawBase || !/^https?:\/\//i.test(rawBase)) return [];
+            const base = rawBase;
+            const out = [];
+            const add = (name) => {
+                if (!name) return;
+                const u = `${base}/${encodeURIComponent(name).replace(/%2F/gi, "/")}`;
+                if (!out.includes(u)) out.push(u);
+            };
+            const file = String(origUrl || "").split("?")[0].split("/").pop();
+            add(file);
+            for (const a of aliasNames) add(a);
+            return out;
+        }
+
+        function probeLocalServerOnce(url, isBinary, timeoutMs = 1800) {
+            return new Promise((resolve) => {
+                let done = false;
+                const finish = (val) => { if (!done) { done = true; resolve(val); } };
+                try {
+                    gmRequest({
+                        method: "GET",
+                        url,
+                        responseType: isBinary ? "arraybuffer" : undefined,
+                        timeout: timeoutMs,
+                        onload: (r) => {
+                            if (r.status < 200 || r.status >= 400) { finish(null); return; }
+                            if (isBinary) {
+                                if (!(r.response instanceof ArrayBuffer) || !r.response.byteLength) { finish(null); return; }
+                                const bytes = new Uint8Array(r.response);
+                                if (!isValidBinaryPayload(bytes, url)) { finish(null); return; }
+                                finish(bytes);
+                            } else {
+                                const txt = typeof r.responseText === "string" ? r.responseText : "";
+                                if (!txt.length || /^\s*(?:<!doctype\s+html|<html|<head|<body)/i.test(txt)) { finish(null); return; }
+                                finish(txt);
+                            }
+                        },
+                        onerror: () => finish(null),
+                        ontimeout: () => finish(null)
+                    });
+                } catch (_) { finish(null); }
+            });
+        }
+
+        function getCdnMirrorUrls(url) {
+            const out = [];
+            const add = (u) => { if (u && !out.includes(u)) out.push(u); };
+            if (url.startsWith("https://unpkg.com/")) {
+                const rest = url.slice("https://unpkg.com/".length);
+                const jsdUrl = "https://cdn.jsdelivr.net/npm/" + rest;
+                if (url.includes("stockfish@19.") || url.includes("stockfish@18.")) {
+                    add(url);
+                    add(jsdUrl);
+                } else {
+                    add(jsdUrl);
+                    add(url);
+                }
+            } else if (url.startsWith("https://cdn.jsdelivr.net/npm/")) {
+                const rest = url.slice("https://cdn.jsdelivr.net/npm/".length);
+                add(url);
+                add("https://unpkg.com/" + rest);
+            } else if (url.includes("huggingface.co/") && !url.includes("download=")) {
+                add(url);
+                add(url + (url.includes("?") ? "&" : "?") + "download=true");
+            } else {
+                add(url);
+            }
+            return out;
+        }
+
+        function isValidBinaryPayload(bytes, url) {
+            if (!bytes || !bytes.byteLength) return false;
+            if (url.includes(".wasm")) {
+                if (bytes.byteLength < 1024) return false;
+                return bytes[0] === 0x00 && bytes[1] === 0x61 && bytes[2] === 0x73 && bytes[3] === 0x6d;
+            }
+            if (url.includes(".onnx")) {
+                if (bytes.byteLength < 100000) return false;
+                if (bytes[0] === 0x1f && bytes[1] === 0x8b) return false;
+            }
+            const sampleLen = Math.min(256, bytes.byteLength);
+            let head = "";
+            for (let i = 0; i < sampleLen; i++) head += String.fromCharCode(bytes[i]);
+            const trimmed = head.trimStart().toLowerCase();
+            if (
+                trimmed.startsWith("<html") ||
+                trimmed.startsWith("<!doctype") ||
+                trimmed.startsWith("<?xml") ||
+                trimmed.startsWith("{") ||
+                trimmed.startsWith("[") ||
+                trimmed.startsWith("version https://git-lfs")
+            ) {
+                return false;
+            }
+            return true;
+        }
+
+        function cancelActiveLocalDownloads() {
+            state._localDlGen = (state._localDlGen || 0) + 1;
+            if (state._localDlAborts) {
+                for (const h of state._localDlAborts) {
+                    try { h.abort(); } catch (_) {}
+                }
+                state._localDlAborts.clear();
+            }
+        }
+
+        function registerLocalDlHandle(h) {
+            if (!h) return h;
+            if (!state._localDlAborts) state._localDlAborts = new Set();
+            state._localDlAborts.add(h);
+            return h;
+        }
+
+        function xhrText(url, cb, errCb, progCb, aliasNames = []) {
+            const localUrls = getLocalServerUrls(url, aliasNames);
+            const mirrors = getCdnMirrorUrls(url);
+            const attempts = mirrors.length > 1 ? [...mirrors, ...mirrors] : [mirrors[0], mirrors[0]];
+            let idx = 0;
+            let aborted = false;
+            let activeReq = null;
+            let stallTid = null;
+            let retryTid = null;
+
+            const clearTimers = () => {
+                if (stallTid) { clearInterval(stallTid); stallTid = null; }
+                if (retryTid) { clearTimeout(retryTid); retryTid = null; }
+            };
+
+            const runAttempt = () => {
+                if (aborted) return;
+                const targetUrl = attempts[idx];
+                let settled = false;
+                let lastLoaded = 0;
+                let lastActivity = performance.now();
+
+                const failAttempt = (err) => {
+                    if (settled || aborted) return;
+                    settled = true;
+                    clearTimers();
+                    idx++;
+                    if (idx < attempts.length) {
+                        const waitMs = Math.min(1800, 450 * idx);
+                        if (progCb) progCb(5, `Retrying mirror (${idx + 1}/${attempts.length})...`, 0, 0);
+                        retryTid = setTimeout(runAttempt, waitMs);
+                    } else {
+                        errCb(err || new Error("Network error: " + url));
+                    }
+                };
+
+                stallTid = setInterval(() => {
+                    if (!settled && !aborted && (performance.now() - lastActivity) > 20000) {
+                        try { activeReq?.abort(); } catch (_) {}
+                        failAttempt(new Error("Download stalled: " + targetUrl));
+                    }
+                }, 2000);
+
+                activeReq = gmRequest({
+                    method: "GET",
+                    url: targetUrl,
+                    timeout: 35000,
+                    onprogress: (p) => {
+                        if (aborted || settled) return;
+                        if (p.loaded > lastLoaded) {
+                            lastLoaded = p.loaded;
+                            lastActivity = performance.now();
+                        }
+                        if (p.lengthComputable && progCb) {
+                            const pct = Math.min(100, Math.max(0, Math.round((p.loaded / p.total) * 100)));
+                            const loadedKB = (p.loaded / 1024).toFixed(1);
+                            const totalKB = (p.total / 1024).toFixed(1);
+                            progCb(pct, `${loadedKB}/${totalKB} KB (${pct}%)`, p.loaded, p.total);
+                        } else if (progCb && p.loaded) {
+                            const loadedKB = (p.loaded / 1024).toFixed(1);
+                            progCb(50, `${loadedKB} KB downloaded...`, p.loaded, 0);
+                        }
+                    },
+                    onload: (r) => {
+                        if (settled || aborted) return;
+                        const txt = typeof r.responseText === "string" ? r.responseText : "";
+                        const looksHtml = /^\s*(?:<!doctype\s+html|<html|<head|<body)/i.test(txt);
+                        if (r.status < 200 || r.status >= 400 || !txt.length || looksHtml) {
+                            failAttempt(new Error(`HTTP ${r.status || 0} (${targetUrl.split("/").slice(-2).join("/")})`));
+                            return;
+                        }
+                        settled = true;
+                        clearTimers();
+                        cb(txt);
+                    },
+                    onerror: () => failAttempt(new Error("Network error: " + targetUrl)),
+                    ontimeout: () => failAttempt(new Error("Timeout: " + targetUrl)),
+                });
+            };
+
+            if (localUrls.length) {
+                (async () => {
+                    for (const lu of localUrls) {
+                        if (aborted) return;
+                        const txt = await probeLocalServerOnce(lu, false, 1600);
+                        if (aborted) return;
+                        if (txt) {
+                            if (progCb) progCb(100, "Loaded from Shared Folder", txt.length, txt.length);
+                            cb(txt);
+                            return;
+                        }
+                    }
+                    if (!aborted) runAttempt();
+                })();
+            } else {
+                runAttempt();
+            }
+            return {
+                abort: () => {
+                    aborted = true;
+                    clearTimers();
+                    try { activeReq?.abort(); } catch (_) {}
+                }
+            };
+        }
+
+        function xhrBinaryViaFetch(url, cb, errCb, progCb) {
+            const doFetch = window.fetch || _pageWin.fetch;
+            if (typeof doFetch !== "function") { errCb(new Error("fetch unavailable")); return { abort: () => {} }; }
+            const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+            let aborted = false;
+            let lastActivity = performance.now();
+            const timer = setTimeout(() => { try { ctrl?.abort(); } catch (_) {} }, 240000);
+            const stallTid = setInterval(() => {
+                if (!aborted && (performance.now() - lastActivity) > 25000) {
+                    try { ctrl?.abort(); } catch (_) {}
+                }
+            }, 2000);
+            const cleanup = () => { clearTimeout(timer); clearInterval(stallTid); };
+
+            doFetch(url, { method: "GET", signal: ctrl ? ctrl.signal : undefined }).then(async (resp) => {
+                if (aborted) return;
+                if (!resp || resp.status >= 400) throw new Error(`HTTP ${resp?.status || 0}`);
+                lastActivity = performance.now();
+                if (resp.body && typeof resp.body.getReader === "function") {
+                    const total = parseInt(resp.headers?.get("content-length") || "0", 10) || 0;
+                    const reader = resp.body.getReader();
+                    const chunks = [];
+                    let loaded = 0;
+                    while (true) {
+                        const { done, value } = await reader.read();
+                        if (done || aborted) break;
+                        if (value) {
+                            chunks.push(value);
+                            loaded += value.byteLength;
+                            lastActivity = performance.now();
+                            if (progCb) {
+                                const pct = total > 0 ? Math.min(100, Math.max(0, Math.round((loaded / total) * 100))) : 50;
+                                const txt = total > 0
+                                    ? `${(loaded / 1048576).toFixed(2)}/${(total / 1048576).toFixed(2)} MB (${pct}%)`
+                                    : `${(loaded / 1048576).toFixed(2)} MB downloaded...`;
+                                progCb(pct, txt, loaded, total);
+                            }
+                        }
+                    }
+                    cleanup();
+                    if (aborted) return;
+                    const joined = new Uint8Array(loaded);
+                    let off = 0;
+                    for (const c of chunks) { joined.set(c, off); off += c.byteLength; }
+                    if (!isValidBinaryPayload(joined, url)) throw new Error("Invalid binary payload: " + url);
+                    cb(joined);
+                    return;
+                }
+                const ab = await resp.arrayBuffer();
+                cleanup();
+                if (aborted) return;
+                const bytes = new Uint8Array(ab || 0);
+                if (!isValidBinaryPayload(bytes, url)) throw new Error("Invalid binary response: " + url);
+                cb(bytes);
+            }).catch((err) => {
+                cleanup();
+                if (!aborted) errCb(err || new Error("Fetch failed: " + url));
+            });
+            return {
+                abort: () => {
+                    aborted = true;
+                    cleanup();
+                    try { ctrl?.abort(); } catch (_) {}
+                }
+            };
+        }
+
+        function xhrBinaryChunked(url, cb, errCb, progCb) {
+            const CHUNK = 8 * 1024 * 1024;
+            let aborted = false;
+            let activeReq = null;
+            let knownTotal = 0;
+
+            const fetchChunkOnce = (start, end, baseOffset) => new Promise((resolve, reject) => {
+                if (aborted) { reject(new Error("Aborted")); return; }
+                let settled = false;
+                let lastLoaded = 0;
+                let lastActivity = performance.now();
+                const stallTid = setInterval(() => {
+                    if (!settled && !aborted && (performance.now() - lastActivity) > 25000) {
+                        settled = true;
+                        clearInterval(stallTid);
+                        try { activeReq?.abort(); } catch (_) {}
+                        reject(new Error("Chunk stalled: " + url));
+                    }
+                }, 2000);
+                const finishErr = (err) => {
+                    if (settled) return;
+                    settled = true;
+                    clearInterval(stallTid);
+                    reject(err);
+                };
+                activeReq = gmRequest({
+                    method: "GET",
+                    url,
+                    headers: { "Range": `bytes=${start}-${end}` },
+                    responseType: "arraybuffer",
+                    timeout: 120000,
+                    onprogress: (p) => {
+                        if (aborted || settled) return;
+                        if (p.loaded > lastLoaded) {
+                            lastLoaded = p.loaded;
+                            lastActivity = performance.now();
+                        }
+                        if (!progCb) return;
+                        const tot = knownTotal || (p.lengthComputable && start === 0 ? p.total : 0);
+                        const cur = baseOffset + (p.loaded || 0);
+                        if (tot > 0) {
+                            const pct = Math.min(99, Math.max(0, Math.round((cur / tot) * 100)));
+                            progCb(pct, `${(cur / 1048576).toFixed(2)}/${(tot / 1048576).toFixed(2)} MB (${pct}%)`, cur, tot);
+                        } else if (cur > 0) {
+                            progCb(25, `${(cur / 1048576).toFixed(2)} MB downloaded...`, cur, 0);
+                        }
+                    },
+                    onload: (r) => {
+                        if (settled || aborted) return;
+                        if ((r.status === 206 || r.status === 200) && r.response instanceof ArrayBuffer && r.response.byteLength > 0) {
+                            let total = 0;
+                            const m = String(r.responseHeaders || "").match(/content-range:\s*bytes\s+\d+-\d+\/(\d+)/i);
+                            if (m) total = parseInt(m[1], 10) || 0;
+                            settled = true;
+                            clearInterval(stallTid);
+                            resolve({ status: r.status, buf: new Uint8Array(r.response), total });
+                        } else {
+                            finishErr(new Error(`HTTP ${r.status || 0}`));
+                        }
+                    },
+                    onerror: () => finishErr(new Error("Download failed: " + url)),
+                    ontimeout: () => finishErr(new Error("Download timed out: " + url))
+                });
+            });
+
+            const fetchChunkRetry = async (start, end, baseOffset) => {
+                let lastErr = null;
+                for (let attempt = 0; attempt < 3; attempt++) {
+                    if (aborted) throw new Error("Aborted");
+                    try {
+                        return await fetchChunkOnce(start, end, baseOffset);
+                    } catch (err) {
+                        lastErr = err;
+                        if (attempt < 2 && !aborted) {
+                            await new Promise(r => setTimeout(r, 600 * (attempt + 1)));
+                        }
+                    }
+                }
+                throw lastErr || new Error("Download failed: " + url);
+            };
+
+            (async () => {
+                try {
+                    const first = await fetchChunkRetry(0, CHUNK - 1, 0);
+                    if (aborted) return;
+                    if (first.status === 200 || !first.total || first.buf.byteLength >= first.total) {
+                        if (!isValidBinaryPayload(first.buf, url)) throw new Error("Invalid binary payload: " + url);
+                        if (progCb) progCb(100, "100%", first.buf.byteLength, first.buf.byteLength);
+                        cb(first.buf);
+                        return;
+                    }
+                    knownTotal = first.total;
+                    const total = first.total;
+                    const out = new Uint8Array(total);
+                    out.set(first.buf, 0);
+                    let offset = first.buf.byteLength;
+                    const report = () => {
+                        if (!progCb) return;
+                        const pct = Math.min(99, Math.round((offset / total) * 100));
+                        progCb(pct, `${(offset / 1048576).toFixed(2)}/${(total / 1048576).toFixed(2)} MB (${pct}%)`, offset, total);
+                    };
+                    report();
+                    while (offset < total) {
+                        if (aborted) return;
+                        const end = Math.min(total - 1, offset + CHUNK - 1);
+                        const part = await fetchChunkRetry(offset, end, offset);
+                        if (!part.buf.byteLength) throw new Error("Empty chunk: " + url);
+                        const take = Math.min(part.buf.byteLength, total - offset);
+                        out.set(part.buf.subarray(0, take), offset);
+                        offset += take;
+                        report();
+                    }
+                    if (!isValidBinaryPayload(out, url)) throw new Error("Invalid binary payload: " + url);
+                    if (progCb) progCb(100, `${(total / 1048576).toFixed(2)}/${(total / 1048576).toFixed(2)} MB (100%)`, total, total);
+                    cb(out);
+                } catch (err) {
+                    if (!aborted) errCb(err || new Error("Download failed: " + url));
+                }
+            })();
+
+            return {
+                abort: () => {
+                    aborted = true;
+                    try { activeReq?.abort(); } catch (_) {}
+                }
+            };
+        }
+
+        function xhrBinary(url, cb, errCb, progCb, aliasNames = []) {
+            const localUrls = getLocalServerUrls(url, aliasNames);
+            const mirrors = getCdnMirrorUrls(url);
+            const isLargeAsset = url.includes("huggingface.co") || url.includes("-single.wasm");
+            const permanentErrUrls = new Set();
+            let aborted = false;
+            let activeHandle = null;
+            let stallTid = null;
+            let retryTid = null;
+
+            const clearTimers = () => {
+                if (stallTid) { clearInterval(stallTid); stallTid = null; }
+                if (retryTid) { clearTimeout(retryTid); retryTid = null; }
+            };
+
+            const runChunkedMirrors = (mIdx, lastErr) => {
+                if (aborted) return;
+                while (mIdx < mirrors.length && permanentErrUrls.has(mirrors[mIdx])) mIdx++;
+                if (mIdx >= mirrors.length) {
+                    sfDbg("DL_BIN_ALL_FAILED", { url, err: lastErr?.message || String(lastErr || "") });
+                    errCb(lastErr || new Error("Download failed: " + url));
+                    return;
+                }
+                sfDbg("DL_CHUNK_TRY", { url: mirrors[mIdx], mIdx });
+                activeHandle = xhrBinaryChunked(
+                    mirrors[mIdx],
+                    (bytes) => { sfDbg("DL_CHUNK_OK", { url: mirrors[mIdx], bytes: bytes?.byteLength }); if (!aborted) cb(bytes); },
+                    (err) => {
+                        sfDbg("DL_CHUNK_ERR", { url: mirrors[mIdx], err: err?.message });
+                        if (/HTTP (?:403|404|413)\b/.test(err?.message || "")) permanentErrUrls.add(mirrors[mIdx]);
+                        runChunkedMirrors(mIdx + 1, err || lastErr);
+                    },
+                    progCb
+                );
+            };
+
+            const runLargeFetchMirrors = (mIdx, round, lastErr) => {
+                if (aborted) return;
+                while (mIdx < mirrors.length && permanentErrUrls.has(mirrors[mIdx])) mIdx++;
+                if (mIdx >= mirrors.length) {
+                    if (round === 0 && mirrors.some(m => !permanentErrUrls.has(m))) {
+                        retryTid = setTimeout(() => runLargeFetchMirrors(0, 1, lastErr), 650);
+                    } else {
+                        runChunkedMirrors(0, lastErr);
+                    }
+                    return;
+                }
+                sfDbg("DL_FETCH_TRY", { url: mirrors[mIdx], mIdx, round });
+                activeHandle = xhrBinaryViaFetch(
+                    mirrors[mIdx],
+                    (bytes) => { sfDbg("DL_FETCH_OK", { url: mirrors[mIdx], bytes: bytes?.byteLength }); if (!aborted) cb(bytes); },
+                    (err) => {
+                        sfDbg("DL_FETCH_ERR", { url: mirrors[mIdx], err: err?.message });
+                        if (/HTTP (?:403|404|413)\b/.test(err?.message || "")) permanentErrUrls.add(mirrors[mIdx]);
+                        runLargeFetchMirrors(mIdx + 1, round, err || lastErr);
+                    },
+                    progCb
+                );
+            };
+
+            const startRemoteBinary = () => {
+                if (aborted) return;
+                if (isLargeAsset) {
+                    runLargeFetchMirrors(0, 0, null);
+                } else {
+                    runDirect();
+                }
+            };
+            if (localUrls.length) {
+                (async () => {
+                    for (const lu of localUrls) {
+                        if (aborted) return;
+                        if (progCb) progCb(10, `Checking Shared Folder...`, 0, 0);
+                        const bytes = await probeLocalServerOnce(lu, true, 45000);
+                        if (aborted) return;
+                        if (bytes) {
+                            if (progCb) progCb(100, `${(bytes.byteLength / 1048576).toFixed(2)} MB (Shared Folder)`, bytes.byteLength, bytes.byteLength);
+                            cb(bytes);
+                            return;
+                        }
+                    }
+                    startRemoteBinary();
+                })();
+                return {
+                    abort: () => {
+                        aborted = true;
+                        clearTimers();
+                        try { activeHandle?.abort(); } catch (_) {}
+                    }
+                };
+            }
+            if (isLargeAsset) {
+                runLargeFetchMirrors(0, 0, null);
+                return {
+                    abort: () => {
+                        aborted = true;
+                        clearTimers();
+                        try { activeHandle?.abort(); } catch (_) {}
+                    }
+                };
+            }
+
+            const directAttempts = mirrors.length > 1 ? [...mirrors, ...mirrors] : [mirrors[0], mirrors[0]];
+            let idx = 0;
+
+            const runFallbackFetch = (mIdx, lastErr) => {
+                if (aborted) return;
+                while (mIdx < mirrors.length && permanentErrUrls.has(mirrors[mIdx])) mIdx++;
+                if (mIdx >= mirrors.length) {
+                    errCb(lastErr || new Error("Download failed: " + url));
+                    return;
+                }
+                activeHandle = xhrBinaryViaFetch(
+                    mirrors[mIdx],
+                    (bytes) => { if (!aborted) cb(bytes); },
+                    (err) => runFallbackFetch(mIdx + 1, err || lastErr),
+                    progCb
+                );
+            };
+
+            const runDirect = () => {
+                if (aborted) return;
+                while (idx < directAttempts.length && permanentErrUrls.has(directAttempts[idx])) idx++;
+                if (idx >= directAttempts.length) {
+                    runFallbackFetch(0, new Error("Download failed: " + url));
+                    return;
+                }
+                const targetUrl = directAttempts[idx];
+                let settled = false;
+                let lastLoaded = 0;
+                let lastActivity = performance.now();
+
+                const failAttempt = (err, isPermanent = false) => {
+                    if (settled || aborted) return;
+                    settled = true;
+                    clearTimers();
+                    if (isPermanent) permanentErrUrls.add(targetUrl);
+                    idx++;
+                    while (idx < directAttempts.length && permanentErrUrls.has(directAttempts[idx])) idx++;
+                    if (idx < directAttempts.length) {
+                        const waitMs = isPermanent ? 50 : Math.min(1800, 450 * idx);
+                        if (progCb && !isPermanent) progCb(5, `Retrying mirror (${idx + 1}/${directAttempts.length})...`, 0, 0);
+                        retryTid = setTimeout(runDirect, waitMs);
+                    } else {
+                        runFallbackFetch(0, err);
+                    }
+                };
+
+                stallTid = setInterval(() => {
+                    if (!settled && !aborted && (performance.now() - lastActivity) > 25000) {
+                        try { activeHandle?.abort(); } catch (_) {}
+                        failAttempt(new Error("Download stalled: " + targetUrl));
+                    }
+                }, 2000);
+
+                activeHandle = gmRequest({
+                    method: "GET",
+                    url: targetUrl,
+                    responseType: "arraybuffer",
+                    timeout: 240000,
+                    onprogress: (p) => {
+                        if (aborted || settled) return;
+                        if (p.loaded > lastLoaded) {
+                            lastLoaded = p.loaded;
+                            lastActivity = performance.now();
+                        }
+                        if (p.lengthComputable && progCb) {
+                            const pct = Math.min(100, Math.max(0, Math.round((p.loaded / p.total) * 100)));
+                            const loadedMB = (p.loaded / 1048576).toFixed(2);
+                            const totalMB = (p.total / 1048576).toFixed(2);
+                            progCb(pct, `${loadedMB}/${totalMB} MB (${pct}%)`, p.loaded, p.total);
+                        } else if (progCb && p.loaded) {
+                            const loadedMB = (p.loaded / 1048576).toFixed(2);
+                            progCb(50, `${loadedMB} MB downloaded...`, p.loaded, 0);
+                        }
+                    },
+                    onload: (r) => {
+                        if (settled || aborted) return;
+                        const perm = (r.status === 403 || r.status === 404 || r.status === 413);
+                        if (r.status < 200 || r.status >= 400 || !(r.response instanceof ArrayBuffer) || r.response.byteLength === 0) {
+                            failAttempt(new Error(`HTTP ${r.status || 0} (${targetUrl.split("/").slice(-2).join("/")})`), perm);
+                            return;
+                        }
+                        const bytes = new Uint8Array(r.response);
+                        if (!isValidBinaryPayload(bytes, targetUrl)) {
+                            failAttempt(new Error("Invalid binary payload: " + targetUrl));
+                            return;
+                        }
+                        settled = true;
+                        clearTimers();
+                        cb(bytes);
+                    },
+                    onerror: () => failAttempt(new Error("Network error: " + targetUrl)),
+                    ontimeout: () => failAttempt(new Error("Download timed out: " + targetUrl)),
+                });
+            };
+
+            runDirect();
+            return {
+                abort: () => {
+                    aborted = true;
+                    clearTimers();
+                    try { activeHandle?.abort(); } catch (_) {}
+                }
+            };
+        }
+
+        let _bundledSfJsCache;
+        function getBundledSfJs() {
+            if (_bundledSfJsCache !== undefined) return _bundledSfJsCache;
+            let bundled = null;
+            try { if (typeof GM_getResourceText === "function") bundled = GM_getResourceText("stockfish.js") || null; } catch (_) {}
+            _bundledSfJsCache = bundled;
+            return _bundledSfJsCache;
+        }
+
+        let _lastProgUiAt = 0;
+        function updateProgressUI(pct, phaseText, detailText) {
+            const now = performance.now();
+            if (pct > 5 && pct < 99 && (now - _lastProgUiAt) < 120) return;
+            _lastProgUiAt = now;
+            if (state.shadow) {
+                const fill = state.shadow.getElementById("localProgressFill");
+                if (fill) fill.style.width = Math.min(100, Math.max(0, pct)) + "%";
+                const phaseEl = state.shadow.getElementById("progressPhaseLabel");
+                if (phaseEl) phaseEl.textContent = phaseText;
+                const detailEl = state.shadow.getElementById("progressDetailLabel");
+                if (detailEl) detailEl.textContent = detailText || (pct + "%");
+                const badge = state.shadow.getElementById("activeModelBadge");
+                if (badge) {
+                    badge.className = "status-badge downloading";
+                    badge.textContent = `⚡ DOWNLOADING ${pct}%`;
+                }
+            }
+            state.lastMoveResult = formatMoveResult(getActiveModelTitle(), `${pct}%`, phaseText);
+            state.lastLiveResult = formatLiveResult("...", { text: detailText || "Downloading...", color: "#d29922" }, "", "Preparing local engine...");
+            updateUI();
+        }
+
+        function inspectModelStorage(model, cb) {
+            openCache((err, db) => {
+                if (!db) { cb({ isCached: false, jsStatus: "DB unavailable", wasmStatus: "DB unavailable", totalMB: 0 }); return; }
+                if (model.format === "onnx") {
+                    const rtKey = "maia3_js_bundle_v020_ort1220_r5";
+                    const onnxKey = model.cacheKey + "_onnx";
+                    readCache(db, rtKey, (_, rtData) => {
+                        readCache(db, onnxKey, (_, onnxData) => {
+                            const hasRt = !!rtData;
+                            const onnxBytes = (onnxData && onnxData.byteLength) ? onnxData.byteLength : (onnxData && onnxData.length ? onnxData.length : 0);
+                            const hasOnnx = onnxBytes > 100000;
+                            const onnxMB = onnxBytes > 0 ? (onnxBytes / 1048576).toFixed(2) : 0;
+                            cb({
+                                isCached: hasRt && hasOnnx,
+                                jsStatus: hasRt ? "💾 Saved ONNX + Maia-3 Runtime" : "○ Not Downloaded",
+                                wasmStatus: hasOnnx ? `💾 Saved in IndexedDB (${onnxMB} MB)` : "○ Not Downloaded",
+                                totalMB: onnxMB
+                            });
+                        });
+                    });
+                } else if (model.format === "asmjs") {
+                    readCache(db, model.cacheKey, (_, jsData) => {
+                        const isCached = !!jsData;
+                        const sizeMB = jsData ? (jsData.length / 1048576).toFixed(2) : 0;
+                        cb({
+                            isCached,
+                            jsStatus: isCached ? `💾 Saved in IndexedDB (${sizeMB} MB)` : "○ Not Downloaded",
+                            wasmStatus: "— (Pure JS / No WASM)",
+                            totalMB: sizeMB
+                        });
+                    });
+                } else {
+                    const jsKey = model.cacheKey + "_js";
+                    const wasmKey = model.cacheKey + "_wasm";
+                    const isBundled = (model.id === "sf19_lite" && !!getBundledSfJs());
+                    readCache(db, jsKey, (_, jsData) => {
+                        readCache(db, wasmKey, (_, wasmData) => {
+                            const hasJs = isBundled || !!jsData;
+                            const hasWasm = Boolean(wasmData && (wasmData.byteLength || wasmData.length || 0) > 10000);
+                            const jsText = isBundled ? "📦 Bundled (@resource)" : (jsData ? `💾 Saved in IndexedDB (${(jsData.length/1024).toFixed(1)} KB)` : "○ Not Downloaded");
+                            const wasmBytes = (wasmData && wasmData.byteLength) ? wasmData.byteLength : (wasmData && wasmData.length ? wasmData.length : 0);
+                            const wasmMB = wasmBytes > 0 ? (wasmBytes / 1048576).toFixed(2) : 0;
+                            const wasmText = wasmData ? `💾 Saved in IndexedDB (${wasmMB} MB)` : "○ Not Downloaded";
+                            cb({
+                                isCached: hasJs && hasWasm,
+                                jsStatus: jsText,
+                                wasmStatus: wasmText,
+                                totalMB: wasmMB
+                            });
+                        });
+                    });
+                }
+            });
+        }
+
+        function gmFetchTextPromise(url) {
+            return new Promise((resolve, reject) => {
+                registerLocalDlHandle(xhrText(url, resolve, reject, null));
+            });
+        }
+
+        Object.assign(exports, {
+            openCache,
+            readCache,
+            writeCache,
+            deleteCache,
+            gmRequest,
+            getLocalServerUrls,
+            probeLocalServerOnce,
+            getCdnMirrorUrls,
+            isValidBinaryPayload,
+            cancelActiveLocalDownloads,
+            registerLocalDlHandle,
+            xhrText,
+            xhrBinaryViaFetch,
+            xhrBinaryChunked,
+            xhrBinary,
+            getBundledSfJs,
+            updateProgressUI,
+            inspectModelStorage,
+            gmFetchTextPromise
+        });
+    });
+
+    // --- module: engines/maia3.js ---
+    __BC.define("engines/maia3.js", function (module, exports, require) {
+        const { state } = require("core/state.js");
+        const { revokeEngineBlobUrls } = require("engines/engine-core.js");
+        const { readCache, writeCache, registerLocalDlHandle, xhrBinary, updateProgressUI, gmFetchTextPromise } = require("engines/cache-download.js");
+
+        async function buildMaia3RuntimeBundle(db, isCancelled = () => false) {
+            const cacheKey = "maia3_js_bundle_v020_ort1220_r5";
+            if (db) {
+                const cached = await new Promise(res => readCache(db, cacheKey, (_, v) => res(v)));
+                const wasmLen = cached?.ortWasm ? (cached.ortWasm.byteLength || cached.ortWasm.length || 0) : 0;
+                if (cached && cached.modules && cached.entryUrl && cached.ortEntryUrl && cached.ortMjs && cached.ortMjs.length > 1000 && wasmLen > 100000) {
+                    return cached;
+                }
+            }
+            const PKG_ROOT = "https://cdn.jsdelivr.net/npm/maia3-js@0.2.0/";
+            let entrySubpath = "./dist/web/index.web.js";
+            try {
+                updateProgressUI(6, "Reading Maia-3 Manifest", "package.json");
+                const pkg = JSON.parse(await gmFetchTextPromise(PKG_ROOT + "package.json"));
+                const webExp = pkg?.exports?.["./web"];
+                if (typeof webExp === "string") entrySubpath = webExp;
+                else if (webExp && typeof webExp === "object") entrySubpath = webExp.import || webExp.default || entrySubpath;
+            } catch (_) {}
+            const ENTRY_URL = new URL(entrySubpath, PKG_ROOT).href;
+            const CHESS_ESM_URL = "https://cdn.jsdelivr.net/npm/chess.js/+esm";
+            const ORT_VER = "1.22.0";
+            const ORT_ESM_URL = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VER}/dist/ort.wasm.min.mjs`;
+            const ORT_MJS_URL = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VER}/dist/ort-wasm-simd-threaded.mjs`;
+            const ORT_WASM_URL = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VER}/dist/ort-wasm-simd-threaded.wasm`;
+
+            const modules = {};
+            const visiting = new Set();
+            const importRe = /(?:(?:^|[\s;{}(),])(?:import|export)\b(?:[\s*{][^"';]*?\bfrom)?\s*|\bimport\s*\(\s*)["']([^"']+)["']/gm;
+            const isResolvableSpec = (spec) => Boolean(
+                spec && (
+                    spec === "chess.js" || spec.startsWith("chess.js/") ||
+                    spec === "onnxruntime-web" || spec.startsWith("onnxruntime-web/") ||
+                    spec.startsWith(".") || spec.startsWith("/") ||
+                    spec.startsWith("http://") || spec.startsWith("https://")
+                )
+            );
+            const normalizeUrl = (spec, base) => {
+                if (spec === "onnxruntime-web" || spec.startsWith("onnxruntime-web/")) return ORT_ESM_URL;
+                if (spec === "chess.js" || spec.startsWith("chess.js/")) return CHESS_ESM_URL;
+                const abs = new URL(spec, base).href;
+                if (abs.includes("/onnxruntime-web")) return ORT_ESM_URL;
+                return abs;
+            };
+
+            const fetchModule = async (url) => {
+                if (modules[url] || visiting.has(url)) return;
+                visiting.add(url);
+                const shortName = url.split("/").filter(Boolean).slice(-2).join("/");
+                updateProgressUI(Math.min(45, 8 + Object.keys(modules).length * 4), "Downloading Maia-3 Runtime", shortName);
+                const code = await gmFetchTextPromise(url);
+                const deps = [];
+                importRe.lastIndex = 0;
+                let match;
+                while ((match = importRe.exec(code)) !== null) {
+                    const spec = match[1];
+                    if (isResolvableSpec(spec)) deps.push(normalizeUrl(spec, url));
+                }
+                modules[url] = code;
+                for (const dep of deps) await fetchModule(dep);
+            };
+
+            await fetchModule(ENTRY_URL);
+            await fetchModule(ORT_ESM_URL);
+
+            updateProgressUI(52, "Downloading ONNX Glue", "ort-wasm-simd-threaded.mjs");
+            const ortMjs = await gmFetchTextPromise(ORT_MJS_URL);
+
+            if (isCancelled()) throw new Error("Cancelled");
+            updateProgressUI(60, "Downloading ONNX Runtime WASM", "Connecting...");
+            const ortWasm = await new Promise((resolve, reject) => {
+                registerLocalDlHandle(xhrBinary(ORT_WASM_URL, resolve, reject, (pct, txt) => {
+                    if (!isCancelled()) updateProgressUI(60 + Math.round(pct * 0.25), "Downloading ONNX Runtime WASM", txt);
+                }));
+            });
+            if (isCancelled()) throw new Error("Cancelled");
+
+            const wasmLen = ortWasm ? (ortWasm.byteLength || ortWasm.length || 0) : 0;
+            if (wasmLen < 100000) throw new Error(`Invalid ONNX Runtime WASM size (${wasmLen} bytes)`);
+            const bundle = { entryUrl: ENTRY_URL, ortEntryUrl: ORT_ESM_URL, chessEsmUrl: CHESS_ESM_URL, ortMjsUrl: ORT_MJS_URL, modules, ortMjs, ortWasm };
+            if (db) writeCache(db, cacheKey, bundle);
+            return bundle;
+        }
+
+        function spawnMaia3Worker(bundle, model, db) {
+            revokeEngineBlobUrls();
+            const blobUrls = [];
+            const isResolvableSpec = (spec) => Boolean(
+                spec && (
+                    spec === "chess.js" || spec.startsWith("chess.js/") ||
+                    spec === "onnxruntime-web" || spec.startsWith("onnxruntime-web/") ||
+                    spec.startsWith(".") || spec.startsWith("/") ||
+                    spec.startsWith("http://") || spec.startsWith("https://")
+                )
+            );
+            const normalizeUrl = (spec, base) => {
+                if (spec === "onnxruntime-web" || spec.startsWith("onnxruntime-web/")) return bundle.ortEntryUrl;
+                if (spec === "chess.js" || spec.startsWith("chess.js/")) return bundle.chessEsmUrl;
+                const abs = new URL(spec, base).href;
+                if (abs.includes("/onnxruntime-web")) return bundle.ortEntryUrl;
+                return abs;
+            };
+
+            const transpileEsmToCjs = (rawCode, modUrl, dynImportFnName) => {
+                const n = rawCode.length;
+                let out = "";
+                let i = 0;
+                let braceDepth = 0, parenDepth = 0, bracketDepth = 0;
+                let lastSigChar = "", lastWord = "", canRegexAfterParen = false, wasIncDec = false, wasPropAccess = false;
+                const tplBraceStack = [];
+                const parenCondStack = [];
+                const regexPrevWords = new Set(["return", "throw", "case", "in", "of", "typeof", "void", "delete", "else", "do", "await", "yield", "new", "instanceof"]);
+                const condWords = new Set(["if", "while", "for", "with"]);
+                const deferredExports = [];
+                let seq = 0;
+
+                const skipWs = (pos) => {
+                    while (pos < n) {
+                        if (/\s/.test(rawCode[pos])) { pos++; continue; }
+                        if (rawCode[pos] === "/" && rawCode[pos + 1] === "/") {
+                            const nl = rawCode.indexOf("\n", pos + 2);
+                            pos = (nl === -1) ? n : nl + 1;
+                            continue;
+                        }
+                        if (rawCode[pos] === "/" && rawCode[pos + 1] === "*") {
+                            const ce = rawCode.indexOf("*/", pos + 2);
+                            pos = (ce === -1) ? n : ce + 2;
+                            continue;
+                        }
+                        break;
+                    }
+                    return pos;
+                };
+                const readStr = (pos) => {
+                    const q = rawCode[pos];
+                    let j = pos + 1;
+                    while (j < n) {
+                        if (rawCode[j] === "\\") { j += 2; continue; }
+                        if (rawCode[j] === q) { j++; break; }
+                        j++;
+                    }
+                    return { end: j, val: rawCode.slice(pos + 1, j - 1) };
+                };
+                const scanTemplateChunk = (startPos) => {
+                    let j = startPos;
+                    while (j < n) {
+                        if (rawCode[j] === "\\") { j += 2; continue; }
+                        if (rawCode[j] === "`") {
+                            out += rawCode.slice(startPos, j + 1);
+                            lastSigChar = "`"; lastWord = ""; canRegexAfterParen = false; wasIncDec = false; wasPropAccess = false;
+                            return j + 1;
+                        }
+                        if (rawCode[j] === "$" && rawCode[j + 1] === "{") {
+                            out += rawCode.slice(startPos, j + 2);
+                            tplBraceStack.push(braceDepth);
+                            braceDepth++;
+                            lastSigChar = "{"; lastWord = ""; canRegexAfterParen = false; wasIncDec = false; wasPropAccess = false;
+                            return j + 2;
+                        }
+                        j++;
+                    }
+                    out += rawCode.slice(startPos);
+                    return n;
+                };
+                const resolveSpec = (spec) => isResolvableSpec(spec) ? normalizeUrl(spec, modUrl) : spec;
+                const addExportProp = (expName, localName) => {
+                    deferredExports.push(`Object.defineProperty(__exp,${JSON.stringify(expName)},{enumerable:true,configurable:true,get:function(){return ${localName};}});`);
+                };
+                const parseSpecList = (inner) => inner.split(",").map(s => s.trim()).filter(Boolean).map(item => {
+                    const mAs = item.match(/^([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)$/);
+                    return mAs ? { local: mAs[1], exported: mAs[2] } : { local: item, exported: item };
+                });
+                const extractDeclNames = (declText) => {
+                    const names = [];
+                    let p = 0, len = declText.length, bd = 0, pd = 0, kd = 0, inInit = false;
+                    const skipW = () => { while (p < len && /\s/.test(declText[p])) p++; };
+                    while (p < len) {
+                        skipW();
+                        if (p >= len) break;
+                        const ch = declText[p];
+                        if (ch === "'" || ch === '"' || ch === "`") {
+                            p++; while (p < len) { if (declText[p] === "\\") p += 2; else if (declText[p] === ch) { p++; break; } else p++; }
+                            continue;
+                        }
+                        if (ch === "(") { pd++; p++; continue; }
+                        if (ch === ")") { pd = Math.max(0, pd - 1); p++; continue; }
+                        if (ch === "[") { kd++; p++; continue; }
+                        if (ch === "]") { kd = Math.max(0, kd - 1); p++; continue; }
+                        if (ch === "{") { bd++; p++; continue; }
+                        if (ch === "}") { bd = Math.max(0, bd - 1); p++; continue; }
+                        if (ch === "=" && pd === 0 && bd === 0 && kd === 0) { inInit = true; p++; continue; }
+                        if (ch === "," && pd === 0 && bd === 0 && kd === 0) { inInit = false; p++; continue; }
+                        if (ch === ";" && pd === 0 && bd === 0 && kd === 0) break;
+                        if (!inInit && /[A-Za-z_$]/.test(ch)) {
+                            const s = p;
+                            while (p < len && /[A-Za-z0-9_$]/.test(declText[p])) p++;
+                            const id = declText.slice(s, p);
+                            skipW();
+                            if (bd > 0 && declText[p] === ":") { p++; continue; }
+                            if (bd > 0 && declText[p] === "=") {
+                                names.push(id);
+                                let subD = 0; p++;
+                                while (p < len) {
+                                    const c2 = declText[p];
+                                    if (c2 === "'" || c2 === '"' || c2 === "`") {
+                                        p++; while (p < len) { if (declText[p] === "\\") p += 2; else if (declText[p] === c2) { p++; break; } else p++; }
+                                        continue;
+                                    }
+                                    if (c2 === "(" || c2 === "[" || c2 === "{") subD++;
+                                    else if (c2 === ")" || c2 === "]" || c2 === "}") { if (subD === 0) break; subD--; }
+                                    else if (c2 === "," && subD === 0) break;
+                                    p++;
+                                }
+                                continue;
+                            }
+                            names.push(id);
+                            continue;
+                        }
+                        p++;
+                    }
+                    return names;
+                };
+
+                while (i < n) {
+                    const ch = rawCode[i];
+                    if (ch === "'" || ch === '"') {
+                        const q = ch;
+                        let j = i + 1;
+                        while (j < n) {
+                            if (rawCode[j] === "\\") { j += 2; continue; }
+                            if (rawCode[j] === q) { j++; break; }
+                            j++;
+                        }
+                        out += rawCode.slice(i, j);
+                        lastSigChar = q; lastWord = ""; canRegexAfterParen = false; wasIncDec = false; wasPropAccess = false; i = j;
+                        continue;
+                    }
+                    if (ch === "`") {
+                        out += "`";
+                        i = scanTemplateChunk(i + 1);
+                        continue;
+                    }
+                    if (ch === "/" && rawCode[i + 1] === "/") {
+                        const nl = rawCode.indexOf("\n", i + 2);
+                        const end = nl === -1 ? n : nl;
+                        out += rawCode.slice(i, end);
+                        i = end;
+                        continue;
+                    }
+                    if (ch === "/" && rawCode[i + 1] === "*") {
+                        const ce = rawCode.indexOf("*/", i + 2);
+                        const end = ce === -1 ? n : ce + 2;
+                        out += rawCode.slice(i, end);
+                        i = end;
+                        continue;
+                    }
+                    const isRegexStart = (ch === "/" && (
+                        !lastSigChar ||
+                        canRegexAfterParen ||
+                        (!wasIncDec && "(=,:![!&|?;{}~+-*%<>^".includes(lastSigChar)) ||
+                        regexPrevWords.has(lastWord)
+                    ));
+                    if (isRegexStart) {
+                        let j = i + 1, inClass = false;
+                        while (j < n) {
+                            if (rawCode[j] === "\\") { j += 2; continue; }
+                            if (rawCode[j] === "[") inClass = true;
+                            else if (rawCode[j] === "]") inClass = false;
+                            else if (rawCode[j] === "/" && !inClass) { j++; break; }
+                            j++;
+                        }
+                        while (j < n && /[a-z]/i.test(rawCode[j])) j++;
+                        out += rawCode.slice(i, j);
+                        lastSigChar = "/"; lastWord = ""; canRegexAfterParen = false; wasIncDec = false; wasPropAccess = false; i = j;
+                        continue;
+                    }
+                    if (ch === "{") { braceDepth++; out += ch; lastSigChar = ch; lastWord = ""; canRegexAfterParen = false; wasIncDec = false; wasPropAccess = false; i++; continue; }
+                    if (ch === "}") {
+                        braceDepth = Math.max(0, braceDepth - 1);
+                        out += ch;
+                        if (tplBraceStack.length && braceDepth === tplBraceStack[tplBraceStack.length - 1]) {
+                            tplBraceStack.pop();
+                            i = scanTemplateChunk(i + 1);
+                            continue;
+                        }
+                        lastSigChar = ch; lastWord = ""; canRegexAfterParen = false; wasIncDec = false; wasPropAccess = false; i++; continue;
+                    }
+                    if (ch === "(") { parenCondStack.push(condWords.has(lastWord)); parenDepth++; out += ch; lastSigChar = ch; lastWord = ""; canRegexAfterParen = false; wasIncDec = false; wasPropAccess = false; i++; continue; }
+                    if (ch === ")") { canRegexAfterParen = Boolean(parenCondStack.pop()); parenDepth = Math.max(0, parenDepth - 1); out += ch; lastSigChar = ch; lastWord = ""; wasIncDec = false; wasPropAccess = false; i++; continue; }
+                    if (ch === "[") { bracketDepth++; out += ch; lastSigChar = ch; lastWord = ""; canRegexAfterParen = false; wasIncDec = false; wasPropAccess = false; i++; continue; }
+                    if (ch === "]") { bracketDepth = Math.max(0, bracketDepth - 1); out += ch; lastSigChar = ch; lastWord = ""; canRegexAfterParen = false; wasIncDec = false; wasPropAccess = false; i++; continue; }
+                    if ((ch === "+" && rawCode[i + 1] === "+") || (ch === "-" && rawCode[i + 1] === "-")) {
+                        out += rawCode.slice(i, i + 2);
+                        lastSigChar = ch; lastWord = ""; canRegexAfterParen = false; wasIncDec = true; wasPropAccess = false; i += 2;
+                        continue;
+                    }
+
+                    if (/[A-Za-z_$]/.test(ch)) {
+                        let j = i + 1;
+                        while (j < n && /[A-Za-z0-9_$]/.test(rawCode[j])) j++;
+                        const word = rawCode.slice(i, j);
+                        if (word === "import" && !wasPropAccess && lastSigChar !== ".") {
+                            const k = skipWs(j);
+                            if (rawCode[k] === "(") {
+                                out += dynImportFnName + "(";
+                                parenDepth++;
+                                lastSigChar = "("; lastWord = ""; wasPropAccess = false; i = k + 1;
+                                continue;
+                            }
+                            if (rawCode[k] === "." && rawCode.slice(k + 1, k + 5) === "meta" && !/[A-Za-z0-9_$]/.test(rawCode[k + 5] || "")) {
+                                const k2 = skipWs(k + 5);
+                                if (rawCode[k2] === "." && rawCode.slice(k2 + 1, k2 + 4) === "url" && !/[A-Za-z0-9_$]/.test(rawCode[k2 + 4] || "")) {
+                                    out += JSON.stringify(modUrl);
+                                    lastSigChar = '"'; lastWord = ""; wasPropAccess = false; i = k2 + 4;
+                                    continue;
+                                }
+                                out += `({url:${JSON.stringify(modUrl)}})`;
+                                lastSigChar = ")"; lastWord = ""; wasPropAccess = false; i = k + 5;
+                                continue;
+                            }
+                            if (braceDepth === 0 && parenDepth === 0 && bracketDepth === 0) {
+                                if (rawCode[k] === "'" || rawCode[k] === '"') {
+                                    const str = readStr(k);
+                                    let end = skipWs(str.end);
+                                    if (rawCode[end] === ";") end++;
+                                    out += `await __req(${JSON.stringify(resolveSpec(str.val))});`;
+                                    lastSigChar = ";"; lastWord = ""; wasPropAccess = false; i = end;
+                                    continue;
+                                }
+                                let p = k, bd = 0;
+                                while (p < n) {
+                                    const c = rawCode[p];
+                                    if (c === "{") { bd++; p++; continue; }
+                                    if (c === "}") { bd = Math.max(0, bd - 1); p++; continue; }
+                                    if (bd === 0 && /[A-Za-z_$]/.test(c)) {
+                                        let q = p + 1;
+                                        while (q < n && /[A-Za-z0-9_$]/.test(rawCode[q])) q++;
+                                        if (rawCode.slice(p, q) === "from") {
+                                            const qs = skipWs(q);
+                                            if (rawCode[qs] === "'" || rawCode[qs] === '"') {
+                                                const clause = rawCode.slice(k, p).trim();
+                                                const str = readStr(qs);
+                                                const target = JSON.stringify(resolveSpec(str.val));
+                                                let end = skipWs(str.end);
+                                                if (rawCode[end] === ";") end++;
+                                                const nsM = clause.match(/^\*\s*as\s+([A-Za-z_$][\w$]*)$/);
+                                                const braceOnly = clause.startsWith("{") && clause.endsWith("}");
+                                                if (nsM) {
+                                                    out += `var ${nsM[1]}=await __req(${target});`;
+                                                } else if (braceOnly) {
+                                                    const inner = clause.slice(1, -1).replace(/\b([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)/g, "$1:$2");
+                                                    out += `var {${inner}}=await __req(${target});`;
+                                                } else {
+                                                    const commaIdx = clause.indexOf(",");
+                                                    if (commaIdx === -1) {
+                                                        out += `var ${clause}=await __reqDef(${target});`;
+                                                    } else {
+                                                        const defName = clause.slice(0, commaIdx).trim();
+                                                        const rest = clause.slice(commaIdx + 1).trim();
+                                                        const tmp = `__imp${++seq}`;
+                                                        const restNs = rest.match(/^\*\s*as\s+([A-Za-z_$][\w$]*)$/);
+                                                        const restInner = rest.startsWith("{") ? rest.slice(1, -1).replace(/\b([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)/g, "$1:$2") : "";
+                                                        out += `var ${tmp}=await __req(${target}),${defName}=(${tmp}&&"default"in ${tmp}?${tmp}.default:${tmp}),${restNs ? `${restNs[1]}=${tmp}` : `{${restInner}}=${tmp}`};`;
+                                                    }
+                                                }
+                                                lastSigChar = ";"; lastWord = ""; wasPropAccess = false; i = end;
+                                                p = -1;
+                                                break;
+                                            }
+                                        }
+                                        p = q;
+                                        continue;
+                                    }
+                                    p++;
+                                }
+                                if (p === -1) continue;
+                            }
+                        } else if (word === "export" && !wasPropAccess && lastSigChar !== "." && braceDepth === 0 && parenDepth === 0 && bracketDepth === 0) {
+                            const k = skipWs(j);
+                            const restHead = rawCode.slice(k, k + 24);
+                            if (/^default(?![A-Za-z0-9_$])/.test(restHead)) {
+                                const k2 = skipWs(k + 7);
+                                out += "__exp.default=";
+                                lastSigChar = "="; lastWord = ""; wasPropAccess = false; i = k2;
+                                continue;
+                            }
+                            if (rawCode[k] === "*") {
+                                let p = skipWs(k + 1), nsName = null;
+                                if (rawCode.slice(p, p + 2) === "as" && !/[A-Za-z0-9_$]/.test(rawCode[p + 2] || "")) {
+                                    p = skipWs(p + 2);
+                                    const s = p;
+                                    while (p < n && /[A-Za-z0-9_$]/.test(rawCode[p])) p++;
+                                    nsName = rawCode.slice(s, p);
+                                    p = skipWs(p);
+                                }
+                                if (rawCode.slice(p, p + 4) === "from") {
+                                    const qs = skipWs(p + 4);
+                                    if (rawCode[qs] === "'" || rawCode[qs] === '"') {
+                                        const str = readStr(qs);
+                                        const target = JSON.stringify(resolveSpec(str.val));
+                                        let end = skipWs(str.end);
+                                        if (rawCode[end] === ";") end++;
+                                        out += nsName ? `__exp[${JSON.stringify(nsName)}]=await __req(${target});` : `Object.assign(__exp,await __req(${target}));`;
+                                        lastSigChar = ";"; lastWord = ""; wasPropAccess = false; i = end;
+                                        continue;
+                                    }
+                                }
+                            }
+                            if (rawCode[k] === "{") {
+                                const closeB = rawCode.indexOf("}", k + 1);
+                                if (closeB !== -1) {
+                                    const specs = parseSpecList(rawCode.slice(k + 1, closeB));
+                                    const afterB = skipWs(closeB + 1);
+                                    if (rawCode.slice(afterB, afterB + 4) === "from" && !/[A-Za-z0-9_$]/.test(rawCode[afterB + 4] || "")) {
+                                        const qs = skipWs(afterB + 4);
+                                        if (rawCode[qs] === "'" || rawCode[qs] === '"') {
+                                            const str = readStr(qs);
+                                            const target = JSON.stringify(resolveSpec(str.val));
+                                            let end = skipWs(str.end);
+                                            if (rawCode[end] === ";") end++;
+                                            const tmp = `__re${++seq}`;
+                                            const assigns = specs.map(sp => `__exp[${JSON.stringify(sp.exported)}]=${tmp}[${JSON.stringify(sp.local)}];`).join("");
+                                            out += `var ${tmp}=await __req(${target});${assigns}`;
+                                            lastSigChar = ";"; lastWord = ""; wasPropAccess = false; i = end;
+                                            continue;
+                                        }
+                                    }
+                                    for (const sp of specs) addExportProp(sp.exported, sp.local);
+                                    let end = afterB;
+                                    if (rawCode[end] === ";") end++;
+                                    lastSigChar = ";"; lastWord = ""; wasPropAccess = false; i = end;
+                                    continue;
+                                }
+                            }
+                            const kwM = rawCode.slice(k, k + 128).match(/^(?:(async)\s+)?(function|class)(?:\s*\*)?\s+([A-Za-z_$][\w$]*)/);
+                            if (kwM) {
+                                addExportProp(kwM[3], kwM[3]);
+                                lastSigChar = ";"; lastWord = ""; wasPropAccess = false; i = k;
+                                continue;
+                            }
+                            const declM = rawCode.slice(k, k + 12).match(/^(const|let|var)(?![A-Za-z0-9_$])/);
+                            if (declM) {
+                                const declStart = skipWs(k + declM[1].length);
+                                let p = declStart, bd = 0, pd = 0, kd = 0;
+                                while (p < n) {
+                                    const c = rawCode[p];
+                                    if (c === "'" || c === '"' || c === "`") {
+                                        p++; while (p < n) { if (rawCode[p] === "\\") p += 2; else if (rawCode[p] === c) { p++; break; } else p++; }
+                                        continue;
+                                    }
+                                    if (c === "{") bd++;
+                                    else if (c === "}") bd = Math.max(0, bd - 1);
+                                    else if (c === "(") pd++;
+                                    else if (c === ")") pd = Math.max(0, pd - 1);
+                                    else if (c === "[") kd++;
+                                    else if (c === "]") kd = Math.max(0, kd - 1);
+                                    else if (c === ";" && bd === 0 && pd === 0 && kd === 0) break;
+                                    p++;
+                                }
+                                extractDeclNames(rawCode.slice(declStart, p)).forEach(nm => addExportProp(nm, nm));
+                                lastSigChar = ";"; lastWord = ""; wasPropAccess = false; i = k;
+                                continue;
+                            }
+                        }
+                        out += word;
+                        lastSigChar = word[word.length - 1]; lastWord = wasPropAccess ? "" : word; wasPropAccess = false; i = j;
+                        continue;
+                    }
+                    if (!/\s/.test(ch)) { wasPropAccess = (ch === "."); lastSigChar = ch; lastWord = ""; canRegexAfterParen = false; wasIncDec = false; }
+                    out += ch;
+                    i++;
+                }
+                if (deferredExports.length) out += "\n" + deferredExports.join("\n");
+                return out;
+            };
+
+            const rawWasm = bundle.ortWasm instanceof Uint8Array ? bundle.ortWasm : new Uint8Array(bundle.ortWasm || 0);
+            const parts = [];
+            parts.push(
+        `try {
+        const _noopCache = {
+            match: async () => undefined,
+            matchAll: async () => [],
+            put: async () => {},
+            add: async () => {},
+            addAll: async () => {},
+            delete: async () => false,
+            keys: async () => []
+        };
+        const _noopCaches = {
+            open: async () => _noopCache,
+            match: async () => undefined,
+            has: async () => false,
+            delete: async () => false,
+            keys: async () => []
+        };
+        Object.defineProperty(self, "caches", { value: _noopCaches, configurable: true });
+        } catch (_) {}
+
+        const _origFetch = self.fetch.bind(self);
+        const _gmPending = new Map();
+        let _gmSeq = 0;
+        let _ortWasmBytes = null;
+
+        self.fetch = function(input, init) {
+        const url = (typeof input === "string") ? input : (input && input.url ? input.url : String(input));
+        if ((url === "__ort_wasm_bin__" || (url.includes("ort-wasm") && url.endsWith(".wasm"))) && _ortWasmBytes && _ortWasmBytes.byteLength > 0) {
+            return Promise.resolve(new Response(_ortWasmBytes, {
+                status: 200,
+                headers: {
+                    "Content-Type": "application/wasm",
+                    "Content-Length": String(_ortWasmBytes.byteLength)
+                }
+            }));
+        }
+        if (url.startsWith("blob:") || url.startsWith("data:")) {
+            return _origFetch(input, init);
+        }
+        return new Promise((resolve, reject) => {
+            const id = ++_gmSeq;
+            _gmPending.set(id, { resolve, reject, url });
+            self.postMessage({ type: "gm_fetch", id, url });
+        });
+        };
+
+        const __noopDynImport = () => Promise.reject(new Error("Dynamic import unsupported"));
+        const __mods = Object.create(null);
+        const __modPromises = Object.create(null);
+        const __modFactories = Object.create(null);
+        async function __req(id, stack) {
+        if (__mods[id]) {
+            if (__modPromises[id] && (!stack || !stack.has(id))) await __modPromises[id];
+            return __mods[id];
+        }
+        const fn = __modFactories[id];
+        if (!fn) throw new Error("Missing bundled module: " + id);
+        const exp = { __esModule: true };
+        __mods[id] = exp;
+        const nextStack = new Set(stack);
+        nextStack.add(id);
+        const reqScoped = (dep) => __req(dep, nextStack);
+        const reqDefScoped = async (dep) => {
+            const m = await __req(dep, nextStack);
+            return (m && "default" in m) ? m.default : m;
+        };
+        const dynScoped = (u) => __modDynImport(u, id);
+        const p = (async () => { await fn(reqScoped, reqDefScoped, exp, dynScoped); })();
+        __modPromises[id] = p;
+        await p;
+        return exp;
+        }
+        const __ortDynImport = async (u) => {
+        const s = String(u || "");
+        if (!s || s === "__ort_wasm_mjs__" || s.includes("ort-wasm")) return await __req("__ort_wasm_mjs__");
+        throw new Error("Unexpected dynamic import in ORT worker: " + s);
+        };
+        const __modDynImport = async (u, baseUrl) => {
+        const s = String(u || "");
+        if (s === "onnxruntime-web" || s.startsWith("onnxruntime-web/")) return await __req(${JSON.stringify(bundle.ortEntryUrl)});
+        if (s === "chess.js" || s.startsWith("chess.js/")) return await __req(${JSON.stringify(bundle.chessEsmUrl)});
+        if (s === "__ort_wasm_mjs__" || s.includes("ort-wasm")) return await __req("__ort_wasm_mjs__");
+        try {
+            const abs = new URL(s, baseUrl).href;
+            if (__modFactories[abs]) return await __req(abs);
+        } catch (_) {}
+        throw new Error("Dynamic import unsupported: " + s);
+        };
+        `
+            );
+
+            let didTranspile = false;
+            if (!bundle.cjsOrtMjs) {
+                const ortMjsFixed = bundle.ortMjs.replace(/\bimport\.meta\.url\b/g, JSON.stringify(bundle.ortMjsUrl || ""));
+                bundle.cjsOrtMjs = transpileEsmToCjs(ortMjsFixed, bundle.ortMjsUrl || "", "__noopDynImport");
+                didTranspile = true;
+            }
+            parts.push(`__modFactories["__ort_wasm_mjs__"] = async function(__req, __reqDef, __exp, __dyn) {\n"use strict";\n`, bundle.cjsOrtMjs, "\n};\n");
+
+            if (!bundle.cjsModules) {
+                bundle.cjsModules = {};
+                for (const modUrl of Object.keys(bundle.modules)) {
+                    const rawCode = bundle.modules[modUrl];
+                    if (!rawCode) continue;
+                    const dynFn = (modUrl === bundle.ortEntryUrl) ? "__ortDynImport" : "__dyn";
+                    bundle.cjsModules[modUrl] = transpileEsmToCjs(rawCode, modUrl, dynFn);
+                }
+                didTranspile = true;
+            }
+            for (const modUrl of Object.keys(bundle.cjsModules)) {
+                const cjsCode = bundle.cjsModules[modUrl];
+                if (!cjsCode) continue;
+                parts.push(`__modFactories[${JSON.stringify(modUrl)}] = async function(__req, __reqDef, __exp, __dyn) {\n"use strict";\n`, cjsCode, "\n};\n");
+            }
+            if (didTranspile && db) {
+                writeCache(db, "maia3_js_bundle_v020_ort1220_r5", bundle);
+            }
+
+            parts.push(
+        `let ort = null, Maia3 = null, _maia = null, ChessCtor = null, __initPromise = null;
+        const _lockedWasmPaths = { mjs: "__ort_wasm_mjs__", wasm: "__ort_wasm_bin__" };
+        const __bootPromise = (async () => {
+        ort = await __req(${JSON.stringify(bundle.ortEntryUrl)});
+        const entryMod = await __req(${JSON.stringify(bundle.entryUrl)});
+        Maia3 = entryMod.Maia3;
+        try {
+            const chessMod = await __req(${JSON.stringify(bundle.chessEsmUrl)});
+            ChessCtor = chessMod?.Chess || chessMod?.default?.Chess || (typeof chessMod?.default === "function" ? chessMod.default : null);
+        } catch (_) {}
+        try {
+            ort.env.wasm.numThreads = 1;
+            ort.env.wasm.proxy = false;
+            ort.env.wasm.wasmPaths = _lockedWasmPaths;
+            Object.defineProperty(ort.env.wasm, "wasmPaths", { get: () => _lockedWasmPaths, set: () => {}, configurable: true });
+            Object.defineProperty(ort.env.wasm, "numThreads", { get: () => 1, set: () => {}, configurable: true });
+        } catch (_) {}
+        })();
+        __bootPromise.catch(() => {});
+
+        self.onmessage = async (ev) => {
+        const d = ev.data;
+        if (!d || typeof d !== "object") return;
+        if (d.type === "gm_fetch_res") {
+            const p = _gmPending.get(d.id);
+            if (!p) return;
+            _gmPending.delete(d.id);
+            if (!d.ok) {
+                if (d.status && d.status >= 400) {
+                    p.resolve(new Response(null, { status: d.status, statusText: d.statusText || "Error" }));
+                } else {
+                    p.reject(new Error(d.error || "Fetch failed"));
+                }
+                return;
+            }
+            if (!d.buffer || !d.buffer.byteLength || (p.url.includes(".onnx") && d.buffer.byteLength < 100000)) {
+                p.reject(new Error("Empty or truncated buffer for " + p.url));
+                return;
+            }
+            p.resolve(new Response(d.buffer, {
+                status: d.status || 200,
+                headers: {
+                    "Content-Type": d.contentType || (p.url.endsWith(".wasm") ? "application/wasm" : "application/octet-stream"),
+                    "Content-Length": String(d.buffer.byteLength)
+                }
+            }));
+            return;
+        }
+        if (d.type === "init") {
+            __initPromise = (async () => {
+                if (d.ortWasm) _ortWasmBytes = new Uint8Array(d.ortWasm);
+                await __bootPromise;
+                if (_ortWasmBytes && _ortWasmBytes.byteLength > 0 && ort && ort.env && ort.env.wasm) {
+                    try { ort.env.wasm.wasmBinary = _ortWasmBytes; } catch (_) {}
+                }
+                const inst = new Maia3({
+                    variant: d.variant || "5m",
+                    intraOpNumThreads: 1,
+                    graphOptimizationLevel: "all",
+                    onProgress: (loaded, total) => {
+                        self.postMessage({ type: "progress", loaded, total });
+                    }
+                });
+                await inst.load();
+                _maia = inst;
+            })();
+            try {
+                await __initPromise;
+                self.postMessage({ type: "ready" });
+            } catch (err) {
+                self.postMessage({ type: "error", message: err?.message || String(err) });
+            }
+            return;
+        }
+        if (d.type === "predict") {
+            try {
+                await __bootPromise;
+                if (__initPromise) await __initPromise;
+                if (!_maia) throw new Error("Maia-3 not initialized");
+                const cleanFenForChessJs = (rawFen) => {
+                    if (!ChessCtor) return rawFen;
+                    try { new ChessCtor(rawFen); return rawFen; } catch (_) {}
+                    const parts = String(rawFen || "").trim().split(/\s+/);
+                    if (parts.length < 2) return rawFen;
+                    const rows = parts[0].split("/");
+                    const expandRow = (r) => {
+                        let out = "";
+                        for (const ch of (r || "")) {
+                            if (ch >= "1" && ch <= "8") out += ".".repeat(parseInt(ch, 10));
+                            else out += ch;
+                        }
+                        return out.padEnd(8, ".").slice(0, 8);
+                    };
+                    if (rows.length === 8) {
+                        const r0 = expandRow(rows[0]), r7 = expandRow(rows[7]);
+                        let cast = "";
+                        if (r7[4] === "K") { if (r7[7] === "R") cast += "K"; if (r7[0] === "R") cast += "Q"; }
+                        if (r0[4] === "k") { if (r0[7] === "r") cast += "k"; if (r0[0] === "r") cast += "q"; }
+                        const cand1 = parts[0] + " " + parts[1] + " " + (parts[2] || "-") + " - " + (parts[4] || 0) + " " + (parts[5] || 1);
+                        try { new ChessCtor(cand1); return cand1; } catch (_) {}
+                        const cand2 = parts[0] + " " + parts[1] + " " + (cast || "-") + " - " + (parts[4] || 0) + " " + (parts[5] || 1);
+                        try { new ChessCtor(cand2); return cand2; } catch (_) {}
+                    }
+                    return rawFen;
+                };
+                const validFensOnly = (arr) => {
+                    if (!Array.isArray(arr) || !arr.length) return [];
+                    if (!ChessCtor) return arr.filter(Boolean);
+                    const out = [];
+                    for (const pf of arr) {
+                        if (!pf) continue;
+                        const fixed = cleanFenForChessJs(pf);
+                        try { new ChessCtor(fixed); out.push(fixed); } catch (_) {}
+                    }
+                    return out;
+                };
+                const baseOpts = {
+                    fen: cleanFenForChessJs(d.fen),
+                    selfElo: d.selfElo || 1500,
+                    oppoElo: d.oppoElo || 1500,
+                    topK: 0
+                };
+                const opts = { ...baseOpts };
+                if (Array.isArray(d.priorMoves) && d.priorMoves.length > 0) {
+                    opts.priorMoves = d.priorMoves.filter(u => typeof u === "string" && /^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(u));
+                }
+                if (!opts.priorMoves || opts.priorMoves.length === 0) {
+                    delete opts.priorMoves;
+                    const validPriors = validFensOnly(d.priorFens);
+                    if (validPriors.length > 0) opts.priorFens = validPriors;
+                }
+                let res;
+                const runPredict = async (o) => {
+                    try {
+                        return await _maia.predict(o);
+                    } catch (e1) {
+                        if (/call load\(\) before predict/i.test(e1?.message || String(e1 || ""))) {
+                            await _maia.load();
+                            return await _maia.predict(o);
+                        }
+                        throw e1;
+                    }
+                };
+                try {
+                    res = await runPredict(opts);
+                } catch (predErr) {
+                    if (opts.priorMoves && Array.isArray(d.priorFens) && d.priorFens.length > 0) {
+                        try {
+                            const validPriors = validFensOnly(d.priorFens);
+                            res = validPriors.length ? await runPredict({ ...baseOpts, priorFens: validPriors }) : await runPredict(baseOpts);
+                        } catch (_) {
+                            res = await runPredict(baseOpts);
+                        }
+                    } else if (opts.priorFens) {
+                        res = await runPredict(baseOpts);
+                    } else {
+                        throw predErr;
+                    }
+                }
+                let cands = Array.isArray(res?.candidates) ? res.candidates : [];
+                if (!cands.length && res?.moves && typeof res.moves.entries === "function") {
+                    cands = Array.from(res.moves.entries())
+                        .sort((a, b) => b[1] - a[1])
+                        .slice(0, 8)
+                        .map(([uci, probability]) => ({ uci, probability }));
+                }
+                self.postMessage({
+                    type: "result",
+                    reqId: d.reqId,
+                    result: {
+                        bestMove: res?.bestMove,
+                        winProbability: res?.winProbability,
+                        wdl: res?.wdl,
+                        candidates: cands
+                    }
+                });
+            } catch (err) {
+                self.postMessage({ type: "error", reqId: d.reqId, message: err?.message || String(err) });
+            }
+        }
+        };
+        `
+            );
+
+            const workerBlobUrl = URL.createObjectURL(new Blob(parts, { type: "application/javascript" }));
+            blobUrls.push(workerBlobUrl);
+            state._engineBlobUrls = blobUrls;
+            const w = new Worker(workerBlobUrl);
+            w._maiaModel = model;
+            w._maiaDb = db;
+            w._ortWasmBytes = rawWasm;
+            return w;
+        }
+
+        Object.assign(exports, {
+            buildMaia3RuntimeBundle,
+            spawnMaia3Worker
+        });
+    });
+
+    // --- module: engines/grader.js ---
+    __BC.define("engines/grader.js", function (module, exports, require) {
+        const { getEngineById } = require("engines/registry.js");
+        const { state, settings } = require("core/state.js");
+        const { isCgSite, getNormalizedPath, isMobileDevice, isPuzzlePage, isSilentOn, getActiveGame } = require("core/config.js");
+        const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
+        const { ChessMini } = require("chess/chess-mini.js");
+        const { _cgCache } = require("chess/chessground-adapter.js");
+        const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
+        const { GameHistory } = require("features/game-history.js");
+        const { OpeningBook } = require("chess/openings-book.js");
+        const { getTargetGradeDepth, GRADE_META, isCustomGradeOn, isMaiaLocalActive, GradeVisual } = require("visuals/grade-promo-visuals.js");
+        const { detectPinsForSide } = require("visuals/tactical-overlays.js");
+        const { resetGradeTally, recordGradeInTally, MultiBest } = require("visuals/pv-multibest.js");
+        const { EvalBar, getEvalStatusData } = require("visuals/eval-bar.js");
+        const { isWasmCspError } = require("engines/engine-core.js");
+        const { openCache, readCache, writeCache, deleteCache, isValidBinaryPayload, xhrText, xhrBinary, getBundledSfJs } = require("engines/cache-download.js");
+        const analyzeMoveFeatures = (...args) => require("analysis/human-gradient.js").analyzeMoveFeatures(...args);
+        const getAttackedSquares = (...args) => require("analysis/human-gradient.js").getAttackedSquares(...args);
+        const computeAutoSkillElo = (...args) => require("analysis/human-gradient.js").computeAutoSkillElo(...args);
+        const isUserTurn = (...args) => require("analysis/dispatch.js").isUserTurn(...args);
+        const updateUI = (...args) => require("ui/update-ui.js").updateUI(...args);
+        const { t } = require("i18n/index.js");
+
+        function evalToWinPct(evalWhite, mate, side) {
+            let wWin = 50;
+            if (mate !== null && mate !== undefined && mate !== 0) {
+                wWin = parseInt(mate, 10) > 0 ? 99.9 : 0.1;
+            } else if (evalWhite !== null && evalWhite !== undefined && !Number.isNaN(parseFloat(evalWhite))) {
+                const cpW = parseFloat(evalWhite) * 100;
+                wWin = 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cpW)) - 1);
+            }
+            return side === "b" ? (100 - wWin) : wWin;
+        }
+
+        function computeGap12WinPct(mpv, side) {
+            const p1 = mpv?.[1], p2 = mpv?.[2];
+            if (!p1 || !p2) return 0;
+            const w1 = evalToWinPct(p1.type === "mate" ? null : p1.whiteVal / 100, p1.type === "mate" ? p1.whiteVal : null, side);
+            const w2 = evalToWinPct(p2.type === "mate" ? null : p2.whiteVal / 100, p2.type === "mate" ? p2.whiteVal : null, side);
+            return Math.max(0, w1 - w2);
+        }
+
+        function revokeGraderBlobUrls() {
+            if (Array.isArray(state.graderBlobUrls)) {
+                state.graderBlobUrls.forEach(u => { try { URL.revokeObjectURL(u); } catch (_) {} });
+            }
+            state.graderBlobUrls = [];
+        }
+
+        function destroyGraderEngine() {
+            if (state.graderEngine) {
+                try { state.graderEngine.terminate(); } catch (_) {}
+                state.graderEngine = null;
+            }
+            revokeGraderBlobUrls();
+            state.graderReady = false;
+            state.graderLoading = false;
+            state.graderDownloadTxt = "";
+            state.graderSearching = false;
+            state.graderStopSent = false;
+            state.graderAborted = false;
+            state.graderActiveFen = null;
+            state.graderQueue = [];
+            state.graderCandQueue = [];
+            state.graderActiveIsCand = false;
+            state.graderMultiPV = {};
+            state.graderMode = "grade";
+            GradeVisual.clear();
+            state.lastGrade = null;
+            state.pendingGrades = [];
+        }
+
+
+        function isLichessLobby() {
+            return location.hostname.includes("lichess.org") && getNormalizedPath() === "/" && !isCgSite() && !isPuzzlePage();
+        }
+
+        function initGraderEngine() {
+            if (isLichessLobby() || (isPuzzlePage() && !state._replayGradingActive)) return;
+            if (isMobileDevice() && !state._replayGradingActive && settings.engineMode === "local") {
+                const lid = settings.localModelId || "sf19_lite";
+                if (lid === "maia3_79m" || lid === "maia3_23m" || lid === "sf19_full" || lid === "sf18_05") return;
+            }
+            const needed = settings.moveGrading || settings.autoSkill || (settings.showMultiBest && isMaiaLocalActive()) || state._replayGradingActive;
+            if (!needed || state.graderEngine || state.graderLoading) return;
+            state.graderLoading = true;
+            state.graderReady = false;
+            const graderModelId = state._wasmBlockedByCsp
+                ? "sf19_asm"
+                : ((settings.gradeEngine === "sf19_full" && (settings.moveGrading || state._replayGradingActive)) ? "sf19_full" : "sf19_lite");
+            state._activeGraderModelId = graderModelId;
+            const sfGrader = getEngineById(graderModelId);
+            state.graderDownloadTxt = graderModelId === "sf19_full" ? "Loading SF19 Full..." : (graderModelId === "sf19_asm" ? "Loading SF19 asm.js..." : "");
+
+            const errHook = `
+        function _fmtWorkerErr(e) {
+        if (!e) return "Unknown worker error";
+        var inner = e.error || e.reason || null;
+        if (inner) {
+            if (typeof inner === "string") return inner;
+            if (inner.stack) return inner.stack;
+            if (inner.message) return (inner.name ? inner.name + ": " : "") + inner.message;
+            try { return JSON.stringify(inner); } catch(_) { return String(inner); }
+        }
+        if (e.message && e.message !== "Uncaught [object Object]") return e.message;
+        try { return JSON.stringify(e); } catch(_) { return String(e); }
+        }
+        self.addEventListener("error", function(err) {
+        self.postMessage("worker_err:" + _fmtWorkerErr(err));
+        });
+        self.addEventListener("unhandledrejection", function(ev) {
+        self.postMessage("worker_err:" + _fmtWorkerErr(ev));
+        });
+        `;
+
+            const launch = (jsCode, wasmBytes) => {
+                try {
+                    revokeGraderBlobUrls();
+                    if (sfGrader.format === "asmjs") {
+                        const workerBlobUrl = URL.createObjectURL(new Blob([errHook + "\n" + jsCode], { type: "application/javascript" }));
+                        state.graderBlobUrls = [workerBlobUrl];
+                        const w = new Worker(workerBlobUrl);
+                        w.onmessage = handleGraderMessage;
+                        w.onerror = () => {
+                            state.graderLoading = false;
+                            state.graderDownloadTxt = "";
+                            state.graderReady = false;
+                            state.graderSearching = false;
+                            state.graderEngine = null;
+                        };
+                        state.graderEngine = w;
+                        w.postMessage("uci");
+                        return;
+                    }
+                    const wasmBlobUrl = URL.createObjectURL(new Blob([wasmBytes], { type: "application/wasm" }));
+                    const patchCode = `
+        var _wasmBlobUrl = "${wasmBlobUrl}";
+        var _origFetch = typeof self.fetch === "function" ? self.fetch : null;
+        self.fetch = function(url, opts) {
+        if (_origFetch) {
+            if (typeof url === "string" && url.indexOf("blob:") === 0) return _origFetch.apply(self, arguments);
+            return _origFetch(_wasmBlobUrl, opts);
+        }
+        return Promise.reject(new Error("fetch unavailable"));
+        };
+        ${errHook}`;
+                    const workerBlobUrl = URL.createObjectURL(new Blob([patchCode + "\n" + jsCode], { type: "application/javascript" }));
+                    state.graderBlobUrls = [wasmBlobUrl, workerBlobUrl];
+                    const w = new Worker(workerBlobUrl + "#" + encodeURIComponent(wasmBlobUrl));
+                    w.onmessage = handleGraderMessage;
+                    w.onerror = (err) => {
+                        const msgTxt = err?.message || "";
+                        const hitCsp = isWasmCspError(msgTxt);
+                        if (hitCsp) state._wasmBlockedByCsp = true;
+                        try { w.terminate(); } catch (_) {}
+                        state.graderLoading = false;
+                        state.graderDownloadTxt = "";
+                        state.graderReady = false;
+                        state.graderSearching = false;
+                        state.graderEngine = null;
+                        if (hitCsp && graderModelId !== "sf19_asm") initGraderEngine();
+                    };
+                    state.graderEngine = w;
+                    w.postMessage("uci");
+                } catch (_) {
+                    state.graderLoading = false;
+                    state.graderDownloadTxt = "";
+                    state.graderReady = false;
+                }
+            };
+
+            openCache((_, db) => {
+                const getJs = (cb) => {
+                    if (graderModelId === "sf19_lite") {
+                        const bundled = getBundledSfJs();
+                        if (bundled) { cb(bundled); return; }
+                    }
+                    const jsCacheKey = sfGrader.format === "asmjs" ? sfGrader.cacheKey : (sfGrader.cacheKey + "_js");
+                    if (db) {
+                        readCache(db, jsCacheKey, (__, cachedJs) => {
+                            if (cachedJs) { cb(cachedJs); return; }
+                            xhrText(sfGrader.jsUrl, (js) => { writeCache(db, jsCacheKey, js); cb(js); }, () => { state.graderLoading = false; state.graderDownloadTxt = ""; });
+                        });
+                    } else {
+                        xhrText(sfGrader.jsUrl, cb, () => { state.graderLoading = false; state.graderDownloadTxt = ""; });
+                    }
+                };
+                const getWasm = (jsCode) => {
+                    if (sfGrader.format === "asmjs") {
+                        launch(jsCode, null);
+                        return;
+                    }
+                    if (db) {
+                        readCache(db, sfGrader.cacheKey + "_wasm", (__, cachedWasm) => {
+                            if (cachedWasm && isValidBinaryPayload(new Uint8Array(cachedWasm), sfGrader.wasmUrl)) {
+                                launch(jsCode, cachedWasm);
+                                return;
+                            }
+                            if (cachedWasm) deleteCache(db, sfGrader.cacheKey + "_wasm");
+                            xhrBinary(
+                                sfGrader.wasmUrl,
+                                (bytes) => { state.graderDownloadTxt = ""; writeCache(db, sfGrader.cacheKey + "_wasm", bytes); launch(jsCode, bytes); },
+                                () => { state.graderLoading = false; state.graderDownloadTxt = ""; },
+                                (pct) => { state.graderDownloadTxt = `${graderModelId === "sf19_full" ? "SF19 Full" : "SF19"} ${pct}%`; updateUI(); }
+                            );
+                        });
+                    } else {
+                        xhrBinary(
+                            sfGrader.wasmUrl,
+                            (bytes) => { state.graderDownloadTxt = ""; launch(jsCode, bytes); },
+                            () => { state.graderLoading = false; state.graderDownloadTxt = ""; },
+                            (pct) => { state.graderDownloadTxt = `${graderModelId === "sf19_full" ? "SF19 Full" : "SF19"} ${pct}%`; updateUI(); }
+                        );
+                    }
+                };
+                getJs((js) => {
+                    if (!js) { state.graderLoading = false; state.graderDownloadTxt = ""; return; }
+                    getWasm(js);
+                });
+            });
+        }
+
+        function handleGraderMessage(e) {
+            const msg = typeof e.data === "string" ? e.data : null;
+            if (!msg || !state.graderEngine) return;
+            if (msg.startsWith("worker_err:")) {
+                const errTxt = msg.substring(11);
+                const hitCsp = isWasmCspError(errTxt);
+                if (hitCsp) state._wasmBlockedByCsp = true;
+                try { state.graderEngine.terminate(); } catch (_) {}
+                state.graderEngine = null;
+                state.graderLoading = false;
+                state.graderDownloadTxt = "";
+                state.graderReady = false;
+                state.graderSearching = false;
+                if (hitCsp && state._activeGraderModelId !== "sf19_asm") initGraderEngine();
+                return;
+            }
+
+            if (msg === "uciok") {
+                const hashVal = state._activeGraderModelId === "sf19_full" ? 128 : 64;
+                [
+                    `setoption name Hash value ${hashVal}`,
+                    "setoption name Move Overhead value 10",
+                    "setoption name Skill Level value 20",
+                    "setoption name UCI_LimitStrength value false",
+                    "setoption name UCI_ShowWDL value false",
+                    "setoption name MultiPV value 2",
+                    "isready"
+                ].forEach(c => state.graderEngine.postMessage(c));
+                return;
+            }
+            if (msg === "readyok") {
+                state.graderLoading = false;
+                state.graderDownloadTxt = "";
+                state.graderReady = true;
+                revokeGraderBlobUrls();
+                const wantMaiaCand = Boolean(settings.showMultiBest && isMaiaLocalActive());
+                if ((settings.moveGrading || settings.autoSkill || wantMaiaCand) && state.lastSeenFEN && !state.gradeSnapshots[state.lastSeenFEN] && !state.graderQueue.includes(state.lastSeenFEN)) {
+                    state.graderQueue.push(state.lastSeenFEN);
+                }
+                if (settings.showMultiBest && MultiBest.cands.length && MultiBest.fen === state.lastSeenFEN) {
+                    MultiBest.queueCandidates(MultiBest.cands, MultiBest.fen);
+                }
+                pumpGraderQueue();
+                return;
+            }
+            if (state._replayGraderJob && state.graderSearching) {
+                const rJob = state._replayGraderJob;
+                if (msg.startsWith("info") && msg.includes("depth") && msg.includes("score") && !msg.includes("upperbound") && !msg.includes("lowerbound")) {
+                    const dM = msg.match(/depth (\d+)/);
+                    const mpvM = msg.match(/ multipv (\d+)/);
+                    const scM = msg.match(/score (cp|mate) (-?\d+)/);
+                    const pvM = msg.match(/ pv (.*)/);
+                    if (dM && scM) {
+                        const dNum = parseInt(dM[1], 10);
+                        const pvIdx = mpvM ? parseInt(mpvM[1], 10) : 1;
+                        const type = scM[1];
+                        const rawVal = parseInt(scM[2], 10);
+                        const side = (rJob.fen.split(" ")[1] || "w");
+                        const whiteVal = side === "b" ? -rawVal : rawVal;
+                        const pv = pvM ? pvM[1].trim() : "";
+                        rJob.mpv[pvIdx] = { depth: dNum, type, rawVal, whiteVal, move: pv ? pv.split(" ")[0] : null, pv: pv ? pv.split(" ") : [] };
+                    }
+                } else if (msg.startsWith("bestmove")) {
+                    const bm = msg.split(" ")[1];
+                    state.graderSearching = false;
+                    state._replayGraderJob = null;
+                    if (rJob.resolve) rJob.resolve({ mpv: rJob.mpv, bm: (bm && bm !== "(none)") ? bm : null });
+                    pumpGraderQueue();
+                }
+                return;
+            }
+            if (state._precomputeGraderJob && state.graderSearching) {
+                const gJob = state._precomputeGraderJob;
+                if (msg.startsWith("info") && msg.includes("depth") && msg.includes("score") && !msg.includes("upperbound") && !msg.includes("lowerbound")) {
+                    const mpvM = msg.match(/ multipv (\d+)/);
+                    const pvIdx = mpvM ? parseInt(mpvM[1], 10) : 1;
+                    const scM = msg.match(/score (cp|mate) (-?\d+)/);
+                    const pvM = msg.match(/ pv (.*)/);
+                    if (scM) {
+                        const cp = scM[1] === "mate" ? (parseInt(scM[2], 10) > 0 ? 30000 : -30000) : parseInt(scM[2], 10);
+                        if (pvIdx === 1) gJob.cp1 = cp;
+                        else if (pvIdx === 2) gJob.cp2 = cp;
+                    }
+                    if (pvIdx === 1 && pvM) gJob.pv = pvM[1].trim().split(" ").filter(Boolean);
+                } else if (msg.startsWith("bestmove")) {
+                    const bm = msg.split(" ")[1];
+                    state.graderSearching = false;
+                    state._precomputeGraderJob = null;
+                    if (gJob.resolve) gJob.resolve({ move: (bm && bm !== "(none)") ? bm : null, cp1: gJob.cp1 ?? null, cp2: gJob.cp2 ?? null, pv: gJob.pv || (bm && bm !== "(none)" ? [bm] : []) });
+                    pumpGraderQueue();
+                }
+                return;
+            }
+            if (msg.startsWith("info") && msg.includes("depth") && msg.includes("score") && state.graderSearching && state.graderActiveFen) {
+                const depthMatch = msg.match(/depth (\d+)/);
+                const scoreMatch = msg.match(/score (cp|mate) (-?\d+)/);
+                const pvMatch = msg.match(/ pv (.*)/);
+                const mpvMatch = msg.match(/ multipv (\d+)/);
+                if (!depthMatch || !scoreMatch) return;
+                const dNum = parseInt(depthMatch[1], 10);
+                const type = scoreMatch[1];
+                const rawVal = parseInt(scoreMatch[2], 10);
+                const pvIdx = mpvMatch ? parseInt(mpvMatch[1], 10) : 1;
+                const pv = pvMatch ? pvMatch[1].trim() : "";
+                const isBound = msg.includes("upperbound") || msg.includes("lowerbound");
+                const side = (state.graderActiveFen.split(" ")[1] || "w");
+                const whiteVal = (side === "b") ? -rawVal : rawVal;
+
+                if (!isBound) {
+                    state.graderMultiPV[pvIdx] = {
+                        depth: dNum,
+                        type,
+                        rawVal,
+                        whiteVal,
+                        pv,
+                        move: pv ? pv.split(" ")[0] : null
+                    };
+                    state.graderLiveDepth = Math.max(state.graderLiveDepth || 0, dNum);
+
+                    if (pvIdx === 1 && settings.moveGrading && !state.graderActiveIsCand && state.graderActiveFen === state.lastSeenFEN && dNum >= 5) {
+                        const gEv = type === "mate" ? null : (whiteVal / 100);
+                        const gM = type === "mate" ? whiteVal : null;
+                        EvalBar.update(gEv, gM);
+                        state.hudEvalTxt = gM !== null ? `${gM < 0 ? "-" : ""}M${Math.abs(gM)}` : `${whiteVal > 0 ? "+" : ""}${(whiteVal / 100).toFixed(2)}`;
+                        state.hudStatus = getEvalStatusData(gM !== null ? gM : (whiteVal / 100), gM !== null);
+                    }
+                }
+
+                const targetNow = settings.moveGrading ? getTargetGradeDepth() : 10;
+                const isNeededActive = state.graderActiveFen === state.lastSeenFEN || state.pendingGrades.some(pg => pg.prevFen === state.graderActiveFen || pg.currFen === state.graderActiveFen);
+                const nearDone = (state.graderLiveDepth || 0) >= Math.max(8, targetNow - 2) && isNeededActive && !state.graderActiveIsCand;
+                const primaryBusy = state.isThinking || (state.isLocalSearching && isUserTurn(getActiveGame()));
+                const shouldYield = !nearDone && ((settings.gradeOrder === "afterEval" && primaryBusy) ||
+                    (settings.gradeOrder !== "priority" && settings.engineMode === "local" && primaryBusy));
+                if (!state.graderStopSent && state.graderMode === "grade" && shouldYield) {
+                    const yieldedFen = state.graderActiveFen;
+                    const wasCand = state.graderActiveIsCand;
+                    state.graderAborted = true;
+                    state.graderStopSent = true;
+                    state.graderEngine.postMessage("stop");
+                    if (yieldedFen && !state.gradeSnapshots[yieldedFen]) {
+                        if (wasCand) {
+                            if (MultiBest.fen === state.lastSeenFEN && !state.graderCandQueue.some(j => j.fen === yieldedFen)) {
+                                state.graderCandQueue.unshift({ parentFen: state.lastSeenFEN, fen: yieldedFen });
+                            }
+                        } else if (!state.graderQueue.includes(yieldedFen)) {
+                            state.graderQueue.unshift(yieldedFen);
+                        }
+                    }
+                }
+                return;
+            }
+            if (msg.startsWith("bestmove")) {
+                const fen = state.graderActiveFen;
+                const mpv = state.graderMultiPV || {};
+                const p1 = mpv[1];
+                const bm = msg.split(" ")[1];
+                const wasAborted = state.graderAborted;
+                const targetD = settings.moveGrading ? getTargetGradeDepth() : 10;
+                state.graderSearching = false;
+                state.graderStopSent = false;
+                state.graderAborted = false;
+                state.graderMode = "grade";
+                state.graderActiveIsCand = false;
+                state.graderActiveFen = null;
+                state.graderMultiPV = {};
+                if (fen) {
+                    if (wasAborted) {
+                        pumpGraderQueue();
+                        return;
+                    }
+                    const side = (fen.split(" ")[1] || "w");
+                    if (bm === "(none)") {
+                        const b64 = fenToBoard64(fen);
+                        const kIdx = b64 ? b64.indexOf(side === "w" ? "K" : "k") : -1;
+                        const inCheck = kIdx >= 0 && isAttackedBy(b64, kIdx, side !== "w");
+                        const winM = inCheck ? 0.0 : 50.0;
+                        const evW = inCheck ? (side === "w" ? "-999.00" : "999.00") : "0.00";
+                        const mDir = inCheck ? (side === "w" ? -999 : 999) : null;
+                        recordGradeSnapshot(fen, {
+                            bestMove: null,
+                            winMover: winM,
+                            evalWhite: evW,
+                            mate: mDir,
+                            isCheckmate: inCheck,
+                            hasAltMove: false,
+                            depth: targetD
+                        });
+                        if (settings.moveGrading && fen === state.lastSeenFEN) {
+                            EvalBar.update(inCheck ? null : 0, mDir);
+                            state.hudEvalTxt = inCheck ? (mDir < 0 ? "-M0" : "M0") : "0.0";
+                            state.hudStatus = getEvalStatusData(mDir !== null ? mDir : 0, inCheck);
+                        }
+                    } else if (p1 && (p1.type === "mate" || p1.depth >= Math.max(1, targetD - 3))) {
+                        recordGradeSnapshot(fen, {
+                            bestMove: (p1.move || bm || null),
+                            evalWhite: p1.type === "mate" ? null : (p1.whiteVal / 100).toFixed(2),
+                            mate: p1.type === "mate" ? p1.whiteVal : null,
+                            pv: p1.pv ? p1.pv.split(" ") : (bm ? [bm] : []),
+                            gap12Win: computeGap12WinPct(mpv, side),
+                            hasAltMove: Boolean(mpv[2]?.move),
+                            depth: p1.depth
+                        });
+                        if (settings.moveGrading && fen === state.lastSeenFEN) {
+                            const gEv = p1.type === "mate" ? null : (p1.whiteVal / 100);
+                            const gM = p1.type === "mate" ? p1.whiteVal : null;
+                            EvalBar.update(gEv, gM);
+                            state.hudEvalTxt = gM !== null ? `${gM < 0 ? "-" : ""}M${Math.abs(gM)}` : `${p1.whiteVal > 0 ? "+" : ""}${(p1.whiteVal / 100).toFixed(2)}`;
+                            state.hudStatus = getEvalStatusData(gM !== null ? gM : (p1.whiteVal / 100), gM !== null);
+                        }
+                        if (settings.autoSkill && (fen === state.lastSeenFEN || fen === state.lastOurPostMoveFen)) {
+                            const mySide = (state.playingAs === 2) ? "b" : "w";
+                            const evU = p1.type === "mate"
+                                ? ((mySide === "b" ? -p1.whiteVal : p1.whiteVal) >= 0 ? 7.0 : -7.0)
+                                : ((mySide === "b" ? -p1.whiteVal : p1.whiteVal) / 100);
+                            state._activeAutoSkillEval = evU;
+                            state._activeAutoSkillElo = computeAutoSkillElo(evU);
+                            updateUI();
+                        }
+                    }
+                }
+                pumpGraderQueue();
+            }
+        }
+
+        function pumpGraderQueue() {
+            if (isPuzzlePage() && !state._replayGradingActive) return;
+            const wantMaiaCand = Boolean(settings.showMultiBest && isMaiaLocalActive());
+            const wantCandRefine = Boolean(settings.showMultiBest && !settings.silentMode && (settings.moveGrading || wantMaiaCand));
+            if (!settings.moveGrading && !settings.autoSkill && !wantMaiaCand && !state._replayGradingActive) return;
+            if (!state.graderEngine && !state.graderLoading) { initGraderEngine(); return; }
+            if (!state.graderReady || state.graderSearching || state._precomputeGraderJob || state._replayGraderJob) return;
+            const primaryBusy = state.isThinking || (state.isLocalSearching && isUserTurn(getActiveGame()));
+            if (settings.gradeOrder === "afterEval" && primaryBusy) return;
+            if (settings.gradeOrder !== "priority" && settings.engineMode === "local" && primaryBusy) return;
+
+            const targetDepth = settings.moveGrading ? getTargetGradeDepth() : 10;
+            while (state.graderQueue.length > 0) {
+                const nextFen = state.graderQueue.shift();
+                if (!nextFen || state.gradeSnapshots[nextFen]) continue;
+                state.graderSearching = true;
+                state.graderMode = "grade";
+                state.graderActiveIsCand = false;
+                state.graderStopSent = false;
+                state.graderAborted = false;
+                state.graderActiveFen = nextFen;
+                state.graderMultiPV = {};
+                state.graderLiveDepth = 0;
+                state.graderEngine.postMessage(`position fen ${nextFen}`);
+                state.graderEngine.postMessage(`go depth ${targetDepth}`);
+                return;
+            }
+
+            if (wantCandRefine && Array.isArray(state.graderCandQueue)) {
+                while (state.graderCandQueue.length > 0) {
+                    const job = state.graderCandQueue.shift();
+                    if (!job || !job.fen || job.parentFen !== state.lastSeenFEN || state.gradeSnapshots[job.fen]) continue;
+                    state.graderSearching = true;
+                    state.graderMode = "grade";
+                    state.graderActiveIsCand = true;
+                    state.graderStopSent = false;
+                    state.graderAborted = false;
+                    state.graderActiveFen = job.fen;
+                    state.graderMultiPV = {};
+                    state.graderLiveDepth = 0;
+                    state.graderEngine.postMessage(`position fen ${job.fen}`);
+                    state.graderEngine.postMessage(`go depth ${getTargetGradeDepth()}`);
+                    return;
+                }
+            }
+
+            if (state._replayGradingActive && typeof GameHistory !== "undefined") {
+                GameHistory.pumpReplayGrade();
+            }
+        }
+
+        function enqueueGraderFen(fen, toFront = false) {
+            const wantMaiaCand = Boolean(settings.showMultiBest && isMaiaLocalActive());
+            if ((!settings.moveGrading && !settings.autoSkill && !wantMaiaCand) || !fen || state.gradeSnapshots[fen]) return;
+            if (state.graderActiveFen === fen) {
+                if (toFront) state.graderActiveIsCand = false;
+                return;
+            }
+            const idx = state.graderQueue.indexOf(fen);
+            if (idx !== -1) {
+                if (!toFront) return;
+                state.graderQueue.splice(idx, 1);
+            }
+            if (toFront) state.graderQueue.unshift(fen);
+            else state.graderQueue.push(fen);
+            while (state.graderQueue.length > 20) state.graderQueue.pop();
+            pumpGraderQueue();
+        }
+
+
+        function findLeastValuableAttacker(b64, sqIdx, isWhite) {
+            if (!b64 || sqIdx < 0 || sqIdx > 63) return null;
+            const r = Math.floor(sqIdx / 8), f = sqIdx % 8;
+            const kChar = isWhite ? "K" : "k";
+            const kIdx = b64.indexOf(kChar);
+            const wouldExposeKing = (fromIdx) => {
+                if (kIdx < 0 || fromIdx === kIdx) return false;
+                const sim = b64.slice();
+                sim[sqIdx] = sim[fromIdx];
+                sim[fromIdx] = ".";
+                return isAttackedBy(sim, kIdx, !isWhite);
+            };
+            const at = (rr, ff) => (rr >= 0 && rr < 8 && ff >= 0 && ff < 8) ? b64[rr * 8 + ff] : ".";
+
+            const pr = isWhite ? r + 1 : r - 1;
+            const pCh = isWhite ? "P" : "p";
+            for (const df of [-1, 1]) {
+                const ff = f + df;
+                if (pr >= 0 && pr < 8 && ff >= 0 && ff < 8 && b64[pr * 8 + ff] === pCh) {
+                    const idx = pr * 8 + ff;
+                    if (!wouldExposeKing(idx)) return { idx, piece: "p" };
+                }
+            }
+            const nCh = isWhite ? "N" : "n";
+            for (const [dr, df] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) {
+                const rr = r + dr, ff = f + df;
+                if (rr >= 0 && rr < 8 && ff >= 0 && ff < 8 && b64[rr * 8 + ff] === nCh) {
+                    const idx = rr * 8 + ff;
+                    if (!wouldExposeKing(idx)) return { idx, piece: "n" };
+                }
+            }
+            const bCh = isWhite ? "B" : "b";
+            for (const [dr, df] of [[-1,-1],[-1,1],[1,-1],[1,1]]) {
+                let rr = r + dr, ff = f + df;
+                while (rr >= 0 && rr < 8 && ff >= 0 && ff < 8) {
+                    const c = at(rr, ff);
+                    if (c !== ".") {
+                        if (c === bCh && !wouldExposeKing(rr * 8 + ff)) return { idx: rr * 8 + ff, piece: "b" };
+                        break;
+                    }
+                    rr += dr; ff += df;
+                }
+            }
+            const rCh = isWhite ? "R" : "r";
+            for (const [dr, df] of [[-1,0],[1,0],[0,-1],[0,1]]) {
+                let rr = r + dr, ff = f + df;
+                while (rr >= 0 && rr < 8 && ff >= 0 && ff < 8) {
+                    const c = at(rr, ff);
+                    if (c !== ".") {
+                        if (c === rCh && !wouldExposeKing(rr * 8 + ff)) return { idx: rr * 8 + ff, piece: "r" };
+                        break;
+                    }
+                    rr += dr; ff += df;
+                }
+            }
+            const qCh = isWhite ? "Q" : "q";
+            for (const [dr, df] of [[-1,-1],[-1,1],[1,-1],[1,1],[-1,0],[1,0],[0,-1],[0,1]]) {
+                let rr = r + dr, ff = f + df;
+                while (rr >= 0 && rr < 8 && ff >= 0 && ff < 8) {
+                    const c = at(rr, ff);
+                    if (c !== ".") {
+                        if (c === qCh && !wouldExposeKing(rr * 8 + ff)) return { idx: rr * 8 + ff, piece: "q" };
+                        break;
+                    }
+                    rr += dr; ff += df;
+                }
+            }
+            for (let dr = -1; dr <= 1; dr++) for (let df = -1; df <= 1; df++) {
+                const rr = r + dr, ff = f + df;
+                if ((dr || df) && rr >= 0 && rr < 8 && ff >= 0 && ff < 8 && b64[rr * 8 + ff] === kChar) {
+                    return { idx: rr * 8 + ff, piece: "k" };
+                }
+            }
+            return null;
+        }
+
+        function seeCapture(b64, sqIdx, attackerIsWhite) {
+            if (!b64 || sqIdx < 0 || sqIdx > 63 || b64[sqIdx] === ".") return 0;
+            const pVal = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
+            const sim = b64.slice();
+            const gains = [];
+            let sideW = attackerIsWhite;
+            let targetVal = pVal[sim[sqIdx].toLowerCase()] || 0;
+
+            for (let ply = 0; ply < 16; ply++) {
+                const atk = findLeastValuableAttacker(sim, sqIdx, sideW);
+                if (!atk) break;
+                gains.push(targetVal);
+                if (atk.piece === "k") {
+                    sim[sqIdx] = sideW ? "K" : "k";
+                    sim[atk.idx] = ".";
+                    if (isAttackedBy(sim, sqIdx, !sideW)) {
+                        gains.pop();
+                        break;
+                    }
+                    targetVal = 100;
+                    sideW = !sideW;
+                    continue;
+                }
+                targetVal = pVal[atk.piece] || 0;
+                sim[sqIdx] = sim[atk.idx];
+                sim[atk.idx] = ".";
+                sideW = !sideW;
+            }
+            if (!gains.length) return 0;
+            for (let i = gains.length - 2; i >= 0; i--) {
+                gains[i] = Math.max(0, gains[i] - gains[i + 1]);
+            }
+            return gains[0];
+        }
+
+        function recordGradeSnapshot(fen, info) {
+            if (!fen || !info) return;
+            const side = (fen.split(" ")[1] || "w");
+            const winMover = (typeof info.winMover === "number")
+                ? info.winMover
+                : evalToWinPct(info.evalWhite, info.mate, side);
+            const prevSnap = state.gradeSnapshots[fen];
+            state.gradeSnapshots[fen] = {
+                fen,
+                side,
+                bestMove: info.bestMove || prevSnap?.bestMove || null,
+                pv: Array.isArray(info.pv) && info.pv.length ? info.pv.slice(0, 6) : (prevSnap?.pv || []),
+                winMover,
+                evalWhite: info.evalWhite ?? null,
+                mate: info.mate ?? null,
+                gap12Win: (typeof info.gap12Win === "number" && info.gap12Win > 0) ? info.gap12Win : (prevSnap?.gap12Win || 0),
+                isCheckmate: Boolean(info.isCheckmate || prevSnap?.isCheckmate),
+                hasAltMove: (info.hasAltMove !== undefined) ? Boolean(info.hasAltMove) : (prevSnap?.hasAltMove ?? true),
+                depth: info.depth || prevSnap?.depth || getTargetGradeDepth(),
+                wasOppBlunder: prevSnap?.wasOppBlunder || false
+            };
+            const keys = Object.keys(state.gradeSnapshots);
+            if (keys.length > 48) delete state.gradeSnapshots[keys[0]];
+
+            if (Array.isArray(state.pendingGrades) && state.pendingGrades.length) {
+                const remaining = [];
+                for (const pg of state.pendingGrades) {
+                    if (state.gradeSnapshots[pg.prevFen] && state.gradeSnapshots[pg.currFen]) {
+                        computeAndShowGrade(pg.prevFen, pg.currFen, pg.mvInfo);
+                    } else {
+                        remaining.push(pg);
+                    }
+                }
+                state.pendingGrades = remaining;
+            }
+
+            if (settings.showMultiBest && MultiBest.cands.length && MultiBest.fen === state.lastSeenFEN) {
+                if (fen === MultiBest.fen || MultiBest.cands.some(c => c._sim?.fen === fen)) {
+                    MultiBest.draw();
+                }
+            }
+            if (typeof GameHistory !== "undefined") GameHistory.syncSnapshot(fen, state.gradeSnapshots[fen]);
+        }
+
+        function simulateUciFen(fen, uci) {
+            if (!fen || !uci || uci.length < 4) return null;
+            try {
+                const cm = new ChessMini(fen);
+                if (!cm.moveUCI(uci)) return null;
+                const nextFen = cm.fen();
+                const nextLegals = cm.genLegalMoves();
+                let isCheckmate = false;
+                if (nextLegals.length === 0) {
+                    const kChar = cm.turn === "w" ? "K" : "k";
+                    const kIdx = cm.b.indexOf(kChar);
+                    isCheckmate = kIdx >= 0 && isAttackedBy(cm.b, kIdx, cm.turn !== "w");
+                }
+                return { fen: nextFen, isCheckmate, hasLegalMoves: nextLegals.length > 0 };
+            } catch (_) {
+                return null;
+            }
+        }
+
+        function classifyMoveGrade(prevFen, currFen, playedUci, before, after, allowPendingReturn = true) {
+            const moverSide = before.side || (prevFen.split(" ")[1] || "w");
+            const winBefore = before.winMover;
+            const winAfter = 100 - after.winMover;
+            const winLoss = Math.max(0, winBefore - winAfter);
+            const isBestMove = Boolean(
+                before.bestMove &&
+                playedUci.slice(0, 4) === before.bestMove.slice(0, 4) &&
+                (playedUci.length <= 4 || before.bestMove.length <= 4 || playedUci[4] === before.bestMove[4])
+            );
+
+            const b64Prev = fenToBoard64(prevFen);
+            const b64Curr = fenToBoard64(currFen);
+            const feat = analyzeMoveFeatures(playedUci, b64Prev, moverSide, null);
+            const pValMap = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+            const fromIdx = (8 - parseInt(playedUci[1], 10)) * 8 + (playedUci.charCodeAt(0) - 97);
+            const toIdx = (8 - parseInt(playedUci[3], 10)) * 8 + (playedUci.charCodeAt(2) - 97);
+            const oppIsWhite = (moverSide !== "w");
+
+            const capVal = feat.capVal || 0;
+            const fromSeeBefore = (b64Prev && feat.piece !== "p" && feat.piece !== "k") ? seeCapture(b64Prev, fromIdx, oppIsWhite) : 0;
+            const destSeeLoss = (feat.piece !== "p" && feat.piece !== "k" && !feat.isQueenTrade)
+                ? Math.max(0, seeCapture(b64Curr, toIdx, oppIsWhite) - capVal)
+                : 0;
+            const isDesperado = (destSeeLoss > 0 && fromSeeBefore >= 2 && destSeeLoss <= fromSeeBefore && winAfter < 55 && !isBestMove);
+
+            let leftPieceSeeLoss = 0;
+            if (b64Prev && b64Curr) {
+                for (let idx = 0; idx < 64; idx++) {
+                    if (idx === toIdx) continue;
+                    const ch = b64Curr[idx];
+                    if (ch === ".") continue;
+                    const isMine = (moverSide === "w") ? (ch === ch.toUpperCase()) : (ch === ch.toLowerCase());
+                    if (!isMine) continue;
+                    const pLow = ch.toLowerCase();
+                    if ((pValMap[pLow] || 0) < 3) continue;
+                    const seeAfter = seeCapture(b64Curr, idx, oppIsWhite);
+                    if (seeAfter >= 2) {
+                        const prevCh = b64Prev[idx];
+                        const seeBefore = (prevCh === ch) ? seeCapture(b64Prev, idx, oppIsWhite) : 0;
+                        if (seeAfter - seeBefore >= 2 || (seeBefore >= 2 && (isBestMove || (before.gap12Win || 0) >= 6) && seeAfter - capVal >= 2)) {
+                            leftPieceSeeLoss = Math.max(leftPieceSeeLoss, seeAfter - capVal);
+                        }
+                    }
+                }
+            }
+
+            const directSacOk = (destSeeLoss >= 1 && !isDesperado);
+            const indirectSacOk = (leftPieceSeeLoss >= 2);
+            const pv2Win = Math.max(0, winBefore - (before.gap12Win || 0));
+            const notAlreadyCrushing = (before.gap12Win > 0) ? (pv2Win < 92) : (winBefore < 94);
+            const hasAlt = before.hasAltMove !== undefined ? Boolean(before.hasAltMove) : true;
+            const isTrueBrilliant = Boolean(
+                !after.isCheckmate &&
+                hasAlt &&
+                !feat.isRecapture &&
+                (directSacOk || indirectSacOk) &&
+                (isBestMove || winLoss <= 2.0) &&
+                notAlreadyCrushing &&
+                winAfter >= 45
+            );
+
+            const isGreat = Boolean(
+                hasAlt &&
+                (isBestMove || winLoss <= 0.8) && !after.isCheckmate && (
+                    ((before.gap12Win || 0) >= 12 && winBefore < 88 && winAfter >= 42) ||
+                    (winBefore <= 60 && winAfter >= 72 && (before.gap12Win || 0) >= 8) ||
+                    (winBefore <= 36 && winAfter >= 46 && (before.gap12Win || 0) >= 8)
+                )
+            );
+
+            const currParts = String(currFen).split(" ");
+            const currPly = ((parseInt(currParts[5], 10) || 1) - 1) * 2 + (currParts[1] === "b" ? 1 : 0);
+            let pendingBook = false;
+            if (currPly <= 24 && !OpeningBook.loaded) {
+                if (allowPendingReturn) return { pendingBook: true };
+                pendingBook = true;
+            }
+            const isBookMove = (
+                currPly <= 24 &&
+                OpeningBook.loaded &&
+                !after.isCheckmate &&
+                !before.wasOppBlunder &&
+                winLoss <= 5.5 &&
+                OpeningBook.isBookPosition(currFen)
+            );
+            const expKey = OpeningBook.epdKey(currFen);
+            let pendingExplorer = false;
+            if (!isBookMove && currPly <= 24 && !after.isCheckmate && !before.wasOppBlunder && winLoss <= 5.5 && !OpeningBook.explorerBlocked && expKey && OpeningBook.explorerCache[expKey] === undefined) {
+                pendingExplorer = true;
+            }
+
+            let prevLegalCount = hasAlt ? 2 : 1;
+            let currLegalCount = after.isCheckmate ? 0 : 2;
+            try { prevLegalCount = new ChessMini(prevFen).genLegalMoves().length; } catch (_) {}
+            if (!after.isCheckmate) {
+                try { currLegalCount = new ChessMini(currFen).genLegalMoves().length; } catch (_) {}
+            }
+
+            const oppBlundered = Boolean(before.wasOppBlunder);
+            const sacVal = Math.max(destSeeLoss, leftPieceSeeLoss);
+            const isQuietSac = Boolean(!feat.isCapture && !feat.givesCheck && sacVal >= 3);
+            const beforeMateForMover = Boolean(before.mate && (moverSide === "w" ? before.mate > 0 : before.mate < 0));
+            const afterMateStillForMover = Boolean(after.mate && (moverSide === "w" ? after.mate > 0 : after.mate < 0));
+            const missedForcedMate = Boolean(beforeMateForMover && !afterMateStillForMover && !after.isCheckmate);
+            const hungMate1 = Boolean(after.mate && (moverSide === "w" ? after.mate === -1 : after.mate === 1) && winBefore >= 35);
+            const beforeFacingMate = Boolean(before.mate && (moverSide === "w" ? before.mate < 0 : before.mate > 0));
+
+            const isGenius = Boolean(
+                isCustomGradeOn("genius") &&
+                isTrueBrilliant &&
+                isBestMove &&
+                winAfter >= 60 && (
+                    (isQuietSac && ((before.gap12Win || 0) >= 8 || afterMateStillForMover || after.isCheckmate)) ||
+                    (sacVal >= 5 && ((before.gap12Win || 0) >= 8 || afterMateStillForMover || after.isCheckmate)) ||
+                    (sacVal >= 3 && feat.givesCheck && ((before.gap12Win || 0) >= 10 || afterMateStillForMover || after.isCheckmate)) ||
+                    ((before.gap12Win || 0) >= 16)
+                )
+            );
+            const isTheoryPlus = Boolean(isCustomGradeOn("theoryPlus") && isBookMove && currPly >= 12);
+            const isNovelty = Boolean(
+                isCustomGradeOn("novelty") &&
+                !isBookMove &&
+                currPly >= 6 && currPly <= 22 &&
+                OpeningBook.loaded && OpeningBook.isBookPosition(prevFen) &&
+                !before.wasOppBlunder &&
+                (isBestMove || winLoss <= 1.0)
+            );
+            const isOnlyMove = Boolean(
+                isCustomGradeOn("onlyMove") && (
+                    prevLegalCount <= 1 ||
+                    !hasAlt ||
+                    (isBestMove && (before.gap12Win || 0) >= 18 && winBefore <= 70 && winAfter >= 42 && (winBefore - (before.gap12Win || 0)) <= 36)
+                )
+            );
+
+            let isMouseSlip = false;
+            if (isCustomGradeOn("mouseSlip") && !isBestMove && before.bestMove && before.bestMove.length >= 4 && playedUci.slice(0, 2) === before.bestMove.slice(0, 2) && playedUci.slice(2, 4) !== before.bestMove.slice(2, 4)) {
+                const bf = before.bestMove.charCodeAt(2) - 97, br = parseInt(before.bestMove[3], 10);
+                const pf = playedUci.charCodeAt(2) - 97, pr = parseInt(playedUci[3], 10);
+                const fromFile = playedUci.charCodeAt(0) - 97;
+                const castleSlip = (feat.piece === "k" && Math.abs(bf - fromFile) === 2 && Math.abs(pf - bf) <= 1 && pr === br && winLoss >= 8.0);
+                const adjSlip = (Math.abs(pf - bf) <= 1 && Math.abs(pr - br) <= 1 && winLoss >= 18.0);
+                isMouseSlip = castleSlip || adjSlip;
+            }
+
+            let leftQueenHangingLoss = 0;
+            if (isCustomGradeOn("botez") && b64Prev && b64Curr) {
+                const qCh = moverSide === "w" ? "Q" : "q";
+                for (let idx = 0; idx < 64; idx++) {
+                    if (b64Curr[idx] !== qCh || idx === toIdx) continue;
+                    const sAfter = seeCapture(b64Curr, idx, oppIsWhite) - capVal;
+                    const sBefore = (b64Prev[idx] === qCh) ? seeCapture(b64Prev, idx, oppIsWhite) : 0;
+                    if (sAfter >= 6 && sAfter > sBefore) leftQueenHangingLoss = Math.max(leftQueenHangingLoss, sAfter);
+                }
+            }
+            const isBotez = Boolean(
+                isCustomGradeOn("botez") &&
+                winLoss >= 20.0 &&
+                ((feat.piece === "q" && destSeeLoss >= 6) || leftQueenHangingLoss >= 6)
+            );
+            const isStalemateThrow = Boolean(
+                isCustomGradeOn("stalemateThrow") &&
+                !after.isCheckmate &&
+                ((currLegalCount === 0 && (winBefore >= 80 || beforeMateForMover)) ||
+                 ((winBefore >= 90 || beforeMateForMover) && winAfter >= 45 && winAfter <= 55 && winLoss >= 35.0))
+            );
+
+            let meta;
+            if (isGenius) {
+                meta = GRADE_META.genius;
+            } else if (after.isCheckmate && isCustomGradeOn("checkmate")) {
+                meta = GRADE_META.checkmate;
+            } else if (isTheoryPlus) {
+                meta = GRADE_META.theoryPlus;
+            } else if (isBookMove) {
+                meta = GRADE_META.book;
+            } else if (isNovelty) {
+                meta = GRADE_META.novelty;
+            } else if (isTrueBrilliant) {
+                meta = GRADE_META.brilliant;
+            } else if (isOnlyMove) {
+                meta = GRADE_META.onlyMove;
+            } else if (isGreat) {
+                meta = GRADE_META.great;
+            } else if (isCustomGradeOn("resign") && !after.isCheckmate && !isBestMove && currPly >= 20 && winAfter <= 3.0 && (winBefore <= 4.5 || beforeFacingMate)) {
+                meta = GRADE_META.resign;
+            } else if (isBestMove || winLoss <= 0.6) {
+                meta = GRADE_META.best;
+            } else if (isCustomGradeOn("lucky") && !isBestMove && ((winLoss <= 2.5 && (destSeeLoss >= 1 || leftPieceSeeLoss >= 2)) || (oppBlundered && winLoss > 2.0 && winLoss <= 5.5 && winAfter >= 55))) {
+                meta = GRADE_META.lucky;
+            } else if (winLoss <= 2.4) {
+                meta = GRADE_META.excellent;
+            } else if (isCustomGradeOn("interesting") && winLoss > 2.4 && winLoss <= 5.5 && winAfter >= 35 && (feat.isSacrifice || destSeeLoss >= 1 || feat.givesCheck || (winBefore >= 35 && winBefore <= 68 && (feat.isCapture || feat.nearEnemyKing)))) {
+                meta = GRADE_META.interesting;
+            } else if (isCustomGradeOn("dubious") && winLoss > 3.8 && winLoss <= 6.4 && (destSeeLoss >= 1 || leftPieceSeeLoss >= 1 || feat.isSacrifice || winAfter < 48 || winLoss > 5.0)) {
+                meta = GRADE_META.dubious;
+            } else if (isCustomGradeOn("missPlus") && ((oppBlundered && winLoss >= 8.0 && winAfter >= 38 && (missedForcedMate || (winBefore >= 86 && winLoss >= 18.0))) || (missedForcedMate && winLoss >= 18.0))) {
+                meta = GRADE_META.missPlus;
+            } else if (oppBlundered && winLoss >= 8.0 && winAfter >= 38) {
+                meta = GRADE_META.miss;
+            } else if (isMouseSlip && winLoss < 20.0) {
+                meta = GRADE_META.mouseSlip;
+            } else if (winLoss <= 5.5 || winAfter >= 92) {
+                meta = GRADE_META.good;
+            } else if (winLoss <= 10.0 || winAfter >= 84) {
+                meta = GRADE_META.inaccuracy;
+            } else if (winLoss <= 20.0) {
+                meta = GRADE_META.mistake;
+            } else if (isStalemateThrow) {
+                meta = GRADE_META.stalemateThrow;
+            } else if (isBotez) {
+                meta = GRADE_META.botez;
+            } else if (isMouseSlip) {
+                meta = GRADE_META.mouseSlip;
+            } else if (isCustomGradeOn("megaBlunder") && (winLoss >= 55.0 || (winBefore >= 82 && winAfter <= 12) || (hungMate1 && winBefore >= 55))) {
+                meta = GRADE_META.megaBlunder;
+            } else if (isCustomGradeOn("superBlunder") && (winLoss >= 35.0 || (winBefore >= 78 && winAfter <= 25) || hungMate1)) {
+                meta = GRADE_META.superBlunder;
+            } else {
+                meta = GRADE_META.blunder;
+            }
+
+            return { meta, winLoss, isBookMove, pendingBook, pendingExplorer, wasBlunder: winLoss >= 10.0 };
+        }
+
+        function buildMoveExplanation(prevFen, currFen, playedUci, before, after, meta, winLoss = 0) {
+            if (!prevFen || !currFen || !playedUci) return null;
+            const side = before?.side || (prevFen.split(" ")[1] || "w");
+            const isW = side === "w";
+            const sanAt = (fen, uci) => {
+                try { return new ChessMini(fen).uciToSAN(uci); } catch (_) { return uci || ""; }
+            };
+            const pvToSan = (startFen, pvArr, maxPlies = 5) => {
+                if (!startFen || !Array.isArray(pvArr) || !pvArr.length) return "";
+                try {
+                    const cm = new ChessMini(startFen);
+                    const parts = [];
+                    for (let i = 0; i < Math.min(maxPlies, pvArr.length); i++) {
+                        const u = pvArr[i];
+                        if (!u || u.length < 4) break;
+                        const s = cm.uciToSAN(u);
+                        if (!cm.moveUCI(u)) break;
+                        const mvN = cm.turn === "b" ? cm.full : (cm.full - 1);
+                        if (cm.turn === "b") parts.push(`${mvN}. ${s}`);
+                        else if (i === 0) parts.push(`${mvN}... ${s}`);
+                        else parts.push(s);
+                    }
+                    return parts.join(" ");
+                } catch (_) { return ""; }
+            };
+            const fmtEv = (snap) => {
+                if (!snap) return "--";
+                if (snap.isCheckmate) return "#";
+                if (snap.mate !== null && snap.mate !== undefined && snap.mate !== 0) {
+                    return `${snap.mate > 0 ? "+" : "-"}M${Math.abs(snap.mate)}`;
+                }
+                if (snap.evalWhite !== null && snap.evalWhite !== undefined && !Number.isNaN(parseFloat(snap.evalWhite))) {
+                    const v = parseFloat(snap.evalWhite);
+                    return `${v > 0 ? "+" : ""}${v.toFixed(1)}`;
+                }
+                return "0.0";
+            };
+            const pieceNames = { p: t("pcPawn"), n: t("pcKnight"), b: t("pcBishop"), r: t("pcRook"), q: t("pcQueen"), k: t("pcKing") };
+            const pVal = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+            const analyzeLineMotifs = (fen0, uci) => {
+                const tags = [];
+                const b0 = fenToBoard64(fen0);
+                if (!b0 || !uci || uci.length < 4) return tags;
+                const feat = analyzeMoveFeatures(uci, b0, side, null);
+                const sim = simulateUciFen(fen0, uci);
+                if (!sim) return tags;
+                const b1 = fenToBoard64(sim.fen);
+                if (!b1) return tags;
+                const toSq = uci.slice(2, 4);
+                const toIdx = (8 - parseInt(toSq[1], 10)) * 8 + (toSq.charCodeAt(0) - 97);
+                const fromIdx = (8 - parseInt(uci[1], 10)) * 8 + (uci.charCodeAt(0) - 97);
+                if (sim.isCheckmate) { tags.push(t("expCheckmate")); return tags; }
+                if (feat.givesCheck) tags.push(t("expCheck"));
+                if (feat.piece === "k" && Math.abs((toIdx % 8) - (fromIdx % 8)) === 2) tags.push(t("expCastle"));
+                if (feat.isCapture) {
+                    const capCh = b0[toIdx] !== "." ? b0[toIdx].toLowerCase() : "p";
+                    tags.push(`${t("expCaptures")} ${pieceNames[capCh] || ""}`.trim());
+                }
+                const atkSqs = getAttackedSquares(b1, toIdx);
+                const forkTargets = [];
+                for (const sq of atkSqs) {
+                    const idx = (8 - parseInt(sq[1], 10)) * 8 + (sq.charCodeAt(0) - 97);
+                    const ch = b1[idx];
+                    if (ch === ".") continue;
+                    const isEnemy = isW ? (ch === ch.toLowerCase()) : (ch === ch.toUpperCase());
+                    if (!isEnemy) continue;
+                    const pLow = ch.toLowerCase();
+                    if (pLow === "k" || (pVal[pLow] || 0) > (pVal[feat.piece] || 0) || !isAttackedBy(b1, idx, !isW)) {
+                        forkTargets.push(pieceNames[pLow] || pLow);
+                    }
+                }
+                if (forkTargets.length >= 2) tags.push(`${t("expFork")} ${forkTargets.slice(0, 2).join(" & ")}`);
+                const pins = detectPinsForSide(b1, !isW, false).filter(p => p.pinnerIdx === toIdx);
+                if (pins.length) {
+                    const pCh = b1[pins[0].pinnedIdx]?.toLowerCase() || "p";
+                    const tCh = b1[pins[0].targetIdx]?.toLowerCase() || "k";
+                    tags.push(`${t("expPin")} ${pieceNames[pCh] || ""} → ${pieceNames[tCh] || ""}`);
+                }
+                const capVal = feat.capVal || 0;
+                const destLoss = (feat.piece !== "p" && feat.piece !== "k" && !feat.isQueenTrade)
+                    ? Math.max(0, seeCapture(b1, toIdx, !isW) - capVal)
+                    : 0;
+                if (destLoss >= 1) {
+                    const goodSac = ["genius", "brilliant", "best", "great", "interesting", "onlyMove"].includes(meta?.code);
+                    tags.push(goodSac ? t("expSac") : `${t("expHangs")} ${pieceNames[feat.piece] || ""} (${toSq})`);
+                } else {
+                    for (let idx = 0; idx < 64; idx++) {
+                        if (idx === toIdx) continue;
+                        const ch = b1[idx];
+                        if (ch === ".") continue;
+                        const mine = isW ? ch === ch.toUpperCase() : ch === ch.toLowerCase();
+                        if (!mine || (pVal[ch.toLowerCase()] || 0) < 3) continue;
+                        const seeA = seeCapture(b1, idx, !isW);
+                        const seeB = b0[idx] === ch ? seeCapture(b0, idx, !isW) : 0;
+                        if (seeA >= 2 && seeA > seeB) {
+                            const sqNm = String.fromCharCode(97 + (idx % 8)) + (8 - Math.floor(idx / 8));
+                            tags.push(`${t("expUndef")} ${pieceNames[ch.toLowerCase()] || ""} (${sqNm})`);
+                            break;
+                        }
+                    }
+                }
+                return tags;
+            };
+
+            const playedSan = sanAt(prevFen, playedUci);
+            const bestUci = before?.bestMove || null;
+            const bestSan = bestUci ? sanAt(prevFen, bestUci) : null;
+            const isBest = Boolean(bestUci && playedUci.slice(0, 4) === bestUci.slice(0, 4));
+            const badCodes = new Set(["inaccuracy", "miss", "missPlus", "mistake", "blunder", "superBlunder", "megaBlunder", "dubious", "resign"]);
+            const isBad = badCodes.has(meta?.code) || winLoss >= 5.5;
+
+            const whyParts = [];
+            if (meta?.code === "book" || meta?.code === "theoryPlus") {
+                whyParts.push(t("expBook"));
+            } else {
+                const pMotifs = analyzeLineMotifs(prevFen, playedUci);
+                if (pMotifs.length) whyParts.push(pMotifs.join(", "));
+                const bMateUs = Boolean(before?.mate && (isW ? before.mate > 0 : before.mate < 0));
+                const aMateUs = Boolean(after?.mate && (isW ? after.mate > 0 : after.mate < 0));
+                const aMateThem = Boolean(after?.mate && (isW ? after.mate < 0 : after.mate > 0));
+                const bMateThem = Boolean(before?.mate && (isW ? before.mate < 0 : before.mate > 0));
+                if (bMateUs && !aMateUs && !after?.isCheckmate) whyParts.push(t("expMissMate"));
+                if (aMateThem && !bMateThem) whyParts.push(`${t("expAllowMate")} ${Math.abs(after.mate)}`);
+                if (isBad && bestSan && !isBest) {
+                    const bMotifs = analyzeLineMotifs(prevFen, bestUci);
+                    whyParts.push(`${t("expBestWas")} ${bestSan}${bMotifs.length ? ` (${bMotifs[0]})` : ""}`);
+                }
+            }
+
+            let line = "";
+            if (isBad && bestUci && !isBest && Array.isArray(before?.pv) && before.pv.length) {
+                const sanLine = pvToSan(prevFen, before.pv, 5);
+                if (sanLine) line = `${t("expPredLine")} ${sanLine}`;
+            } else if (Array.isArray(after?.pv) && after.pv.length) {
+                const sanLine = pvToSan(currFen, after.pv, 4);
+                if (sanLine) line = `${isBad ? t("expAllows") : t("expPredLine")} ${sanLine}`;
+            }
+            const evalShift = `${fmtEv(before)} → ${fmtEv(after)}`;
+            return {
+                san: playedSan,
+                why: whyParts.filter(Boolean).join(" · ") || (isBest ? (meta?.label || "Best") : evalShift),
+                line,
+                evalShift
+            };
+        }
+
+        function computeAndShowGrade(prevFen, currFen, mvInfo) {
+            if (!settings.moveGrading) return;
+            const before = state.gradeSnapshots[prevFen];
+            const after = state.gradeSnapshots[currFen];
+            if (!before || !after || !mvInfo?.uci) return;
+
+            const moverSide = before.side;
+            const playedUci = mvInfo.uci;
+            const { timeline, idx } = getActiveTimelineAndIdx();
+            const myTlIdx = (timeline && timeline.length > 1)
+                ? timeline.findIndex(e => e.fen === currFen && e.prevFen === prevFen)
+                : -1;
+            if (!before.wasOppBlunder && myTlIdx >= 2) {
+                const prevE = timeline[myTlIdx - 1];
+                const prevPrevSnap = prevE?.prevFen ? state.gradeSnapshots?.[prevE.prevFen] : null;
+                if (prevPrevSnap) {
+                    const oppLoss = Math.max(0, prevPrevSnap.winMover - (100 - before.winMover));
+                    if (oppLoss >= 10.0) before.wasOppBlunder = true;
+                }
+            }
+
+            const res = classifyMoveGrade(prevFen, currFen, playedUci, before, after, true);
+            if (res.pendingBook) {
+                OpeningBook.ensureLoaded(() => computeAndShowGrade(prevFen, currFen, mvInfo));
+                return;
+            }
+            if (res.pendingExplorer) {
+                OpeningBook.probeExplorer(currFen, (hit) => {
+                    if (hit) computeAndShowGrade(prevFen, currFen, mvInfo);
+                });
+            }
+            const meta = res.meta;
+            const winLoss = res.winLoss;
+            if (res.wasBlunder) after.wasOppBlunder = true;
+
+
+            const myChar = (state.playingAs === 2) ? "b" : "w";
+            const isUserMove = (moverSide === myChar);
+            const expObj = buildMoveExplanation(prevFen, currFen, playedUci, before, after, meta, winLoss);
+            const gradeObj = {
+                who: isUserMove ? "You" : "Opp",
+                moverSide,
+                rawWinLoss: winLoss,
+                uci: playedUci,
+                sq: mvInfo.to,
+                meta,
+                winLoss: winLoss.toFixed(1),
+                depth: Math.min(before.depth || getTargetGradeDepth(), after.depth || getTargetGradeDepth()),
+                exp: expObj
+            };
+            if (!state.gradesByMoveKey) state.gradesByMoveKey = {};
+            const moveKey = `${prevFen}|${currFen}|${playedUci}`;
+            const isNewGrade = !state.gradesByMoveKey[moveKey];
+            state.gradesByMoveKey[moveKey] = gradeObj;
+
+            if (after.wasOppBlunder && myTlIdx >= 0 && myTlIdx + 1 < timeline.length) {
+                const nextE = timeline[myTlIdx + 1];
+                if (nextE?.prevFen && nextE?.mvInfo?.uci) {
+                    const nk = `${nextE.prevFen}|${nextE.fen}|${nextE.mvInfo.uci}`;
+                    const ng = state.gradesByMoveKey[nk];
+                    if (ng && ng.meta?.code !== "miss") {
+                        computeAndShowGrade(nextE.prevFen, nextE.fen, nextE.mvInfo);
+                    }
+                }
+            }
+
+            if (timeline && timeline.length > 1) {
+                refreshGradesForTimeline(timeline, idx);
+            } else if (isNewGrade) {
+                recordGradeInTally(moverSide, meta, winLoss);
+                if (currFen === state.lastSeenFEN) {
+                    state.lastGrade = gradeObj;
+                    if (isUserMove) state.lastUserGrade = gradeObj;
+                    else state.lastOppGrade = gradeObj;
+                }
+            }
+            if (typeof GameHistory !== "undefined") {
+                GameHistory.syncGrade(prevFen, currFen, playedUci, gradeObj, before, after);
+            }
+            if ((!state.isBrowsingHistory || currFen === state.lastSeenFEN) && !isSilentOn() && !isStreamerHideOverlays()) {
+                GradeVisual.sync();
+            }
+            updateUI();
+        }
+
+        function getActiveTimelineAndIdx() {
+            if (isCgSite()) return { timeline: _cgCache.timeline || [], idx: _cgCache.viewedPly || 0 };
+            return { timeline: state.ccTimeline || [], idx: state.ccActiveIdx || 0 };
+        }
+
+        function refreshGradesForTimeline(timeline, idx) {
+            const tally = resetGradeTally();
+            let lastAny = null, lastUser = null, lastOpp = null;
+            let latestUserIdx = -1, latestOppIdx = -1;
+            let latestUserTo = null, latestOppTo = null;
+            let lastUserGradedIdx = -1, lastOppGradedIdx = -1;
+            const myChar = (state.playingAs === 2) ? "b" : "w";
+            for (let i = 1; i < timeline.length; i++) {
+                const e = timeline[i];
+                if (i <= idx && e?.prevFen) {
+                    const s = (e.prevFen.split(" ")[1] || "w");
+                    if (s === myChar) { latestUserIdx = i; latestUserTo = e.mvInfo?.to || null; }
+                    else { latestOppIdx = i; latestOppTo = e.mvInfo?.to || null; }
+                }
+                if (!e?.prevFen || !e?.mvInfo?.uci) continue;
+                const k = `${e.prevFen}|${e.fen}|${e.mvInfo.uci}`;
+                const g = state.gradesByMoveKey?.[k];
+                if (!g) continue;
+                const bucket = tally[g.moverSide === "b" ? "b" : "w"];
+                if (bucket && g.meta?.code) {
+                    if (bucket[g.meta.code] === undefined) bucket[g.meta.code] = 0;
+                    bucket[g.meta.code]++;
+                    const effLoss = (g.meta.code === "book" || g.meta.code === "theoryPlus") ? 0 : Math.max(0, g.rawWinLoss || 0);
+                    const acc = Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * effLoss) - 3.1669));
+                    bucket.accSum += acc;
+                    bucket.moves++;
+                }
+                if (i <= idx) {
+                    const isU = (g.moverSide === myChar);
+                    const cloned = { ...g, ply: i, who: isU ? "You" : "Opp" };
+                    if (i === idx) lastAny = cloned;
+                    if (isU) { lastUser = cloned; lastUserGradedIdx = i; }
+                    else { lastOpp = cloned; lastOppGradedIdx = i; }
+                }
+            }
+            if (latestUserIdx !== -1 && lastUserGradedIdx !== latestUserIdx) lastUser = null;
+            if (latestOppIdx !== -1 && lastOppGradedIdx !== latestOppIdx) lastOpp = null;
+            if (latestUserIdx > latestOppIdx && lastOpp && latestUserTo && latestUserTo === lastOpp.sq) lastOpp = null;
+            if (latestOppIdx > latestUserIdx && lastUser && latestOppTo && latestOppTo === lastUser.sq) lastUser = null;
+            state.gradeTally = tally;
+            state.lastGrade = (idx >= 1) ? lastAny : null;
+            state.lastUserGrade = (idx >= 1) ? lastUser : null;
+            state.lastOppGrade = (idx >= 1) ? lastOpp : null;
+        }
+
+        function syncGradingToViewedState(currFen, moveEntry) {
+            if (!settings.moveGrading) {
+                GradeVisual.clear();
+                return;
+            }
+
+            const needMoveGrade = Boolean(moveEntry?.prevFen && moveEntry?.mvInfo?.uci);
+            const cached = needMoveGrade ? state.gradesByMoveKey?.[`${moveEntry.prevFen}|${currFen}|${moveEntry.mvInfo.uci}`] : null;
+            const snap = currFen ? state.gradeSnapshots?.[currFen] : null;
+            if (snap) {
+                const mVal = snap.isCheckmate ? (snap.side === "w" ? -999 : 999) : snap.mate;
+                const gEv = (mVal !== null && mVal !== undefined) ? null : (snap.evalWhite !== null ? parseFloat(snap.evalWhite) : 0);
+                EvalBar.update(gEv, mVal);
+                state.hudEvalTxt = snap.isCheckmate ? `${mVal < 0 ? "-" : ""}M0` : (mVal !== null ? `${mVal < 0 ? "-" : ""}M${Math.abs(mVal)}` : `${gEv > 0 ? "+" : ""}${gEv.toFixed(2)}`);
+                state.hudStatus = getEvalStatusData(mVal !== null ? mVal : gEv, mVal !== null);
+            } else {
+                const isStartPos = currFen && currFen.startsWith("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR");
+                if (!moveEntry && isStartPos) {
+                    EvalBar.reset();
+                    state.hudEvalTxt = "0.0";
+                    state.hudStatus = { text: "Ready", color: "#8b949e" };
+                } else if (currFen && (!needMoveGrade || cached)) {
+                    enqueueGraderFen(currFen, true);
+                }
+            }
+
+            const { timeline, idx } = getActiveTimelineAndIdx();
+            if (timeline && timeline.length) refreshGradesForTimeline(timeline, idx);
+
+            if (!needMoveGrade) {
+                GradeVisual.clear();
+                state.lastGrade = null;
+                return;
+            }
+            if (cached) {
+                state.lastGrade = { ...cached, who: (cached.moverSide === ((state.playingAs === 2) ? "b" : "w")) ? "You" : "Opp" };
+                GradeVisual.sync();
+            } else {
+                onMoveDetectedForGrading(moveEntry.prevFen, currFen, moveEntry.mvInfo);
+            }
+        }
+
+        function onMoveDetectedForGrading(prevFen, currFen, mvInfo) {
+            if (!settings.moveGrading || !mvInfo?.uci) return;
+            const currParts = String(currFen).split(" ");
+            const currPly = ((parseInt(currParts[5], 10) || 1) - 1) * 2 + (currParts[1] === "b" ? 1 : 0);
+            if (currPly <= 24) {
+                OpeningBook.ensureLoaded();
+                if (!OpeningBook.isBookPosition(currFen)) {
+                    OpeningBook.probeExplorer(currFen);
+                }
+            }
+            const moverSide = (prevFen.split(" ")[1] || "w");
+            const myChar = (state.playingAs === 2) ? "b" : "w";
+            if (moverSide === myChar) {
+                state.lastUserGrade = null;
+                if (mvInfo.to && state.lastOppGrade?.sq === mvInfo.to) state.lastOppGrade = null;
+            } else {
+                state.lastOppGrade = null;
+                if (mvInfo.to && state.lastUserGrade?.sq === mvInfo.to) state.lastUserGrade = null;
+            }
+            state.lastGrade = null;
+            GradeVisual.sync();
+            const k = `${prevFen}|${currFen}|${mvInfo.uci}`;
+            if (state.gradesByMoveKey?.[k]) {
+                GradeVisual.sync();
+                return;
+            }
+            if (!state.gradeSnapshots[prevFen] && state.lastSentFEN === prevFen && state.localMultiPV?.[1]?.move) {
+                const mLocal = settings.engineMode === "local" ? getEngineById(settings.localModelId || "sf19_lite") : null;
+                const fullStr = (!mLocal || mLocal.format !== "onnx") &&
+                    !settings.autoSkill && !settings.searchMoves.trim() &&
+                    (settings.engineMode !== "local" || (settings.localSkillLevel === 20 && !settings.localLimitStrength));
+                const pv1 = state.localMultiPV[1];
+                const pvD = parseInt(pv1.depth, 10) || 0;
+                if (fullStr && (pv1.type === "mate" || pvD >= Math.max(10, getTargetGradeDepth() - 4))) {
+                    const snapSide = (prevFen.split(" ")[1] || "w");
+                    recordGradeSnapshot(prevFen, {
+                        bestMove: pv1.move,
+                        pv: pv1.pv ? pv1.pv.split(" ") : (pv1.move ? [pv1.move] : []),
+                        evalWhite: pv1.type === "mate" ? null : (pv1.whiteVal / 100).toFixed(2),
+                        mate: pv1.type === "mate" ? pv1.whiteVal : null,
+                        gap12Win: computeGap12WinPct(state.localMultiPV, snapSide),
+                        hasAltMove: state.localMultiPV[2] ? Boolean(state.localMultiPV[2].move) : true,
+                        depth: pvD
+                    });
+                }
+            }
+
+            if (state.gradeSnapshots[prevFen] && state.gradeSnapshots[currFen]) {
+                computeAndShowGrade(prevFen, currFen, mvInfo);
+                return;
+            }
+            const { timeline, idx } = getActiveTimelineAndIdx();
+            let lastYouPg = null, lastOppPg = null;
+            if (timeline && timeline.length > 1) {
+                for (let i = Math.min(idx, timeline.length - 1); i >= 1; i--) {
+                    const e = timeline[i];
+                    if (!e?.prevFen || !e?.mvInfo?.uci) continue;
+                    const s = (e.prevFen.split(" ")[1] || "w");
+                    if (s === myChar && !lastYouPg) lastYouPg = { prevFen: e.prevFen, currFen: e.fen };
+                    else if (s !== myChar && !lastOppPg) lastOppPg = { prevFen: e.prevFen, currFen: e.fen };
+                    if (lastYouPg && lastOppPg) break;
+                }
+            }
+            if (moverSide === myChar) lastYouPg = { prevFen, currFen };
+            else if (!lastOppPg || lastOppPg.currFen !== currFen) lastOppPg = { prevFen, currFen };
+
+            const alreadyPending = state.pendingGrades.some(pg => pg.prevFen === prevFen && pg.currFen === currFen && pg.mvInfo?.uci === mvInfo.uci);
+            if (!alreadyPending) {
+                state.pendingGrades.push({ prevFen, currFen, mvInfo });
+                if (state.pendingGrades.length > 30) state.pendingGrades.shift();
+            }
+
+            const prio1Fens = new Set();
+            const prio2Fens = new Set();
+            const addPrio = (set, pg) => {
+                if (!pg) return;
+                if (pg.prevFen && !state.gradeSnapshots[pg.prevFen]) set.add(pg.prevFen);
+                if (pg.currFen && !state.gradeSnapshots[pg.currFen]) set.add(pg.currFen);
+            };
+            addPrio(prio1Fens, lastYouPg);
+            addPrio(prio2Fens, lastOppPg);
+
+            if (state.graderSearching && state.graderActiveFen && !state.graderAborted) {
+                const activeFen = state.graderActiveFen;
+                const nearDone = (state.graderLiveDepth || 0) >= Math.max(8, getTargetGradeDepth() - 3);
+                const activeInPrio1 = prio1Fens.has(activeFen);
+                const activeInPrio2 = prio2Fens.has(activeFen);
+                const shouldAbortForHigherPrio =
+                    state.graderActiveIsCand ||
+                    (prio1Fens.size > 0 && !activeInPrio1 && !nearDone) ||
+                    (!activeInPrio1 && !activeInPrio2 && !nearDone);
+                if (activeFen === currFen || activeFen === prevFen) {
+                    state.graderActiveIsCand = false;
+                }
+                if (shouldAbortForHigherPrio) {
+                    const wasCand = state.graderActiveIsCand;
+                    state.graderAborted = true;
+                    state.graderStopSent = true;
+                    try { state.graderEngine.postMessage("stop"); } catch (_) {}
+                    if (!wasCand && !state.gradeSnapshots[activeFen] && !state.graderQueue.includes(activeFen)) {
+                        state.graderQueue.push(activeFen);
+                    }
+                }
+            }
+
+            const ordered = [];
+            const seenQ = new Set();
+            const pushQ = (f) => {
+                if (f && !state.gradeSnapshots[f] && state.graderActiveFen !== f && !seenQ.has(f)) {
+                    seenQ.add(f);
+                    ordered.push(f);
+                }
+            };
+            if (lastYouPg) { pushQ(lastYouPg.prevFen); pushQ(lastYouPg.currFen); }
+            if (lastOppPg) { pushQ(lastOppPg.prevFen); pushQ(lastOppPg.currFen); }
+            for (let i = state.pendingGrades.length - 1; i >= 0; i--) {
+                pushQ(state.pendingGrades[i].prevFen);
+                pushQ(state.pendingGrades[i].currFen);
+            }
+            for (const oldF of state.graderQueue) pushQ(oldF);
+            state.graderQueue = ordered.slice(0, 20);
+            pumpGraderQueue();
+        }
+
+        Object.assign(exports, {
+            evalToWinPct,
+            computeGap12WinPct,
+            revokeGraderBlobUrls,
+            destroyGraderEngine,
+            isLichessLobby,
+            initGraderEngine,
+            handleGraderMessage,
+            pumpGraderQueue,
+            enqueueGraderFen,
+            findLeastValuableAttacker,
+            seeCapture,
+            recordGradeSnapshot,
+            simulateUciFen,
+            classifyMoveGrade,
+            buildMoveExplanation,
+            computeAndShowGrade,
+            getActiveTimelineAndIdx,
+            refreshGradesForTimeline,
+            syncGradingToViewedState,
+            onMoveDetectedForGrading
+        });
+    });
+
+    // --- module: engines/loader.js ---
+    __BC.define("engines/loader.js", function (module, exports, require) {
+        const { RT } = require("core/runtime.js");
+        const { getEngineById } = require("engines/registry.js");
+        const { state, settings } = require("core/state.js");
+        const { isMobileDevice, isPuzzlePage, getActiveDepth } = require("core/config.js");
+        const { saveSetting } = require("core/storage.js");
+        const { setEngineStatus, buildWasmPatchedEngine, buildAsmJsEngine, finalizeEngine, getEffectiveLocalModelId, onEngineWorkerError } = require("engines/engine-core.js");
+        const { openCache, readCache, writeCache, deleteCache, isValidBinaryPayload, xhrText, xhrBinary, getBundledSfJs, updateProgressUI, inspectModelStorage } = require("engines/cache-download.js");
+        const { buildMaia3RuntimeBundle, spawnMaia3Worker } = require("engines/maia3.js");
+        const { destroyGraderEngine, isLichessLobby } = require("engines/grader.js");
+        const analyzeLocal = (...args) => require("analysis/local-analyze.js").analyzeLocal(...args);
+        const handleLocalMessage = (...args) => require("analysis/local-analyze.js").handleLocalMessage(...args);
+        const getActiveModelTitle = (...args) => require("analysis/dispatch.js").getActiveModelTitle(...args);
+        const formatMoveResult = (...args) => require("analysis/dispatch.js").formatMoveResult(...args);
+        const formatLiveResult = (...args) => require("analysis/dispatch.js").formatLiveResult(...args);
+        const updateLocalSettingsUI = (...args) => require("ui/theme.js").updateLocalSettingsUI(...args);
+        const updateUI = (...args) => require("ui/update-ui.js").updateUI(...args);
+        const { t } = require("i18n/index.js");
+
+        // --- LOCAL ENGINE LOADER ---
+        function loadLocalEngine() {
+            if (state.localEngine) {
+                try { state.localEngine.terminate(); } catch (_) {}
+                state.localEngine = null;
+            }
+            if (state.engineLoadingInProgress) return;
+            state.engineLoadingInProgress = true;
+            state.isThinking = false;
+            state.isLocalSearching = false;
+            state._pendingFenceToken = 0;
+            state._pendingLocalDispatch = null;
+            if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
+            const modelId = getEffectiveLocalModelId();
+            const m = getEngineById(modelId);
+            if (state._wasmBlockedByCsp && m.format === "onnx") {
+                state.engineLoadingInProgress = false;
+                setEngineStatus("error", "This site's Content Security Policy blocks WebAssembly/ONNX in Workers. Use Stockfish 19 asm.js (Zero WASM) or Cloud mode.");
+                updateUI();
+                updateLocalSettingsUI();
+                return;
+            }
+            if (isLichessLobby() && (m.format === "wasm" || m.format === "onnx")) {
+                inspectModelStorage(m, (storage) => {
+                    if (storage.isCached || m.format === "onnx") {
+                        state.engineLoadingInProgress = false;
+                        state._lobbyStandby = true;
+                        setEngineStatus("ready", "");
+                        updateLocalSettingsUI();
+                        updateUI();
+                        return;
+                    }
+                    setEngineStatus("loading", "Caching engine for live games...");
+                    openCache((_, db) => {
+                        const jsKey = m.cacheKey + "_js";
+                        const wasmKey = m.cacheKey + "_wasm";
+                        const finishCacheOnly = () => {
+                            state.engineLoadingInProgress = false;
+                            state._lobbyStandby = true;
+                            setEngineStatus("ready", "");
+                            updateLocalSettingsUI();
+                            updateUI();
+                        };
+                        const cacheWasm = () => {
+                            if (db) {
+                                readCache(db, wasmKey, (__, cw) => {
+                                    if (cw && isValidBinaryPayload(new Uint8Array(cw), m.wasmUrl)) { finishCacheOnly(); return; }
+                                    xhrBinary(m.wasmUrl, (bytes) => { writeCache(db, wasmKey, bytes); finishCacheOnly(); }, (e) => { state.engineLoadingInProgress = false; setEngineStatus("error", e.message); }, (pct, txt) => updateProgressUI(15 + Math.round(pct * 0.75), "Downloading WASM Neural Weights", txt));
+                                });
+                            } else { finishCacheOnly(); }
+                        };
+                        if (m.id === "sf19_lite" && getBundledSfJs()) { cacheWasm(); }
+                        else if (db) {
+                            readCache(db, jsKey, (__, cj) => {
+                                if (cj) { cacheWasm(); return; }
+                                xhrText(m.jsUrl, (js) => { writeCache(db, jsKey, js); cacheWasm(); }, (e) => { state.engineLoadingInProgress = false; setEngineStatus("error", e.message); }, (pct, txt) => updateProgressUI(Math.round(pct * 0.15), "Downloading JS Runner", txt));
+                            });
+                        } else { finishCacheOnly(); }
+                    });
+                });
+                return;
+            }
+            setEngineStatus("loading", "Inspecting local storage...");
+            updateProgressUI(5, "Checking Local Cache", "IndexedDB...");
+
+            openCache((dbErr, db) => {
+                if (m.format === "onnx") {
+                    const targetModel = m;
+                    if (isMobileDevice() && !state._replayGradingActive && (targetModel.id === "maia3_79m" || targetModel.id === "maia3_23m")) {
+                        destroyGraderEngine();
+                    }
+                    buildMaia3RuntimeBundle(db).then((bundle) => {
+                        if (getEffectiveLocalModelId() !== targetModel.id && getEffectiveLocalModelId() !== modelId) return;
+                        updateProgressUI(88, "Loading Maia-3 Model", "Spawning ONNX Worker...");
+                        state.engineLoadingInProgress = false;
+                        state.localEngine = spawnMaia3Worker(bundle, targetModel, db);
+                        state.localEngine.onerror = onEngineWorkerError;
+                        state.localEngine.onmessage = handleLocalMessage;
+                        setEngineStatus("loading", "Loading ONNX model weights...");
+                        RT.engineInitTimer = setTimeout(() => {
+                            if (state.engineStatus === "loading") {
+                                setEngineStatus("error", "Maia-3 initialization timed out. Click Re-download.");
+                                updateUI();
+                                updateLocalSettingsUI();
+                            }
+                        }, 180000);
+                        const rawOrt = state.localEngine._ortWasmBytes;
+                        const wasmCopy = rawOrt?.byteLength
+                            ? ((rawOrt.byteOffset === 0 && rawOrt.byteLength === rawOrt.buffer.byteLength) ? rawOrt.buffer : rawOrt.buffer.slice(rawOrt.byteOffset, rawOrt.byteOffset + rawOrt.byteLength))
+                            : null;
+                        state.localEngine._ortWasmBytes = null;
+                        if (wasmCopy) {
+                            state.localEngine.postMessage({ type: "init", variant: targetModel.maiaVariant || "5m", ortWasm: wasmCopy }, [wasmCopy]);
+                        } else {
+                            state.localEngine.postMessage({ type: "init", variant: targetModel.maiaVariant || "5m" });
+                        }
+                        updateUI();
+                        updateLocalSettingsUI();
+                    }).catch((e) => {
+                        state.engineLoadingInProgress = false;
+                        setEngineStatus("error", "Maia-3 load failed: " + (e?.message || e));
+                        updateUI();
+                        updateLocalSettingsUI();
+                    });
+                    return;
+                }
+                if (m.format === "asmjs") {
+                    const launch = (jsCode) => {
+                        if (getEffectiveLocalModelId() !== modelId) return;
+                        try {
+                            updateProgressUI(95, "Initializing Worker", "Spawning thread...");
+                            state.localEngine = buildAsmJsEngine(jsCode);
+                            state.localEngine.onerror = onEngineWorkerError;
+                            state.localEngine.onmessage = handleLocalMessage;
+                            finalizeEngine(modelId);
+                        } catch (e) {
+                            state.engineLoadingInProgress = false;
+                            setEngineStatus("error", e.message || "Build failed");
+                        }
+                    };
+                    if (db) {
+                        readCache(db, m.cacheKey, (_, cached) => {
+                            if (cached) {
+                                updateProgressUI(80, "Found in Local Storage", "Loading cached JS...");
+                                launch(cached);
+                            } else {
+                                updateProgressUI(10, "Connecting to CDN", m.jsUrl);
+                                xhrText(m.jsUrl,
+                                    (js) => {
+                                        if (db) writeCache(db, m.cacheKey, js);
+                                        updateProgressUI(85, "Saved to Local Cache", "Launching engine...");
+                                        launch(js);
+                                    },
+                                    (e) => { state.engineLoadingInProgress = false; setEngineStatus("error", "Download failed: " + e.message); },
+                                    (pct, text) => updateProgressUI(pct, "Downloading Engine JavaScript", text)
+                                );
+                            }
+                        });
+                    } else {
+                        xhrText(m.jsUrl, launch,
+                            (e) => { state.engineLoadingInProgress = false; setEngineStatus("error", e.message); },
+                            (pct, text) => updateProgressUI(pct, "Downloading Engine JavaScript", text)
+                        );
+                    }
+                } else {
+                    const jsKey   = m.cacheKey + "_js";
+                    const wasmKey = m.cacheKey + "_wasm";
+
+                    const launch = (jsCode, wasmBytes) => {
+                        if (getEffectiveLocalModelId() !== modelId) return;
+                        try {
+                            updateProgressUI(95, "Compiling WebAssembly", "Instantiating Worker...");
+                            state.localEngine = buildWasmPatchedEngine(jsCode, wasmBytes);
+                            state.localEngine.onerror = onEngineWorkerError;
+                            state.localEngine.onmessage = handleLocalMessage;
+                            finalizeEngine(modelId);
+                        } catch (e) {
+                            state.engineLoadingInProgress = false;
+                            setEngineStatus("error", e.message || "Build failed");
+                        }
+                    };
+
+                    const getJs = (cb) => {
+                        if (m.id === "sf19_lite") {
+                            const bundled = getBundledSfJs();
+                            if (bundled) { cb(bundled); return; }
+                        }
+                        if (db) {
+                            readCache(db, jsKey, (_, cachedJs) => {
+                                if (cachedJs) {
+                                    cb(cachedJs);
+                                } else {
+                                    updateProgressUI(10, "Downloading JS Runner", "Starting transfer...");
+                                    xhrText(m.jsUrl,
+                                        (js) => { writeCache(db, jsKey, js); cb(js); },
+                                        (e)  => { state.engineLoadingInProgress = false; setEngineStatus("error", "JS download failed: " + e.message); },
+                                        (pct, text) => updateProgressUI(Math.round(pct * 0.15), "Downloading JS Runner", text)
+                                    );
+                                }
+                            });
+                        } else {
+                            xhrText(m.jsUrl, cb,
+                                (e) => { state.engineLoadingInProgress = false; setEngineStatus("error", "JS download failed: " + e.message); },
+                                (pct, text) => updateProgressUI(Math.round(pct * 0.15), "Downloading JS Runner", text)
+                            );
+                        }
+                    };
+
+                    const skipIdbForServer = Boolean(settings.localServerUrl && settings.localServerDirect);
+                    const getWasm = (jsCode, cb) => {
+                        if (db) {
+                            readCache(db, wasmKey, (_, cachedWasm) => {
+                                if (cachedWasm && isValidBinaryPayload(new Uint8Array(cachedWasm), m.wasmUrl)) {
+                                    updateProgressUI(85, "Found in Local Storage", "Loading cached WASM...");
+                                    cb(jsCode, cachedWasm);
+                                } else {
+                                    if (cachedWasm) deleteCache(db, wasmKey);
+                                    updateProgressUI(15, "Downloading WASM Neural Weights", "Connecting...");
+                                    xhrBinary(m.wasmUrl,
+                                        (bytes) => {
+                                            if (!skipIdbForServer) writeCache(db, wasmKey, bytes);
+                                            updateProgressUI(90, skipIdbForServer ? "Loaded from Shared Folder" : "Saved WASM to IndexedDB", "Done");
+                                            cb(jsCode, bytes);
+                                        },
+                                        (e) => { state.engineLoadingInProgress = false; setEngineStatus("error", "WASM failed: " + e.message); },
+                                        (pct, text) => {
+                                            const overallPct = 15 + Math.round(pct * 0.75);
+                                            updateProgressUI(overallPct, "Downloading WASM Neural Weights", text);
+                                        },
+                                        [m.cacheKey + ".wasm"]
+                                    );
+                                }
+                            });
+                        } else {
+                            xhrBinary(m.wasmUrl,
+                                (bytes) => cb(jsCode, bytes),
+                                (e)     => { state.engineLoadingInProgress = false; setEngineStatus("error", e.message); },
+                                (pct, text) => updateProgressUI(pct, "Downloading WASM Neural Weights", text),
+                                [m.cacheKey + ".wasm"]
+                            );
+                        }
+                    };
+
+                    getJs((jsCode) => {
+                        if (!jsCode) return;
+                        getWasm(jsCode, launch);
+                    });
+                }
+            });
+        }
+
+        function reinstallEngine() {
+            if (state.localEngine) {
+                try { state.localEngine.terminate(); } catch (e) {}
+                state.localEngine = null;
+            }
+            state.engineLoadingInProgress = false;
+            const m = getEngineById(settings.localModelId);
+            setEngineStatus("loading", "Clearing cache...");
+            openCache((dbErr, db) => {
+                if (!db) { loadLocalEngine(); return; }
+                deleteCache(db, m.cacheKey + "_js", () =>
+                    deleteCache(db, m.cacheKey + "_wasm", () =>
+                        deleteCache(db, m.cacheKey + "_onnx", () =>
+                            deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", () =>
+                                deleteCache(db, m.cacheKey, () => loadLocalEngine())
+                            )
+                        )
+                    )
+                );
+            });
+        }
+
+        function uninstallEngine() {
+            if (state.localEngine) {
+                try { state.localEngine.terminate(); } catch (e) {}
+                state.localEngine = null;
+            }
+            state.engineLoadingInProgress = false;
+            const m = getEngineById(settings.localModelId);
+            openCache((dbErr, db) => {
+                if (!db) { setEngineStatus("not_installed", ""); return; }
+                deleteCache(db, m.cacheKey + "_js", () =>
+                    deleteCache(db, m.cacheKey + "_wasm", () =>
+                        deleteCache(db, m.cacheKey + "_onnx", () =>
+                            deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", () =>
+                                deleteCache(db, m.cacheKey, () =>
+                                    deleteCache(db, "sf18_05_wasm", () =>
+                                        deleteCache(db, "sf18_05_js", () =>
+                                            deleteCache(db, "sf18_05", () => {
+                                                setEngineStatus("not_installed", "");
+                                                updateLocalSettingsUI();
+                                            })
+                                        )
+                                    )
+                                )
+                            )
+                        )
+                    )
+                );
+            });
+            state.lastMoveResult = "Local engine uninstalled and storage cleared.";
+            updateUI();
+        }
+
+        function triggerFallback() {
+            state.isThinking = false;
+            if (state.currentCloudRequest) {
+                try { state.currentCloudRequest.abort(); } catch (_) {}
+                state.currentCloudRequest = null;
+            }
+            if (isPuzzlePage()) {
+                const fen = state.lastSentFEN || state.lastSanitizedBoardFEN;
+                if (fen && state.localEngine && state.engineStatus === "ready" && getEngineById(settings.localModelId || "sf19_lite").format !== "onnx") {
+                    analyzeLocal(fen, getActiveDepth());
+                } else {
+                    state.pendingManualMove = false;
+                    state.lastMoveResult = formatMoveResult("Puzzle Engine", "API Error", "--");
+                    state.lastLiveResult = formatLiveResult("!", { text: "Puzzle API Failed", color: "#f85149" }, "", "Click Analyze or wait for next puzzle");
+                    updateUI();
+                }
+                return;
+            }
+            if (settings.engineMode === 'local') return;
+            const allowSwitch = Boolean(settings.autoFallback) &&
+                settings.autoFallback !== "false" &&
+                (!state.ui?.chkAutoFallback || state.ui.chkAutoFallback.checked);
+            if (!allowSwitch) {
+                state.pendingManualMove = false;
+                state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "API Error", "--");
+                state.lastLiveResult = formatLiveResult("!", { text: t("allCloudFailed"), color: "#f85149" }, "", t("clickAnalyzeRetry"));
+                const errFen = state.lastSanitizedBoardFEN;
+                setTimeout(() => {
+                    if (!state.isThinking && !state.currentBestMove && errFen && state.lastSanitizedBoardFEN === errFen) {
+                        state.lastSanitizedBoardFEN = "";
+                    }
+                }, 3000);
+                updateUI();
+                return;
+            }
+            settings.engineMode = 'local';
+            saveSetting('engineMode', 'local');
+            if (state.ui.segLocal) state.ui.segLocal.click();
+            state.lastMoveResult = t("allCloudFallbackMsg");
+            loadLocalEngine();
+            if (state.lastSanitizedBoardFEN) analyzeLocal(state.lastSanitizedBoardFEN, settings.depth);
+            updateUI();
+        }
+
+        Object.assign(exports, {
+            loadLocalEngine,
+            reinstallEngine,
+            uninstallEngine,
+            triggerFallback
+        });
+    });
+
+})();

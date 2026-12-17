@@ -1,0 +1,3378 @@
+// ============================================================================
+// BEST Cheat for Chess.com & Lichess v17.6.0 — 07-visuals.js
+// Visual Overlays, Simulated Cursor, Tactical Pins, Ghost Board, PV & Eval Bar
+// Generated from src/ by scripts/build.mjs (unminified, readable source).
+// ============================================================================
+(function () {
+    "use strict";
+
+    const __BC = (typeof globalThis !== "undefined" ? globalThis : window).__BEST_CHESS_MODULES__;
+    if (!__BC) throw new Error("[BestChess] Module registry not initialized (load 01-core.js first).");
+
+    // --- module: visuals/visual-manager.js ---
+    __BC.define("visuals/visual-manager.js", function (module, exports, require) {
+        const { state, settings } = require("core/state.js");
+        const { CONFIG, isCgSite, isPuzzlePage, isSupportedScriptPage, isSilentOn, getActiveGame, isBoardFlipped } = require("core/config.js");
+        const { drawCgNativeArrow } = require("chess/chessground-adapter.js");
+        const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
+        const drawOutline = (...args) => require("visuals/pv-multibest.js").drawOutline(...args);
+        const drawArrow = (...args) => require("visuals/pv-multibest.js").drawArrow(...args);
+
+        // --- VISUAL MANAGER ---
+        const Visuals = {
+            add: (move, type) => {
+                if (!move || settings.visualType === "none") {
+                    Visuals.removeByType('bestmove');
+                    Visuals.removeByType('analysis');
+                    return;
+                }
+                if (isSilentOn() || isStreamerHideOverlays()) {
+                    Visuals.removeByType('bestmove');
+                    Visuals.removeByType('analysis');
+                    return;
+                }
+                if (type === 'bestmove') {
+                    Visuals.removeByType('bestmove');
+                    Visuals.removeByType('analysis');
+                } else if (type === 'analysis') {
+                    Visuals.removeByType('analysis');
+                }
+                const id = `vis-${type}-${move}`;
+                const existingIdx = state.visuals.findIndex(v => v.id === id);
+                if (existingIdx !== -1) {
+                    if (!state.visuals[existingIdx].isFading) return;
+                    Visuals.remove(id);
+                }
+
+                if (!settings.highlightPersist && settings.visualDuration <= 0) return;
+
+                if (settings.visualType === "nativeArrow") {
+                    if (isCgSite()) {
+                        state.board = document.querySelector(CONFIG.BOARD_SEL);
+                        drawCgNativeArrow(move, id);
+                        const interval = setInterval(() => {
+                            const vis = state.visuals.find(v => v.id === id);
+                            if (!vis || vis.isFading) { clearInterval(interval); return; }
+                            if (!document.querySelector(`.cg-bot-native.${id}`)) drawCgNativeArrow(move, id);
+                        }, 120);
+                        const vis = { id, move, type, interval, timeoutId: null, isFading: false, timerStarted: false, isNative: true };
+                        state.visuals.push(vis);
+                        if (type === 'bestmove' && !settings.highlightPersist) Visuals.startTimer(id);
+                        return;
+                    }
+                    const cb = document.querySelector("chess-board, wc-chess-board");
+                    state.board = (cb && cb.game) ? cb : (document.querySelector(CONFIG.BOARD_SEL) || cb);
+                    if (state.board?.game?.markings) {
+                        state.board.game.markings.addOne({
+                            type: "arrow",
+                            tags: ["Arrows", id],
+                            data: {
+                                from: move.substring(0, 2),
+                                to: move.substring(2, 4)
+                            }
+                        });
+                    }
+                    const vis = { id, move, type, interval: null, timeoutId: null, isFading: false, timerStarted: false, isNative: true };
+                    state.visuals.push(vis);
+                    if (type === 'bestmove' && !settings.highlightPersist) Visuals.startTimer(id);
+                    return;
+                }
+
+                Visuals.draw(id, move);
+                const interval = setInterval(() => {
+                    const vis = state.visuals.find(v => v.id === id);
+                    if (!vis || vis.isFading) { clearInterval(interval); return; }
+                    Visuals.draw(id, move);
+                }, 220);
+
+                const vis = { id, move, type, interval, timeoutId: null, isFading: false, timerStarted: false, isNative: false };
+                state.visuals.push(vis);
+                if (type === 'bestmove' && !settings.highlightPersist) Visuals.startTimer(id);
+            },
+            _elMap: {},
+            draw: (id, move) => {
+                if (isSilentOn() || isStreamerHideOverlays() || (settings.visualType !== "arrow" && settings.visualType !== "outline")) return;
+                if (!state.board || !state.board.isConnected) state.board = document.querySelector(CONFIG.BOARD_SEL);
+                if (!state.board) return;
+                const curFlip = String(isBoardFlipped(state.board));
+                const curKey = `${curFlip}|${settings.visualType}|${settings.highlightColor}|${settings.outlineWidth || 2}|${settings.arrowOpacity ?? 0.85}`;
+                const cachedEls = Visuals._elMap[id];
+                if (cachedEls && cachedEls.length && cachedEls.every(el => el.isConnected && el.parentNode === state.board && el.dataset.visKey === curKey)) {
+                    return;
+                }
+                document.querySelectorAll(`.${id}`).forEach(el => el.remove());
+                if (settings.visualType === "outline") drawOutline(move, id, curKey);
+                else drawArrow(move, id, curKey);
+                Visuals._elMap[id] = Array.from(state.board.getElementsByClassName(id));
+            },
+
+            startTimer: (id) => {
+                const vis = state.visuals.find(v => v.id === id);
+                if (!vis || vis.timerStarted) return;
+                vis.timerStarted = true;
+                if (settings.visualDuration <= 0) {
+                    Visuals.remove(id);
+                    return;
+                }
+                if (settings.visualFadeOut) Visuals.fadeOut(id);
+                else vis.timeoutId = setTimeout(() => Visuals.remove(id), settings.visualDuration * 1000);
+            },
+            onMovePlayed: () => {
+                Visuals.removeByType('analysis');
+                state.visuals.filter(v => v.type === 'bestmove').forEach(v => Visuals.startTimer(v.id));
+            },
+            fadeOut: (id) => {
+                const vis = state.visuals.find(v => v.id === id);
+                if (!vis) return;
+                vis.isFading = true;
+                if (vis.interval) clearInterval(vis.interval);
+                const secs = settings.visualDuration;
+                const els = Array.from(document.querySelectorAll(`.${id}`));
+                if (vis.isNative && els.length === 0) {
+                    const cb = document.querySelector("chess-board, wc-chess-board");
+                    const board = (state.board?.isConnected && state.board?.game) ? state.board : ((cb && cb.game) ? cb : document.querySelector(CONFIG.BOARD_SEL));
+                    const sq = vis.move ? vis.move.substring(0, 4) : "";
+                    if (board && sq) {
+                        const roots = [board, board.shadowRoot].filter(Boolean);
+                        for (const root of roots) {
+                            root.querySelectorAll(`[data-arrow="${sq}"], [id="arrow-${sq}"], .arrow-${sq}`).forEach(el => els.push(el));
+                        }
+                    }
+                }
+                if (els.length > 0) {
+                    els.forEach(el => {
+                        el.style.setProperty("opacity", "1", "important");
+                        el.style.setProperty("transition", `opacity ${secs}s cubic-bezier(0.4, 0, 0.2, 1)`, "important");
+                    });
+                    requestAnimationFrame(() => {
+                        requestAnimationFrame(() => {
+                            if (!state.visuals.some(v => v.id === id)) return;
+                            els.forEach(el => el.style.setProperty("opacity", "0", "important"));
+                        });
+                    });
+                }
+                vis.timeoutId = setTimeout(() => Visuals.remove(id), secs * 1000);
+            },
+            remove: (id) => {
+                const idx = state.visuals.findIndex(v => v.id === id);
+                const vis = idx !== -1 ? state.visuals[idx] : null;
+                if (vis) {
+                    if (vis.interval) clearInterval(vis.interval);
+                    if (vis.timeoutId) clearTimeout(vis.timeoutId);
+                    state.visuals.splice(idx, 1);
+                }
+                delete Visuals._elMap[id];
+                document.querySelectorAll(`.${id}, .cg-bot-native.${id}`).forEach(el => el.remove());
+
+
+                if ((vis?.isNative || settings.visualType === "nativeArrow") && !isCgSite()) {
+                    const cb = document.querySelector("chess-board, wc-chess-board");
+                    const board = (state.board?.isConnected && state.board?.game) ? state.board : ((cb && cb.game) ? cb : document.querySelector(CONFIG.BOARD_SEL));
+                    const mk = board?.game?.markings;
+                    if (mk) {
+                        const from = vis?.move?.substring(0, 2);
+                        const to = vis?.move?.substring(2, 4);
+                        let cleared = false;
+                        if (typeof mk.getAll === "function" && typeof mk.removeOne === "function") {
+                            const mine = (mk.getAll() || []).filter(m =>
+                                m?.tags?.includes?.(id) ||
+                                (from && to && m?.type === "arrow" && m?.data?.from === from && m?.data?.to === to)
+                            );
+                            for (const m of mine) mk.removeOne(m.key ?? m);
+                            const stillThere = (mk.getAll() || []).some(m =>
+                                m?.tags?.includes?.(id) ||
+                                (from && to && m?.type === "arrow" && m?.data?.from === from && m?.data?.to === to)
+                            );
+                            cleared = !stillThere;
+                        }
+                        if (!cleared && typeof mk.removeAll === "function") {
+                            mk.removeAll();
+                        }
+                    }
+                }
+            },
+            removeByType: (type) => {
+                const toRemove = state.visuals.filter(v => v.type === type);
+                toRemove.forEach(v => Visuals.remove(v.id));
+            }
+        };
+
+        function isActiveGameInProgress() {
+            if (isPuzzlePage() || state.isBrowsingHistory) return false;
+            const g = getActiveGame();
+            if (!g) return false;
+            if (typeof g.isViewingLive === "function" && !g.isViewingLive()) return false;
+            if (typeof g.isGameOver === "function" && g.isGameOver()) return false;
+            if (typeof g.isPlaying === "function" && !g.isPlaying()) return false;
+            return Boolean(state.lastSeenFEN);
+        }
+
+        function isLiveGameActive() {
+            const now = performance.now();
+            if (state._liveGameActiveCache && (now - state._liveGameActiveCache.at) < 120) {
+                return state._liveGameActiveCache.val;
+            }
+            const compute = () => {
+                if (isPuzzlePage() || !isSupportedScriptPage()) return false;
+                const g = getActiveGame();
+                if (!g) return false;
+                if (typeof g.isGameOver === "function" && g.isGameOver()) return false;
+                if (document.querySelector('.game-result-component, .game-over-modal-content, .game-over-modal-shell-content, .game-over-modal-shell-container, [class*="game-over-modal"], .daily-game-footer-game-over, .result-wrap')) return false;
+                if (isCgSite()) return document.body.classList.contains("playing") && Boolean(state.lastSeenFEN);
+                let pa = null;
+                try { pa = typeof g.getPlayingAs === "function" ? g.getPlayingAs() : null; } catch (_) {}
+                const hasSeat = (pa === 1 || pa === 2 || pa === "w" || pa === "b" || pa === "white" || pa === "black");
+                if (!hasSeat) return false;
+                if (typeof g.isPlaying === "function" && !g.isPlaying()) return false;
+                return Boolean(state.lastSeenFEN);
+            };
+            const val = compute();
+            state._liveGameActiveCache = { val, at: now };
+            return val;
+        }
+
+        Object.assign(exports, {
+            Visuals,
+            isActiveGameInProgress,
+            isLiveGameActive
+        });
+    });
+
+    // --- module: visuals/sim-cursor.js ---
+    __BC.define("visuals/sim-cursor.js", function (module, exports, require) {
+        const { RT } = require("core/runtime.js");
+        const { state, settings } = require("core/state.js");
+        const { CONFIG, _pageWin, isCgSite, isPuzzlePage, isSimMouseOn, isSilentOn, getActiveGame, isBoardFlipped } = require("core/config.js");
+        const { fenToBoard64 } = require("chess/board-fen.js");
+        const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
+        const { MouseMods } = require("features/studio-mods.js");
+        const { isActiveGameInProgress } = require("visuals/visual-manager.js");
+        const isUserTurn = (...args) => require("analysis/dispatch.js").isUserTurn(...args);
+        const dispatchCurvedMouseSteps = (...args) => require("automation/hover-premove.js").dispatchCurvedMouseSteps(...args);
+        const getActiveBoardEl = (...args) => require("automation/hover-premove.js").getActiveBoardEl(...args);
+        const findCcHitTarget = (...args) => require("automation/hover-premove.js").findCcHitTarget(...args);
+        const dispatchBoardHoverPress = (...args) => require("automation/hover-premove.js").dispatchBoardHoverPress(...args);
+        const dispatchBoardHoverMove = (...args) => require("automation/hover-premove.js").dispatchBoardHoverMove(...args);
+        const dispatchBoardHoverRelease = (...args) => require("automation/hover-premove.js").dispatchBoardHoverRelease(...args);
+
+        const SimCursor = {
+            active: false,
+            dragging: false,
+            _coastRaf: 0,
+            _idleTimer: 0,
+            _idleRaf: 0,
+            _lastTrailAt: 0,
+            _lastBoardMoveAt: 0,
+            _moveGen: 0,
+            _preAimGen: 0,
+            _preAimedFen: "",
+            _attemptGen: 0,
+            _attemptFen: "",
+            _attempt: null,
+            _lastMoveEndAt: 0,
+            _lastEvtPt: null,
+            _ouX: 0,
+            _ouY: 0,
+            _handSide: (Math.random() < 0.85 ? 1 : -1),
+            _chromeY: 76 + Math.floor(Math.random() * 24),
+            _gauss: () => Math.sqrt(-2 * Math.log(Math.max(1e-7, Math.random()))) * Math.cos(2 * Math.PI * Math.random()),
+            _logNorm: (median, sigma) => median * Math.exp(sigma * SimCursor._gauss()),
+            _stepOU: (dtMs, sigma = 0.75, tauMs = 42) => {
+                const dt = Math.max(1, Math.min(60, dtMs || 16));
+                const decay = Math.exp(-dt / tauMs);
+                const diff = sigma * Math.sqrt(Math.max(0, 1 - decay * decay));
+                SimCursor._ouX = SimCursor._ouX * decay + SimCursor._gauss() * diff;
+                SimCursor._ouY = SimCursor._ouY * decay + SimCursor._gauss() * diff;
+                return { x: SimCursor._ouX, y: SimCursor._ouY };
+            },
+            makeMouseInit: (x, y, btns = 0, bubble = true) => {
+                const cx = Number.isFinite(x) ? x : 0;
+                const cy = Number.isFinite(y) ? y : 0;
+                const prev = SimCursor._lastEvtPt;
+                const mx = prev ? Math.round(cx - prev.x) : 0;
+                const my = prev ? Math.round(cy - prev.y) : 0;
+                SimCursor._lastEvtPt = { x: cx, y: cy };
+                return {
+                    bubbles: bubble,
+                    cancelable: true,
+                    composed: bubble,
+                    view: _pageWin,
+                    clientX: cx,
+                    clientY: cy,
+                    screenX: Math.round((window.screenX || 0) + cx),
+                    screenY: Math.round((window.screenY || 0) + SimCursor._chromeY + cy),
+                    movementX: mx,
+                    movementY: my,
+                    button: 0,
+                    buttons: btns
+                };
+            },
+            cancelCoast: () => {
+                if (SimCursor._coastRaf) {
+                    cancelAnimationFrame(SimCursor._coastRaf);
+                    SimCursor._coastRaf = 0;
+                }
+            },
+            cancelIdle: () => {
+                if (SimCursor._idleTimer) {
+                    clearTimeout(SimCursor._idleTimer);
+                    SimCursor._idleTimer = 0;
+                }
+                if (SimCursor._idleRaf) {
+                    cancelAnimationFrame(SimCursor._idleRaf);
+                    SimCursor._idleRaf = 0;
+                }
+            },
+            sqToClientPt: (sq, spread = 0.55, fromPt = null, fast = false) => {
+                const boardEl = isCgSite()
+                    ? document.querySelector(".round__app__board cg-board, cg-board")
+                    : (state.board || document.querySelector(CONFIG.BOARD_SEL));
+                if (!boardEl || !sq || sq.length < 2) return null;
+                const rect = boardEl.getBoundingClientRect();
+                if (!rect.width || !rect.height) return null;
+                const flipped = isBoardFlipped(boardEl);
+                const f = sq.charCodeAt(0) - 97, r = parseInt(sq[1], 10) - 1;
+                if (f < 0 || f > 7 || r < 0 || r > 7) return null;
+                const col = flipped ? (7 - f) : f;
+                const row = flipped ? r : (7 - r);
+                const sqW = rect.width / 8, sqH = rect.height / 8;
+                const cx = rect.left + (col + 0.5) * sqW;
+                const cy = rect.top + (row + 0.5) * sqH;
+                let biasX = 0, biasY = 0;
+                if (fromPt && Number.isFinite(fromPt.x) && Number.isFinite(fromPt.y)) {
+                    const dx = cx - fromPt.x, dy = cy - fromPt.y;
+                    const d = Math.hypot(dx, dy);
+                    if (d > sqW * 0.75) {
+                        const edgePull = fast ? 0.11 : 0.05;
+                        biasX = -(dx / d) * sqW * edgePull;
+                        biasY = -(dy / d) * sqH * edgePull;
+                    }
+                }
+                const clamp = (v, lim) => Math.max(-lim, Math.min(lim, v));
+                const sig = spread * 0.28;
+                const ox = clamp(SimCursor._gauss() * sig, 0.34) * sqW + biasX;
+                const oy = clamp(SimCursor._gauss() * sig, 0.34) * sqH + biasY;
+                return { x: cx + ox, y: cy + oy };
+            },
+            ensureLayer: () => {
+                const hostParent = document.fullscreenElement || document.body || document.documentElement;
+                if (!hostParent) return null;
+                if (state._simCursorMount && state._simCursorMount.isConnected && state._simCursorShadow) {
+                    if (state._simCursorMount.parentNode !== hostParent) {
+                        if (state._shadowMount && state._shadowMount.parentNode === hostParent) {
+                            hostParent.insertBefore(state._simCursorMount, state._shadowMount);
+                        } else {
+                            hostParent.appendChild(state._simCursorMount);
+                        }
+                    }
+                    return state._simCursorShadow;
+                }
+                const mount = document.createElement("div");
+                mount.style.cssText = "position:fixed; top:0; left:0; width:0; height:0; border:none; padding:0; margin:0; z-index:2147483646; pointer-events:none !important;";
+                const sRoot = mount.attachShadow({ mode: "closed" });
+                sRoot.innerHTML = `
+                    <style>
+                        :host { all: initial; }
+                        #simCursor, #simCursor *, .sim-cursor-trail {
+                            pointer-events: none !important;
+                            user-select: none !important;
+                        }
+                        #simCursor {
+                            position: fixed;
+                            left: 0;
+                            top: 0;
+                            width: 22px;
+                            height: 22px;
+                            z-index: 2;
+                            display: none;
+                            will-change: transform;
+                            transform: translate3d(-100px, -100px, 0);
+                            filter: drop-shadow(0 1.5px 3px rgba(0, 0, 0, 0.55));
+                        }
+                        #simCursor .sim-ring {
+                            position: absolute;
+                            left: -9px;
+                            top: -9px;
+                            width: 18px;
+                            height: 18px;
+                            border-radius: 50%;
+                            border: 1.5px solid #58a6ff;
+                            background: rgba(88, 166, 255, 0.18);
+                            opacity: 0;
+                            transform: scale(0.55);
+                            transition: transform 0.12s ease, opacity 0.12s ease;
+                        }
+                        #simCursor.dragging .sim-ring {
+                            transform: scale(1.1);
+                            opacity: 0.9;
+                        }
+                        #simCursor svg {
+                            position: relative;
+                            width: 20px;
+                            height: 20px;
+                            margin: -1.5px 0 0 -2px;
+                            display: block;
+                            transform-origin: 2px 1.5px;
+                            transition: transform 0.08s ease;
+                        }
+                        #simCursor.dragging svg {
+                            transform: scale(0.88);
+                        }
+                        .sim-cursor-trail {
+                            position: fixed;
+                            left: 0;
+                            top: 0;
+                            width: 4px;
+                            height: 4px;
+                            border-radius: 50%;
+                            background: rgba(88, 166, 255, 0.45);
+                            pointer-events: none !important;
+                            z-index: 1;
+                            opacity: 0.45;
+                            transform: translate3d(-50%, -50%, 0);
+                            transition: opacity 0.26s ease, transform 0.26s ease;
+                        }
+                    </style>
+                    <div id="simCursor" aria-hidden="true">
+                        <div class="sim-ring"></div>
+                        <svg viewBox="0 0 24 24" fill="none">
+                            <path d="M2 1.5L17.5 11.2L10.4 13.0L14.0 20.2L11.4 21.5L7.8 14.3L2.2 18.6V1.5Z" fill="#ffffff" stroke="#0d1117" stroke-width="1.6" stroke-linejoin="round"/>
+                        </svg>
+                    </div>
+                `;
+                if (state._shadowMount && state._shadowMount.parentNode === hostParent) {
+                    hostParent.insertBefore(mount, state._shadowMount);
+                } else {
+                    hostParent.appendChild(mount);
+                }
+                state._simCursorMount = mount;
+                state._simCursorShadow = sRoot;
+                state.ui.simCursor = sRoot.getElementById("simCursor");
+                return sRoot;
+            },
+            emitGentleBoardMove: (x, y) => {
+                if (state._uiDragging || !isSimMouseOn()) return;
+                const now = performance.now();
+                if ((now - SimCursor._lastBoardMoveAt) < 36) return;
+                SimCursor._lastBoardMoveAt = now;
+                const boardEl = isCgSite()
+                    ? document.querySelector(".round__app__board cg-board, cg-board")
+                    : (state.board || document.querySelector(CONFIG.BOARD_SEL));
+                if (!boardEl) return;
+                try {
+                    const ME = _pageWin.MouseEvent || MouseEvent;
+                    const PE = _pageWin.PointerEvent || PointerEvent;
+                    const init = SimCursor.makeMouseInit(x, y, 0, true);
+                    if (typeof PE === "function" && !isCgSite()) {
+                        const pe = new PE("pointermove", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
+                        pe._sfSim = true;
+                        boardEl.dispatchEvent(pe);
+                    }
+                    const ev = new ME("mousemove", init);
+                    ev._sfSim = true;
+                    boardEl.dispatchEvent(ev);
+                } catch (_) {}
+            },
+            pickIdleTarget: (cur) => {
+                const boardEl = isCgSite()
+                    ? document.querySelector(".round__app__board cg-board, cg-board")
+                    : (state.board || document.querySelector(CONFIG.BOARD_SEL));
+                if (!boardEl) return null;
+                const rect = boardEl.getBoundingClientRect();
+                if (!rect.width || !rect.height) return null;
+                const sqW = rect.width / 8;
+                const clampPt = (x, y) => ({
+                    x: Math.max(rect.left - 18, Math.min(rect.right + 18, x)),
+                    y: Math.max(rect.top - 18, Math.min(rect.bottom + 18, y))
+                });
+
+                const game = getActiveGame();
+                const isTurn = Boolean(game && isUserTurn(game));
+                const remWait = state.moveTargetTime ? (state.moveTargetTime - performance.now()) : 0;
+                const justMoved = (performance.now() - (SimCursor._lastMoveEndAt || 0)) < 1100;
+                const roll = Math.random();
+
+                if (justMoved && !isTurn && roll < 0.72) {
+                    const restX = rect.left + rect.width * (SimCursor._handSide > 0 ? (0.45 + Math.random() * 0.48) : (0.07 + Math.random() * 0.48));
+                    const restY = rect.top + rect.height * (0.62 + Math.random() * 0.34);
+                    return clampPt(restX, restY);
+                }
+
+                if (isTurn && remWait > 850 && state.currentBestMove && roll < 0.48) {
+                    const candSq = (roll < 0.16 && state.lastCandidates?.[1]?.move)
+                        ? state.lastCandidates[1].move.slice(0, 2)
+                        : state.currentBestMove.slice(0, 2);
+                    const pt = SimCursor.sqToClientPt(candSq, 0.85, cur, false);
+                    if (pt) return clampPt(pt.x, pt.y);
+                }
+
+                if (roll < 0.34 && state.oppLastTo) {
+                    const pt = SimCursor.sqToClientPt(state.oppLastTo, 0.95, cur, false);
+                    if (pt) return clampPt(pt.x, pt.y);
+                }
+
+                if (roll < 0.64) {
+                    const zoneX = rect.left + rect.width * (0.24 + Math.random() * 0.58);
+                    const zoneY = rect.top + rect.height * (0.56 + Math.random() * 0.38);
+                    return clampPt(zoneX, zoneY);
+                }
+
+                const angle = Math.random() * Math.PI * 2;
+                const dist = Math.max(8, Math.min(sqW * 1.15, 10 + Math.random() * 34));
+                return clampPt(cur.x + Math.cos(angle) * dist, cur.y + Math.sin(angle) * dist);
+            },
+            preAim: (bestMove, candidates, remMs, fen) => {
+                SimCursor.cancelIdle();
+                if (!isSimMouseOn() || isPuzzlePage() || document.hidden || SimCursor.active || SimCursor.dragging || SimCursor._attempt) return;
+                const boardEl = getActiveBoardEl();
+                if (!boardEl) return;
+                const rect = boardEl.getBoundingClientRect();
+                if (!rect.width || !rect.height) return;
+                const sqW = rect.width / 8;
+                const curStart = (state._simMouse && Number.isFinite(state._simMouse.x))
+                    ? state._simMouse
+                    : { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+                const fromSq = bestMove.slice(0, 2);
+                const targetPt = SimCursor.sqToClientPt(fromSq, 0.55, curStart, false);
+                if (!targetPt) return;
+                if (Math.hypot(targetPt.x - curStart.x, targetPt.y - curStart.y) < sqW * 0.45) return;
+
+                const paGen = (SimCursor._preAimGen = (SimCursor._preAimGen || 0) + 1);
+                const isScr = Boolean(state.searchTrace?.isScramble);
+                const altSq = (!isScr && remMs > 760 && Array.isArray(candidates) && candidates[1]?.move && candidates[1].move.slice(0, 2) !== fromSq && Math.random() < 0.30)
+                    ? candidates[1].move.slice(0, 2)
+                    : null;
+                if (!altSq && (Math.random() * 100) > (settings.mmPreAimRate ?? 72)) return;
+
+                const fireHover = (x, y) => {
+                    try {
+                        const ME = _pageWin.MouseEvent || MouseEvent;
+                        const PE = _pageWin.PointerEvent || PointerEvent;
+                        const init = SimCursor.makeMouseInit(x, y, 0, true);
+                        if (typeof PE === "function" && !isCgSite()) {
+                            const pe = new PE("pointermove", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
+                            pe._sfSim = true;
+                            boardEl.dispatchEvent(pe);
+                        }
+                        const ev = new ME("mousemove", init);
+                        ev._sfSim = true;
+                        boardEl.dispatchEvent(ev);
+                    } catch (_) {}
+                };
+
+                const goTarget = (startP, endP, durMs) => {
+                    if (paGen !== SimCursor._preAimGen || !isSimMouseOn() || state.lastSentFEN !== fen) return;
+                    dispatchCurvedMouseSteps(startP, endP, durMs, fireHover);
+                };
+
+                if (altSq) {
+                    const altPt = SimCursor.sqToClientPt(altSq, 0.75, curStart, false);
+                    if (altPt) {
+                        const d1 = Math.hypot(altPt.x - curStart.x, altPt.y - curStart.y);
+                        const dur1 = Math.min(260, Math.max(110, 95 + d1 * 0.55));
+                        dispatchCurvedMouseSteps(curStart, altPt, dur1, fireHover, () => {
+                            if (paGen !== SimCursor._preAimGen || !isSimMouseOn() || state.lastSentFEN !== fen) return;
+                            const pauseMs = Math.round(Math.min(280, Math.max(95, SimCursor._logNorm(155, 0.30))));
+                            setTimeout(() => {
+                                const finalPt = SimCursor.sqToClientPt(fromSq, 0.55, altPt, false) || targetPt;
+                                const d2 = Math.hypot(finalPt.x - altPt.x, finalPt.y - altPt.y);
+                                const dur2 = Math.min(280, Math.max(110, 90 + d2 * 0.55));
+                                goTarget(altPt, finalPt, dur2);
+                            }, pauseMs);
+                        });
+                        return;
+                    }
+                }
+                const dist = Math.hypot(targetPt.x - curStart.x, targetPt.y - curStart.y);
+                const dur = Math.min(340, Math.max(130, 110 + dist * 0.65));
+                goTarget(curStart, targetPt, dur);
+            },
+            drawThinkMarking: (bestMove, candidates) => {
+                if (!settings.simThinkMarkings || !isSimMouseOn() || isPuzzlePage() || document.hidden || SimCursor.active || SimCursor.dragging || state._hoverState) return;
+                const boardEl = getActiveBoardEl();
+                if (!boardEl || !bestMove || bestMove.length < 4) return;
+                const pickCand = (Array.isArray(candidates) && candidates.length > 1 && Math.random() < 0.45) ? candidates[1].move : bestMove;
+                if (!pickCand || pickCand.length < 4) return;
+                const fromSq = pickCand.slice(0, 2);
+                const toSq = Math.random() < 0.38 ? fromSq : pickCand.slice(2, 4);
+                const p1 = SimCursor.sqToClientPt(fromSq, 0.45, null, false);
+                const p2 = (toSq === fromSq) ? p1 : SimCursor.sqToClientPt(toSq, 0.45, p1, false);
+                if (!p1 || !p2) return;
+                const ME = _pageWin.MouseEvent || MouseEvent;
+                const fireR = (tp, pt, btns, sqHint) => {
+                    const tgt = isCgSite() ? boardEl : findCcHitTarget(boardEl, pt, sqHint);
+                    const ev = new ME(tp, { ...SimCursor.makeMouseInit(pt.x, pt.y, btns, true), button: 2, buttons: btns });
+                    ev._sfSim = true;
+                    RT.syntheticActive = true;
+                    try { tgt.dispatchEvent(ev); } finally { RT.syntheticActive = false; }
+                };
+                state._simThinkingMarked = true;
+                SimCursor.move(p1.x, p1.y, true);
+                fireR("mousedown", p1, 2, fromSq);
+                setTimeout(() => {
+                    if (toSq !== fromSq) {
+                        SimCursor.move(p2.x, p2.y, true);
+                        fireR("mousemove", p2, 2, toSq);
+                    }
+                    fireR("mouseup", p2, 0, toSq);
+                    state._simMouse = { x: p2.x, y: p2.y, at: performance.now() };
+                }, 45);
+            },
+            runCuriosityHover: () => {
+                if (!settings.simCuriosity || !isSimMouseOn() || isPuzzlePage() || document.hidden || SimCursor.active || SimCursor.dragging || state._hoverState) return;
+                const now = performance.now();
+                if (state._lastCuriosityAt && (now - state._lastCuriosityAt) < 42000) return;
+                const el = isCgSite()
+                    ? document.querySelector(".round__app .ruser-top .user-link, .game__meta__players .user-link")
+                    : document.querySelector('#board-layout-player-top [data-user-block-part="username"], .player-top .cc-user-username-component');
+                if (!el) return;
+                const r = el.getBoundingClientRect();
+                if (!r.width || !r.height) return;
+                state._lastCuriosityAt = now;
+                const cur = state._simMouse || { x: r.left + r.width / 2, y: r.bottom + 80 };
+                const tgt = { x: r.left + r.width * (0.3 + Math.random() * 0.4), y: r.top + r.height * 0.5 };
+                const ME = _pageWin.MouseEvent || MouseEvent;
+                dispatchCurvedMouseSteps(cur, tgt, 260, (x, y) => {
+                    const ev = new ME("mousemove", SimCursor.makeMouseInit(x, y, 0, true));
+                    ev._sfSim = true;
+                    el.dispatchEvent(ev);
+                }, () => {
+                    try {
+                        const over = new ME("mouseover", SimCursor.makeMouseInit(tgt.x, tgt.y, 0, true));
+                        over._sfSim = true;
+                        el.dispatchEvent(over);
+                    } catch (_) {}
+                });
+            },
+            abortAttempt: () => {
+                SimCursor._attemptGen = (SimCursor._attemptGen || 0) + 1;
+                const att = SimCursor._attempt;
+                if (!att) return;
+                att.aborted = true;
+                SimCursor._attempt = null;
+                SimCursor._moveGen = (SimCursor._moveGen || 0) + 1;
+                if (att.holdTimer) clearTimeout(att.holdTimer);
+                if (att.pressed && att.boardEl && att.fromPt) {
+                    att.pressed = false;
+                    dispatchBoardHoverMove(att.boardEl, att.fromPt, 1);
+                    dispatchBoardHoverRelease(att.boardEl, att.fromPt, null);
+                    if (isCgSite()) {
+                        const selEl = att.boardEl.querySelector("square.selected");
+                        if (selEl && selEl.style.display !== "none" && getComputedStyle(selEl).display !== "none") {
+                            dispatchBoardHoverPress(att.boardEl, att.fromPt, att.fromSq);
+                            dispatchBoardHoverRelease(att.boardEl, att.fromPt, null);
+                        }
+                    }
+                    SimCursor.move(att.fromPt.x, att.fromPt.y, false);
+                }
+                SimCursor.setDragging(false);
+                SimCursor.active = false;
+            },
+            startAttemptMove: (bestMove, candidates, pvArr, remMs, fen) => {
+                SimCursor.cancelIdle();
+                if (!isSimMouseOn() || isPuzzlePage() || document.hidden || SimCursor.active || SimCursor.dragging || SimCursor._attempt) return;
+                const tr = state.searchTrace || {};
+                if (tr.isScramble || remMs < 950) return;
+                const boardEl = getActiveBoardEl();
+                if (!boardEl) return;
+                const rect = boardEl.getBoundingClientRect();
+                if (!rect.width || !rect.height) return;
+
+                const cands = Array.isArray(candidates) ? candidates : [];
+                const pv1Cp = (typeof cands[0]?.cpMover === "number") ? cands[0].cpMover : 0;
+                const gap12 = (cands[0] && cands[1] && typeof cands[1].cpMover === "number") ? Math.max(0, pv1Cp - cands[1].cpMover) : 999;
+                const geomTension = tr.boardGeom?.tensionPairs || 0;
+                const isTense = Boolean(tr.isTank || (tr.flipCount || 0) >= 1 || geomTension >= 3 || gap12 <= 85 || remMs >= 2400);
+                const maxDrop = isTense ? 140 : 75;
+                const alts = cands.slice(1).filter(c => c?.move && c.move !== bestMove && c.move.length >= 4 && (typeof c.cpMover !== "number" || (pv1Cp - c.cpMover) <= maxDrop));
+                const hasPvTrace = Array.isArray(pvArr) && pvArr.length >= 3;
+                if (!alts.length && !hasPvTrace) return;
+
+                const attMult = Math.min(2.0, Math.max(0.0, parseFloat(settings.mmAttemptMult) ?? 1.0));
+                const triggerProb = ((isTense && alts.length) ? 0.64 : (alts.length ? 0.36 : 0.24)) * attMult;
+                if (Math.random() > triggerProb) return;
+
+                let alt = null;
+                if (alts.length === 1) alt = alts[0];
+                else if (alts.length > 1) alt = Math.random() < 0.76 ? alts[0] : alts[1];
+
+                const curStart = (state._simMouse && Number.isFinite(state._simMouse.x))
+                    ? state._simMouse
+                    : { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+                const b64 = tr.b64 || fenToBoard64(fen);
+                const side = (fen.split(" ")[1] || "w");
+                const altFrom = alt ? alt.move.slice(0, 2) : pvArr[0].slice(0, 2);
+                const altTo = alt ? alt.move.slice(2, 4) : pvArr[0].slice(2, 4);
+                const fromIdx = (8 - parseInt(altFrom[1], 10)) * 8 + (altFrom.charCodeAt(0) - 97);
+                const chFrom = (b64 && fromIdx >= 0 && fromIdx < 64) ? b64[fromIdx] : ".";
+                const ownPieceAtAlt = chFrom !== "." && (side === "w" ? chFrom === chFrom.toUpperCase() : chFrom === chFrom.toLowerCase());
+                const chToIdx = (8 - parseInt(bestMove[1], 10)) * 8 + (bestMove.charCodeAt(0) - 97);
+                const chBest = (b64 && chToIdx >= 0 && chToIdx < 64) ? b64[chToIdx].toLowerCase() : "";
+                const kingRookConflict = (chFrom.toLowerCase() === "k" && chBest === "r");
+                const sameFromBest = (altFrom === bestMove.slice(0, 2));
+
+                const canDragAttempt = Boolean(alt && ownPieceAtAlt && !kingRookConflict && !sameFromBest && remMs >= 1500 && Math.random() < (isTense ? 0.62 : 0.44));
+                const attGen = (SimCursor._attemptGen = (SimCursor._attemptGen || 0) + 1);
+                const fireHover = (x, y) => {
+                    try {
+                        const ME = _pageWin.MouseEvent || MouseEvent;
+                        const PE = _pageWin.PointerEvent || PointerEvent;
+                        const init = SimCursor.makeMouseInit(x, y, 0, true);
+                        if (typeof PE === "function" && !isCgSite()) {
+                            const pe = new PE("pointermove", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
+                            pe._sfSim = true;
+                            boardEl.dispatchEvent(pe);
+                        }
+                        const ev = new ME("mousemove", init);
+                        ev._sfSim = true;
+                        boardEl.dispatchEvent(ev);
+                    } catch (_) {}
+                };
+
+                if (canDragAttempt) {
+                    const fromPt = SimCursor.sqToClientPt(altFrom, 0.46, curStart, false);
+                    const fullToPt = SimCursor.sqToClientPt(altTo, 0.54, fromPt, false);
+                    if (!fromPt || !fullToPt) return;
+                    const frac = 0.44 + Math.random() * 0.46;
+                    const partPt = {
+                        x: fromPt.x + (fullToPt.x - fromPt.x) * frac,
+                        y: fromPt.y + (fullToPt.y - fromPt.y) * frac
+                    };
+                    const att = { boardEl, fromPt, fromSq: altFrom, pressed: false, holdTimer: null, aborted: false, startedAt: performance.now() };
+                    SimCursor._attempt = att;
+                    const budget = Math.max(850, remMs - 260);
+                    const jit = () => Math.max(0.76, Math.min(1.32, SimCursor._logNorm(1.0, 0.16)));
+                    const preMs = Math.min(260, Math.max(105, budget * 0.22 * jit()));
+                    const outMs = Math.min(310, Math.max(125, budget * 0.26 * jit()));
+                    const holdMs = Math.min(500, Math.max(145, budget * 0.28 * jit()));
+                    const backMs = Math.min(265, Math.max(115, budget * 0.22 * jit()));
+                    const dwellMs = Math.round(Math.min(68, Math.max(16, SimCursor._logNorm(28, 0.36))));
+                    const fromSlip = {
+                        x: fromPt.x + (0.4 + Math.random() * 1.4) * SimCursor._handSide,
+                        y: fromPt.y + (0.6 + Math.random() * 1.5)
+                    };
+                    const putBackPt = {
+                        x: fromPt.x + Math.max(-4, Math.min(4, SimCursor._gauss() * 1.8)),
+                        y: fromPt.y + Math.max(-4, Math.min(4, SimCursor._gauss() * 1.8))
+                    };
+
+                    dispatchCurvedMouseSteps(curStart, fromPt, preMs, fireHover, () => {
+                        if (attGen !== SimCursor._attemptGen || att.aborted || !isSimMouseOn() || state.lastSentFEN !== fen) {
+                            if (SimCursor._attempt === att) SimCursor._attempt = null;
+                            return;
+                        }
+                        SimCursor.setDragging(true);
+                        dispatchBoardHoverPress(boardEl, fromPt, altFrom);
+                        att.pressed = true;
+                        att.holdTimer = setTimeout(() => {
+                            if (attGen !== SimCursor._attemptGen || att.aborted || !isSimMouseOn() || state.lastSentFEN !== fen) {
+                                SimCursor.abortAttempt();
+                                return;
+                            }
+                            dispatchBoardHoverMove(boardEl, fromSlip, 1);
+                            dispatchCurvedMouseSteps(fromSlip, partPt, outMs,
+                                (x, y) => dispatchBoardHoverMove(boardEl, { x, y }, 1),
+                                () => {
+                                    if (attGen !== SimCursor._attemptGen || att.aborted || !isSimMouseOn() || state.lastSentFEN !== fen) {
+                                        SimCursor.abortAttempt();
+                                        return;
+                                    }
+                                    att.holdTimer = setTimeout(() => {
+                                        if (attGen !== SimCursor._attemptGen || att.aborted || !isSimMouseOn() || state.lastSentFEN !== fen) {
+                                            SimCursor.abortAttempt();
+                                            return;
+                                        }
+                                        dispatchCurvedMouseSteps(partPt, putBackPt, backMs,
+                                            (x, y) => dispatchBoardHoverMove(boardEl, { x, y }, 1),
+                                            () => {
+                                                if (att.pressed) {
+                                                    att.pressed = false;
+                                                    dispatchBoardHoverRelease(boardEl, putBackPt, null);
+                                                    if (isCgSite()) {
+                                                        const selEl = boardEl.querySelector("square.selected");
+                                                        if (selEl && selEl.style.display !== "none" && getComputedStyle(selEl).display !== "none") {
+                                                            dispatchBoardHoverPress(boardEl, putBackPt, altFrom);
+                                                            dispatchBoardHoverRelease(boardEl, putBackPt, null);
+                                                        }
+                                                    }
+                                                }
+                                                SimCursor.setDragging(false);
+                                                SimCursor.active = false;
+                                                if (SimCursor._attempt === att) SimCursor._attempt = null;
+                                            },
+                                            () => SimCursor.abortAttempt()
+                                        );
+                                    }, holdMs);
+                                },
+                                () => SimCursor.abortAttempt()
+                            );
+                        }, dwellMs);
+                    }, () => {
+                        if (SimCursor._attempt === att) SimCursor._attempt = null;
+                        SimCursor.setDragging(false);
+                        SimCursor.active = false;
+                    });
+                    return;
+                }
+
+                const sqHops = [];
+                sqHops.push(altFrom, altTo);
+                if (remMs >= 1450) {
+                    const replySq = (pvArr && pvArr[1] && pvArr[1].length >= 4) ? pvArr[1].slice(2, 4) : bestMove.slice(0, 2);
+                    if (replySq !== altTo) sqHops.push(replySq);
+                }
+                const att = { boardEl, fromPt: curStart, fromSq: altFrom, pressed: false, holdTimer: null, aborted: false, startedAt: performance.now() };
+                SimCursor._attempt = att;
+                let hopIdx = 0;
+                let prevP = curStart;
+                const runHop = () => {
+                    if (attGen !== SimCursor._attemptGen || att.aborted || !isSimMouseOn() || state.lastSentFEN !== fen || hopIdx >= sqHops.length) {
+                        if (SimCursor._attempt === att) SimCursor._attempt = null;
+                        return;
+                    }
+                    const nextP = SimCursor.sqToClientPt(sqHops[hopIdx++], 0.65, prevP, false);
+                    if (!nextP) {
+                        if (SimCursor._attempt === att) SimCursor._attempt = null;
+                        return;
+                    }
+                    const d = Math.hypot(nextP.x - prevP.x, nextP.y - prevP.y);
+                    const hopDur = Math.min(250, Math.max(105, 85 + d * 0.55));
+                    dispatchCurvedMouseSteps(prevP, nextP, hopDur, fireHover, () => {
+                        prevP = nextP;
+                        if (attGen !== SimCursor._attemptGen || att.aborted || !isSimMouseOn() || state.lastSentFEN !== fen) {
+                            if (SimCursor._attempt === att) SimCursor._attempt = null;
+                            return;
+                        }
+                        const pauseMs = Math.round(Math.min(260, Math.max(85, SimCursor._logNorm(145, 0.28))));
+                        att.holdTimer = setTimeout(runHop, pauseMs);
+                    }, () => {
+                        if (SimCursor._attempt === att) SimCursor._attempt = null;
+                        SimCursor.active = false;
+                    });
+                };
+                runHop();
+            },
+            ensureIdle: () => {
+                if (settings.mmIdleFreq === "off") return;
+                if (SimCursor._idleTimer || SimCursor._idleRaf || SimCursor.active || SimCursor.dragging || SimCursor._attempt || state._hoverState || state._premoveState || state._premovePlaced || state._playMoveInFlight) return;
+                if (document.hidden || isPuzzlePage() || !isSimMouseOn() || !isActiveGameInProgress()) return;
+                if (SimCursor._preAimedFen && SimCursor._preAimedFen === state.lastSentFEN) return;
+                const justMoved = (performance.now() - (SimCursor._lastMoveEndAt || 0)) < 900;
+                const idleScale = settings.mmIdleFreq === "low" ? 1.85 : (settings.mmIdleFreq === "high" ? 0.55 : 1.0);
+                const delay = (justMoved ? (280 + Math.random() * 520) : Math.max(420, Math.min(3400, SimCursor._logNorm(1450, 0.45)))) * idleScale;
+                SimCursor._idleTimer = setTimeout(() => {
+                    SimCursor._idleTimer = 0;
+                    if (SimCursor.active || SimCursor.dragging || SimCursor._attempt || document.hidden || isPuzzlePage() || !isSimMouseOn() || !isActiveGameInProgress()) return;
+                    if (SimCursor._preAimedFen && SimCursor._preAimedFen === state.lastSentFEN) return;
+                    let cur = state._simMouse;
+                    if (!cur) {
+                        const bEl = getActiveBoardEl();
+                        const r = bEl?.getBoundingClientRect?.();
+                        if (!r || !r.width || !r.height) { SimCursor.ensureIdle(); return; }
+                        cur = {
+                            x: r.left + r.width * (0.38 + Math.random() * 0.28),
+                            y: r.top + r.height * (0.58 + Math.random() * 0.28),
+                            at: performance.now()
+                        };
+                        state._simMouse = cur;
+                        SimCursor.move(cur.x, cur.y, false);
+                    }
+                    const target = SimCursor.pickIdleTarget(cur);
+                    if (!target || Math.hypot(target.x - cur.x, target.y - cur.y) < 3) {
+                        SimCursor.ensureIdle();
+                        return;
+                    }
+                    const dx = target.x - cur.x, dy = target.y - cur.y;
+                    const dist = Math.hypot(dx, dy);
+                    const nx = -dy / dist, ny = dx / dist;
+                    const arc = (Math.random() - 0.5) * Math.min(24, dist * 0.22);
+                    const cx = (cur.x + target.x) / 2 + nx * arc;
+                    const cy = (cur.y + target.y) / 2 + ny * arc;
+                    const dur = Math.min(880, Math.max(240, 210 + dist * 2.1 + Math.random() * 180));
+                    const alpha = 0.76 + Math.random() * 0.12;
+                    let t0 = null, prevTs = null;
+
+                    const step = (now) => {
+                        if (SimCursor.active || SimCursor.dragging || SimCursor._attempt || document.hidden || isPuzzlePage() || !isSimMouseOn() || !isActiveGameInProgress()) {
+                            SimCursor._idleRaf = 0;
+                            return;
+                        }
+                        if (t0 === null) { t0 = now; prevTs = now; }
+                        const dt = now - prevTs;
+                        prevTs = now;
+                        const u = Math.min(1, (now - t0) / dur);
+                        const w = Math.pow(u, alpha);
+                        const s = w * w * w * (10 + w * (-15 + 6 * w));
+                        const omt = 1 - s;
+                        const ou = SimCursor._stepOU(dt, 0.45, 55);
+                        const env = u < 0.96 ? Math.sin(Math.PI * u) : 0;
+                        const x = omt * omt * cur.x + 2 * omt * s * cx + s * s * target.x + ou.x * env;
+                        const y = omt * omt * cur.y + 2 * omt * s * cy + s * s * target.y + ou.y * env;
+                        state._simMouse = { x, y, at: now };
+                        SimCursor.move(x, y, false);
+                        SimCursor.emitGentleBoardMove(x, y);
+                        if (u < 1) {
+                            SimCursor._idleRaf = requestAnimationFrame(step);
+                        } else {
+                            SimCursor._idleRaf = 0;
+                            SimCursor.ensureIdle();
+                        }
+                    };
+                    SimCursor._idleRaf = requestAnimationFrame(step);
+                }, delay);
+            },
+            move: (x, y, isSimulated = false) => {
+                const sRoot = SimCursor.ensureLayer();
+                const el = state.ui?.simCursor;
+                if (!el || !sRoot) return;
+                if (!Number.isFinite(x) || !Number.isFinite(y) || isPuzzlePage() || !isSimMouseOn() || isSilentOn() || isStreamerHideOverlays() || document.hidden) {
+                    if (isPuzzlePage() || !isSimMouseOn() || isSilentOn() || isStreamerHideOverlays() || document.hidden) el.style.display = "none";
+                    if (typeof MouseMods !== "undefined") MouseMods._lastTrailPt = null;
+                    return;
+                }
+                if (typeof MouseMods !== "undefined") MouseMods.applyStyle();
+                el.style.display = settings.mmShape === "hidden" ? "none" : "block";
+                el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+                const now = performance.now();
+                if (isSimulated) {
+                    if ((now - SimCursor._lastTrailAt) >= 12) {
+                        SimCursor._lastTrailAt = now;
+                        if (typeof MouseMods !== "undefined") MouseMods.spawnTrail(sRoot, x, y);
+                    }
+                } else if (typeof MouseMods !== "undefined") {
+                    MouseMods._lastTrailPt = null;
+                }
+            },
+            coastFrom: (pt, dirX, dirY) => {
+                SimCursor.cancelCoast();
+                SimCursor.cancelIdle();
+                SimCursor._lastMoveEndAt = performance.now();
+                SimCursor._preAimedFen = "";
+                if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y) || document.hidden || isPuzzlePage() || !isSimMouseOn()) return;
+                const len = Math.hypot(dirX || 0, dirY || 0) || 1;
+                const ux = (dirX || 0) / len, uy = (dirY || 0) / len;
+                const px = -uy, py = ux;
+                const driftMag = Math.min(24, Math.max(4, SimCursor._logNorm(11, 0.38)));
+                const sideMag = SimCursor._gauss() * 4.5 + SimCursor._handSide * 2.5;
+                const endX = Math.max(8, Math.min(window.innerWidth - 8, pt.x + ux * driftMag + px * sideMag));
+                const endY = Math.max(8, Math.min(window.innerHeight - 8, pt.y + uy * driftMag + py * sideMag));
+                const dur = 75 + Math.random() * 85;
+                let t0 = null, prevTs = null;
+                const step = (ts) => {
+                    if (SimCursor.active || isPuzzlePage() || !isSimMouseOn()) { SimCursor._coastRaf = 0; return; }
+                    const now = Number.isFinite(ts) ? ts : performance.now();
+                    if (t0 === null) { t0 = now; prevTs = now; }
+                    const dt = now - prevTs;
+                    prevTs = now;
+                    const u = Math.max(0, Math.min(1, (now - t0) / dur));
+                    const ease = 1 - Math.pow(1 - u, 3.2);
+                    const ou = SimCursor._stepOU(dt, 0.35, 50);
+                    const fade = 1 - u;
+                    const x = pt.x + (endX - pt.x) * ease + ou.x * fade;
+                    const y = pt.y + (endY - pt.y) * ease + ou.y * fade;
+                    if (Number.isFinite(x) && Number.isFinite(y)) {
+                        state._simMouse = { x, y, at: now };
+                        SimCursor.move(x, y, false);
+                        SimCursor.emitGentleBoardMove(x, y);
+                    }
+                    if (u < 1) SimCursor._coastRaf = requestAnimationFrame(step);
+                    else {
+                        SimCursor._coastRaf = 0;
+                        SimCursor.ensureIdle();
+                    }
+                };
+                SimCursor._coastRaf = requestAnimationFrame(step);
+            },
+            setDragging: (dragging) => {
+                SimCursor.dragging = Boolean(dragging);
+                if (typeof MouseMods !== "undefined") {
+                    MouseMods._lastTrailPt = null;
+                    if (SimCursor.dragging && state._simMouse) MouseMods.spawnClickRipple(state._simMouse.x, state._simMouse.y);
+                }
+                const el = state.ui?.simCursor;
+                if (!el) return;
+                el.classList.toggle("dragging", SimCursor.dragging);
+            },
+            hide: () => {
+                SimCursor.abortAttempt();
+                SimCursor._moveGen = (SimCursor._moveGen || 0) + 1;
+                SimCursor._preAimGen = (SimCursor._preAimGen || 0) + 1;
+                SimCursor._preAimedFen = "";
+                SimCursor._attemptFen = "";
+                SimCursor.active = false;
+                SimCursor.cancelCoast();
+                SimCursor.cancelIdle();
+                SimCursor.dragging = false;
+                if (typeof MouseMods !== "undefined") MouseMods._lastTrailPt = null;
+                const el = state.ui?.simCursor;
+                if (el) {
+                    el.classList.remove("dragging");
+                    el.style.display = "none";
+                }
+                if (state._simCursorShadow) {
+                    state._simCursorShadow.querySelectorAll(".sim-cursor-trail").forEach(d => d.remove());
+                }
+            }
+        };
+
+        Object.assign(exports, {
+            SimCursor
+        });
+    });
+
+    // --- module: visuals/grade-promo-visuals.js ---
+    __BC.define("visuals/grade-promo-visuals.js", function (module, exports, require) {
+        const { getEngineById } = require("engines/registry.js");
+        const { state, settings } = require("core/state.js");
+        const { hexToRgb } = require("core/colors.js");
+        const { CONFIG, isCgSite, isSilentOn, isBoardFlipped, positionSquareEl } = require("core/config.js");
+        const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
+        const getActiveBoardEl = (...args) => require("automation/hover-premove.js").getActiveBoardEl(...args);
+
+        // --- 3RD-PARTY STOCKFISH 19 LITE MOVE GRADING ENGINE & BADGE ---
+        const getTargetGradeDepth = () => Math.min(20, Math.max(10, parseInt(settings.gradeDepth, 10) || 15));
+        const GRADE_META = {
+            genius:         { code: "genius",         label: "Genius",          symbol: "!!!", color: "#00d8ff" },
+            brilliant:      { code: "brilliant",      label: "Brilliant",       symbol: "!!",  color: "#26c2a3" },
+            checkmate:      { code: "checkmate",      label: "Checkmate",       symbol: "#",   color: "#16a34a" },
+            onlyMove:       { code: "onlyMove",       label: "Only Move",       symbol: "□",   color: "#0ea5e9" },
+            great:          { code: "great",          label: "Great",           symbol: "!",   color: "#749bbf" },
+            novelty:        { code: "novelty",        label: "Novelty",         symbol: "N",   color: "#06b6d4" },
+            theoryPlus:     { code: "theoryPlus",     label: "Theory+",         symbol: "📖+", color: "#c29b61" },
+            book:           { code: "book",           label: "Book",            symbol: "📖",  color: "#a88865" },
+            best:           { code: "best",           label: "Best",            symbol: "★",   color: "#81b64c" },
+            lucky:          { code: "lucky",          label: "Lucky",           symbol: "🍀",  color: "#10b981" },
+            excellent:      { code: "excellent",      label: "Excellent",       symbol: "👍",  color: "#96bc4b" },
+            interesting:    { code: "interesting",    label: "Interesting",     symbol: "!?",  color: "#a855f7" },
+            good:           { code: "good",           label: "Good",            symbol: "✓",   color: "#95b776" },
+            dubious:        { code: "dubious",        label: "Dubious",         symbol: "?!",  color: "#eab308" },
+            inaccuracy:     { code: "inaccuracy",     label: "Inaccuracy",      symbol: "?!",  color: "#f7c631" },
+            miss:           { code: "miss",           label: "Miss",            symbol: "✕",   color: "#ff7769" },
+            missPlus:       { code: "missPlus",       label: "How?!",           symbol: "‽",   color: "#f43f5e" },
+            mistake:        { code: "mistake",        label: "Mistake",         symbol: "?",   color: "#e6912c" },
+            mouseSlip:      { code: "mouseSlip",      label: "Mouse Slip",      symbol: "🖱",  color: "#fb923c" },
+            stalemateThrow: { code: "stalemateThrow", label: "Stalemate Throw", symbol: "½?",  color: "#f97316" },
+            botez:          { code: "botez",          label: "Botez Gambit",    symbol: "♛?",  color: "#e11d48" },
+            blunder:        { code: "blunder",        label: "Blunder",         symbol: "??",  color: "#ca3431" },
+            superBlunder:   { code: "superBlunder",   label: "Super Blunder",   symbol: "??!", color: "#991b1b" },
+            megaBlunder:    { code: "megaBlunder",    label: "Mega Blunder",    symbol: "💀",  color: "#7f1d1d" },
+            resign:         { code: "resign",         label: "Resign",          symbol: "🏳",  color: "#6b7280" }
+        };
+
+        const CUSTOM_GRADE_DEFS = [
+            { code: "genius",         group: "Tactical & Skill",  desc: "Top-line sound sacrifice with huge eval gap or major sac (above Brilliant)." },
+            { code: "checkmate",      group: "Tactical & Skill",  desc: "Move directly delivers checkmate (#) on the board." },
+            { code: "onlyMove",       group: "Tactical & Skill",  desc: "Forced single move or sole survival move avoiding a losing position." },
+            { code: "novelty",        group: "Tactical & Skill",  desc: "Strong first-out-of-book theoretical novelty in the opening." },
+            { code: "theoryPlus",     group: "Tactical & Skill",  desc: "Deep opening theory (ply 12+) or strong theoretical novelty out of book." },
+            { code: "interesting",    group: "Community & Style", desc: "Sharp, provocative, or double-edged idea (!?) creating complications." },
+            { code: "lucky",          group: "Community & Style", desc: "Risky/accidental move that works, or miracle save after opponent blunder." },
+            { code: "dubious",        group: "Community & Style", desc: "Overextended or borderline weakening move (?!) just shy of Inaccuracy." },
+            { code: "missPlus",       group: "Meme & Blunders",   desc: "How?! — Missed a forced mate or free huge blunder from opponent." },
+            { code: "mouseSlip",      group: "Meme & Blunders",   desc: "Accidental adjacent-square slip or botched castling move." },
+            { code: "stalemateThrow", group: "Meme & Blunders",   desc: "Delivered stalemate or threw away an overwhelmingly winning position into a draw." },
+            { code: "botez",          group: "Meme & Blunders",   desc: "Hung your own Queen for free or for inadequate compensation." },
+            { code: "superBlunder",   group: "Meme & Blunders",   desc: "Catastrophic throw (35%+ win loss, winning-to-lost collapse, or hung mate-in-1)." },
+            { code: "megaBlunder",    group: "Meme & Blunders",   desc: "Ultimate throw (55%+ win loss, mate-to-dead-lost, or hung mate from clear win)." },
+            { code: "resign",         group: "Meme & Blunders",   desc: "Non-best move in a completely hopeless / forced-mate position." }
+        ];
+
+        function isCustomGradeOn(code) {
+            return Boolean(settings.customGrades && settings.customGrades[code]);
+        }
+
+        function getCustomGradeCount() {
+            const cg = settings.customGrades || {};
+            return CUSTOM_GRADE_DEFS.filter(d => Boolean(cg[d.code])).length;
+        }
+
+        function gradeIconSvg(code, px = 14) {
+            const s = `width:${px}px;height:${px}px;display:block;flex-shrink:0;`;
+            switch (code) {
+                case "genius":
+                    return `<svg viewBox="0 0 24 24" style="${s}" fill="#fff"><path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm0 2h14v2H5v-2z"/></svg>`;
+                case "best":
+                    return `<svg viewBox="0 0 24 24" style="${s}" fill="#fff"><path d="M12 2.4l2.9 5.88 6.49.94-4.7 4.58 1.11 6.46L12 17.21l-5.8 3.05 1.11-6.46-4.7-4.58 6.49-.94z"/></svg>`;
+                case "onlyMove":
+                    return `<svg viewBox="0 0 24 24" style="${s}" fill="none" stroke="#fff" stroke-width="2.6"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>`;
+                case "excellent":
+                    return `<svg viewBox="0 0 24 24" style="${s}" fill="#fff"><path d="M2 21h4V9H2v12zm20-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z"/></svg>`;
+                case "good":
+                    return `<svg viewBox="0 0 24 24" style="${s}" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
+                case "book":
+                    return `<svg viewBox="0 0 24 24" style="${s}" fill="#fff"><path d="M19 3H7a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h12a1 1 0 0 0 1-1V4a1 1 0 0 0-1-1zM7 5h10v11H7a2.98 2.98 0 0 0-1 .17V6a1 1 0 0 1 1-1zm0 14a1 1 0 0 1 0-2h10v2H7z"/></svg>`;
+                case "theoryPlus":
+                    return `<svg viewBox="0 0 24 24" style="${s}" fill="#fff"><path d="M14 3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h12a1 1 0 0 0 1-1v-8h-2v6H6a1 1 0 0 1 0-2h7V5h1V3zm5 1V1h-2v3h-3v2h3v3h2V6h3V4h-3z"/></svg>`;
+                case "lucky":
+                    return `<svg viewBox="0 0 24 24" style="${s}" fill="#fff"><path d="M12 12c-2.2-2.2-2.2-5.8 0-8 2.2 2.2 2.2 5.8 0 8zm0 0c2.2-2.2 5.8-2.2 8 0-2.2 2.2-5.8 2.2-8 0zm0 0c-2.2 2.2-5.8 2.2-8 0 2.2-2.2 5.8-2.2 8 0zm0 0c2.2 2.2 2.2 5.8 0 8-1.4-1.4-1.9-3.5-1.5-5.3L7 21h2l3-9z"/></svg>`;
+                case "miss":
+                    return `<svg viewBox="0 0 24 24" style="${s}" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
+                case "mouseSlip":
+                    return `<svg viewBox="0 0 24 24" style="${s}" fill="#fff"><path d="M5 3l14 9-6.2 1.6L9.5 20 5 3z"/></svg>`;
+                case "botez":
+                    return `<svg viewBox="0 0 24 24" style="${s}" fill="#fff"><path d="M4 18h16v2H4v-2zm1-2L3 7l5 4 4-6 4 6 5-4-2 9H5z"/></svg>`;
+                case "megaBlunder":
+                    return `<svg viewBox="0 0 24 24" style="${s}" fill="#fff"><path d="M12 2a8 8 0 0 0-8 8c0 2.8 1.4 5.2 3.6 6.6V19a2 2 0 0 0 2 2h4.8a2 2 0 0 0 2-2v-2.4A7.98 7.98 0 0 0 20 10a8 8 0 0 0-8-8zM9 13a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm6 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm-4.5 5v-2h3v2h-3z"/></svg>`;
+                case "resign":
+                    return `<svg viewBox="0 0 24 24" style="${s}" fill="#fff"><path d="M6 3v18h2v-7h5l1 2h6V6h-5l-1-2H6z"/></svg>`;
+                default:
+                    return null;
+            }
+        }
+
+        function gradeBadgeInnerHtml(meta, iconPx) {
+            const svg = gradeIconSvg(meta.code, iconPx);
+            return svg || meta.symbol;
+        }
+
+        function isMaiaLocalActive() {
+            return settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx";
+        }
+
+        const GradeVisual = {
+            sq: null,
+            meta: null,
+            items: [],
+            interval: null,
+            show: (sq, meta) => {
+                if (!sq || !meta || !settings.moveGrading || isSilentOn() || isStreamerHideOverlays()) { GradeVisual.clear(); return; }
+                GradeVisual.sq = sq;
+                GradeVisual.meta = meta;
+                GradeVisual.items = [{ sq, meta, who: "Any" }];
+                GradeVisual.draw();
+                if (!GradeVisual.interval) GradeVisual.interval = setInterval(GradeVisual.draw, 260);
+            },
+            sync: () => {
+                if (!settings.moveGrading || isSilentOn() || isStreamerHideOverlays()) { GradeVisual.clear(); return; }
+                const disp = settings.gradeDisplay || "both";
+                const u = (disp === "both" || disp === "you") ? state.lastUserGrade : null;
+                const o = (disp === "both" || disp === "opp") ? state.lastOppGrade : null;
+                const list = [];
+                if (u?.sq && u?.meta && o?.sq && o?.meta && u.sq === o.sq) {
+                    const pick = ((u.ply || 0) >= (o.ply || 0) || state.lastGrade?.who === "You") ? u : o;
+                    list.push({ sq: pick.sq, meta: pick.meta, who: pick.who || "Any" });
+                } else {
+                    if (u?.sq && u?.meta) list.push({ sq: u.sq, meta: u.meta, who: "You" });
+                    if (o?.sq && o?.meta) list.push({ sq: o.sq, meta: o.meta, who: "Opp" });
+                }
+                GradeVisual.items = list;
+                GradeVisual.sq = list[0]?.sq || null;
+                GradeVisual.meta = list[0]?.meta || null;
+                if (!list.length) { GradeVisual.clear(); return; }
+                GradeVisual.draw();
+                if (!GradeVisual.interval) GradeVisual.interval = setInterval(GradeVisual.draw, 260);
+
+            },
+            _els: [],
+            draw: () => {
+                if (!GradeVisual.items.length || !settings.moveGrading || isSilentOn() || isStreamerHideOverlays()) { GradeVisual.clear(); return; }
+                if (!state.board || !state.board.isConnected) state.board = document.querySelector(CONFIG.BOARD_SEL);
+                if (!state.board) return;
+                const curFlip = String(isBoardFlipped(state.board));
+                const sig = GradeVisual.items.map(it => `${it.who}:${it.sq}:${it.meta.code}`).join("|") + "|" + curFlip;
+                const cached = GradeVisual._els;
+                if (cached.length === GradeVisual.items.length && cached[0].isConnected && cached[0].parentNode === state.board && cached[0].dataset.sig === sig) return;
+                document.querySelectorAll(".board-grade-badge, .board-grade-tint").forEach(el => el.remove());
+
+
+                const sqPx = Math.max(36, (state.board.clientWidth || 560) / 8);
+                for (const item of GradeVisual.items) {
+                    const { sq, meta } = item;
+                    if (!sq || !meta) continue;
+                    const sqId = `${sq.charCodeAt(0) - 96}${sq.charAt(1)}`;
+                    const fontPx = Math.max(11, Math.round(sqPx * (meta.symbol.length >= 3 ? 0.15 : (meta.symbol.length > 1 ? 0.19 : 0.22))));
+
+                    const tint = document.createElement("div");
+                    tint.className = `square-${sqId} board-grade-tint`;
+                    tint.style.cssText = `position:absolute; pointer-events:none !important; z-index:140 !important; width:12.5%; height:12.5%; background:${meta.color}; opacity:0.22; box-sizing:border-box; transition:none !important;`;
+                    positionSquareEl(tint, sq, state.board);
+                    state.board.appendChild(tint);
+
+                    const wrap = document.createElement("div");
+                    wrap.className = `square-${sqId} board-grade-badge`;
+                    wrap.dataset.sig = sig;
+                    wrap.dataset.sq = sq;
+                    wrap.dataset.code = meta.code;
+                    wrap.dataset.flip = curFlip;
+                    wrap.style.cssText = "position:absolute; pointer-events:none !important; z-index:260 !important; width:12.5%; height:12.5%; display:flex; justify-content:flex-end; align-items:flex-start; box-sizing:border-box; transition:none !important;";
+                    positionSquareEl(wrap, sq, state.board);
+                    const pill = document.createElement("div");
+                    pill.innerHTML = gradeBadgeInnerHtml(meta, Math.max(12, Math.round(sqPx * 0.23)));
+                    pill.style.cssText = `width:40%; height:40%; border-radius:50%; background:${meta.color}; color:#ffffff; font-weight:900; font-size:${fontPx}px; letter-spacing:-0.04em; line-height:1; display:flex; align-items:center; justify-content:center; box-shadow:0 3px 10px rgba(0,0,0,0.6), inset 0 1px 2px rgba(255,255,255,0.35); border:2px solid #ffffff; transform:translate(22%, -22%); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;`;
+                    wrap.appendChild(pill);
+                    state.board.appendChild(wrap);
+                }
+                GradeVisual._els = Array.from(state.board.getElementsByClassName("board-grade-badge"));
+            },
+            clear: () => {
+                if (GradeVisual.interval) { clearInterval(GradeVisual.interval); GradeVisual.interval = null; }
+                GradeVisual.sq = null;
+                GradeVisual.meta = null;
+                GradeVisual.items = [];
+                GradeVisual._els = [];
+                document.querySelectorAll(".board-grade-badge, .board-grade-tint").forEach(el => el.remove());
+            }
+
+        };
+
+        const PromoVisual = {
+            _lastSig: "",
+            getRecommendedPromoChar: () => {
+                const pickChar = (uci) => (uci && typeof uci === "string" && /^[a-h][1-8][a-h][1-8][qrbn]$/i.test(uci)) ? uci[4].toLowerCase() : null;
+                let ch = pickChar(state.currentBestMove);
+                if (ch) return ch;
+                if (Array.isArray(state.lastCandidates)) {
+                    for (const c of state.lastCandidates) {
+                        ch = pickChar(c?.move);
+                        if (ch) return ch;
+                    }
+                }
+                if (state.lastRecommendedPromo) {
+                    const p = state.lastRecommendedPromo;
+                    if (p.fen === state.lastSeenFEN || (performance.now() - (p.at || 0)) < 4000) {
+                        ch = pickChar(p.move);
+                        if (ch) return ch;
+                    }
+                }
+                return null;
+            },
+            findContainers: () => {
+                const isVis = (el) => {
+                    if (!el || !el.isConnected) return false;
+                    const cs = getComputedStyle(el);
+                    if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0) return false;
+                    const r = el.getBoundingClientRect();
+                    return r.width > 12 && r.height > 12;
+                };
+                const out = [];
+                const seen = new Set();
+                const add = (el) => {
+                    if (el && !seen.has(el) && isVis(el)) {
+                        seen.add(el);
+                        out.push(el);
+                    }
+                };
+                if (isCgSite()) {
+                    document.querySelectorAll("#promotion-choice, .promotion-choice").forEach(add);
+                } else {
+                    const boardEl = getActiveBoardEl();
+                    const roots = [document, boardEl, boardEl?.shadowRoot].filter(Boolean);
+                    for (const root of roots) {
+                        root.querySelectorAll(".promotion-window, .promotion-menu").forEach(add);
+                    }
+                }
+                return out;
+            },
+            matchPieceEl: (container, promoChar) => {
+                if (!container || !promoChar) return null;
+                const roleMap = { q: "queen", r: "rook", b: "bishop", n: "knight" };
+                const role = roleMap[promoChar];
+                if (!role) return null;
+
+                if (isCgSite()) {
+                    const pEl = container.querySelector(`piece.${role}`);
+                    if (pEl) return pEl.closest("square") || pEl;
+                    return null;
+                }
+                const items = Array.from(container.querySelectorAll(".promotion-piece, [data-piece], [data-type], button"));
+                for (const el of items) {
+                    const cls = String(el.className || "").toLowerCase();
+                    const dp = String(el.dataset?.piece || "").toLowerCase();
+                    const dt = String(el.dataset?.type || "").toLowerCase();
+                    const aria = String(el.getAttribute("aria-label") || el.getAttribute("title") || "").toLowerCase();
+                    if (
+                        dt === promoChar ||
+                        dp === promoChar ||
+                        dp === `w${promoChar}` ||
+                        dp === `b${promoChar}` ||
+                        new RegExp(`\\b[wb]${promoChar}\\b`).test(cls) ||
+                        cls.includes(role) ||
+                        aria.includes(role)
+                    ) {
+                        return el;
+                    }
+                }
+                return null;
+            },
+            clear: () => {
+                PromoVisual._lastSig = "";
+                const roots = [document, getActiveBoardEl(), getActiveBoardEl()?.shadowRoot].filter(Boolean);
+                for (const root of roots) {
+                    root.querySelectorAll(".sf-promo-overlay, .sf-promo-badge").forEach(el => el.remove());
+                    root.querySelectorAll("[data-sf-promo-pos]").forEach(el => {
+                        delete el.dataset.sfPromoPos;
+                        el.style.position = "";
+                    });
+                }
+            },
+            draw: () => {
+                if (isSilentOn() || isStreamerHideOverlays()) {
+                    if (PromoVisual._lastSig) PromoVisual.clear();
+                    return;
+                }
+                if (!PromoVisual._lastSig && !state.lastRecommendedPromo) {
+                    if (isCgSite()) {
+                        if (!document.getElementById("promotion-choice")) return;
+                    } else if (!document.querySelector(".promotion-window, .promotion-menu") && !state.board?.shadowRoot?.querySelector(".promotion-window, .promotion-menu")) {
+                        return;
+                    }
+                }
+                const containers = PromoVisual.findContainers();
+
+                if (!containers.length) {
+                    if (PromoVisual._lastSig) PromoVisual.clear();
+                    return;
+                }
+                const promoChar = PromoVisual.getRecommendedPromoChar();
+                if (!promoChar) {
+                    if (PromoVisual._lastSig) PromoVisual.clear();
+                    return;
+                }
+                const col = settings.highlightColor || "#00eeff";
+                const { r, g, b } = hexToRgb(col);
+                const sig = `${promoChar}|${col}|${containers.length}`;
+                const existing = containers[0].querySelector(".sf-promo-overlay");
+                if (PromoVisual._lastSig === sig && existing && existing.dataset.sig === sig) return;
+
+                PromoVisual.clear();
+                PromoVisual._lastSig = sig;
+                const labelMap = { q: "Q", r: "R", b: "B", n: "N" };
+                const badgeTxt = `★ ${labelMap[promoChar] || promoChar.toUpperCase()}`;
+
+                for (const cont of containers) {
+                    const target = PromoVisual.matchPieceEl(cont, promoChar);
+                    if (!target) continue;
+                    if (getComputedStyle(target).position === "static") {
+                        target.dataset.sfPromoPos = "1";
+                        target.style.position = "relative";
+                    }
+                    const ov = document.createElement("div");
+                    ov.className = "sf-promo-overlay";
+                    ov.dataset.sig = sig;
+                    ov.style.cssText = `position:absolute; inset:2px; border-radius:8px; pointer-events:none !important; z-index:950 !important; border:3px solid ${col}; background:rgba(${r},${g},${b},0.16); box-shadow:0 0 14px rgba(${r},${g},${b},0.85), inset 0 0 8px rgba(${r},${g},${b},0.45); box-sizing:border-box;`;
+                    const badge = document.createElement("div");
+                    badge.className = "sf-promo-badge";
+                    badge.textContent = badgeTxt;
+                    badge.style.cssText = `position:absolute; top:3px; right:3px; padding:1px 5px; border-radius:999px; pointer-events:none !important; z-index:951 !important; background:${col}; color:#0b0f14; font-weight:900; font-size:10px; line-height:1.2; box-shadow:0 2px 6px rgba(0,0,0,0.65); border:1.5px solid #ffffff; font-family:ui-monospace,SFMono-Regular,Menlo,monospace;`;
+                    target.appendChild(ov);
+                    target.appendChild(badge);
+                }
+            }
+        };
+
+        Object.assign(exports, {
+            getTargetGradeDepth,
+            GRADE_META,
+            CUSTOM_GRADE_DEFS,
+            isCustomGradeOn,
+            getCustomGradeCount,
+            gradeIconSvg,
+            gradeBadgeInnerHtml,
+            isMaiaLocalActive,
+            GradeVisual,
+            PromoVisual
+        });
+    });
+
+    // --- module: visuals/tactical-overlays.js ---
+    __BC.define("visuals/tactical-overlays.js", function (module, exports, require) {
+        const { state, settings } = require("core/state.js");
+        const { CONFIG, isSilentOn, isBoardFlipped, positionSquareEl } = require("core/config.js");
+        const { saveSetting } = require("core/storage.js");
+        const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
+        const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
+        const buildArrowPathD = (...args) => require("visuals/pv-multibest.js").buildArrowPathD(...args);
+        const findLeastValuableAttacker = (...args) => require("engines/grader.js").findLeastValuableAttacker(...args);
+        const seeCapture = (...args) => require("engines/grader.js").seeCapture(...args);
+
+        function isAnyTacticalOverlayOn() {
+
+            return Boolean(settings.showDefenseBoxes || settings.showThreatArrows || settings.showPinOverlays);
+        }
+
+        function syncTacticalDisplaySetting() {
+            const b = Boolean(settings.showDefenseBoxes);
+            const a = Boolean(settings.showThreatArrows);
+            const p = Boolean(settings.showPinOverlays);
+            const val = (b && a) ? "both" : (b ? "boxes" : (a ? "arrows" : (p ? "pins" : "off")));
+            saveSetting("pieceDefenseDisplay", val);
+        }
+
+        function detectPinsForSide(b64, friendlyIsWhite, kingOnly = false) {
+            if (!b64) return [];
+            const pVal = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
+            const ortho = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+            const diag  = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+            const oppIsWhite = !friendlyIsWhite;
+            const isFriendly = (c) => c !== "." && (friendlyIsWhite ? c === c.toUpperCase() : c === c.toLowerCase());
+            const isEnemy = (c) => c !== "." && (oppIsWhite ? c === c.toUpperCase() : c === c.toLowerCase());
+            const pins = [];
+
+            for (let pinnerIdx = 0; pinnerIdx < 64; pinnerIdx++) {
+                const pCh = b64[pinnerIdx];
+                if (!isEnemy(pCh)) continue;
+                const pLow = pCh.toLowerCase();
+                if (pLow !== "b" && pLow !== "r" && pLow !== "q") continue;
+                const dirs = pLow === "r" ? ortho : (pLow === "b" ? diag : ortho.concat(diag));
+                const pr = Math.floor(pinnerIdx / 8), pf = pinnerIdx % 8;
+                const pinnerVal = pVal[pLow] || 0;
+
+                for (const [dr, df] of dirs) {
+                    let rr = pr + dr, ff = pf + df;
+                    let first = null;
+                    while (rr >= 0 && rr < 8 && ff >= 0 && ff < 8) {
+                        const idx = rr * 8 + ff;
+                        const ch = b64[idx];
+                        if (ch === ".") { rr += dr; ff += df; continue; }
+                        if (isEnemy(ch)) break;
+                        if (!first) {
+                            first = { idx, piece: ch.toLowerCase(), val: pVal[ch.toLowerCase()] || 0 };
+                            if (first.piece === "k") break;
+                            rr += dr; ff += df;
+                            continue;
+                        }
+                        const targetPiece = ch.toLowerCase();
+                        const targetVal = pVal[targetPiece] || 0;
+                        const isAbsolute = (targetPiece === "k");
+                        if (isAbsolute) {
+                            pins.push({ pinnerIdx, pinnedIdx: first.idx, targetIdx: idx, isAbsolute: true, friendlyIsWhite });
+                        } else if (!kingOnly && targetVal >= 3) {
+                            const targetDefended = isAttackedBy(b64, idx, friendlyIsWhite);
+                            const isRel = (targetVal > first.val && (pinnerVal < targetVal || !targetDefended)) ||
+                                          (targetVal >= 5 && !targetDefended && first.val === targetVal);
+                            if (isRel) {
+                                pins.push({ pinnerIdx, pinnedIdx: first.idx, targetIdx: idx, isAbsolute: false, friendlyIsWhite });
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+            return pins;
+        }
+
+        // --- DEFENDED / UNDEFENDED, THREAT ARROWS & PINS OVERLAY ---
+        const DefenseVisual = {
+            fen: "",
+            lastSig: "",
+            lastBoard: null,
+            hadEls: false,
+            interval: null,
+            update: (fen) => {
+                const nextFen = fen || state.lastSeenFEN || "";
+                if (isSilentOn() || isStreamerHideOverlays() || !isAnyTacticalOverlayOn() || !nextFen) {
+                    if (DefenseVisual.hadEls || DefenseVisual.interval) DefenseVisual.clear();
+                    return;
+                }
+                if (DefenseVisual.fen === nextFen && DefenseVisual.lastBoard?.isConnected && DefenseVisual.interval) return;
+                DefenseVisual.fen = nextFen;
+                DefenseVisual.draw();
+                if (!DefenseVisual.interval) DefenseVisual.interval = setInterval(DefenseVisual.draw, 280);
+            },
+
+            clear: () => {
+                if (DefenseVisual.interval) { clearInterval(DefenseVisual.interval); DefenseVisual.interval = null; }
+                DefenseVisual.lastSig = "";
+                DefenseVisual.lastBoard = null;
+                DefenseVisual.hadEls = false;
+                document.querySelectorAll(".board-defense-el").forEach(el => el.remove());
+            },
+            draw: () => {
+                if (isSilentOn() || isStreamerHideOverlays() || !isAnyTacticalOverlayOn() || !DefenseVisual.fen) {
+                    DefenseVisual.clear();
+                    return;
+                }
+                state.board = document.querySelector(CONFIG.BOARD_SEL);
+                if (!state.board) return;
+                const curFlip = String(isBoardFlipped(state.board));
+                const showBoxes = Boolean(settings.showDefenseBoxes);
+                const showArrows = Boolean(settings.showThreatArrows);
+                const showPins = Boolean(settings.showPinOverlays);
+                const pinScope = settings.pinScope || "all";
+                const sideOpt = settings.pieceDefenseSide || "you";
+                const sig = `${DefenseVisual.fen}|${showBoxes?1:0}|${showArrows?1:0}|${showPins?1:0}|${pinScope}|${sideOpt}|${state.playingAs || 1}|${curFlip}`;
+                const existing = document.querySelector(".board-defense-el");
+                if (DefenseVisual.lastSig === sig && DefenseVisual.lastBoard === state.board && (!DefenseVisual.hadEls || (existing && state.board.contains(existing)))) return;
+                document.querySelectorAll(".board-defense-el").forEach(el => el.remove());
+                DefenseVisual.lastSig = sig;
+                DefenseVisual.lastBoard = state.board;
+                let drewAny = false;
+
+                const b64 = fenToBoard64(DefenseVisual.fen);
+                if (!b64) return;
+
+                const myIsWhite = (state.playingAs !== 2);
+                const isFlipped = isBoardFlipped(state.board);
+                const sqPx = Math.max(36, (state.board.clientWidth || 560) / 8);
+
+                const sqName = (idx) => String.fromCharCode(97 + (idx % 8)) + (8 - Math.floor(idx / 8));
+                const getCoords = (sq) => {
+                    const file = sq.charCodeAt(0) - 97, rank = parseInt(sq[1], 10) - 1;
+                    return isFlipped ? { x: (7 - file) * 12.5 + 6.25, y: rank * 12.5 + 6.25 } : { x: file * 12.5 + 6.25, y: (7 - rank) * 12.5 + 6.25 };
+                };
+                const ns = "http://www.w3.org/2000/svg";
+                let svgLayer = null;
+                const ensureSvgLayer = () => {
+                    if (svgLayer) return svgLayer;
+                    svgLayer = document.createElementNS(ns, "svg");
+                    svgLayer.setAttribute("class", "board-defense-el");
+                    svgLayer.dataset.sig = sig;
+                    svgLayer.style.cssText = "position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:175; filter:drop-shadow(0 0.5px 1.2px rgba(0,0,0,0.75));";
+                    svgLayer.setAttribute("viewBox", "0 0 100 100");
+                    state.board.appendChild(svgLayer);
+                    drewAny = true;
+                    return svgLayer;
+                };
+
+                const pins = [];
+                if (showPins) {
+                    const kingOnly = (pinScope === "king");
+                    if (sideOpt === "you" || sideOpt === "both") pins.push(...detectPinsForSide(b64, myIsWhite, kingOnly));
+                    if (sideOpt === "opp" || sideOpt === "both") pins.push(...detectPinsForSide(b64, !myIsWhite, kingOnly));
+                }
+                const pinnedByIdx = {};
+                for (const pin of pins) {
+                    const prev = pinnedByIdx[pin.pinnedIdx];
+                    if (!prev || (pin.isAbsolute && !prev.isAbsolute)) pinnedByIdx[pin.pinnedIdx] = pin;
+                }
+
+                if (showBoxes || showArrows) {
+                    for (let idx = 0; idx < 64; idx++) {
+                        const ch = b64[idx];
+                        if (ch === "." || ch.toLowerCase() === "k") continue;
+                        const pieceIsWhite = (ch === ch.toUpperCase());
+                        if (sideOpt === "you" && pieceIsWhite !== myIsWhite) continue;
+                        if (sideOpt === "opp" && pieceIsWhite === myIsWhite) continue;
+
+                        const isDefended = isAttackedBy(b64, idx, pieceIsWhite);
+                        const isAttacked = isAttackedBy(b64, idx, !pieceIsWhite);
+                        const seeLoss = isAttacked ? seeCapture(b64, idx, !pieceIsWhite) : 0;
+                        const isThreatened = isAttacked && (!isDefended || seeLoss > 0);
+                        const alg = sqName(idx);
+
+                        if (showBoxes) {
+                            const sqId = `${alg.charCodeAt(0) - 96}${alg.charAt(1)}`;
+                            const box = document.createElement("div");
+                            box.className = `square-${sqId} board-defense-el`;
+                            box.dataset.sig = sig;
+                            let borderCol, bgCol, bw;
+                            if (isThreatened) {
+                                borderCol = "rgba(248, 81, 73, 0.92)";
+                                bgCol = "rgba(248, 81, 73, 0.24)";
+                                bw = 2.5;
+                            } else if (!isDefended) {
+                                borderCol = "rgba(247, 198, 49, 0.82)";
+                                bgCol = "rgba(247, 198, 49, 0.16)";
+                                bw = 2;
+                            } else {
+                                borderCol = "rgba(63, 185, 80, 0.45)";
+                                bgCol = "rgba(63, 185, 80, 0.10)";
+                                bw = 1.5;
+                            }
+                            box.style.cssText = `position:absolute; pointer-events:none !important; z-index:135 !important; width:12.5%; height:12.5%; box-sizing:border-box; border:${bw}px solid ${borderCol}; background:${bgCol}; border-radius:4px;`;
+                            positionSquareEl(box, alg, state.board);
+                            state.board.appendChild(box);
+                            drewAny = true;
+                        }
+
+                        if (showArrows && isThreatened) {
+                            const atk = findLeastValuableAttacker(b64, idx, !pieceIsWhite);
+                            if (!atk) continue;
+                            const fromSq = sqName(atk.idx);
+                            const start = getCoords(fromSq), end = getCoords(alg);
+                            const df = Math.abs(alg.charCodeAt(0) - fromSq.charCodeAt(0));
+                            const dr = Math.abs(parseInt(alg[1], 10) - parseInt(fromSq[1], 10));
+                            const isKnight = (df === 1 && dr === 2) || (df === 2 && dr === 1);
+                            let elbow = start;
+                            if (isKnight) {
+                                elbow = (Math.abs(end.x - start.x) > Math.abs(end.y - start.y))
+                                    ? { x: end.x, y: start.y }
+                                    : { x: start.x, y: end.y };
+                            }
+                            const segDx = end.x - elbow.x, segDy = end.y - elbow.y;
+                            const segLen = Math.hypot(segDx, segDy) || 1;
+                            const ux = segDx / segLen, uy = segDy / segLen;
+                            const headLen = 3.2, headWidth = 2.8, lineWidth = 1.25;
+                            const endLineX = end.x - ux * headLen, endLineY = end.y - uy * headLen;
+                            const px = -uy, py = ux;
+
+                            const svg = ensureSvgLayer();
+                            const grp = document.createElementNS(ns, "g");
+                            grp.setAttribute("opacity", "0.86");
+
+                            const path = document.createElementNS(ns, "path");
+                            path.setAttribute("d", buildArrowPathD(start, elbow, endLineX, endLineY, isKnight));
+                            path.setAttribute("fill", "none");
+                            path.setAttribute("stroke", "#f85149");
+                            path.setAttribute("stroke-width", lineWidth);
+                            path.setAttribute("stroke-dasharray", "2.2 1.4");
+                            path.setAttribute("stroke-linecap", "butt");
+                            path.setAttribute("stroke-linejoin", "round");
+
+                            const poly = document.createElementNS(ns, "polygon");
+                            poly.setAttribute("points", `${end.x},${end.y} ${endLineX + px * (headWidth / 2)},${endLineY + py * (headWidth / 2)} ${endLineX - px * (headWidth / 2)},${endLineY - py * (headWidth / 2)}`);
+                            poly.setAttribute("fill", "#f85149");
+
+                            grp.appendChild(path);
+                            grp.appendChild(poly);
+                            svg.appendChild(grp);
+                        }
+                    }
+                }
+
+                if (showPins && pins.length) {
+                    const svg = ensureSvgLayer();
+                    const pinColFor = (pin) => {
+                        if (sideOpt === "both") {
+                            return (pin.friendlyIsWhite === myIsWhite)
+                                ? (pin.isAbsolute ? "#e879f9" : "#c084fc")
+                                : (pin.isAbsolute ? "#38bdf8" : "#60a5fa");
+                        }
+                        return pin.isAbsolute ? "#d946ef" : "#a855f7";
+                    };
+
+                    for (const pin of pins) {
+                        const pinnerPt = getCoords(sqName(pin.pinnerIdx));
+                        const pinnedPt = getCoords(sqName(pin.pinnedIdx));
+                        const targetPt = getCoords(sqName(pin.targetIdx));
+                        const col = pinColFor(pin);
+
+                        const dx = pinnedPt.x - pinnerPt.x, dy = pinnedPt.y - pinnerPt.y;
+                        const len = Math.hypot(dx, dy) || 1;
+                        const ux = dx / len, uy = dy / len;
+                        const px = -uy, py = ux;
+                        const ringR = 4.6;
+                        const arrowTipX = pinnedPt.x - ux * (ringR + 0.35);
+                        const arrowTipY = pinnedPt.y - uy * (ringR + 0.35);
+                        const arrowBaseX = arrowTipX - ux * 2.5;
+                        const arrowBaseY = arrowTipY - uy * 2.5;
+
+                        const grp = document.createElementNS(ns, "g");
+                        const aura = document.createElementNS(ns, "line");
+                        aura.setAttribute("x1", pinnerPt.x); aura.setAttribute("y1", pinnerPt.y);
+                        aura.setAttribute("x2", targetPt.x); aura.setAttribute("y2", targetPt.y);
+                        aura.setAttribute("stroke", col);
+                        aura.setAttribute("stroke-width", "2.1");
+                        aura.setAttribute("stroke-linecap", "round");
+                        aura.setAttribute("opacity", "0.2");
+
+                        const frontRay = document.createElementNS(ns, "line");
+                        frontRay.setAttribute("x1", pinnerPt.x); frontRay.setAttribute("y1", pinnerPt.y);
+                        frontRay.setAttribute("x2", arrowBaseX); frontRay.setAttribute("y2", arrowBaseY);
+                        frontRay.setAttribute("stroke", col);
+                        frontRay.setAttribute("stroke-width", "1.05");
+                        frontRay.setAttribute("stroke-linecap", "round");
+                        frontRay.setAttribute("opacity", "0.9");
+
+                        const backRay = document.createElementNS(ns, "line");
+                        backRay.setAttribute("x1", pinnedPt.x + ux * ringR); backRay.setAttribute("y1", pinnedPt.y + uy * ringR);
+                        backRay.setAttribute("x2", targetPt.x - ux * 4.8); backRay.setAttribute("y2", targetPt.y - uy * 4.8);
+                        backRay.setAttribute("stroke", col);
+                        backRay.setAttribute("stroke-width", "0.8");
+                        backRay.setAttribute("stroke-dasharray", "1.5 1.3");
+                        backRay.setAttribute("opacity", "0.72");
+
+                        const tip = document.createElementNS(ns, "polygon");
+                        tip.setAttribute("points", `${arrowTipX},${arrowTipY} ${arrowBaseX + px * 1.35},${arrowBaseY + py * 1.35} ${arrowBaseX - px * 1.35},${arrowBaseY - py * 1.35}`);
+                        tip.setAttribute("fill", col);
+                        tip.setAttribute("opacity", "0.95");
+
+                        const pinRing = document.createElementNS(ns, "circle");
+                        pinRing.setAttribute("cx", pinnedPt.x); pinRing.setAttribute("cy", pinnedPt.y);
+                        pinRing.setAttribute("r", ringR);
+                        pinRing.setAttribute("fill", "none");
+                        pinRing.setAttribute("stroke", col);
+                        pinRing.setAttribute("stroke-width", pin.isAbsolute ? "0.85" : "0.65");
+                        pinRing.setAttribute("opacity", "0.9");
+
+                        const targetRing = document.createElementNS(ns, "circle");
+                        targetRing.setAttribute("cx", targetPt.x); targetRing.setAttribute("cy", targetPt.y);
+                        targetRing.setAttribute("r", "4.8");
+                        targetRing.setAttribute("fill", "none");
+                        targetRing.setAttribute("stroke", col);
+                        targetRing.setAttribute("stroke-width", "0.6");
+                        targetRing.setAttribute("stroke-dasharray", "1.6 1.2");
+                        targetRing.setAttribute("opacity", "0.65");
+
+                        grp.appendChild(aura);
+                        grp.appendChild(frontRay);
+                        grp.appendChild(backRay);
+                        grp.appendChild(tip);
+                        grp.appendChild(pinRing);
+                        grp.appendChild(targetRing);
+                        svg.insertBefore(grp, svg.firstChild);
+                    }
+
+                    const pinSvg = `<svg viewBox="0 0 24 24" style="width:${Math.max(10, Math.round(sqPx * 0.19))}px;height:${Math.max(10, Math.round(sqPx * 0.19))}px;display:block;" fill="#ffffff"><path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z"/></svg>`;
+                    for (const pin of Object.values(pinnedByIdx)) {
+                        const alg = sqName(pin.pinnedIdx);
+                        const sqId = `${alg.charCodeAt(0) - 96}${alg.charAt(1)}`;
+                        const col = pinColFor(pin);
+
+                        if (!showBoxes) {
+                            const frame = document.createElement("div");
+                            frame.className = `square-${sqId} board-defense-el`;
+                            frame.dataset.sig = sig;
+                            frame.style.cssText = `position:absolute; pointer-events:none !important; z-index:136 !important; width:12.5%; height:12.5%; box-sizing:border-box; border:2px solid ${col}; background:radial-gradient(closest-side, rgba(168,85,247,0.18), rgba(168,85,247,0.06)); border-radius:4px;`;
+                            positionSquareEl(frame, alg, state.board);
+                            state.board.appendChild(frame);
+                        }
+
+                        const wrap = document.createElement("div");
+                        wrap.className = `square-${sqId} board-defense-el`;
+                        wrap.dataset.sig = sig;
+                        wrap.style.cssText = "position:absolute; pointer-events:none !important; z-index:255 !important; width:12.5%; height:12.5%; display:flex; justify-content:flex-start; align-items:flex-start; box-sizing:border-box;";
+                        positionSquareEl(wrap, alg, state.board);
+                        const badge = document.createElement("div");
+                        badge.innerHTML = pinSvg;
+                        badge.style.cssText = `width:36%; height:36%; border-radius:50%; background:${col}; display:flex; align-items:center; justify-content:center; box-shadow:0 2px 8px rgba(0,0,0,0.6), inset 0 1px 1px rgba(255,255,255,0.35); border:1.5px solid #ffffff; transform:translate(-18%, -18%);`;
+                        wrap.appendChild(badge);
+                        state.board.appendChild(wrap);
+                        drewAny = true;
+                    }
+                }
+                DefenseVisual.hadEls = drewAny;
+                DefenseVisual._firstEl = drewAny ? (state.board.querySelector(".board-defense-el") || null) : null;
+            }
+        };
+
+        Object.assign(exports, {
+            isAnyTacticalOverlayOn,
+            syncTacticalDisplaySetting,
+            detectPinsForSide,
+            DefenseVisual
+        });
+    });
+
+    // --- module: visuals/pv-multibest.js ---
+    __BC.define("visuals/pv-multibest.js", function (module, exports, require) {
+        const { state, settings } = require("core/state.js");
+        const { hexToRgb } = require("core/colors.js");
+        const { CONFIG, isPuzzlePage, isSilentOn, getActiveGame, isBoardFlipped } = require("core/config.js");
+        const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
+        const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
+        const { OpeningBook } = require("chess/openings-book.js");
+        const { getTargetGradeDepth, GRADE_META, gradeBadgeInnerHtml, isMaiaLocalActive } = require("visuals/grade-promo-visuals.js");
+        const evalToWinPct = (...args) => require("engines/grader.js").evalToWinPct(...args);
+        const initGraderEngine = (...args) => require("engines/grader.js").initGraderEngine(...args);
+        const pumpGraderQueue = (...args) => require("engines/grader.js").pumpGraderQueue(...args);
+        const enqueueGraderFen = (...args) => require("engines/grader.js").enqueueGraderFen(...args);
+        const seeCapture = (...args) => require("engines/grader.js").seeCapture(...args);
+        const recordGradeSnapshot = (...args) => require("engines/grader.js").recordGradeSnapshot(...args);
+        const simulateUciFen = (...args) => require("engines/grader.js").simulateUciFen(...args);
+        const classifyMoveGrade = (...args) => require("engines/grader.js").classifyMoveGrade(...args);
+        const getActiveTimelineAndIdx = (...args) => require("engines/grader.js").getActiveTimelineAndIdx(...args);
+        const analyzeMoveFeatures = (...args) => require("analysis/human-gradient.js").analyzeMoveFeatures(...args);
+        const analyzeBoardGeometry = (...args) => require("analysis/human-gradient.js").analyzeBoardGeometry(...args);
+        const getAttackedSquares = (...args) => require("analysis/human-gradient.js").getAttackedSquares(...args);
+
+        // --- PV MANAGER ---
+        const PV = {
+            interval: null,
+            lastMoves: [],
+            update: (pvMoves) => {
+                PV.lastMoves = pvMoves || [];
+                if (!settings.showPVArrows || isSilentOn() || isStreamerHideOverlays()) { PV.clear(); return; }
+                PV.draw();
+                if (!PV.interval) PV.interval = setInterval(PV.draw, 250);
+            },
+
+            _lastSig: "",
+            _firstEl: null,
+            clear: () => {
+                if (PV.interval) { clearInterval(PV.interval); PV.interval = null; }
+                PV._lastSig = "";
+                PV._firstEl = null;
+                document.querySelectorAll('.board-pv-arrow').forEach(el => el.remove());
+            },
+            draw: () => {
+                if (!state.board || !state.board.isConnected) state.board = document.querySelector(CONFIG.BOARD_SEL);
+                if (!state.board) return;
+                if (!settings.showPVArrows || isSilentOn() || isStreamerHideOverlays() || !PV.lastMoves.length) { PV.clear(); return; }
+                const curFlip = String(isBoardFlipped(state.board));
+                const limit = Math.min(PV.lastMoves.length, settings.pvDepth);
+                const pvSig = `${curFlip}|${limit}|${settings.highlightColor}|${settings.pvCustomGradient}|${settings.pvStartColor}|${settings.pvEndColor}|${settings.pvShowNumbers}|${settings.arrowWidth}|${settings.arrowOpacity}|${PV.lastMoves.slice(0, limit).join(",")}`;
+                if (PV._lastSig === pvSig && PV._firstEl && PV._firstEl.isConnected && PV._firstEl.parentNode === state.board) return;
+                PV._lastSig = pvSig;
+                const existing = document.querySelector('.board-pv-arrow');
+                if (existing && !state.board.contains(existing)) PV.clear();
+
+                for (let i = 0; i < limit; i++) {
+                    const move = PV.lastMoves[i];
+                    const id = `board-pv-arrow-${i}`;
+                    const el = document.querySelector(`.${id}`);
+                    if (el && state.board.contains(el)) {
+                        if (el.dataset.move === move && el.dataset.flip === curFlip) continue;
+                        el.remove();
+                    } else if (el) el.remove();
+                    let color = settings.highlightColor;
+                    if (settings.pvCustomGradient) {
+                        const start = hexToRgb(settings.pvStartColor);
+                        const end = hexToRgb(settings.pvEndColor);
+                        const factor = limit === 1 ? 0 : i / (limit - 1);
+                        const r = Math.round(start.r + factor * (end.r - start.r));
+                        const g = Math.round(start.g + factor * (end.g - start.g));
+                        const b = Math.round(start.b + factor * (end.b - start.b));
+                        color = `rgb(${r},${g},${b})`;
+                    }
+                    drawPVArrow(move, id, color, i + 1);
+                }
+                let i = limit;
+                while (document.querySelector(`.board-pv-arrow-${i}`)) {
+                    document.querySelectorAll(`.board-pv-arrow-${i}`).forEach(e => e.remove());
+                    i++;
+                }
+                PV._firstEl = state.board.querySelector(".board-pv-arrow");
+            }
+        };
+
+
+        function buildArrowPathD(start, elbow, endLineX, endLineY, isKnight) {
+            if (!isKnight) return `M ${start.x} ${start.y} L ${endLineX} ${endLineY}`;
+            const d1x = elbow.x - start.x, d1y = elbow.y - start.y;
+            const d2x = endLineX - elbow.x, d2y = endLineY - elbow.y;
+            const l1 = Math.hypot(d1x, d1y) || 1, l2 = Math.hypot(d2x, d2y) || 1;
+            const rad = Math.min(2.4, l1 * 0.35, l2 * 0.35);
+            const eInX = elbow.x - (d1x / l1) * rad, eInY = elbow.y - (d1y / l1) * rad;
+            const eOutX = elbow.x + (d2x / l2) * rad, eOutY = elbow.y + (d2y / l2) * rad;
+            return `M ${start.x} ${start.y} L ${eInX} ${eInY} Q ${elbow.x} ${elbow.y} ${eOutX} ${eOutY} L ${endLineX} ${endLineY}`;
+        }
+
+        function drawPVArrow(move, id, color, index) {
+            state.board = document.querySelector(CONFIG.BOARD_SEL);
+            if (!state.board) return;
+            const isFlipped = isBoardFlipped(state.board);
+            const from = move.substring(0, 2), to = move.substring(2, 4);
+            const getCoords = (sq) => {
+                const file = sq.charCodeAt(0) - 97, rank = parseInt(sq[1]) - 1;
+                return isFlipped ? { x: (7 - file) * 12.5 + 6.25, y: rank * 12.5 + 6.25 } : { x: file * 12.5 + 6.25, y: (7 - rank) * 12.5 + 6.25 };
+            };
+            const start = getCoords(from), end = getCoords(to);
+            const dx = end.x - start.x, dy = end.y - start.y;
+            const len = Math.sqrt(dx * dx + dy * dy);
+            if (len === 0) return;
+            const scale = (settings.arrowWidth || 15) / 15;
+            const headLen = 3.6 + 1.5 * (scale - 1), headWidth = 3.0 + 1.8 * (scale - 1), lineWidth = 1.35 * Math.pow(scale, 0.95);
+            const df = Math.abs(to.charCodeAt(0) - from.charCodeAt(0));
+            const dr = Math.abs(parseInt(to[1], 10) - parseInt(from[1], 10));
+            const isKnight = (df === 1 && dr === 2) || (df === 2 && dr === 1);
+            let elbow = start;
+            if (isKnight) {
+                elbow = (Math.abs(dx) > Math.abs(dy)) ? { x: end.x, y: start.y } : { x: start.x, y: end.y };
+            }
+            const segDx = end.x - elbow.x, segDy = end.y - elbow.y;
+            const segLen = Math.hypot(segDx, segDy) || 1;
+            const ux = segDx / segLen, uy = segDy / segLen;
+            const endLineX = end.x - ux * headLen, endLineY = end.y - uy * headLen;
+            const px = -uy, py = ux;
+            const baseOp = settings.arrowOpacity || 0.85;
+            const stepOp = Math.min(1, Math.max(0.32, baseOp * Math.max(0.55, 1 - (index - 1) * 0.08)));
+            const ns = "http://www.w3.org/2000/svg";
+            const svg = document.createElementNS(ns, "svg");
+            svg.setAttribute("class", `board-pv-arrow pv-arrow ${id}`);
+            svg.dataset.move = move;
+            svg.dataset.flip = String(isFlipped);
+            svg.style.cssText = "position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:900; filter:drop-shadow(0 0.5px 1.2px rgba(0,0,0,0.7));";
+            svg.setAttribute("viewBox", "0 0 100 100");
+            const grp = document.createElementNS(ns, "g");
+            grp.setAttribute("opacity", stepOp);
+            const cap = document.createElementNS(ns, "circle");
+            cap.setAttribute("cx", start.x); cap.setAttribute("cy", start.y); cap.setAttribute("r", lineWidth / 2);
+            cap.setAttribute("fill", color);
+            const line = document.createElementNS(ns, "path");
+            line.setAttribute("d", buildArrowPathD(start, elbow, endLineX, endLineY, isKnight));
+            line.setAttribute("fill", "none");
+            line.setAttribute("stroke", color); line.setAttribute("stroke-width", lineWidth);
+            line.setAttribute("stroke-linecap", "butt"); line.setAttribute("stroke-linejoin", "round");
+            const poly = document.createElementNS(ns, "polygon");
+            poly.setAttribute("points", `${end.x},${end.y} ${endLineX + px * (headWidth / 2)},${endLineY + py * (headWidth / 2)} ${endLineX - px * (headWidth / 2)},${endLineY - py * (headWidth / 2)}`);
+            poly.setAttribute("fill", color);
+            grp.appendChild(cap); grp.appendChild(line); grp.appendChild(poly);
+            svg.appendChild(grp);
+            if (settings.pvShowNumbers) {
+                const mx = isKnight ? (start.x + (elbow.x - start.x) * 0.72) : ((start.x + end.x) / 2);
+                const my = isKnight ? (start.y + (elbow.y - start.y) * 0.72) : ((start.y + end.y) / 2);
+                const badgeBg = document.createElementNS(ns, "circle");
+                badgeBg.setAttribute("cx", mx); badgeBg.setAttribute("cy", my); badgeBg.setAttribute("r", "1.95");
+                badgeBg.setAttribute("fill", "#0d1117"); badgeBg.setAttribute("stroke", "#ffffff"); badgeBg.setAttribute("stroke-width", "0.3");
+                const text = document.createElementNS(ns, "text");
+                text.setAttribute("x", mx); text.setAttribute("y", my);
+                text.setAttribute("dy", "0.34em"); text.setAttribute("text-anchor", "middle");
+                text.setAttribute("fill", "#ffffff"); text.setAttribute("font-size", "2.1");
+                text.setAttribute("font-weight", "800"); text.textContent = index;
+                svg.appendChild(badgeBg); svg.appendChild(text);
+            }
+            state.board.appendChild(svg);
+        }
+
+        function drawOutline(move, id, visKey = "") {
+            state.board = document.querySelector(CONFIG.BOARD_SEL);
+            if (!state.board || !move || move.length < 4) return;
+            const isFlipped = isBoardFlipped(state.board);
+            const color = settings.highlightColor || "#58a6ff";
+            const op = settings.arrowOpacity ?? 0.85;
+            const wPx = Math.min(6, Math.max(1, parseFloat(settings.outlineWidth) || 2));
+            for (const sq of [move.slice(0, 2), move.slice(2, 4)]) {
+                const sqId = `${sq.charCodeAt(0) - 96}${sq.charAt(1)}`;
+                const file = sq.charCodeAt(0) - 97, rank = parseInt(sq[1], 10) - 1;
+                const leftPct = ((isFlipped ? (7 - file) : file) * 12.5) + "%";
+                const topPct = ((isFlipped ? rank : (7 - rank)) * 12.5) + "%";
+                const box = document.createElement("div");
+                box.className = `board-highlight ${id} square-${sqId}`;
+                box.dataset.flip = String(isFlipped);
+                box.dataset.visKey = visKey || `${isFlipped}|outline|${color}|${wPx}|${op}`;
+                box.style.cssText = `position:absolute; left:${leftPct}; top:${topPct}; width:12.5%; height:12.5%; pointer-events:none !important; z-index:200; box-sizing:border-box; border:${wPx}px solid ${color}; border-radius:2px; background:transparent; opacity:${op}; box-shadow:none;`;
+                state.board.appendChild(box);
+            }
+        }
+
+        function drawArrow(move, id, visKey = "") {
+            state.board = document.querySelector(CONFIG.BOARD_SEL);
+            if (!state.board) return;
+            const color = settings.highlightColor, opacity = settings.arrowOpacity || 0.85, width = settings.arrowWidth || 15;
+            const isFlipped = isBoardFlipped(state.board);
+            const from = move.substring(0, 2), to = move.substring(2, 4);
+            const getCoords = (sq) => {
+                const file = sq.charCodeAt(0) - 97, rank = parseInt(sq[1]) - 1;
+                return isFlipped ? { x: (7 - file) * 12.5 + 6.25, y: rank * 12.5 + 6.25 } : { x: file * 12.5 + 6.25, y: (7 - rank) * 12.5 + 6.25 };
+            };
+            const start = getCoords(from), end = getCoords(to);
+            const dx = end.x - start.x, dy = end.y - start.y;
+            const len = Math.sqrt(dx * dx + dy * dy);
+            if (len === 0) return;
+            const scale = width / 15, headLen = 3.8 + 1.7 * (scale - 1), headWidth = 3.2 + 2.0 * (scale - 1), lineWidth = 1.65 * Math.pow(scale, 0.95);
+            const df = Math.abs(to.charCodeAt(0) - from.charCodeAt(0));
+            const dr = Math.abs(parseInt(to[1], 10) - parseInt(from[1], 10));
+            const isKnight = (df === 1 && dr === 2) || (df === 2 && dr === 1);
+            let elbow = start;
+            if (isKnight) {
+                elbow = (Math.abs(dx) > Math.abs(dy)) ? { x: end.x, y: start.y } : { x: start.x, y: end.y };
+            }
+            const segDx = end.x - elbow.x, segDy = end.y - elbow.y;
+            const segLen = Math.hypot(segDx, segDy) || 1;
+            const ux = segDx / segLen, uy = segDy / segLen;
+            const endLineX = end.x - ux * headLen, endLineY = end.y - uy * headLen;
+            const px = -uy, py = ux;
+            const ns = "http://www.w3.org/2000/svg";
+            const svg = document.createElementNS(ns, "svg");
+            svg.setAttribute("class", `board-highlight ${id}`);
+            svg.dataset.flip = String(isFlipped);
+            svg.dataset.visKey = visKey || `${isFlipped}|arrow|${color}|${settings.outlineWidth || 2}|${opacity}`;
+            svg.style.cssText = "position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:200; opacity:1; filter:drop-shadow(0 0.7px 1.6px rgba(0,0,0,0.75));";
+            svg.setAttribute("viewBox", "0 0 100 100");
+            const grp = document.createElementNS(ns, "g");
+            grp.setAttribute("opacity", opacity);
+            const cap = document.createElementNS(ns, "circle");
+            cap.setAttribute("cx", start.x); cap.setAttribute("cy", start.y); cap.setAttribute("r", lineWidth / 2);
+            cap.setAttribute("fill", color);
+            const line = document.createElementNS(ns, "path");
+            line.setAttribute("d", buildArrowPathD(start, elbow, endLineX, endLineY, isKnight));
+            line.setAttribute("fill", "none");
+            line.setAttribute("stroke", color); line.setAttribute("stroke-width", lineWidth);
+            line.setAttribute("stroke-linecap", "butt");
+            line.setAttribute("stroke-linejoin", "round");
+            const polygon = document.createElementNS(ns, "polygon");
+            polygon.setAttribute("points", `${end.x},${end.y} ${endLineX + px * (headWidth / 2)},${endLineY + py * (headWidth / 2)} ${endLineX - px * (headWidth / 2)},${endLineY - py * (headWidth / 2)}`);
+            polygon.setAttribute("fill", color);
+            grp.appendChild(cap); grp.appendChild(line); grp.appendChild(polygon);
+            svg.appendChild(grp);
+            state.board.appendChild(svg);
+        }
+
+        // --- MULTI-BEST CANDIDATE ARROWS, TALLY & ENGINE FOCUS ---
+        function resetGradeTally() {
+            const blank = () => ({
+                genius: 0, brilliant: 0, checkmate: 0, onlyMove: 0, great: 0, novelty: 0, theoryPlus: 0, book: 0, best: 0, lucky: 0,
+                excellent: 0, interesting: 0, good: 0, dubious: 0, inaccuracy: 0, miss: 0, missPlus: 0, mistake: 0,
+                mouseSlip: 0, stalemateThrow: 0, botez: 0, blunder: 0, superBlunder: 0, megaBlunder: 0, resign: 0, accSum: 0, moves: 0
+            });
+            return { w: blank(), b: blank() };
+        }
+
+        function recordGradeInTally(side, meta, winLoss) {
+            if (!state.gradeTally) state.gradeTally = resetGradeTally();
+            const bucket = state.gradeTally[side === "b" ? "b" : "w"];
+            if (bucket && meta?.code) {
+                if (bucket[meta.code] === undefined) bucket[meta.code] = 0;
+                bucket[meta.code]++;
+                const effLoss = (meta.code === "book" || meta.code === "theoryPlus") ? 0 : Math.max(0, winLoss);
+                const acc = Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * effLoss) - 3.1669));
+                bucket.accSum += acc;
+                bucket.moves++;
+            }
+        }
+
+        function getTallyAccText(side) {
+            const b = state.gradeTally?.[side];
+            if (!b || !b.moves) return "--";
+            return (b.accSum / b.moves).toFixed(1) + "%";
+        }
+
+        function gradeForCandidate(cand, allCands, side, fen) {
+            if (!cand?.move || !fen) return GRADE_META.best;
+            const list = Array.isArray(allCands) && allCands.length ? allCands : [cand];
+            if (!cand._sim || cand._simParent !== fen) {
+                cand._sim = simulateUciFen(fen, cand.move);
+                cand._simParent = fen;
+            }
+            const nextFen = cand._sim?.fen;
+            const gSnap = state.gradeSnapshots?.[fen] || null;
+            const nextSnap = nextFen ? (state.gradeSnapshots?.[nextFen] || null) : null;
+
+            let bestEvalCand = list[0];
+            let bestCandWin = -1;
+            let secondCandWin = -1;
+            for (const item of list) {
+                const w = evalToWinPct(item.evalWhite, item.mate, side);
+                if (w > bestCandWin) {
+                    secondCandWin = bestCandWin;
+                    bestCandWin = w;
+                    bestEvalCand = item;
+                } else if (w > secondCandWin) {
+                    secondCandWin = w;
+                }
+            }
+
+            let before = gSnap;
+            if (!before) {
+                const legals = typeof getActiveGame()?.getLegalMoves === "function" ? getActiveGame().getLegalMoves() : null;
+                const hasAlt = legals ? legals.length > 1 : (list.length > 1);
+                const gap12 = (list.length > 1 && secondCandWin >= 0) ? Math.max(0, bestCandWin - secondCandWin) : 0;
+                before = {
+                    side,
+                    bestMove: bestEvalCand?.move || cand.move,
+                    winMover: bestCandWin >= 0 ? bestCandWin : 50,
+                    gap12Win: gap12,
+                    hasAltMove: hasAlt,
+                    wasOppBlunder: false
+                };
+            }
+
+            const { timeline, idx } = getActiveTimelineAndIdx();
+            if (!before.wasOppBlunder && timeline && timeline.length > 1) {
+                const prevE = (timeline[idx]?.fen === fen) ? timeline[idx] : timeline.find(e => e.fen === fen);
+                const prevPrevSnap = prevE?.prevFen ? state.gradeSnapshots?.[prevE.prevFen] : null;
+                if (prevPrevSnap) {
+                    const oppLoss = Math.max(0, prevPrevSnap.winMover - (100 - before.winMover));
+                    if (oppLoss >= 10.0) before.wasOppBlunder = true;
+                }
+            }
+
+            let after = nextSnap;
+            const isPendingEval = Boolean(cand.evalPending && !after);
+            if (!after) {
+                if (cand._sim?.isCheckmate) {
+                    after = { winMover: 0.0, isCheckmate: true };
+                } else {
+                    const cWin = evalToWinPct(cand.evalWhite, cand.mate, side);
+                    after = { winMover: 100 - cWin, isCheckmate: false };
+                }
+            }
+
+            if (!nextFen) return GRADE_META.best;
+
+            const res = classifyMoveGrade(fen, nextFen, cand.move, before, after, false);
+            if (res.pendingBook) {
+                OpeningBook.ensureLoaded(() => MultiBest.draw());
+            } else if (res.pendingExplorer) {
+                OpeningBook.probeExplorer(nextFen, () => MultiBest.draw());
+            }
+            if (isPendingEval && !res.isBookMove && !after.isCheckmate) {
+                return { code: "pending", label: "Evaluating", symbol: "…", color: "#58a6ff" };
+            }
+            return res.meta;
+        }
+
+        function getMultiBestCount() {
+            return Math.min(5, Math.max(1, parseInt(settings.multiBestCount, 10) || 3));
+        }
+
+        function buildCandidatesFromMultiPV(mpv, fen, chosenMove = null) {
+            const side = (fen?.split(" ")[1] || "w");
+            const limit = getMultiBestCount();
+            const raw = [1, 2, 3, 4, 5].map(i => mpv?.[i]).filter(p => p && p.move);
+            const byMove = [];
+            const seen = new Set();
+            if (chosenMove) {
+                const match = raw.find(p => p.move === chosenMove) || raw.find(p => p.move.slice(0, 4) === chosenMove.slice(0, 4));
+                if (match) {
+                    seen.add(match.move);
+                    byMove.push(match);
+                } else if (raw[0]) {
+                    seen.add(chosenMove);
+                    byMove.push({
+                        move: chosenMove,
+                        type: raw[0].type,
+                        whiteVal: raw[0].whiteVal,
+                        cpMover: raw[0].cpMover,
+                        evalPending: true
+                    });
+                }
+            }
+            for (const p of raw) {
+                if (byMove.length >= limit) break;
+                if (!seen.has(p.move)) {
+                    seen.add(p.move);
+                    byMove.push(p);
+                }
+            }
+            return byMove.slice(0, limit).map((p, idx) => ({
+                move: p.move,
+                evalWhite: p.type === "mate" ? null : (p.whiteVal / 100),
+                mate: p.type === "mate" ? p.whiteVal : null,
+                cpMover: p.cpMover,
+                rank: idx,
+                side,
+                evalPending: Boolean(p.evalPending)
+            }));
+        }
+
+
+
+        function pickFocusMove(bestMove, mpv, fen) {
+            const focus = settings.engineFocus || "balanced";
+            const insufMode = Boolean(settings.playInsufficientDraw && (state.searchTrace?.isScramble || (mpv?.[1]?.cpMover ?? 0) <= -150));
+            if (settings.humanMode || (focus === "balanced" && !insufMode)) return mpv?.[1] || { move: bestMove };
+            const pv1 = mpv?.[1];
+            if (!pv1 || !pv1.move) return { move: bestMove };
+            if (pv1.type === "mate" && pv1.rawVal > 0 && pv1.rawVal <= 4) return pv1;
+
+            const side = (fen?.split(" ")[1] || "w");
+            const b64 = fenToBoard64(fen);
+            if (!b64) return pv1;
+
+            let maxDrop = focus === "custom"
+                ? Math.min(100, Math.max(10, Number(settings.focusTolerance) || 35))
+                : ((focus === "tal" || focus === "brilliant") ? 85
+                    : (focus === "gambit" ? 75
+                    : (focus === "traps" ? 80
+                    : (focus === "conversion" ? (pv1.cpMover >= 250 ? 75 : 50)
+                    : (focus === "aggressive" ? 60 : 55)))));
+            if (insufMode) maxDrop = Math.max(maxDrop, pv1.cpMover <= -150 ? 120 : 90);
+            const cands = [1, 2, 3, 4, 5].map(i => mpv?.[i]).filter(p =>
+                p && p.move &&
+                (pv1.cpMover - p.cpMover) <= maxDrop &&
+                !(p.type === "mate" && p.rawVal < 0) &&
+                !(pv1.cpMover >= 180 && p.cpMover < 90)
+            );
+            if (cands.length <= 1) return pv1;
+
+            const geom = analyzeBoardGeometry(b64, side);
+            const fParts = (fen || "").split(" ");
+            const ply = ((parseInt(fParts[5], 10) || 1) - 1) * 2 + (side === "b" ? 1 : 0);
+            const pValMap = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+            const isWhite = (side === "w");
+            const kChar = isWhite ? "K" : "k";
+
+            let atkW = 0, safW = 0, simW = 0;
+            if (focus === "aggressive")      { atkW = 1.50; safW = -0.15; simW = -0.45; }
+            else if (focus === "tal")        { atkW = 1.70; safW = -0.35; simW = -0.90; }
+            else if (focus === "brilliant")  { atkW = 1.20; safW = -0.15; simW = -0.60; }
+            else if (focus === "gambit")     { atkW = 1.60; safW = -0.35; simW = -0.85; }
+            else if (focus === "traps")      { atkW = 1.45; safW = -0.25; simW = -0.80; }
+            else if (focus === "initiative") { atkW = 1.25; safW = -0.10; simW = -0.65; }
+            else if (focus === "safety")     { safW = 1.65; atkW = -0.30; simW =  0.55; }
+            else if (focus === "conversion") { simW = 1.75; safW =  0.75; atkW = -0.25; }
+            else if (focus === "custom") {
+                atkW = ((Number(settings.focusAttack) ?? 50) - 50) / 22;
+                safW = ((Number(settings.focusSafety) ?? 50) - 50) / 22;
+                simW = ((Number(settings.focusSimplify) ?? 50) - 50) / 22;
+            }
+
+            const simMove64 = (uci) => {
+                const next = b64.slice();
+                const ff = uci.charCodeAt(0) - 97, fr = 8 - parseInt(uci[1], 10);
+                const tf = uci.charCodeAt(2) - 97, tr = 8 - parseInt(uci[3], 10);
+                const fi = fr * 8 + ff, ti = tr * 8 + tf;
+                const raw = next[fi];
+                if (raw.toLowerCase() === "p" && ff !== tf && next[ti] === ".") next[fr * 8 + tf] = ".";
+                next[ti] = uci.length > 4 ? (isWhite ? uci[4].toUpperCase() : uci[4].toLowerCase()) : raw;
+                next[fi] = ".";
+                if (raw.toLowerCase() === "k" && Math.abs(tf - ff) === 2) {
+                    if (ti === 62) { next[61] = next[63]; next[63] = "."; }
+                    else if (ti === 58) { next[59] = next[56]; next[56] = "."; }
+                    else if (ti === 6)  { next[5]  = next[7];  next[7]  = "."; }
+                    else if (ti === 2)  { next[3]  = next[0];  next[0]  = "."; }
+                }
+                return { next, fi, ti, ff, tf, fr, tr };
+            };
+
+            const kingExposure = (board) => {
+                const kIdx = board.indexOf(kChar);
+                if (kIdx < 0) return 0;
+                const kr = Math.floor(kIdx / 8), kf = kIdx % 8;
+                let exp = 0;
+                for (let dr = -1; dr <= 1; dr++) for (let df = -1; df <= 1; df++) {
+                    const rr = kr + dr, ff = kf + df;
+                    if (rr >= 0 && rr <= 7 && ff >= 0 && ff <= 7 && isAttackedBy(board, rr * 8 + ff, !isWhite)) exp++;
+                }
+                return exp;
+            };
+
+            const lossWeight = focus === "gambit" ? 0.34
+                : (focus === "traps" || focus === "conversion" ? 0.42
+                : (focus === "aggressive" || focus === "custom" ? 0.44 : 0.46));
+
+            let bestCand = pv1, bestScore = -1e9;
+            for (const p of cands) {
+                const feat = analyzeMoveFeatures(p.move, b64, side, state.oppLastTo);
+                const cpLoss = Math.max(0, pv1.cpMover - p.cpMover);
+                const { next, fi, ti, ff, tf, fr, tr } = simMove64(p.move);
+                const isCastling = (feat.piece === "k" && Math.abs(tf - ff) === 2);
+                const isForward = isWhite ? (tr < fr) : (tr > fr);
+                const escapesAttack = (feat.piece !== "k" && seeCapture(b64, fi, !isWhite) > 0 && seeCapture(next, ti, !isWhite) === 0);
+                const kingExpDelta = geom.myKingExposed - kingExposure(next);
+
+                let newThreatsVal = 0;
+                const atkSqs = getAttackedSquares(next, ti);
+                for (const sq of atkSqs) {
+                    const idx = (8 - parseInt(sq[1], 10)) * 8 + (sq.charCodeAt(0) - 97);
+                    const targetCh = next[idx];
+                    if (targetCh === ".") continue;
+                    const isEnemy = isWhite ? (targetCh === targetCh.toLowerCase()) : (targetCh === targetCh.toUpperCase());
+                    if (isEnemy) {
+                        const tv = pValMap[targetCh.toLowerCase()] || 0;
+                        if (tv > (pValMap[feat.piece] || 0) || !isAttackedBy(next, idx, !isWhite)) {
+                            newThreatsVal = Math.max(newThreatsVal, tv);
+                        }
+                    }
+                }
+
+                let indirectSacVal = 0;
+                for (let idx = 0; idx < 64; idx++) {
+                    if (idx === ti) continue;
+                    const ch = next[idx];
+                    if (ch === ".") continue;
+                    const mine = isWhite ? ch === ch.toUpperCase() : ch === ch.toLowerCase();
+                    if (!mine) continue;
+                    const pv = pValMap[ch.toLowerCase()] || 0;
+                    if (pv < 1) continue;
+                    const afterSee = seeCapture(next, idx, !isWhite);
+                    if (afterSee >= 1) {
+                        const beforeSee = b64[idx] === ch ? seeCapture(b64, idx, !isWhite) : 0;
+                        if (afterSee > beforeSee) indirectSacVal = Math.max(indirectSacVal, afterSee);
+                    }
+                }
+
+                let atkPart = 0;
+                if (feat.givesCheck) atkPart += (focus === "gambit" ? 28 : 24);
+                if (feat.isSacrifice && feat.piece !== "p") atkPart += (focus === "gambit" ? 68 : 26);
+                else if (feat.isSacrifice && feat.piece === "p") atkPart += (focus === "gambit" ? 44 : 14);
+                if (indirectSacVal >= 3) atkPart += (focus === "gambit" ? 62 : 22);
+                else if (indirectSacVal >= 1) atkPart += (focus === "gambit" ? 38 : 12);
+                if (focus === "gambit" && ply <= 12 && feat.piece === "p" && !feat.isCapture && tf >= 1 && tf <= 5) atkPart += 14;
+                if (feat.nearEnemyKing) atkPart += 20;
+                if (newThreatsVal >= 3) atkPart += 18;
+                else if (newThreatsVal >= 1) atkPart += 8;
+                if (feat.isCapture && !feat.isQueenTrade) atkPart += 12;
+                if (isForward && feat.piece !== "k") atkPart += 8;
+                if (feat.isEndgamePawnPush || feat.score >= 16) atkPart += 8;
+
+                let safPart = 0;
+                if (isCastling) safPart += 42;
+                if (kingExpDelta > 0) safPart += kingExpDelta * 18;
+                if (escapesAttack) safPart += 28;
+                if (feat.isRetreat) safPart += 16;
+                if (feat.isQueenTrade && geom.myKingExposed >= 2) safPart += 22;
+                if (feat.isSacrifice || indirectSacVal >= 2) safPart -= 28;
+                if (feat.isWeirdRookLift) safPart -= 18;
+                if (feat.piece === "p" && feat.score < 0) safPart -= 20;
+
+                let simPart = 0;
+                if (feat.isQueenTrade) simPart += 40;
+                else if (feat.isCapture && feat.capVal >= 3) simPart += 26;
+                else if (feat.isCapture) simPart += 16;
+                if (feat.isEndgamePawnPush || feat.isKingActiveEnd) simPart += 20;
+                if (feat.repCount >= 2 && pv1.cpMover >= -60) simPart -= 500;
+                else if (feat.repCount === 1 && pv1.cpMover >= -40) simPart -= 55;
+                if (feat.isSacrifice || indirectSacVal >= 2) simPart -= 20;
+
+                let extraFocus = 0;
+                if (focus === "brilliant" && !feat.isRecapture && p.cpMover >= -50) {
+                    const destLoss = (feat.piece !== "p" && feat.piece !== "k" && !feat.isQueenTrade)
+                        ? Math.max(0, seeCapture(next, ti, !isWhite) - (feat.capVal || 0))
+                        : 0;
+                    if (destLoss >= 1 || indirectSacVal >= 2) extraFocus += 120;
+                }
+                if (insufMode) {
+                    const oppCapCh = b64[ti];
+                    if (oppCapCh !== "." && oppCapCh.toLowerCase() === "p") extraFocus += 55;
+                    else if (feat.isCapture) extraFocus += 42;
+                    let ePawns = 0, eMaj = 0;
+                    for (let k = 0; k < 64; k++) {
+                        const ch = next[k];
+                        if (ch === "." || ch.toLowerCase() === "k") continue;
+                        const isEnemy = isWhite ? ch === ch.toLowerCase() : ch === ch.toUpperCase();
+                        if (!isEnemy) continue;
+                        if (ch.toLowerCase() === "p") ePawns++;
+                        else eMaj++;
+                    }
+                    if (ePawns === 0 && eMaj <= 1) extraFocus += 80;
+                }
+
+                const fScore = atkW * atkPart + safW * safPart + simW * simPart + extraFocus;
+                const util = fScore - cpLoss * lossWeight;
+                if (util > bestScore) { bestScore = util; bestCand = p; }
+            }
+            return bestCand;
+        }
+
+        const MultiBest = {
+            cands: [],
+            fen: "",
+            interval: null,
+            queueCandidates: (cands, fen) => {
+                if (!fen || !Array.isArray(cands) || !cands.length) return;
+                for (const c of cands) {
+                    if (!c?.move) continue;
+                    if (!c._sim || c._simParent !== fen) {
+                        c._sim = simulateUciFen(fen, c.move);
+                        c._simParent = fen;
+                    }
+                    if (c._sim?.isCheckmate && c._sim.fen && !state.gradeSnapshots[c._sim.fen]) {
+                        const oppSide = (c._sim.fen.split(" ")[1] || "w");
+                        recordGradeSnapshot(c._sim.fen, {
+                            bestMove: null,
+                            winMover: 0.0,
+                            evalWhite: oppSide === "w" ? "-999.00" : "999.00",
+                            mate: 0,
+                            isCheckmate: true,
+                            hasAltMove: false,
+                            depth: getTargetGradeDepth()
+                        });
+                    }
+                }
+                if (isPuzzlePage()) return;
+                const badgeMode = settings.multiBestBadgeMode || "both";
+                const wantGrader = settings.moveGrading || (settings.showMultiBest && badgeMode !== "rank" && isMaiaLocalActive());
+
+                if (!wantGrader || isSilentOn()) return;
+                if (!state.gradeSnapshots[fen]) enqueueGraderFen(fen, false);
+                const nextJobs = [];
+                for (const c of cands) {
+                    const nf = c._sim?.fen;
+                    if (nf && !c._sim.isCheckmate && !state.gradeSnapshots[nf]) {
+                        nextJobs.push({ parentFen: fen, fen: nf });
+                    }
+                }
+                state.graderCandQueue = nextJobs;
+                if (!state.graderEngine && !state.graderLoading) initGraderEngine();
+                pumpGraderQueue();
+            },
+            update: (cands, fen) => {
+                MultiBest.cands = Array.isArray(cands) ? cands.slice(0, getMultiBestCount()) : [];
+                MultiBest.fen = fen || "";
+                MultiBest._resolvedCache = null;
+                if (!settings.showMultiBest || isSilentOn() || isStreamerHideOverlays() || !MultiBest.cands.length) {
+                    MultiBest.clear();
+                    return;
+                }
+                MultiBest.queueCandidates(MultiBest.cands, MultiBest.fen);
+                MultiBest.draw();
+                if (!MultiBest.interval) MultiBest.interval = setInterval(MultiBest.draw, 280);
+            },
+            clear: () => {
+                if (MultiBest.interval) { clearInterval(MultiBest.interval); MultiBest.interval = null; }
+                MultiBest.cands = [];
+                MultiBest._resolvedCache = null;
+                MultiBest._firstEl = null;
+                state.graderCandQueue = [];
+                document.querySelectorAll(".board-multibest-el").forEach(el => el.remove());
+            },
+            draw: () => {
+                if (!settings.showMultiBest || isSilentOn() || isStreamerHideOverlays() || !MultiBest.cands.length) { MultiBest.clear(); return; }
+                if (!state.board || !state.board.isConnected) state.board = document.querySelector(CONFIG.BOARD_SEL);
+                if (!state.board) return;
+
+                const curFlip = String(isBoardFlipped(state.board));
+                const side = (MultiBest.fen.split(" ")[1] || "w");
+
+                const badgeMode = settings.multiBestBadgeMode || "both";
+                const limit = getMultiBestCount();
+                const snapSig = `${MultiBest.fen}|${badgeMode}|${limit}|${Object.keys(state.gradeSnapshots || {}).length}|${MultiBest.cands.map(c => c?.move || "").join(",")}`;
+                let resolved;
+                if (MultiBest._resolvedCache && MultiBest._resolvedCache.key === snapSig) {
+                    resolved = MultiBest._resolvedCache.resolved;
+                } else {
+                    resolved = [];
+                    for (let idx = 0; idx < Math.min(MultiBest.cands.length, limit); idx++) {
+                        const c = MultiBest.cands[idx];
+                        if (!c?.move || c.move.length < 4) continue;
+                        const meta = (badgeMode === "rank") ? null : gradeForCandidate(c, MultiBest.cands, side, MultiBest.fen);
+                        const rankNum = (typeof c.rank === "number" ? c.rank : idx) + 1;
+                        resolved.push({ c, meta, rankNum });
+                    }
+                    MultiBest._resolvedCache = { key: snapSig, resolved };
+                }
+
+                if (!resolved.length) {
+                    document.querySelectorAll(".board-multibest-el").forEach(el => el.remove());
+                    return;
+                }
+
+                const sig = resolved.map(r => `${r.c.move}:${r.rankNum}:${r.meta ? r.meta.code : "rank"}`).join(",") + "|" + curFlip + "|" + badgeMode;
+
+                const cachedEl = MultiBest._firstEl;
+                if (cachedEl && cachedEl.isConnected && cachedEl.parentNode === state.board && cachedEl.dataset.sig === sig) return;
+                MultiBest._firstEl = null;
+                document.querySelectorAll(".board-multibest-el").forEach(el => el.remove());
+
+
+                const isFlipped = isBoardFlipped(state.board);
+                const getCoords = (sq) => {
+                    const file = sq.charCodeAt(0) - 97, rank = parseInt(sq[1], 10) - 1;
+                    return isFlipped ? { x: (7 - file) * 12.5 + 6.25, y: rank * 12.5 + 6.25 } : { x: file * 12.5 + 6.25, y: (7 - rank) * 12.5 + 6.25 };
+                };
+
+                const sqCounts = {};
+                const sqPx = Math.max(36, (state.board.clientWidth || 560) / 8);
+                const ns = "http://www.w3.org/2000/svg";
+
+                for (let i = resolved.length - 1; i >= 0; i--) {
+                    const { c, meta, rankNum } = resolved[i];
+                    const from = c.move.slice(0, 2), to = c.move.slice(2, 4);
+                    const arrowColor = (badgeMode === "rank") ? "#388bfd" : (meta?.color || (rankNum === 1 ? "#81b64c" : "#58a6ff"));
+
+                    const opacity = Math.min(1, Math.max(0.25, (settings.arrowOpacity || 0.85) * Math.max(0.58, 1 - (rankNum - 1) * 0.10)));
+                    const scale = ((settings.arrowWidth || 15) / 15) * (rankNum === 1 ? 1 : Math.max(0.74, 0.88 - (rankNum - 2) * 0.04));
+
+                    const start = getCoords(from), end = getCoords(to);
+                    const df = Math.abs(to.charCodeAt(0) - from.charCodeAt(0));
+                    const dr = Math.abs(parseInt(to[1], 10) - parseInt(from[1], 10));
+                    const isKnight = (df === 1 && dr === 2) || (df === 2 && dr === 1);
+
+                    const headLen = 3.6 + 1.6 * (scale - 1), headWidth = 3.1 + 1.9 * (scale - 1), lineWidth = 1.65 * Math.pow(scale, 0.95);
+                    let elbow = start;
+                    if (isKnight) {
+                        elbow = (Math.abs(end.x - start.x) > Math.abs(end.y - start.y))
+                            ? { x: end.x, y: start.y }
+                            : { x: start.x, y: end.y };
+                    }
+                    const segDx = end.x - elbow.x, segDy = end.y - elbow.y;
+                    const segLen = Math.hypot(segDx, segDy) || 1;
+                    const ux = segDx / segLen, uy = segDy / segLen;
+                    const endLineX = end.x - ux * headLen, endLineY = end.y - uy * headLen;
+                    const px = -uy, py = ux;
+
+                    const svg = document.createElementNS(ns, "svg");
+                    svg.setAttribute("class", "board-multibest-el");
+                    svg.dataset.sig = sig;
+                    svg.style.cssText = `position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:${180 + (resolved.length - i)}; filter:drop-shadow(0 0.6px 1.5px rgba(0,0,0,0.72));`;
+                    svg.setAttribute("viewBox", "0 0 100 100");
+
+                    const dStr = buildArrowPathD(start, elbow, endLineX, endLineY, isKnight);
+                    const headPts = `${end.x},${end.y} ${endLineX + px * (headWidth / 2)},${endLineY + py * (headWidth / 2)} ${endLineX - px * (headWidth / 2)},${endLineY - py * (headWidth / 2)}`;
+
+                    const grp = document.createElementNS(ns, "g");
+                    grp.setAttribute("opacity", opacity);
+
+                    const cap = document.createElementNS(ns, "circle");
+                    cap.setAttribute("cx", start.x);
+                    cap.setAttribute("cy", start.y);
+                    cap.setAttribute("r", lineWidth / 2);
+                    cap.setAttribute("fill", arrowColor);
+
+                    const path = document.createElementNS(ns, "path");
+                    path.setAttribute("d", dStr);
+                    path.setAttribute("fill", "none");
+                    path.setAttribute("stroke", arrowColor);
+                    path.setAttribute("stroke-width", lineWidth);
+                    path.setAttribute("stroke-linecap", "butt");
+                    path.setAttribute("stroke-linejoin", "round");
+
+                    const poly = document.createElementNS(ns, "polygon");
+                    poly.setAttribute("points", headPts);
+                    poly.setAttribute("fill", arrowColor);
+
+                    grp.appendChild(cap);
+                    grp.appendChild(path);
+                    grp.appendChild(poly);
+                    svg.appendChild(grp);
+                    state.board.appendChild(svg);
+
+                    const mid = isKnight
+                        ? { x: start.x + (elbow.x - start.x) * 0.75, y: start.y + (elbow.y - start.y) * 0.75 }
+                        : { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+                    const midKey = `${Math.round(mid.x)}_${Math.round(mid.y)}`;
+                    const offsetIdx = sqCounts[midKey] || 0;
+                    sqCounts[midKey] = offsetIdx + 1;
+                    const shiftX = offsetIdx ? ((offsetIdx % 2 === 1 ? 1 : -1) * Math.ceil(offsetIdx / 2) * 85) : 0;
+
+                    const badgeWrap = document.createElement("div");
+                    badgeWrap.className = "board-multibest-el";
+                    badgeWrap.dataset.sig = sig;
+                    badgeWrap.style.cssText = `position:absolute; pointer-events:none !important; z-index:${240 + (resolved.length - i)} !important; left:${mid.x}%; top:${mid.y}%; width:4.25%; height:4.25%; min-width:18px; min-height:18px; transform:translate(calc(-50% + ${shiftX}%), -50%); display:flex; align-items:center; justify-content:center; box-sizing:border-box;`;
+                    const isTopEnginePick = (rankNum === 1);
+                    if (badgeMode === "rank") {
+                        const rankOnlyPill = document.createElement("div");
+                        const rankFontPx = Math.max(10, Math.round(sqPx * 0.17));
+                        rankOnlyPill.textContent = `#${rankNum}`;
+                        rankOnlyPill.style.cssText = `min-width:100%; height:100%; padding:0 5px; border-radius:999px; background:${isTopEnginePick ? "#1f6feb" : "#0d1117"}; color:#fff; font-weight:900; font-size:${rankFontPx}px; line-height:1; display:flex; align-items:center; justify-content:center; box-shadow:0 2px 6px rgba(0,0,0,0.6); border:1.5px solid #fff; font-family:ui-monospace,SFMono-Regular,Menlo,monospace;`;
+                        badgeWrap.appendChild(rankOnlyPill);
+                    } else {
+                        const pill = document.createElement("div");
+                        const fontPx = Math.max(10, Math.round(sqPx * 0.17));
+                        pill.innerHTML = gradeBadgeInnerHtml(meta, Math.max(10, Math.round(sqPx * 0.19)));
+                        pill.style.cssText = `width:100%; height:100%; border-radius:50%; background:${meta.color}; color:#fff; font-weight:900; font-size:${fontPx}px; letter-spacing:-0.04em; line-height:1; display:flex; align-items:center; justify-content:center; box-shadow:0 2px 6px rgba(0,0,0,0.55); border:1.5px solid #fff; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;`;
+                        badgeWrap.appendChild(pill);
+
+                        if (badgeMode === "both") {
+                            const rankTag = document.createElement("div");
+                            const tagFontPx = Math.max(8, Math.round(sqPx * 0.13));
+                            rankTag.textContent = `#${rankNum}`;
+                            rankTag.style.cssText = `position:absolute; bottom:-3px; right:-5px; padding:0 3px; height:${Math.max(12, tagFontPx + 3)}px; border-radius:6px; background:${isTopEnginePick ? "#1f6feb" : "#0d1117"}; color:#fff; font-weight:800; font-size:${tagFontPx}px; line-height:1; display:flex; align-items:center; justify-content:center; border:1px solid #fff; box-shadow:0 1px 4px rgba(0,0,0,0.65); font-family:ui-monospace,SFMono-Regular,Menlo,monospace;`;
+                            badgeWrap.appendChild(rankTag);
+                        }
+                    }
+
+                    state.board.appendChild(badgeWrap);
+                    if (!MultiBest._firstEl) MultiBest._firstEl = badgeWrap;
+                }
+            }
+        };
+
+        Object.assign(exports, {
+            PV,
+            buildArrowPathD,
+            drawPVArrow,
+            drawOutline,
+            drawArrow,
+            resetGradeTally,
+            recordGradeInTally,
+            getTallyAccText,
+            gradeForCandidate,
+            getMultiBestCount,
+            buildCandidatesFromMultiPV,
+            pickFocusMove,
+            MultiBest
+        });
+    });
+
+    // --- module: visuals/ghost-board.js ---
+    __BC.define("visuals/ghost-board.js", function (module, exports, require) {
+        const { state, settings } = require("core/state.js");
+        const { CONFIG, isPuzzlePage, isSilentOn, isBoardFlipped } = require("core/config.js");
+        const { getRawBoardFEN, sanitizeFEN, fenToBoard64 } = require("chess/board-fen.js");
+        const { ChessMini } = require("chess/chess-mini.js");
+        const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
+        const { PIECE_SVGS } = require("features/game-history.js");
+        const { getMultiBestCount, MultiBest } = require("visuals/pv-multibest.js");
+        const gmRequest = (...args) => require("engines/cache-download.js").gmRequest(...args);
+        const simulateUciFen = (...args) => require("engines/grader.js").simulateUciFen(...args);
+        const analyzeMoveFeatures = (...args) => require("analysis/human-gradient.js").analyzeMoveFeatures(...args);
+        const getActiveBoardEl = (...args) => require("automation/hover-premove.js").getActiveBoardEl(...args);
+
+        // --- HOVER GHOST BOARD (PREVIEW 1-3 MOVES AHEAD ON ARROW HOVER) ---
+        const GhostBoard = {
+            _bound: false,
+            _hoverKey: "",
+            _hoverSince: 0,
+            _lastClearAt: 0,
+            _activeArrow: null,
+            _lastClientPt: null,
+            _pieceCache: {},
+            _piecePending: new Set(),
+
+            ensureListener() {
+                if (this._bound) return;
+                this._bound = true;
+                const onMove = (ev) => {
+                    if (!ev.isTrusted || ev._sfSim) return;
+                    this._lastClientPt = { x: ev.clientX, y: ev.clientY };
+                    if (!settings.showGhostBoard || isSilentOn() || isStreamerHideOverlays() || isPuzzlePage()) {
+                        if (this._activeArrow) this.clear();
+                        return;
+                    }
+                    this.checkHover(ev.clientX, ev.clientY);
+                };
+                onMove._sfOwn = true;
+                window.addEventListener("mousemove", onMove, { capture: true, passive: true });
+            },
+
+            getDisplayedArrows() {
+                const out = [];
+                const seen = new Set();
+                const mpv = state.localMultiPV || {};
+                if (settings.showMultiBest && Array.isArray(MultiBest.cands) && MultiBest.cands.length) {
+                    const limit = getMultiBestCount();
+                    for (let i = 0; i < Math.min(MultiBest.cands.length, limit); i++) {
+                        const c = MultiBest.cands[i];
+                        if (!c?.move || c.move.length < 4) continue;
+                        const rankKey = (typeof c.rank === "number" ? c.rank : i) + 1;
+                        let pv = null;
+                        for (const p of Object.values(mpv)) {
+                            if (p?.move === c.move && p.pv) { pv = p.pv.split(" "); break; }
+                        }
+                        if (!pv && state.currentPV?.length && state.currentPV[0]?.slice(0, 4) === c.move.slice(0, 4)) {
+                            pv = state.currentPV.slice();
+                        }
+                        if (!pv) pv = [c.move];
+                        const k = c.move.slice(0, 4);
+                        if (!seen.has(k)) {
+                            seen.add(k);
+                            out.push({ move: c.move, pv, fen: MultiBest.fen || state.lastSentFEN || state.lastSeenFEN });
+                        }
+                    }
+                }
+                if (state.currentBestMove && state.currentBestMove.length >= 4 && settings.visualType !== "none") {
+                    const k = state.currentBestMove.slice(0, 4);
+                    if (!seen.has(k)) {
+                        const pv = (Array.isArray(state.currentPV) && state.currentPV.length) ? state.currentPV.slice() : [state.currentBestMove];
+                        out.push({ move: state.currentBestMove, pv, fen: state.lastSentFEN || state.lastSeenFEN });
+                    }
+                }
+                return out;
+            },
+
+            ptSegDist(px, py, x1, y1, x2, y2) {
+                const dx = x2 - x1, dy = y2 - y1;
+                const len2 = dx * dx + dy * dy;
+                if (len2 <= 1e-6) return Math.hypot(px - x1, py - y1);
+                const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2));
+                return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+            },
+
+            hitTestArrow(clientX, clientY) {
+                const boardEl = getActiveBoardEl();
+                if (!boardEl) return null;
+                const rect = boardEl.getBoundingClientRect();
+                if (!rect.width || !rect.height) return null;
+                if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return null;
+
+                const bx = ((clientX - rect.left) / rect.width) * 100;
+                const by = ((clientY - rect.top) / rect.height) * 100;
+                const flipped = isBoardFlipped(boardEl);
+                const toPct = (sq) => {
+                    const f = sq.charCodeAt(0) - 97, r = parseInt(sq[1], 10) - 1;
+                    return flipped ? { x: (7 - f) * 12.5 + 6.25, y: r * 12.5 + 6.25 } : { x: f * 12.5 + 6.25, y: (7 - r) * 12.5 + 6.25 };
+                };
+
+                const arrows = this.getDisplayedArrows();
+                let bestHit = null, bestDist = 4.4;
+                for (const arr of arrows) {
+                    const from = arr.move.slice(0, 2), to = arr.move.slice(2, 4);
+                    const s = toPct(from), e = toPct(to);
+                    const df = Math.abs(to.charCodeAt(0) - from.charCodeAt(0));
+                    const dr = Math.abs(parseInt(to[1], 10) - parseInt(from[1], 10));
+                    const isKn = (df === 1 && dr === 2) || (df === 2 && dr === 1);
+                    let d;
+                    if (isKn) {
+                        const elbow = (Math.abs(e.x - s.x) > Math.abs(e.y - s.y)) ? { x: e.x, y: s.y } : { x: s.x, y: e.y };
+                        d = Math.min(this.ptSegDist(bx, by, s.x, s.y, elbow.x, elbow.y), this.ptSegDist(bx, by, elbow.x, elbow.y, e.x, e.y));
+                    } else {
+                        d = this.ptSegDist(bx, by, s.x, s.y, e.x, e.y);
+                    }
+                    if (d < bestDist) {
+                        bestDist = d;
+                        bestHit = arr;
+                    }
+                }
+                return bestHit;
+            },
+
+            hitTestPieceSquare(clientX, clientY) {
+                const boardEl = getActiveBoardEl();
+                if (!boardEl) return null;
+                const rect = boardEl.getBoundingClientRect();
+                if (!rect.width || !rect.height) return null;
+                if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return null;
+                const col = Math.min(7, Math.max(0, Math.floor(((clientX - rect.left) / rect.width) * 8)));
+                const row = Math.min(7, Math.max(0, Math.floor(((clientY - rect.top) / rect.height) * 8)));
+                const flipped = isBoardFlipped(boardEl);
+                const f = flipped ? (7 - col) : col;
+                const r = flipped ? (row + 1) : (8 - row);
+                const sq = String.fromCharCode(97 + f) + r;
+                const fen = state.lastSeenFEN || sanitizeFEN(getRawBoardFEN());
+                if (!fen) return null;
+                const b64 = fenToBoard64(fen);
+                if (!b64) return null;
+                const side = (fen.split(" ")[1] || "w");
+                const idx = (8 - r) * 8 + f;
+                const ch = b64[idx];
+                if (!ch || ch === "." || (side === "w" ? ch !== ch.toUpperCase() : ch !== ch.toLowerCase())) return null;
+
+                const cKey = `${fen}|${sq}`;
+                if (this._pieceCache[cKey]) return { ...this._pieceCache[cKey], fen, sq };
+                if (this._noLegalSqKey === cKey) return null;
+
+                let legals = [];
+                try { legals = new ChessMini(fen).genLegalMoves().filter(m => m.from === sq); } catch (_) {}
+                if (!legals.length) { this._noLegalSqKey = cKey; return null; }
+
+
+                const mpv = state.localMultiPV || {};
+                for (const p of Object.values(mpv)) {
+                    if (p?.move && p.move.slice(0, 2) === sq) {
+                        const pv = p.pv ? p.pv.split(" ") : [p.move];
+                        return { move: p.move, pv, fen, sq };
+                    }
+                }
+                if (state.currentBestMove && state.currentBestMove.slice(0, 2) === sq) {
+                    const pv = (Array.isArray(state.currentPV) && state.currentPV.length) ? state.currentPV.slice() : [state.currentBestMove];
+                    return { move: state.currentBestMove, pv, fen, sq };
+                }
+
+                if (legals.length === 1) {
+                    const u = legals[0].from + legals[0].to + (legals[0].promotion || "");
+                    this._pieceCache[cKey] = { move: u, pv: [u] };
+                    return { move: u, pv: [u], fen, sq };
+                }
+
+                if (!this._piecePending.has(cKey)) {
+                    this.fetchPieceBest(fen, sq, legals, b64, side, cKey);
+                }
+                return null;
+            },
+
+            fetchPieceBest(fen, sq, legals, b64, side, cKey) {
+                this._piecePending.add(cKey);
+                const ucis = legals.map(m => m.from + m.to + (m.promotion || "")).slice(0, 28);
+                const saveAndDraw = (mv, pv) => {
+                    this._piecePending.delete(cKey);
+                    if (!mv) return;
+                    const keys = Object.keys(this._pieceCache);
+                    if (keys.length > 40) delete this._pieceCache[keys[0]];
+                    this._pieceCache[cKey] = { move: mv, pv: (Array.isArray(pv) && pv.length) ? pv : [mv] };
+                    if (this._lastClientPt && settings.showGhostBoard) {
+                        const re = this.hitTestPieceSquare(this._lastClientPt.x, this._lastClientPt.y);
+                        if (re && re.sq === sq && re.fen === fen) this.render(re);
+                    }
+                };
+                const pickHeuristic = () => {
+                    let bestU = ucis[0], bestSc = -1e9;
+                    for (const u of ucis) {
+                        const feat = analyzeMoveFeatures(u, b64, side, state.oppLastTo);
+                        let sc = feat.score || 0;
+                        const sim = simulateUciFen(fen, u);
+                        if (sim?.isCheckmate) sc += 5000;
+                        if (sc > bestSc) { bestSc = sc; bestU = u; }
+                    }
+                    return bestU;
+                };
+                if (state.graderReady && state.graderEngine && !state.graderSearching && !state._replayGradingActive && !state._precomputeGraderJob) {
+                    state.graderSearching = true;
+                    state._precomputeGraderJob = {
+                        resolve: (res) => saveAndDraw(res?.move || pickHeuristic(), res?.pv || null),
+                        cp1: null, cp2: null, pv: null
+                    };
+                    try {
+                        state.graderEngine.postMessage(`position fen ${fen}`);
+                        state.graderEngine.postMessage(`go depth 10 searchmoves ${ucis.join(" ")}`);
+                        return;
+                    } catch (_) {
+                        state.graderSearching = false;
+                        state._precomputeGraderJob = null;
+                    }
+                }
+                if (settings.engineMode === "cloud") {
+                    try {
+                        gmRequest({
+                            method: "POST", url: "https://chess-api.com/v1",
+                            headers: { "Content-Type": "application/json" },
+                            data: JSON.stringify({ fen, depth: 10, maxThinkingTime: 35, searchmoves: ucis.join(" "), taskId: Math.random().toString(36).slice(2) }),
+                            timeout: 1200,
+                            onload: (res) => {
+                                try {
+                                    const j = JSON.parse(res.responseText);
+                                    const it = Array.isArray(j) ? j[0] : j;
+                                    const mv = it?.move || it?.bestmove || null;
+                                    const cont = Array.isArray(it?.continuationArr) ? it.continuationArr : [];
+                                    saveAndDraw(mv || pickHeuristic(), cont.length ? (cont[0] === mv ? cont : [mv, ...cont]) : [mv]);
+                                } catch (_) { saveAndDraw(pickHeuristic(), null); }
+                            },
+                            onerror: () => saveAndDraw(pickHeuristic(), null),
+                            ontimeout: () => saveAndDraw(pickHeuristic(), null)
+                        });
+                        return;
+                    } catch (_) {}
+                }
+                saveAndDraw(pickHeuristic(), null);
+            },
+
+            checkHover(clientX, clientY) {
+                if (this._lastRawPt && Math.abs(clientX - this._lastRawPt.x) < 2 && Math.abs(clientY - this._lastRawPt.y) < 2) return;
+                this._lastRawPt = { x: clientX, y: clientY };
+                this._lastClientPt = { x: clientX, y: clientY };
+                if (this._hoverRaf) return;
+                this._hoverRaf = requestAnimationFrame(() => {
+                    this._hoverRaf = 0;
+                    const pt = this._lastClientPt;
+                    if (!pt || !settings.showGhostBoard || isSilentOn() || isStreamerHideOverlays() || isPuzzlePage()) return;
+                    this._runHoverCheck(pt.x, pt.y);
+                });
+            },
+
+            _runHoverCheck(clientX, clientY) {
+                const hit = this.hitTestArrow(clientX, clientY) || this.hitTestPieceSquare(clientX, clientY);
+
+                if (!hit || !hit.fen || !Array.isArray(hit.pv) || !hit.pv.length) {
+                    this._hoverKey = "";
+                    this._hoverSince = 0;
+                    if (this._activeArrow) this.clear();
+                    return;
+                }
+                const key = `${hit.fen}|${hit.move}|${settings.ghostBoardPlies}|${settings.ghostBoardOpacity}`;
+                if (this._activeArrow && this._hoverKey === key) {
+                    this.render(hit);
+                    return;
+                }
+                if (this._hoverKey !== key) {
+                    this._hoverKey = key;
+                    this._hoverSince = performance.now();
+                    if (this._activeArrow) {
+                        this.render(hit);
+                        return;
+                    }
+                    setTimeout(() => {
+                        if (this._hoverKey === key && this._lastClientPt) {
+                            const reHit = this.hitTestArrow(this._lastClientPt.x, this._lastClientPt.y) || this.hitTestPieceSquare(this._lastClientPt.x, this._lastClientPt.y);
+                            if (reHit && reHit.move === hit.move) this.render(reHit);
+                        }
+                    }, 65);
+                }
+            },
+
+            render(arrowObj) {
+                if (!settings.showGhostBoard || isSilentOn() || isStreamerHideOverlays() || isPuzzlePage()) {
+                    this.clear();
+                    return;
+                }
+                const boardEl = document.querySelector(CONFIG.BOARD_SEL);
+                if (!boardEl || !arrowObj?.fen) { this.clear(); return; }
+                const maxPlies = Math.min(6, Math.max(1, parseInt(settings.ghostBoardPlies, 10) || 4));
+                const curFlip = String(isBoardFlipped(boardEl));
+                const sig = `${arrowObj.fen}|${arrowObj.move}|${maxPlies}|${settings.ghostBoardOpacity}|${curFlip}`;
+                const existing = document.querySelector(".board-ghost-layer");
+                if (existing && boardEl.contains(existing) && existing.dataset.sig === sig) {
+                    this._activeArrow = arrowObj;
+                    return;
+                }
+
+                let cm;
+                try { cm = new ChessMini(arrowObj.fen); } catch (_) { this.clear(); return; }
+                const origB64 = fenToBoard64(arrowObj.fen);
+                if (!origB64) { this.clear(); return; }
+
+                let steps = 0;
+                let lastDestSq = "";
+                for (let i = 0; i < Math.min(arrowObj.pv.length, maxPlies); i++) {
+                    const u = arrowObj.pv[i];
+                    if (!u || u.length < 4 || !cm.moveUCI(u)) break;
+                    steps++;
+                    lastDestSq = u.slice(2, 4);
+                }
+                if (!steps) { this.clear(); return; }
+
+                this.clear();
+                this._activeArrow = arrowObj;
+                const afterB64 = cm.b;
+                const op = Math.min(0.92, Math.max(0.25, parseFloat(settings.ghostBoardOpacity) || 0.65));
+
+                const layer = document.createElement("div");
+                layer.className = "board-ghost-layer";
+                layer.dataset.sig = sig;
+                layer.style.cssText = "position:absolute; inset:0; width:100%; height:100%; pointer-events:none !important; z-index:225 !important;";
+
+                const sqName = (idx) => String.fromCharCode(97 + (idx % 8)) + (8 - Math.floor(idx / 8));
+                const flipped = isBoardFlipped(boardEl);
+
+                for (let idx = 0; idx < 64; idx++) {
+                    const origCh = origB64[idx];
+                    const nextCh = afterB64[idx];
+                    if (origCh === nextCh) continue;
+
+                    const alg = sqName(idx);
+                    const file = alg.charCodeAt(0) - 97, rank = parseInt(alg[1], 10) - 1;
+                    const leftPct = ((flipped ? (7 - file) : file) * 12.5) + "%";
+                    const topPct = ((flipped ? rank : (7 - rank)) * 12.5) + "%";
+
+                    const cell = document.createElement("div");
+                    cell.style.cssText = `position:absolute; left:${leftPct}; top:${topPct}; width:12.5%; height:12.5%; pointer-events:none !important; box-sizing:border-box; display:flex; align-items:center; justify-content:center;`;
+
+                    if (origCh !== ".") {
+                        const mask = document.createElement("div");
+                        mask.style.cssText = "position:absolute; inset:3px; border-radius:6px; background:rgba(12, 16, 22, 0.72); border:1.5px dashed rgba(139, 148, 158, 0.45); pointer-events:none;";
+                        cell.appendChild(mask);
+                    }
+
+                    if (nextCh !== "." && PIECE_SVGS[nextCh]) {
+                        const wrap = document.createElement("div");
+                        wrap.innerHTML = PIECE_SVGS[nextCh];
+                        wrap.style.cssText = `position:relative; width:88%; height:88%; opacity:${op}; filter:drop-shadow(0 0 7px rgba(88, 166, 255, 0.85)); pointer-events:none; z-index:2;`;
+                        const svg = wrap.querySelector("svg");
+                        if (svg) svg.style.cssText = "width:100%; height:100%; display:block;";
+                        cell.appendChild(wrap);
+
+                        if (alg === lastDestSq) {
+                            const tag = document.createElement("div");
+                            tag.textContent = `+${steps}`;
+                            tag.style.cssText = "position:absolute; bottom:2px; right:2px; padding:0 4px; border-radius:4px; background:rgba(13,17,23,0.88); color:#58a6ff; border:1px solid rgba(88,166,255,0.65); font-size:9px; font-weight:800; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; z-index:3;";
+                            cell.appendChild(tag);
+                        }
+                    }
+                    layer.appendChild(cell);
+                }
+                boardEl.appendChild(layer);
+            },
+
+            clear() {
+                this._activeArrow = null;
+                document.querySelectorAll(".board-ghost-layer").forEach(el => el.remove());
+            }
+        };
+
+        Object.assign(exports, {
+            GhostBoard
+        });
+    });
+
+    // --- module: visuals/eval-bar.js ---
+    __BC.define("visuals/eval-bar.js", function (module, exports, require) {
+        const { state } = require("core/state.js");
+        const { isCgSite, isSilentOn, isEvalBarOn, isBoardFlipped } = require("core/config.js");
+        const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
+        const { t } = require("i18n/index.js");
+
+        // --- TOGGLEABLE EVALUATION BAR ---
+        const injectEvalStyles = () => {
+            if (document.getElementById('real-eval-styles')) return;
+            const style = document.createElement('style');
+            style.id = 'real-eval-styles';
+            style.innerHTML = `
+                /* Chess.com: CSS Grid inside original board slot (left eval bar + square board) */
+                .board-layout-chessboard.sf-cc-eval-host {
+                    display: grid !important;
+                    width: 100% !important;
+                    max-width: 100% !important;
+                    height: var(--sf-cc-eval-h, auto) !important;
+                    min-height: 0 !important;
+                    grid-template-columns: [evaluation] 28px [pieces] 0 [board] minmax(0, 1fr) [board-controls] var(--boardControlsWidth, auto) !important;
+                    grid-template-rows: auto !important;
+                    column-gap: 0 !important;
+                    align-items: start !important;
+                    align-content: start !important;
+                    justify-items: start !important;
+                    margin-left: 0 !important;
+                    margin-right: 0 !important;
+                    padding-left: 0 !important;
+                    padding-right: 0 !important;
+                    box-sizing: border-box !important;
+                    overflow: hidden !important;
+                }
+                .board-layout-chessboard.sf-cc-eval-host > chess-board,
+                .board-layout-chessboard.sf-cc-eval-host > wc-chess-board,
+                .board-layout-chessboard.sf-cc-eval-host > :not(#custom-eval-wrapper):not(#board-layout-evaluation):not(#board-layout-pieces):not(#board-layout-controls):not(.board-layout-controls) {
+                    grid-column: board !important;
+                    grid-row: 1 !important;
+                    width: 100% !important;
+                    max-width: 100% !important;
+                    height: auto !important;
+                    aspect-ratio: 1 / 1 !important;
+                    margin: 0 !important;
+                    justify-self: start !important;
+                    align-self: start !important;
+                    min-width: 0 !important;
+                    overflow: hidden !important;
+                }
+                /* Hide any native Chess.com evaluation bar so it cannot cover our bar */
+                .board-layout-chessboard.sf-cc-eval-host #board-layout-evaluation,
+                .board-layout-chessboard.sf-cc-eval-host .board-layout-evaluation:not(#custom-eval-wrapper) {
+                    display: none !important;
+                }
+                .board-layout-chessboard.sf-cc-eval-host > #custom-eval-wrapper {
+                    grid-column: evaluation !important;
+                    grid-row: 1 !important;
+                    display: flex !important;
+                    align-items: stretch !important;
+                    align-self: start !important;
+                    width: 22px !important;
+                    min-width: 0 !important;
+                    margin: 0 6px 0 0 !important;
+                    height: var(--sf-cc-eval-h, 100%) !important;
+                    min-height: 0 !important;
+                    z-index: 50 !important;
+                    position: relative !important;
+                }
+                .board-layout-chessboard.sf-cc-eval-host > #board-layout-controls,
+                .board-layout-chessboard.sf-cc-eval-host > .board-layout-controls {
+                    align-self: start !important;
+                    height: var(--sf-cc-eval-h, auto) !important;
+                    max-height: var(--sf-cc-eval-h, none) !important;
+                }
+                /* Lichess: CSS Grid inside original board slot (left eval bar + square board) */
+                .sf-cg-eval-host {
+                    display: grid !important;
+                    grid-template-columns: 22px minmax(0, 1fr) !important;
+                    grid-template-rows: auto !important;
+                    column-gap: 6px !important;
+                    align-items: start !important;
+                    align-content: start !important;
+                    height: auto !important;
+                    box-sizing: border-box !important;
+                    padding: 0 !important;
+                    overflow: visible !important;
+                }
+                .sf-cg-eval-host > #custom-eval-wrapper.sf-cg-eval {
+                    grid-column: 1 !important;
+                    grid-row: 1 !important;
+                    position: relative !important;
+                    inset: auto !important;
+                    width: 100% !important;
+                    min-width: 0 !important;
+                    height: var(--sf-cg-eval-h, auto) !important;
+                    align-self: stretch !important;
+                    margin: 0 !important;
+                    z-index: 50 !important;
+                }
+                .sf-cg-eval-host > .cg-wrap {
+                    grid-column: 2 !important;
+                    grid-row: 1 !important;
+                    position: relative !important;
+                    inset: auto !important;
+                    width: 100% !important;
+                    max-width: 100% !important;
+                    height: auto !important;
+                    aspect-ratio: 1 / 1 !important;
+                    min-width: 0 !important;
+                    overflow: visible !important;
+                }
+                @media (max-width: 799px) {
+                    .sf-cg-eval-host {
+                        grid-template-columns: 14px minmax(0, 1fr) !important;
+                        column-gap: 4px !important;
+                    }
+                }
+                /* Bar */
+                #custom-eval-wrapper .sf-eval-bar {
+                    display: block !important;
+                    position: absolute !important;
+                    top: 0 !important;
+                    left: 0 !important;
+                    right: 0 !important;
+                    bottom: 0 !important;
+                    width: 100% !important;
+                    height: 100% !important;
+                    border-radius: 4px !important;
+                    overflow: hidden !important;
+                    background: #262421 !important;
+                    box-shadow: 0 2px 10px rgba(0,0,0,0.35);
+                    user-select: none;
+                }
+                /* Score label */
+                #custom-eval-wrapper .sf-eval-score {
+                    display: block !important;
+                    position: absolute !important;
+                    left: 0; right: 0;
+                    text-align: center;
+                    font-weight: 800;
+                    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+                    font-size: 9px;
+                    line-height: 1.2;
+                    letter-spacing: -0.04em;
+                    padding: 0 1px;
+                    z-index: 3 !important;
+                    pointer-events: none;
+                    transition: top 0.35s ease, bottom 0.35s ease, color 0.2s ease;
+                    text-rendering: geometricPrecision;
+                    -webkit-font-smoothing: antialiased;
+                    -moz-osx-font-smoothing: grayscale;
+                    transform: translateZ(0);
+                }
+                #custom-eval-wrapper .sf-eval-dark  { color: #262421 !important; }
+                #custom-eval-wrapper .sf-eval-light { color: #ffffff !important; }
+                /* Fill layers */
+                #custom-eval-wrapper .sf-eval-fill {
+                    display: block !important;
+                    position: relative !important;
+                    width: 100% !important;
+                    height: 100% !important;
+                    overflow: hidden !important;
+                }
+                #custom-eval-wrapper .sf-eval-color {
+                    display: block !important;
+                    position: absolute !important;
+                    top: 0; left: 0;
+                    width: 100% !important;
+                    height: 100% !important;
+                    transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+                    will-change: transform;
+                }
+                #custom-eval-wrapper .sf-eval-black { background: #262421 !important; }
+                #custom-eval-wrapper .sf-eval-draw  { background: #9e9e9e !important; transform: translate3d(0px, 100%, 0px); }
+                #custom-eval-wrapper .sf-eval-white { background: #ffffff !important; }
+                /* Flip the bar when playing as black */
+                #custom-eval-wrapper .sf-eval-bar.sf-eval-flipped {
+                    transform: scaleY(-1);
+                }
+                /* Counter-rotate the label so text stays upright and readable */
+                #custom-eval-wrapper .sf-eval-bar.sf-eval-flipped .sf-eval-score {
+                    transform: scaleY(-1);
+                }
+                @media (max-width: 960px) {
+                    .board-layout-chessboard.sf-cc-eval-host {
+                        grid-template-columns: [evaluation] 16px [pieces] 0 [board] minmax(0, 1fr) [board-controls] var(--boardControlsWidth, auto) !important;
+                    }
+                    .board-layout-chessboard.sf-cc-eval-host > #custom-eval-wrapper {
+                        width: 12px !important;
+                        margin: 0 4px 0 0 !important;
+                    }
+                    #custom-eval-wrapper .sf-eval-score {
+                        font-size: 7px !important;
+                    }
+                }
+                @media (max-width: 540px) {
+                    .board-layout-chessboard.sf-cc-eval-host {
+                        grid-template-columns: [evaluation] 13px [pieces] 0 [board] minmax(0, 1fr) [board-controls] var(--boardControlsWidth, auto) !important;
+                    }
+                    .board-layout-chessboard.sf-cc-eval-host > #custom-eval-wrapper {
+                        width: 10px !important;
+                        margin: 0 3px 0 0 !important;
+                    }
+                    #custom-eval-wrapper .sf-eval-score {
+                        font-size: 6.5px !important;
+                    }
+                }
+            `;
+            document.head.appendChild(style);
+        };
+
+        const EvalBar = {
+            el: null, whiteFill: null, scoreAbbr: null, barInner: null, _resizeBound: false, _ro: null, _roTarget: null, _hasActiveDom: false,
+
+            ensureObserver: (targetEl) => {
+                if (!targetEl || EvalBar._roTarget === targetEl) return;
+                if (EvalBar._ro) { try { EvalBar._ro.disconnect(); } catch (_) {} }
+                EvalBar._roTarget = targetEl;
+                if (typeof ResizeObserver === "function") {
+                    EvalBar._ro = new ResizeObserver(() => {
+                        if (EvalBar.el && EvalBar.el.isConnected) EvalBar.syncLayout();
+                    });
+                    EvalBar._ro.observe(targetEl);
+                }
+            },
+
+            syncLayout: () => {
+                if (!isEvalBarOn() || isSilentOn() || isStreamerHideOverlays()) { EvalBar.destroy(); return; }
+                EvalBar._lastSyncAt = performance.now();
+                if (!EvalBar._resizeBound) {
+                    EvalBar._resizeBound = true;
+                    window.addEventListener('resize', () => {
+                        if (EvalBar.el && EvalBar.el.isConnected) EvalBar.syncLayout();
+                    });
+                }
+                if (isCgSite()) {
+                    const cgBoardWrap = document.querySelector('.round__app__board, .puzzle__board, .puz-board, .storm__board, .racer__board');
+                    if (!cgBoardWrap) return;
+                    EvalBar._hasActiveDom = true;
+                    if (!cgBoardWrap.classList.contains('sf-cg-eval-host')) {
+                        cgBoardWrap.classList.add('sf-cg-eval-host');
+                        try { window.dispatchEvent(new Event('resize')); } catch (_) {}
+                    }
+                    const cgCont = cgBoardWrap.querySelector('cg-container');
+                    if (cgCont) EvalBar.ensureObserver(cgCont);
+                    const h = cgCont?.offsetHeight;
+                    if (h > 0) {
+                        const val = h + 'px';
+                        if (cgBoardWrap.style.getPropertyValue('--sf-cg-eval-h') !== val) {
+                            cgBoardWrap.style.setProperty('--sf-cg-eval-h', val);
+                        }
+                    }
+                } else {
+                    const boardLayout = document.querySelector('.board-layout-chessboard');
+                    if (!boardLayout) return;
+                    EvalBar._hasActiveDom = true;
+                    if (!boardLayout.classList.contains('sf-cc-eval-host')) {
+                        boardLayout.classList.add('sf-cc-eval-host');
+                    }
+                    const bEl = boardLayout.querySelector('chess-board, wc-chess-board');
+                    if (bEl) EvalBar.ensureObserver(bEl);
+                    const h = bEl?.offsetHeight;
+                    if (h > 0) {
+                        const val = h + 'px';
+                        if (boardLayout.style.getPropertyValue('--sf-cc-eval-h') !== val) {
+                            boardLayout.style.setProperty('--sf-cc-eval-h', val);
+                        }
+                    }
+                }
+            },
+
+            create: () => {
+                if (!isEvalBarOn() || isSilentOn() || isStreamerHideOverlays()) { EvalBar.destroy(); return; }
+                if (EvalBar.el && EvalBar.el.isConnected && EvalBar.whiteFill) {
+                    if ((performance.now() - (EvalBar._lastSyncAt || 0)) >= 1200) EvalBar.syncLayout();
+                    return;
+                }
+
+                injectEvalStyles();
+
+                const cgBoardWrap = isCgSite() ? document.querySelector('.round__app__board, .puzzle__board, .puz-board, .storm__board, .racer__board') : null;
+                const boardLayout = cgBoardWrap || document.querySelector('.board-layout-chessboard');
+                if (!boardLayout) return;
+                if (cgBoardWrap) {
+                    cgBoardWrap.classList.add('sf-cg-eval-host');
+                    const mainEl = document.querySelector('main.round, main.puzzle, .racer-app, .storm-app, main.storm, main.racer');
+                    if (mainEl) mainEl.classList.add('with-cg-eval');
+                } else {
+                    boardLayout.classList.add('sf-cc-eval-host');
+                }
+
+                // If already built, just re-bind refs and ensure visible
+                const existing = document.getElementById('custom-eval-wrapper');
+                if (existing) {
+                    existing.style.display = 'flex';
+                    EvalBar.el = existing;
+                    EvalBar.barInner = existing.querySelector('.sf-eval-bar');
+                    EvalBar.whiteFill = existing.querySelector('.sf-eval-white');
+                    EvalBar.scoreAbbr = existing.querySelector('.sf-eval-score');
+                    EvalBar.syncLayout();
+                    return;
+                }
+
+                const wrapper = document.createElement('div');
+                wrapper.id = 'custom-eval-wrapper';
+                wrapper.className = cgBoardWrap ? 'sf-eval-wrapper sf-cg-eval' : 'sf-eval-wrapper';
+                wrapper.style.cssText = 'display:flex; align-items:stretch; align-self:stretch; min-height:0; position:relative; z-index:50;';
+                wrapper.innerHTML = `
+                    <div class="sf-eval-bar">
+                        <span class="sf-eval-score sf-eval-dark" style="bottom:8px;">0.0</span>
+                        <div class="sf-eval-fill">
+                            <div class="sf-eval-color sf-eval-black"></div>
+                            <div class="sf-eval-color sf-eval-draw"></div>
+                            <div class="sf-eval-color sf-eval-white" style="transform:translate3d(0px,50%,0px);"></div>
+                        </div>
+                    </div>
+                `;
+                boardLayout.prepend(wrapper);
+                EvalBar.el = wrapper;
+                EvalBar.barInner = wrapper.querySelector('.sf-eval-bar');
+                EvalBar.whiteFill = wrapper.querySelector('.sf-eval-white');
+                EvalBar.scoreAbbr = wrapper.querySelector('.sf-eval-score');
+                EvalBar.syncLayout();
+            },
+
+            destroy: () => {
+                if (!EvalBar._hasActiveDom && !EvalBar.el && !document.getElementById('custom-eval-wrapper')) return;
+                EvalBar._hasActiveDom = false;
+                if (EvalBar._ro) { try { EvalBar._ro.disconnect(); } catch (_) {} EvalBar._ro = null; EvalBar._roTarget = null; }
+                const hadCgHost = document.querySelector('.sf-cg-eval-host') !== null;
+
+                document.querySelectorAll('main.with-cg-eval').forEach(el => el.classList.remove('with-cg-eval'));
+                document.querySelectorAll('.sf-cg-eval-host').forEach(el => {
+                    el.classList.remove('sf-cg-eval-host');
+                    el.style.removeProperty('--sf-eval-bar-w');
+                    el.style.removeProperty('--sf-eval-gutter');
+                    el.style.removeProperty('--sf-eval-h');
+                    el.style.removeProperty('--sf-cg-eval-h');
+                    el.style.height = '';
+                    el.style.maxWidth = '';
+                });
+                const boardLayout = document.querySelector('.board-layout-chessboard');
+                if (boardLayout) {
+                    boardLayout.classList.remove('sf-cc-eval-host');
+                    boardLayout.style.removeProperty('--sf-cc-eval-h');
+                    boardLayout.style.removeProperty('--sf-cc-bar-w');
+                    boardLayout.style.removeProperty('--sf-cc-gap');
+                    boardLayout.style.removeProperty('--sf-cc-eval-col');
+                    boardLayout.style.removeProperty('--sf-cc-board-col');
+                    boardLayout.style.width = '';
+                    boardLayout.style.height = '';
+                    boardLayout.style.maxWidth = '';
+                    const bEl = boardLayout.querySelector('chess-board, wc-chess-board');
+                    if (bEl) { bEl.style.transform = ''; bEl.style.transformOrigin = ''; }
+                }
+                document.querySelectorAll('.round__app__board cg-container, .puzzle__board cg-container, .puz-board cg-container, .storm__board cg-container, .racer__board cg-container').forEach(el => {
+                    el.style.transform = '';
+                    el.style.transformOrigin = '';
+                });
+                document.querySelectorAll('.round__app__board .cg-wrap, .puzzle__board .cg-wrap, .puz-board .cg-wrap, .storm__board .cg-wrap, .racer__board .cg-wrap').forEach(el => {
+                    el.style.width = '';
+                    el.style.height = '';
+                });
+                const existing = document.getElementById('custom-eval-wrapper');
+                if (existing) existing.style.display = 'none';
+                EvalBar.el = null; EvalBar.barInner = null;
+                EvalBar.whiteFill = null; EvalBar.scoreAbbr = null;
+                const styleEl = document.getElementById('real-eval-styles');
+                if (styleEl) styleEl.remove();
+                if (hadCgHost) {
+                    try { window.dispatchEvent(new Event('resize')); } catch (_) {}
+                }
+            },
+
+            update: (evalScore, mate) => {
+                if (!isEvalBarOn() || isSilentOn() || isStreamerHideOverlays()) { EvalBar.destroy(); return; }
+                if (!EvalBar.el || !EvalBar.whiteFill) EvalBar.create();
+                else EvalBar.syncLayout();
+                if (!EvalBar.whiteFill || !EvalBar.scoreAbbr) return;
+
+                const playingAsBlack = (state.playingAs === 2) || isBoardFlipped(state.board);
+                if (EvalBar.barInner) {
+                    if (playingAsBlack) EvalBar.barInner.classList.add('sf-eval-flipped');
+                    else EvalBar.barInner.classList.remove('sf-eval-flipped');
+                }
+
+                let percentage = 50, displayScore = '0.0';
+                if (mate !== null && mate !== undefined && mate !== 0) {
+                    const m = parseInt(mate, 10);
+                    displayScore = (Math.abs(m) >= 999 ? 'M0' : 'M' + Math.abs(m));
+                    percentage = m > 0 ? 0 : 100;
+                } else if (evalScore !== null && evalScore !== undefined) {
+                    const ev = parseFloat(evalScore);
+                    displayScore = Math.abs(ev) >= 10 ? Math.round(ev).toString() : ev.toFixed(1);
+                    if (ev > 0 && displayScore !== '0.0') displayScore = '+' + displayScore;
+                    percentage = 50 - (Math.atan(ev / 2.5) / (Math.PI / 2) * 50);
+                    percentage = Math.max(5, Math.min(95, percentage));
+                }
+
+                EvalBar.whiteFill.style.transform = `translate3d(0px,${percentage.toFixed(2)}%,0px)`;
+                EvalBar.scoreAbbr.innerText = displayScore;
+
+                const whiteIsBigger = percentage <= 50;
+                if (whiteIsBigger) {
+                    EvalBar.scoreAbbr.className = 'sf-eval-score sf-eval-dark';
+                    EvalBar.scoreAbbr.style.bottom = '8px';
+                    EvalBar.scoreAbbr.style.top = '';
+                } else {
+                    EvalBar.scoreAbbr.className = 'sf-eval-score sf-eval-light';
+                    EvalBar.scoreAbbr.style.top = '8px';
+                    EvalBar.scoreAbbr.style.bottom = '';
+                }
+            },
+
+            reset: () => {
+                if (!EvalBar.whiteFill) return;
+                EvalBar.whiteFill.style.transform = 'translate3d(0px,50%,0px)';
+                if (EvalBar.scoreAbbr) {
+                    EvalBar.scoreAbbr.innerText = '0.0';
+                    EvalBar.scoreAbbr.className = 'sf-eval-score sf-eval-dark';
+                    EvalBar.scoreAbbr.style.bottom = '8px';
+                    EvalBar.scoreAbbr.style.top = '';
+                }
+            }
+        };
+
+        // --- EVAL STATUS LOGIC ---
+        function getEvalStatusData(val, isMate) {
+            const pa = state.playingAs || (isBoardFlipped(state.board) ? 2 : 1);
+            let relativeScore = (pa === 2) ? -val : val;
+            if (isMate) {
+                if (relativeScore > 0) return { text: t("evalWinMate"), color: "#2ea043" };
+                return { text: t("evalLoseMate"), color: "#f85149" };
+            }
+            if (relativeScore > 2.5) return { text: t("evalDecisiveWin"), color: "#2ea043" };
+            if (relativeScore > 1.2) return { text: t("evalClearAdv"), color: "#3fb950" };
+            if (relativeScore > 0.3) return { text: t("evalSlightAdv"), color: "#7ee787" };
+            if (relativeScore >= -0.3) return { text: t("evalEqual"), color: "#8b949e" };
+            if (relativeScore >= -1.2) return { text: t("evalSlightDis"), color: "#ffa657" };
+            if (relativeScore >= -2.5) return { text: t("evalClearDis"), color: "#ff7b72" };
+            return { text: t("evalDecisiveDis"), color: "#f85149" };
+        }
+
+        Object.assign(exports, {
+            injectEvalStyles,
+            EvalBar,
+            getEvalStatusData
+        });
+    });
+
+})();
