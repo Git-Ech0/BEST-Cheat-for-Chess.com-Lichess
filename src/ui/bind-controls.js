@@ -16,7 +16,7 @@ const { EvalBar } = require("../visuals/eval-bar.js");
 const { sendEngineInitCommands } = require("../engines/engine-core.js");
 const { destroyGraderEngine, initGraderEngine, enqueueGraderFen } = require("../engines/grader.js");
 const { loadLocalEngine, cancelLocalDownload } = require("../engines/loader.js");
-const { getAutoSkillBounds } = require("../analysis/human-gradient.js");
+const { getAutoSkillBounds, getAutoSkillRange } = require("../analysis/human-gradient.js");
 const { analyze, updateCalculatedDelay, isUserTurn, triggerAutoMove } = require("../analysis/dispatch.js");
 const { cancelHoverMove, tryPremoveMove } = require("../automation/hover-premove.js");
 const { cancelOppTurnPrecompute } = require("../automation/precompute.js");
@@ -446,17 +446,13 @@ function bindMainControls(shadow) {
     bindFocusRange(state.ui.inpFocusSim, state.ui.lblFocusSim, "focusSimplify", 0, 100);
     bindFocusRange(state.ui.inpFocusTol, state.ui.lblFocusTol, "focusTolerance", 10, 100);
 
-    const AS_MIN_GAP = 50;
     const renderAutoSkillSlider = (syncNums = true) => {
-        const { floor, ceil } = getAutoSkillBounds();
-        const mn = Math.min(ceil - AS_MIN_GAP, Math.max(floor, parseInt(settings.autoSkillMin, 10) || 1000));
-        const mx = Math.min(ceil, Math.max(mn + AS_MIN_GAP, parseInt(settings.autoSkillMax, 10) || Math.min(ceil, 2400)));
-        const av = Math.min(mx, Math.max(mn, parseInt(settings.autoSkillAvg, 10) || 1600));
+        const { floor, ceil, minE: mn, maxE: mx, avgE: av } = getAutoSkillRange();
         settings.autoSkillMin = mn; settings.autoSkillMax = mx; settings.autoSkillAvg = av;
 
         if (syncNums) {
-            if (state.ui.inpAutoSkillMin) { state.ui.inpAutoSkillMin.min = floor; state.ui.inpAutoSkillMin.max = ceil - AS_MIN_GAP; state.ui.inpAutoSkillMin.value = mn; }
-            if (state.ui.inpAutoSkillMax) { state.ui.inpAutoSkillMax.min = floor + AS_MIN_GAP; state.ui.inpAutoSkillMax.max = ceil; state.ui.inpAutoSkillMax.value = mx; }
+            if (state.ui.inpAutoSkillMin) { state.ui.inpAutoSkillMin.min = floor; state.ui.inpAutoSkillMin.max = ceil; state.ui.inpAutoSkillMin.value = mn; }
+            if (state.ui.inpAutoSkillMax) { state.ui.inpAutoSkillMax.min = floor; state.ui.inpAutoSkillMax.max = ceil; state.ui.inpAutoSkillMax.value = mx; }
             if (state.ui.inpAutoSkillAvg) { state.ui.inpAutoSkillAvg.min = floor; state.ui.inpAutoSkillAvg.max = ceil; state.ui.inpAutoSkillAvg.value = av; }
         }
         const span = Math.max(1, ceil - floor);
@@ -528,7 +524,7 @@ function bindMainControls(shadow) {
             const { floor } = getAutoSkillBounds();
             const raw = parseInt(e.target.value, 10);
             if (!Number.isNaN(raw)) {
-                settings.autoSkillMin = Math.min(settings.autoSkillMax - AS_MIN_GAP, Math.max(floor, raw));
+                settings.autoSkillMin = Math.min(settings.autoSkillMax, Math.max(floor, raw));
                 if (settings.autoSkillAvg < settings.autoSkillMin) settings.autoSkillAvg = settings.autoSkillMin;
             }
             renderAutoSkillSlider(true);
@@ -540,7 +536,7 @@ function bindMainControls(shadow) {
             const { ceil } = getAutoSkillBounds();
             const raw = parseInt(e.target.value, 10);
             if (!Number.isNaN(raw)) {
-                settings.autoSkillMax = Math.min(ceil, Math.max(settings.autoSkillMin + AS_MIN_GAP, raw));
+                settings.autoSkillMax = Math.min(ceil, Math.max(settings.autoSkillMin, raw));
                 if (settings.autoSkillAvg > settings.autoSkillMax) settings.autoSkillAvg = settings.autoSkillMax;
             }
             renderAutoSkillSlider(true);
@@ -558,11 +554,15 @@ function bindMainControls(shadow) {
         const applyDualVal = (clientX) => {
             const { floor, ceil } = getAutoSkillBounds();
             const elo = clientXToElo(clientX);
+            if (dualWhich === "both") {
+                if (elo === settings.autoSkillMin) return;
+                dualWhich = elo < settings.autoSkillMin ? "min" : "max";
+            }
             if (dualWhich === "min") {
-                settings.autoSkillMin = Math.min(settings.autoSkillMax - AS_MIN_GAP, Math.max(floor, elo));
+                settings.autoSkillMin = Math.min(settings.autoSkillMax, Math.max(floor, elo));
                 if (settings.autoSkillAvg < settings.autoSkillMin) settings.autoSkillAvg = settings.autoSkillMin;
             } else {
-                settings.autoSkillMax = Math.min(ceil, Math.max(settings.autoSkillMin + AS_MIN_GAP, elo));
+                settings.autoSkillMax = Math.min(ceil, Math.max(settings.autoSkillMin, elo));
                 if (settings.autoSkillAvg > settings.autoSkillMax) settings.autoSkillAvg = settings.autoSkillMax;
             }
             renderAutoSkillSlider(true);
@@ -570,13 +570,13 @@ function bindMainControls(shadow) {
         };
         if (state.ui.autoSkillDotMin) {
             bindUnifiedDrag(state.ui.autoSkillDotMin,
-                (e, pt) => { e.stopPropagation(); dualWhich = "min"; applyDualVal(pt.x); },
+                (e, pt) => { e.stopPropagation(); dualWhich = settings.autoSkillMin === settings.autoSkillMax ? "both" : "min"; applyDualVal(pt.x); },
                 (mv, pt) => applyDualVal(pt.x)
             );
         }
         if (state.ui.autoSkillDotMax) {
             bindUnifiedDrag(state.ui.autoSkillDotMax,
-                (e, pt) => { e.stopPropagation(); dualWhich = "max"; applyDualVal(pt.x); },
+                (e, pt) => { e.stopPropagation(); dualWhich = settings.autoSkillMin === settings.autoSkillMax ? "both" : "max"; applyDualVal(pt.x); },
                 (mv, pt) => applyDualVal(pt.x)
             );
         }
@@ -584,7 +584,8 @@ function bindMainControls(shadow) {
             (e, pt) => {
                 e.stopPropagation();
                 const elo = clientXToElo(pt.x);
-                dualWhich = Math.abs(elo - settings.autoSkillMin) <= Math.abs(elo - settings.autoSkillMax) ? "min" : "max";
+                dualWhich = settings.autoSkillMin === settings.autoSkillMax ? "both" :
+                    (Math.abs(elo - settings.autoSkillMin) <= Math.abs(elo - settings.autoSkillMax) ? "min" : "max");
                 applyDualVal(pt.x);
             },
             (mv, pt) => applyDualVal(pt.x)

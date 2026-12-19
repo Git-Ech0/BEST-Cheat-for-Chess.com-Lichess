@@ -528,11 +528,18 @@
             return getLatestEvalForYou(fen);
         }
 
-        function computeAutoSkillElo(evalForYou = 0) {
+        function getAutoSkillRange() {
             const { floor, ceil } = getAutoSkillBounds();
-            const minE = Math.min(ceil - 50, Math.max(floor, parseInt(settings.autoSkillMin, 10) || 1000));
-            const maxE = Math.min(ceil, Math.max(minE + 50, parseInt(settings.autoSkillMax, 10) || Math.min(ceil, 2400)));
+            const minE = Math.min(ceil, Math.max(floor, parseInt(settings.autoSkillMin, 10) || 1000));
+            const maxE = Math.min(ceil, Math.max(minE, parseInt(settings.autoSkillMax, 10) || Math.min(ceil, 2400)));
             const avgE = Math.min(maxE, Math.max(minE, parseInt(settings.autoSkillAvg, 10) || 1600));
+            return { floor, ceil, minE, maxE, avgE };
+        }
+
+        function computeAutoSkillElo(evalForYou = 0) {
+            const { minE, maxE, avgE } = getAutoSkillRange();
+            // A collapsed range is a fixed setting, not a division-by-zero case.
+            if (minE === maxE) return minE;
 
             const ev = Number.isFinite(evalForYou) ? Math.max(-7, Math.min(7, evalForYou)) : 0;
             const u = Math.max(0, Math.min(1, (-ev + 7) / 14));
@@ -1581,6 +1588,7 @@
             computePositionLandscape,
             computeAestheticSuspicion,
             getAutoSkillBounds,
+            getAutoSkillRange,
             getLatestEvalForYou,
             getEvalForYouFromPV,
             computeAutoSkillElo,
@@ -2614,7 +2622,7 @@
         const { EvalBar, getEvalStatusData } = require("visuals/eval-bar.js");
         const { setEngineStatus, sendEngineInitCommands, revokeEngineBlobUrls, isWasmCspError, getEffectiveLocalModelId, recoverLocalEngineCrash } = require("engines/engine-core.js");
         const { readCache, deleteCache, isValidBinaryPayload, registerLocalDlHandle, xhrBinary, updateProgressUI } = require("engines/cache-download.js");
-        const { initGraderEngine, pumpGraderQueue, seeCapture } = require("engines/grader.js");
+        const { initGraderEngine, pumpGraderQueue } = require("engines/grader.js");
         const { loadLocalEngine } = require("engines/loader.js");
         const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, computeOpponentFingerprint, computePositionLandscape, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, eloToHumanPreset, pickAutoSkillMove, computeHumanTiming, computeHumanGradientDecision, avoidUnnecessaryRepetition, pickMaiaCandidate } = require("analysis/human-gradient.js");
         const { prepareCloudHumanContext } = require("analysis/cloud-apis.js");
@@ -3244,38 +3252,9 @@
                     const cands = Array.isArray(res.candidates) ? res.candidates : [];
                     const sideToMove = (state.lastSentFEN?.split(" ")[1]) || "w";
                     let winMover = (typeof res.winProbability === "number") ? res.winProbability : 0.5;
-                    const cpMoverEst = Math.round((-Math.log(1 / Math.min(0.99, Math.max(0.01, winMover)) - 1) / 0.368208) * 100);
-                    const b64Maia = fenToBoard64(state.lastSentFEN);
-                    let filteredMaiaCands = cands;
-                    if (b64Maia && cands.length > 1) {
-                        const ourKIdxM = b64Maia.indexOf(sideToMove === "w" ? "K" : "k");
-                        const inCheckM = ourKIdxM >= 0 && isAttackedBy(b64Maia, ourKIdxM, sideToMove !== "w");
-                        const isBacktrackShuttle = (uci) => {
-                            if (!uci || uci.length < 4) return false;
-                            const fr = uci.slice(0, 2), to = uci.slice(2, 4);
-                            const feat = analyzeMoveFeatures(uci, b64Maia, sideToMove, state.oppLastTo);
-                            if (feat.isCapture || feat.givesCheck || inCheckM) return false;
-                            const fIdx = (8 - parseInt(fr[1], 10)) * 8 + (fr.charCodeAt(0) - 97);
-                            if (fIdx >= 0 && fIdx < 64 && seeCapture(b64Maia, fIdx, sideToMove !== "w") > 0) return false;
-                            if (state.lastOurFrom && state.lastOurTo && fr === state.lastOurTo && to === state.lastOurFrom) return true;
-                            const recU = Array.isArray(state.recentOurUcis) ? state.recentOurUcis.slice(-3) : [];
-                            return recU.some(pu => pu && pu.slice(0, 2) === to && pu.slice(2, 4) === fr);
-                        };
-                        let pool = cands;
-                        if (cpMoverEst >= -90) {
-                            const nonRep2 = pool.filter(c => c?.uci && analyzeMoveFeatures(c.uci, b64Maia, sideToMove, state.oppLastTo).repCount < 2);
-                            if (nonRep2.length) {
-                                const nonRep1 = nonRep2.filter(c => analyzeMoveFeatures(c.uci, b64Maia, sideToMove, state.oppLastTo).repCount === 0);
-                                pool = (nonRep1.length && (nonRep1[0].probability || 0) >= 0.08) ? nonRep1 : nonRep2;
-                            }
-                        }
-                        const nonShuttle = pool.filter(c => c?.uci && !isBacktrackShuttle(c.uci));
-                        if (nonShuttle.length && (nonShuttle[0].probability || 0) >= Math.max(0.04, (pool[0]?.probability || 0) * 0.22)) {
-                            pool = nonShuttle;
-                        }
-                        filteredMaiaCands = pool;
-                    }
-                    const picked = pickMaiaCandidate(filteredMaiaCands, settings.localMaiaTemp, settings.localMaiaTopP) || (res.bestMove ? { uci: res.bestMove, probability: 1 } : null);
+                    // Honor the documented temperature/top-p settings. A reversal alone
+                    // does not establish that a candidate is an invalid repetition.
+                    const picked = pickMaiaCandidate(cands, settings.localMaiaTemp, settings.localMaiaTopP) || (res.bestMove ? { uci: res.bestMove, probability: 1 } : null);
                     const chosenMove = picked?.uci || res.bestMove;
                     if (!chosenMove) {
                         state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Done", "None");

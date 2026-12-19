@@ -165,9 +165,9 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                         <input type="number" id="inpAutoSkillAvg" min="600" max="3190" step="10" value="${settings.autoSkillAvg}" style="width:48px; height:22px; padding:1px 3px; font-size:11px;">
                     </div>
                     <div style="display:flex; align-items:center; gap:3px;">
-                        <input type="number" id="inpAutoSkillMin" min="600" max="3140" step="10" value="${settings.autoSkillMin}" style="width:46px; height:22px; padding:1px 3px; font-size:11px;">
+                        <input type="number" id="inpAutoSkillMin" min="600" max="3190" step="10" value="${settings.autoSkillMin}" style="width:46px; height:22px; padding:1px 3px; font-size:11px;">
                         <span style="color:var(--bot-t-sec); font-size:10px;">–</span>
-                        <input type="number" id="inpAutoSkillMax" min="650" max="3190" step="10" value="${settings.autoSkillMax}" style="width:46px; height:22px; padding:1px 3px; font-size:11px;">
+                        <input type="number" id="inpAutoSkillMax" min="600" max="3190" step="10" value="${settings.autoSkillMax}" style="width:46px; height:22px; padding:1px 3px; font-size:11px;">
                     </div>
                 </div>
                 <div style="display:flex; align-items:center; gap:7px;">

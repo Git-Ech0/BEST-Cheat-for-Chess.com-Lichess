@@ -36,10 +36,14 @@ function hookWsInstance(ws) {
                     _wsState.lastFensByPly[msg.d.ply] = msg.d.fen;
                 }
             }
-            if (msg.d.clock && typeof msg.d.clock.white === "number" && typeof msg.d.clock.black === "number") {
+            if (ws === _wsState.liveWs && msg.d.clock &&
+                Number.isFinite(msg.d.clock.white) && Number.isFinite(msg.d.clock.black) &&
+                Number.isSafeInteger(msg.d.ply) && msg.d.ply >= 0) {
                 _wsState.liveClock = {
-                    wMs: Math.max(100, Math.round(msg.d.clock.white * 1000)),
-                    bMs: Math.max(100, Math.round(msg.d.clock.black * 1000))
+                    wMs: Math.max(0, Math.round(msg.d.clock.white * 1000)),
+                    bMs: Math.max(0, Math.round(msg.d.clock.black * 1000)),
+                    ply: msg.d.ply,
+                    at: performance.now()
                 };
             }
             if (msg.d.status && msg.d.status.id && msg.d.status.id >= 30) {
