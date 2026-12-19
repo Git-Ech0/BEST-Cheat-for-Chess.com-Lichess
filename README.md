@@ -3,11 +3,17 @@
 Modular source repository for **BEST Cheat for Chess.com & Lichess (Stockfish 19, Maia-3 & Humanization)**, engineered so a lightweight GreasyFork userscript (`< 4 KB`) loads all runtime modules cleanly from GitHub via jsDelivr without hitting GreasyFork's 2 MB single-script size limit.
 
 
-## Community stability patch (17.6.3.2)
+## Community stability patch (17.6.3.3)
 
 This fork contains a separate community patch for Ech0's v17.6.3 release, shared with the copyright holder's permission. The unmodified upstream loader and original license are retained.
 
-**[Community-patch userscript](userscript/best-cheat.community.user.js)** — version 17.6.3.2, with all 12 module links pinned to the fork's immutable patched revision. Do not run this alongside the upstream loader. Automatic upstream updates are disabled for the community loader.
+**[Community-patch userscript](userscript/best-cheat.community.user.js)** — version 17.6.3.3, with all 12 module links pinned to the fork's immutable patched revision. Do not run this alongside the upstream loader. Automatic upstream updates are disabled for the community loader.
+
+### Changes in 17.6.3.3
+
+- Prevent delayed account checks from aborting a different game or a game after Auto-Abort is disabled.
+- Reject non-boolean enable settings, missing or malformed statistics, and stale positions before aborting; suppress duplicate abort requests.
+- Four mocked regressions in `tests/abort-safety.test.js` fail on the original code and pass with these guards. Live site behavior and the cause of the reported match aborts remain unverified.
 
 ### Changes in 17.6.3.2
 
