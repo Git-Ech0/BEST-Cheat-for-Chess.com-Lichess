@@ -2,6 +2,23 @@
 
 Modular source repository for **BEST Cheat for Chess.com & Lichess (Stockfish 19, Maia-3 & Humanization)**, engineered so a lightweight GreasyFork userscript (`< 4 KB`) loads all runtime modules cleanly from GitHub via jsDelivr without hitting GreasyFork's 2 MB single-script size limit.
 
+
+## Community stability patch (17.6.3.1)
+
+This fork contains a separate community patch for Ech0's v17.6.3 release, shared with the copyright holder's permission. The unmodified upstream loader and original license are retained.
+
+**[Community-patch userscript](userscript/best-cheat.community.user.js)** — version 17.6.3.1, with all 12 module links pinned to the fork's immutable v17.6.3 source revision. Do not run this alongside the upstream loader. Automatic upstream updates are disabled for the community loader.
+
+### Changes
+
+- Recover from failed module initialization instead of keeping incomplete exports in the cache.
+- Validate saved engine identifiers and reload the correct model-specific settings.
+- Repair invalid language, panel layout, highlight color, and record preferences.
+- Bound saved model numeric settings to the existing UI limits.
+- Isolate mutable default objects and escape both kinds of quotation marks in HTML attributes.
+
+Regression coverage: `tests/community-stability.test.js`. Core and localization regression checks were verified with mocked browser storage. Live browser integration and external engine availability are not verified.
+
 ## Why This Repo Exists
 
 At **v17.6.0**, the monolithic userscript exceeded **2.13 MB** (33,000+ lines), crossing GreasyFork's 2 MB script ceiling.
