@@ -126,6 +126,8 @@ function mainLoop() {
 
     const resetForNewGameState = (initFen, nowMs) => {
         state._gameSessionSeq = (state._gameSessionSeq || 0) + 1;
+        state._maiaReqId = null;
+        state._maiaSentFen = null;
         cancelOppTurnPrecompute();
         cancelHoverMove();
         state._premovePlaced = null;

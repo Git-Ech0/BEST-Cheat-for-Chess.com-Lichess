@@ -499,3 +499,97 @@ test("Lichess homepage caches Maia-3 instead of skipping, and live games avoid t
     assert.match(gState.lastLiveResult, /Install Cancelled/);
   });
 });
+
+test("Maia request IDs keep foreground results independent of background requests and late errors", async () => {
+  const sb = createTestSandbox({ pathname: "/game7777" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  settings.engineMode = "local";
+  settings.localModelId = "maia3_5m";
+  settings.humanMode = false;
+  const { analyzeLocal, handleLocalMessage } = sb.reg.require("analysis/local-analyze.js");
+  const { probeMaiaPrecompute } = sb.reg.require("automation/precompute.js");
+  const sent = [];
+  state.localEngine = { postMessage: message => sent.push(message) };
+  state.engineStatus = "ready";
+  state._precomputeGen = 1;
+  const fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+  state.lastSentFEN = fen;
+  state.isThinking = true;
+  analyzeLocal(fen, 1);
+  const primary = sent.at(-1).reqId;
+  const background = probeMaiaPrecompute(fen, 1);
+  const secondary = sent.at(-1).reqId;
+  assert.notEqual(primary, secondary);
+  assert.equal(state._maiaReqId, primary);
+  handleLocalMessage({ data: { type: "error", reqId: secondary } });
+  assert.equal(await background, null);
+  assert.equal(state.isThinking, true);
+  // A stale error must not clear an unrelated active request.
+  handleLocalMessage({ data: { type: "error", reqId: secondary } });
+  assert.equal(state.isThinking, true);
+  handleLocalMessage({ data: { type: "result", reqId: primary, result: {} } });
+  assert.equal(state.isThinking, false);
+  assert.equal(state._maiaReqId, null);
+});
+
+test("Maia accepts complete matching UCI history even after the rolling FEN cache drops the start", () => {
+  const sb = createTestSandbox({ pathname: "/game7777" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { ChessMini } = sb.reg.require("chess/chess-mini.js");
+  const { analyzeLocal } = sb.reg.require("analysis/local-analyze.js");
+  settings.engineMode = "local";
+  settings.localModelId = "maia3_5m";
+  settings.humanMode = false;
+  const sent = [];
+  state.localEngine = { postMessage: message => sent.push(message) };
+  state.engineStatus = "ready";
+  const moves = ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6", "b5a4", "g8f6", "e1g1", "f8e7", "f1e1", "b7b5"];
+  const board = new ChessMini();
+  const positions = [board.fen()];
+  for (const move of moves) {
+    assert.ok(board.moveUCI(move));
+    positions.push(board.fen());
+  }
+  state.uciHistory = moves;
+  state.uciHistoryValid = true;
+  state.fenHistory = positions.slice(-10);
+  analyzeLocal(board.fen(), 1);
+  assert.deepEqual(Array.from(sent.at(-1).priorMoves), moves);
+  // A different position must never be given the previous game's moves.
+  state.uciHistory = [...moves.slice(0, -1), "d7d6"];
+  analyzeLocal(board.fen(), 1);
+  assert.equal(sent.at(-1).priorMoves, null);
+  state.uciHistory = moves.slice(1);
+  analyzeLocal(board.fen(), 1);
+  assert.equal(sent.at(-1).priorMoves, null);
+});
+
+test("Draw action requires a known current-position evaluation and ignores historical positions", () => {
+  const sb = createTestSandbox({ pathname: "/game7777" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { getLatestEvalForYou } = sb.reg.require("analysis/human-gradient.js");
+  const src = fs.readFileSync(path.join(REPO_ROOT, "src/automation/game-transitions.js"), "utf8");
+  const drawSrc = src.slice(src.indexOf("function checkAutoDraw"), src.indexOf("Object.assign(exports"));
+  const fen = "4k3/8/8/8/8/8/4Q3/4K3 w - - 0 40";
+  const staleFen = "4k3/8/8/8/8/8/4Q3/4K3 b - - 0 39";
+  let clicks = 0;
+  let now = 2000;
+  const document = { querySelector: () => ({ disabled: false, click: () => clicks++ }), querySelectorAll: () => [] };
+  settings.autoDrawEnabled = true;
+  state.playingAs = 1;
+  state.lastOurPostMoveFen = staleFen;
+  state.gradeSnapshots = { [staleFen]: { evalWhite: 0 } };
+  state.lastExpectedWhiteCp = 0;
+  const check = new Function("settings", "state", "document", "performance", "isPuzzlePage", "isMultiplayerMode", "isLiveGameActive", "isCgSite", "getLatestEvalForYou", drawSrc + "\nreturn checkAutoDraw;")(
+    settings, state, document, { now: () => now += 2000 }, () => false, () => true, () => true, () => true, getLatestEvalForYou);
+  assert.equal(getLatestEvalForYou(fen, { requireCurrent: true }), null);
+  check(fen);
+  assert.equal(clicks, 0);
+  state.gradeSnapshots[fen] = { evalWhite: 0 };
+  state.isBrowsingHistory = true;
+  check(fen);
+  assert.equal(clicks, 0);
+  state.isBrowsingHistory = false;
+  check(fen);
+  assert.equal(clicks, 1);
+});

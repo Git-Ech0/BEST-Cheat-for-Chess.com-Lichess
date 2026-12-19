@@ -32,6 +32,26 @@ function postToLocal(cmd) {
     try { state.localEngine.postMessage(cmd); return true; } catch (_) { return false; }
 }
 
+// A rolling FEN cache is not proof of where the recorded moves began.
+// Verify that the complete recorded sequence actually reaches this position.
+function hasMatchingUciHistory(fen) {
+    if (!state.uciHistoryValid || !Array.isArray(state.uciHistory) || !state.uciHistory.length) return false;
+    const parts = fen.split(" ");
+    const ply = (Number(parts[5]) - 1) * 2 + (parts[1] === "b" ? 1 : 0);
+    if (!Number.isSafeInteger(ply) || state.uciHistory.length !== ply) return false;
+    try {
+        const replay = new ChessMini();
+        for (const move of state.uciHistory) {
+            if (typeof move !== "string" || !replay.moveUCI(move)) return false;
+        }
+        const actual = replay.fen().split(" ");
+        // En passant representation can differ across board providers.
+        return actual.slice(0, 3).join(" ") === parts.slice(0, 3).join(" ");
+    } catch (_) {
+        return false;
+    }
+}
+
 function analyzeLocal(fen, depth) {
     if (!isValidStandardFen(fen)) {
         sfDbg("LOCAL_INVALID_FEN", { fen });
@@ -66,16 +86,12 @@ function analyzeLocal(fen, depth) {
     const m = getEngineById(getEffectiveLocalModelId());
     if (m.format === "onnx") {
         const ctx = prepareCloudHumanContext(fen, 1, 1);
-        const reqId = (state._maiaReqId = (state._maiaReqId || 0) + 1);
+        const reqId = (state._maiaRequestSeq = (state._maiaRequestSeq || 0) + 1);
+        state._maiaReqId = reqId;
         const priorFens = Array.isArray(state.fenHistory)
             ? state.fenHistory.filter(f => f && f !== fen && isValidStandardFen(f)).slice(-7)
             : [];
-        const canUsePriorMoves = Boolean(
-            state.uciHistoryValid &&
-            Array.isArray(state.uciHistory) &&
-            state.uciHistory.length > 0 &&
-            (!state.fenHistory?.length || state.fenHistory[0].startsWith("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR"))
-        );
+        const canUsePriorMoves = hasMatchingUciHistory(fen);
         let elo = Math.min(2600, Math.max(600, Number(settings.localMaiaElo) || 1500));
         if (settings.autoSkill) {
             const evForYou = getLatestEvalForYou(fen);
@@ -574,6 +590,8 @@ function handleLocalMessage(e) {
                 if (pReq.resolve) pReq.resolve(null);
                 return;
             }
+            // Ignore late errors from cancelled/superseded requests.
+            if (d.reqId != null && d.reqId !== state._maiaReqId) return;
             if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
             state.isThinking = false;
             state.pendingManualMove = false;
@@ -590,6 +608,7 @@ function handleLocalMessage(e) {
                 state.engineLoadingInProgress = false;
                 state.lastSanitizedBoardFEN = "";
             } else if (d.reqId === state._maiaReqId) {
+                state._maiaReqId = null;
                 const failedFen = state._maiaSentFen;
                 setTimeout(() => {
                     if (!state.isThinking && !state.currentBestMove && failedFen && state.lastSanitizedBoardFEN === failedFen) {
@@ -614,8 +633,9 @@ function handleLocalMessage(e) {
                 if (pReq.resolve) pReq.resolve({ move: pMove, cp1: pCp, cp2: null });
                 return;
             }
-            if (d.reqId !== state._maiaReqId) return;
-            if (state._maiaSentFen && state._maiaSentFen !== state.lastSentFEN) return;
+            if (d.reqId == null || d.reqId !== state._maiaReqId) return;
+            state._maiaReqId = null;
+            if (state._maiaSentFen !== state.lastSentFEN) return;
             state.isThinking = false;
             const res = d.result || {};
             const cands = Array.isArray(res.candidates) ? res.candidates : [];

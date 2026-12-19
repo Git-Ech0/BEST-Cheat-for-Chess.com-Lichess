@@ -1971,7 +1971,9 @@
                     resolve(null);
                     return;
                 }
-                const reqId = (state._maiaReqId = (state._maiaReqId || 0) + 1);
+                // Allocate a unique ID without replacing the active foreground request.
+                const reqId = (state._maiaRequestSeq = (state._maiaRequestSeq || 0) + 1);
+                if (state._maiaPrecomputeReq?.resolve) state._maiaPrecomputeReq.resolve(null);
                 state._maiaPrecomputeReq = { reqId, resolve };
                 let elo = Math.min(2600, Math.max(600, Number(settings.localMaiaElo) || 1500));
                 if (settings.autoSkill) {
@@ -1980,7 +1982,12 @@
                 const priorFens = Array.isArray(state.fenHistory)
                     ? state.fenHistory.filter(f => f && f !== fenStr && isValidStandardFen(f)).slice(-6)
                     : [];
-                state.localEngine.postMessage({ type: "predict", reqId, fen: fenStr, priorFens, selfElo: elo, oppoElo: elo });
+                try {
+                    state.localEngine.postMessage({ type: "predict", reqId, fen: fenStr, priorFens, selfElo: elo, oppoElo: elo });
+                } catch (_) {
+                    if (state._maiaPrecomputeReq?.reqId === reqId) state._maiaPrecomputeReq = null;
+                    resolve(null);
+                }
             });
         }
 
@@ -4035,13 +4042,15 @@
         }
 
         function checkAutoDraw(cleanFen) {
-            if (!settings.autoDrawEnabled || isPuzzlePage() || !isMultiplayerMode() || !isLiveGameActive()) return;
+            if (settings.autoDrawEnabled !== true || state.isBrowsingHistory || isPuzzlePage() || !isMultiplayerMode() || !isLiveGameActive()) return;
             const now = performance.now();
             if (state._autoDrawCheckAt && (now - state._autoDrawCheckAt) < 1200) return;
             state._autoDrawCheckAt = now;
             const parts = (cleanFen || "").split(" ");
             const ply = ((parseInt(parts[5], 10) || 1) - 1) * 2 + (parts[1] === "b" ? 1 : 0);
-            const ev = getLatestEvalForYou(cleanFen);
+            // Never use an unknown or earlier position's evaluation for a draw action.
+            const ev = getLatestEvalForYou(cleanFen, { requireCurrent: true });
+            if (!Number.isFinite(ev)) return;
             const nonK = (parts[0] || "").replace(/[^qrbnpQRBNP]/g, "").length;
             const shouldAccept = ev <= -2.5 || (ply >= 56 && Math.abs(ev) <= 0.15);
             const shouldOffer = (!state._drawOfferedGameSeq || state._drawOfferedGameSeq !== state._gameSessionSeq) &&
