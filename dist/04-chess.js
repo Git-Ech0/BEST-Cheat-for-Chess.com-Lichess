@@ -948,17 +948,24 @@
                 const hrs = m[1] ? parseInt(m[1], 10) : 0;
                 const mins = parseInt(m[2], 10);
                 const secs = parseFloat(m[3]);
-                return Math.max(100, Math.round((hrs * 3600 + mins * 60 + secs) * 1000));
+                return Math.max(0, Math.round((hrs * 3600 + mins * 60 + secs) * 1000));
             }
             const mDec = clean.match(/^(\d{1,2}\.\d{1,2})$/) || clean.match(/(\d{1,2}\.\d{1,2})(?!\d)/);
             if (mDec) {
-                return Math.max(100, Math.round(parseFloat(mDec[1]) * 1000));
+                return Math.max(0, Math.round(parseFloat(mDec[1]) * 1000));
             }
             return null;
         }
 
 
-        function readRawClocks(game) {
+        function fenPly(fen) {
+            const parts = typeof fen === "string" ? fen.split(" ") : [];
+            const full = Number(parts[5]);
+            return Number.isSafeInteger(full) && full >= 1 && (parts[1] === "w" || parts[1] === "b")
+                ? (full - 1) * 2 + (parts[1] === "b" ? 1 : 0) : null;
+        }
+
+        function readRawClocks(game, fen = state.lastSeenFEN) {
             let wMs = null, bMs = null, metaIncMs = null;
             if (isCgSite()) {
                 const init = getCgInitData();
@@ -970,8 +977,13 @@
                 if (wEl) wMs = parseClockStrMs(wEl.textContent);
                 if (bEl) bMs = parseClockStrMs(bEl.textContent);
                 if ((wMs === null || bMs === null) && _wsState.liveClock) {
-                    wMs = _wsState.liveClock.wMs;
-                    bMs = _wsState.liveClock.bMs;
+                    const clock = _wsState.liveClock;
+                    const ply = fenPly(fen);
+                    const elapsed = performance.now() - clock.at;
+                    if (ply !== null && clock.ply === ply && Number.isFinite(elapsed) && elapsed >= 0 && elapsed < 60000) {
+                        if (wMs === null) wMs = Math.max(0, clock.wMs - (ply % 2 === 0 ? elapsed : 0));
+                        if (bMs === null) bMs = Math.max(0, clock.bMs - (ply % 2 === 1 ? elapsed : 0));
+                    }
                 }
                 return (wMs !== null && bMs !== null) ? { wMs, bMs, metaIncMs } : null;
             }
@@ -1045,15 +1057,15 @@
         }
 
         function getClockTimesMs(game, fen) {
-            const raw = readRawClocks(game);
+            const raw = readRawClocks(game, fen);
             if (!raw) {
                 const cached = state._lastValidClocks;
-                if (cached && (performance.now() - cached.at) < 60000) {
+                if (cached && fen && cached.fen === fen && (performance.now() - cached.at) < 60000) {
                     const elapsed = Math.max(0, performance.now() - cached.at);
                     const sideNow = (fen ? fen.split(" ")[1] : cached.side) || "w";
                     return {
-                        wMs: sideNow === "w" ? Math.max(500, Math.round(cached.wMs - elapsed)) : cached.wMs,
-                        bMs: sideNow === "b" ? Math.max(500, Math.round(cached.bMs - elapsed)) : cached.bMs,
+                        wMs: sideNow === "w" ? Math.max(0, Math.round(cached.wMs - elapsed)) : cached.wMs,
+                        bMs: sideNow === "b" ? Math.max(0, Math.round(cached.bMs - elapsed)) : cached.bMs,
                         incMs: cached.incMs || 0
                     };
                 }
@@ -1088,7 +1100,7 @@
             }
 
             const outClocks = { wMs, bMs, incMs: metaIncMs !== null ? metaIncMs : (state._detectedIncMs || 0) };
-            state._lastValidClocks = { ...outClocks, at: performance.now(), side };
+            state._lastValidClocks = { ...outClocks, at: performance.now(), side, fen };
             return outClocks;
         }
 

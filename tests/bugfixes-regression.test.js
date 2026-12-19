@@ -593,3 +593,77 @@ test("Draw action requires a known current-position evaluation and ignores histo
   check(fen);
   assert.equal(clicks, 1);
 });
+
+test("Auto-Skill permits a collapsed Elo range in both normalization and controls", () => {
+  const sb = createTestSandbox({ pathname: "/game7777" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { getAutoSkillRange, computeAutoSkillElo } = sb.reg.require("analysis/human-gradient.js");
+  settings.engineMode = "local";
+  settings.localModelId = "maia3_5m";
+  settings.autoSkillMin = 2550;
+  settings.autoSkillAvg = settings.autoSkillMax = 2600;
+  const { createUI } = sb.reg.require("ui/create-ui.js");
+  createUI();
+  assert.equal(Number(state.ui.inpAutoSkillMin.max), 2600);
+  state.ui.inpAutoSkillMin.onchange({ target: { value: "2600" } });
+  assert.equal(settings.autoSkillMin, 2600);
+  assert.equal(settings.autoSkillAvg, 2600);
+  assert.equal(settings.autoSkillMax, 2600);
+  for (const ev of [-7, -1.5, 0, 3, 7, NaN]) assert.equal(computeAutoSkillElo(ev), 2600);
+  state.ui.inpAutoSkillMin.onchange({ target: { value: "600" } });
+  state.ui.inpAutoSkillMax.onchange({ target: { value: "600" } });
+  assert.equal(computeAutoSkillElo(3), 600);
+  state.ui.inpAutoSkillMax.onchange({ target: { value: "2600" } });
+  state.ui.inpAutoSkillAvg.onchange({ target: { value: "1600" } });
+  const range = getAutoSkillRange();
+  assert.equal(range.minE, 600);
+  assert.equal(range.maxE, 2600);
+  assert.equal(computeAutoSkillElo(0), 1600);
+});
+
+test("Maia zero temperature and top-p sampling do not silently discard a model-ranked retreat", () => {
+  const sb = createTestSandbox({ pathname: "/game7777" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { handleLocalMessage } = sb.reg.require("analysis/local-analyze.js");
+  const dispatch = sb.reg.require("analysis/dispatch.js");
+  const observed = [];
+  dispatch.processBestMove = move => observed.push(move);
+  settings.engineMode = "local";
+  settings.localModelId = "maia3_5m";
+  settings.moveGrading = false;
+  settings.humanMode = false;
+  settings.localMaiaTopP = 0.5;
+  state.lastSentFEN = "rnbqkbnr/pppp1ppp/8/4p3/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 2";
+  state._maiaSentFen = state.lastSentFEN;
+  state.lastOurFrom = "g1";
+  state.lastOurTo = "f3";
+  state.recentOurUcis = ["g1f3"];
+  const result = { winProbability: 0.5, bestMove: "f3g1", candidates: [
+    { uci: "f3g1", probability: 0.6 }, { uci: "e2e4", probability: 0.4 }
+  ] };
+  for (const temperature of [0, 0.7]) {
+    settings.localMaiaTemp = temperature;
+    state._maiaReqId = 1;
+    handleLocalMessage({ data: { type: "result", reqId: 1, result } });
+  }
+  assert.deepEqual(observed, ["f3g1", "f3g1"]);
+});
+
+test("Clock snapshots preserve true zero and never carry across different positions", () => {
+  const sb = createTestSandbox({ pathname: "/game7777" });
+  sb.document.querySelector = selector => selector.includes("main.round") ? sb.makeEl("div") : null;
+  const { state } = sb.reg.require("core/state.js");
+  const { _wsState } = sb.reg.require("hooks/ws-capture.js");
+  const { parseClockStrMs, getClockTimesMs, readRawClocks } = sb.reg.require("analysis/clocks.js");
+  assert.equal(parseClockStrMs("0:00"), 0);
+  assert.equal(parseClockStrMs("0.04"), 40);
+  const fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+  const nextFen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+  state._lastValidClocks = { wMs: 2000, bMs: 200, at: 4000, side: "b", fen, incMs: 0 };
+  assert.equal(getClockTimesMs(null, fen).bMs, 0);
+  assert.equal(getClockTimesMs(null, nextFen), null);
+  _wsState.liveClock = { wMs: 2000, bMs: 200, at: 4000, ply: 1 };
+  assert.equal(readRawClocks(null, fen).bMs, 0);
+  assert.equal(readRawClocks(null, fen).wMs, 2000);
+  assert.equal(readRawClocks(null, nextFen), null);
+});

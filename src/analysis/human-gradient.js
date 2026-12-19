@@ -515,11 +515,18 @@ function getEvalForYouFromPV(pvObj, fen) {
     return getLatestEvalForYou(fen);
 }
 
-function computeAutoSkillElo(evalForYou = 0) {
+function getAutoSkillRange() {
     const { floor, ceil } = getAutoSkillBounds();
-    const minE = Math.min(ceil - 50, Math.max(floor, parseInt(settings.autoSkillMin, 10) || 1000));
-    const maxE = Math.min(ceil, Math.max(minE + 50, parseInt(settings.autoSkillMax, 10) || Math.min(ceil, 2400)));
+    const minE = Math.min(ceil, Math.max(floor, parseInt(settings.autoSkillMin, 10) || 1000));
+    const maxE = Math.min(ceil, Math.max(minE, parseInt(settings.autoSkillMax, 10) || Math.min(ceil, 2400)));
     const avgE = Math.min(maxE, Math.max(minE, parseInt(settings.autoSkillAvg, 10) || 1600));
+    return { floor, ceil, minE, maxE, avgE };
+}
+
+function computeAutoSkillElo(evalForYou = 0) {
+    const { minE, maxE, avgE } = getAutoSkillRange();
+    // A collapsed range is a fixed setting, not a division-by-zero case.
+    if (minE === maxE) return minE;
 
     const ev = Number.isFinite(evalForYou) ? Math.max(-7, Math.min(7, evalForYou)) : 0;
     const u = Math.max(0, Math.min(1, (-ev + 7) / 14));
@@ -1568,6 +1575,7 @@ Object.assign(exports, {
     computePositionLandscape,
     computeAestheticSuspicion,
     getAutoSkillBounds,
+    getAutoSkillRange,
     getLatestEvalForYou,
     getEvalForYouFromPV,
     computeAutoSkillElo,
