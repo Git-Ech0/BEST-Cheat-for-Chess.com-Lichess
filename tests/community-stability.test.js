@@ -34,7 +34,7 @@ test("community loader references all 12 fork modules at the same immutable revi
     const refs = [...loader.matchAll(/^\/\/ @require\s+(\S+)$/gm)].map(match => match[1]);
     assert.equal(refs.length, 12);
     for (const url of refs) {
-        assert.match(url, /^https:\/\/cdn\.jsdelivr\.net\/gh\/Yiannismtx\/BEST-Cheat-for-Chess\.com-Lichess@36d7ecdf7d460b6bc7705607098ea979d39e4dc0\/dist\//);
+        assert.match(url, /^https:\/\/cdn\.jsdelivr\.net\/gh\/Yiannismtx\/BEST-Cheat-for-Chess\.com-Lichess@6e02b5fe59dac664c75981a14a0ffe858b9f5435\/dist\//);
         assert.ok(fs.existsSync(path.join(root, "dist", url.split("/").pop())));
     }
     new vm.Script(loader);
