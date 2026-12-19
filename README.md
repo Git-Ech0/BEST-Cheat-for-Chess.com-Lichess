@@ -105,7 +105,7 @@ npm run dev
 
 Because `userscript/best-cheat.user.js` uses **version-tagged jsDelivr `@require` URLs** (`...@v17.6.2/dist/01-core.js`), GreasyFork users never receive mismatched code while you push work-in-progress commits to `main`, and GreasyFork's strict `@require` caching stays clean across releases.
 
-> **License & Contributions:** Copyright © 2026 Ech0 — **All Rights Reserved**. Unauthorized copying, mirroring, or redistribution is prohibited. External pull requests are disabled.
+> **License & Contributions:** Copyright © 2026 Ech0 — **All Rights Reserved**. Unauthorized copying, mirroring, or redistribution is prohibited. External pull requests are disabled on the upstream repository. This community fork welcomes pull requests proposing fixes for review; the original copyright and license remain unchanged.
 
 ### Release Steps
 ```bash
