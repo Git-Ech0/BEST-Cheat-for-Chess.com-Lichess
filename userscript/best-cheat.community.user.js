@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name          BEST Cheat for Chess.com & Lichess (NEW Stockfish 19, Maia-3 & Humanization) — Community Stability Patch
 // @namespace     http://tampermonkey.net/
-// @version       17.6.3.2
+// @version       17.6.3.3
 // @description   Community stability patch based on Ech0's v17.6.3 release; original author attribution retained.
 // @author        Ech0
 // @copyright     2026, Ech0
@@ -55,18 +55,18 @@
 // @grant         GM_xmlhttpRequest
 // @grant         unsafeWindow
 // @resource      stockfish.js https://unpkg.com/stockfish@19.0.1/bin/stockfish-19-lite-single.js
-// @require       https://cdn.jsdelivr.net/gh/Yiannismtx/BEST-Cheat-for-Chess.com-Lichess@36d7ecdf7d460b6bc7705607098ea979d39e4dc0/dist/01-core.js
-// @require       https://cdn.jsdelivr.net/gh/Yiannismtx/BEST-Cheat-for-Chess.com-Lichess@36d7ecdf7d460b6bc7705607098ea979d39e4dc0/dist/02-hooks.js
-// @require       https://cdn.jsdelivr.net/gh/Yiannismtx/BEST-Cheat-for-Chess.com-Lichess@36d7ecdf7d460b6bc7705607098ea979d39e4dc0/dist/03-i18n.js
-// @require       https://cdn.jsdelivr.net/gh/Yiannismtx/BEST-Cheat-for-Chess.com-Lichess@36d7ecdf7d460b6bc7705607098ea979d39e4dc0/dist/04-chess.js
-// @require       https://cdn.jsdelivr.net/gh/Yiannismtx/BEST-Cheat-for-Chess.com-Lichess@36d7ecdf7d460b6bc7705607098ea979d39e4dc0/dist/05-features.js
-// @require       https://cdn.jsdelivr.net/gh/Yiannismtx/BEST-Cheat-for-Chess.com-Lichess@36d7ecdf7d460b6bc7705607098ea979d39e4dc0/dist/06-openings.js
-// @require       https://cdn.jsdelivr.net/gh/Yiannismtx/BEST-Cheat-for-Chess.com-Lichess@36d7ecdf7d460b6bc7705607098ea979d39e4dc0/dist/07-visuals.js
-// @require       https://cdn.jsdelivr.net/gh/Yiannismtx/BEST-Cheat-for-Chess.com-Lichess@36d7ecdf7d460b6bc7705607098ea979d39e4dc0/dist/08-engines.js
-// @require       https://cdn.jsdelivr.net/gh/Yiannismtx/BEST-Cheat-for-Chess.com-Lichess@36d7ecdf7d460b6bc7705607098ea979d39e4dc0/dist/09-analysis.js
-// @require       https://cdn.jsdelivr.net/gh/Yiannismtx/BEST-Cheat-for-Chess.com-Lichess@36d7ecdf7d460b6bc7705607098ea979d39e4dc0/dist/10-puzzles-automation.js
-// @require       https://cdn.jsdelivr.net/gh/Yiannismtx/BEST-Cheat-for-Chess.com-Lichess@36d7ecdf7d460b6bc7705607098ea979d39e4dc0/dist/11-ui.js
-// @require       https://cdn.jsdelivr.net/gh/Yiannismtx/BEST-Cheat-for-Chess.com-Lichess@36d7ecdf7d460b6bc7705607098ea979d39e4dc0/dist/12-main.js
+// @require       https://cdn.jsdelivr.net/gh/Yiannismtx/BEST-Cheat-for-Chess.com-Lichess@6e02b5fe59dac664c75981a14a0ffe858b9f5435/dist/01-core.js
+// @require       https://cdn.jsdelivr.net/gh/Yiannismtx/BEST-Cheat-for-Chess.com-Lichess@6e02b5fe59dac664c75981a14a0ffe858b9f5435/dist/02-hooks.js
+// @require       https://cdn.jsdelivr.net/gh/Yiannismtx/BEST-Cheat-for-Chess.com-Lichess@6e02b5fe59dac664c75981a14a0ffe858b9f5435/dist/03-i18n.js
+// @require       https://cdn.jsdelivr.net/gh/Yiannismtx/BEST-Cheat-for-Chess.com-Lichess@6e02b5fe59dac664c75981a14a0ffe858b9f5435/dist/04-chess.js
+// @require       https://cdn.jsdelivr.net/gh/Yiannismtx/BEST-Cheat-for-Chess.com-Lichess@6e02b5fe59dac664c75981a14a0ffe858b9f5435/dist/05-features.js
+// @require       https://cdn.jsdelivr.net/gh/Yiannismtx/BEST-Cheat-for-Chess.com-Lichess@6e02b5fe59dac664c75981a14a0ffe858b9f5435/dist/06-openings.js
+// @require       https://cdn.jsdelivr.net/gh/Yiannismtx/BEST-Cheat-for-Chess.com-Lichess@6e02b5fe59dac664c75981a14a0ffe858b9f5435/dist/07-visuals.js
+// @require       https://cdn.jsdelivr.net/gh/Yiannismtx/BEST-Cheat-for-Chess.com-Lichess@6e02b5fe59dac664c75981a14a0ffe858b9f5435/dist/08-engines.js
+// @require       https://cdn.jsdelivr.net/gh/Yiannismtx/BEST-Cheat-for-Chess.com-Lichess@6e02b5fe59dac664c75981a14a0ffe858b9f5435/dist/09-analysis.js
+// @require       https://cdn.jsdelivr.net/gh/Yiannismtx/BEST-Cheat-for-Chess.com-Lichess@6e02b5fe59dac664c75981a14a0ffe858b9f5435/dist/10-puzzles-automation.js
+// @require       https://cdn.jsdelivr.net/gh/Yiannismtx/BEST-Cheat-for-Chess.com-Lichess@6e02b5fe59dac664c75981a14a0ffe858b9f5435/dist/11-ui.js
+// @require       https://cdn.jsdelivr.net/gh/Yiannismtx/BEST-Cheat-for-Chess.com-Lichess@6e02b5fe59dac664c75981a14a0ffe858b9f5435/dist/12-main.js
 // @antifeature   tracking Counts total live active users via a lightweight WebSocket (1-byte "p" keepalive ping every 10m only; zero usernames, cookies, IP logs, or game data sent or stored). Live graph: https://ech0.greasyfork.workers.dev
 // @run-at        document-start
 // @downloadURL none
