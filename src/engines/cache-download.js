@@ -72,6 +72,34 @@ function formatTransferRate(bytesPerSec) {
 }
 
 // --- DOWNLOAD HELPERS ---
+// Userscript managers can return data from a different JavaScript realm,
+// typed-array views, or a Blob instead of this realm's ArrayBuffer.
+async function normalizeBinaryResponse(value) {
+    if (value == null) return null;
+    try {
+        if (value instanceof ArrayBuffer) return value;
+        const byteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "byteLength").get;
+        try {
+            byteLength.call(value);
+            return new Uint8Array(value).slice().buffer;
+        } catch (_) {}
+        if (ArrayBuffer.isView(value)) {
+            return new Uint8Array(value.buffer, value.byteOffset, value.byteLength).slice().buffer;
+        }
+        if (Object.prototype.toString.call(value) === "[object Blob]" && typeof value.arrayBuffer === "function") {
+            return normalizeBinaryResponse(await value.arrayBuffer());
+        }
+        if (Array.isArray(value)) {
+            for (let i = 0; i < value.length; i++) {
+                const n = value[i];
+                if (!Number.isInteger(n) || n < 0 || n > 255) return null;
+            }
+            return Uint8Array.from(value).buffer;
+        }
+    } catch (_) {}
+    return null;
+}
+
 function gmRequest(opts) {
     const gmFn = (typeof GM_xmlhttpRequest === "function")
         ? GM_xmlhttpRequest
@@ -82,20 +110,37 @@ function gmRequest(opts) {
         let rawHandle = null;
         const wrappedOpts = {
             ...opts,
-            onload: (r) => { if (!settledCb) { settledCb = true; opts.onload?.(r); } },
-            onerror: (e) => { if (!settledCb) { settledCb = true; opts.onerror?.(e); } },
-            ontimeout: () => { if (!settledCb) { settledCb = true; opts.ontimeout?.(); } }
+            onload: (r) => {
+                if (settledCb || aborted) return;
+                settledCb = true;
+                if (opts.responseType !== "arraybuffer" || !r || r.status < 200 || r.status >= 400) {
+                    opts.onload?.(r);
+                    return;
+                }
+                // Do not access responseText for binary XHRs (some clients throw).
+                let raw;
+                try { raw = r.response; } catch (_) {}
+                normalizeBinaryResponse(raw).then(buf => {
+                    if (aborted) return;
+                    opts.onload?.({
+                        status: r.status,
+                        statusText: r.statusText,
+                        responseHeaders: r.responseHeaders,
+                        finalUrl: r.finalUrl,
+                        response: buf,
+                        binaryBodyType: raw == null ? "missing" : typeof raw === "string" ? "string" : Object.prototype.toString.call(raw)
+                    });
+                });
+            },
+            onerror: (e) => { if (!settledCb && !aborted) { settledCb = true; opts.onerror?.(e); } },
+            ontimeout: () => { if (!settledCb && !aborted) { settledCb = true; opts.ontimeout?.(); } }
         };
         try {
             const res = gmFn(wrappedOpts);
             if (res && typeof res.abort === "function") rawHandle = res;
-            else if (res && typeof res.then === "function") {
-                Promise.resolve(res).catch((err) => {
-                    if (!aborted && !settledCb) {
-                        settledCb = true;
-                        opts.onerror?.(err || new Error("GM request failed"));
-                    }
-                });
+            // Promise-only implementations may never invoke the callbacks.
+            if (res && typeof res.then === "function") {
+                Promise.resolve(res).then(r => { if (r != null) wrappedOpts.onload(r); }, wrappedOpts.onerror);
             }
         } catch (err) {
             setTimeout(() => {
@@ -645,7 +690,9 @@ function xhrBinaryChunked(url, cb, errCb, progCb, opts = {}) {
                     if (reqHandle) activeReqs.delete(reqHandle);
                     resolve({ status: r.status, buf: new Uint8Array(r.response), total });
                 } else {
-                    const e = new Error(`HTTP ${r.status || 0}`);
+                    const e = new Error(r.status === 200 || r.status === 206
+                        ? `HTTP ${r.status}: empty or unsupported binary response (${r.binaryBodyType || "unknown"})`
+                        : `HTTP ${r.status || 0}`);
                     e.status = r.status || 0;
                     finishErr(e);
                 }
@@ -946,10 +993,10 @@ function xhrBinary(url, cb, errCb, progCb, aliasNames = [], opts = {}) {
     let idx = 0;
 
     const runFallbackFetch = (mIdx, lastErr) => {
-        if (aborted || canGm) {
-            emitErr(lastErr || new Error("Download failed: " + url));
-            return;
-        }
+        if (aborted) return;
+        // A userscript-manager binary response can be unusable even when
+        // the HTTP status is successful. Try the ordinary, policy-bound
+        // browser fetch path when it is available.
         while (mIdx < mirrors.length && permanentErrUrls.has(mirrors[mIdx])) mIdx++;
         if (mIdx >= mirrors.length) {
             emitErr(lastErr || new Error("Download failed: " + url));
@@ -1027,8 +1074,12 @@ function xhrBinary(url, cb, errCb, progCb, aliasNames = [], opts = {}) {
             onload: (r) => {
                 if (settled || aborted) return;
                 const perm = (r.status === 403 || r.status === 404 || r.status === 413);
-                if (r.status < 200 || r.status >= 400 || !(r.response instanceof ArrayBuffer) || r.response.byteLength === 0) {
+                if (r.status < 200 || r.status >= 400) {
                     failAttempt(new Error(`HTTP ${r.status || 0} (${targetUrl.split("/").slice(-2).join("/")})`), perm);
+                    return;
+                }
+                if (!(r.response instanceof ArrayBuffer) || r.response.byteLength === 0) {
+                    failAttempt(new Error(`HTTP ${r.status}: empty or unsupported binary response (${r.binaryBodyType || "unknown"}) for ${targetUrl.split("/").slice(-2).join("/")}`));
                     return;
                 }
                 const hdrs = String(r.responseHeaders || "");

@@ -2,6 +2,36 @@
 
 Modular source repository for **BEST Cheat for Chess.com & Lichess (Stockfish 19, Maia-3 & Humanization)**, engineered so a lightweight GreasyFork userscript (`< 4 KB`) loads all runtime modules cleanly from GitHub via jsDelivr without hitting GreasyFork's 2 MB single-script size limit.
 
+
+## Community stability patch (17.6.3.3)
+
+This fork contains a separate community patch for Ech0's v17.6.3 release, shared with the copyright holder's permission. The unmodified upstream loader and original license are retained.
+
+**[Community-patch userscript](userscript/best-cheat.community.user.js)** — version 17.6.3.3, with all 12 module links pinned to the fork's immutable patched revision. Do not run this alongside the upstream loader. Automatic upstream updates are disabled for the community loader.
+
+### Changes in 17.6.3.3
+
+- Prevent delayed account checks from aborting a different game or a game after Auto-Abort is disabled.
+- Reject non-boolean enable settings, missing or malformed statistics, and stale positions before aborting; suppress duplicate abort requests.
+- Four mocked regressions in `tests/abort-safety.test.js` fail on the original code and pass with these guards. Live site behavior and the cause of the reported match aborts remain unverified.
+
+### Changes in 17.6.3.2
+
+- Fix HTTP 200 binary-download rejection for cross-realm ArrayBuffers, typed-array views, Blob and byte-array responses.
+- Handle promise-only userscript request APIs without duplicate completion and try ordinary browser fetch if a manager provides an unusable binary response.
+- Retain WASM header validation and report empty or unsupported binary payloads explicitly.
+- All seven binary regression tests pass locally (`tests/binary-download.test.js`), including reproduction of the original Maia-3 HTTP 200 error. iPad/Safari installation remains unverified.
+
+### Earlier changes (17.6.3.1)
+
+- Recover from failed module initialization instead of keeping incomplete exports in the cache.
+- Validate saved engine identifiers and reload the correct model-specific settings.
+- Repair invalid language, panel layout, highlight color, and record preferences.
+- Bound saved model numeric settings to the existing UI limits.
+- Isolate mutable default objects and escape both kinds of quotation marks in HTML attributes.
+
+Regression coverage: `tests/community-stability.test.js`. Core and localization regression checks were verified with mocked browser storage. Live browser integration and external engine availability are not verified.
+
 ## Why This Repo Exists
 
 At **v17.6.0**, the monolithic userscript exceeded **2.13 MB** (33,000+ lines), crossing GreasyFork's 2 MB script ceiling.
@@ -75,7 +105,7 @@ npm run dev
 
 Because `userscript/best-cheat.user.js` uses **version-tagged jsDelivr `@require` URLs** (`...@v17.6.2/dist/01-core.js`), GreasyFork users never receive mismatched code while you push work-in-progress commits to `main`, and GreasyFork's strict `@require` caching stays clean across releases.
 
-> **License & Contributions:** Copyright © 2026 Ech0 — **All Rights Reserved**. Unauthorized copying, mirroring, or redistribution is prohibited. External pull requests are disabled.
+> **License & Contributions:** Copyright © 2026 Ech0 — **All Rights Reserved**. Unauthorized copying, mirroring, or redistribution is prohibited. External pull requests are disabled on the upstream repository. This community fork welcomes pull requests proposing fixes for review; the original copyright and license remain unchanged.
 
 ### Release Steps
 ```bash

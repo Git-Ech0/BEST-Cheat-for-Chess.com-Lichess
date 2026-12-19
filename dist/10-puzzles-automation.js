@@ -3936,16 +3936,22 @@
         }
 
         function checkAutoAbortLowGames(game, cleanFen) {
-            if (!settings.autoAbortLowGames || isPuzzlePage() || !isMultiplayerMode() || !isLiveGameActive()) return;
-            const parts = (cleanFen || "").split(" ");
-            const ply = ((parseInt(parts[5], 10) || 1) - 1) * 2 + (parts[1] === "b" ? 1 : 0);
-            if (ply > 1) return;
+            const isOpeningFen = (fen) => {
+                const parts = (typeof fen === "string" ? fen : "").trim().split(/\s+/);
+                return parts.length === 6 && /^[wb]$/.test(parts[1]) && parts[5] === "1";
+            };
+            if (settings.autoAbortLowGames !== true || isPuzzlePage() || !isMultiplayerMode() || !isLiveGameActive() || state.isBrowsingHistory || !isOpeningFen(cleanFen)) return;
             const gKey = `${location.pathname}|${state._gameSessionSeq || 0}`;
             if (state._abortCheckedGameKey === gKey) return;
             const minGames = Math.max(1, parseInt(settings.autoAbortMinGames, 10) || 150);
             const minAgeMs = 14 * 86400000;
+            let abortIssued = false;
             const doAbort = () => {
-                if (!isLiveGameActive()) return;
+                if (abortIssued || settings.autoAbortLowGames !== true || isPuzzlePage() || !isMultiplayerMode() ||
+                    !isLiveGameActive() || state.isBrowsingHistory || state._abortCheckedGameKey !== gKey ||
+                    `${location.pathname}|${state._gameSessionSeq || 0}` !== gKey ||
+                    !isOpeningFen(state.lastSeenFEN) || state.lastSeenFEN !== cleanFen) return;
+                abortIssued = true;
                 if (isCgSite()) {
                     const btn = document.querySelector(".rcontrols button.abort");
                     if (btn && !btn.disabled) btn.click();
@@ -3974,9 +3980,11 @@
                         if (r.status !== 200 || state._abortCheckedGameKey !== gKey) return;
                         try {
                             const d = JSON.parse(r.responseText);
-                            const total = d?.count?.all ?? 9999;
-                            const ageOk = d?.createdAt ? ((Date.now() - d.createdAt) >= minAgeMs) : true;
-                            if (total <= minGames || !ageOk) doAbort();
+                            const total = d?.count?.all;
+                            const createdAt = d?.createdAt;
+                            const validTotal = Number.isSafeInteger(total) && total >= 0;
+                            const validAge = Number.isFinite(createdAt) && createdAt > 0 && createdAt <= Date.now();
+                            if ((validTotal && total <= minGames) || (validAge && Date.now() - createdAt < minAgeMs)) doAbort();
                         } catch (_) {}
                     }
                 });
@@ -3997,11 +4005,16 @@
                         if (r.status !== 200) return;
                         try {
                             const s = JSON.parse(r.responseText);
-                            let sum = 0;
+                            let sum = 0, records = 0;
                             for (const k of ["chess_bullet", "chess_blitz", "chess_rapid", "chess_daily"]) {
                                 const rec = s?.[k]?.record;
-                                if (rec) sum += (rec.win || 0) + (rec.loss || 0) + (rec.draw || 0);
+                                if (rec == null) continue;
+                                const counts = [rec.win, rec.loss, rec.draw];
+                                if (!counts.every(n => Number.isSafeInteger(n) && n >= 0)) return;
+                                sum += counts.reduce((a, b) => a + b, 0);
+                                records++;
                             }
+                            if (!records || !Number.isSafeInteger(sum)) return;
                             totalGames = sum;
                             evalCheck();
                         } catch (_) {}
@@ -4014,7 +4027,7 @@
                         if (r.status !== 200) return;
                         try {
                             const p = JSON.parse(r.responseText);
-                            if (typeof p?.joined === "number") { joinedMs = p.joined * 1000; evalCheck(); }
+                            if (Number.isFinite(p?.joined) && p.joined > 0 && p.joined * 1000 <= Date.now()) { joinedMs = p.joined * 1000; evalCheck(); }
                         } catch (_) {}
                     }
                 });
