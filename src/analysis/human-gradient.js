@@ -470,24 +470,26 @@ function getAutoSkillBounds() {
     return { floor: 600, ceil: 3190 };
 }
 
-function getLatestEvalForYou(fen) {
+function getLatestEvalForYou(fen, { requireCurrent = false } = {}) {
     const mySide = (state.playingAs === 2) ? "b" : "w";
     const readSnap = (snap) => {
         if (!snap) return null;
         if (snap.isCheckmate) return (mySide === snap.side) ? -7.0 : 7.0;
         if (snap.mate !== null && snap.mate !== undefined && snap.mate !== 0) {
-            const m = parseInt(snap.mate, 10) || 0;
-            const s = (mySide === "b" ? -m : m);
-            return s >= 0 ? 7.0 : -7.0;
+            const m = Number(snap.mate);
+            if (Number.isFinite(m) && m !== 0) {
+                const s = (mySide === "b" ? -m : m);
+                return s >= 0 ? 7.0 : -7.0;
+            }
         }
         if (snap.evalWhite !== null && snap.evalWhite !== undefined) {
             const ew = parseFloat(snap.evalWhite);
-            if (!Number.isNaN(ew)) return mySide === "b" ? -ew : ew;
+            if (Number.isFinite(ew)) return mySide === "b" ? -ew : ew;
         }
         return null;
     };
     const curVal = fen ? readSnap(state.gradeSnapshots?.[fen]) : null;
-    if (curVal !== null) return curVal;
+    if (curVal !== null || requireCurrent) return curVal;
     const postVal = state.lastOurPostMoveFen ? readSnap(state.gradeSnapshots?.[state.lastOurPostMoveFen]) : null;
     if (postVal !== null) return postVal;
     if (typeof state.lastExpectedWhiteCp === "number") {

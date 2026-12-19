@@ -92,7 +92,9 @@ function probeMaiaPrecompute(fenStr, gen) {
             resolve(null);
             return;
         }
-        const reqId = (state._maiaReqId = (state._maiaReqId || 0) + 1);
+        // Allocate a unique ID without replacing the active foreground request.
+        const reqId = (state._maiaRequestSeq = (state._maiaRequestSeq || 0) + 1);
+        if (state._maiaPrecomputeReq?.resolve) state._maiaPrecomputeReq.resolve(null);
         state._maiaPrecomputeReq = { reqId, resolve };
         let elo = Math.min(2600, Math.max(600, Number(settings.localMaiaElo) || 1500));
         if (settings.autoSkill) {
@@ -101,7 +103,12 @@ function probeMaiaPrecompute(fenStr, gen) {
         const priorFens = Array.isArray(state.fenHistory)
             ? state.fenHistory.filter(f => f && f !== fenStr && isValidStandardFen(f)).slice(-6)
             : [];
-        state.localEngine.postMessage({ type: "predict", reqId, fen: fenStr, priorFens, selfElo: elo, oppoElo: elo });
+        try {
+            state.localEngine.postMessage({ type: "predict", reqId, fen: fenStr, priorFens, selfElo: elo, oppoElo: elo });
+        } catch (_) {
+            if (state._maiaPrecomputeReq?.reqId === reqId) state._maiaPrecomputeReq = null;
+            resolve(null);
+        }
     });
 }
 

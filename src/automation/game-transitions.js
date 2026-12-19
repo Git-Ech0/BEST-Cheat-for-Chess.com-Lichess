@@ -311,13 +311,15 @@ function checkAutoAbortLowGames(game, cleanFen) {
 }
 
 function checkAutoDraw(cleanFen) {
-    if (!settings.autoDrawEnabled || isPuzzlePage() || !isMultiplayerMode() || !isLiveGameActive()) return;
+    if (settings.autoDrawEnabled !== true || state.isBrowsingHistory || isPuzzlePage() || !isMultiplayerMode() || !isLiveGameActive()) return;
     const now = performance.now();
     if (state._autoDrawCheckAt && (now - state._autoDrawCheckAt) < 1200) return;
     state._autoDrawCheckAt = now;
     const parts = (cleanFen || "").split(" ");
     const ply = ((parseInt(parts[5], 10) || 1) - 1) * 2 + (parts[1] === "b" ? 1 : 0);
-    const ev = getLatestEvalForYou(cleanFen);
+    // Never use an unknown or earlier position's evaluation for a draw action.
+    const ev = getLatestEvalForYou(cleanFen, { requireCurrent: true });
+    if (!Number.isFinite(ev)) return;
     const nonK = (parts[0] || "").replace(/[^qrbnpQRBNP]/g, "").length;
     const shouldAccept = ev <= -2.5 || (ply >= 56 && Math.abs(ev) <= 0.15);
     const shouldOffer = (!state._drawOfferedGameSeq || state._drawOfferedGameSeq !== state._gameSessionSeq) &&
