@@ -25,3 +25,20 @@ test("Every language in LANG_LIST has a valid JSON dictionary", () => {
     }
   }
 });
+
+test("Russian and Vietnamese cover every English translation and tooltip", () => {
+  const en = JSON.parse(fs.readFileSync(path.join(I18N_DIR, "en.json"), "utf8"));
+
+  for (const code of ["ru", "vi"]) {
+    assert.ok(LANG_LIST.some(entry => entry.code === code), `Missing locale: ${code}`);
+    const dict = JSON.parse(fs.readFileSync(path.join(I18N_DIR, `${code}.json`), "utf8"));
+
+    for (const key of Object.keys(en)) {
+      if (key === "tt") continue;
+      assert.ok(typeof dict[key] === "string" && dict[key].trim(), `Missing translation: ${code}.${key}`);
+    }
+    for (const key of Object.keys(en.tt)) {
+      assert.ok(typeof dict.tt?.[key] === "string" && dict.tt[key].trim(), `Missing tooltip: ${code}.tt.${key}`);
+    }
+  }
+});
