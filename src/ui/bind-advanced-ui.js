@@ -1,4 +1,5 @@
 const { state, DEFAULT_SETTINGS, settings } = require("../core/state.js");
+const { isPuzzlePage } = require("../core/config.js");
 const { saveSetting } = require("../core/storage.js");
 const { GameHistory } = require("../features/game-history.js");
 const { PlayerOpeningBook } = require("../chess/player-openings.js");
@@ -54,6 +55,8 @@ function bindAdvancedUi(shadow) {
             shadow.appendChild(styleEl);
         }
         styleEl.textContent = rules;
+        state._hiddenItemsSeq = (state._hiddenItemsSeq || 0) + 1;
+        state._minWidthCache = null;
         const btnHide = shadow.getElementById("btnHidePanelItems");
         if (btnHide) btnHide.textContent = `${t("customizeShort")} (${hiddenCnt} ${t("hiddenShort")})`;
     };
@@ -95,10 +98,10 @@ function bindAdvancedUi(shadow) {
         renderHideItemsList();
     };
     applyHiddenPanelItems();
-    GameHistory.loadAll(() => GameHistory.refreshSessionUI());
+    if (!isPuzzlePage()) GameHistory.loadAll(() => GameHistory.refreshSessionUI());
     GhostBoard.ensureListener();
     OpeningRepertoire.bindUI();
-    if (settings.playerBookEnabled) PlayerOpeningBook.ensureLoaded();
+    if (!isPuzzlePage() && settings.playerBookEnabled) PlayerOpeningBook.ensureLoaded();
 
     shadow.querySelectorAll("#segScramblePm .seg-btn").forEach(btn => {
         btn.onclick = () => {

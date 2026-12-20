@@ -92,6 +92,7 @@ function applyLanguage() {
 
     if (state.ui?.historyModalOv?.style.display === "flex") require("../features/game-history").GameHistory.renderHistoryList();
     if (state.ui?.replayModalOv?.style.display === "flex") require("../features/game-history").GameHistory.renderReplay();
+    state._minWidthCache = null;
     if (state.ui?.panel && !state.ui.panel.classList.contains("minified")) {
         state.ui.panel.style.minWidth = getPanelMinWidth(settings.panelLayout || "double") + "px";
     }

@@ -1,7 +1,7 @@
 const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("./registry.js");
 const { state, settings } = require("../core/state.js");
-const { isMobileDevice, getActiveDepth } = require("../core/config.js");
+const { sfDbg, isMobileDevice, getActiveDepth } = require("../core/config.js");
 const { getRawBoardFEN, sanitizeFEN } = require("../chess/board-fen.js");
 const openCache = (...args) => require("./cache-download.js").openCache(...args);
 const deleteCache = (...args) => require("./cache-download.js").deleteCache(...args);
@@ -26,6 +26,9 @@ function setEngineStatus(status, detail = "") {
         state._loadingPhase = "";
         state._loadingDetail = "";
         state._loadingPct = status === "ready" ? 100 : 0;
+    }
+    if ((status === "error" || status === "not_installed") && !state.localEngine) {
+        state._loadedModelId = "";
     }
     if (status === "error") {
         console.error("[Engine Status Error]", state.engineErrorDetail);
@@ -138,6 +141,7 @@ self.postMessage("worker_err:Unhandled Rejection: " + _fmtWorkerErr(ev));
     const workerBlob = new Blob([patchCode + "\n" + jsCode], { type: "application/javascript" });
     const workerBlobUrl = URL.createObjectURL(workerBlob);
     state._engineBlobUrls = [wasmBlobUrl, workerBlobUrl];
+    sfDbg("LOCAL_WORKER_SPAWN", { format: "wasm", wasmBytes: wasmBytes.byteLength || wasmBytes.length || 0 });
     return new Worker(workerBlobUrl + "#" + encodeURIComponent(wasmBlobUrl));
 }
 
@@ -172,12 +176,14 @@ self.postMessage("worker_err:Unhandled Rejection: " + _fmtWorkerErr(ev));
     const blob = new Blob([errHook + "\n" + jsCode], { type: "application/javascript" });
     const blobUrl = URL.createObjectURL(blob);
     state._engineBlobUrls = [blobUrl];
+    sfDbg("LOCAL_WORKER_SPAWN", { format: "asmjs", jsBytes: jsCode ? jsCode.length : 0 });
     return new Worker(blobUrl);
 }
 
 function finalizeEngine(modelId) {
     if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
     state.engineLoadingInProgress = false;
+    state._loadedModelId = modelId;
     state._awaitingInitModelId = modelId;
     state._awaitingInitStage = "uci";
     setEngineStatus("loading", "Initializing engine...");
@@ -188,16 +194,15 @@ function finalizeEngine(modelId) {
                 try { state.localEngine.terminate(); } catch (_) {}
                 state.localEngine = null;
             }
+            state._loadedModelId = "";
             revokeEngineBlobUrls();
             setEngineStatus("error", "Engine initialization timed out (30s). Please click Re-download.");
             updateUI();
-            updateLocalSettingsUI();
         }
     }, 30000);
     if (!state.localEngine) return;
     state.localEngine.postMessage("uci");
     updateUI();
-    updateLocalSettingsUI();
 }
 
 function getEffectiveLocalModelId() {
@@ -225,6 +230,7 @@ function recoverLocalEngineCrash(errDetail) {
         try { state.localEngine.terminate(); } catch (_) {}
         state.localEngine = null;
     }
+    state._loadedModelId = "";
     state.engineLoadingInProgress = false;
     const mobileWasmFail = Boolean(isMobileDevice() && /WebAssembly|wasm|CompileError|Load failed|fetch unavailable|Worker script error/i.test(String(errDetail || "")));
     if (isWasmCspError(errDetail) || mobileWasmFail) {

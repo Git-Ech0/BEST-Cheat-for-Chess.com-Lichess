@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.6 — 01-core.js
+// BEST Cheat for Chess.com & Lichess v17.6.7 — 01-core.js
 // Core Runtime, Engine Registry, State, Settings & Storage
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -820,6 +820,7 @@
                 if (getNormalizedPath() === "/") return Boolean(document.querySelector(".round__app__board cg-board, main.round"));
                 return Boolean(document.querySelector(".round__app__board cg-board, main.round, .puzzle__board cg-board, .puz-board cg-board, .storm__board cg-board, .racer__board cg-board, cg-board"));
             }
+            if (location.hostname.includes("chess.com")) return false;
             return Boolean(document.querySelector(".round__app__board cg-board, main.round"));
         }
 

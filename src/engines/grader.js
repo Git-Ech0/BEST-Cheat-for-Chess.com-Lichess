@@ -12,7 +12,7 @@ const { detectPinsForSide } = require("../visuals/tactical-overlays.js");
 const { resetGradeTally, recordGradeInTally, MultiBest } = require("../visuals/pv-multibest.js");
 const { EvalBar, getEvalStatusData } = require("../visuals/eval-bar.js");
 const { isWasmCspError } = require("./engine-core.js");
-const { openCache, readCache, writeCache, deleteCache, isValidBinaryPayload, xhrText, xhrBinary, getBundledSfJs } = require("./cache-download.js");
+const { openCache, readCache, writeCache, deleteCache, recordCacheMeta, isValidBinaryPayload, xhrText, xhrBinary, getBundledSfJs } = require("./cache-download.js");
 const analyzeMoveFeatures = (...args) => require("../analysis/human-gradient.js").analyzeMoveFeatures(...args);
 const getAttackedSquares = (...args) => require("../analysis/human-gradient.js").getAttackedSquares(...args);
 const computeAutoSkillElo = (...args) => require("../analysis/human-gradient.js").computeAutoSkillElo(...args);
@@ -103,7 +103,9 @@ function precacheGraderAssets() {
         const ensureWasm = () => {
             if (sfGrader.format === "asmjs") { state._graderPrecaching = false; return; }
             readCache(db, sfGrader.cacheKey + "_wasm", (__, cachedWasm) => {
-                if (cachedWasm && isValidBinaryPayload(new Uint8Array(cachedWasm), sfGrader.wasmUrl)) {
+                const cwBytes = cachedWasm ? (cachedWasm instanceof Uint8Array ? cachedWasm : new Uint8Array(cachedWasm)) : null;
+                if (cwBytes && isValidBinaryPayload(cwBytes, sfGrader.wasmUrl)) {
+                    recordCacheMeta(db, sfGrader.cacheKey + "_wasm", cwBytes);
                     state._graderPrecaching = false;
                     return;
                 }
@@ -293,8 +295,10 @@ ${errHook}`;
             if (db) {
                 readCache(db, sfGrader.cacheKey + "_wasm", (__, cachedWasm) => {
                     if (isStaleGrader()) return;
-                    if (cachedWasm && isValidBinaryPayload(new Uint8Array(cachedWasm), sfGrader.wasmUrl)) {
-                        launch(jsCode, cachedWasm);
+                    const cwBytes = cachedWasm ? (cachedWasm instanceof Uint8Array ? cachedWasm : new Uint8Array(cachedWasm)) : null;
+                    if (cwBytes && isValidBinaryPayload(cwBytes, sfGrader.wasmUrl)) {
+                        recordCacheMeta(db, sfGrader.cacheKey + "_wasm", cwBytes);
+                        launch(jsCode, cwBytes);
                         return;
                     }
                     if (cachedWasm) deleteCache(db, sfGrader.cacheKey + "_wasm");

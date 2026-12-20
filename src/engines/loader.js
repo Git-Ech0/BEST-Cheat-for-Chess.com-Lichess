@@ -1,10 +1,10 @@
 const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("./registry.js");
 const { state, settings } = require("../core/state.js");
-const { isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth } = require("../core/config.js");
+const { sfDbg, isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth } = require("../core/config.js");
 const { saveSetting } = require("../core/storage.js");
 const { setEngineStatus, revokeEngineBlobUrls, buildWasmPatchedEngine, buildAsmJsEngine, finalizeEngine, getEffectiveLocalModelId, onEngineWorkerError } = require("./engine-core.js");
-const { openCache, readCache, writeCache, deleteCache, deletePartialChunks, isValidBinaryPayload, cancelActiveLocalDownloads, registerLocalDlHandle, xhrText, xhrBinary, getBundledSfJs, updateProgressUI, inspectModelStorage } = require("./cache-download.js");
+const { openCache, readCache, writeCache, deleteCache, deletePartialChunks, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, cancelActiveLocalDownloads, registerLocalDlHandle, xhrText, xhrBinary, getBundledSfJs, updateProgressUI, inspectModelStorage } = require("./cache-download.js");
 const { buildMaia3RuntimeBundle, spawnMaia3Worker } = require("./maia3.js");
 const { destroyGraderEngine, isLichessLobby, precacheGraderAssets, initGraderEngine } = require("./grader.js");
 const { isMaiaLocalActive } = require("../visuals/grade-promo-visuals.js");
@@ -19,25 +19,32 @@ const { t } = require("../i18n/index.js");
 
 // --- LOCAL ENGINE LOADER ---
 function loadLocalEngine(forceLoad = false) {
+    const requestedModelId = getEffectiveLocalModelId();
+    if (!forceLoad && state.localEngine && !state._lobbyStandby && state.engineStatus === "ready" && state._loadedModelId === requestedModelId) {
+        sfDbg("LOCAL_LOAD_REUSE_READY", { modelId: requestedModelId });
+        return;
+    }
     if (state.engineLoadingInProgress && !forceLoad) return;
     if (forceLoad) cancelActiveLocalDownloads();
     const dlGen = (state._localDlGen = (state._localDlGen || 0) + 1);
     const isStale = () => dlGen !== state._localDlGen;
+    sfDbg("LOCAL_LOAD_START", { modelId: requestedModelId, forceLoad, isPuzzle: isPuzzlePage(), mode: settings.engineMode });
     const failLoad = (msg) => {
         if (isStale()) return;
         state.engineLoadingInProgress = false;
+        state._loadedModelId = "";
         setEngineStatus("error", msg);
         if (settings.engineMode === "local") {
             state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Error", "--");
             state.lastLiveResult = formatLiveResult("!", { text: "Engine Install Failed", color: "#f85149" }, "", msg || "Click Install / Re-download to retry");
         }
         updateUI();
-        updateLocalSettingsUI();
     };
     if (state.localEngine) {
         try { state.localEngine.terminate(); } catch (_) {}
         state.localEngine = null;
     }
+    state._loadedModelId = "";
     revokeEngineBlobUrls();
     state.engineLoadingInProgress = true;
     state._lobbyStandby = false;
@@ -149,7 +156,12 @@ function loadLocalEngine(forceLoad = false) {
                     if (db) {
                         readCache(db, wasmKey, (__, cw) => {
                             if (isStale()) return;
-                            if (cw && isValidBinaryPayload(new Uint8Array(cw), m.wasmUrl)) { finishCacheOnly(); return; }
+                            const cwBytes = cw ? (cw instanceof Uint8Array ? cw : new Uint8Array(cw)) : null;
+                            if (cwBytes && isValidBinaryPayload(cwBytes, m.wasmUrl)) {
+                                recordCacheMeta(db, wasmKey, cwBytes);
+                                finishCacheOnly();
+                                return;
+                            }
                             if (cw) deleteCache(db, wasmKey);
                             updateProgressUI(15, "Caching WASM Neural Weights", "Connecting...");
                             registerLocalDlHandle(xhrBinary(
@@ -198,8 +210,10 @@ function loadLocalEngine(forceLoad = false) {
                 }
                 updateProgressUI(35, "Loading Maia-3 Model", "Spawning ONNX Worker...");
                 state._maiaRuntimeReady = true;
+                sfDbg("LOCAL_WORKER_SPAWN", { modelId: targetModel.id, format: "onnx" });
                 const w = spawnMaia3Worker(bundle, targetModel, db);
                 state.localEngine = w;
+                state._loadedModelId = targetModel.id;
                 w.onerror = onEngineWorkerError;
                 w.onmessage = handleLocalMessage;
                 state._lastDlProgressAt = performance.now();
@@ -261,6 +275,7 @@ function loadLocalEngine(forceLoad = false) {
                 readCache(db, m.cacheKey, (_, cached) => {
                     if (isStale()) return;
                     if (cached) {
+                        recordCacheMeta(db, m.cacheKey, cached);
                         updateProgressUI(80, "Found in Local Storage", "Loading cached JS...");
                         launch(cached);
                     } else {
@@ -315,6 +330,7 @@ function loadLocalEngine(forceLoad = false) {
                     readCache(db, jsKey, (_, cachedJs) => {
                         if (isStale()) return;
                         if (cachedJs) {
+                            recordCacheMeta(db, jsKey, cachedJs);
                             cb(cachedJs);
                         } else {
                             updateProgressUI(10, "Downloading JS Runner", "Starting transfer...");
@@ -341,9 +357,11 @@ function loadLocalEngine(forceLoad = false) {
                 if (db) {
                     readCache(db, wasmKey, (_, cachedWasm) => {
                         if (isStale()) return;
-                        if (cachedWasm && isValidBinaryPayload(new Uint8Array(cachedWasm), m.wasmUrl)) {
+                        const cwBytes = cachedWasm ? (cachedWasm instanceof Uint8Array ? cachedWasm : new Uint8Array(cachedWasm)) : null;
+                        if (cwBytes && isValidBinaryPayload(cwBytes, m.wasmUrl)) {
+                            recordCacheMeta(db, wasmKey, cwBytes);
                             updateProgressUI(85, "Found in Local Storage", "Loading cached WASM...");
-                            cb(jsCode, cachedWasm);
+                            cb(jsCode, cwBytes);
                         } else {
                             if (cachedWasm) deleteCache(db, wasmKey);
                             updateProgressUI(15, "Downloading WASM Neural Weights", "Connecting...");
@@ -393,6 +411,7 @@ function resetLocalLoaderRuntime() {
         try { state.localEngine.terminate(); } catch (e) {}
         state.localEngine = null;
     }
+    state._loadedModelId = "";
     revokeEngineBlobUrls();
     state.engineLoadingInProgress = false;
     state.isThinking = false;
@@ -422,6 +441,7 @@ function cancelLocalDownload() {
 
 function reinstallEngine() {
     resetLocalLoaderRuntime();
+    invalidateStorageCache();
     const m = getEngineById(settings.localModelId);
     const force = !isLichessLobby();
     setEngineStatus("loading", "Clearing cache...");
@@ -447,6 +467,7 @@ function reinstallEngine() {
 
 function uninstallEngine() {
     resetLocalLoaderRuntime();
+    invalidateStorageCache();
     const m = getEngineById(settings.localModelId);
     openCache((dbErr, db) => {
         if (!db) { setEngineStatus("not_installed", ""); updateUI(); return; }
@@ -486,7 +507,8 @@ function triggerFallback() {
     }
     if (isPuzzlePage()) {
         const fen = state.lastSentFEN || state.lastSanitizedBoardFEN;
-        if (fen && state.localEngine && state.engineStatus === "ready" && getEngineById(settings.localModelId || "sf19_lite").format !== "onnx") {
+        const effM = getEngineById(getEffectiveLocalModelId());
+        if (fen && effM.format !== "onnx" && ((state.localEngine && state.engineStatus === "ready") || (settings.engineMode === "local" && state.engineStatus !== "error"))) {
             analyzeLocal(fen, getActiveDepth());
         } else {
             state.pendingManualMove = false;

@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.6 — 09-analysis.js
+// BEST Cheat for Chess.com & Lichess v17.6.7 — 09-analysis.js
 // Humanization Gradient, Cloud APIs, Local Analysis & Best-Move Dispatch
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -2632,7 +2632,7 @@
         const { PV, getMultiBestCount, buildCandidatesFromMultiPV, pickFocusMove } = require("visuals/pv-multibest.js");
         const { EvalBar, getEvalStatusData } = require("visuals/eval-bar.js");
         const { setEngineStatus, sendEngineInitCommands, revokeEngineBlobUrls, isWasmCspError, getEffectiveLocalModelId, recoverLocalEngineCrash } = require("engines/engine-core.js");
-        const { readCache, deleteCache, isValidBinaryPayload, registerLocalDlHandle, xhrBinary, updateProgressUI } = require("engines/cache-download.js");
+        const { readCache, deleteCache, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, registerLocalDlHandle, xhrBinary, updateProgressUI } = require("engines/cache-download.js");
         const { initGraderEngine, pumpGraderQueue } = require("engines/grader.js");
         const { loadLocalEngine } = require("engines/loader.js");
         const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, computeOpponentFingerprint, computePositionLandscape, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, eloToHumanPreset, pickAutoSkillMove, computeHumanTiming, computeHumanGradientDecision, avoidUnnecessaryRepetition, pickMaiaCandidate } = require("analysis/human-gradient.js");
@@ -3130,8 +3130,11 @@
                                 }
                                 if (db && isOnnx && !skipIdbWrite) {
                                     try {
+                                        invalidateStorageCache();
                                         const tx = db.transaction("engines", "readwrite");
-                                        tx.objectStore("engines").put(bytes, onnxKey);
+                                        const store = tx.objectStore("engines");
+                                        store.put(bytes, onnxKey);
+                                        store.put({ exists: true, bytes: bytes.byteLength || bytes.length || 0 }, "meta_v1_" + onnxKey);
                                         tx.oncomplete = () => replyBuf(bytes, 200);
                                         tx.onerror = () => replyBuf(bytes, 200);
                                         return;
@@ -3155,7 +3158,9 @@
                     if (db && isOnnx) {
                         readCache(db, onnxKey, (_, cached) => {
                             const cBytes = cached ? (cached instanceof Uint8Array ? cached : new Uint8Array(cached)) : null;
+                            sfDbg("LOCAL_ONNX_READ", { modelId: modelInfo?.id || m.id, key: onnxKey, bytes: cBytes?.byteLength || 0 });
                             if (cBytes && isValidBinaryPayload(cBytes, d.url)) {
+                                recordCacheMeta(db, onnxKey, cBytes);
                                 updateProgressUI(92, "Found ONNX in IndexedDB", "Loading cached weights...");
                                 replyBuf(cBytes, 200);
                             } else {
@@ -3225,8 +3230,9 @@
                         if (state.localEngine) {
                             try { state.localEngine.terminate(); } catch (_) {}
                         }
-                        setEngineStatus("error", maiaErrMsg);
                         state.localEngine = null;
+                        state._loadedModelId = "";
+                        setEngineStatus("error", maiaErrMsg);
                         state.engineLoadingInProgress = false;
                         state.lastSanitizedBoardFEN = "";
                     } else if (d.reqId === state._maiaReqId) {
@@ -3875,6 +3881,7 @@
         const { analyzeCloud } = require("analysis/cloud-apis.js");
         const { analyzeLocal } = require("analysis/local-analyze.js");
         const getPuzzleSolutionObj = (...args) => require("puzzles/solution-reader.js").getPuzzleSolutionObj(...args);
+        const getTempSolCache = () => require("puzzles/solution-reader.js")._tempSolCache;
         const computePuzzleMoveDelayMs = (...args) => require("puzzles/puzzle-pace.js").computePuzzleMoveDelayMs(...args);
         const fetchLichessTrainingSolutionFallback = (...args) => require("puzzles/puzzle-pace.js").fetchLichessTrainingSolutionFallback(...args);
         const getActiveBoardEl = (...args) => require("automation/hover-premove.js").getActiveBoardEl(...args);
@@ -3989,24 +3996,53 @@
                             updateUI();
                             return;
                         }
-                        if (state.localEngine && state.engineStatus === "ready" && getEngineById(settings.localModelId || "sf19_lite").format !== "onnx") {
+                        const effM = getEngineById(getEffectiveLocalModelId());
+                        if (state.localEngine && state.engineStatus === "ready" && effM.format !== "onnx") {
                             analyzeLocal(finalFEN, Math.max(22, depth));
-                        } else if (settings.engineMode !== "local") {
-                            analyzeCloud(finalFEN, Math.max(18, depth), true);
+                        } else if (settings.engineMode === "local" && state.engineStatus !== "error" && effM.format !== "onnx") {
+                            analyzeLocal(finalFEN, Math.max(22, depth));
                         } else {
-                            analyzeLocal(finalFEN, Math.max(22, depth));
+                            analyzeCloud(finalFEN, Math.max(18, depth), true);
                         }
                     };
                     setTimeout(waitForBatch, 25);
                     return;
                 }
-                if (!noEngineTraining) {
-                    if (state.localEngine && state.engineStatus === "ready" && getEngineById(settings.localModelId || "sf19_lite").format !== "onnx") {
+                const runPzFallbackEngine = (retryFlag) => {
+                    if (noEngineTraining) return;
+                    const effM = getEngineById(getEffectiveLocalModelId());
+                    if (state.localEngine && state.engineStatus === "ready" && effM.format !== "onnx") {
+                        analyzeLocal(finalFEN, Math.max(20, depth));
+                    } else if (settings.engineMode === "local" && state.engineStatus !== "error" && effM.format !== "onnx") {
                         analyzeLocal(finalFEN, Math.max(20, depth));
                     } else {
-                        analyzeCloud(finalFEN, Math.max(18, depth), isRetry);
+                        analyzeCloud(finalFEN, Math.max(18, depth), retryFlag);
+                    }
+                };
+                if (!isCgSite() && !isRetry && !noEngineTraining) {
+                    const sinceOpen = performance.now() - (state._pzOpenedAt || 0);
+                    const ccSolCache = getTempSolCache();
+                    if (ccSolCache.inflightCount > 0 || sinceOpen < 500) {
+                        let waits = 0;
+                        const maxWaits = ccSolCache.inflightCount > 0 ? 16 : 6;
+                        const waitForCcSol = () => {
+                            if (finalFEN !== state.lastSentFEN || !isPuzzlePage()) return;
+                            const lateSol = getPuzzleSolutionObj(finalFEN);
+                            if (lateSol && lateSol.uci) {
+                                emitPzSol(lateSol);
+                                return;
+                            }
+                            if (++waits < maxWaits && (ccSolCache.inflightCount > 0 || waits < 5)) {
+                                setTimeout(waitForCcSol, 30);
+                                return;
+                            }
+                            runPzFallbackEngine(true);
+                        };
+                        setTimeout(waitForCcSol, 30);
+                        return;
                     }
                 }
+                runPzFallbackEngine(isRetry);
                 return;
             }
 
@@ -4387,9 +4423,21 @@
                 }
                 if (pNorm === null) pNorm = isBoardFlipped(state.board) ? 2 : 1;
                 if (tNorm === null) return false;
-                if (document.querySelector(".game-result-component, .game-over-modal-content, .battle-over-buttons-button, .puzzle__feedback.win, .puzzle__feedback.loss, .puzzle__feedback.after, .storm--end, .storm--post, .storm--pre, .racer--pre, .racer--post, .racer__post, .racer__results")) return false;
-                if (document.querySelector(".racer-app, .racer") && !document.querySelector(".racer--racing")) return false;
-                if (document.querySelector(".storm-app, .storm") && !document.querySelector(".storm--play")) return false;
+                const nowPzUt = performance.now();
+                if (!state._pzDomOverCache || (nowPzUt - state._pzDomOverCache.at) >= 120) {
+                    let pzOver = false;
+                    if (isCgSite()) {
+                        pzOver = Boolean(
+                            document.querySelector(".puzzle__feedback.win, .puzzle__feedback.loss, .puzzle__feedback.after, .storm--end, .storm--post, .storm--pre, .racer--pre, .racer--post, .racer__post, .racer__results") ||
+                            (document.querySelector(".racer-app, .racer") && !document.querySelector(".racer--racing")) ||
+                            (document.querySelector(".storm-app, .storm") && !document.querySelector(".storm--play"))
+                        );
+                    } else {
+                        pzOver = Boolean(document.querySelector(".game-result-component, .game-over-modal-content, .battle-over-buttons-button"));
+                    }
+                    state._pzDomOverCache = { val: pzOver, at: nowPzUt };
+                }
+                if (state._pzDomOverCache.val) return false;
                 return pNorm === tNorm;
             }
 

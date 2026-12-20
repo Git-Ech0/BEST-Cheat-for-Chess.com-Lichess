@@ -10,7 +10,7 @@ const { isMaiaLocalActive, getTargetGradeDepth } = require("../visuals/grade-pro
 const { PV, getMultiBestCount, buildCandidatesFromMultiPV, pickFocusMove } = require("../visuals/pv-multibest.js");
 const { EvalBar, getEvalStatusData } = require("../visuals/eval-bar.js");
 const { setEngineStatus, sendEngineInitCommands, revokeEngineBlobUrls, isWasmCspError, getEffectiveLocalModelId, recoverLocalEngineCrash } = require("../engines/engine-core.js");
-const { readCache, deleteCache, isValidBinaryPayload, registerLocalDlHandle, xhrBinary, updateProgressUI } = require("../engines/cache-download.js");
+const { readCache, deleteCache, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, registerLocalDlHandle, xhrBinary, updateProgressUI } = require("../engines/cache-download.js");
 const { initGraderEngine, pumpGraderQueue } = require("../engines/grader.js");
 const { loadLocalEngine } = require("../engines/loader.js");
 const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, computeOpponentFingerprint, computePositionLandscape, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, eloToHumanPreset, pickAutoSkillMove, computeHumanTiming, computeHumanGradientDecision, avoidUnnecessaryRepetition, pickMaiaCandidate } = require("./human-gradient.js");
@@ -508,8 +508,11 @@ function handleLocalMessage(e) {
                         }
                         if (db && isOnnx && !skipIdbWrite) {
                             try {
+                                invalidateStorageCache();
                                 const tx = db.transaction("engines", "readwrite");
-                                tx.objectStore("engines").put(bytes, onnxKey);
+                                const store = tx.objectStore("engines");
+                                store.put(bytes, onnxKey);
+                                store.put({ exists: true, bytes: bytes.byteLength || bytes.length || 0 }, "meta_v1_" + onnxKey);
                                 tx.oncomplete = () => replyBuf(bytes, 200);
                                 tx.onerror = () => replyBuf(bytes, 200);
                                 return;
@@ -533,7 +536,9 @@ function handleLocalMessage(e) {
             if (db && isOnnx) {
                 readCache(db, onnxKey, (_, cached) => {
                     const cBytes = cached ? (cached instanceof Uint8Array ? cached : new Uint8Array(cached)) : null;
+                    sfDbg("LOCAL_ONNX_READ", { modelId: modelInfo?.id || m.id, key: onnxKey, bytes: cBytes?.byteLength || 0 });
                     if (cBytes && isValidBinaryPayload(cBytes, d.url)) {
+                        recordCacheMeta(db, onnxKey, cBytes);
                         updateProgressUI(92, "Found ONNX in IndexedDB", "Loading cached weights...");
                         replyBuf(cBytes, 200);
                     } else {
@@ -603,8 +608,9 @@ function handleLocalMessage(e) {
                 if (state.localEngine) {
                     try { state.localEngine.terminate(); } catch (_) {}
                 }
-                setEngineStatus("error", maiaErrMsg);
                 state.localEngine = null;
+                state._loadedModelId = "";
+                setEngineStatus("error", maiaErrMsg);
                 state.engineLoadingInProgress = false;
                 state.lastSanitizedBoardFEN = "";
             } else if (d.reqId === state._maiaReqId) {

@@ -6,7 +6,7 @@ const { GradeVisual } = require("../visuals/grade-promo-visuals.js");
 const { DefenseVisual } = require("../visuals/tactical-overlays.js");
 const { PV, MultiBest } = require("../visuals/pv-multibest.js");
 const { setEngineStatus } = require("../engines/engine-core.js");
-const { openCache, readCache, cancelActiveLocalDownloads } = require("../engines/cache-download.js");
+const { openCache, readCache, invalidateStorageCache, cancelActiveLocalDownloads } = require("../engines/cache-download.js");
 const { destroyGraderEngine, isLichessLobby } = require("../engines/grader.js");
 const { loadLocalEngine, cancelLocalDownload, reinstallEngine, uninstallEngine } = require("../engines/loader.js");
 const { cancelHoverMove } = require("../automation/hover-premove.js");
@@ -61,8 +61,8 @@ function bindLocalModal(shadow) {
     state.ui.localBtn.onclick = () => {
         loadModelSettings(settings.localModelId);
         syncLocalSettingsInputs();
-        updateLocalSettingsUI();
         openModalOv(state.ui.localModalOv);
+        updateLocalSettingsUI();
     };
     state.ui.localModalClose.onclick = () => closeModalOv(state.ui.localModalOv);
     if (state.ui.modalOv) {
@@ -137,10 +137,14 @@ function bindLocalModal(shadow) {
             openCache((_, db) => {
                 if (!db) return;
                 try {
+                    invalidateStorageCache();
+                    const payload = m.format === "asmjs" ? new TextDecoder().decode(bytes) : bytes;
                     const tx = db.transaction("engines", "readwrite");
-                    tx.objectStore("engines").put(m.format === "asmjs" ? new TextDecoder().decode(bytes) : bytes, key);
+                    const store = tx.objectStore("engines");
+                    store.put(payload, key);
+                    store.put({ exists: true, bytes: typeof payload === "string" ? payload.length : (payload.byteLength || payload.length || 0) }, "meta_v1_" + key);
                     tx.oncomplete = () => {
-                        updateLocalSettingsUI();
+                        updateLocalSettingsUI({ forceInspect: true });
                         loadLocalEngine(true);
                     };
                     tx.onerror = () => {
@@ -249,6 +253,7 @@ function bindLocalModal(shadow) {
             try { state.localEngine.terminate(); } catch(_) {}
             state.localEngine = null;
         }
+        state._loadedModelId = "";
         state.engineLoadingInProgress = false;
         state._wasmBlockedByCsp = false;
         state._cspSwitchAttempted = false;

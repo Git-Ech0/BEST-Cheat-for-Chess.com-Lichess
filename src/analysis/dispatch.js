@@ -18,6 +18,7 @@ const { computeGap12WinPct, pumpGraderQueue, recordGradeSnapshot } = require("..
 const { analyzeCloud } = require("./cloud-apis.js");
 const { analyzeLocal } = require("./local-analyze.js");
 const getPuzzleSolutionObj = (...args) => require("../puzzles/solution-reader.js").getPuzzleSolutionObj(...args);
+const getTempSolCache = () => require("../puzzles/solution-reader.js")._tempSolCache;
 const computePuzzleMoveDelayMs = (...args) => require("../puzzles/puzzle-pace.js").computePuzzleMoveDelayMs(...args);
 const fetchLichessTrainingSolutionFallback = (...args) => require("../puzzles/puzzle-pace.js").fetchLichessTrainingSolutionFallback(...args);
 const getActiveBoardEl = (...args) => require("../automation/hover-premove.js").getActiveBoardEl(...args);
@@ -132,24 +133,53 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
                     updateUI();
                     return;
                 }
-                if (state.localEngine && state.engineStatus === "ready" && getEngineById(settings.localModelId || "sf19_lite").format !== "onnx") {
+                const effM = getEngineById(getEffectiveLocalModelId());
+                if (state.localEngine && state.engineStatus === "ready" && effM.format !== "onnx") {
                     analyzeLocal(finalFEN, Math.max(22, depth));
-                } else if (settings.engineMode !== "local") {
-                    analyzeCloud(finalFEN, Math.max(18, depth), true);
+                } else if (settings.engineMode === "local" && state.engineStatus !== "error" && effM.format !== "onnx") {
+                    analyzeLocal(finalFEN, Math.max(22, depth));
                 } else {
-                    analyzeLocal(finalFEN, Math.max(22, depth));
+                    analyzeCloud(finalFEN, Math.max(18, depth), true);
                 }
             };
             setTimeout(waitForBatch, 25);
             return;
         }
-        if (!noEngineTraining) {
-            if (state.localEngine && state.engineStatus === "ready" && getEngineById(settings.localModelId || "sf19_lite").format !== "onnx") {
+        const runPzFallbackEngine = (retryFlag) => {
+            if (noEngineTraining) return;
+            const effM = getEngineById(getEffectiveLocalModelId());
+            if (state.localEngine && state.engineStatus === "ready" && effM.format !== "onnx") {
+                analyzeLocal(finalFEN, Math.max(20, depth));
+            } else if (settings.engineMode === "local" && state.engineStatus !== "error" && effM.format !== "onnx") {
                 analyzeLocal(finalFEN, Math.max(20, depth));
             } else {
-                analyzeCloud(finalFEN, Math.max(18, depth), isRetry);
+                analyzeCloud(finalFEN, Math.max(18, depth), retryFlag);
+            }
+        };
+        if (!isCgSite() && !isRetry && !noEngineTraining) {
+            const sinceOpen = performance.now() - (state._pzOpenedAt || 0);
+            const ccSolCache = getTempSolCache();
+            if (ccSolCache.inflightCount > 0 || sinceOpen < 500) {
+                let waits = 0;
+                const maxWaits = ccSolCache.inflightCount > 0 ? 16 : 6;
+                const waitForCcSol = () => {
+                    if (finalFEN !== state.lastSentFEN || !isPuzzlePage()) return;
+                    const lateSol = getPuzzleSolutionObj(finalFEN);
+                    if (lateSol && lateSol.uci) {
+                        emitPzSol(lateSol);
+                        return;
+                    }
+                    if (++waits < maxWaits && (ccSolCache.inflightCount > 0 || waits < 5)) {
+                        setTimeout(waitForCcSol, 30);
+                        return;
+                    }
+                    runPzFallbackEngine(true);
+                };
+                setTimeout(waitForCcSol, 30);
+                return;
             }
         }
+        runPzFallbackEngine(isRetry);
         return;
     }
 
@@ -530,9 +560,21 @@ function isUserTurn(game) {
         }
         if (pNorm === null) pNorm = isBoardFlipped(state.board) ? 2 : 1;
         if (tNorm === null) return false;
-        if (document.querySelector(".game-result-component, .game-over-modal-content, .battle-over-buttons-button, .puzzle__feedback.win, .puzzle__feedback.loss, .puzzle__feedback.after, .storm--end, .storm--post, .storm--pre, .racer--pre, .racer--post, .racer__post, .racer__results")) return false;
-        if (document.querySelector(".racer-app, .racer") && !document.querySelector(".racer--racing")) return false;
-        if (document.querySelector(".storm-app, .storm") && !document.querySelector(".storm--play")) return false;
+        const nowPzUt = performance.now();
+        if (!state._pzDomOverCache || (nowPzUt - state._pzDomOverCache.at) >= 120) {
+            let pzOver = false;
+            if (isCgSite()) {
+                pzOver = Boolean(
+                    document.querySelector(".puzzle__feedback.win, .puzzle__feedback.loss, .puzzle__feedback.after, .storm--end, .storm--post, .storm--pre, .racer--pre, .racer--post, .racer__post, .racer__results") ||
+                    (document.querySelector(".racer-app, .racer") && !document.querySelector(".racer--racing")) ||
+                    (document.querySelector(".storm-app, .storm") && !document.querySelector(".storm--play"))
+                );
+            } else {
+                pzOver = Boolean(document.querySelector(".game-result-component, .game-over-modal-content, .battle-over-buttons-button"));
+            }
+            state._pzDomOverCache = { val: pzOver, at: nowPzUt };
+        }
+        if (state._pzDomOverCache.val) return false;
         return pNorm === tNorm;
     }
 

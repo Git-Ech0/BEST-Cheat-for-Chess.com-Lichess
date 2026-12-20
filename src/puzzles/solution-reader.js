@@ -1,12 +1,18 @@
 const { RT } = require("../core/runtime.js");
-const { _pageWin, isCgSite } = require("../core/config.js");
+const { _pageWin, sfDbg, isCgSite, isPuzzlePage } = require("../core/config.js");
 const { _hookedCcWs, _wrappedFns } = require("../hooks/ws-capture.js");
 const { _lichessSolStore } = require("../hooks/lichess-puzzles.js");
 const { isAttackedBy } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 
 // --- PUZZLE SOLUTION READER ---
-const _tempSolCache = { rawLen: -1, parsed: null, ratedLen: -1, stepsById: {}, byBoard: {}, lastAt: 0, lastFen: "", lastObj: null };
+const CC_MAX_PUZZLE_PAYLOAD_BYTES = 2 * 1024 * 1024;
+const CC_MAX_PUZZLE_GZIP_B64_LEN = 512 * 1024;
+const CC_PUZZLE_URL_RE = /puzzle|battle|rush|tactic/i;
+const CC_PUZZLE_GQL_RE = /gql|graphql/i;
+const CC_OWN_ENGINE_URL_RE = /chess-api\.com|stockfish\.online|chessvox\.com/i;
+const CC_PUZZLE_JSON_HINT_RE = /"(?:initialFen|fen|tcnMoveList|secureMoves|rushChallenges|puzzleIndex|tcn|pgn|solution)"\s*:/;
+const _tempSolCache = { rawLen: -1, parsed: null, ratedLen: -1, stepsById: {}, badKeys: new Set(), byBoard: {}, inflightCount: 0, dirty: false, lastAt: 0, lastFen: "", lastObj: null };
 
 function decodeRushPuzzleSteps(pz) {
     if (!pz || typeof pz !== "object") return [];
@@ -23,6 +29,7 @@ function decodeRushPuzzleSteps(pz) {
         : (typeof pz.moves === "string" ? pz.moves : (typeof pz.line === "string" ? pz.line : (Array.isArray(pz.line) ? pz.line.join(" ") : "")))));
     const cKey = `${pz.id || ""}|${initFen}|${pz.firstMove || ""}|${(pz.pgn || "").length}|${pz.tcnMoveList || ""}|${rawMovesStr}`;
     if (_tempSolCache.stepsById[cKey]) return _tempSolCache.stepsById[cKey];
+    if (_tempSolCache.badKeys.has(cKey)) return [];
 
     const TCN = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?";
     const TCN_PROMO = "{~}(^)[_]@#$";
@@ -143,6 +150,11 @@ function decodeRushPuzzleSteps(pz) {
     }
     if (steps.length) {
         _tempSolCache.stepsById[cKey] = steps;
+        _tempSolCache.dirty = true;
+        const sKeys = Object.keys(_tempSolCache.stepsById);
+        if (sKeys.length > 500) {
+            for (let k = 0; k < 100; k++) delete _tempSolCache.stepsById[sKeys[k]];
+        }
         for (let i = 0; i < steps.length; i++) {
             const st = steps[i];
             if (!st.uci) continue;
@@ -165,21 +177,49 @@ function decodeRushPuzzleSteps(pz) {
         if (bKeys.length > 2500) {
             for (let k = 0; k < 400; k++) delete _tempSolCache.byBoard[bKeys[k]];
         }
+    } else {
+        if (_tempSolCache.badKeys.size > 400) _tempSolCache.badKeys.clear();
+        _tempSolCache.badKeys.add(cKey);
     }
     return steps;
 }
 
-function ingestChessComPuzzlePayload(payload, depth = 0) {
-    if (!payload || typeof payload !== "object" || depth > 6) return;
+function ingestChessComPuzzlePayload(payload, depth = 0, ctx = null) {
+    if (!payload || typeof payload !== "object" || depth > 6) return 0;
+    const stateCtx = ctx || { nodes: 0, maxNodes: 4000, objectsProcessed: 0, seen: new WeakSet() };
+    if (stateCtx.nodes++ >= stateCtx.maxNodes || stateCtx.seen.has(payload)) return stateCtx.objectsProcessed;
+    stateCtx.seen.add(payload);
     if (Array.isArray(payload)) {
-        for (const item of payload) ingestChessComPuzzlePayload(item, depth + 1);
-        return;
+        for (const item of payload) {
+            if (stateCtx.nodes >= stateCtx.maxNodes) break;
+            ingestChessComPuzzlePayload(item, depth + 1, stateCtx);
+        }
+        return stateCtx.objectsProcessed;
     }
     if (payload.initialFen || payload.fen || (payload.pgn && (payload.tcnMoveList || payload.id || payload.solution || payload.moves)) || payload.tcnMoveList) {
+        stateCtx.objectsProcessed++;
         decodeRushPuzzleSteps(payload);
     }
     for (const v of Object.values(payload)) {
-        if (v && typeof v === "object") ingestChessComPuzzlePayload(v, depth + 1);
+        if (stateCtx.nodes >= stateCtx.maxNodes) break;
+        if (v && typeof v === "object") ingestChessComPuzzlePayload(v, depth + 1, stateCtx);
+    }
+    return stateCtx.objectsProcessed;
+}
+
+function parseChessComPuzzleText(txt, url = "") {
+    if (typeof txt !== "string" || !txt || txt.length > CC_MAX_PUZZLE_PAYLOAD_BYTES) return 0;
+    const head = txt.slice(0, 64).trimStart();
+    if (!head.startsWith("{") && !head.startsWith("[")) return 0;
+    if (!CC_PUZZLE_JSON_HINT_RE.test(txt)) return 0;
+    const t0 = performance.now();
+    try {
+        const parsed = JSON.parse(txt);
+        const objectsProcessed = ingestChessComPuzzlePayload(parsed);
+        sfDbg("CC_PZ_PARSE", { url, bytes: txt.length, parseMs: Math.round((performance.now() - t0) * 10) / 10, objectsProcessed });
+        return objectsProcessed;
+    } catch (_) {
+        return 0;
     }
 }
 
@@ -188,13 +228,14 @@ function tryDecodeCcGzipPayload(str) {
     const matches = str.match(/H4sI[A-Za-z0-9+/=]{16,}/g);
     if (!matches) return;
     for (const b64 of matches) {
+        if (b64.length > CC_MAX_PUZZLE_GZIP_B64_LEN) continue;
         try {
             const bin = atob(b64);
             const bytes = new Uint8Array(bin.length);
             for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
             const ds = new DecompressionStream("gzip");
             new Response(new Blob([bytes]).stream().pipeThrough(ds)).text().then((txt) => {
-                try { ingestChessComPuzzlePayload(JSON.parse(txt)); } catch (_) {}
+                parseChessComPuzzleText(txt, "ws:gzip");
             }).catch(() => {});
         } catch (_) {}
     }
@@ -204,18 +245,15 @@ function hookCcWsInstance(ws) {
     if (!ws || _hookedCcWs.has(ws)) return;
     _hookedCcWs.add(ws);
     ws.addEventListener("message", (ev) => {
-        if (typeof ev.data !== "string" || !ev.data) return;
+        if (typeof ev.data !== "string" || !ev.data || ev.data.length > CC_MAX_PUZZLE_PAYLOAD_BYTES) return;
         if (ev.data.includes("H4sI")) tryDecodeCcGzipPayload(ev.data);
+        if (!CC_PUZZLE_JSON_HINT_RE.test(ev.data)) return;
         if (ev.data.includes("{")) {
             const idx = ev.data.indexOf("{");
-            if (idx >= 0) {
-                try { ingestChessComPuzzlePayload(JSON.parse(ev.data.slice(idx))); } catch (_) {}
-            }
-            if (ev.data.includes("[")) {
-                const aIdx = ev.data.indexOf("[");
-                if (aIdx >= 0 && aIdx < idx) {
-                    try { ingestChessComPuzzlePayload(JSON.parse(ev.data.slice(aIdx))); } catch (_) {}
-                }
+            const aIdx = ev.data.indexOf("[");
+            const startIdx = (aIdx >= 0 && aIdx < idx) ? aIdx : idx;
+            if (startIdx >= 0) {
+                try { ingestChessComPuzzlePayload(JSON.parse(ev.data.slice(startIdx))); } catch (_) {}
             }
         }
     });
@@ -230,18 +268,28 @@ function installChessComPuzzleHooks() {
             const wrappedFetch = function (input) {
                 const url = typeof input === "string" ? input : (input?.url || "");
                 const p = OrigFetch.apply(_pageWin, arguments);
-                if (/puzzle|battle|rush|tactic|gql/i.test(url)) {
+                if (!url || CC_OWN_ENGINE_URL_RE.test(url)) return p;
+                const isPzUrl = CC_PUZZLE_URL_RE.test(url);
+                const isGqlUrl = !isPzUrl && isPuzzlePage() && CC_PUZZLE_GQL_RE.test(url);
+                if (isPzUrl || isGqlUrl) {
+                    if (isPzUrl) _tempSolCache.inflightCount++;
+                    const release = () => {
+                        if (isPzUrl) _tempSolCache.inflightCount = Math.max(0, _tempSolCache.inflightCount - 1);
+                    };
                     p.then((res) => {
                         try {
-                            if (res && res.ok && typeof res.clone === "function") {
-                                res.clone().text().then((txt) => {
-                                    if (txt && (txt.startsWith("{") || txt.startsWith("["))) {
-                                        try { ingestChessComPuzzlePayload(JSON.parse(txt)); } catch (_) {}
-                                    }
-                                }).catch(() => {});
-                            }
-                        } catch (_) {}
-                    }).catch(() => {});
+                            if (!res || !res.ok || typeof res.clone !== "function") { release(); return; }
+                            const ct = res.headers?.get?.("content-type") || "";
+                            if (ct && !/json|text\/plain/i.test(ct)) { release(); return; }
+                            const cl = parseInt(res.headers?.get?.("content-length") || "0", 10) || 0;
+                            if (cl > CC_MAX_PUZZLE_PAYLOAD_BYTES) { release(); return; }
+                            return res.clone().text().then((txt) => {
+                                parseChessComPuzzleText(txt, url);
+                            }).catch(() => {}).finally(release);
+                        } catch (_) {
+                            release();
+                        }
+                    }).catch(release);
                 }
                 return p;
             };
@@ -252,7 +300,7 @@ function installChessComPuzzleHooks() {
         if (XHRProto && !_wrappedFns.has(XHRProto)) {
             _wrappedFns.add(XHRProto);
             const ccXhrUrls = new WeakMap();
-            const ccXhrBound = new WeakSet();
+            const ccXhrActive = new WeakMap();
             const origOpen = XHRProto.open;
             const origSend = XHRProto.send;
             XHRProto.open = function (method, url) {
@@ -261,16 +309,36 @@ function installChessComPuzzleHooks() {
             };
             XHRProto.send = function () {
                 const u = ccXhrUrls.get(this);
-                if (u && /puzzle|battle|rush|tactic|gql/i.test(u) && !ccXhrBound.has(this)) {
-                    ccXhrBound.add(this);
-                    this.addEventListener("load", () => {
-                        try {
-                            const txt = typeof this.responseText === "string" ? this.responseText.trim() : "";
-                            if (txt && (txt.startsWith("{") || txt.startsWith("["))) {
-                                ingestChessComPuzzlePayload(JSON.parse(txt));
-                            }
-                        } catch (_) {}
-                    });
+                if (u && !CC_OWN_ENGINE_URL_RE.test(u) && !ccXhrActive.get(this)) {
+                    const isPzUrl = CC_PUZZLE_URL_RE.test(u);
+                    const isGqlUrl = !isPzUrl && isPuzzlePage() && CC_PUZZLE_GQL_RE.test(u);
+                    if (isPzUrl || isGqlUrl) {
+                        ccXhrActive.set(this, true);
+                        if (isPzUrl) _tempSolCache.inflightCount++;
+                        let settled = false;
+                        const done = () => {
+                            if (settled) return;
+                            settled = true;
+                            ccXhrActive.delete(this);
+                            if (isPzUrl) _tempSolCache.inflightCount = Math.max(0, _tempSolCache.inflightCount - 1);
+                        };
+                        this.addEventListener("load", () => {
+                            try {
+                                if (this.status >= 200 && this.status < 300 && (this.responseType === "" || this.responseType === "text" || this.responseType === undefined)) {
+                                    const ct = typeof this.getResponseHeader === "function" ? (this.getResponseHeader("content-type") || "") : "";
+                                    if (!ct || /json|text\/plain/i.test(ct)) {
+                                        const txt = typeof this.responseText === "string" ? this.responseText : "";
+                                        parseChessComPuzzleText(txt, u);
+                                    }
+                                }
+                            } catch (_) {}
+                            done();
+                        }, { once: true });
+                        this.addEventListener("error", done, { once: true });
+                        this.addEventListener("abort", done, { once: true });
+                        this.addEventListener("timeout", done, { once: true });
+                        this.addEventListener("loadend", done, { once: true });
+                    }
                 }
                 return origSend.apply(this, arguments);
             };
@@ -281,9 +349,10 @@ function installChessComPuzzleHooks() {
 function getChessComPuzzleSolutionObj(fen) {
     if (!fen || isCgSite()) return null;
     const now = performance.now();
-    if (fen === _tempSolCache.lastFen && _tempSolCache.lastObj && (now - _tempSolCache.lastAt) < 200) {
+    if (!_tempSolCache.dirty && fen === _tempSolCache.lastFen && (now - _tempSolCache.lastAt) < 200) {
         return _tempSolCache.lastObj;
     }
+    _tempSolCache.dirty = false;
     _tempSolCache.lastAt = now;
     _tempSolCache.lastFen = fen;
     let outObj = null;

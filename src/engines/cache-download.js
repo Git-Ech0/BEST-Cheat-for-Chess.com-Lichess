@@ -6,40 +6,176 @@ const formatLiveResult = (...args) => require("../analysis/dispatch.js").formatL
 const updateUI = (...args) => require("../ui/update-ui.js").updateUI(...args);
 
 // --- CACHE HELPERS ---
-function openCache(cb) {
-    const dbReq = indexedDB.open("sfEngineCache", 4);
-    dbReq.onupgradeneeded = (e) => {
-        const db = e.target.result;
-        if (!db.objectStoreNames.contains("engines")) db.createObjectStore("engines");
-    };
-    dbReq.onsuccess = (e) => cb(null, e.target.result);
-    dbReq.onerror = () => cb(new Error("IndexedDB open failed"), null);
+const CACHE_META_PREFIX = "meta_v1_";
+const MAIA3_RUNTIME_KEY = "maia3_js_bundle_v020_ort1220_r5";
+let _cachedDb = null;
+let _openInFlight = false;
+let _openWaiters = [];
+const _storageInfoCache = new Map();
+
+function invalidateStorageCache() {
+    _storageInfoCache.clear();
 }
 
+function computePayloadByteLength(data) {
+    if (!data) return 0;
+    if (typeof data === "string") return data.length;
+    if (typeof data.byteLength === "number") return data.byteLength;
+    if (typeof data.size === "number") return data.size;
+    if (typeof data.length === "number") return data.length;
+    if (data.ortWasm) return computePayloadByteLength(data.ortWasm);
+    return 0;
+}
 
+function isMetaTrackedKey(key) {
+    return typeof key === "string" && key.length > 0 && !key.startsWith(CACHE_META_PREFIX) && !key.startsWith("dl_p_");
+}
+
+function buildCacheMeta(key, data) {
+    if (key === MAIA3_RUNTIME_KEY) {
+        const wasmBytes = computePayloadByteLength(data?.ortWasm);
+        const hasBundle = Boolean(
+            data && data.modules && data.entryUrl && data.ortEntryUrl &&
+            data.ortMjs && data.ortMjs.length > 1000 && wasmBytes > 100000
+        );
+        return { exists: true, bytes: wasmBytes, hasBundle };
+    }
+    return { exists: true, bytes: computePayloadByteLength(data) };
+}
+
+function recordCacheMeta(db, key, data) {
+    if (!db || !isMetaTrackedKey(key) || data == null) return;
+    try {
+        const tx = db.transaction("engines", "readwrite");
+        tx.objectStore("engines").put(buildCacheMeta(key, data), CACHE_META_PREFIX + key);
+    } catch (_) {}
+}
+
+function openCache(cb) {
+    if (_cachedDb) {
+        cb(null, _cachedDb);
+        return;
+    }
+    _openWaiters.push(cb);
+    if (_openInFlight) return;
+    _openInFlight = true;
+    const flush = (err, db) => {
+        _openInFlight = false;
+        const waiters = _openWaiters;
+        _openWaiters = [];
+        for (const fn of waiters) {
+            try { fn(err, db); } catch (_) {}
+        }
+    };
+    try {
+        const dbReq = indexedDB.open("sfEngineCache", 4);
+        dbReq.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains("engines")) db.createObjectStore("engines");
+        };
+        dbReq.onsuccess = (e) => {
+            const db = e.target.result;
+            _cachedDb = db;
+            try {
+                db.onclose = () => { if (_cachedDb === db) _cachedDb = null; };
+                db.onversionchange = () => {
+                    try { db.close(); } catch (_) {}
+                    if (_cachedDb === db) _cachedDb = null;
+                };
+            } catch (_) {}
+            flush(null, db);
+        };
+        dbReq.onerror = () => flush(new Error("IndexedDB open failed"), null);
+        dbReq.onblocked = () => flush(new Error("IndexedDB open blocked"), null);
+    } catch (err) {
+        flush(err || new Error("IndexedDB open failed"), null);
+    }
+}
 
 function readCache(db, key, cb) {
+    const t0 = state._sfDebug ? performance.now() : 0;
     try {
         const req = db.transaction("engines", "readonly").objectStore("engines").get(key);
-        req.onsuccess = (e) => cb(null, e.target.result || null);
+        req.onsuccess = (e) => {
+            const res = e.target.result || null;
+            if (state._sfDebug) {
+                sfDbg("IDB_READ", {
+                    key,
+                    bytes: computePayloadByteLength(res),
+                    ms: Math.round((performance.now() - t0) * 10) / 10
+                });
+            }
+            cb(null, res);
+        };
         req.onerror = () => cb(null, null);
     } catch (e) { cb(null, null); }
 }
 
+function hasCacheKey(db, key, cb) {
+    try {
+        const store = db.transaction("engines", "readonly").objectStore("engines");
+        if (typeof store.getKey === "function") {
+            const req = store.getKey(key);
+            req.onsuccess = (e) => cb(e.target.result !== undefined);
+            req.onerror = () => cb(false);
+            return;
+        }
+    } catch (_) {}
+    readCache(db, key, (_, data) => cb(Boolean(data)));
+}
+
 function writeCache(db, key, data) {
+    invalidateStorageCache();
     try {
         const tx = db.transaction("engines", "readwrite");
-        tx.objectStore("engines").put(data, key);
+        const store = tx.objectStore("engines");
+        store.put(data, key);
+        if (isMetaTrackedKey(key)) {
+            store.put(buildCacheMeta(key, data), CACHE_META_PREFIX + key);
+        }
     } catch (e) {}
 }
 
 function deleteCache(db, key, cb) {
+    invalidateStorageCache();
     try {
         const tx = db.transaction("engines", "readwrite");
-        const req = tx.objectStore("engines").delete(key);
+        const store = tx.objectStore("engines");
+        const req = store.delete(key);
+        if (isMetaTrackedKey(key)) {
+            try { store.delete(CACHE_META_PREFIX + key); } catch (_) {}
+        }
         tx.oncomplete = () => cb && cb();
         req.onerror = () => cb && cb();
     } catch (e) { cb && cb(); }
+}
+
+function inspectEntryMeta(db, key, cb) {
+    readCache(db, CACHE_META_PREFIX + key, (_, meta) => {
+        if (meta && typeof meta === "object" && meta.exists === true && typeof meta.bytes === "number") {
+            hasCacheKey(db, key, (exists) => {
+                if (exists) {
+                    cb({ exists: true, bytes: meta.bytes, hasBundle: meta.hasBundle });
+                } else {
+                    try {
+                        const tx = db.transaction("engines", "readwrite");
+                        tx.objectStore("engines").delete(CACHE_META_PREFIX + key);
+                    } catch (_) {}
+                    cb({ exists: false, bytes: 0, hasBundle: false });
+                }
+            });
+            return;
+        }
+        readCache(db, key, (__, data) => {
+            if (!data) {
+                cb({ exists: false, bytes: 0, hasBundle: false });
+                return;
+            }
+            const built = buildCacheMeta(key, data);
+            recordCacheMeta(db, key, data);
+            cb(built);
+        });
+    });
 }
 
 function deletePartialChunks(db, cacheKey, cb) {
@@ -1205,19 +1341,36 @@ function updateProgressUI(pct, phaseText, detailText) {
     updateUI();
 }
 
-function inspectModelStorage(model, cb) {
+function getStorageCacheId(model) {
+    return `${model.id}|${model.id === "sf19_lite" && getBundledSfJs() ? 1 : 0}`;
+}
+
+function peekModelStorage(model) {
+    if (!model) return null;
+    return _storageInfoCache.get(getStorageCacheId(model)) || null;
+}
+
+function inspectModelStorage(model, cb, opts = {}) {
+    const cacheId = getStorageCacheId(model);
+    if (!opts.force && _storageInfoCache.has(cacheId)) {
+        cb(_storageInfoCache.get(cacheId));
+        return;
+    }
+    const finish = (info) => {
+        if (info && info.jsStatus !== "DB unavailable") _storageInfoCache.set(cacheId, info);
+        cb(info);
+    };
     openCache((err, db) => {
-        if (!db) { cb({ isCached: false, jsStatus: "DB unavailable", wasmStatus: "DB unavailable", totalMB: 0 }); return; }
+        if (!db) { finish({ isCached: false, jsStatus: "DB unavailable", wasmStatus: "DB unavailable", totalMB: 0 }); return; }
         if (model.format === "onnx") {
-            const rtKey = "maia3_js_bundle_v020_ort1220_r5";
             const onnxKey = model.cacheKey + "_onnx";
-            readCache(db, rtKey, (_, rtData) => {
-                readCache(db, onnxKey, (_, onnxData) => {
-                    const hasRt = !!rtData;
-                    const onnxBytes = (onnxData && onnxData.byteLength) ? onnxData.byteLength : (onnxData && onnxData.length ? onnxData.length : 0);
-                    const hasOnnx = onnxBytes > 100000;
+            inspectEntryMeta(db, MAIA3_RUNTIME_KEY, (rtMeta) => {
+                inspectEntryMeta(db, onnxKey, (onnxMeta) => {
+                    const hasRt = Boolean(rtMeta.exists && rtMeta.hasBundle !== false);
+                    const onnxBytes = onnxMeta.bytes || 0;
+                    const hasOnnx = Boolean(onnxMeta.exists && onnxBytes > 100000);
                     const onnxMB = onnxBytes > 0 ? (onnxBytes / 1048576).toFixed(2) : 0;
-                    cb({
+                    finish({
                         isCached: hasRt && hasOnnx,
                         jsStatus: hasRt ? "💾 Saved ONNX + Maia-3 Runtime" : "○ Not Downloaded",
                         wasmStatus: hasOnnx ? `💾 Saved in IndexedDB (${onnxMB} MB)` : "○ Not Downloaded",
@@ -1226,10 +1379,10 @@ function inspectModelStorage(model, cb) {
                 });
             });
         } else if (model.format === "asmjs") {
-            readCache(db, model.cacheKey, (_, jsData) => {
-                const isCached = !!jsData;
-                const sizeMB = jsData ? (jsData.length / 1048576).toFixed(2) : 0;
-                cb({
+            inspectEntryMeta(db, model.cacheKey, (jsMeta) => {
+                const isCached = Boolean(jsMeta.exists && jsMeta.bytes > 0);
+                const sizeMB = isCached ? (jsMeta.bytes / 1048576).toFixed(2) : 0;
+                finish({
                     isCached,
                     jsStatus: isCached ? `💾 Saved in IndexedDB (${sizeMB} MB)` : "○ Not Downloaded",
                     wasmStatus: "— (Pure JS / No WASM)",
@@ -1240,22 +1393,24 @@ function inspectModelStorage(model, cb) {
             const jsKey = model.cacheKey + "_js";
             const wasmKey = model.cacheKey + "_wasm";
             const isBundled = (model.id === "sf19_lite" && !!getBundledSfJs());
-            readCache(db, jsKey, (_, jsData) => {
-                readCache(db, wasmKey, (_, wasmData) => {
-                    const hasJs = isBundled || !!jsData;
-                    const hasWasm = Boolean(wasmData && (wasmData.byteLength || wasmData.length || 0) > 10000);
-                    const jsText = isBundled ? "📦 Bundled (@resource)" : (jsData ? `💾 Saved in IndexedDB (${(jsData.length/1024).toFixed(1)} KB)` : "○ Not Downloaded");
-                    const wasmBytes = (wasmData && wasmData.byteLength) ? wasmData.byteLength : (wasmData && wasmData.length ? wasmData.length : 0);
+            const finishWasm = (jsMeta) => {
+                inspectEntryMeta(db, wasmKey, (wasmMeta) => {
+                    const hasJs = isBundled || Boolean(jsMeta.exists && jsMeta.bytes > 0);
+                    const wasmBytes = wasmMeta.bytes || 0;
+                    const hasWasm = Boolean(wasmMeta.exists && wasmBytes > 10000);
+                    const jsText = isBundled ? "📦 Bundled (@resource)" : (jsMeta.exists ? `💾 Saved in IndexedDB (${(jsMeta.bytes / 1024).toFixed(1)} KB)` : "○ Not Downloaded");
                     const wasmMB = wasmBytes > 0 ? (wasmBytes / 1048576).toFixed(2) : 0;
-                    const wasmText = wasmData ? `💾 Saved in IndexedDB (${wasmMB} MB)` : "○ Not Downloaded";
-                    cb({
+                    const wasmText = wasmMeta.exists ? `💾 Saved in IndexedDB (${wasmMB} MB)` : "○ Not Downloaded";
+                    finish({
                         isCached: hasJs && hasWasm,
                         jsStatus: jsText,
                         wasmStatus: wasmText,
                         totalMB: wasmMB
                     });
                 });
-            });
+            };
+            if (isBundled) finishWasm({ exists: true, bytes: 0 });
+            else inspectEntryMeta(db, jsKey, finishWasm);
         }
     });
 }
@@ -1272,6 +1427,9 @@ Object.assign(exports, {
     writeCache,
     deleteCache,
     deletePartialChunks,
+    recordCacheMeta,
+    invalidateStorageCache,
+    peekModelStorage,
     formatTransferRate,
     gmRequest,
     getLocalServerUrls,

@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.6 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v17.6.7 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -3190,7 +3190,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { lsGet, getSiteKey, SITE_UI_DEFAULTS, saveSetting } = require("core/storage.js");
         const { Visuals } = require("visuals/visual-manager.js");
         const { getEffectiveLocalModelId } = require("engines/engine-core.js");
-        const { inspectModelStorage } = require("engines/cache-download.js");
+        const { peekModelStorage, inspectModelStorage } = require("engines/cache-download.js");
         const updateUI = (...args) => require("ui/update-ui.js").updateUI(...args);
         const { t } = require("i18n/index.js");
 
@@ -3531,7 +3531,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (eloRow) eloRow.style.display = settings.localLimitStrength ? "flex" : "none";
         }
 
-        function updateLocalSettingsUI() {
+        function updateLocalSettingsUI(opts = {}) {
             if (!state.shadow) return;
             const effModelId = getEffectiveLocalModelId();
             const isCspFallback = effModelId !== (settings.localModelId || "sf19_lite");
@@ -3561,13 +3561,15 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
             if (rowWasm) rowWasm.style.display = m.format === "asmjs" ? "none" : "flex";
 
-            inspectModelStorage(m, (storage) => {
-                if (!state.shadow || uiGen !== state._localUiGen || effModelId !== getEffectiveLocalModelId()) return;
+            const applyStorageUI = (storage) => {
                 const nowReady = state.engineStatus === "ready";
                 const nowError = state.engineStatus === "error";
                 const nowLoading = state.engineStatus === "loading" || state.engineLoadingInProgress;
-                if (assetJs) assetJs.textContent = storage.jsStatus;
-                if (assetWasm) assetWasm.textContent = storage.wasmStatus;
+                if (storage) {
+                    if (assetJs) assetJs.textContent = storage.jsStatus;
+                    if (assetWasm) assetWasm.textContent = storage.wasmStatus;
+                }
+                const isCached = Boolean(storage?.isCached);
 
                 if (badgeEl) {
                     if (nowLoading) {
@@ -3582,7 +3584,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     } else if (nowReady) {
                         badgeEl.className = "status-badge active";
                         badgeEl.textContent = "ACTIVE";
-                    } else if (storage.isCached) {
+                    } else if (isCached) {
                         badgeEl.className = "status-badge cached";
                         badgeEl.textContent = "SAVED";
                     } else {
@@ -3609,7 +3611,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         if (phaseEl) phaseEl.textContent = state._lobbyStandby ? "Cached (Ready for Game)" : (isCspFallback ? "Engine Ready (Pure-JS SF19 · Site CSP)" : "Engine Ready");
                         if (detailEl) detailEl.textContent = state._lobbyStandby ? "Standby on Lichess Home" : "Active in Worker";
                         if (fillBar) { fillBar.style.width = "100%"; fillBar.style.background = "linear-gradient(90deg, #238636, #2ea043, #3fb950)"; }
-                    } else if (storage.isCached) {
+                    } else if (isCached) {
                         if (phaseEl) phaseEl.textContent = "Cached (Offline Ready)";
                         if (detailEl) detailEl.textContent = storage.totalMB > 0 ? `${storage.totalMB} MB` : "Ready";
                         if (fillBar) { fillBar.style.width = "100%"; fillBar.style.background = "linear-gradient(90deg, #1f6feb, #388bfd)"; }
@@ -3623,7 +3625,20 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         if (fillBar) { fillBar.style.width = "0%"; fillBar.style.background = ""; }
                     }
                 }
-            });
+            };
+
+            const modalOpen = Boolean(opts?.forceInspect || state.ui?.localModalOv?.style?.display === "flex");
+            const cachedStorage = opts?.forceInspect ? null : peekModelStorage(m);
+            if (cachedStorage) {
+                applyStorageUI(cachedStorage);
+            } else if (modalOpen) {
+                inspectModelStorage(m, (storage) => {
+                    if (!state.shadow || uiGen !== state._localUiGen || effModelId !== getEffectiveLocalModelId()) return;
+                    applyStorageUI(storage);
+                }, { force: Boolean(opts?.forceInspect) });
+            } else {
+                applyStorageUI(null);
+            }
 
             const show = (id, visible) => {
                 const el = state.shadow.getElementById(id);
@@ -3688,15 +3703,26 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         };
 
         function getPanelMinWidth(fmt) {
+            const isWide = window.innerWidth > 640 ? 1 : 0;
+            const mode = state.ui?.panel?.dataset?.mode || "game";
+            const key = `${fmt}|${mode}|${settings.language || "en"}|${isWide}|${state._hiddenItemsSeq || 0}`;
+            if (state._minWidthCache && state._minWidthCache.key === key) {
+                return state._minWidthCache.val;
+            }
             const sz = getLayoutStoredSize(fmt);
             let minW = sz.minW;
-            if (state.shadow && window.innerWidth > 640) {
+            if (state.shadow && isWide) {
                 const hdr = state.shadow.getElementById("panelHeader");
                 const hl = hdr?.querySelector(".header-left");
                 const hr = hdr?.querySelector(".header-right");
                 if (hl && hr) {
-                    const need = Math.ceil(hl.getBoundingClientRect().width + hr.getBoundingClientRect().width + 29);
-                    if (need > minW) minW = need;
+                    const hlW = hl.getBoundingClientRect().width;
+                    const hrW = hr.getBoundingClientRect().width;
+                    if (hlW > 0 || hrW > 0) {
+                        const need = Math.ceil(hlW + hrW + 29);
+                        if (need > minW) minW = need;
+                        state._minWidthCache = { key, val: minW };
+                    }
                 }
             }
             return minW;
@@ -4230,7 +4256,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { DefenseVisual } = require("visuals/tactical-overlays.js");
         const { PV, MultiBest } = require("visuals/pv-multibest.js");
         const { setEngineStatus } = require("engines/engine-core.js");
-        const { openCache, readCache, cancelActiveLocalDownloads } = require("engines/cache-download.js");
+        const { openCache, readCache, invalidateStorageCache, cancelActiveLocalDownloads } = require("engines/cache-download.js");
         const { destroyGraderEngine, isLichessLobby } = require("engines/grader.js");
         const { loadLocalEngine, cancelLocalDownload, reinstallEngine, uninstallEngine } = require("engines/loader.js");
         const { cancelHoverMove } = require("automation/hover-premove.js");
@@ -4285,8 +4311,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             state.ui.localBtn.onclick = () => {
                 loadModelSettings(settings.localModelId);
                 syncLocalSettingsInputs();
-                updateLocalSettingsUI();
                 openModalOv(state.ui.localModalOv);
+                updateLocalSettingsUI();
             };
             state.ui.localModalClose.onclick = () => closeModalOv(state.ui.localModalOv);
             if (state.ui.modalOv) {
@@ -4361,10 +4387,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     openCache((_, db) => {
                         if (!db) return;
                         try {
+                            invalidateStorageCache();
+                            const payload = m.format === "asmjs" ? new TextDecoder().decode(bytes) : bytes;
                             const tx = db.transaction("engines", "readwrite");
-                            tx.objectStore("engines").put(m.format === "asmjs" ? new TextDecoder().decode(bytes) : bytes, key);
+                            const store = tx.objectStore("engines");
+                            store.put(payload, key);
+                            store.put({ exists: true, bytes: typeof payload === "string" ? payload.length : (payload.byteLength || payload.length || 0) }, "meta_v1_" + key);
                             tx.oncomplete = () => {
-                                updateLocalSettingsUI();
+                                updateLocalSettingsUI({ forceInspect: true });
                                 loadLocalEngine(true);
                             };
                             tx.onerror = () => {
@@ -4473,6 +4503,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     try { state.localEngine.terminate(); } catch(_) {}
                     state.localEngine = null;
                 }
+                state._loadedModelId = "";
                 state.engineLoadingInProgress = false;
                 state._wasmBlockedByCsp = false;
                 state._cspSwitchAttempted = false;
@@ -4744,6 +4775,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     // --- module: ui/bind-advanced-ui.js ---
     __BC.define("ui/bind-advanced-ui.js", function (module, exports, require) {
         const { state, DEFAULT_SETTINGS, settings } = require("core/state.js");
+        const { isPuzzlePage } = require("core/config.js");
         const { saveSetting } = require("core/storage.js");
         const { GameHistory } = require("features/game-history.js");
         const { PlayerOpeningBook } = require("chess/player-openings.js");
@@ -4799,6 +4831,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     shadow.appendChild(styleEl);
                 }
                 styleEl.textContent = rules;
+                state._hiddenItemsSeq = (state._hiddenItemsSeq || 0) + 1;
+                state._minWidthCache = null;
                 const btnHide = shadow.getElementById("btnHidePanelItems");
                 if (btnHide) btnHide.textContent = `${t("customizeShort")} (${hiddenCnt} ${t("hiddenShort")})`;
             };
@@ -4840,10 +4874,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 renderHideItemsList();
             };
             applyHiddenPanelItems();
-            GameHistory.loadAll(() => GameHistory.refreshSessionUI());
+            if (!isPuzzlePage()) GameHistory.loadAll(() => GameHistory.refreshSessionUI());
             GhostBoard.ensureListener();
             OpeningRepertoire.bindUI();
-            if (settings.playerBookEnabled) PlayerOpeningBook.ensureLoaded();
+            if (!isPuzzlePage() && settings.playerBookEnabled) PlayerOpeningBook.ensureLoaded();
 
             shadow.querySelectorAll("#segScramblePm .seg-btn").forEach(btn => {
                 btn.onclick = () => {
@@ -6423,14 +6457,15 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     if (settings.engineMode !== "local" && settings.openingBook) {
                         setTimeout(() => OpeningBook.ensureLoaded(), isMobileOrLowRam() ? 2200 : 800);
                     }
-                }
-                if (state.localEngine) {
+                    if (state.localEngine) {
+                        setEngineStatus("ready", "");
+                    } else if (settings.engineMode === "local" && !state.engineLoadingInProgress && !isLichessTrainingNoEnginePage()) {
+                        loadLocalEngine();
+                    }
+                } else if (state.localEngine && state.engineStatus === "ready") {
                     setEngineStatus("ready", "");
-                } else if (settings.engineMode === "local" && !state.engineLoadingInProgress && !isLichessTrainingNoEnginePage()) {
-                    loadLocalEngine();
                 }
             };
-            updateLocalSettingsUI();
             if (document.readyState === "loading") {
                 document.addEventListener("DOMContentLoaded", () => setTimeout(bootEngines, 200), { once: true });
             } else {

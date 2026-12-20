@@ -47,6 +47,7 @@ function isCgSite() {
         if (getNormalizedPath() === "/") return Boolean(document.querySelector(".round__app__board cg-board, main.round"));
         return Boolean(document.querySelector(".round__app__board cg-board, main.round, .puzzle__board cg-board, .puz-board cg-board, .storm__board cg-board, .racer__board cg-board, cg-board"));
     }
+    if (location.hostname.includes("chess.com")) return false;
     return Boolean(document.querySelector(".round__app__board cg-board, main.round"));
 }
 

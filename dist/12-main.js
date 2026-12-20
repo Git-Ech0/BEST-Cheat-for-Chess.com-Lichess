@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.6 — 12-main.js
+// BEST Cheat for Chess.com & Lichess v17.6.7 — 12-main.js
 // Main Tick Loop, Input Capture, Live Presence & Bootstrap Entrypoint
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -249,6 +249,7 @@
                 state._lowClockSoundPlayed = false;
                 state._liveGameActiveCache = null;
                 state._domOverCache = null;
+                state._pzDomOverCache = null;
                 state._cachedCcClockEls = null;
                 state._lastMetaRefreshAt = 0;
                 _cgCache._lastSyncAt = 0;
@@ -333,6 +334,7 @@
                         const sameClean = (clean === state.lastSeenFEN);
                         state.isBrowsingHistory = false;
                         if (!sameClean) {
+                            state._pzDomOverCache = null;
                             const singleMv = state.lastSeenFEN ? detectMoveBetweenFens(state.lastSeenFEN, clean).singleHalfMove : false;
                             const myChar = (state.playingAs === 2) ? "b" : "w";
                             const currSide = (clean.split(" ")[1] || "w");
@@ -342,7 +344,7 @@
                             if (prevB64Pz && currB64Pz) {
                                 for (let i = 0; i < 64; i++) if (prevB64Pz[i] !== currB64Pz[i]) diffSqsPz++;
                             }
-                            const solvedNowPz = document.querySelector(".puz-side__solved__text")?.textContent?.trim() || "";
+                            const solvedNowPz = isCgSite() ? (document.querySelector(".puz-side__solved__text")?.textContent?.trim() || "") : "";
                             const solvedChangedPz = Boolean(state._pzLastSolvedTxt && solvedNowPz && solvedNowPz !== state._pzLastSolvedTxt);
                             state._pzLastSolvedTxt = solvedNowPz;
                             const justPlayedReplyJump = Boolean(
@@ -427,7 +429,9 @@
                                 }
                             }
                         }
-                        const pzFailOpen = Boolean(document.querySelector(".puzzle__feedback.fail, #promotion-choice, .promotion-choice"));
+                        const pzFailOpen = isCgSite()
+                            ? Boolean(document.querySelector(".puzzle__feedback.fail, #promotion-choice, .promotion-choice"))
+                            : Boolean(document.querySelector(".promotion-window, .promotion-menu"));
                         const pzSnapLocked = Boolean(state._pzAttemptedMove && state._pzAttemptedMove.fen === clean && (nowMs - state._pzAttemptedMove.at) < 2500);
                         const isTrainingRoute = isLichessTrainingNoEnginePage();
                         const waitingForSetup = Boolean(

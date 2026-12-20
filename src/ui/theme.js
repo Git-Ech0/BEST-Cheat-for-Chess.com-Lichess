@@ -5,7 +5,7 @@ const { isPuzzlePage, isSupportedScriptPage } = require("../core/config.js");
 const { lsGet, getSiteKey, SITE_UI_DEFAULTS, saveSetting } = require("../core/storage.js");
 const { Visuals } = require("../visuals/visual-manager.js");
 const { getEffectiveLocalModelId } = require("../engines/engine-core.js");
-const { inspectModelStorage } = require("../engines/cache-download.js");
+const { peekModelStorage, inspectModelStorage } = require("../engines/cache-download.js");
 const updateUI = (...args) => require("./update-ui.js").updateUI(...args);
 const { t } = require("../i18n/index.js");
 
@@ -346,7 +346,7 @@ function syncLocalSettingsInputs() {
     if (eloRow) eloRow.style.display = settings.localLimitStrength ? "flex" : "none";
 }
 
-function updateLocalSettingsUI() {
+function updateLocalSettingsUI(opts = {}) {
     if (!state.shadow) return;
     const effModelId = getEffectiveLocalModelId();
     const isCspFallback = effModelId !== (settings.localModelId || "sf19_lite");
@@ -376,13 +376,15 @@ function updateLocalSettingsUI() {
 
     if (rowWasm) rowWasm.style.display = m.format === "asmjs" ? "none" : "flex";
 
-    inspectModelStorage(m, (storage) => {
-        if (!state.shadow || uiGen !== state._localUiGen || effModelId !== getEffectiveLocalModelId()) return;
+    const applyStorageUI = (storage) => {
         const nowReady = state.engineStatus === "ready";
         const nowError = state.engineStatus === "error";
         const nowLoading = state.engineStatus === "loading" || state.engineLoadingInProgress;
-        if (assetJs) assetJs.textContent = storage.jsStatus;
-        if (assetWasm) assetWasm.textContent = storage.wasmStatus;
+        if (storage) {
+            if (assetJs) assetJs.textContent = storage.jsStatus;
+            if (assetWasm) assetWasm.textContent = storage.wasmStatus;
+        }
+        const isCached = Boolean(storage?.isCached);
 
         if (badgeEl) {
             if (nowLoading) {
@@ -397,7 +399,7 @@ function updateLocalSettingsUI() {
             } else if (nowReady) {
                 badgeEl.className = "status-badge active";
                 badgeEl.textContent = "ACTIVE";
-            } else if (storage.isCached) {
+            } else if (isCached) {
                 badgeEl.className = "status-badge cached";
                 badgeEl.textContent = "SAVED";
             } else {
@@ -424,7 +426,7 @@ function updateLocalSettingsUI() {
                 if (phaseEl) phaseEl.textContent = state._lobbyStandby ? "Cached (Ready for Game)" : (isCspFallback ? "Engine Ready (Pure-JS SF19 · Site CSP)" : "Engine Ready");
                 if (detailEl) detailEl.textContent = state._lobbyStandby ? "Standby on Lichess Home" : "Active in Worker";
                 if (fillBar) { fillBar.style.width = "100%"; fillBar.style.background = "linear-gradient(90deg, #238636, #2ea043, #3fb950)"; }
-            } else if (storage.isCached) {
+            } else if (isCached) {
                 if (phaseEl) phaseEl.textContent = "Cached (Offline Ready)";
                 if (detailEl) detailEl.textContent = storage.totalMB > 0 ? `${storage.totalMB} MB` : "Ready";
                 if (fillBar) { fillBar.style.width = "100%"; fillBar.style.background = "linear-gradient(90deg, #1f6feb, #388bfd)"; }
@@ -438,7 +440,20 @@ function updateLocalSettingsUI() {
                 if (fillBar) { fillBar.style.width = "0%"; fillBar.style.background = ""; }
             }
         }
-    });
+    };
+
+    const modalOpen = Boolean(opts?.forceInspect || state.ui?.localModalOv?.style?.display === "flex");
+    const cachedStorage = opts?.forceInspect ? null : peekModelStorage(m);
+    if (cachedStorage) {
+        applyStorageUI(cachedStorage);
+    } else if (modalOpen) {
+        inspectModelStorage(m, (storage) => {
+            if (!state.shadow || uiGen !== state._localUiGen || effModelId !== getEffectiveLocalModelId()) return;
+            applyStorageUI(storage);
+        }, { force: Boolean(opts?.forceInspect) });
+    } else {
+        applyStorageUI(null);
+    }
 
     const show = (id, visible) => {
         const el = state.shadow.getElementById(id);
@@ -503,15 +518,26 @@ const PANEL_LAYOUT_DEFAULTS = {
 };
 
 function getPanelMinWidth(fmt) {
+    const isWide = window.innerWidth > 640 ? 1 : 0;
+    const mode = state.ui?.panel?.dataset?.mode || "game";
+    const key = `${fmt}|${mode}|${settings.language || "en"}|${isWide}|${state._hiddenItemsSeq || 0}`;
+    if (state._minWidthCache && state._minWidthCache.key === key) {
+        return state._minWidthCache.val;
+    }
     const sz = getLayoutStoredSize(fmt);
     let minW = sz.minW;
-    if (state.shadow && window.innerWidth > 640) {
+    if (state.shadow && isWide) {
         const hdr = state.shadow.getElementById("panelHeader");
         const hl = hdr?.querySelector(".header-left");
         const hr = hdr?.querySelector(".header-right");
         if (hl && hr) {
-            const need = Math.ceil(hl.getBoundingClientRect().width + hr.getBoundingClientRect().width + 29);
-            if (need > minW) minW = need;
+            const hlW = hl.getBoundingClientRect().width;
+            const hrW = hr.getBoundingClientRect().width;
+            if (hlW > 0 || hrW > 0) {
+                const need = Math.ceil(hlW + hrW + 29);
+                if (need > minW) minW = need;
+                state._minWidthCache = { key, val: minW };
+            }
         }
     }
     return minW;

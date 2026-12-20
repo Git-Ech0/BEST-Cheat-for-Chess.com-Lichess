@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.6 — 03-i18n.js
+// BEST Cheat for Chess.com & Lichess v17.6.7 — 03-i18n.js
 // Localization Dictionaries (11 Languages) & Translation Helpers
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -7881,6 +7881,7 @@
 
             if (state.ui?.historyModalOv?.style.display === "flex") require("features/game-history.js").GameHistory.renderHistoryList();
             if (state.ui?.replayModalOv?.style.display === "flex") require("features/game-history.js").GameHistory.renderReplay();
+            state._minWidthCache = null;
             if (state.ui?.panel && !state.ui.panel.classList.contains("minified")) {
                 state.ui.panel.style.minWidth = getPanelMinWidth(settings.panelLayout || "double") + "px";
             }

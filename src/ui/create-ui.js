@@ -110,14 +110,15 @@ function createUI() {
             if (settings.engineMode !== "local" && settings.openingBook) {
                 setTimeout(() => OpeningBook.ensureLoaded(), isMobileOrLowRam() ? 2200 : 800);
             }
-        }
-        if (state.localEngine) {
+            if (state.localEngine) {
+                setEngineStatus("ready", "");
+            } else if (settings.engineMode === "local" && !state.engineLoadingInProgress && !isLichessTrainingNoEnginePage()) {
+                loadLocalEngine();
+            }
+        } else if (state.localEngine && state.engineStatus === "ready") {
             setEngineStatus("ready", "");
-        } else if (settings.engineMode === "local" && !state.engineLoadingInProgress && !isLichessTrainingNoEnginePage()) {
-            loadLocalEngine();
         }
     };
-    updateLocalSettingsUI();
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", () => setTimeout(bootEngines, 200), { once: true });
     } else {
