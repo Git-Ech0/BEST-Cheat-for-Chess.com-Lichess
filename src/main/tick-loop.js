@@ -213,6 +213,8 @@ function mainLoop() {
         state.plannedStreak = 0;
         state.lastOurFrom = null;
         state.lastOurTo = null;
+        state._lastPlayedAnalyzedFen = null;
+        state._lastPlayedAnalyzedMove = null;
         state.recentOurUcis = [];
         state.lastExpectedWhiteCp = null;
         state.turnStartedAt = nowMs;
@@ -303,7 +305,6 @@ function mainLoop() {
         state.pzBattleTotalSec = (isCgSite() && !(location.pathname || "").toLowerCase().includes("/storm")) ? 90 : 180;
         state.pzPaceTag = "";
         state._lastAutoQueuedSig = null;
-        state._autoQueuedGameKey = null;
         state._lastAutoQueuedPath = null;
     }
 
@@ -482,6 +483,8 @@ function mainLoop() {
                     if (clean.startsWith("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR")) {
                         state.uciHistory = _cgCache.timeline.slice(1).map(x => x.mvInfo?.uci).filter(Boolean);
                         state.uciHistoryValid = (state.uciHistory.length === _cgCache.timeline.length - 1);
+                    } else {
+                        state.uciHistoryValid = false;
                     }
                     state.lastSeenFEN = clean;
                     if (!isPz && typeof GameHistory !== "undefined") {
@@ -832,8 +835,8 @@ function mainLoop() {
                                 state._hoverDropScheduled = false;
                                 state._hoverDropScheduledAt = 0;
                                 const liveG = getActiveGame();
-                                if (!state._hoverState || !liveG || !isUserTurn(liveG) || !isSimMouseOn()) {
-                                    cancelHoverMove();
+                                if (state._hoverState !== hs || !liveG || !isUserTurn(liveG) || !isSimMouseOn()) {
+                                    if (state._hoverState === hs) cancelHoverMove();
                                     return;
                                 }
                                 completeHoverDrop();

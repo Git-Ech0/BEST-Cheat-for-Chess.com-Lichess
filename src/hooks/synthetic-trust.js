@@ -97,21 +97,30 @@ function installSyntheticTrustHook() {
         const wrapMap = new WeakMap();
         const ptrTypes = new Set(["mousedown", "mousemove", "mouseup", "pointerdown", "pointermove", "pointerup", "touchstart", "touchmove", "touchend", "click"]);
         let cgBindUntil = 0;
+        const isOwnUiTarget = (target, listener) => Boolean(
+            listener?._sfOwn ||
+            (target && (target === RT.sfUiMount || target === RT.sfUiRoot ||
+            (typeof target.nodeType === "number" && (RT.sfUiMount?.contains?.(target) || (RT.sfUiRoot && target.getRootNode?.() === RT.sfUiRoot)))))
+        );
+        const dropCgDocListener = (type, fn) => {
+            const arr = type === "mousemove" ? _cgDocMoves : (type === "mouseup" ? _cgDocUps : (type === "touchmove" ? _cgDocTouchMoves : (type === "touchend" ? _cgDocTouchEnds : null)));
+            if (!arr) return;
+            const i = arr.indexOf(fn);
+            if (i !== -1) arr.splice(i, 1);
+        };
         proto.addEventListener = function (type, listener, options) {
             const isFn = typeof listener === "function";
             const isObj = Boolean(listener && typeof listener.handleEvent === "function");
-            const isOwnUi = Boolean(
-                listener?._sfOwn ||
-                (this && (this === RT.sfUiMount || this === RT.sfUiRoot ||
-                (typeof this.nodeType === "number" && (RT.sfUiMount?.contains?.(this) || (RT.sfUiRoot && this.getRootNode?.() === RT.sfUiRoot)))))
-            );
+            const isOwnUi = isOwnUiTarget(this, listener);
             if ((isFn || isObj) && ptrTypes.has(type) && !isOwnUi) {
                 if (isLichessHost && this?.tagName === "CG-BOARD" && (type === "mousedown" || type === "touchstart" || type === "pointerdown")) {
                     cgBindUntil = performance.now() + 80;
                 }
-                let wrapped = wrapMap.get(listener);
+                const isOnce = Boolean(options && typeof options === "object" && options.once);
+                let wrapped = isOnce ? null : wrapMap.get(listener);
                 if (!wrapped) {
                     wrapped = function (ev) {
+                        if (isOnce) dropCgDocListener(type, wrapped);
                         const invoke = (arg) => isFn ? listener.call(this, arg) : listener.handleEvent(arg);
                         if (RT.syntheticActive && ev && !ev.isTrusted) {
                             try {
@@ -129,7 +138,7 @@ function installSyntheticTrustHook() {
                         }
                         return invoke(ev);
                     };
-                    wrapMap.set(listener, wrapped);
+                    if (!isOnce) wrapMap.set(listener, wrapped);
                 }
                 if ((this === _pageWin.document || this === document) && performance.now() <= cgBindUntil) {
                     if (type === "mousemove" && !_cgDocMoves.includes(wrapped)) _cgDocMoves.push(wrapped);
@@ -142,24 +151,10 @@ function installSyntheticTrustHook() {
             return origAdd.call(this, type, listener, options);
         };
         proto.removeEventListener = function (type, listener, options) {
-            const wrapped = (listener && (typeof listener === "function" || typeof listener === "object")) ? (wrapMap.get(listener) || listener) : listener;
+            const isOwnUi = isOwnUiTarget(this, listener);
+            const wrapped = (!isOwnUi && listener && (typeof listener === "function" || typeof listener === "object")) ? (wrapMap.get(listener) || listener) : listener;
             if (this === _pageWin.document || this === document) {
-                if (type === "mousemove") {
-                    const i = _cgDocMoves.indexOf(wrapped);
-                    if (i !== -1) _cgDocMoves.splice(i, 1);
-                }
-                if (type === "mouseup") {
-                    const i = _cgDocUps.indexOf(wrapped);
-                    if (i !== -1) _cgDocUps.splice(i, 1);
-                }
-                if (type === "touchmove") {
-                    const i = _cgDocTouchMoves.indexOf(wrapped);
-                    if (i !== -1) _cgDocTouchMoves.splice(i, 1);
-                }
-                if (type === "touchend") {
-                    const i = _cgDocTouchEnds.indexOf(wrapped);
-                    if (i !== -1) _cgDocTouchEnds.splice(i, 1);
-                }
+                dropCgDocListener(type, wrapped);
             }
             return origRem.call(this, type, wrapped, options);
         };

@@ -940,8 +940,9 @@ const GameHistory = {
             const siteShort = (g.site || "").includes("lichess") ? "Lichess" : ((g.site || "").includes("chess.com") ? "Chess.com" : (g.site || "Web"));
             const mvCount = Math.ceil((g.moves?.length || 0) / 2);
 
+            const safeId = escapeHtml(g.id || "");
             return `
-                <div class="gh-card" data-ghid="${g.id}">
+                <div class="gh-card" data-ghid="${safeId}">
                     <div class="gh-card-main">
                         <div class="gh-card-top">
                             <span class="gh-outcome" style="background:${outBadge.bg}; color:${outBadge.col}; border:1px solid ${outBadge.bd};">${outBadge.txt}</span>
@@ -961,8 +962,8 @@ const GameHistory = {
                         ${(g.opening || g.termination) ? `<div class="gh-card-sub">${escapeHtml([g.opening, g.termination].filter(Boolean).join(" · "))}</div>` : ""}
                     </div>
                     <div class="gh-card-actions">
-                        <button type="button" class="gh-open-btn" data-open="${g.id}">${t("ghWatch")}</button>
-                        <button type="button" class="gh-del-btn" data-del="${g.id}">×</button>
+                        <button type="button" class="gh-open-btn" data-open="${safeId}">${t("ghWatch")}</button>
+                        <button type="button" class="gh-del-btn" data-del="${safeId}">×</button>
                     </div>
                 </div>
             `;
@@ -1305,8 +1306,14 @@ const GameHistory = {
             }
             const side = (fenStr.split(" ")[1] || "w");
             const targetD = Math.min(16, getTargetGradeDepth());
-            state.graderSearching = true;
-            state._replayGraderJob = {
+            let settled = false;
+            const finish = (val) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(tid);
+                resolve(val);
+            };
+            const job = {
                 fen: fenStr,
                 mpv: {},
                 resolve: ({ mpv, bm }) => {
@@ -1341,12 +1348,35 @@ const GameHistory = {
                     if (snap) {
                         if (!state.gradeSnapshots) state.gradeSnapshots = {};
                         state.gradeSnapshots[fenStr] = snap;
+                        const snapKeys = Object.keys(state.gradeSnapshots);
+                        if (snapKeys.length > 120) {
+                            const victim = snapKeys.find(k => k !== state.lastSeenFEN && k !== fenStr) || snapKeys[0];
+                            delete state.gradeSnapshots[victim];
+                        }
                     }
-                    resolve(snap);
+                    finish(snap);
                 }
             };
-            state.graderEngine.postMessage(`position fen ${fenStr}`);
-            state.graderEngine.postMessage(`go depth ${targetD}`);
+            const tid = setTimeout(() => {
+                if (state._replayGraderJob === job) {
+                    state._replayGraderJob = null;
+                    state.graderSearching = false;
+                    try { state.graderEngine?.postMessage("stop"); } catch (_) {}
+                }
+                finish(null);
+            }, 25000);
+            state.graderSearching = true;
+            state._replayGraderJob = job;
+            try {
+                state.graderEngine.postMessage(`position fen ${fenStr}`);
+                state.graderEngine.postMessage(`go depth ${targetD}`);
+            } catch (_) {
+                if (state._replayGraderJob === job) {
+                    state._replayGraderJob = null;
+                    state.graderSearching = false;
+                }
+                finish(null);
+            }
         });
 
         (async () => {
@@ -1640,7 +1670,7 @@ const GameHistory = {
                     if (!mv) return `<div class="rp-mv-cell empty"></div>`;
                     const active = (pIdx === ply);
                     const gm = mv.grade ? (require("../visuals/grade-promo-visuals.js").GRADE_META[mv.grade.code] || mv.grade) : null;
-                    const badge = gm ? `<span class="rp-mv-badge" style="background:${gm.color};" title="${gm.label}">${gradeBadgeInnerHtml(gm, 9)}</span>` : "";
+                    const badge = gm ? `<span class="rp-mv-badge" style="background:${gm.color};" title="${escapeHtml(gm.label || "")}">${gradeBadgeInnerHtml(gm, 9)}</span>` : "";
                     const tm = typeof mv.thinkMs === "number" ? `<span class="rp-mv-time">${this.fmtMs(mv.thinkMs)}</span>` : "";
                     return `<button type="button" class="rp-mv-cell ${active ? "active" : ""}" data-rply="${pIdx}"><span>${badge}<b>${escapeHtml(mv.san || mv.uci)}</b></span>${tm}</button>`;
                 };
@@ -1781,12 +1811,16 @@ const GameHistory = {
                 this.stopReplay();
                 this.goToPly(Math.round(frac * state.replayGame.moves.length));
             };
+            if (this._curveMoveFn) window.removeEventListener("mousemove", this._curveMoveFn, true);
+            if (this._curveUpFn) window.removeEventListener("mouseup", this._curveUpFn, true);
             let curveDragging = false;
             curve.onmousedown = (e) => { curveDragging = true; jumpFromClientX(e.clientX); };
             const onCurveMove = (e) => { if (curveDragging) jumpFromClientX(e.clientX); };
             const onCurveUp = () => { curveDragging = false; };
             onCurveMove._sfOwn = true;
             onCurveUp._sfOwn = true;
+            this._curveMoveFn = onCurveMove;
+            this._curveUpFn = onCurveUp;
             window.addEventListener("mousemove", onCurveMove, true);
             window.addEventListener("mouseup", onCurveUp, true);
         }

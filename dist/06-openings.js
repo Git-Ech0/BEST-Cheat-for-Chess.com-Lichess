@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.3 — 06-openings.js
+// BEST Cheat for Chess.com & Lichess v17.6.6 — 06-openings.js
 // Lichess Explorer, Opening Repertoire & Player-Specific Opening Books
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -102,10 +102,12 @@
                 if (OpeningBook.loading) return;
                 OpeningBook.loading = true;
                 const cacheKey = "lichess_openings_book_v2";
-                const finish = (data) => {
-                    OpeningBook.epdSet = new Set(data?.epds || []);
-                    OpeningBook.bookMoves = data?.moves || {};
-                    OpeningBook.loaded = true;
+                const finish = (data, markLoaded = true) => {
+                    if (markLoaded) {
+                        OpeningBook.epdSet = new Set(data?.epds || []);
+                        OpeningBook.bookMoves = data?.moves || {};
+                        OpeningBook.loaded = true;
+                    }
                     OpeningBook.loading = false;
                     while (OpeningBook.callbacks.length) {
                         try { OpeningBook.callbacks.shift()(); } catch (_) {}
@@ -163,9 +165,13 @@
                                 movesOut[k] = Object.values(mapObj).sort((a, b) => b[2] - a[2]).slice(0, 10);
                             }
                             const payload = { epds: Array.from(set), moves: movesOut };
-                            if (db && payload.epds.length > 0) writeCache(db, cacheKey, payload);
-                            finish(payload);
-                        }).catch(() => finish({ epds: [], moves: {} }));
+                            if (payload.epds.length > 0) {
+                                if (db) writeCache(db, cacheKey, payload);
+                                finish(payload, true);
+                            } else {
+                                finish(payload, false);
+                            }
+                        }).catch(() => finish({ epds: [], moves: {} }, false));
                     };
                     if (db) {
                         readCache(db, cacheKey, (__, cached) => {
@@ -193,6 +199,8 @@
                 const finish = (hit) => {
                     OpeningBook.explorerPending.delete(k);
                     OpeningBook.explorerCache[k] = hit;
+                    const cacheKeys = Object.keys(OpeningBook.explorerCache);
+                    if (cacheKeys.length > 500) delete OpeningBook.explorerCache[cacheKeys[0]];
                     const cbs = OpeningBook.explorerCallbacks[k];
                     delete OpeningBook.explorerCallbacks[k];
                     if (Array.isArray(cbs)) {
@@ -289,7 +297,10 @@
                         const beforeFen = cm.fen();
                         const turnSide = cm.turn;
                         const legals = (turnSide === g.side) ? cm.genLegalMoves() : null;
-                        if (!cm.moveSAN(tok)) break;
+                        const movedOk = /^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(tok)
+                            ? cm.moveUCI(tok.toLowerCase())
+                            : cm.moveSAN(tok);
+                        if (!movedOk) break;
                         if (turnSide === g.side && legals) {
                             const afterBoard = cm.fen().split(" ")[0];
                             let uci = "";
@@ -459,7 +470,10 @@
                                 url: `https://api.chess.com/pub/player/${encodeURIComponent(uLow)}/games/archives`,
                                 headers: { "Accept": "application/json" },
                                 timeout: 9000,
-                                onload: (r) => r.status === 200 ? resolve(JSON.parse(r.responseText)) : reject(new Error(`HTTP ${r.status}`)),
+                                onload: (r) => {
+                                    if (r.status !== 200) { reject(new Error(`HTTP ${r.status}`)); return; }
+                                    try { resolve(JSON.parse(r.responseText)); } catch (err) { reject(err); }
+                                },
                                 onerror: () => reject(new Error("Network error")),
                                 ontimeout: () => reject(new Error("Timeout"))
                             });
@@ -473,7 +487,10 @@
                                         method: "GET", url,
                                         headers: { "Accept": "application/json" },
                                         timeout: 11000,
-                                        onload: (r) => r.status === 200 ? resolve(JSON.parse(r.responseText)) : reject(new Error(`HTTP ${r.status}`)),
+                                        onload: (r) => {
+                                            if (r.status !== 200) { reject(new Error(`HTTP ${r.status}`)); return; }
+                                            try { resolve(JSON.parse(r.responseText)); } catch (err) { reject(err); }
+                                        },
                                         onerror: () => reject(new Error("Network error")),
                                         ontimeout: () => reject(new Error("Timeout"))
                                     });

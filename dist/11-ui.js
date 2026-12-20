@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.3 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v17.6.6 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -1737,7 +1737,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             };
             let css = rawStyles;
             for (const [tok, val] of Object.entries(tokens)) {
-                css = css.split(tok).join(String(val));
+                css = css.split(tok).join(String(val).replace(/<\/style/gi, ""));
             }
             return css;
         }
@@ -3155,14 +3155,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         <div class="row" id="rowMaiaTemp" style="display:none;" data-i18n-title="maiaTemp">
                             <label data-i18n="moveVariety">Move Variety (Temp)</label>
                             <div class="slider-group">
-                                <input type="range" id="localMaiaTemp" min="0" max="1.2" step="0.1" value="${settings.localMaiaTemp}">
+                                <input type="range" id="localMaiaTemp" min="0" max="1.5" step="0.1" value="${settings.localMaiaTemp}">
                                 <span id="localMaiaTempLbl" style="width:32px; text-align:right; font-family:monospace;">${Number(settings.localMaiaTemp || 0).toFixed(1)}</span>
                             </div>
                         </div>
                         <div class="row" id="rowMaiaTopP" style="display:none;" data-i18n-title="maiaTopP">
                             <label data-i18n="nucleusSamp">Nucleus Sampling (Top-p)</label>
                             <div class="slider-group">
-                                <input type="range" id="localMaiaTopP" min="0.5" max="1.0" step="0.05" value="${settings.localMaiaTopP}">
+                                <input type="range" id="localMaiaTopP" min="0.1" max="1.0" step="0.05" value="${settings.localMaiaTopP}">
                                 <span id="localMaiaTopPLbl" style="width:32px; text-align:right; font-family:monospace;">${Number(settings.localMaiaTopP ?? 0.95).toFixed(2)}</span>
                             </div>
                         </div>
@@ -3489,9 +3489,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (settings.menuPosition === "custom") {
                 let savedX; try { savedX = GM_getValue(`bot_${site}_pX`); } catch(_) {} if (savedX === undefined || savedX === null) savedX = lsGet(`bot_${site}_pX`, "auto");
                 let savedY; try { savedY = GM_getValue(`bot_${site}_pY`); } catch(_) {} if (savedY === undefined || savedY === null) savedY = lsGet(`bot_${site}_pY`, "0");
-                if (savedX === "auto") { p.style.right = margin; p.style.left = "auto"; }
-                else p.style.left = savedX + "px";
-                p.style.top = savedY + "px";
+                const numX = Number(savedX), numY = Number(savedY);
+                if (savedX === "auto" || !Number.isFinite(numX)) { p.style.right = margin; p.style.left = "auto"; }
+                else p.style.left = numX + "px";
+                p.style.top = (Number.isFinite(numY) ? numY : 0) + "px";
                 const rect = p.getBoundingClientRect();
                 if (rect.left < 0) p.style.left = "0px";
                 if (rect.top < 0) p.style.top = "0px";
@@ -4619,7 +4620,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setV("mmSpeedMult", settings.mmSpeedMult); if (gSt("lblMmSpd")) gSt("lblMmSpd").textContent = Number(settings.mmSpeedMult).toFixed(2) + "x";
                 setV("mmArcMult", settings.mmArcMult); if (gSt("lblMmArc")) gSt("lblMmArc").textContent = Math.round(settings.mmArcMult * 100) + "%";
                 setV("mmHandedness", settings.mmHandedness); setV("mmOvershootRate", settings.mmOvershootRate);
-                setV("mmTremorMult", settings.mmTremorMult); setV("mmDwellMult", settings.mmDwellMult);
+                setV("mmTremorMult", settings.mmTremorMult); setV("mmZigZag", settings.mmZigZag ?? 0);
+                if (gSt("lblMmZig")) gSt("lblMmZig").textContent = (settings.mmZigZag ?? 0) + "%";
+                setV("mmDwellMult", settings.mmDwellMult);
                 setV("mmAttemptMult", settings.mmAttemptMult); setV("mmIdleFreq", settings.mmIdleFreq); setV("mmPreAimRate", settings.mmPreAimRate);
                 setV("smPack", settings.smPack); setV("smVolume", settings.smVolume); if (gSt("lblSmVol")) gSt("lblSmVol").textContent = settings.smVolume + "%";
                 setV("smPitch", settings.smPitch); if (gSt("lblSmPitch")) gSt("lblSmPitch").textContent = Number(settings.smPitch).toFixed(2) + "x";
@@ -4721,7 +4724,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 ["mmTrailColor","mmTrailColor","val"], ["mmTrailWidth","mmTrailWidth","num"], ["mmTrailFadeMs","mmTrailFadeMs","num"],
                 ["mmClickRipple","mmClickRipple","chk"], ["mmSpeedMult","mmSpeedMult","num"], ["mmArcMult","mmArcMult","num"],
                 ["mmHandedness","mmHandedness","sel",()=>MouseMods.applyStyle()], ["mmOvershootRate","mmOvershootRate","num"],
-                ["mmTremorMult","mmTremorMult","num"], ["mmDwellMult","mmDwellMult","num"], ["mmAttemptMult","mmAttemptMult","num"],
+                ["mmTremorMult","mmTremorMult","num"], ["mmZigZag","mmZigZag","num"], ["mmDwellMult","mmDwellMult","num"], ["mmAttemptMult","mmAttemptMult","num"],
                 ["mmIdleFreq","mmIdleFreq","sel"], ["mmPreAimRate","mmPreAimRate","num"],
                 ["smPack","smPack","sel",()=>SoundMods.play("move")], ["smVolume","smVolume","num"], ["smPitch","smPitch","num"],
                 ["smWarmth","smWarmth","num"], ["smReverb","smReverb","num"],

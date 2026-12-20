@@ -304,9 +304,10 @@ function applyMenuPosition() {
     if (settings.menuPosition === "custom") {
         let savedX; try { savedX = GM_getValue(`bot_${site}_pX`); } catch(_) {} if (savedX === undefined || savedX === null) savedX = lsGet(`bot_${site}_pX`, "auto");
         let savedY; try { savedY = GM_getValue(`bot_${site}_pY`); } catch(_) {} if (savedY === undefined || savedY === null) savedY = lsGet(`bot_${site}_pY`, "0");
-        if (savedX === "auto") { p.style.right = margin; p.style.left = "auto"; }
-        else p.style.left = savedX + "px";
-        p.style.top = savedY + "px";
+        const numX = Number(savedX), numY = Number(savedY);
+        if (savedX === "auto" || !Number.isFinite(numX)) { p.style.right = margin; p.style.left = "auto"; }
+        else p.style.left = numX + "px";
+        p.style.top = (Number.isFinite(numY) ? numY : 0) + "px";
         const rect = p.getBoundingClientRect();
         if (rect.left < 0) p.style.left = "0px";
         if (rect.top < 0) p.style.top = "0px";

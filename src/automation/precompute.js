@@ -60,7 +60,22 @@ function probeLocalSfPrecompute(fenStr, depth, gen) {
             resolve(null);
             return;
         }
-        const job = { resolve, cp1: null, cp2: null };
+        let settled = false;
+        const finish = (v) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(tid);
+            resolve(v);
+        };
+        const job = { resolve: finish, cp1: null, cp2: null };
+        const tid = setTimeout(() => {
+            if (state._precomputeLocalJob === job) {
+                state._precomputeLocalJob = null;
+                state.isLocalSearching = false;
+                try { state.localEngine?.postMessage("stop"); } catch (_) {}
+            }
+            finish(null);
+        }, 5000);
         state._precomputeLocalJob = job;
         state.isLocalSearching = true;
         if (state._lastMultiPV !== 1) {
@@ -78,7 +93,22 @@ function probeGraderPrecompute(fenStr, depth, gen) {
             resolve(null);
             return;
         }
-        const job = { resolve, cp1: null, cp2: null };
+        let settled = false;
+        const finish = (v) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(tid);
+            resolve(v);
+        };
+        const job = { resolve: finish, cp1: null, cp2: null };
+        const tid = setTimeout(() => {
+            if (state._precomputeGraderJob === job) {
+                state._precomputeGraderJob = null;
+                state.graderSearching = false;
+                try { state.graderEngine?.postMessage("stop"); } catch (_) {}
+            }
+            finish(null);
+        }, 5000);
         state._precomputeGraderJob = job;
         state.graderSearching = true;
         state.graderEngine.postMessage(`position fen ${fenStr}`);
@@ -92,10 +122,22 @@ function probeMaiaPrecompute(fenStr, gen) {
             resolve(null);
             return;
         }
+        let settled = false;
+        let reqId = 0;
+        const finish = (v) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(tid);
+            resolve(v);
+        };
+        const tid = setTimeout(() => {
+            if (state._maiaPrecomputeReq?.reqId === reqId) state._maiaPrecomputeReq = null;
+            finish(null);
+        }, 5000);
         // Allocate a unique ID without replacing the active foreground request.
-        const reqId = (state._maiaRequestSeq = (state._maiaRequestSeq || 0) + 1);
+        reqId = (state._maiaRequestSeq = (state._maiaRequestSeq || 0) + 1);
         if (state._maiaPrecomputeReq?.resolve) state._maiaPrecomputeReq.resolve(null);
-        state._maiaPrecomputeReq = { reqId, resolve };
+        state._maiaPrecomputeReq = { reqId, resolve: finish };
         let elo = Math.min(2600, Math.max(600, Number(settings.localMaiaElo) || 1500));
         if (settings.autoSkill) {
             elo = Math.min(2600, Math.max(600, computeAutoSkillElo(getLatestEvalForYou(fenStr))));
@@ -107,7 +149,7 @@ function probeMaiaPrecompute(fenStr, gen) {
             state.localEngine.postMessage({ type: "predict", reqId, fen: fenStr, priorFens, selfElo: elo, oppoElo: elo });
         } catch (_) {
             if (state._maiaPrecomputeReq?.reqId === reqId) state._maiaPrecomputeReq = null;
-            resolve(null);
+            finish(null);
         }
     });
 }

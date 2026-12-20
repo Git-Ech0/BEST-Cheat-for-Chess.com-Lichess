@@ -26,7 +26,7 @@ const isPremoveBlockingTurn = (...args) => require("../automation/hover-premove.
 const playMove = (...args) => require("../automation/move-executor.js").playMove(...args);
 const triggerTransientAnim = (...args) => require("../ui/theme.js").triggerTransientAnim(...args);
 const updateUI = (...args) => require("../ui/update-ui.js").updateUI(...args);
-const { t } = require("../i18n/index.js");
+const { t, escapeHtml } = require("../i18n/index.js");
 
 // --- ANALYSIS ENGINE DISPATCH ---
 function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) {
@@ -400,7 +400,8 @@ function processBestMove(bestMove, evalScore, mate, continuationArr, winChance, 
         else MultiBest.clear();
     }
     const evalNum = (evalScore !== null && evalScore !== undefined) ? parseFloat(evalScore) : null;
-    const mateNum = (mate !== null && mate !== undefined && mate !== 0) ? parseInt(mate) : null;
+    const parsedMate = (mate !== null && mate !== undefined && mate !== 0) ? parseInt(mate, 10) : NaN;
+    const mateNum = (Number.isFinite(parsedMate) && parsedMate !== 0) ? parsedMate : null;
     const graderCoveringCur = Boolean(!isPz && settings.moveGrading && state.graderReady && (state.gradeSnapshots?.[state.lastSentFEN] || (state.graderSearching && state.graderActiveFen === state.lastSeenFEN && !state.graderActiveIsCand && (state.graderLiveDepth || 0) >= 5)));
     if (!isSilentOn() && !graderCoveringCur) {
         EvalBar.update(evalNum, mateNum);
@@ -607,8 +608,8 @@ function handleError(type, err) {
     state.isThinking = false;
     state.pendingManualMove = false;
     console.error(type, err);
-    state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Error", "--");
-    state.lastLiveResult = formatLiveResult("!", { text: type, color: "#f85149" }, "", err?.message || String(err || "Check console"));
+    state.lastMoveResult = formatMoveResult(escapeHtml(getActiveModelTitle()), "Error", "--");
+    state.lastLiveResult = formatLiveResult("!", { text: escapeHtml(type), color: "#f85149" }, "", escapeHtml(err?.message || String(err || "Check console")));
     updateUI();
 }
 

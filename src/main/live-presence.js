@@ -77,14 +77,18 @@ function initLivePresence() {
             ws.onerror = () => { try { ws.close(); } catch (_) {} };
         } catch (_) {}
     };
-    leaseTimer = setInterval(() => {
-        if (closedByPage) return;
-        if (pWs && pWs.readyState === 1) {
-            tryAcquireLease();
-        } else if (!pWs && document.visibilityState === "visible") {
-            connect();
-        }
-    }, 45000);
+    const startLeaseTimer = () => {
+        clearInterval(leaseTimer);
+        leaseTimer = setInterval(() => {
+            if (closedByPage) return;
+            if (pWs && pWs.readyState === 1) {
+                tryAcquireLease();
+            } else if (!pWs && document.visibilityState === "visible") {
+                connect();
+            }
+        }, 45000);
+    };
+    startLeaseTimer();
     document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible" && !closedByPage) {
             if (!pWs) { clearTimeout(retryTimer); connect(); }
@@ -98,11 +102,12 @@ function initLivePresence() {
         closedByPage = true;
         clearTimers();
         clearInterval(leaseTimer);
+        leaseTimer = null;
         releaseLease();
         try { if (pWs) pWs.close(1000, "bye"); } catch (_) {}
     });
     window.addEventListener("pageshow", () => {
-        if (closedByPage) { closedByPage = false; retryMs = 15000; connect(); }
+        if (closedByPage) { closedByPage = false; retryMs = 15000; startLeaseTimer(); connect(); }
     });
     connect();
 }

@@ -382,12 +382,12 @@ const EvalBar = {
         }
 
         let percentage = 50, displayScore = '0.0';
-        if (mate !== null && mate !== undefined && mate !== 0) {
-            const m = parseInt(mate, 10);
+        const m = (mate !== null && mate !== undefined && mate !== 0) ? parseInt(mate, 10) : NaN;
+        const ev = (evalScore !== null && evalScore !== undefined) ? parseFloat(evalScore) : NaN;
+        if (Number.isFinite(m) && m !== 0) {
             displayScore = (Math.abs(m) >= 999 ? 'M0' : 'M' + Math.abs(m));
             percentage = m > 0 ? 0 : 100;
-        } else if (evalScore !== null && evalScore !== undefined) {
-            const ev = parseFloat(evalScore);
+        } else if (Number.isFinite(ev)) {
             displayScore = Math.abs(ev) >= 10 ? Math.round(ev).toString() : ev.toFixed(1);
             if (ev > 0 && displayScore !== '0.0') displayScore = '+' + displayScore;
             percentage = 50 - (Math.atan(ev / 2.5) / (Math.PI / 2) * 50);

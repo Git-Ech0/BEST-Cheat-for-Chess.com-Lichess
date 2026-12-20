@@ -191,9 +191,12 @@ function fetchLichessTrainingSolutionFallback() {
         const doFetch = _pageWin.fetch || window.fetch;
         if (typeof doFetch === "function") {
             doFetch(apiUrl, { credentials: "same-origin" })
-                .then(r => (r && r.ok) ? r.json() : null)
+                .then(r => {
+                    if (!r || !r.ok) { _lichessSolStore.fetchedIds.delete(key); return null; }
+                    return r.json();
+                })
                 .then(j => { if (j) ingestLichessPuzzlePayload(j); })
-                .catch(() => {})
+                .catch(() => { _lichessSolStore.fetchedIds.delete(key); })
                 .finally(done);
             return;
         }

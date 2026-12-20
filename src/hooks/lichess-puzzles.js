@@ -10,7 +10,10 @@ function installLichessPuzzleHooks() {
         const pushPayload = (obj) => {
             if (!obj || typeof obj !== "object") return;
             if (typeof RT.ingestLichessPuzzlePayload === "function") RT.ingestLichessPuzzlePayload(obj);
-            else _lichessSolStore.pendingPayloads.push(obj);
+            else {
+                _lichessSolStore.pendingPayloads.push(obj);
+                if (_lichessSolStore.pendingPayloads.length > 120) _lichessSolStore.pendingPayloads.shift();
+            }
         };
         const capturedScripts = new WeakSet();
         const tryCaptureScript = (el) => {
@@ -42,6 +45,7 @@ function installLichessPuzzleHooks() {
                         if (n.querySelectorAll) n.querySelectorAll('#page-init-data, script[type="application/json"]').forEach(tryCaptureScript);
                     });
                 }
+                return;
             }
             document.querySelectorAll('#page-init-data, script[type="application/json"]').forEach(tryCaptureScript);
         };
@@ -49,7 +53,11 @@ function installLichessPuzzleHooks() {
         grabInitScript(null);
         const mo = new MutationObserver((muts) => grabInitScript(muts));
         mo.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
-        document.addEventListener("DOMContentLoaded", () => { grabInitScript(null); setTimeout(() => mo.disconnect(), 15000); }, { once: true });
+        if (document.readyState === "loading") {
+            document.addEventListener("DOMContentLoaded", () => { grabInitScript(null); setTimeout(() => mo.disconnect(), 15000); }, { once: true });
+        } else {
+            setTimeout(() => mo.disconnect(), 15000);
+        }
 
         const OrigFetch = _pageWin.fetch;
         if (OrigFetch && !_wrappedFns.has(OrigFetch)) {
@@ -79,7 +87,7 @@ function installLichessPuzzleHooks() {
         if (XHRProto && !_wrappedFns.has(XHRProto)) {
             _wrappedFns.add(XHRProto);
             const xhrUrls = new WeakMap();
-            const xhrBound = new WeakSet();
+            const xhrActive = new WeakMap();
             const origOpen = XHRProto.open;
             const origSend = XHRProto.send;
             XHRProto.open = function (method, url) {
@@ -88,20 +96,29 @@ function installLichessPuzzleHooks() {
             };
             XHRProto.send = function () {
                 const u = xhrUrls.get(this);
-                if (u && /\/(training|streak|storm|racer|puzzle|api\/puzzle)(\/|$|\?)/i.test(u) && !xhrBound.has(this)) {
-                    xhrBound.add(this);
+                if (u && /\/(training|streak|storm|racer|puzzle|api\/puzzle)(\/|$|\?)/i.test(u) && !xhrActive.get(this)) {
+                    xhrActive.set(this, true);
                     _lichessSolStore.inflightCount++;
-                    const done = () => { _lichessSolStore.inflightCount = Math.max(0, _lichessSolStore.inflightCount - 1); };
-                    this.addEventListener("load", () => {
+                    let settled = false;
+                    const done = () => {
+                        if (settled) return;
+                        settled = true;
+                        xhrActive.delete(this);
+                        _lichessSolStore.inflightCount = Math.max(0, _lichessSolStore.inflightCount - 1);
+                    };
+                    const onLoad = () => {
                         try {
                             if (this.status >= 200 && this.status < 300 && typeof this.responseText === "string" && this.responseText.trim().startsWith("{")) {
                                 pushPayload(JSON.parse(this.responseText));
                             }
                         } catch (_) {}
                         done();
-                    });
-                    this.addEventListener("error", done);
-                    this.addEventListener("abort", done);
+                    };
+                    this.addEventListener("load", onLoad, { once: true });
+                    this.addEventListener("error", done, { once: true });
+                    this.addEventListener("abort", done, { once: true });
+                    this.addEventListener("timeout", done, { once: true });
+                    this.addEventListener("loadend", done, { once: true });
                 }
                 return origSend.apply(this, arguments);
             };

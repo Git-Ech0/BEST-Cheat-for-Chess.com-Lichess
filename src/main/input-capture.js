@@ -80,7 +80,7 @@ function installInputCapture() {
             if (state.ui.localModalOv?.style.display === "flex") { closeModalOv(state.ui.localModalOv); return; }
             if (state.gradeBreakdownOpen) { state.gradeBreakdownOpen = false; updateUI(); return; }
         }
-        if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.isContentEditable) return;
+        if (e.target?.tagName === "INPUT" || e.target?.tagName === "TEXTAREA" || e.target?.isContentEditable) return;
 
         let kind = isScriptShortcutKey(e);
         if (!kind && (!settings.uiKeybind || settings.uiKeybind === "None" || !state.uiVisible) && e.altKey && (e.key === "h" || e.key === "H" || e.code === "KeyH")) kind = "ui";
@@ -157,7 +157,7 @@ function installInputCapture() {
                 if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
                 return;
             }
-            if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.isContentEditable) return;
+            if (e.target?.tagName === "INPUT" || e.target?.tagName === "TEXTAREA" || e.target?.isContentEditable) return;
             if (isScriptShortcutKey(e)) {
                 e.preventDefault();
                 e.stopPropagation();

@@ -25,7 +25,7 @@ function renderStyles({ settings, savedW, savedH, initSize, reportGeom }) {
     };
     let css = rawStyles;
     for (const [tok, val] of Object.entries(tokens)) {
-        css = css.split(tok).join(String(val));
+        css = css.split(tok).join(String(val).replace(/<\/style/gi, ""));
     }
     return css;
 }
@@ -1443,14 +1443,14 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 <div class="row" id="rowMaiaTemp" style="display:none;" data-i18n-title="maiaTemp">
                     <label data-i18n="moveVariety">Move Variety (Temp)</label>
                     <div class="slider-group">
-                        <input type="range" id="localMaiaTemp" min="0" max="1.2" step="0.1" value="${settings.localMaiaTemp}">
+                        <input type="range" id="localMaiaTemp" min="0" max="1.5" step="0.1" value="${settings.localMaiaTemp}">
                         <span id="localMaiaTempLbl" style="width:32px; text-align:right; font-family:monospace;">${Number(settings.localMaiaTemp || 0).toFixed(1)}</span>
                     </div>
                 </div>
                 <div class="row" id="rowMaiaTopP" style="display:none;" data-i18n-title="maiaTopP">
                     <label data-i18n="nucleusSamp">Nucleus Sampling (Top-p)</label>
                     <div class="slider-group">
-                        <input type="range" id="localMaiaTopP" min="0.5" max="1.0" step="0.05" value="${settings.localMaiaTopP}">
+                        <input type="range" id="localMaiaTopP" min="0.1" max="1.0" step="0.05" value="${settings.localMaiaTopP}">
                         <span id="localMaiaTopPLbl" style="width:32px; text-align:right; font-family:monospace;">${Number(settings.localMaiaTopP ?? 0.95).toFixed(2)}</span>
                     </div>
                 </div>

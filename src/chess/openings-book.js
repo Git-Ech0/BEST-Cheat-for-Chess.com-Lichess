@@ -89,10 +89,12 @@ const OpeningBook = {
         if (OpeningBook.loading) return;
         OpeningBook.loading = true;
         const cacheKey = "lichess_openings_book_v2";
-        const finish = (data) => {
-            OpeningBook.epdSet = new Set(data?.epds || []);
-            OpeningBook.bookMoves = data?.moves || {};
-            OpeningBook.loaded = true;
+        const finish = (data, markLoaded = true) => {
+            if (markLoaded) {
+                OpeningBook.epdSet = new Set(data?.epds || []);
+                OpeningBook.bookMoves = data?.moves || {};
+                OpeningBook.loaded = true;
+            }
             OpeningBook.loading = false;
             while (OpeningBook.callbacks.length) {
                 try { OpeningBook.callbacks.shift()(); } catch (_) {}
@@ -150,9 +152,13 @@ const OpeningBook = {
                         movesOut[k] = Object.values(mapObj).sort((a, b) => b[2] - a[2]).slice(0, 10);
                     }
                     const payload = { epds: Array.from(set), moves: movesOut };
-                    if (db && payload.epds.length > 0) writeCache(db, cacheKey, payload);
-                    finish(payload);
-                }).catch(() => finish({ epds: [], moves: {} }));
+                    if (payload.epds.length > 0) {
+                        if (db) writeCache(db, cacheKey, payload);
+                        finish(payload, true);
+                    } else {
+                        finish(payload, false);
+                    }
+                }).catch(() => finish({ epds: [], moves: {} }, false));
             };
             if (db) {
                 readCache(db, cacheKey, (__, cached) => {
@@ -180,6 +186,8 @@ const OpeningBook = {
         const finish = (hit) => {
             OpeningBook.explorerPending.delete(k);
             OpeningBook.explorerCache[k] = hit;
+            const cacheKeys = Object.keys(OpeningBook.explorerCache);
+            if (cacheKeys.length > 500) delete OpeningBook.explorerCache[cacheKeys[0]];
             const cbs = OpeningBook.explorerCallbacks[k];
             delete OpeningBook.explorerCallbacks[k];
             if (Array.isArray(cbs)) {

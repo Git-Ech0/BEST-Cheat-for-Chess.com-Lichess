@@ -117,7 +117,7 @@ function drawPVArrow(move, id, color, index) {
     const ux = segDx / segLen, uy = segDy / segLen;
     const endLineX = end.x - ux * headLen, endLineY = end.y - uy * headLen;
     const px = -uy, py = ux;
-    const baseOp = settings.arrowOpacity || 0.85;
+    const baseOp = settings.arrowOpacity ?? 0.85;
     const stepOp = Math.min(1, Math.max(0.32, baseOp * Math.max(0.55, 1 - (index - 1) * 0.08)));
     const ns = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(ns, "svg");
@@ -181,7 +181,7 @@ function drawOutline(move, id, visKey = "") {
 function drawArrow(move, id, visKey = "") {
     state.board = document.querySelector(CONFIG.BOARD_SEL);
     if (!state.board) return;
-    const color = settings.highlightColor, opacity = settings.arrowOpacity || 0.85, width = settings.arrowWidth || 15;
+    const color = settings.highlightColor, opacity = settings.arrowOpacity ?? 0.85, width = settings.arrowWidth || 15;
     const isFlipped = isBoardFlipped(state.board);
     const from = move.substring(0, 2), to = move.substring(2, 4);
     const getCoords = (sq) => {
@@ -685,7 +685,7 @@ const MultiBest = {
             const from = c.move.slice(0, 2), to = c.move.slice(2, 4);
             const arrowColor = (badgeMode === "rank") ? "#388bfd" : (meta?.color || (rankNum === 1 ? "#81b64c" : "#58a6ff"));
 
-            const opacity = Math.min(1, Math.max(0.25, (settings.arrowOpacity || 0.85) * Math.max(0.58, 1 - (rankNum - 1) * 0.10)));
+            const opacity = Math.min(1, Math.max(0.25, (settings.arrowOpacity ?? 0.85) * Math.max(0.58, 1 - (rankNum - 1) * 0.10)));
             const scale = ((settings.arrowWidth || 15) / 15) * (rankNum === 1 ? 1 : Math.max(0.74, 0.88 - (rankNum - 2) * 0.04));
 
             const start = getCoords(from), end = getCoords(to);

@@ -49,7 +49,10 @@ const PlayerOpeningBook = {
                 const beforeFen = cm.fen();
                 const turnSide = cm.turn;
                 const legals = (turnSide === g.side) ? cm.genLegalMoves() : null;
-                if (!cm.moveSAN(tok)) break;
+                const movedOk = /^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(tok)
+                    ? cm.moveUCI(tok.toLowerCase())
+                    : cm.moveSAN(tok);
+                if (!movedOk) break;
                 if (turnSide === g.side && legals) {
                     const afterBoard = cm.fen().split(" ")[0];
                     let uci = "";
@@ -219,7 +222,10 @@ const PlayerOpeningBook = {
                         url: `https://api.chess.com/pub/player/${encodeURIComponent(uLow)}/games/archives`,
                         headers: { "Accept": "application/json" },
                         timeout: 9000,
-                        onload: (r) => r.status === 200 ? resolve(JSON.parse(r.responseText)) : reject(new Error(`HTTP ${r.status}`)),
+                        onload: (r) => {
+                            if (r.status !== 200) { reject(new Error(`HTTP ${r.status}`)); return; }
+                            try { resolve(JSON.parse(r.responseText)); } catch (err) { reject(err); }
+                        },
                         onerror: () => reject(new Error("Network error")),
                         ontimeout: () => reject(new Error("Timeout"))
                     });
@@ -233,7 +239,10 @@ const PlayerOpeningBook = {
                                 method: "GET", url,
                                 headers: { "Accept": "application/json" },
                                 timeout: 11000,
-                                onload: (r) => r.status === 200 ? resolve(JSON.parse(r.responseText)) : reject(new Error(`HTTP ${r.status}`)),
+                                onload: (r) => {
+                                    if (r.status !== 200) { reject(new Error(`HTTP ${r.status}`)); return; }
+                                    try { resolve(JSON.parse(r.responseText)); } catch (err) { reject(err); }
+                                },
                                 onerror: () => reject(new Error("Network error")),
                                 ontimeout: () => reject(new Error("Timeout"))
                             });

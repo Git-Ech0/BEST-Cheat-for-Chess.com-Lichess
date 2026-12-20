@@ -1542,12 +1542,13 @@ function avoidUnnecessaryRepetition(bestMove, mpv, fen) {
 
 function pickMaiaCandidate(cands, temp, topP = 0.95) {
     if (!Array.isArray(cands) || !cands.length) return null;
-    if (!temp || temp <= 0.05) return cands[0];
-    let pool = cands;
+    const sorted = cands.slice().sort((a, b) => (b?.probability || 0) - (a?.probability || 0));
+    if (!temp || temp <= 0.05) return sorted[0];
+    let pool = sorted;
     if (typeof topP === "number" && topP > 0 && topP < 1.0) {
         let acc = 0;
         pool = [];
-        for (const c of cands) {
+        for (const c of sorted) {
             pool.push(c);
             acc += (c.probability || 0);
             if (acc >= topP) break;

@@ -198,16 +198,35 @@ const GhostBoard = {
             return bestU;
         };
         if (state.graderReady && state.graderEngine && !state.graderSearching && !state._replayGradingActive && !state._precomputeGraderJob) {
-            state.graderSearching = true;
-            state._precomputeGraderJob = {
-                resolve: (res) => saveAndDraw(res?.move || pickHeuristic(), res?.pv || null),
+            let done = false;
+            const job = {
+                resolve: (res) => {
+                    if (done) return;
+                    done = true;
+                    clearTimeout(tid);
+                    saveAndDraw(res?.move || pickHeuristic(), res?.pv || null);
+                },
                 cp1: null, cp2: null, pv: null
             };
+            const tid = setTimeout(() => {
+                if (done) return;
+                done = true;
+                if (state._precomputeGraderJob === job) {
+                    state._precomputeGraderJob = null;
+                    state.graderSearching = false;
+                    try { state.graderEngine?.postMessage("stop"); } catch (_) {}
+                }
+                saveAndDraw(pickHeuristic(), null);
+            }, 3500);
+            state.graderSearching = true;
+            state._precomputeGraderJob = job;
             try {
                 state.graderEngine.postMessage(`position fen ${fen}`);
                 state.graderEngine.postMessage(`go depth 10 searchmoves ${ucis.join(" ")}`);
                 return;
             } catch (_) {
+                done = true;
+                clearTimeout(tid);
                 state.graderSearching = false;
                 state._precomputeGraderJob = null;
             }

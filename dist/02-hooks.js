@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.3 — 02-hooks.js
+// BEST Cheat for Chess.com & Lichess v17.6.6 — 02-hooks.js
 // Synchronous Document-Start WebSocket, RAF/Trust & Lichess Puzzle Hooks
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -21,6 +21,7 @@
             liveUrl: "",
             ack: 0,
             lastMovesByPly: {},
+            lastFensByPly: {},
             liveClock: null,
             lastClientMove: null,
             ended: false
@@ -68,7 +69,10 @@
                 const pzRoot = msg.d || msg;
                 if (pzRoot && typeof pzRoot === "object" && (Array.isArray(pzRoot.puzzles) || pzRoot.puzzle || Array.isArray(pzRoot.race?.puzzles))) {
                     if (typeof RT.ingestLichessPuzzlePayload === "function") RT.ingestLichessPuzzlePayload(pzRoot);
-                    else _lichessSolStore.pendingPayloads.push(pzRoot);
+                    else {
+                        _lichessSolStore.pendingPayloads.push(pzRoot);
+                        if (_lichessSolStore.pendingPayloads.length > 120) _lichessSolStore.pendingPayloads.shift();
+                    }
                 }
             };
             ws.addEventListener("message", (ev) => {
@@ -94,18 +98,20 @@
                         const ws = protocols !== undefined ? new OrigWS(url, protocols) : new OrigWS(url);
                         const uStr = String(url || "");
                         if (!uStr.includes("chess-api.com") && !uStr.includes("stockfish.online") && !uStr.includes("workers.dev")) {
-                            if (uStr.includes("/play/") || uStr.includes("/game/")) {
+                            const isLichess = location.hostname.includes("lichess.org");
+                            if (isLichess && (uStr.includes("/play/") || uStr.includes("/game/"))) {
                                 _wsState.liveWs = ws;
                                 _wsState.liveUrl = uStr;
                                 _wsState.ack = 0;
                                 _wsState.lastMovesByPly = {};
+                                _wsState.lastFensByPly = {};
                                 _wsState.liveClock = null;
                                 _wsState.lastClientMove = null;
                                 _wsState.ended = false;
                                 hookWsInstance(ws);
-                            } else if (uStr.includes("/racer") || uStr.includes("/storm") || uStr.includes("/training") || uStr.includes("/streak")) {
+                            } else if (isLichess && (uStr.includes("/racer") || uStr.includes("/storm") || uStr.includes("/training") || uStr.includes("/streak"))) {
                                 hookWsInstance(ws);
-                            } else if (!location.hostname.includes("lichess.org")) {
+                            } else if (!isLichess) {
                                 if (typeof RT.hookCcWsInstance === "function") RT.hookCcWsInstance(ws);
                             }
                         }
@@ -115,18 +121,23 @@
                     Object.setPrototypeOf(WrappedWS, OrigWS);
                     _pageWin.WebSocket = WrappedWS;
                 }
-                const proto = _pageWin.WebSocket?.prototype || WebSocket.prototype;
+                const proto = _pageWin.WebSocket?.prototype || (typeof WebSocket !== "undefined" ? WebSocket.prototype : null);
                 if (proto && !_sendHooked) {
                     _sendHooked = true;
                     const origSend = proto.send;
                     proto.send = function (data) {
                         const url = String(this.url || "");
                         if (!url.includes("chess-api.com") && !url.includes("stockfish.online") && !url.includes("workers.dev")) {
-                            if (url.includes("/play/") || url.includes("/game/")) {
+                            const isLichess = location.hostname.includes("lichess.org");
+                            if (isLichess && (url.includes("/play/") || url.includes("/game/"))) {
                                 if (_wsState.liveWs !== this && this.readyState === 1) {
                                     _wsState.liveWs = this;
                                     _wsState.liveUrl = url;
                                     _wsState.ack = 0;
+                                    _wsState.lastMovesByPly = {};
+                                    _wsState.lastFensByPly = {};
+                                    _wsState.liveClock = null;
+                                    _wsState.ended = false;
                                 }
                                 hookWsInstance(this);
                                 if (typeof data === "string" && data.startsWith("{")) {
@@ -138,7 +149,7 @@
                                         }
                                     } catch (_) {}
                                 }
-                            } else if (!location.hostname.includes("lichess.org")) {
+                            } else if (!isLichess) {
                                 if (typeof RT.hookCcWsInstance === "function") RT.hookCcWsInstance(this);
                             }
                         }
@@ -264,21 +275,30 @@
                 const wrapMap = new WeakMap();
                 const ptrTypes = new Set(["mousedown", "mousemove", "mouseup", "pointerdown", "pointermove", "pointerup", "touchstart", "touchmove", "touchend", "click"]);
                 let cgBindUntil = 0;
+                const isOwnUiTarget = (target, listener) => Boolean(
+                    listener?._sfOwn ||
+                    (target && (target === RT.sfUiMount || target === RT.sfUiRoot ||
+                    (typeof target.nodeType === "number" && (RT.sfUiMount?.contains?.(target) || (RT.sfUiRoot && target.getRootNode?.() === RT.sfUiRoot)))))
+                );
+                const dropCgDocListener = (type, fn) => {
+                    const arr = type === "mousemove" ? _cgDocMoves : (type === "mouseup" ? _cgDocUps : (type === "touchmove" ? _cgDocTouchMoves : (type === "touchend" ? _cgDocTouchEnds : null)));
+                    if (!arr) return;
+                    const i = arr.indexOf(fn);
+                    if (i !== -1) arr.splice(i, 1);
+                };
                 proto.addEventListener = function (type, listener, options) {
                     const isFn = typeof listener === "function";
                     const isObj = Boolean(listener && typeof listener.handleEvent === "function");
-                    const isOwnUi = Boolean(
-                        listener?._sfOwn ||
-                        (this && (this === RT.sfUiMount || this === RT.sfUiRoot ||
-                        (typeof this.nodeType === "number" && (RT.sfUiMount?.contains?.(this) || (RT.sfUiRoot && this.getRootNode?.() === RT.sfUiRoot)))))
-                    );
+                    const isOwnUi = isOwnUiTarget(this, listener);
                     if ((isFn || isObj) && ptrTypes.has(type) && !isOwnUi) {
                         if (isLichessHost && this?.tagName === "CG-BOARD" && (type === "mousedown" || type === "touchstart" || type === "pointerdown")) {
                             cgBindUntil = performance.now() + 80;
                         }
-                        let wrapped = wrapMap.get(listener);
+                        const isOnce = Boolean(options && typeof options === "object" && options.once);
+                        let wrapped = isOnce ? null : wrapMap.get(listener);
                         if (!wrapped) {
                             wrapped = function (ev) {
+                                if (isOnce) dropCgDocListener(type, wrapped);
                                 const invoke = (arg) => isFn ? listener.call(this, arg) : listener.handleEvent(arg);
                                 if (RT.syntheticActive && ev && !ev.isTrusted) {
                                     try {
@@ -296,7 +316,7 @@
                                 }
                                 return invoke(ev);
                             };
-                            wrapMap.set(listener, wrapped);
+                            if (!isOnce) wrapMap.set(listener, wrapped);
                         }
                         if ((this === _pageWin.document || this === document) && performance.now() <= cgBindUntil) {
                             if (type === "mousemove" && !_cgDocMoves.includes(wrapped)) _cgDocMoves.push(wrapped);
@@ -309,24 +329,10 @@
                     return origAdd.call(this, type, listener, options);
                 };
                 proto.removeEventListener = function (type, listener, options) {
-                    const wrapped = (listener && (typeof listener === "function" || typeof listener === "object")) ? (wrapMap.get(listener) || listener) : listener;
+                    const isOwnUi = isOwnUiTarget(this, listener);
+                    const wrapped = (!isOwnUi && listener && (typeof listener === "function" || typeof listener === "object")) ? (wrapMap.get(listener) || listener) : listener;
                     if (this === _pageWin.document || this === document) {
-                        if (type === "mousemove") {
-                            const i = _cgDocMoves.indexOf(wrapped);
-                            if (i !== -1) _cgDocMoves.splice(i, 1);
-                        }
-                        if (type === "mouseup") {
-                            const i = _cgDocUps.indexOf(wrapped);
-                            if (i !== -1) _cgDocUps.splice(i, 1);
-                        }
-                        if (type === "touchmove") {
-                            const i = _cgDocTouchMoves.indexOf(wrapped);
-                            if (i !== -1) _cgDocTouchMoves.splice(i, 1);
-                        }
-                        if (type === "touchend") {
-                            const i = _cgDocTouchEnds.indexOf(wrapped);
-                            if (i !== -1) _cgDocTouchEnds.splice(i, 1);
-                        }
+                        dropCgDocListener(type, wrapped);
                     }
                     return origRem.call(this, type, wrapped, options);
                 };
@@ -352,7 +358,10 @@
                 const pushPayload = (obj) => {
                     if (!obj || typeof obj !== "object") return;
                     if (typeof RT.ingestLichessPuzzlePayload === "function") RT.ingestLichessPuzzlePayload(obj);
-                    else _lichessSolStore.pendingPayloads.push(obj);
+                    else {
+                        _lichessSolStore.pendingPayloads.push(obj);
+                        if (_lichessSolStore.pendingPayloads.length > 120) _lichessSolStore.pendingPayloads.shift();
+                    }
                 };
                 const capturedScripts = new WeakSet();
                 const tryCaptureScript = (el) => {
@@ -384,6 +393,7 @@
                                 if (n.querySelectorAll) n.querySelectorAll('#page-init-data, script[type="application/json"]').forEach(tryCaptureScript);
                             });
                         }
+                        return;
                     }
                     document.querySelectorAll('#page-init-data, script[type="application/json"]').forEach(tryCaptureScript);
                 };
@@ -391,7 +401,11 @@
                 grabInitScript(null);
                 const mo = new MutationObserver((muts) => grabInitScript(muts));
                 mo.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
-                document.addEventListener("DOMContentLoaded", () => { grabInitScript(null); setTimeout(() => mo.disconnect(), 15000); }, { once: true });
+                if (document.readyState === "loading") {
+                    document.addEventListener("DOMContentLoaded", () => { grabInitScript(null); setTimeout(() => mo.disconnect(), 15000); }, { once: true });
+                } else {
+                    setTimeout(() => mo.disconnect(), 15000);
+                }
 
                 const OrigFetch = _pageWin.fetch;
                 if (OrigFetch && !_wrappedFns.has(OrigFetch)) {
@@ -421,7 +435,7 @@
                 if (XHRProto && !_wrappedFns.has(XHRProto)) {
                     _wrappedFns.add(XHRProto);
                     const xhrUrls = new WeakMap();
-                    const xhrBound = new WeakSet();
+                    const xhrActive = new WeakMap();
                     const origOpen = XHRProto.open;
                     const origSend = XHRProto.send;
                     XHRProto.open = function (method, url) {
@@ -430,20 +444,29 @@
                     };
                     XHRProto.send = function () {
                         const u = xhrUrls.get(this);
-                        if (u && /\/(training|streak|storm|racer|puzzle|api\/puzzle)(\/|$|\?)/i.test(u) && !xhrBound.has(this)) {
-                            xhrBound.add(this);
+                        if (u && /\/(training|streak|storm|racer|puzzle|api\/puzzle)(\/|$|\?)/i.test(u) && !xhrActive.get(this)) {
+                            xhrActive.set(this, true);
                             _lichessSolStore.inflightCount++;
-                            const done = () => { _lichessSolStore.inflightCount = Math.max(0, _lichessSolStore.inflightCount - 1); };
-                            this.addEventListener("load", () => {
+                            let settled = false;
+                            const done = () => {
+                                if (settled) return;
+                                settled = true;
+                                xhrActive.delete(this);
+                                _lichessSolStore.inflightCount = Math.max(0, _lichessSolStore.inflightCount - 1);
+                            };
+                            const onLoad = () => {
                                 try {
                                     if (this.status >= 200 && this.status < 300 && typeof this.responseText === "string" && this.responseText.trim().startsWith("{")) {
                                         pushPayload(JSON.parse(this.responseText));
                                     }
                                 } catch (_) {}
                                 done();
-                            });
-                            this.addEventListener("error", done);
-                            this.addEventListener("abort", done);
+                            };
+                            this.addEventListener("load", onLoad, { once: true });
+                            this.addEventListener("error", done, { once: true });
+                            this.addEventListener("abort", done, { once: true });
+                            this.addEventListener("timeout", done, { once: true });
+                            this.addEventListener("loadend", done, { once: true });
                         }
                         return origSend.apply(this, arguments);
                     };

@@ -185,7 +185,12 @@ const __BC = (root.__BEST_CHESS_MODULES__ = root.__BEST_CHESS_MODULES__ || {
         if (!factory) throw new Error("[BestChess] Missing module: " + id);
         const module = { id, exports: {} };
         this.cache[id] = module;
-        factory(module, module.exports, (dep) => this.require(dep));
+        try {
+            factory(module, module.exports, (dep) => this.require(dep));
+        } catch (err) {
+            delete this.cache[id];
+            throw err;
+        }
         return module.exports;
     }
 });

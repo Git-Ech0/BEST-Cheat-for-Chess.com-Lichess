@@ -329,9 +329,9 @@ const MusicPlayer = {
                 const audioOnly = af
                     .filter(f => f?.url && String(f.type || "").startsWith("audio/"))
                     .sort((a, b) => (parseInt(b.bitrate, 10) || 0) - (parseInt(a.bitrate, 10) || 0));
-                if (audioOnly[0]?.url) return audioOnly[0].url;
+                if (audioOnly[0]?.url && /^https?:\/\//i.test(audioOnly[0].url)) return audioOnly[0].url;
                 const fs = Array.isArray(data?.formatStreams) ? data.formatStreams : [];
-                if (fs[0]?.url) return fs[0].url;
+                if (fs[0]?.url && /^https?:\/\//i.test(fs[0].url)) return fs[0].url;
             } catch (_) {}
         }
         return null;
@@ -888,6 +888,7 @@ const MusicPlayer = {
     },
 
     stopYouTubeEmbed() {
+        if (this._ytCspCleanup) { try { this._ytCspCleanup(); } catch (_) {} this._ytCspCleanup = null; }
         if (this._ytListenTimer) { clearInterval(this._ytListenTimer); this._ytListenTimer = null; }
         if (this._ytWatchdog) { clearTimeout(this._ytWatchdog); this._ytWatchdog = null; }
         if (this._ytFallbackTimer) { clearTimeout(this._ytFallbackTimer); this._ytFallbackTimer = null; }
@@ -912,7 +913,7 @@ const MusicPlayer = {
         if (this._ytMsgBound) return;
         this._ytMsgBound = true;
         window.addEventListener("message", (ev) => {
-            if (!ev.origin || (!ev.origin.includes("youtube.com") && !ev.origin.includes("youtube-nocookie.com"))) return;
+            if (ev.origin !== "https://www.youtube.com" && ev.origin !== "https://www.youtube-nocookie.com") return;
             if (!this.ytIframe || ev.source !== this.ytIframe.contentWindow) return;
             let msg;
             try { msg = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data; } catch (_) { return; }
@@ -1023,10 +1024,14 @@ const MusicPlayer = {
             this.ytHostEl = host;
         }
 
-        let cspBlocked = false;
         const onCsp = (ev) => {
-            if (ev?.violatedDirective && ev.violatedDirective.startsWith("frame-src")) cspBlocked = true;
+            if (ev?.violatedDirective && /^(frame-src|child-src|default-src)\b/.test(ev.violatedDirective)) {
+                if (loadGen === this._loadGen && this.ytIframe === iframe && !this.ytReady) {
+                    this.fallbackYouTubeAudio(item, loadGen, safeIdx, failStreak);
+                }
+            }
         };
+        this._ytCspCleanup = () => document.removeEventListener("securitypolicyviolation", onCsp, true);
         document.addEventListener("securitypolicyviolation", onCsp, true);
 
         const iframe = document.createElement("iframe");
@@ -1052,13 +1057,9 @@ const MusicPlayer = {
         };
 
         this._ytWatchdog = setTimeout(() => {
-            document.removeEventListener("securitypolicyviolation", onCsp, true);
+            if (this._ytCspCleanup) { this._ytCspCleanup(); this._ytCspCleanup = null; }
             if (loadGen !== this._loadGen || this.ytIframe !== iframe || this.ytReady) return;
-            if (cspBlocked) {
-                this.fallbackYouTubeAudio(item, loadGen, safeIdx, failStreak);
-            } else {
-                this.fallbackYouTubeAudio(item, loadGen, safeIdx, failStreak);
-            }
+            this.fallbackYouTubeAudio(item, loadGen, safeIdx, failStreak);
         }, 4800);
 
         this.ytHostEl.appendChild(iframe);
@@ -1145,7 +1146,7 @@ const MusicPlayer = {
             audio.volume = this.muted ? 0 : Math.min(1, Math.max(0, parseFloat(settings.musicVolume) ?? 0.45));
 
             const onCsp = (ev) => {
-                if (ev?.violatedDirective && ev.violatedDirective.startsWith("media-src")) {
+                if (ev?.violatedDirective && /^(media-src|default-src)\b/.test(ev.violatedDirective)) {
                     cspBlocked = true;
                 }
             };
@@ -1896,7 +1897,6 @@ const MusicPlayer = {
         if (g("musicNextBtn")) g("musicNextBtn").onclick = () => this.next(false);
         if (g("musicShuffleBtn")) g("musicShuffleBtn").onclick = () => {
             saveSetting("musicShuffle", !settings.musicShuffle);
-            const list = this.listsByTab.tracks || [];
             ["tracks", "youtube"].forEach((k) => {
                 const arr = this.listsByTab[k] || [];
                 if (settings.musicShuffle && arr.length > 1) {

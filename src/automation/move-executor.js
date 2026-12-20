@@ -375,7 +375,11 @@ function playMove(move, isManual = false) {
             if (_wsState.liveWs && _wsState.liveWs.readyState === 1) {
                 _wsState.ack = (_wsState.ack || 0) + 1;
                 sfDbg("WS_SEND_MOVE", { uci, ack: _wsState.ack, wsUrl: _wsState.liveWs.url });
-                _wsState.liveWs.send(JSON.stringify({ t: "move", d: { u: uci, a: _wsState.ack } }));
+                try {
+                    _wsState.liveWs.send(JSON.stringify({ t: "move", d: { u: uci, a: _wsState.ack } }));
+                } catch (_) {
+                    if (!isPremoveBlockingTurn()) playCgDomClickMove(uci, false);
+                }
             } else if (attempt < 6) {
                 setTimeout(() => sendViaWs(attempt + 1), 80);
             } else if (!isPremoveBlockingTurn()) {

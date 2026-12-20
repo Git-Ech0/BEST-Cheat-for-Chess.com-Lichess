@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.3 — 08-engines.js
+// BEST Cheat for Chess.com & Lichess v17.6.6 — 08-engines.js
 // WASM/ASM Engine Core, IndexedDB Downloader, Maia-3 ONNX Runtime & SF19 Grader
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -267,11 +267,14 @@
                 return false;
             }
             if (/CompileError|magic word|expected magic|section \d+/i.test(String(errDetail || ""))) {
-                const badM = getEngineById(settings.localModelId || "sf19_lite");
+                const badM = getEngineById(getEffectiveLocalModelId());
                 openCache((_, db) => {
                     if (!db) return;
-                    deleteCache(db, badM.cacheKey + "_wasm");
-                    deleteCache(db, badM.cacheKey + "_js");
+                    if (badM.format === "asmjs") deleteCache(db, badM.cacheKey);
+                    else {
+                        deleteCache(db, badM.cacheKey + "_wasm");
+                        deleteCache(db, badM.cacheKey + "_js");
+                    }
                 });
             }
             const now = performance.now();
@@ -504,7 +507,7 @@
                 }, opts.timeout);
             }
 
-            const doFetch = window.fetch || _pageWin.fetch;
+            const doFetch = (typeof window !== "undefined" ? window.fetch : null) || _pageWin.fetch;
             if (typeof doFetch !== "function") {
                 clearTimeout(timer);
                 setTimeout(() => { if (!aborted && typeof opts.onerror === "function") opts.onerror(new Error("No HTTP client available")); }, 0);
@@ -753,6 +756,7 @@
             const localUrls = getLocalServerUrls(url, aliasNames);
             const mirrors = getCdnMirrorUrls(url);
             const attempts = mirrors.length > 1 ? [...mirrors, ...mirrors] : [mirrors[0], mirrors[0]];
+            const permanentErrUrls = new Set();
             const approxBytes = opts.approxBytes || 0;
             let idx = 0;
             let aborted = false;
@@ -767,6 +771,8 @@
 
             const runAttempt = () => {
                 if (aborted) return;
+                while (idx < attempts.length && permanentErrUrls.has(attempts[idx])) idx++;
+                if (idx >= attempts.length) { errCb(new Error("All mirrors failed: " + url)); return; }
                 const targetUrl = attempts[idx];
                 let settled = false;
                 let lastLoaded = 0;
@@ -778,13 +784,9 @@
                     if (settled || aborted) return;
                     settled = true;
                     clearTimers();
-                    if (isPermanent && mirrors.length > 1) {
-                        const failedHost = attempts[idx];
-                        idx++;
-                        while (idx < attempts.length && attempts[idx] === failedHost) idx++;
-                    } else {
-                        idx++;
-                    }
+                    if (isPermanent) permanentErrUrls.add(targetUrl);
+                    idx++;
+                    while (idx < attempts.length && permanentErrUrls.has(attempts[idx])) idx++;
                     if (idx < attempts.length) {
                         const waitMs = Math.min(1800, 400 * idx);
                         if (progCb) progCb(5, `Switching mirror (${idx + 1}/${attempts.length})...`, 0, approxBytes);
@@ -877,7 +879,7 @@
                 errCb(new Error("CSP blocked origin: " + urlOrigin));
                 return { abort: () => {} };
             }
-            const doFetch = window.fetch || _pageWin.fetch;
+            const doFetch = (typeof window !== "undefined" ? window.fetch : null) || _pageWin.fetch;
             if (typeof doFetch !== "function") { errCb(new Error("fetch unavailable")); return { abort: () => {} }; }
             const ctrl = typeof AbortController === "function" ? new AbortController() : null;
             let aborted = false;
@@ -953,8 +955,17 @@
             const approxBytes = opts.approxBytes || 0;
             let aborted = false;
             const activeReqs = new Set();
-            let backoffTid = null;
+            const backoffTids = new Set();
             let knownTotal = 0;
+            const abortAllInflight = () => {
+                aborted = true;
+                for (const tid of backoffTids) clearTimeout(tid);
+                backoffTids.clear();
+                for (const h of activeReqs) {
+                    try { h?.abort(); } catch (_) {}
+                }
+                activeReqs.clear();
+            };
 
             const fetchRangeOnce = (start, end, onChunkProg, isProbe = false) => new Promise((resolve, reject) => {
                 if (aborted) { reject(new Error("Aborted")); return; }
@@ -1047,7 +1058,10 @@
                         lastErr = err;
                         if (err?.status === 404 || err?.status === 413 || err?.status === 416) throw err;
                         if (attempt < 3 && !aborted) {
-                            await new Promise(r => { backoffTid = setTimeout(r, 500 * (attempt + 1)); });
+                            await new Promise(r => {
+                                const tid = setTimeout(() => { backoffTids.delete(tid); r(); }, 500 * (attempt + 1));
+                                backoffTids.add(tid);
+                            });
                         }
                     }
                 }
@@ -1137,11 +1151,12 @@
                                 }, false);
                                 inFlightLoaded.delete(myIdx);
                                 if (aborted) return;
-                                if (!part.buf.byteLength) throw new Error("Empty chunk: " + url);
-                                const take = Math.min(part.buf.byteLength, task.expectedLen);
-                                const slice = part.buf.subarray(0, take);
+                                if (part.buf.byteLength < task.expectedLen) {
+                                    throw new Error(`Truncated chunk (${part.buf.byteLength}/${task.expectedLen}): ${url}`);
+                                }
+                                const slice = part.buf.subarray(0, task.expectedLen);
                                 out.set(slice, task.start);
-                                completedBytes += take;
+                                completedBytes += task.expectedLen;
                                 if (db && resumeKey) {
                                     writeCache(db, `dl_p_${resumeKey}_${task.start}_${task.end}`, new Uint8Array(slice));
                                 }
@@ -1168,20 +1183,14 @@
                     if (progCb) progCb(100, `${(total / 1048576).toFixed(2)}/${(total / 1048576).toFixed(2)} MB (100%)`, total, total);
                     cb(out);
                 } catch (err) {
-                    if (!aborted) errCb(err || new Error("Download failed: " + url));
+                    if (!aborted) {
+                        abortAllInflight();
+                        errCb(err || new Error("Download failed: " + url));
+                    }
                 }
             })();
 
-            return {
-                abort: () => {
-                    aborted = true;
-                    if (backoffTid) { clearTimeout(backoffTid); backoffTid = null; }
-                    for (const h of activeReqs) {
-                        try { h?.abort(); } catch (_) {}
-                    }
-                    activeReqs.clear();
-                }
-            };
+            return { abort: abortAllInflight };
         }
 
         const _inflightBinary = new Map();
@@ -3203,7 +3212,10 @@
                 wasOppBlunder: prevSnap?.wasOppBlunder || false
             };
             const keys = Object.keys(state.gradeSnapshots);
-            if (keys.length > 48) delete state.gradeSnapshots[keys[0]];
+            if (keys.length > 48) {
+                const victim = keys.find(k => k !== state.lastSeenFEN && k !== fen) || keys[0];
+                delete state.gradeSnapshots[victim];
+            }
 
             if (Array.isArray(state.pendingGrades) && state.pendingGrades.length) {
                 const remaining = [];
@@ -3676,8 +3688,16 @@
                 if (nextE?.prevFen && nextE?.mvInfo?.uci) {
                     const nk = `${nextE.prevFen}|${nextE.fen}|${nextE.mvInfo.uci}`;
                     const ng = state.gradesByMoveKey[nk];
-                    if (ng && ng.meta?.code !== "miss") {
-                        computeAndShowGrade(nextE.prevFen, nextE.fen, nextE.mvInfo);
+                    if (!state._regradingVisited) state._regradingVisited = new Set();
+                    if (ng && ng.meta?.code !== "miss" && ng.meta?.code !== "missPlus" && !state._regradingVisited.has(nk)) {
+                        state._regradingVisited.add(moveKey);
+                        state._regradingVisited.add(nk);
+                        try {
+                            computeAndShowGrade(nextE.prevFen, nextE.fen, nextE.mvInfo);
+                        } finally {
+                            state._regradingVisited.delete(nk);
+                            state._regradingVisited.delete(moveKey);
+                        }
                     }
                 }
             }
@@ -3887,7 +3907,7 @@
                 if (activeFen === currFen || activeFen === prevFen) {
                     state.graderActiveIsCand = false;
                 }
-                if (shouldAbortForHigherPrio) {
+                if (shouldAbortForHigherPrio && !state.graderStopSent) {
                     const wasCand = state.graderActiveIsCand;
                     state.graderAborted = true;
                     state.graderStopSent = true;
@@ -4137,8 +4157,9 @@
                             if (!isStale()) updateProgressUI(Math.min(35, pct), phase, detail);
                         }
                     }).then((bundle) => {
-                        if (isStale() || (getEffectiveLocalModelId() !== targetModel.id && getEffectiveLocalModelId() !== modelId)) {
-                            if (isStale() && dlGen === state._localDlGen) state.engineLoadingInProgress = false;
+                        if (isStale()) return;
+                        if (getEffectiveLocalModelId() !== targetModel.id && getEffectiveLocalModelId() !== modelId) {
+                            state.engineLoadingInProgress = false;
                             return;
                         }
                         updateProgressUI(35, "Loading Maia-3 Model", "Spawning ONNX Worker...");
@@ -4190,7 +4211,8 @@
                 }
                 if (m.format === "asmjs") {
                     const launch = (jsCode) => {
-                        if (isStale() || getEffectiveLocalModelId() !== modelId) return;
+                        if (isStale()) return;
+                        if (getEffectiveLocalModelId() !== modelId) { state.engineLoadingInProgress = false; return; }
                         try {
                             updateProgressUI(95, "Initializing Worker", "Spawning thread...");
                             state.localEngine = buildAsmJsEngine(jsCode);
@@ -4236,7 +4258,8 @@
                     const wasmKey = m.cacheKey + "_wasm";
 
                     const launch = (jsCode, wasmBytes) => {
-                        if (isStale() || getEffectiveLocalModelId() !== modelId) return;
+                        if (isStale()) return;
+                        if (getEffectiveLocalModelId() !== modelId) { state.engineLoadingInProgress = false; return; }
                         try {
                             updateProgressUI(95, "Compiling WebAssembly", "Instantiating Worker...");
                             state.localEngine = buildWasmPatchedEngine(jsCode, wasmBytes);
@@ -4252,7 +4275,7 @@
                         if (isStale()) return;
                         if (m.id === "sf19_lite") {
                             const bundled = getBundledSfJs();
-                            if (bundled) { cb(bundled); return; }
+                            if (bundled && !/^\s*(?:<!doctype\s+html|<html|<head|<body)/i.test(bundled)) { cb(bundled); return; }
                         }
                         if (db) {
                             readCache(db, jsKey, (_, cachedJs) => {
@@ -4375,11 +4398,11 @@
                         deletePartialChunks(db, "ort_wasm_1220", () =>
                             deleteCache(db, m.cacheKey + "_js", () =>
                                 deleteCache(db, m.cacheKey + "_wasm", () =>
-                                    deleteCache(db, m.cacheKey + "_onnx", () =>
-                                        deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", () =>
-                                            deleteCache(db, m.cacheKey, () => loadLocalEngine(force))
-                                        )
-                                    )
+                                    deleteCache(db, m.cacheKey + "_onnx", () => {
+                                        const finishReinstall = () => deleteCache(db, m.cacheKey, () => loadLocalEngine(force));
+                                        if (m.format === "onnx") deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishReinstall);
+                                        else finishReinstall();
+                                    })
                                 )
                             )
                         )
@@ -4393,30 +4416,28 @@
             const m = getEngineById(settings.localModelId);
             openCache((dbErr, db) => {
                 if (!db) { setEngineStatus("not_installed", ""); updateUI(); return; }
-                deletePartialChunks(db, m.cacheKey + "_wasm_dl", () =>
-                    deletePartialChunks(db, m.cacheKey + "_onnx_dl", () =>
-                        deletePartialChunks(db, "ort_wasm_1220", () =>
-                            deleteCache(db, m.cacheKey + "_js", () =>
-                                deleteCache(db, m.cacheKey + "_wasm", () =>
-                                    deleteCache(db, m.cacheKey + "_onnx", () =>
-                                        deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", () =>
-                                            deleteCache(db, m.cacheKey, () =>
-                                                deleteCache(db, "sf18_05_wasm", () =>
-                                                    deleteCache(db, "sf18_05_js", () =>
-                                                        deleteCache(db, "sf18_05", () => {
-                                                            setEngineStatus("not_installed", "");
-                                                            updateLocalSettingsUI();
-                                                            updateUI();
-                                                        })
-                                                    )
-                                                )
-                                            )
-                                        )
-                                    )
-                                )
+                const finishUninstall = () => {
+                    setEngineStatus("not_installed", "");
+                    updateLocalSettingsUI();
+                    updateUI();
+                };
+                const clearModelKeys = () => {
+                    deleteCache(db, m.cacheKey + "_js", () =>
+                        deleteCache(db, m.cacheKey + "_wasm", () =>
+                            deleteCache(db, m.cacheKey + "_onnx", () =>
+                                deleteCache(db, m.cacheKey, () => {
+                                    if (m.format === "onnx") deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishUninstall);
+                                    else finishUninstall();
+                                })
                             )
                         )
-                    )
+                    );
+                };
+                deletePartialChunks(db, m.cacheKey + "_wasm_dl", () =>
+                    deletePartialChunks(db, m.cacheKey + "_onnx_dl", () => {
+                        if (m.format === "onnx") deletePartialChunks(db, "ort_wasm_1220", clearModelKeys);
+                        else clearModelKeys();
+                    })
                 );
             });
             state.lastMoveResult = "Local engine uninstalled and storage cleared.";

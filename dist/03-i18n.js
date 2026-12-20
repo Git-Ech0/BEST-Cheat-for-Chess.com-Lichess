@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.3 — 03-i18n.js
+// BEST Cheat for Chess.com & Lichess v17.6.6 — 03-i18n.js
 // Localization Dictionaries (11 Languages) & Translation Helpers
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -7814,13 +7814,17 @@
             vi: require("i18n/vi.json")
         };
 
+        function resolveLang() {
+            return Object.prototype.hasOwnProperty.call(I18N, settings.language) ? settings.language : "en";
+        }
+
         function t(key) {
-            const lang = I18N[settings.language] ? settings.language : "en";
+            const lang = resolveLang();
             return I18N[lang][key] ?? I18N.en[key] ?? key;
         }
 
         function tt(key) {
-            const lang = I18N[settings.language] ? settings.language : "en";
+            const lang = resolveLang();
             return I18N[lang]?.tt?.[key] ?? I18N.en.tt[key] ?? "";
         }
 
@@ -7897,7 +7901,7 @@
         function renderLangList() {
             const list = state.shadow?.getElementById("langList");
             if (!list) return;
-            const cur = I18N[settings.language] ? settings.language : "en";
+            const cur = resolveLang();
             list.innerHTML = LANG_LIST.map(l => `
                 <button type="button" class="lang-item ${l.code === cur ? "active" : ""}" data-lang="${l.code}">
                     <span class="lang-flag">${l.flag}</span>
@@ -7915,7 +7919,12 @@
         }
 
         function escapeHtml(s) {
-            return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+            return String(s)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#39;");
         }
 
         Object.assign(exports, {

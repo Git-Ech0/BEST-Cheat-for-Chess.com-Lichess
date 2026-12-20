@@ -170,7 +170,7 @@ function gmRequest(opts) {
         }, opts.timeout);
     }
 
-    const doFetch = window.fetch || _pageWin.fetch;
+    const doFetch = (typeof window !== "undefined" ? window.fetch : null) || _pageWin.fetch;
     if (typeof doFetch !== "function") {
         clearTimeout(timer);
         setTimeout(() => { if (!aborted && typeof opts.onerror === "function") opts.onerror(new Error("No HTTP client available")); }, 0);
@@ -419,6 +419,7 @@ function xhrText(url, cb, errCb, progCb, aliasNames = [], opts = {}) {
     const localUrls = getLocalServerUrls(url, aliasNames);
     const mirrors = getCdnMirrorUrls(url);
     const attempts = mirrors.length > 1 ? [...mirrors, ...mirrors] : [mirrors[0], mirrors[0]];
+    const permanentErrUrls = new Set();
     const approxBytes = opts.approxBytes || 0;
     let idx = 0;
     let aborted = false;
@@ -433,6 +434,8 @@ function xhrText(url, cb, errCb, progCb, aliasNames = [], opts = {}) {
 
     const runAttempt = () => {
         if (aborted) return;
+        while (idx < attempts.length && permanentErrUrls.has(attempts[idx])) idx++;
+        if (idx >= attempts.length) { errCb(new Error("All mirrors failed: " + url)); return; }
         const targetUrl = attempts[idx];
         let settled = false;
         let lastLoaded = 0;
@@ -444,13 +447,9 @@ function xhrText(url, cb, errCb, progCb, aliasNames = [], opts = {}) {
             if (settled || aborted) return;
             settled = true;
             clearTimers();
-            if (isPermanent && mirrors.length > 1) {
-                const failedHost = attempts[idx];
-                idx++;
-                while (idx < attempts.length && attempts[idx] === failedHost) idx++;
-            } else {
-                idx++;
-            }
+            if (isPermanent) permanentErrUrls.add(targetUrl);
+            idx++;
+            while (idx < attempts.length && permanentErrUrls.has(attempts[idx])) idx++;
             if (idx < attempts.length) {
                 const waitMs = Math.min(1800, 400 * idx);
                 if (progCb) progCb(5, `Switching mirror (${idx + 1}/${attempts.length})...`, 0, approxBytes);
@@ -543,7 +542,7 @@ function xhrBinaryViaFetch(url, cb, errCb, progCb) {
         errCb(new Error("CSP blocked origin: " + urlOrigin));
         return { abort: () => {} };
     }
-    const doFetch = window.fetch || _pageWin.fetch;
+    const doFetch = (typeof window !== "undefined" ? window.fetch : null) || _pageWin.fetch;
     if (typeof doFetch !== "function") { errCb(new Error("fetch unavailable")); return { abort: () => {} }; }
     const ctrl = typeof AbortController === "function" ? new AbortController() : null;
     let aborted = false;
@@ -619,8 +618,17 @@ function xhrBinaryChunked(url, cb, errCb, progCb, opts = {}) {
     const approxBytes = opts.approxBytes || 0;
     let aborted = false;
     const activeReqs = new Set();
-    let backoffTid = null;
+    const backoffTids = new Set();
     let knownTotal = 0;
+    const abortAllInflight = () => {
+        aborted = true;
+        for (const tid of backoffTids) clearTimeout(tid);
+        backoffTids.clear();
+        for (const h of activeReqs) {
+            try { h?.abort(); } catch (_) {}
+        }
+        activeReqs.clear();
+    };
 
     const fetchRangeOnce = (start, end, onChunkProg, isProbe = false) => new Promise((resolve, reject) => {
         if (aborted) { reject(new Error("Aborted")); return; }
@@ -713,7 +721,10 @@ function xhrBinaryChunked(url, cb, errCb, progCb, opts = {}) {
                 lastErr = err;
                 if (err?.status === 404 || err?.status === 413 || err?.status === 416) throw err;
                 if (attempt < 3 && !aborted) {
-                    await new Promise(r => { backoffTid = setTimeout(r, 500 * (attempt + 1)); });
+                    await new Promise(r => {
+                        const tid = setTimeout(() => { backoffTids.delete(tid); r(); }, 500 * (attempt + 1));
+                        backoffTids.add(tid);
+                    });
                 }
             }
         }
@@ -803,11 +814,12 @@ function xhrBinaryChunked(url, cb, errCb, progCb, opts = {}) {
                         }, false);
                         inFlightLoaded.delete(myIdx);
                         if (aborted) return;
-                        if (!part.buf.byteLength) throw new Error("Empty chunk: " + url);
-                        const take = Math.min(part.buf.byteLength, task.expectedLen);
-                        const slice = part.buf.subarray(0, take);
+                        if (part.buf.byteLength < task.expectedLen) {
+                            throw new Error(`Truncated chunk (${part.buf.byteLength}/${task.expectedLen}): ${url}`);
+                        }
+                        const slice = part.buf.subarray(0, task.expectedLen);
                         out.set(slice, task.start);
-                        completedBytes += take;
+                        completedBytes += task.expectedLen;
                         if (db && resumeKey) {
                             writeCache(db, `dl_p_${resumeKey}_${task.start}_${task.end}`, new Uint8Array(slice));
                         }
@@ -834,20 +846,14 @@ function xhrBinaryChunked(url, cb, errCb, progCb, opts = {}) {
             if (progCb) progCb(100, `${(total / 1048576).toFixed(2)}/${(total / 1048576).toFixed(2)} MB (100%)`, total, total);
             cb(out);
         } catch (err) {
-            if (!aborted) errCb(err || new Error("Download failed: " + url));
+            if (!aborted) {
+                abortAllInflight();
+                errCb(err || new Error("Download failed: " + url));
+            }
         }
     })();
 
-    return {
-        abort: () => {
-            aborted = true;
-            if (backoffTid) { clearTimeout(backoffTid); backoffTid = null; }
-            for (const h of activeReqs) {
-                try { h?.abort(); } catch (_) {}
-            }
-            activeReqs.clear();
-        }
-    };
+    return { abort: abortAllInflight };
 }
 
 const _inflightBinary = new Map();

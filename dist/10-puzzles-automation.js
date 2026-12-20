@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.3 — 10-puzzles-automation.js
+// BEST Cheat for Chess.com & Lichess v17.6.6 — 10-puzzles-automation.js
 // Puzzle Solvers, Hover/Premove, Opp-Turn Precompute, Move Execution & Auto-Queue
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -748,9 +748,12 @@
                 const doFetch = _pageWin.fetch || window.fetch;
                 if (typeof doFetch === "function") {
                     doFetch(apiUrl, { credentials: "same-origin" })
-                        .then(r => (r && r.ok) ? r.json() : null)
+                        .then(r => {
+                            if (!r || !r.ok) { _lichessSolStore.fetchedIds.delete(key); return null; }
+                            return r.json();
+                        })
                         .then(j => { if (j) ingestLichessPuzzlePayload(j); })
-                        .catch(() => {})
+                        .catch(() => { _lichessSolStore.fetchedIds.delete(key); })
                         .finally(done);
                     return;
                 }
@@ -1347,7 +1350,7 @@
                         watchCgPromoChoice(uci);
                     } else if (_wsState.liveWs && _wsState.liveWs.readyState === 1) {
                         _wsState.ack = (_wsState.ack || 0) + 1;
-                        _wsState.liveWs.send(JSON.stringify({ t: "move", d: { u: uci, a: _wsState.ack } }));
+                        try { _wsState.liveWs.send(JSON.stringify({ t: "move", d: { u: uci, a: _wsState.ack } })); } catch (_) { playCgDomClickMove(uci, false); }
                     } else {
                         playCgDomClickMove(uci, false);
                     }
@@ -1747,7 +1750,10 @@
             const mySidePm = oppSidePm === "w" ? "b" : "w";
             const pmFromIdx = (8 - parseInt(fromSq[1], 10)) * 8 + (fromSq.charCodeAt(0) - 97);
             const pmPieceCh = (liveB64Pm && pmFromIdx >= 0 && pmFromIdx < 64) ? liveB64Pm[pmFromIdx] : ".";
-            if (pmPieceCh === "." || (mySidePm === "w" ? pmPieceCh !== pmPieceCh.toUpperCase() : pmPieceCh !== pmPieceCh.toLowerCase())) return;
+            if (pmPieceCh === "." || (mySidePm === "w" ? pmPieceCh !== pmPieceCh.toUpperCase() : pmPieceCh !== pmPieceCh.toLowerCase())) {
+                if (state._premoveState === pm) state._premoveState = null;
+                return;
+            }
             const curStart = (state._simMouse && Number.isFinite(state._simMouse.x))
                 ? state._simMouse
                 : { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
@@ -1939,7 +1945,22 @@
                     resolve(null);
                     return;
                 }
-                const job = { resolve, cp1: null, cp2: null };
+                let settled = false;
+                const finish = (v) => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(tid);
+                    resolve(v);
+                };
+                const job = { resolve: finish, cp1: null, cp2: null };
+                const tid = setTimeout(() => {
+                    if (state._precomputeLocalJob === job) {
+                        state._precomputeLocalJob = null;
+                        state.isLocalSearching = false;
+                        try { state.localEngine?.postMessage("stop"); } catch (_) {}
+                    }
+                    finish(null);
+                }, 5000);
                 state._precomputeLocalJob = job;
                 state.isLocalSearching = true;
                 if (state._lastMultiPV !== 1) {
@@ -1957,7 +1978,22 @@
                     resolve(null);
                     return;
                 }
-                const job = { resolve, cp1: null, cp2: null };
+                let settled = false;
+                const finish = (v) => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(tid);
+                    resolve(v);
+                };
+                const job = { resolve: finish, cp1: null, cp2: null };
+                const tid = setTimeout(() => {
+                    if (state._precomputeGraderJob === job) {
+                        state._precomputeGraderJob = null;
+                        state.graderSearching = false;
+                        try { state.graderEngine?.postMessage("stop"); } catch (_) {}
+                    }
+                    finish(null);
+                }, 5000);
                 state._precomputeGraderJob = job;
                 state.graderSearching = true;
                 state.graderEngine.postMessage(`position fen ${fenStr}`);
@@ -1971,10 +2007,22 @@
                     resolve(null);
                     return;
                 }
+                let settled = false;
+                let reqId = 0;
+                const finish = (v) => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(tid);
+                    resolve(v);
+                };
+                const tid = setTimeout(() => {
+                    if (state._maiaPrecomputeReq?.reqId === reqId) state._maiaPrecomputeReq = null;
+                    finish(null);
+                }, 5000);
                 // Allocate a unique ID without replacing the active foreground request.
-                const reqId = (state._maiaRequestSeq = (state._maiaRequestSeq || 0) + 1);
+                reqId = (state._maiaRequestSeq = (state._maiaRequestSeq || 0) + 1);
                 if (state._maiaPrecomputeReq?.resolve) state._maiaPrecomputeReq.resolve(null);
-                state._maiaPrecomputeReq = { reqId, resolve };
+                state._maiaPrecomputeReq = { reqId, resolve: finish };
                 let elo = Math.min(2600, Math.max(600, Number(settings.localMaiaElo) || 1500));
                 if (settings.autoSkill) {
                     elo = Math.min(2600, Math.max(600, computeAutoSkillElo(getLatestEvalForYou(fenStr))));
@@ -1986,7 +2034,7 @@
                     state.localEngine.postMessage({ type: "predict", reqId, fen: fenStr, priorFens, selfElo: elo, oppoElo: elo });
                 } catch (_) {
                     if (state._maiaPrecomputeReq?.reqId === reqId) state._maiaPrecomputeReq = null;
-                    resolve(null);
+                    finish(null);
                 }
             });
         }
@@ -2885,7 +2933,11 @@
                     if (_wsState.liveWs && _wsState.liveWs.readyState === 1) {
                         _wsState.ack = (_wsState.ack || 0) + 1;
                         sfDbg("WS_SEND_MOVE", { uci, ack: _wsState.ack, wsUrl: _wsState.liveWs.url });
-                        _wsState.liveWs.send(JSON.stringify({ t: "move", d: { u: uci, a: _wsState.ack } }));
+                        try {
+                            _wsState.liveWs.send(JSON.stringify({ t: "move", d: { u: uci, a: _wsState.ack } }));
+                        } catch (_) {
+                            if (!isPremoveBlockingTurn()) playCgDomClickMove(uci, false);
+                        }
                     } else if (attempt < 6) {
                         setTimeout(() => sendViaWs(attempt + 1), 80);
                     } else if (!isPremoveBlockingTurn()) {
@@ -3618,10 +3670,11 @@
             const site = getSiteKey();
             const siteDefs = getSiteDefaults();
             Object.keys(DEFAULT_SETTINGS).forEach(k => {
-                const defVal = SITE_ONLY_KEYS.has(k) && siteDefs[k] !== undefined ? siteDefs[k] : DEFAULT_SETTINGS[k];
+                const rawDef = SITE_ONLY_KEYS.has(k) && siteDefs[k] !== undefined ? siteDefs[k] : DEFAULT_SETTINGS[k];
+                const defVal = (rawDef && typeof rawDef === "object" && !Array.isArray(rawDef)) ? { ...rawDef } : rawDef;
                 settings[k] = defVal;
                 if (MODEL_ONLY_KEYS.has(k)) {
-                    saveModelSetting(k, defVal, settings.localModelId);
+                    saveModelSetting(k, defVal, DEFAULT_SETTINGS.localModelId);
                 } else {
                     const storageKey = SITE_ONLY_KEYS.has(k) ? `bot_${site}_${k}` : `bot_${k}`;
                     gmSave(storageKey, defVal);
@@ -3962,7 +4015,9 @@
                 if (isCgSite()) {
                     const btn = document.querySelector(".rcontrols button.abort");
                     if (btn && !btn.disabled) btn.click();
-                    else if (_wsState.liveWs && _wsState.liveWs.readyState === 1) _wsState.liveWs.send(JSON.stringify({ t: "abort" }));
+                    else if (_wsState.liveWs && _wsState.liveWs.readyState === 1) {
+                        try { _wsState.liveWs.send(JSON.stringify({ t: "abort" })); } catch (_) {}
+                    }
                 } else {
                     const btn = document.querySelector('[data-cy="abort-button"], button[aria-label*="Abort" i], .abort-button-component') ||
                         Array.from(document.querySelectorAll(".live-game-buttons-component button, .game-controls-controller-component button, .board-layout-sidebar button")).find(b => /\babort\b/i.test(`${b.textContent || ""} ${b.getAttribute("aria-label") || ""}`));

@@ -1117,19 +1117,17 @@ function handleLocalMessage(e) {
             state._activeAutoSkillEval = evForYou;
             tr.phase = "deep";
             const m = tr.modelRef || getEngineById(settings.localModelId || "sf19_lite");
+            const sfCalElo = autoElo >= 2600 ? autoElo : Math.round(Math.max(1000, autoElo - 340));
             const cmds2 = [];
-            if (m.hasNNUE && autoElo >= 1320) {
+            if (m.hasNNUE && sfCalElo >= 1320) {
                 cmds2.push("setoption name UCI_LimitStrength value true");
-                cmds2.push(`setoption name UCI_Elo value ${Math.min(3190, Math.max(1320, autoElo))}`);
+                cmds2.push(`setoption name UCI_Elo value ${Math.min(3190, Math.max(1320, sfCalElo))}`);
                 if (m.hasSkillLevel) cmds2.push("setoption name Skill Level value 20");
             } else {
-                if (m.hasNNUE) {
-                    cmds2.push("setoption name UCI_LimitStrength value true");
-                    cmds2.push("setoption name UCI_Elo value 1320");
-                }
+                if (m.hasNNUE) cmds2.push("setoption name UCI_LimitStrength value false");
                 if (m.hasSkillLevel) {
-                    const sk = Math.round(((Math.min(2800, Math.max(600, autoElo)) - 600) / 2200) * 20);
-                    cmds2.push(`setoption name Skill Level value ${Math.min(20, Math.max(0, sk))}`);
+                    const sk = Math.round(4 + ((Math.min(1660, Math.max(600, autoElo)) - 600) / 1060) * 8);
+                    cmds2.push(`setoption name Skill Level value ${Math.min(20, Math.max(4, sk))}`);
                 }
             }
             const wantMPV = tr.expectedMultiPV || 1;
@@ -1207,6 +1205,7 @@ function handleLocalMessage(e) {
                     state.uciHistoryValid = false;
                     state.lastSanitizedBoardFEN = "";
                     state.currentBestMove = null;
+                    updateUI();
                     return;
                 }
             }

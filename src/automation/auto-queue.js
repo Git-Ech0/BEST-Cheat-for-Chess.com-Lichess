@@ -506,10 +506,11 @@ function resetSettings() {
     const site = getSiteKey();
     const siteDefs = getSiteDefaults();
     Object.keys(DEFAULT_SETTINGS).forEach(k => {
-        const defVal = SITE_ONLY_KEYS.has(k) && siteDefs[k] !== undefined ? siteDefs[k] : DEFAULT_SETTINGS[k];
+        const rawDef = SITE_ONLY_KEYS.has(k) && siteDefs[k] !== undefined ? siteDefs[k] : DEFAULT_SETTINGS[k];
+        const defVal = (rawDef && typeof rawDef === "object" && !Array.isArray(rawDef)) ? { ...rawDef } : rawDef;
         settings[k] = defVal;
         if (MODEL_ONLY_KEYS.has(k)) {
-            saveModelSetting(k, defVal, settings.localModelId);
+            saveModelSetting(k, defVal, DEFAULT_SETTINGS.localModelId);
         } else {
             const storageKey = SITE_ONLY_KEYS.has(k) ? `bot_${site}_${k}` : `bot_${k}`;
             gmSave(storageKey, defVal);

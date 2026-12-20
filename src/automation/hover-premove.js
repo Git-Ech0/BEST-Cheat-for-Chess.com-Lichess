@@ -578,7 +578,7 @@ function completeHoverDrop(moveOverride = null) {
                 watchCgPromoChoice(uci);
             } else if (_wsState.liveWs && _wsState.liveWs.readyState === 1) {
                 _wsState.ack = (_wsState.ack || 0) + 1;
-                _wsState.liveWs.send(JSON.stringify({ t: "move", d: { u: uci, a: _wsState.ack } }));
+                try { _wsState.liveWs.send(JSON.stringify({ t: "move", d: { u: uci, a: _wsState.ack } })); } catch (_) { playCgDomClickMove(uci, false); }
             } else {
                 playCgDomClickMove(uci, false);
             }
@@ -978,7 +978,10 @@ function tryPremoveMove(uci, oppFen) {
     const mySidePm = oppSidePm === "w" ? "b" : "w";
     const pmFromIdx = (8 - parseInt(fromSq[1], 10)) * 8 + (fromSq.charCodeAt(0) - 97);
     const pmPieceCh = (liveB64Pm && pmFromIdx >= 0 && pmFromIdx < 64) ? liveB64Pm[pmFromIdx] : ".";
-    if (pmPieceCh === "." || (mySidePm === "w" ? pmPieceCh !== pmPieceCh.toUpperCase() : pmPieceCh !== pmPieceCh.toLowerCase())) return;
+    if (pmPieceCh === "." || (mySidePm === "w" ? pmPieceCh !== pmPieceCh.toUpperCase() : pmPieceCh !== pmPieceCh.toLowerCase())) {
+        if (state._premoveState === pm) state._premoveState = null;
+        return;
+    }
     const curStart = (state._simMouse && Number.isFinite(state._simMouse.x))
         ? state._simMouse
         : { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };

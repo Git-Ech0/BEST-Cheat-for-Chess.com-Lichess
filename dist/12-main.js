@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.3 — 12-main.js
+// BEST Cheat for Chess.com & Lichess v17.6.6 — 12-main.js
 // Main Tick Loop, Input Capture, Live Presence & Bootstrap Entrypoint
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -226,6 +226,8 @@
                 state.plannedStreak = 0;
                 state.lastOurFrom = null;
                 state.lastOurTo = null;
+                state._lastPlayedAnalyzedFen = null;
+                state._lastPlayedAnalyzedMove = null;
                 state.recentOurUcis = [];
                 state.lastExpectedWhiteCp = null;
                 state.turnStartedAt = nowMs;
@@ -316,7 +318,6 @@
                 state.pzBattleTotalSec = (isCgSite() && !(location.pathname || "").toLowerCase().includes("/storm")) ? 90 : 180;
                 state.pzPaceTag = "";
                 state._lastAutoQueuedSig = null;
-                state._autoQueuedGameKey = null;
                 state._lastAutoQueuedPath = null;
             }
 
@@ -495,6 +496,8 @@
                             if (clean.startsWith("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR")) {
                                 state.uciHistory = _cgCache.timeline.slice(1).map(x => x.mvInfo?.uci).filter(Boolean);
                                 state.uciHistoryValid = (state.uciHistory.length === _cgCache.timeline.length - 1);
+                            } else {
+                                state.uciHistoryValid = false;
                             }
                             state.lastSeenFEN = clean;
                             if (!isPz && typeof GameHistory !== "undefined") {
@@ -845,8 +848,8 @@
                                         state._hoverDropScheduled = false;
                                         state._hoverDropScheduledAt = 0;
                                         const liveG = getActiveGame();
-                                        if (!state._hoverState || !liveG || !isUserTurn(liveG) || !isSimMouseOn()) {
-                                            cancelHoverMove();
+                                        if (state._hoverState !== hs || !liveG || !isUserTurn(liveG) || !isSimMouseOn()) {
+                                            if (state._hoverState === hs) cancelHoverMove();
                                             return;
                                         }
                                         completeHoverDrop();
@@ -1078,7 +1081,7 @@
                     if (state.ui.localModalOv?.style.display === "flex") { closeModalOv(state.ui.localModalOv); return; }
                     if (state.gradeBreakdownOpen) { state.gradeBreakdownOpen = false; updateUI(); return; }
                 }
-                if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.isContentEditable) return;
+                if (e.target?.tagName === "INPUT" || e.target?.tagName === "TEXTAREA" || e.target?.isContentEditable) return;
 
                 let kind = isScriptShortcutKey(e);
                 if (!kind && (!settings.uiKeybind || settings.uiKeybind === "None" || !state.uiVisible) && e.altKey && (e.key === "h" || e.key === "H" || e.code === "KeyH")) kind = "ui";
@@ -1155,7 +1158,7 @@
                         if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
                         return;
                     }
-                    if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.isContentEditable) return;
+                    if (e.target?.tagName === "INPUT" || e.target?.tagName === "TEXTAREA" || e.target?.isContentEditable) return;
                     if (isScriptShortcutKey(e)) {
                         e.preventDefault();
                         e.stopPropagation();
@@ -1350,14 +1353,18 @@
                     ws.onerror = () => { try { ws.close(); } catch (_) {} };
                 } catch (_) {}
             };
-            leaseTimer = setInterval(() => {
-                if (closedByPage) return;
-                if (pWs && pWs.readyState === 1) {
-                    tryAcquireLease();
-                } else if (!pWs && document.visibilityState === "visible") {
-                    connect();
-                }
-            }, 45000);
+            const startLeaseTimer = () => {
+                clearInterval(leaseTimer);
+                leaseTimer = setInterval(() => {
+                    if (closedByPage) return;
+                    if (pWs && pWs.readyState === 1) {
+                        tryAcquireLease();
+                    } else if (!pWs && document.visibilityState === "visible") {
+                        connect();
+                    }
+                }, 45000);
+            };
+            startLeaseTimer();
             document.addEventListener("visibilitychange", () => {
                 if (document.visibilityState === "visible" && !closedByPage) {
                     if (!pWs) { clearTimeout(retryTimer); connect(); }
@@ -1371,11 +1378,12 @@
                 closedByPage = true;
                 clearTimers();
                 clearInterval(leaseTimer);
+                leaseTimer = null;
                 releaseLease();
                 try { if (pWs) pWs.close(1000, "bye"); } catch (_) {}
             });
             window.addEventListener("pageshow", () => {
-                if (closedByPage) { closedByPage = false; retryMs = 15000; connect(); }
+                if (closedByPage) { closedByPage = false; retryMs = 15000; startLeaseTimer(); connect(); }
             });
             connect();
         }

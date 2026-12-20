@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.3 — 09-analysis.js
+// BEST Cheat for Chess.com & Lichess v17.6.6 — 09-analysis.js
 // Humanization Gradient, Cloud APIs, Local Analysis & Best-Move Dispatch
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -1555,12 +1555,13 @@
 
         function pickMaiaCandidate(cands, temp, topP = 0.95) {
             if (!Array.isArray(cands) || !cands.length) return null;
-            if (!temp || temp <= 0.05) return cands[0];
-            let pool = cands;
+            const sorted = cands.slice().sort((a, b) => (b?.probability || 0) - (a?.probability || 0));
+            if (!temp || temp <= 0.05) return sorted[0];
+            let pool = sorted;
             if (typeof topP === "number" && topP > 0 && topP < 1.0) {
                 let acc = 0;
                 pool = [];
-                for (const c of cands) {
+                for (const c of sorted) {
                     pool.push(c);
                     acc += (c.probability || 0);
                     if (acc >= topP) break;
@@ -2175,6 +2176,10 @@
                     if (!prev || p.depth >= prev.depth) byMove.set(p.move, p);
                 }
                 const pvList = Array.from(byMove.values()).sort((a, b) => b.cpMover - a.cpMover);
+                if (!pvList.length) {
+                    fallbackToPost();
+                    return;
+                }
                 state.localMultiPV = {};
                 pvList.forEach((p, idx) => { state.localMultiPV[idx + 1] = p; });
                 state.lastCloudSource = "chess-api.com";
@@ -2224,7 +2229,11 @@
                     taskId
                 };
                 if (!isPuzzlePage() && settings.searchMoves.trim()) payload.searchmoves = settings.searchMoves.trim();
-                ws.send(JSON.stringify(payload));
+                if (ws && ws.readyState === 1) {
+                    try { ws.send(JSON.stringify(payload)); } catch (_) { triggerPostFallback(); }
+                } else {
+                    triggerPostFallback();
+                }
             };
 
             ws.onmessage = (ev) => {
@@ -2429,8 +2438,9 @@
                         const bestMove = toUciFromSan(finalFEN, rawMove);
                         if (!bestMove) { onFail("chessvox.com missing move", 45000); return; }
 
-                        let mateVal = (data.mateIn !== undefined && data.mateIn !== null)
-                            ? (isBlackTurn ? -parseInt(data.mateIn, 10) : parseInt(data.mateIn, 10))
+                        const rawMateIn = (data.mateIn !== undefined && data.mateIn !== null) ? parseInt(data.mateIn, 10) : NaN;
+                        let mateVal = (Number.isFinite(rawMateIn) && rawMateIn !== 0)
+                            ? (isBlackTurn ? -rawMateIn : rawMateIn)
                             : (data.mate ?? data.evaluation?.mate ?? data.score?.mate ?? data.eval?.mate ?? null);
 
                         let cpWhite = (typeof data.scoreCp === "number" && !Number.isNaN(data.scoreCp))
@@ -2498,7 +2508,8 @@
 
         function handleCloudResponse(response, sentFEN, depth, isRetry, wantMultiPV = 1, ctx = null, isAborted = () => false, setActiveReq = () => {}, onFail = () => triggerFallback()) {
             if (isAborted() || (sentFEN && sentFEN !== state.lastSentFEN) || (!isPuzzlePage() && settings.engineMode === "local")) return;
-            if (response.responseText.includes("HIGH_USAGE") || response.status === 429) {
+            const respText = typeof response?.responseText === "string" ? response.responseText : "";
+            if (respText.includes("HIGH_USAGE") || response?.status === 429) {
                 onFail("chess-api rate limited", parseRetryAfterMs(response, 65000));
                 return;
             }
@@ -3728,19 +3739,17 @@
                     state._activeAutoSkillEval = evForYou;
                     tr.phase = "deep";
                     const m = tr.modelRef || getEngineById(settings.localModelId || "sf19_lite");
+                    const sfCalElo = autoElo >= 2600 ? autoElo : Math.round(Math.max(1000, autoElo - 340));
                     const cmds2 = [];
-                    if (m.hasNNUE && autoElo >= 1320) {
+                    if (m.hasNNUE && sfCalElo >= 1320) {
                         cmds2.push("setoption name UCI_LimitStrength value true");
-                        cmds2.push(`setoption name UCI_Elo value ${Math.min(3190, Math.max(1320, autoElo))}`);
+                        cmds2.push(`setoption name UCI_Elo value ${Math.min(3190, Math.max(1320, sfCalElo))}`);
                         if (m.hasSkillLevel) cmds2.push("setoption name Skill Level value 20");
                     } else {
-                        if (m.hasNNUE) {
-                            cmds2.push("setoption name UCI_LimitStrength value true");
-                            cmds2.push("setoption name UCI_Elo value 1320");
-                        }
+                        if (m.hasNNUE) cmds2.push("setoption name UCI_LimitStrength value false");
                         if (m.hasSkillLevel) {
-                            const sk = Math.round(((Math.min(2800, Math.max(600, autoElo)) - 600) / 2200) * 20);
-                            cmds2.push(`setoption name Skill Level value ${Math.min(20, Math.max(0, sk))}`);
+                            const sk = Math.round(4 + ((Math.min(1660, Math.max(600, autoElo)) - 600) / 1060) * 8);
+                            cmds2.push(`setoption name Skill Level value ${Math.min(20, Math.max(4, sk))}`);
                         }
                     }
                     const wantMPV = tr.expectedMultiPV || 1;
@@ -3818,6 +3827,7 @@
                             state.uciHistoryValid = false;
                             state.lastSanitizedBoardFEN = "";
                             state.currentBestMove = null;
+                            updateUI();
                             return;
                         }
                     }
@@ -3873,7 +3883,7 @@
         const playMove = (...args) => require("automation/move-executor.js").playMove(...args);
         const triggerTransientAnim = (...args) => require("ui/theme.js").triggerTransientAnim(...args);
         const updateUI = (...args) => require("ui/update-ui.js").updateUI(...args);
-        const { t } = require("i18n/index.js");
+        const { t, escapeHtml } = require("i18n/index.js");
 
         // --- ANALYSIS ENGINE DISPATCH ---
         function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) {
@@ -4247,7 +4257,8 @@
                 else MultiBest.clear();
             }
             const evalNum = (evalScore !== null && evalScore !== undefined) ? parseFloat(evalScore) : null;
-            const mateNum = (mate !== null && mate !== undefined && mate !== 0) ? parseInt(mate) : null;
+            const parsedMate = (mate !== null && mate !== undefined && mate !== 0) ? parseInt(mate, 10) : NaN;
+            const mateNum = (Number.isFinite(parsedMate) && parsedMate !== 0) ? parsedMate : null;
             const graderCoveringCur = Boolean(!isPz && settings.moveGrading && state.graderReady && (state.gradeSnapshots?.[state.lastSentFEN] || (state.graderSearching && state.graderActiveFen === state.lastSeenFEN && !state.graderActiveIsCand && (state.graderLiveDepth || 0) >= 5)));
             if (!isSilentOn() && !graderCoveringCur) {
                 EvalBar.update(evalNum, mateNum);
@@ -4454,8 +4465,8 @@
             state.isThinking = false;
             state.pendingManualMove = false;
             console.error(type, err);
-            state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Error", "--");
-            state.lastLiveResult = formatLiveResult("!", { text: type, color: "#f85149" }, "", err?.message || String(err || "Check console"));
+            state.lastMoveResult = formatMoveResult(escapeHtml(getActiveModelTitle()), "Error", "--");
+            state.lastLiveResult = formatLiveResult("!", { text: escapeHtml(type), color: "#f85149" }, "", escapeHtml(err?.message || String(err || "Check console")));
             updateUI();
         }
 

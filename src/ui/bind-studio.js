@@ -37,7 +37,9 @@ function bindStudioModal(shadow) {
         setV("mmSpeedMult", settings.mmSpeedMult); if (gSt("lblMmSpd")) gSt("lblMmSpd").textContent = Number(settings.mmSpeedMult).toFixed(2) + "x";
         setV("mmArcMult", settings.mmArcMult); if (gSt("lblMmArc")) gSt("lblMmArc").textContent = Math.round(settings.mmArcMult * 100) + "%";
         setV("mmHandedness", settings.mmHandedness); setV("mmOvershootRate", settings.mmOvershootRate);
-        setV("mmTremorMult", settings.mmTremorMult); setV("mmDwellMult", settings.mmDwellMult);
+        setV("mmTremorMult", settings.mmTremorMult); setV("mmZigZag", settings.mmZigZag ?? 0);
+        if (gSt("lblMmZig")) gSt("lblMmZig").textContent = (settings.mmZigZag ?? 0) + "%";
+        setV("mmDwellMult", settings.mmDwellMult);
         setV("mmAttemptMult", settings.mmAttemptMult); setV("mmIdleFreq", settings.mmIdleFreq); setV("mmPreAimRate", settings.mmPreAimRate);
         setV("smPack", settings.smPack); setV("smVolume", settings.smVolume); if (gSt("lblSmVol")) gSt("lblSmVol").textContent = settings.smVolume + "%";
         setV("smPitch", settings.smPitch); if (gSt("lblSmPitch")) gSt("lblSmPitch").textContent = Number(settings.smPitch).toFixed(2) + "x";
@@ -139,7 +141,7 @@ function bindStudioModal(shadow) {
         ["mmTrailColor","mmTrailColor","val"], ["mmTrailWidth","mmTrailWidth","num"], ["mmTrailFadeMs","mmTrailFadeMs","num"],
         ["mmClickRipple","mmClickRipple","chk"], ["mmSpeedMult","mmSpeedMult","num"], ["mmArcMult","mmArcMult","num"],
         ["mmHandedness","mmHandedness","sel",()=>MouseMods.applyStyle()], ["mmOvershootRate","mmOvershootRate","num"],
-        ["mmTremorMult","mmTremorMult","num"], ["mmDwellMult","mmDwellMult","num"], ["mmAttemptMult","mmAttemptMult","num"],
+        ["mmTremorMult","mmTremorMult","num"], ["mmZigZag","mmZigZag","num"], ["mmDwellMult","mmDwellMult","num"], ["mmAttemptMult","mmAttemptMult","num"],
         ["mmIdleFreq","mmIdleFreq","sel"], ["mmPreAimRate","mmPreAimRate","num"],
         ["smPack","smPack","sel",()=>SoundMods.play("move")], ["smVolume","smVolume","num"], ["smPitch","smPitch","num"],
         ["smWarmth","smWarmth","num"], ["smReverb","smReverb","num"],

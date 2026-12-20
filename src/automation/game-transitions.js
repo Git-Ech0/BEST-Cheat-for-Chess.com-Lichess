@@ -231,7 +231,9 @@ function checkAutoAbortLowGames(game, cleanFen) {
         if (isCgSite()) {
             const btn = document.querySelector(".rcontrols button.abort");
             if (btn && !btn.disabled) btn.click();
-            else if (_wsState.liveWs && _wsState.liveWs.readyState === 1) _wsState.liveWs.send(JSON.stringify({ t: "abort" }));
+            else if (_wsState.liveWs && _wsState.liveWs.readyState === 1) {
+                try { _wsState.liveWs.send(JSON.stringify({ t: "abort" })); } catch (_) {}
+            }
         } else {
             const btn = document.querySelector('[data-cy="abort-button"], button[aria-label*="Abort" i], .abort-button-component') ||
                 Array.from(document.querySelectorAll(".live-game-buttons-component button, .game-controls-controller-component button, .board-layout-sidebar button")).find(b => /\babort\b/i.test(`${b.textContent || ""} ${b.getAttribute("aria-label") || ""}`));

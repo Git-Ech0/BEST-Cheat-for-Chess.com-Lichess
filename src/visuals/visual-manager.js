@@ -50,14 +50,16 @@ const Visuals = {
             const cb = document.querySelector("chess-board, wc-chess-board");
             state.board = (cb && cb.game) ? cb : (document.querySelector(CONFIG.BOARD_SEL) || cb);
             if (state.board?.game?.markings) {
-                state.board.game.markings.addOne({
-                    type: "arrow",
-                    tags: ["Arrows", id],
-                    data: {
-                        from: move.substring(0, 2),
-                        to: move.substring(2, 4)
-                    }
-                });
+                try {
+                    state.board.game.markings.addOne({
+                        type: "arrow",
+                        tags: ["Arrows", id],
+                        data: {
+                            from: move.substring(0, 2),
+                            to: move.substring(2, 4)
+                        }
+                    });
+                } catch (_) {}
             }
             const vis = { id, move, type, interval: null, timeoutId: null, isFading: false, timerStarted: false, isNative: true };
             state.visuals.push(vis);
@@ -82,7 +84,7 @@ const Visuals = {
         if (!state.board || !state.board.isConnected) state.board = document.querySelector(CONFIG.BOARD_SEL);
         if (!state.board) return;
         const curFlip = String(isBoardFlipped(state.board));
-        const curKey = `${curFlip}|${settings.visualType}|${settings.highlightColor}|${settings.outlineWidth || 2}|${settings.arrowOpacity ?? 0.85}`;
+        const curKey = `${curFlip}|${settings.visualType}|${settings.highlightColor}|${settings.outlineWidth || 2}|${settings.arrowWidth || 15}|${settings.arrowOpacity ?? 0.85}`;
         const cachedEls = Visuals._elMap[id];
         if (cachedEls && cachedEls.length && cachedEls.every(el => el.isConnected && el.parentNode === state.board && el.dataset.visKey === curKey)) {
             return;
@@ -157,24 +159,26 @@ const Visuals = {
             const board = (state.board?.isConnected && state.board?.game) ? state.board : ((cb && cb.game) ? cb : document.querySelector(CONFIG.BOARD_SEL));
             const mk = board?.game?.markings;
             if (mk) {
-                const from = vis?.move?.substring(0, 2);
-                const to = vis?.move?.substring(2, 4);
-                let cleared = false;
-                if (typeof mk.getAll === "function" && typeof mk.removeOne === "function") {
-                    const mine = (mk.getAll() || []).filter(m =>
-                        m?.tags?.includes?.(id) ||
-                        (from && to && m?.type === "arrow" && m?.data?.from === from && m?.data?.to === to)
-                    );
-                    for (const m of mine) mk.removeOne(m.key ?? m);
-                    const stillThere = (mk.getAll() || []).some(m =>
-                        m?.tags?.includes?.(id) ||
-                        (from && to && m?.type === "arrow" && m?.data?.from === from && m?.data?.to === to)
-                    );
-                    cleared = !stillThere;
-                }
-                if (!cleared && typeof mk.removeAll === "function") {
-                    mk.removeAll();
-                }
+                try {
+                    const from = vis?.move?.substring(0, 2);
+                    const to = vis?.move?.substring(2, 4);
+                    let cleared = false;
+                    if (typeof mk.getAll === "function" && typeof mk.removeOne === "function") {
+                        const mine = (mk.getAll() || []).filter(m =>
+                            m?.tags?.includes?.(id) ||
+                            (from && to && m?.type === "arrow" && m?.data?.from === from && m?.data?.to === to)
+                        );
+                        for (const m of mine) mk.removeOne(m.key ?? m);
+                        const stillThere = (mk.getAll() || []).some(m =>
+                            m?.tags?.includes?.(id) ||
+                            (from && to && m?.type === "arrow" && m?.data?.from === from && m?.data?.to === to)
+                        );
+                        cleared = !stillThere;
+                    }
+                    if (!cleared && typeof mk.removeAll === "function") {
+                        mk.removeAll();
+                    }
+                } catch (_) {}
             }
         }
     },

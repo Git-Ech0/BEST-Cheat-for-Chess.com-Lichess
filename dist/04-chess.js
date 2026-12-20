@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.3 — 04-chess.js
+// BEST Cheat for Chess.com & Lichess v17.6.6 — 04-chess.js
 // ChessMini Engine, Board FEN Logic, Chessground Adapter & Clock Readers
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -32,8 +32,11 @@
             if (parts.length < 4) {
                 let activeColor = "w";
                 if (state.board?.game) {
-                    if (typeof state.board.game.getTurn === "function") activeColor = state.board.game.getTurn();
-                    else if (typeof state.board.game.getPlayingAs === "function") activeColor = state.board.game.getPlayingAs();
+                    let rawTurn = null;
+                    if (typeof state.board.game.getTurn === "function") rawTurn = state.board.game.getTurn();
+                    else if (typeof state.board.game.getPlayingAs === "function") rawTurn = state.board.game.getPlayingAs();
+                    if (rawTurn === 2 || rawTurn === "b" || rawTurn === "black") activeColor = "b";
+                    else if (rawTurn === 1 || rawTurn === "w" || rawTurn === "white") activeColor = "w";
                 }
                 if (parts.length === 1) parts = [parts[0], activeColor, "KQkq", "-", "0", "1"];
                 else if (parts.length === 2) parts = [parts[0], parts[1], "KQkq", "-", "0", "1"];

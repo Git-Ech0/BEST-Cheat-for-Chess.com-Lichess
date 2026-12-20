@@ -191,8 +191,9 @@ function loadLocalEngine(forceLoad = false) {
                     if (!isStale()) updateProgressUI(Math.min(35, pct), phase, detail);
                 }
             }).then((bundle) => {
-                if (isStale() || (getEffectiveLocalModelId() !== targetModel.id && getEffectiveLocalModelId() !== modelId)) {
-                    if (isStale() && dlGen === state._localDlGen) state.engineLoadingInProgress = false;
+                if (isStale()) return;
+                if (getEffectiveLocalModelId() !== targetModel.id && getEffectiveLocalModelId() !== modelId) {
+                    state.engineLoadingInProgress = false;
                     return;
                 }
                 updateProgressUI(35, "Loading Maia-3 Model", "Spawning ONNX Worker...");
@@ -244,7 +245,8 @@ function loadLocalEngine(forceLoad = false) {
         }
         if (m.format === "asmjs") {
             const launch = (jsCode) => {
-                if (isStale() || getEffectiveLocalModelId() !== modelId) return;
+                if (isStale()) return;
+                if (getEffectiveLocalModelId() !== modelId) { state.engineLoadingInProgress = false; return; }
                 try {
                     updateProgressUI(95, "Initializing Worker", "Spawning thread...");
                     state.localEngine = buildAsmJsEngine(jsCode);
@@ -290,7 +292,8 @@ function loadLocalEngine(forceLoad = false) {
             const wasmKey = m.cacheKey + "_wasm";
 
             const launch = (jsCode, wasmBytes) => {
-                if (isStale() || getEffectiveLocalModelId() !== modelId) return;
+                if (isStale()) return;
+                if (getEffectiveLocalModelId() !== modelId) { state.engineLoadingInProgress = false; return; }
                 try {
                     updateProgressUI(95, "Compiling WebAssembly", "Instantiating Worker...");
                     state.localEngine = buildWasmPatchedEngine(jsCode, wasmBytes);
@@ -306,7 +309,7 @@ function loadLocalEngine(forceLoad = false) {
                 if (isStale()) return;
                 if (m.id === "sf19_lite") {
                     const bundled = getBundledSfJs();
-                    if (bundled) { cb(bundled); return; }
+                    if (bundled && !/^\s*(?:<!doctype\s+html|<html|<head|<body)/i.test(bundled)) { cb(bundled); return; }
                 }
                 if (db) {
                     readCache(db, jsKey, (_, cachedJs) => {
@@ -429,11 +432,11 @@ function reinstallEngine() {
                 deletePartialChunks(db, "ort_wasm_1220", () =>
                     deleteCache(db, m.cacheKey + "_js", () =>
                         deleteCache(db, m.cacheKey + "_wasm", () =>
-                            deleteCache(db, m.cacheKey + "_onnx", () =>
-                                deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", () =>
-                                    deleteCache(db, m.cacheKey, () => loadLocalEngine(force))
-                                )
-                            )
+                            deleteCache(db, m.cacheKey + "_onnx", () => {
+                                const finishReinstall = () => deleteCache(db, m.cacheKey, () => loadLocalEngine(force));
+                                if (m.format === "onnx") deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishReinstall);
+                                else finishReinstall();
+                            })
                         )
                     )
                 )
@@ -447,30 +450,28 @@ function uninstallEngine() {
     const m = getEngineById(settings.localModelId);
     openCache((dbErr, db) => {
         if (!db) { setEngineStatus("not_installed", ""); updateUI(); return; }
-        deletePartialChunks(db, m.cacheKey + "_wasm_dl", () =>
-            deletePartialChunks(db, m.cacheKey + "_onnx_dl", () =>
-                deletePartialChunks(db, "ort_wasm_1220", () =>
-                    deleteCache(db, m.cacheKey + "_js", () =>
-                        deleteCache(db, m.cacheKey + "_wasm", () =>
-                            deleteCache(db, m.cacheKey + "_onnx", () =>
-                                deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", () =>
-                                    deleteCache(db, m.cacheKey, () =>
-                                        deleteCache(db, "sf18_05_wasm", () =>
-                                            deleteCache(db, "sf18_05_js", () =>
-                                                deleteCache(db, "sf18_05", () => {
-                                                    setEngineStatus("not_installed", "");
-                                                    updateLocalSettingsUI();
-                                                    updateUI();
-                                                })
-                                            )
-                                        )
-                                    )
-                                )
-                            )
-                        )
+        const finishUninstall = () => {
+            setEngineStatus("not_installed", "");
+            updateLocalSettingsUI();
+            updateUI();
+        };
+        const clearModelKeys = () => {
+            deleteCache(db, m.cacheKey + "_js", () =>
+                deleteCache(db, m.cacheKey + "_wasm", () =>
+                    deleteCache(db, m.cacheKey + "_onnx", () =>
+                        deleteCache(db, m.cacheKey, () => {
+                            if (m.format === "onnx") deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishUninstall);
+                            else finishUninstall();
+                        })
                     )
                 )
-            )
+            );
+        };
+        deletePartialChunks(db, m.cacheKey + "_wasm_dl", () =>
+            deletePartialChunks(db, m.cacheKey + "_onnx_dl", () => {
+                if (m.format === "onnx") deletePartialChunks(db, "ort_wasm_1220", clearModelKeys);
+                else clearModelKeys();
+            })
         );
     });
     state.lastMoveResult = "Local engine uninstalled and storage cleared.";

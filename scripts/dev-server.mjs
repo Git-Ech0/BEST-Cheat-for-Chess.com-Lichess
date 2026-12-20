@@ -26,9 +26,14 @@ function triggerRebuild(changedFile) {
   }, 40);
 }
 
-fs.watch(SRC_DIR, { recursive: true }, (_event, filename) => {
-  if (filename) triggerRebuild(filename);
-});
+try {
+  const watcher = fs.watch(SRC_DIR, { recursive: true }, (_event, filename) => {
+    if (filename) triggerRebuild(filename);
+  });
+  watcher.on("error", (err) => console.error("[dev] Watch error:", err.message));
+} catch (err) {
+  console.error("[dev] Recursive watch unavailable:", err.message);
+}
 
 const MIME_TYPES = {
   ".js": "application/javascript; charset=utf-8",
@@ -41,7 +46,14 @@ const MIME_TYPES = {
 };
 
 const server = http.createServer((req, res) => {
-  const urlPath = decodeURIComponent((req.url || "/").split("?")[0]);
+  let urlPath;
+  try {
+    urlPath = decodeURIComponent((req.url || "/").split("?")[0]);
+  } catch (_) {
+    res.writeHead(400);
+    res.end("Bad request");
+    return;
+  }
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
@@ -69,31 +81,41 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  if (urlPath.startsWith("/dist/")) {
-    const rel = urlPath.slice("/dist/".length);
-    const target = path.resolve(DIST_DIR, rel);
-    if (!target.startsWith(DIST_DIR) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
-      res.writeHead(404);
-      res.end("Not found");
-      return;
+  const serveSafeFile = (baseDir, relPath) => {
+    let realBase, target;
+    try {
+      realBase = fs.realpathSync(baseDir);
+      const resolved = path.resolve(realBase, relPath);
+      if (!resolved.startsWith(realBase + path.sep)) return false;
+      target = fs.realpathSync(resolved);
+      if (!target.startsWith(realBase + path.sep) || fs.statSync(target).isDirectory()) return false;
+    } catch (_) {
+      return false;
     }
     const ext = path.extname(target);
+    const stream = fs.createReadStream(target);
+    stream.on("error", () => {
+      if (!res.headersSent) res.writeHead(500);
+      res.end("Read error");
+    });
     res.writeHead(200, { "Content-Type": MIME_TYPES[ext] || "application/octet-stream" });
-    fs.createReadStream(target).pipe(res);
+    stream.pipe(res);
+    return true;
+  };
+
+  if (urlPath.startsWith("/dist/")) {
+    if (!serveSafeFile(DIST_DIR, urlPath.slice("/dist/".length))) {
+      res.writeHead(404);
+      res.end("Not found");
+    }
     return;
   }
 
   if (urlPath.startsWith("/local-engines/") && fs.existsSync(LOCAL_ENGINES_DIR)) {
-    const rel = urlPath.slice("/local-engines/".length);
-    const target = path.resolve(LOCAL_ENGINES_DIR, rel);
-    if (!target.startsWith(LOCAL_ENGINES_DIR) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+    if (!serveSafeFile(LOCAL_ENGINES_DIR, urlPath.slice("/local-engines/".length))) {
       res.writeHead(404);
       res.end("Not found");
-      return;
     }
-    const ext = path.extname(target);
-    res.writeHead(200, { "Content-Type": MIME_TYPES[ext] || "application/octet-stream" });
-    fs.createReadStream(target).pipe(res);
     return;
   }
 

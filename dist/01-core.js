@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.3 — 01-core.js
+// BEST Cheat for Chess.com & Lichess v17.6.6 — 01-core.js
 // Core Runtime, Engine Registry, State, Settings & Storage
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -22,7 +22,12 @@
             if (!factory) throw new Error("[BestChess] Missing module: " + id);
             const module = { id, exports: {} };
             this.cache[id] = module;
-            factory(module, module.exports, (dep) => this.require(dep));
+            try {
+                factory(module, module.exports, (dep) => this.require(dep));
+            } catch (err) {
+                delete this.cache[id];
+                throw err;
+            }
             return module.exports;
         }
     });
@@ -694,7 +699,12 @@
             musicShuffle: true,
             hiddenPanelItems: {},
         };
-        const settings = { ...DEFAULT_SETTINGS };
+        const settings = {
+            ...DEFAULT_SETTINGS,
+            openingToggles: { ...DEFAULT_SETTINGS.openingToggles },
+            customGrades: { ...DEFAULT_SETTINGS.customGrades },
+            hiddenPanelItems: { ...DEFAULT_SETTINGS.hiddenPanelItems }
+        };
 
         Object.assign(exports, {
             state,
@@ -975,8 +985,25 @@
 
     // --- module: core/storage.js ---
     __BC.define("core/storage.js", function (module, exports, require) {
-        const { getEngineById } = require("engines/registry.js");
+        const { LOCAL_ENGINES, getEngineById } = require("engines/registry.js");
         const { state, DEFAULT_SETTINGS, settings } = require("core/state.js");
+        const VALID_MODEL_IDS = new Set(LOCAL_ENGINES.map((e) => e.id));
+        const VALID_LANGUAGES = new Set(["en", "es", "fr", "de", "pt", "ru", "zh", "hi", "ar", "tr", "vi"]);
+        const VALID_LAYOUTS = new Set(["single", "double", "tabs"]);
+        const RECORD_SETTING_KEYS = new Set(["openingToggles", "customGrades", "hiddenPanelItems"]);
+        const isPlainRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+        const clampNum = (raw, fallback, min, max) => {
+            const n = Number(raw);
+            return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+        };
+        function normalizeSettingValue(key, val) {
+            if (key === "localModelId") return VALID_MODEL_IDS.has(val) ? val : DEFAULT_SETTINGS.localModelId;
+            if (key === "language") return VALID_LANGUAGES.has(val) ? val : DEFAULT_SETTINGS.language;
+            if (key === "panelLayout") return VALID_LAYOUTS.has(val) ? val : DEFAULT_SETTINGS.panelLayout;
+            if (key === "highlightColor") return (typeof val === "string" && /^#[0-9a-f]{6}$/i.test(val)) ? val : DEFAULT_SETTINGS.highlightColor;
+            if (RECORD_SETTING_KEYS.has(key)) return isPlainRecord(val) ? { ...val } : { ...DEFAULT_SETTINGS[key] };
+            return val;
+        }
         const { hexToRgb, rgbToHsl } = require("core/colors.js");
         const { isCgSite } = require("core/config.js");
 
@@ -1027,46 +1054,63 @@
         }
 
         function saveSetting(key, val) {
-            settings[key] = val;
+            const safeVal = normalizeSettingValue(key, val);
+            settings[key] = safeVal;
             if (MODEL_ONLY_KEYS.has(key)) return;
             const storageKey = SITE_ONLY_KEYS.has(key) ? `bot_${getSiteKey()}_${key}` : `bot_${key}`;
-            gmSave(storageKey, val);
+            gmSave(storageKey, safeVal);
         }
 
+        const MODEL_SETTING_LIMITS = {
+            localHashMB: ["hashMB", 64, 1, 2048],
+            localMoveOverhead: ["moveOverhead", 100, 0, 5000],
+            localSkillLevel: ["skillLevel", 20, 0, 20],
+            localElo: ["elo", 3190, 1320, 3190],
+            localMinThinkTime: ["minThinkTime", 20, 0, 5000],
+            localSlowMover: ["slowMover", 100, 10, 1000],
+            localContempt: ["contempt", 24, -100, 100],
+            localMaiaElo: ["maiaElo", 1500, 600, 2600],
+            localMaiaTemp: ["maiaTemp", 0.0, 0.0, 1.5],
+            localMaiaTopP: ["maiaTopP", 0.95, 0.1, 1.0]
+        };
         function saveModelSetting(key, val, modelId) {
-            const mid = modelId || settings.localModelId || "sf19_lite";
-            settings[key] = val;
-            gmSave(`m_${mid}_${key}`, val);
+            const rawMid = modelId || settings.localModelId || DEFAULT_SETTINGS.localModelId;
+            const mid = VALID_MODEL_IDS.has(rawMid) ? rawMid : DEFAULT_SETTINGS.localModelId;
+            let safeVal = val;
+            if (key === "localLimitStrength" || key === "localShowWDL") {
+                safeVal = Boolean(val);
+            } else if (Object.prototype.hasOwnProperty.call(MODEL_SETTING_LIMITS, key)) {
+                const [defKey, fallback, min, max] = MODEL_SETTING_LIMITS[key];
+                const d = getEngineById(mid).defaults || {};
+                safeVal = clampNum(val, d[defKey] ?? fallback, min, max);
+            }
+            settings[key] = safeVal;
+            gmSave(`m_${mid}_${key}`, safeVal);
         }
 
         function loadModelSettings(modelId) {
-            const m = getEngineById(modelId);
+            const validId = VALID_MODEL_IDS.has(modelId) ? modelId : DEFAULT_SETTINGS.localModelId;
+            const m = getEngineById(validId);
             const d = m.defaults;
             const g = (k, def) => {
                 let v;
-                try { v = GM_getValue(`m_${modelId}_${k}`); } catch(_) {}
+                try { v = GM_getValue(`m_${validId}_${k}`); } catch(_) {}
                 if (v !== undefined && v !== null) return v;
-                const lsVal = lsGet(`m_${modelId}_${k}`, def);
+                const lsVal = lsGet(`m_${validId}_${k}`, def);
                 return (lsVal !== undefined && lsVal !== null) ? lsVal : def;
             };
-            settings.localHashMB = Number(g("localHashMB", d.hashMB ?? 64)) || 64;
-            settings.localMoveOverhead = Number(g("localMoveOverhead", d.moveOverhead ?? 100));
-            if (Number.isNaN(settings.localMoveOverhead)) settings.localMoveOverhead = 100;
-            settings.localSkillLevel = Number(g("localSkillLevel", d.skillLevel ?? 20));
-            if (Number.isNaN(settings.localSkillLevel)) settings.localSkillLevel = 20;
+            settings.localHashMB = clampNum(g("localHashMB", d.hashMB ?? 64), d.hashMB ?? 64, 1, 2048);
+            settings.localMoveOverhead = clampNum(g("localMoveOverhead", d.moveOverhead ?? 100), d.moveOverhead ?? 100, 0, 5000);
+            settings.localSkillLevel = clampNum(g("localSkillLevel", d.skillLevel ?? 20), d.skillLevel ?? 20, 0, 20);
             settings.localLimitStrength = Boolean(g("localLimitStrength", d.limitStrength ?? false));
-            settings.localElo = Number(g("localElo", d.elo ?? 3190)) || 3190;
+            settings.localElo = clampNum(g("localElo", d.elo ?? 3190), d.elo ?? 3190, 1320, 3190);
             settings.localShowWDL = Boolean(g("localShowWDL", d.showWDL ?? false));
-            settings.localMinThinkTime = Number(g("localMinThinkTime", d.minThinkTime ?? 20));
-            if (Number.isNaN(settings.localMinThinkTime)) settings.localMinThinkTime = 20;
-            settings.localSlowMover = Number(g("localSlowMover", d.slowMover ?? 100)) || 100;
-            settings.localContempt = Number(g("localContempt", d.contempt ?? 24));
-            if (Number.isNaN(settings.localContempt)) settings.localContempt = 24;
-            settings.localMaiaElo = Math.min(2600, Math.max(600, Number(g("localMaiaElo", d.maiaElo ?? 1500)) || 1500));
-            const rawTemp = Number(g("localMaiaTemp", d.maiaTemp ?? 0.0));
-            settings.localMaiaTemp = Number.isNaN(rawTemp) ? 0.0 : Math.min(1.5, Math.max(0.0, rawTemp));
-            const rawTopP = Number(g("localMaiaTopP", d.maiaTopP ?? 0.95));
-            settings.localMaiaTopP = Number.isNaN(rawTopP) ? 0.95 : Math.min(1.0, Math.max(0.1, rawTopP));
+            settings.localMinThinkTime = clampNum(g("localMinThinkTime", d.minThinkTime ?? 20), d.minThinkTime ?? 20, 0, 5000);
+            settings.localSlowMover = clampNum(g("localSlowMover", d.slowMover ?? 100), d.slowMover ?? 100, 10, 1000);
+            settings.localContempt = clampNum(g("localContempt", d.contempt ?? 24), d.contempt ?? 24, -100, 100);
+            settings.localMaiaElo = clampNum(g("localMaiaElo", d.maiaElo ?? 1500), d.maiaElo ?? 1500, 600, 2600);
+            settings.localMaiaTemp = clampNum(g("localMaiaTemp", d.maiaTemp ?? 0.0), d.maiaTemp ?? 0.0, 0.0, 1.5);
+            settings.localMaiaTopP = clampNum(g("localMaiaTopP", d.maiaTopP ?? 0.95), d.maiaTopP ?? 0.95, 0.1, 1.0);
         }
 
         // Keys managed exclusively by loadModelSettings — do not load via bot_ prefix
@@ -1098,6 +1142,14 @@
                 }
             });
             if (settings.engineMode === "sfonline") settings.engineMode = "cloud";
+            for (const k of ["localModelId", "language", "panelLayout", "highlightColor", "openingToggles", "customGrades", "hiddenPanelItems"]) {
+                const prev = settings[k];
+                const safe = normalizeSettingValue(k, prev);
+                settings[k] = safe;
+                if (safe !== prev && (!isPlainRecord(prev) || !isPlainRecord(safe))) {
+                    gmSave(SITE_ONLY_KEYS.has(k) ? `bot_${site}_${k}` : `bot_${k}`, safe);
+                }
+            }
             let gmBox, gmArr;
             try { gmBox = GM_getValue("bot_showDefenseBoxes"); } catch(_) {}
             try { gmArr = GM_getValue("bot_showThreatArrows"); } catch(_) {}
@@ -1109,19 +1161,23 @@
             if ((gmArr === undefined || gmArr === null) && lsArr === undefined && (settings.pieceDefenseDisplay === "arrows" || settings.pieceDefenseDisplay === "both")) {
                 settings.showThreatArrows = true;
             }
-            try {
-                const hasSavedScramble = GM_getValue("bot_scrambleMode") !== undefined && GM_getValue("bot_scrambleMode") !== null;
-                if (!hasSavedScramble && localStorage.getItem("bot_scrambleMode") === null && settings.humanMode) {
-                    settings.scrambleMode = true;
-                }
-            } catch (_) {}
-            try {
-                const hasMinQ = GM_getValue("bot_autoQueueMinDelay") !== undefined && GM_getValue("bot_autoQueueMinDelay") !== null;
-                if (!hasMinQ && localStorage.getItem("bot_autoQueueMinDelay") === null && settings.autoQueueDelay && settings.autoQueueDelay !== 2) {
-                    settings.autoQueueMinDelay = Math.max(0.5, Number(settings.autoQueueDelay) || 2);
-                    settings.autoQueueMaxDelay = Math.max(settings.autoQueueMinDelay, Number(settings.autoQueueDelay) || 2);
-                }
-            } catch (_) {}
+            let gmScramble;
+            try { gmScramble = GM_getValue("bot_scrambleMode"); } catch (_) {}
+            const hasSavedScramble = gmScramble !== undefined && gmScramble !== null;
+            let lsScramble = null;
+            try { lsScramble = localStorage.getItem("bot_scrambleMode"); } catch (_) {}
+            if (!hasSavedScramble && lsScramble === null && settings.humanMode) {
+                settings.scrambleMode = true;
+            }
+            let gmMinQ;
+            try { gmMinQ = GM_getValue("bot_autoQueueMinDelay"); } catch (_) {}
+            const hasMinQ = gmMinQ !== undefined && gmMinQ !== null;
+            let lsMinQ = null;
+            try { lsMinQ = localStorage.getItem("bot_autoQueueMinDelay"); } catch (_) {}
+            if (!hasMinQ && lsMinQ === null && settings.autoQueueDelay && settings.autoQueueDelay !== 2) {
+                settings.autoQueueMinDelay = Math.max(0.5, Number(settings.autoQueueDelay) || 2);
+                settings.autoQueueMaxDelay = Math.max(settings.autoQueueMinDelay, Number(settings.autoQueueDelay) || 2);
+            }
             loadModelSettings(settings.localModelId || "sf19_lite");
             let savedQCount;
             try { savedQCount = GM_getValue("bot_autoQueuePlayedCount"); } catch(_) {}
@@ -1131,7 +1187,8 @@
             state.uiVisible = !settings.uiHidden;
             // Init HSL from loaded highlightColor so color picker is correct on first load
             try {
-                const _hsl = rgbToHsl(...Object.values(hexToRgb(settings.highlightColor || "#00eeff")));
+                const { r, g, b } = hexToRgb(settings.highlightColor || "#00eeff");
+                const _hsl = rgbToHsl(r, g, b);
                 state.h = _hsl.h; state.s = _hsl.s; state.l = _hsl.l;
             } catch(_) { state.h = 185; state.s = 100; state.l = 50; }
         }

@@ -570,6 +570,10 @@ function analyzeCloudWS(finalFEN, actualDepth, wantMultiPV, isRetry, ctx, fallba
             if (!prev || p.depth >= prev.depth) byMove.set(p.move, p);
         }
         const pvList = Array.from(byMove.values()).sort((a, b) => b.cpMover - a.cpMover);
+        if (!pvList.length) {
+            fallbackToPost();
+            return;
+        }
         state.localMultiPV = {};
         pvList.forEach((p, idx) => { state.localMultiPV[idx + 1] = p; });
         state.lastCloudSource = "chess-api.com";
@@ -619,7 +623,11 @@ function analyzeCloudWS(finalFEN, actualDepth, wantMultiPV, isRetry, ctx, fallba
             taskId
         };
         if (!isPuzzlePage() && settings.searchMoves.trim()) payload.searchmoves = settings.searchMoves.trim();
-        ws.send(JSON.stringify(payload));
+        if (ws && ws.readyState === 1) {
+            try { ws.send(JSON.stringify(payload)); } catch (_) { triggerPostFallback(); }
+        } else {
+            triggerPostFallback();
+        }
     };
 
     ws.onmessage = (ev) => {
@@ -824,8 +832,9 @@ function analyzeChessVox(finalFEN, ctx, onFail) {
                 const bestMove = toUciFromSan(finalFEN, rawMove);
                 if (!bestMove) { onFail("chessvox.com missing move", 45000); return; }
 
-                let mateVal = (data.mateIn !== undefined && data.mateIn !== null)
-                    ? (isBlackTurn ? -parseInt(data.mateIn, 10) : parseInt(data.mateIn, 10))
+                const rawMateIn = (data.mateIn !== undefined && data.mateIn !== null) ? parseInt(data.mateIn, 10) : NaN;
+                let mateVal = (Number.isFinite(rawMateIn) && rawMateIn !== 0)
+                    ? (isBlackTurn ? -rawMateIn : rawMateIn)
                     : (data.mate ?? data.evaluation?.mate ?? data.score?.mate ?? data.eval?.mate ?? null);
 
                 let cpWhite = (typeof data.scoreCp === "number" && !Number.isNaN(data.scoreCp))
@@ -893,7 +902,8 @@ function analyzeChessVox(finalFEN, ctx, onFail) {
 
 function handleCloudResponse(response, sentFEN, depth, isRetry, wantMultiPV = 1, ctx = null, isAborted = () => false, setActiveReq = () => {}, onFail = () => triggerFallback()) {
     if (isAborted() || (sentFEN && sentFEN !== state.lastSentFEN) || (!isPuzzlePage() && settings.engineMode === "local")) return;
-    if (response.responseText.includes("HIGH_USAGE") || response.status === 429) {
+    const respText = typeof response?.responseText === "string" ? response.responseText : "";
+    if (respText.includes("HIGH_USAGE") || response?.status === 429) {
         onFail("chess-api rate limited", parseRetryAfterMs(response, 65000));
         return;
     }

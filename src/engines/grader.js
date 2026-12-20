@@ -757,7 +757,10 @@ function recordGradeSnapshot(fen, info) {
         wasOppBlunder: prevSnap?.wasOppBlunder || false
     };
     const keys = Object.keys(state.gradeSnapshots);
-    if (keys.length > 48) delete state.gradeSnapshots[keys[0]];
+    if (keys.length > 48) {
+        const victim = keys.find(k => k !== state.lastSeenFEN && k !== fen) || keys[0];
+        delete state.gradeSnapshots[victim];
+    }
 
     if (Array.isArray(state.pendingGrades) && state.pendingGrades.length) {
         const remaining = [];
@@ -1230,8 +1233,16 @@ function computeAndShowGrade(prevFen, currFen, mvInfo) {
         if (nextE?.prevFen && nextE?.mvInfo?.uci) {
             const nk = `${nextE.prevFen}|${nextE.fen}|${nextE.mvInfo.uci}`;
             const ng = state.gradesByMoveKey[nk];
-            if (ng && ng.meta?.code !== "miss") {
-                computeAndShowGrade(nextE.prevFen, nextE.fen, nextE.mvInfo);
+            if (!state._regradingVisited) state._regradingVisited = new Set();
+            if (ng && ng.meta?.code !== "miss" && ng.meta?.code !== "missPlus" && !state._regradingVisited.has(nk)) {
+                state._regradingVisited.add(moveKey);
+                state._regradingVisited.add(nk);
+                try {
+                    computeAndShowGrade(nextE.prevFen, nextE.fen, nextE.mvInfo);
+                } finally {
+                    state._regradingVisited.delete(nk);
+                    state._regradingVisited.delete(moveKey);
+                }
             }
         }
     }
@@ -1441,7 +1452,7 @@ function onMoveDetectedForGrading(prevFen, currFen, mvInfo) {
         if (activeFen === currFen || activeFen === prevFen) {
             state.graderActiveIsCand = false;
         }
-        if (shouldAbortForHigherPrio) {
+        if (shouldAbortForHigherPrio && !state.graderStopSent) {
             const wasCand = state.graderActiveIsCand;
             state.graderAborted = true;
             state.graderStopSent = true;

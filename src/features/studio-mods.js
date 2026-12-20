@@ -64,14 +64,16 @@ const SOUND_PACKS = [
     { id: "stone",   label: "Heavy Stone" }
 ];
 
+const safeHexCol = (v, fb) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v)) ? v : fb;
+
 const PieceMods = {
     _lastSig: "",
     _svgCache: {},
     buildSvgDataUri(pieceKey) {
         const isW = pieceKey === pieceKey.toUpperCase();
         const sty = settings.pmStyle || "classic";
-        const fill = isW ? (settings.pmWhiteFill || "#ffffff") : (settings.pmBlackFill || "#23272e");
-        const stroke = isW ? (settings.pmWhiteStroke || "#181b20") : (settings.pmBlackStroke || "#0b0d10");
+        const fill = safeHexCol(isW ? settings.pmWhiteFill : settings.pmBlackFill, isW ? "#ffffff" : "#23272e");
+        const stroke = safeHexCol(isW ? settings.pmWhiteStroke : settings.pmBlackStroke, isW ? "#181b20" : "#0b0d10");
         const cKey = `${pieceKey}|${sty}|${fill}|${stroke}`;
         if (this._svgCache[cKey]) return this._svgCache[cKey];
         const raw = require("./game-history.js").PIECE_SVGS[pieceKey] || "";
@@ -90,6 +92,8 @@ const PieceMods = {
             ? `<defs><linearGradient id="g_${isW ? "w" : "b"}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${fill}" stop-opacity="0.92"/><stop offset="100%" stop-color="${stroke}" stop-opacity="0.55"/></linearGradient></defs>`
             : "";
         const uri = `url("data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 45 45">${defs}${body}</svg>`)}")`;
+        const cacheKeys = Object.keys(this._svgCache);
+        if (cacheKeys.length >= 60) delete this._svgCache[cacheKeys[0]];
         this._svgCache[cKey] = uri;
         return uri;
     },
@@ -181,8 +185,8 @@ const PieceMods = {
 const BoardMods = {
     _lastSig: "",
     buildBoardUri() {
-        const light = settings.bmLightColor || "#eeeed2";
-        const dark = settings.bmDarkColor || "#769656";
+        const light = safeHexCol(settings.bmLightColor, "#eeeed2");
+        const dark = safeHexCol(settings.bmDarkColor, "#769656");
         const tex = settings.bmTexture || "flat";
         const ts = Math.min(100, Math.max(0, parseInt(settings.bmTexStrength, 10) ?? 35)) / 100;
         const bev = Math.min(100, Math.max(0, parseInt(settings.bmTileBevel, 10) || 0)) / 100;
@@ -295,10 +299,10 @@ const MouseMods = {
         const shape = settings.mmShape || "arrow";
         const sz = Math.min(40, Math.max(10, parseInt(settings.mmSize, 10) || 20));
         const op = Math.min(100, Math.max(0, parseInt(settings.mmOpacity, 10) ?? 100)) / 100;
-        const col = settings.mmColor || "#ffffff";
-        const strk = settings.mmStroke || "#0d1117";
+        const col = safeHexCol(settings.mmColor, "#ffffff");
+        const strk = safeHexCol(settings.mmStroke, "#0d1117");
         const rOn = Boolean(settings.mmRingEnabled);
-        const rCol = settings.mmRingColor || "#58a6ff";
+        const rCol = safeHexCol(settings.mmRingColor, "#58a6ff");
         const rSz = Math.min(36, Math.max(10, parseInt(settings.mmRingSize, 10) || 18));
         const svgWrap = el.querySelector("svg");
         if (shape === "hidden") {
@@ -440,13 +444,20 @@ const SoundMods = {
         master.gain.setValueAtTime(vol * 0.45, now);
         lpf.connect(master);
         master.connect(ctx.destination);
+        let del = null, fb = null;
         if (rev > 0.03) {
-            const del = ctx.createDelay(0.4);
-            const fb = ctx.createGain();
+            del = ctx.createDelay(0.4);
+            fb = ctx.createGain();
             del.delayTime.setValueAtTime(0.065 + rev * 0.08, now);
             fb.gain.setValueAtTime(rev * 0.28, now);
             master.connect(del); del.connect(fb); fb.connect(del); del.connect(ctx.destination);
         }
+        setTimeout(() => {
+            try { lpf.disconnect(); } catch (_) {}
+            try { master.disconnect(); } catch (_) {}
+            if (del) try { del.disconnect(); } catch (_) {}
+            if (fb) try { fb.disconnect(); } catch (_) {}
+        }, rev > 0.03 ? 1600 : 800);
         const tone = (type, f1, f2, dur, gain = 0.6, delay = 0) => {
             const osc = ctx.createOscillator();
             const g = ctx.createGain();

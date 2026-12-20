@@ -8,6 +8,7 @@ const _wsState = {
     liveUrl: "",
     ack: 0,
     lastMovesByPly: {},
+    lastFensByPly: {},
     liveClock: null,
     lastClientMove: null,
     ended: false
@@ -55,7 +56,10 @@ function hookWsInstance(ws) {
         const pzRoot = msg.d || msg;
         if (pzRoot && typeof pzRoot === "object" && (Array.isArray(pzRoot.puzzles) || pzRoot.puzzle || Array.isArray(pzRoot.race?.puzzles))) {
             if (typeof RT.ingestLichessPuzzlePayload === "function") RT.ingestLichessPuzzlePayload(pzRoot);
-            else _lichessSolStore.pendingPayloads.push(pzRoot);
+            else {
+                _lichessSolStore.pendingPayloads.push(pzRoot);
+                if (_lichessSolStore.pendingPayloads.length > 120) _lichessSolStore.pendingPayloads.shift();
+            }
         }
     };
     ws.addEventListener("message", (ev) => {
@@ -81,18 +85,20 @@ function installWsHooks() {
                 const ws = protocols !== undefined ? new OrigWS(url, protocols) : new OrigWS(url);
                 const uStr = String(url || "");
                 if (!uStr.includes("chess-api.com") && !uStr.includes("stockfish.online") && !uStr.includes("workers.dev")) {
-                    if (uStr.includes("/play/") || uStr.includes("/game/")) {
+                    const isLichess = location.hostname.includes("lichess.org");
+                    if (isLichess && (uStr.includes("/play/") || uStr.includes("/game/"))) {
                         _wsState.liveWs = ws;
                         _wsState.liveUrl = uStr;
                         _wsState.ack = 0;
                         _wsState.lastMovesByPly = {};
+                        _wsState.lastFensByPly = {};
                         _wsState.liveClock = null;
                         _wsState.lastClientMove = null;
                         _wsState.ended = false;
                         hookWsInstance(ws);
-                    } else if (uStr.includes("/racer") || uStr.includes("/storm") || uStr.includes("/training") || uStr.includes("/streak")) {
+                    } else if (isLichess && (uStr.includes("/racer") || uStr.includes("/storm") || uStr.includes("/training") || uStr.includes("/streak"))) {
                         hookWsInstance(ws);
-                    } else if (!location.hostname.includes("lichess.org")) {
+                    } else if (!isLichess) {
                         if (typeof RT.hookCcWsInstance === "function") RT.hookCcWsInstance(ws);
                     }
                 }
@@ -102,18 +108,23 @@ function installWsHooks() {
             Object.setPrototypeOf(WrappedWS, OrigWS);
             _pageWin.WebSocket = WrappedWS;
         }
-        const proto = _pageWin.WebSocket?.prototype || WebSocket.prototype;
+        const proto = _pageWin.WebSocket?.prototype || (typeof WebSocket !== "undefined" ? WebSocket.prototype : null);
         if (proto && !_sendHooked) {
             _sendHooked = true;
             const origSend = proto.send;
             proto.send = function (data) {
                 const url = String(this.url || "");
                 if (!url.includes("chess-api.com") && !url.includes("stockfish.online") && !url.includes("workers.dev")) {
-                    if (url.includes("/play/") || url.includes("/game/")) {
+                    const isLichess = location.hostname.includes("lichess.org");
+                    if (isLichess && (url.includes("/play/") || url.includes("/game/"))) {
                         if (_wsState.liveWs !== this && this.readyState === 1) {
                             _wsState.liveWs = this;
                             _wsState.liveUrl = url;
                             _wsState.ack = 0;
+                            _wsState.lastMovesByPly = {};
+                            _wsState.lastFensByPly = {};
+                            _wsState.liveClock = null;
+                            _wsState.ended = false;
                         }
                         hookWsInstance(this);
                         if (typeof data === "string" && data.startsWith("{")) {
@@ -125,7 +136,7 @@ function installWsHooks() {
                                 }
                             } catch (_) {}
                         }
-                    } else if (!location.hostname.includes("lichess.org")) {
+                    } else if (!isLichess) {
                         if (typeof RT.hookCcWsInstance === "function") RT.hookCcWsInstance(this);
                     }
                 }

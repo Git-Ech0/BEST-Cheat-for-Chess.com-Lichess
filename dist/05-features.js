@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.3 — 05-features.js
+// BEST Cheat for Chess.com & Lichess v17.6.6 — 05-features.js
 // Streamer Cosmetics, Studio Mods, Background Music & Game History Replay
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -307,14 +307,16 @@
             { id: "stone",   label: "Heavy Stone" }
         ];
 
+        const safeHexCol = (v, fb) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v)) ? v : fb;
+
         const PieceMods = {
             _lastSig: "",
             _svgCache: {},
             buildSvgDataUri(pieceKey) {
                 const isW = pieceKey === pieceKey.toUpperCase();
                 const sty = settings.pmStyle || "classic";
-                const fill = isW ? (settings.pmWhiteFill || "#ffffff") : (settings.pmBlackFill || "#23272e");
-                const stroke = isW ? (settings.pmWhiteStroke || "#181b20") : (settings.pmBlackStroke || "#0b0d10");
+                const fill = safeHexCol(isW ? settings.pmWhiteFill : settings.pmBlackFill, isW ? "#ffffff" : "#23272e");
+                const stroke = safeHexCol(isW ? settings.pmWhiteStroke : settings.pmBlackStroke, isW ? "#181b20" : "#0b0d10");
                 const cKey = `${pieceKey}|${sty}|${fill}|${stroke}`;
                 if (this._svgCache[cKey]) return this._svgCache[cKey];
                 const raw = require("features/game-history.js").PIECE_SVGS[pieceKey] || "";
@@ -333,6 +335,8 @@
                     ? `<defs><linearGradient id="g_${isW ? "w" : "b"}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${fill}" stop-opacity="0.92"/><stop offset="100%" stop-color="${stroke}" stop-opacity="0.55"/></linearGradient></defs>`
                     : "";
                 const uri = `url("data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 45 45">${defs}${body}</svg>`)}")`;
+                const cacheKeys = Object.keys(this._svgCache);
+                if (cacheKeys.length >= 60) delete this._svgCache[cacheKeys[0]];
                 this._svgCache[cKey] = uri;
                 return uri;
             },
@@ -424,8 +428,8 @@
         const BoardMods = {
             _lastSig: "",
             buildBoardUri() {
-                const light = settings.bmLightColor || "#eeeed2";
-                const dark = settings.bmDarkColor || "#769656";
+                const light = safeHexCol(settings.bmLightColor, "#eeeed2");
+                const dark = safeHexCol(settings.bmDarkColor, "#769656");
                 const tex = settings.bmTexture || "flat";
                 const ts = Math.min(100, Math.max(0, parseInt(settings.bmTexStrength, 10) ?? 35)) / 100;
                 const bev = Math.min(100, Math.max(0, parseInt(settings.bmTileBevel, 10) || 0)) / 100;
@@ -538,10 +542,10 @@
                 const shape = settings.mmShape || "arrow";
                 const sz = Math.min(40, Math.max(10, parseInt(settings.mmSize, 10) || 20));
                 const op = Math.min(100, Math.max(0, parseInt(settings.mmOpacity, 10) ?? 100)) / 100;
-                const col = settings.mmColor || "#ffffff";
-                const strk = settings.mmStroke || "#0d1117";
+                const col = safeHexCol(settings.mmColor, "#ffffff");
+                const strk = safeHexCol(settings.mmStroke, "#0d1117");
                 const rOn = Boolean(settings.mmRingEnabled);
-                const rCol = settings.mmRingColor || "#58a6ff";
+                const rCol = safeHexCol(settings.mmRingColor, "#58a6ff");
                 const rSz = Math.min(36, Math.max(10, parseInt(settings.mmRingSize, 10) || 18));
                 const svgWrap = el.querySelector("svg");
                 if (shape === "hidden") {
@@ -683,13 +687,20 @@
                 master.gain.setValueAtTime(vol * 0.45, now);
                 lpf.connect(master);
                 master.connect(ctx.destination);
+                let del = null, fb = null;
                 if (rev > 0.03) {
-                    const del = ctx.createDelay(0.4);
-                    const fb = ctx.createGain();
+                    del = ctx.createDelay(0.4);
+                    fb = ctx.createGain();
                     del.delayTime.setValueAtTime(0.065 + rev * 0.08, now);
                     fb.gain.setValueAtTime(rev * 0.28, now);
                     master.connect(del); del.connect(fb); fb.connect(del); del.connect(ctx.destination);
                 }
+                setTimeout(() => {
+                    try { lpf.disconnect(); } catch (_) {}
+                    try { master.disconnect(); } catch (_) {}
+                    if (del) try { del.disconnect(); } catch (_) {}
+                    if (fb) try { fb.disconnect(); } catch (_) {}
+                }, rev > 0.03 ? 1600 : 800);
                 const tone = (type, f1, f2, dur, gain = 0.6, delay = 0) => {
                     const osc = ctx.createOscillator();
                     const g = ctx.createGain();
@@ -1135,9 +1146,9 @@
                         const audioOnly = af
                             .filter(f => f?.url && String(f.type || "").startsWith("audio/"))
                             .sort((a, b) => (parseInt(b.bitrate, 10) || 0) - (parseInt(a.bitrate, 10) || 0));
-                        if (audioOnly[0]?.url) return audioOnly[0].url;
+                        if (audioOnly[0]?.url && /^https?:\/\//i.test(audioOnly[0].url)) return audioOnly[0].url;
                         const fs = Array.isArray(data?.formatStreams) ? data.formatStreams : [];
-                        if (fs[0]?.url) return fs[0].url;
+                        if (fs[0]?.url && /^https?:\/\//i.test(fs[0].url)) return fs[0].url;
                     } catch (_) {}
                 }
                 return null;
@@ -1694,6 +1705,7 @@
             },
 
             stopYouTubeEmbed() {
+                if (this._ytCspCleanup) { try { this._ytCspCleanup(); } catch (_) {} this._ytCspCleanup = null; }
                 if (this._ytListenTimer) { clearInterval(this._ytListenTimer); this._ytListenTimer = null; }
                 if (this._ytWatchdog) { clearTimeout(this._ytWatchdog); this._ytWatchdog = null; }
                 if (this._ytFallbackTimer) { clearTimeout(this._ytFallbackTimer); this._ytFallbackTimer = null; }
@@ -1718,7 +1730,7 @@
                 if (this._ytMsgBound) return;
                 this._ytMsgBound = true;
                 window.addEventListener("message", (ev) => {
-                    if (!ev.origin || (!ev.origin.includes("youtube.com") && !ev.origin.includes("youtube-nocookie.com"))) return;
+                    if (ev.origin !== "https://www.youtube.com" && ev.origin !== "https://www.youtube-nocookie.com") return;
                     if (!this.ytIframe || ev.source !== this.ytIframe.contentWindow) return;
                     let msg;
                     try { msg = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data; } catch (_) { return; }
@@ -1829,10 +1841,14 @@
                     this.ytHostEl = host;
                 }
 
-                let cspBlocked = false;
                 const onCsp = (ev) => {
-                    if (ev?.violatedDirective && ev.violatedDirective.startsWith("frame-src")) cspBlocked = true;
+                    if (ev?.violatedDirective && /^(frame-src|child-src|default-src)\b/.test(ev.violatedDirective)) {
+                        if (loadGen === this._loadGen && this.ytIframe === iframe && !this.ytReady) {
+                            this.fallbackYouTubeAudio(item, loadGen, safeIdx, failStreak);
+                        }
+                    }
                 };
+                this._ytCspCleanup = () => document.removeEventListener("securitypolicyviolation", onCsp, true);
                 document.addEventListener("securitypolicyviolation", onCsp, true);
 
                 const iframe = document.createElement("iframe");
@@ -1858,13 +1874,9 @@
                 };
 
                 this._ytWatchdog = setTimeout(() => {
-                    document.removeEventListener("securitypolicyviolation", onCsp, true);
+                    if (this._ytCspCleanup) { this._ytCspCleanup(); this._ytCspCleanup = null; }
                     if (loadGen !== this._loadGen || this.ytIframe !== iframe || this.ytReady) return;
-                    if (cspBlocked) {
-                        this.fallbackYouTubeAudio(item, loadGen, safeIdx, failStreak);
-                    } else {
-                        this.fallbackYouTubeAudio(item, loadGen, safeIdx, failStreak);
-                    }
+                    this.fallbackYouTubeAudio(item, loadGen, safeIdx, failStreak);
                 }, 4800);
 
                 this.ytHostEl.appendChild(iframe);
@@ -1951,7 +1963,7 @@
                     audio.volume = this.muted ? 0 : Math.min(1, Math.max(0, parseFloat(settings.musicVolume) ?? 0.45));
 
                     const onCsp = (ev) => {
-                        if (ev?.violatedDirective && ev.violatedDirective.startsWith("media-src")) {
+                        if (ev?.violatedDirective && /^(media-src|default-src)\b/.test(ev.violatedDirective)) {
                             cspBlocked = true;
                         }
                     };
@@ -2702,7 +2714,6 @@
                 if (g("musicNextBtn")) g("musicNextBtn").onclick = () => this.next(false);
                 if (g("musicShuffleBtn")) g("musicShuffleBtn").onclick = () => {
                     saveSetting("musicShuffle", !settings.musicShuffle);
-                    const list = this.listsByTab.tracks || [];
                     ["tracks", "youtube"].forEach((k) => {
                         const arr = this.listsByTab[k] || [];
                         if (settings.musicShuffle && arr.length > 1) {
@@ -3702,8 +3713,9 @@
                     const siteShort = (g.site || "").includes("lichess") ? "Lichess" : ((g.site || "").includes("chess.com") ? "Chess.com" : (g.site || "Web"));
                     const mvCount = Math.ceil((g.moves?.length || 0) / 2);
 
+                    const safeId = escapeHtml(g.id || "");
                     return `
-                        <div class="gh-card" data-ghid="${g.id}">
+                        <div class="gh-card" data-ghid="${safeId}">
                             <div class="gh-card-main">
                                 <div class="gh-card-top">
                                     <span class="gh-outcome" style="background:${outBadge.bg}; color:${outBadge.col}; border:1px solid ${outBadge.bd};">${outBadge.txt}</span>
@@ -3723,8 +3735,8 @@
                                 ${(g.opening || g.termination) ? `<div class="gh-card-sub">${escapeHtml([g.opening, g.termination].filter(Boolean).join(" · "))}</div>` : ""}
                             </div>
                             <div class="gh-card-actions">
-                                <button type="button" class="gh-open-btn" data-open="${g.id}">${t("ghWatch")}</button>
-                                <button type="button" class="gh-del-btn" data-del="${g.id}">×</button>
+                                <button type="button" class="gh-open-btn" data-open="${safeId}">${t("ghWatch")}</button>
+                                <button type="button" class="gh-del-btn" data-del="${safeId}">×</button>
                             </div>
                         </div>
                     `;
@@ -4067,8 +4079,14 @@
                     }
                     const side = (fenStr.split(" ")[1] || "w");
                     const targetD = Math.min(16, getTargetGradeDepth());
-                    state.graderSearching = true;
-                    state._replayGraderJob = {
+                    let settled = false;
+                    const finish = (val) => {
+                        if (settled) return;
+                        settled = true;
+                        clearTimeout(tid);
+                        resolve(val);
+                    };
+                    const job = {
                         fen: fenStr,
                         mpv: {},
                         resolve: ({ mpv, bm }) => {
@@ -4103,12 +4121,35 @@
                             if (snap) {
                                 if (!state.gradeSnapshots) state.gradeSnapshots = {};
                                 state.gradeSnapshots[fenStr] = snap;
+                                const snapKeys = Object.keys(state.gradeSnapshots);
+                                if (snapKeys.length > 120) {
+                                    const victim = snapKeys.find(k => k !== state.lastSeenFEN && k !== fenStr) || snapKeys[0];
+                                    delete state.gradeSnapshots[victim];
+                                }
                             }
-                            resolve(snap);
+                            finish(snap);
                         }
                     };
-                    state.graderEngine.postMessage(`position fen ${fenStr}`);
-                    state.graderEngine.postMessage(`go depth ${targetD}`);
+                    const tid = setTimeout(() => {
+                        if (state._replayGraderJob === job) {
+                            state._replayGraderJob = null;
+                            state.graderSearching = false;
+                            try { state.graderEngine?.postMessage("stop"); } catch (_) {}
+                        }
+                        finish(null);
+                    }, 25000);
+                    state.graderSearching = true;
+                    state._replayGraderJob = job;
+                    try {
+                        state.graderEngine.postMessage(`position fen ${fenStr}`);
+                        state.graderEngine.postMessage(`go depth ${targetD}`);
+                    } catch (_) {
+                        if (state._replayGraderJob === job) {
+                            state._replayGraderJob = null;
+                            state.graderSearching = false;
+                        }
+                        finish(null);
+                    }
                 });
 
                 (async () => {
@@ -4402,7 +4443,7 @@
                             if (!mv) return `<div class="rp-mv-cell empty"></div>`;
                             const active = (pIdx === ply);
                             const gm = mv.grade ? (require("visuals/grade-promo-visuals.js").GRADE_META[mv.grade.code] || mv.grade) : null;
-                            const badge = gm ? `<span class="rp-mv-badge" style="background:${gm.color};" title="${gm.label}">${gradeBadgeInnerHtml(gm, 9)}</span>` : "";
+                            const badge = gm ? `<span class="rp-mv-badge" style="background:${gm.color};" title="${escapeHtml(gm.label || "")}">${gradeBadgeInnerHtml(gm, 9)}</span>` : "";
                             const tm = typeof mv.thinkMs === "number" ? `<span class="rp-mv-time">${this.fmtMs(mv.thinkMs)}</span>` : "";
                             return `<button type="button" class="rp-mv-cell ${active ? "active" : ""}" data-rply="${pIdx}"><span>${badge}<b>${escapeHtml(mv.san || mv.uci)}</b></span>${tm}</button>`;
                         };
@@ -4543,12 +4584,16 @@
                         this.stopReplay();
                         this.goToPly(Math.round(frac * state.replayGame.moves.length));
                     };
+                    if (this._curveMoveFn) window.removeEventListener("mousemove", this._curveMoveFn, true);
+                    if (this._curveUpFn) window.removeEventListener("mouseup", this._curveUpFn, true);
                     let curveDragging = false;
                     curve.onmousedown = (e) => { curveDragging = true; jumpFromClientX(e.clientX); };
                     const onCurveMove = (e) => { if (curveDragging) jumpFromClientX(e.clientX); };
                     const onCurveUp = () => { curveDragging = false; };
                     onCurveMove._sfOwn = true;
                     onCurveUp._sfOwn = true;
+                    this._curveMoveFn = onCurveMove;
+                    this._curveUpFn = onCurveUp;
                     window.addEventListener("mousemove", onCurveMove, true);
                     window.addEventListener("mouseup", onCurveUp, true);
                 }

@@ -332,7 +332,12 @@ const DEFAULT_SETTINGS = {
     musicShuffle: true,
     hiddenPanelItems: {},
 };
-const settings = { ...DEFAULT_SETTINGS };
+const settings = {
+    ...DEFAULT_SETTINGS,
+    openingToggles: { ...DEFAULT_SETTINGS.openingToggles },
+    customGrades: { ...DEFAULT_SETTINGS.customGrades },
+    hiddenPanelItems: { ...DEFAULT_SETTINGS.hiddenPanelItems }
+};
 
 Object.assign(exports, {
     state,

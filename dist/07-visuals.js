@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.3 — 07-visuals.js
+// BEST Cheat for Chess.com & Lichess v17.6.6 — 07-visuals.js
 // Visual Overlays, Simulated Cursor, Tactical Pins, Ghost Board, PV & Eval Bar
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -63,14 +63,16 @@
                     const cb = document.querySelector("chess-board, wc-chess-board");
                     state.board = (cb && cb.game) ? cb : (document.querySelector(CONFIG.BOARD_SEL) || cb);
                     if (state.board?.game?.markings) {
-                        state.board.game.markings.addOne({
-                            type: "arrow",
-                            tags: ["Arrows", id],
-                            data: {
-                                from: move.substring(0, 2),
-                                to: move.substring(2, 4)
-                            }
-                        });
+                        try {
+                            state.board.game.markings.addOne({
+                                type: "arrow",
+                                tags: ["Arrows", id],
+                                data: {
+                                    from: move.substring(0, 2),
+                                    to: move.substring(2, 4)
+                                }
+                            });
+                        } catch (_) {}
                     }
                     const vis = { id, move, type, interval: null, timeoutId: null, isFading: false, timerStarted: false, isNative: true };
                     state.visuals.push(vis);
@@ -95,7 +97,7 @@
                 if (!state.board || !state.board.isConnected) state.board = document.querySelector(CONFIG.BOARD_SEL);
                 if (!state.board) return;
                 const curFlip = String(isBoardFlipped(state.board));
-                const curKey = `${curFlip}|${settings.visualType}|${settings.highlightColor}|${settings.outlineWidth || 2}|${settings.arrowOpacity ?? 0.85}`;
+                const curKey = `${curFlip}|${settings.visualType}|${settings.highlightColor}|${settings.outlineWidth || 2}|${settings.arrowWidth || 15}|${settings.arrowOpacity ?? 0.85}`;
                 const cachedEls = Visuals._elMap[id];
                 if (cachedEls && cachedEls.length && cachedEls.every(el => el.isConnected && el.parentNode === state.board && el.dataset.visKey === curKey)) {
                     return;
@@ -170,24 +172,26 @@
                     const board = (state.board?.isConnected && state.board?.game) ? state.board : ((cb && cb.game) ? cb : document.querySelector(CONFIG.BOARD_SEL));
                     const mk = board?.game?.markings;
                     if (mk) {
-                        const from = vis?.move?.substring(0, 2);
-                        const to = vis?.move?.substring(2, 4);
-                        let cleared = false;
-                        if (typeof mk.getAll === "function" && typeof mk.removeOne === "function") {
-                            const mine = (mk.getAll() || []).filter(m =>
-                                m?.tags?.includes?.(id) ||
-                                (from && to && m?.type === "arrow" && m?.data?.from === from && m?.data?.to === to)
-                            );
-                            for (const m of mine) mk.removeOne(m.key ?? m);
-                            const stillThere = (mk.getAll() || []).some(m =>
-                                m?.tags?.includes?.(id) ||
-                                (from && to && m?.type === "arrow" && m?.data?.from === from && m?.data?.to === to)
-                            );
-                            cleared = !stillThere;
-                        }
-                        if (!cleared && typeof mk.removeAll === "function") {
-                            mk.removeAll();
-                        }
+                        try {
+                            const from = vis?.move?.substring(0, 2);
+                            const to = vis?.move?.substring(2, 4);
+                            let cleared = false;
+                            if (typeof mk.getAll === "function" && typeof mk.removeOne === "function") {
+                                const mine = (mk.getAll() || []).filter(m =>
+                                    m?.tags?.includes?.(id) ||
+                                    (from && to && m?.type === "arrow" && m?.data?.from === from && m?.data?.to === to)
+                                );
+                                for (const m of mine) mk.removeOne(m.key ?? m);
+                                const stillThere = (mk.getAll() || []).some(m =>
+                                    m?.tags?.includes?.(id) ||
+                                    (from && to && m?.type === "arrow" && m?.data?.from === from && m?.data?.to === to)
+                                );
+                                cleared = !stillThere;
+                            }
+                            if (!cleared && typeof mk.removeAll === "function") {
+                                mk.removeAll();
+                            }
+                        } catch (_) {}
                     }
                 }
             },
@@ -1865,7 +1869,7 @@
             const ux = segDx / segLen, uy = segDy / segLen;
             const endLineX = end.x - ux * headLen, endLineY = end.y - uy * headLen;
             const px = -uy, py = ux;
-            const baseOp = settings.arrowOpacity || 0.85;
+            const baseOp = settings.arrowOpacity ?? 0.85;
             const stepOp = Math.min(1, Math.max(0.32, baseOp * Math.max(0.55, 1 - (index - 1) * 0.08)));
             const ns = "http://www.w3.org/2000/svg";
             const svg = document.createElementNS(ns, "svg");
@@ -1929,7 +1933,7 @@
         function drawArrow(move, id, visKey = "") {
             state.board = document.querySelector(CONFIG.BOARD_SEL);
             if (!state.board) return;
-            const color = settings.highlightColor, opacity = settings.arrowOpacity || 0.85, width = settings.arrowWidth || 15;
+            const color = settings.highlightColor, opacity = settings.arrowOpacity ?? 0.85, width = settings.arrowWidth || 15;
             const isFlipped = isBoardFlipped(state.board);
             const from = move.substring(0, 2), to = move.substring(2, 4);
             const getCoords = (sq) => {
@@ -2433,7 +2437,7 @@
                     const from = c.move.slice(0, 2), to = c.move.slice(2, 4);
                     const arrowColor = (badgeMode === "rank") ? "#388bfd" : (meta?.color || (rankNum === 1 ? "#81b64c" : "#58a6ff"));
 
-                    const opacity = Math.min(1, Math.max(0.25, (settings.arrowOpacity || 0.85) * Math.max(0.58, 1 - (rankNum - 1) * 0.10)));
+                    const opacity = Math.min(1, Math.max(0.25, (settings.arrowOpacity ?? 0.85) * Math.max(0.58, 1 - (rankNum - 1) * 0.10)));
                     const scale = ((settings.arrowWidth || 15) / 15) * (rankNum === 1 ? 1 : Math.max(0.74, 0.88 - (rankNum - 2) * 0.04));
 
                     const start = getCoords(from), end = getCoords(to);
@@ -2750,16 +2754,35 @@
                     return bestU;
                 };
                 if (state.graderReady && state.graderEngine && !state.graderSearching && !state._replayGradingActive && !state._precomputeGraderJob) {
-                    state.graderSearching = true;
-                    state._precomputeGraderJob = {
-                        resolve: (res) => saveAndDraw(res?.move || pickHeuristic(), res?.pv || null),
+                    let done = false;
+                    const job = {
+                        resolve: (res) => {
+                            if (done) return;
+                            done = true;
+                            clearTimeout(tid);
+                            saveAndDraw(res?.move || pickHeuristic(), res?.pv || null);
+                        },
                         cp1: null, cp2: null, pv: null
                     };
+                    const tid = setTimeout(() => {
+                        if (done) return;
+                        done = true;
+                        if (state._precomputeGraderJob === job) {
+                            state._precomputeGraderJob = null;
+                            state.graderSearching = false;
+                            try { state.graderEngine?.postMessage("stop"); } catch (_) {}
+                        }
+                        saveAndDraw(pickHeuristic(), null);
+                    }, 3500);
+                    state.graderSearching = true;
+                    state._precomputeGraderJob = job;
                     try {
                         state.graderEngine.postMessage(`position fen ${fen}`);
                         state.graderEngine.postMessage(`go depth 10 searchmoves ${ucis.join(" ")}`);
                         return;
                     } catch (_) {
+                        done = true;
+                        clearTimeout(tid);
                         state.graderSearching = false;
                         state._precomputeGraderJob = null;
                     }
@@ -3312,12 +3335,12 @@
                 }
 
                 let percentage = 50, displayScore = '0.0';
-                if (mate !== null && mate !== undefined && mate !== 0) {
-                    const m = parseInt(mate, 10);
+                const m = (mate !== null && mate !== undefined && mate !== 0) ? parseInt(mate, 10) : NaN;
+                const ev = (evalScore !== null && evalScore !== undefined) ? parseFloat(evalScore) : NaN;
+                if (Number.isFinite(m) && m !== 0) {
                     displayScore = (Math.abs(m) >= 999 ? 'M0' : 'M' + Math.abs(m));
                     percentage = m > 0 ? 0 : 100;
-                } else if (evalScore !== null && evalScore !== undefined) {
-                    const ev = parseFloat(evalScore);
+                } else if (Number.isFinite(ev)) {
                     displayScore = Math.abs(ev) >= 10 ? Math.round(ev).toString() : ev.toFixed(1);
                     if (ev > 0 && displayScore !== '0.0') displayScore = '+' + displayScore;
                     percentage = 50 - (Math.atan(ev / 2.5) / (Math.PI / 2) * 50);

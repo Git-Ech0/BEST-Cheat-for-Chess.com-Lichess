@@ -254,11 +254,14 @@ function recoverLocalEngineCrash(errDetail) {
         return false;
     }
     if (/CompileError|magic word|expected magic|section \d+/i.test(String(errDetail || ""))) {
-        const badM = getEngineById(settings.localModelId || "sf19_lite");
+        const badM = getEngineById(getEffectiveLocalModelId());
         openCache((_, db) => {
             if (!db) return;
-            deleteCache(db, badM.cacheKey + "_wasm");
-            deleteCache(db, badM.cacheKey + "_js");
+            if (badM.format === "asmjs") deleteCache(db, badM.cacheKey);
+            else {
+                deleteCache(db, badM.cacheKey + "_wasm");
+                deleteCache(db, badM.cacheKey + "_js");
+            }
         });
     }
     const now = performance.now();
