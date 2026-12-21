@@ -253,17 +253,21 @@ function bindMainControls(shadow) {
     if (typeof state._destroyPanelControlsRo === "function") state._destroyPanelControlsRo();
     const panelControlsRo = new ResizeObserver((entries) => {
         if (state._panelResizeActive || state._uiDragging) return;
-        if (state._lastPanelResizeEndAt && (performance.now() - state._lastPanelResizeEndAt) < 220) return;
+        if (state._lastPanelResizeEndAt && (performance.now() - state._lastPanelResizeEndAt) < 400) return;
         const p = state.ui?.panel;
         if (!p || ["sf-startup-anim", "sf-panel-expand", "sf-hud-pop", "sf-preview-pop"].some((c) => p.classList.contains(c))) return;
-        const rect = entries?.[0]?.contentRect;
-        const curW = rect ? Math.round(rect.width) : 0;
-        const curH = rect ? Math.round(rect.height) : 0;
+        const entry = entries?.[0];
+        const bb = entry?.borderBoxSize;
+        const box = Array.isArray(bb) ? bb[0] : bb;
+        const rawW = Number(box?.inlineSize);
+        const rawH = Number(box?.blockSize);
+        const curW = Math.round((Number.isFinite(rawW) && rawW > 0) ? rawW : (p.offsetWidth || entry?.contentRect?.width || 0));
+        const curH = Math.round((Number.isFinite(rawH) && rawH > 0) ? rawH : (p.offsetHeight || entry?.contentRect?.height || 0));
         if (
             typeof state._lastPanelObsW === "number" &&
             typeof state._lastPanelObsH === "number" &&
-            Math.abs(state._lastPanelObsW - curW) <= 1 &&
-            Math.abs(state._lastPanelObsH - curH) <= 1
+            Math.abs(state._lastPanelObsW - curW) <= 2 &&
+            Math.abs(state._lastPanelObsH - curH) <= 2
         ) return;
         state._lastPanelObsW = curW;
         state._lastPanelObsH = curH;

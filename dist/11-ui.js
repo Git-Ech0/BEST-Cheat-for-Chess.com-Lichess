@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.7.2 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v17.7.3 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -316,18 +316,16 @@
     min-width: 0;
 }
 .ver-badge {
-    font-size: 9.5px;
+    font-size: 10px;
     font-weight: 700;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     color: var(--bot-t-sec);
     background: rgba(255, 255, 255, 0.06);
     border: 1px solid var(--bot-b);
     border-radius: 5px;
-    padding: 1px 4px;
+    padding: 1px 5px;
     line-height: 1.3;
-    max-width: 50px;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    flex-shrink: 0;
     white-space: nowrap;
     user-select: text;
 }
@@ -345,8 +343,8 @@
     gap: 4px;
 }
 #enginePanel[data-narrow="true"] .ver-badge {
-    max-width: 46px;
-    font-size: 9px;
+    font-size: 9.5px;
+    padding: 1px 4px;
 }
 #enginePanel[data-narrow="true"] #panelHeader .icon-hdr-btn {
     padding: 0 5px !important;
@@ -4864,12 +4862,24 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             syncPanelNarrowAttr(panel, w);
         }
 
+        function readBorderBoxSize(entry, el) {
+            const bb = entry?.borderBoxSize;
+            const box = Array.isArray(bb) ? bb[0] : bb;
+            const bw = Number(box?.inlineSize);
+            const bh = Number(box?.blockSize);
+            const w = (Number.isFinite(bw) && bw > 0) ? bw : (el?.offsetWidth || Number(entry?.contentRect?.width) || 0);
+            const h = (Number.isFinite(bh) && bh > 0) ? bh : (el?.offsetHeight || Number(entry?.contentRect?.height) || 0);
+            return { w, h };
+        }
+
         function syncPanelNarrowAttr(panel, widthOverride = null) {
             if (!panel) return;
             const w = Number.isFinite(widthOverride) ? widthOverride : parseStoredDimension(panel.style?.width);
             if (w !== null) {
+                const isNarrow = panel.getAttribute?.("data-narrow") === "true";
+                // 4px hysteresis deadband prevents layout ping-pong right at the 480px threshold.
                 if (w <= PANEL_RESIZE_CONFIG.narrowLayoutWidth) panel.setAttribute("data-narrow", "true");
-                else panel.removeAttribute("data-narrow");
+                else if (!isNarrow || w >= PANEL_RESIZE_CONFIG.narrowLayoutWidth + 4) panel.removeAttribute("data-narrow");
             }
         }
 
@@ -5313,14 +5323,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 const nowTs = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
                 const vp = getViewportFn();
                 const vpChanged = !lastAppliedVp || lastAppliedVp.width !== Math.round(vp.width) || lastAppliedVp.height !== Math.round(vp.height);
-                if (!vpChanged && lastResizeCommitAt && (nowTs - lastResizeCommitAt) < 220) return null;
+                if (!vpChanged && lastResizeCommitAt && (nowTs - lastResizeCommitAt) < 400) return null;
                 const raw = normalizeStartRect(panel.getBoundingClientRect());
                 const margin = getEffectiveLimits(vp).margin;
                 const overflows = raw && (
-                    raw.left < vp.left + margin - 1 ||
-                    raw.top < vp.top + margin - 1 ||
-                    raw.right > vp.left + vp.width - margin + 1 ||
-                    raw.bottom > vp.top + vp.height - margin + 1
+                    raw.left < vp.left + margin - 2 ||
+                    raw.top < vp.top + margin - 2 ||
+                    raw.right > vp.left + vp.width - margin + 2 ||
+                    raw.bottom > vp.top + vp.height - margin + 2
                 );
                 // Never rewrite live styles when ResizeObserver bounces and the panel already fits inside the viewport.
                 if (!vpChanged && raw && !overflows) return raw;
@@ -5352,8 +5362,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
             if (typeof ResizeObserver === "function") {
                 narrowObserver = new ResizeObserver((entries) => {
-                    if (destroyed || panel.classList?.contains("minified")) return;
-                    const w = entries?.[0]?.contentRect?.width;
+                    if (destroyed || activeResize || st._panelResizeActive || panel.classList?.contains("minified")) return;
+                    const { w } = readBorderBoxSize(entries?.[0], panel);
                     if (Number.isFinite(w) && w > 0) syncPanelNarrowAttr(panel, w);
                 });
                 try { narrowObserver.observe(panel); } catch (_) {}
@@ -7228,17 +7238,21 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (typeof state._destroyPanelControlsRo === "function") state._destroyPanelControlsRo();
             const panelControlsRo = new ResizeObserver((entries) => {
                 if (state._panelResizeActive || state._uiDragging) return;
-                if (state._lastPanelResizeEndAt && (performance.now() - state._lastPanelResizeEndAt) < 220) return;
+                if (state._lastPanelResizeEndAt && (performance.now() - state._lastPanelResizeEndAt) < 400) return;
                 const p = state.ui?.panel;
                 if (!p || ["sf-startup-anim", "sf-panel-expand", "sf-hud-pop", "sf-preview-pop"].some((c) => p.classList.contains(c))) return;
-                const rect = entries?.[0]?.contentRect;
-                const curW = rect ? Math.round(rect.width) : 0;
-                const curH = rect ? Math.round(rect.height) : 0;
+                const entry = entries?.[0];
+                const bb = entry?.borderBoxSize;
+                const box = Array.isArray(bb) ? bb[0] : bb;
+                const rawW = Number(box?.inlineSize);
+                const rawH = Number(box?.blockSize);
+                const curW = Math.round((Number.isFinite(rawW) && rawW > 0) ? rawW : (p.offsetWidth || entry?.contentRect?.width || 0));
+                const curH = Math.round((Number.isFinite(rawH) && rawH > 0) ? rawH : (p.offsetHeight || entry?.contentRect?.height || 0));
                 if (
                     typeof state._lastPanelObsW === "number" &&
                     typeof state._lastPanelObsH === "number" &&
-                    Math.abs(state._lastPanelObsW - curW) <= 1 &&
-                    Math.abs(state._lastPanelObsH - curH) <= 1
+                    Math.abs(state._lastPanelObsW - curW) <= 2 &&
+                    Math.abs(state._lastPanelObsH - curH) <= 2
                 ) return;
                 state._lastPanelObsW = curW;
                 state._lastPanelObsH = curH;

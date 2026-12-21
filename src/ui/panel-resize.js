@@ -438,12 +438,24 @@ function applyRectToPanel(panel, rect, menuPosition, viewport, useLiveCoords = f
     syncPanelNarrowAttr(panel, w);
 }
 
+function readBorderBoxSize(entry, el) {
+    const bb = entry?.borderBoxSize;
+    const box = Array.isArray(bb) ? bb[0] : bb;
+    const bw = Number(box?.inlineSize);
+    const bh = Number(box?.blockSize);
+    const w = (Number.isFinite(bw) && bw > 0) ? bw : (el?.offsetWidth || Number(entry?.contentRect?.width) || 0);
+    const h = (Number.isFinite(bh) && bh > 0) ? bh : (el?.offsetHeight || Number(entry?.contentRect?.height) || 0);
+    return { w, h };
+}
+
 function syncPanelNarrowAttr(panel, widthOverride = null) {
     if (!panel) return;
     const w = Number.isFinite(widthOverride) ? widthOverride : parseStoredDimension(panel.style?.width);
     if (w !== null) {
+        const isNarrow = panel.getAttribute?.("data-narrow") === "true";
+        // 4px hysteresis deadband prevents layout ping-pong right at the 480px threshold.
         if (w <= PANEL_RESIZE_CONFIG.narrowLayoutWidth) panel.setAttribute("data-narrow", "true");
-        else panel.removeAttribute("data-narrow");
+        else if (!isNarrow || w >= PANEL_RESIZE_CONFIG.narrowLayoutWidth + 4) panel.removeAttribute("data-narrow");
     }
 }
 
@@ -887,14 +899,14 @@ function initPanelResizer(panel, options = {}) {
         const nowTs = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
         const vp = getViewportFn();
         const vpChanged = !lastAppliedVp || lastAppliedVp.width !== Math.round(vp.width) || lastAppliedVp.height !== Math.round(vp.height);
-        if (!vpChanged && lastResizeCommitAt && (nowTs - lastResizeCommitAt) < 220) return null;
+        if (!vpChanged && lastResizeCommitAt && (nowTs - lastResizeCommitAt) < 400) return null;
         const raw = normalizeStartRect(panel.getBoundingClientRect());
         const margin = getEffectiveLimits(vp).margin;
         const overflows = raw && (
-            raw.left < vp.left + margin - 1 ||
-            raw.top < vp.top + margin - 1 ||
-            raw.right > vp.left + vp.width - margin + 1 ||
-            raw.bottom > vp.top + vp.height - margin + 1
+            raw.left < vp.left + margin - 2 ||
+            raw.top < vp.top + margin - 2 ||
+            raw.right > vp.left + vp.width - margin + 2 ||
+            raw.bottom > vp.top + vp.height - margin + 2
         );
         // Never rewrite live styles when ResizeObserver bounces and the panel already fits inside the viewport.
         if (!vpChanged && raw && !overflows) return raw;
@@ -926,8 +938,8 @@ function initPanelResizer(panel, options = {}) {
 
     if (typeof ResizeObserver === "function") {
         narrowObserver = new ResizeObserver((entries) => {
-            if (destroyed || panel.classList?.contains("minified")) return;
-            const w = entries?.[0]?.contentRect?.width;
+            if (destroyed || activeResize || st._panelResizeActive || panel.classList?.contains("minified")) return;
+            const { w } = readBorderBoxSize(entries?.[0], panel);
             if (Number.isFinite(w) && w > 0) syncPanelNarrowAttr(panel, w);
         });
         try { narrowObserver.observe(panel); } catch (_) {}
