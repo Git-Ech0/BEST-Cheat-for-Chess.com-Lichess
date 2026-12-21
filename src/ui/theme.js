@@ -544,10 +544,10 @@ function updateLocalSettingsUI(opts = {}) {
 
 
 const PANEL_LAYOUT_DEFAULTS = {
-    single: { w: "326px", h: "auto", minW: 320 },
-    double: { w: "560px", h: "auto", minW: 320 },
-    tabs:   { w: "328px", h: "auto", minW: 320 },
-    puzzle: { w: `${DEFAULT_WIDTH_BY_PROFILE.puzzle}px`, h: "auto", minW: 320 }
+    single: { w: "390px", h: "auto", minW: 390 },
+    double: { w: "560px", h: "auto", minW: 460 },
+    tabs:   { w: "390px", h: "auto", minW: 390 },
+    puzzle: { w: `${DEFAULT_WIDTH_BY_PROFILE.puzzle}px`, h: "auto", minW: 390 }
 };
 
 function getPanelMinWidth(fmt) {

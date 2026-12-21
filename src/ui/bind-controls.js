@@ -259,7 +259,12 @@ function bindMainControls(shadow) {
         const rect = entries?.[0]?.contentRect;
         const curW = rect ? Math.round(rect.width) : 0;
         const curH = rect ? Math.round(rect.height) : 0;
-        if (state._lastPanelObsW === curW && state._lastPanelObsH === curH) return;
+        if (
+            typeof state._lastPanelObsW === "number" &&
+            typeof state._lastPanelObsH === "number" &&
+            Math.abs(state._lastPanelObsW - curW) <= 1 &&
+            Math.abs(state._lastPanelObsH - curH) <= 1
+        ) return;
         state._lastPanelObsW = curW;
         state._lastPanelObsH = curH;
         scheduleEnforceBounds();

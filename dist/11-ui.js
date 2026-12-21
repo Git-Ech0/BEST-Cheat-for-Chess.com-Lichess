@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.7.1 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v17.7.2 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -84,12 +84,12 @@
     border-radius: 14px;
     backdrop-filter: blur(10px);
     contain: layout style;
-    container-type: inline-size;
-    container-name: sf-engine-panel;
 }
-#enginePanel.sf-resizing {
+#enginePanel.sf-resizing,
+#enginePanel.sf-resizing * {
     user-select: none !important;
     transition: none !important;
+    animation: none !important;
 }
 #enginePanel.sf-resizing #panelContent {
     pointer-events: none;
@@ -116,8 +116,11 @@
     border-radius: 0;
     background: transparent !important;
     box-shadow: none;
+    box-sizing: border-box;
     pointer-events: auto;
     touch-action: none;
+    transition: none !important;
+    transform: none !important;
     opacity: 0;
     z-index: 26;
 }
@@ -128,22 +131,22 @@
     outline: 2px solid var(--adv-accent, #58a6ff);
     outline-offset: -2px;
 }
-.sf-panel-resize-handle[data-resize="n"]  { top: 0; left: 14px; right: 14px; height: 5px; cursor: ns-resize; }
-.sf-panel-resize-handle[data-resize="s"]  { bottom: 0; left: 14px; right: 14px; height: 6px; cursor: ns-resize; }
-.sf-panel-resize-handle[data-resize="e"]  { right: 0; top: 14px; bottom: 14px; width: 6px; cursor: ew-resize; }
-.sf-panel-resize-handle[data-resize="w"]  { left: 0; top: 14px; bottom: 14px; width: 6px; cursor: ew-resize; }
-.sf-panel-resize-handle[data-resize="ne"] { top: 0; right: 0; width: 12px; height: 12px; cursor: nesw-resize; }
-.sf-panel-resize-handle[data-resize="nw"] { top: 0; left: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+.sf-panel-resize-handle[data-resize="n"]  { top: 0; left: 16px; right: 16px; height: 7px; cursor: ns-resize; }
+.sf-panel-resize-handle[data-resize="s"]  { bottom: 0; left: 16px; right: 16px; height: 7px; cursor: ns-resize; }
+.sf-panel-resize-handle[data-resize="e"]  { right: 0; top: 16px; bottom: 16px; width: 8px; cursor: ew-resize; }
+.sf-panel-resize-handle[data-resize="w"]  { left: 0; top: 16px; bottom: 16px; width: 8px; cursor: ew-resize; }
+.sf-panel-resize-handle[data-resize="ne"] { top: 0; right: 0; width: 14px; height: 14px; cursor: nesw-resize; }
+.sf-panel-resize-handle[data-resize="nw"] { top: 0; left: 0; width: 14px; height: 14px; cursor: nwse-resize; }
 .sf-panel-resize-handle[data-resize="se"] {
     bottom: 0;
     right: 0;
-    width: 14px;
-    height: 14px;
+    width: 16px;
+    height: 16px;
     cursor: nwse-resize;
     opacity: 0.55;
     background: linear-gradient(135deg, transparent 52%, rgba(255,255,255,0.4) 52%, rgba(255,255,255,0.4) 62%, transparent 62%, transparent 74%, rgba(255,255,255,0.4) 74%, rgba(255,255,255,0.4) 84%, transparent 84%) !important;
 }
-.sf-panel-resize-handle[data-resize="sw"] { bottom: 0; left: 0; width: 12px; height: 12px; cursor: nesw-resize; }
+.sf-panel-resize-handle[data-resize="sw"] { bottom: 0; left: 0; width: 14px; height: 14px; cursor: nesw-resize; }
 
 
 #enginePanel.ui-hidden {
@@ -288,41 +291,41 @@
     background: linear-gradient(180deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0.01) 100%);
     border-bottom: 1px solid var(--bot-b);
     color: var(--bot-t);
-    padding: 7px 12px 6px 12px;
+    padding: 7px 10px 6px 10px;
     font-weight: 600;
     font-size: 12.5px;
     letter-spacing: 0.03em;
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     justify-content: space-between;
     align-items: center;
-    gap: 4px 6px;
+    gap: 6px;
     cursor: move;
     min-height: 38px;
     height: auto;
     flex-shrink: 0;
+    overflow: hidden;
     user-select: none;
     touch-action: none;
 }
 #panelHeader .header-left {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     flex-shrink: 0;
     min-width: 0;
-    max-width: 100%;
 }
 .ver-badge {
-    font-size: 10px;
+    font-size: 9.5px;
     font-weight: 700;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     color: var(--bot-t-sec);
     background: rgba(255, 255, 255, 0.06);
     border: 1px solid var(--bot-b);
     border-radius: 5px;
-    padding: 1px 5px;
+    padding: 1px 4px;
     line-height: 1.3;
-    max-width: 56px;
+    max-width: 50px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -330,19 +333,26 @@
 }
 #panelHeader .header-right {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     justify-content: flex-end;
     align-items: center;
-    gap: 4px;
-    flex: 1 1 auto;
+    gap: 3px;
+    flex: 0 1 auto;
     min-width: 0;
-    max-width: 100%;
+}
+#enginePanel[data-narrow="true"] #panelHeader {
+    padding: 7px 9px 6px 9px;
+    gap: 4px;
+}
+#enginePanel[data-narrow="true"] .ver-badge {
+    max-width: 46px;
+    font-size: 9px;
 }
 #enginePanel[data-narrow="true"] #panelHeader .icon-hdr-btn {
-    padding: 0 6px !important;
-    font-size: 10.5px;
+    padding: 0 5px !important;
+    font-size: 10px;
     height: 22px;
-    min-width: 24px;
+    min-width: 22px;
 }
 .engine-live-dot {
     width: 8px; height: 8px; border-radius: 50%;
@@ -1827,8 +1837,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     }
     #hudChevron { width: 24px; height: 24px; }
     #panelHeader {
-        padding: 10px 12px 7px 12px;
-        gap: 5px 6px;
+        padding: 8px 10px 6px 10px;
+        gap: 4px;
     }
     #panelContent {
         padding: 10px 16px 14px 16px;
@@ -4016,10 +4026,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
 
         const PANEL_LAYOUT_DEFAULTS = {
-            single: { w: "326px", h: "auto", minW: 320 },
-            double: { w: "560px", h: "auto", minW: 320 },
-            tabs:   { w: "328px", h: "auto", minW: 320 },
-            puzzle: { w: `${DEFAULT_WIDTH_BY_PROFILE.puzzle}px`, h: "auto", minW: 320 }
+            single: { w: "390px", h: "auto", minW: 390 },
+            double: { w: "560px", h: "auto", minW: 460 },
+            tabs:   { w: "390px", h: "auto", minW: 390 },
+            puzzle: { w: `${DEFAULT_WIDTH_BY_PROFILE.puzzle}px`, h: "auto", minW: 390 }
         };
 
         function getPanelMinWidth(fmt) {
@@ -4447,9 +4457,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         });
 
         const DEFAULT_WIDTH_BY_PROFILE = Object.freeze({
-            single: 326,
+            single: 390,
             double: 560,
-            tabs: 328,
+            tabs: 390,
             puzzle: PANEL_RESIZE_CONFIG.defaultWidth
         });
 
@@ -4493,8 +4503,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const isPinchZoomed = Number.isFinite(vvScale) && Math.abs(vvScale - 1) > 0.05;
             const layoutW = Number(docEl?.clientWidth || wObj?.innerWidth || 0);
             const layoutH = Number(docEl?.clientHeight || wObj?.innerHeight || 0);
-            const rawW = isPinchZoomed ? layoutW : Number(vv?.width || layoutW);
-            const rawH = isPinchZoomed ? layoutH : Number(vv?.height || layoutH);
+            // position: fixed anchors against the layout viewport (excluding scrollbars differently than visualViewport).
+            const rawW = (isPinchZoomed || layoutW > 0) ? layoutW : Number(vv?.width || layoutW);
+            const rawH = (isPinchZoomed || layoutH > 0) ? layoutH : Number(vv?.height || layoutH);
             return {
                 left: 0,
                 top: 0,
@@ -4623,7 +4634,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const effVp = getViewportRect(viewport);
             const isDesktop = effVp.width > 640;
             return {
-                minWidth: (profile === "double" && isDesktop) ? 460 : PANEL_RESIZE_CONFIG.minWidth,
+                minWidth: !isDesktop ? PANEL_RESIZE_CONFIG.minWidth : (profile === "double" ? 460 : 390),
                 minHeight: (isDesktop && effVp.height >= 540) ? 360 : PANEL_RESIZE_CONFIG.minHeight
             };
         }
@@ -4955,6 +4966,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const committedDimensionsByProfile = new Map();
             let lastAppliedVp = null;
             let lastResizeCommitAt = 0;
+            let lastPointerMoveAt = 0;
 
             const captureExpandedDimensions = () => {
                 if (destroyed || panel.classList?.contains("minified")) return null;
@@ -5012,6 +5024,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     win.removeEventListener("pointermove", onPointerMove, true);
                     win.removeEventListener("pointerup", onPointerUp, true);
                     win.removeEventListener("pointercancel", onPointerCancel, true);
+                    win.removeEventListener("mousemove", onMouseMoveFallback, true);
+                    win.removeEventListener("mouseup", onMouseUpFallback, true);
                     win.removeEventListener("blur", onWindowBlur, true);
                     win.removeEventListener("pagehide", onPageHide, true);
                 }
@@ -5057,6 +5071,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (ctx.hasMoved || !commit) {
                     applyRectToPanel(panel, finalRect, ctx.menuPosition, vp, false, { autoHeight: keepAutoH, limitOpts });
                     lastAppliedVp = { width: Math.round(vp.width), height: Math.round(vp.height) };
+                    st._lastPanelObsW = Math.round(finalRect.width);
+                    st._lastPanelObsH = Math.round(finalRect.height);
                 }
                 if (shouldCommit && rectsDiffer(ctx.startRect, finalRect)) {
                     committedDimensionsByProfile.set(ctx.profile, {
@@ -5082,6 +5098,25 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     finishResize(true, { x, y });
                     return;
                 }
+                lastPointerMoveAt = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+                if (Math.abs(x - activeResize.startPoint.x) >= 1 || Math.abs(y - activeResize.startPoint.y) >= 1) {
+                    activeResize.hasMoved = true;
+                }
+                activeResize.latestPoint = { x, y };
+                scheduleFrame();
+            };
+
+            const onMouseMoveFallback = (event) => {
+                if (!activeResize || destroyed) return;
+                const nowTs = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+                if (lastPointerMoveAt && (nowTs - lastPointerMoveAt) < 28) return;
+                const x = Number(event.clientX);
+                const y = Number(event.clientY);
+                if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+                if (event.buttons === 0) {
+                    finishResize(true, { x, y });
+                    return;
+                }
                 if (Math.abs(x - activeResize.startPoint.x) >= 1 || Math.abs(y - activeResize.startPoint.y) >= 1) {
                     activeResize.hasMoved = true;
                 }
@@ -5092,6 +5127,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const onPointerUp = (event) => {
                 if (!activeResize || destroyed) return;
                 if (event.pointerId !== undefined && event.pointerId !== activeResize.pointerId) return;
+                const pt = (Number.isFinite(Number(event.clientX)) && Number.isFinite(Number(event.clientY)))
+                    ? { x: Number(event.clientX), y: Number(event.clientY) }
+                    : activeResize.latestPoint;
+                finishResize(true, pt);
+            };
+
+            const onMouseUpFallback = (event) => {
+                if (!activeResize || destroyed) return;
                 const pt = (Number.isFinite(Number(event.clientX)) && Number.isFinite(Number(event.clientY)))
                     ? { x: Number(event.clientX), y: Number(event.clientY) }
                     : activeResize.latestPoint;
@@ -5113,7 +5156,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             };
 
             const onWindowBlur = () => {
-                if (activeResize) finishResize(false);
+                // Commit progress on focus loss (e.g., ads/iframes stealing focus) instead of snapping back.
+                if (activeResize) finishResize(true);
             };
 
             const onPageHide = () => {
@@ -5174,16 +5218,19 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     latestPoint: { x: sx, y: sy }
                 };
 
+                lastPointerMoveAt = 0;
                 handle.addEventListener("lostpointercapture", onLostCapture);
                 if (win) {
                     win.addEventListener("pointermove", onPointerMove, true);
                     win.addEventListener("pointerup", onPointerUp, true);
                     win.addEventListener("pointercancel", onPointerCancel, true);
+                    win.addEventListener("mousemove", onMouseMoveFallback, true);
+                    win.addEventListener("mouseup", onMouseUpFallback, true);
                     win.addEventListener("blur", onWindowBlur, true);
                     win.addEventListener("pagehide", onPageHide, true);
                 }
-                st._activePanelResizeMove = onPointerMove;
-                st._activePanelResizeEnd = onPointerUp;
+                st._activePanelResizeMove = (ev) => (ev?.type === "mousemove" ? onMouseMoveFallback(ev) : onPointerMove(ev));
+                st._activePanelResizeEnd = (ev) => (ev?.type === "mouseup" ? onMouseUpFallback(ev) : onPointerUp(ev));
                 st._activePanelResizeCancel = onPointerCancel;
             };
 
@@ -5221,8 +5268,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             };
 
             for (const direction of PANEL_RESIZE_DIRECTIONS) {
-                const handle = doc.createElement("button");
-                handle.type = "button";
+                // Use div separators (not <button>) so button:active transforms/transitions never shrink handles mid-drag.
+                const handle = doc.createElement("div");
+                handle.setAttribute("role", "separator");
+                handle.tabIndex = 0;
                 handle.className = "sf-panel-resize-handle";
                 handle.dataset.resize = direction;
                 const lbl = translateLabel(`resizeHandle_${direction}`, PANEL_RESIZE_FALLBACK_LABELS[direction], tFn);
@@ -7185,7 +7234,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 const rect = entries?.[0]?.contentRect;
                 const curW = rect ? Math.round(rect.width) : 0;
                 const curH = rect ? Math.round(rect.height) : 0;
-                if (state._lastPanelObsW === curW && state._lastPanelObsH === curH) return;
+                if (
+                    typeof state._lastPanelObsW === "number" &&
+                    typeof state._lastPanelObsH === "number" &&
+                    Math.abs(state._lastPanelObsW - curW) <= 1 &&
+                    Math.abs(state._lastPanelObsH - curH) <= 1
+                ) return;
                 state._lastPanelObsW = curW;
                 state._lastPanelObsH = curH;
                 scheduleEnforceBounds();

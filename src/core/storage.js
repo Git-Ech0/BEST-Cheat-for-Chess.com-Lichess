@@ -51,20 +51,20 @@ const SITE_UI_DEFAULTS = {
     cc: {
         menuPosition: "top-right",
         panel: {
-            single: { w: "326px", h: "auto", minW: 320 },
-            double: { w: "560px", h: "auto", minW: 320 },
-            tabs:   { w: "328px", h: "auto", minW: 320 },
-            puzzle: { w: "438px", h: "auto", minW: 320 }
+            single: { w: "390px", h: "auto", minW: 390 },
+            double: { w: "560px", h: "auto", minW: 460 },
+            tabs:   { w: "390px", h: "auto", minW: 390 },
+            puzzle: { w: "438px", h: "auto", minW: 390 }
         },
         tally: { w: "276px", h: "auto", minW: 240, minH: 180, x: "auto", y: 64, right: 340 }
     },
     cg: {
         menuPosition: "top-right",
         panel: {
-            single: { w: "326px", h: "auto", minW: 320 },
-            double: { w: "560px", h: "auto", minW: 320 },
-            tabs:   { w: "328px", h: "auto", minW: 320 },
-            puzzle: { w: "438px", h: "auto", minW: 320 }
+            single: { w: "390px", h: "auto", minW: 390 },
+            double: { w: "560px", h: "auto", minW: 460 },
+            tabs:   { w: "390px", h: "auto", minW: 390 },
+            puzzle: { w: "438px", h: "auto", minW: 390 }
         },
         tally: { w: "276px", h: "auto", minW: 240, minH: 180, x: "auto", y: 64, right: 340 }
     }

@@ -31,9 +31,9 @@ const PANEL_RESIZE_FALLBACK_LABELS = Object.freeze({
 });
 
 const DEFAULT_WIDTH_BY_PROFILE = Object.freeze({
-    single: 326,
+    single: 390,
     double: 560,
-    tabs: 328,
+    tabs: 390,
     puzzle: PANEL_RESIZE_CONFIG.defaultWidth
 });
 
@@ -77,8 +77,9 @@ function getViewportRect(vpOverride = null, winObj = null) {
     const isPinchZoomed = Number.isFinite(vvScale) && Math.abs(vvScale - 1) > 0.05;
     const layoutW = Number(docEl?.clientWidth || wObj?.innerWidth || 0);
     const layoutH = Number(docEl?.clientHeight || wObj?.innerHeight || 0);
-    const rawW = isPinchZoomed ? layoutW : Number(vv?.width || layoutW);
-    const rawH = isPinchZoomed ? layoutH : Number(vv?.height || layoutH);
+    // position: fixed anchors against the layout viewport (excluding scrollbars differently than visualViewport).
+    const rawW = (isPinchZoomed || layoutW > 0) ? layoutW : Number(vv?.width || layoutW);
+    const rawH = (isPinchZoomed || layoutH > 0) ? layoutH : Number(vv?.height || layoutH);
     return {
         left: 0,
         top: 0,
@@ -207,7 +208,7 @@ function getProfileLimitOpts(viewport = null, profile = null) {
     const effVp = getViewportRect(viewport);
     const isDesktop = effVp.width > 640;
     return {
-        minWidth: (profile === "double" && isDesktop) ? 460 : PANEL_RESIZE_CONFIG.minWidth,
+        minWidth: !isDesktop ? PANEL_RESIZE_CONFIG.minWidth : (profile === "double" ? 460 : 390),
         minHeight: (isDesktop && effVp.height >= 540) ? 360 : PANEL_RESIZE_CONFIG.minHeight
     };
 }
@@ -539,6 +540,7 @@ function initPanelResizer(panel, options = {}) {
     const committedDimensionsByProfile = new Map();
     let lastAppliedVp = null;
     let lastResizeCommitAt = 0;
+    let lastPointerMoveAt = 0;
 
     const captureExpandedDimensions = () => {
         if (destroyed || panel.classList?.contains("minified")) return null;
@@ -596,6 +598,8 @@ function initPanelResizer(panel, options = {}) {
             win.removeEventListener("pointermove", onPointerMove, true);
             win.removeEventListener("pointerup", onPointerUp, true);
             win.removeEventListener("pointercancel", onPointerCancel, true);
+            win.removeEventListener("mousemove", onMouseMoveFallback, true);
+            win.removeEventListener("mouseup", onMouseUpFallback, true);
             win.removeEventListener("blur", onWindowBlur, true);
             win.removeEventListener("pagehide", onPageHide, true);
         }
@@ -641,6 +645,8 @@ function initPanelResizer(panel, options = {}) {
         if (ctx.hasMoved || !commit) {
             applyRectToPanel(panel, finalRect, ctx.menuPosition, vp, false, { autoHeight: keepAutoH, limitOpts });
             lastAppliedVp = { width: Math.round(vp.width), height: Math.round(vp.height) };
+            st._lastPanelObsW = Math.round(finalRect.width);
+            st._lastPanelObsH = Math.round(finalRect.height);
         }
         if (shouldCommit && rectsDiffer(ctx.startRect, finalRect)) {
             committedDimensionsByProfile.set(ctx.profile, {
@@ -666,6 +672,25 @@ function initPanelResizer(panel, options = {}) {
             finishResize(true, { x, y });
             return;
         }
+        lastPointerMoveAt = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+        if (Math.abs(x - activeResize.startPoint.x) >= 1 || Math.abs(y - activeResize.startPoint.y) >= 1) {
+            activeResize.hasMoved = true;
+        }
+        activeResize.latestPoint = { x, y };
+        scheduleFrame();
+    };
+
+    const onMouseMoveFallback = (event) => {
+        if (!activeResize || destroyed) return;
+        const nowTs = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+        if (lastPointerMoveAt && (nowTs - lastPointerMoveAt) < 28) return;
+        const x = Number(event.clientX);
+        const y = Number(event.clientY);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+        if (event.buttons === 0) {
+            finishResize(true, { x, y });
+            return;
+        }
         if (Math.abs(x - activeResize.startPoint.x) >= 1 || Math.abs(y - activeResize.startPoint.y) >= 1) {
             activeResize.hasMoved = true;
         }
@@ -676,6 +701,14 @@ function initPanelResizer(panel, options = {}) {
     const onPointerUp = (event) => {
         if (!activeResize || destroyed) return;
         if (event.pointerId !== undefined && event.pointerId !== activeResize.pointerId) return;
+        const pt = (Number.isFinite(Number(event.clientX)) && Number.isFinite(Number(event.clientY)))
+            ? { x: Number(event.clientX), y: Number(event.clientY) }
+            : activeResize.latestPoint;
+        finishResize(true, pt);
+    };
+
+    const onMouseUpFallback = (event) => {
+        if (!activeResize || destroyed) return;
         const pt = (Number.isFinite(Number(event.clientX)) && Number.isFinite(Number(event.clientY)))
             ? { x: Number(event.clientX), y: Number(event.clientY) }
             : activeResize.latestPoint;
@@ -697,7 +730,8 @@ function initPanelResizer(panel, options = {}) {
     };
 
     const onWindowBlur = () => {
-        if (activeResize) finishResize(false);
+        // Commit progress on focus loss (e.g., ads/iframes stealing focus) instead of snapping back.
+        if (activeResize) finishResize(true);
     };
 
     const onPageHide = () => {
@@ -758,16 +792,19 @@ function initPanelResizer(panel, options = {}) {
             latestPoint: { x: sx, y: sy }
         };
 
+        lastPointerMoveAt = 0;
         handle.addEventListener("lostpointercapture", onLostCapture);
         if (win) {
             win.addEventListener("pointermove", onPointerMove, true);
             win.addEventListener("pointerup", onPointerUp, true);
             win.addEventListener("pointercancel", onPointerCancel, true);
+            win.addEventListener("mousemove", onMouseMoveFallback, true);
+            win.addEventListener("mouseup", onMouseUpFallback, true);
             win.addEventListener("blur", onWindowBlur, true);
             win.addEventListener("pagehide", onPageHide, true);
         }
-        st._activePanelResizeMove = onPointerMove;
-        st._activePanelResizeEnd = onPointerUp;
+        st._activePanelResizeMove = (ev) => (ev?.type === "mousemove" ? onMouseMoveFallback(ev) : onPointerMove(ev));
+        st._activePanelResizeEnd = (ev) => (ev?.type === "mouseup" ? onMouseUpFallback(ev) : onPointerUp(ev));
         st._activePanelResizeCancel = onPointerCancel;
     };
 
@@ -805,8 +842,10 @@ function initPanelResizer(panel, options = {}) {
     };
 
     for (const direction of PANEL_RESIZE_DIRECTIONS) {
-        const handle = doc.createElement("button");
-        handle.type = "button";
+        // Use div separators (not <button>) so button:active transforms/transitions never shrink handles mid-drag.
+        const handle = doc.createElement("div");
+        handle.setAttribute("role", "separator");
+        handle.tabIndex = 0;
         handle.className = "sf-panel-resize-handle";
         handle.dataset.resize = direction;
         const lbl = translateLabel(`resizeHandle_${direction}`, PANEL_RESIZE_FALLBACK_LABELS[direction], tFn);

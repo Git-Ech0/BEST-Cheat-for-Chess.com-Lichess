@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.7.1 — 12-main.js
+// BEST Cheat for Chess.com & Lichess v17.7.2 — 12-main.js
 // Main Tick Loop, Input Capture, Live Presence & Bootstrap Entrypoint
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -1237,9 +1237,9 @@
                 if (state._shadowMount && ev.target === state._shadowMount) return;
                 if (!isSimMouseOn() || !isLiveGameActive()) return;
                 if (state._panelResizeActive) {
-                    if (ev.type === "pointermove" && typeof state._activePanelResizeMove === "function") {
+                    if ((ev.type === "pointermove" || ev.type === "mousemove") && typeof state._activePanelResizeMove === "function") {
                         state._activePanelResizeMove(ev);
-                    } else if (ev.type === "pointerup" && typeof state._activePanelResizeEnd === "function") {
+                    } else if ((ev.type === "pointerup" || ev.type === "mouseup") && typeof state._activePanelResizeEnd === "function") {
                         state._activePanelResizeEnd(ev);
                     } else if (ev.type === "pointercancel" && typeof state._activePanelResizeCancel === "function") {
                         state._activePanelResizeCancel(ev);
