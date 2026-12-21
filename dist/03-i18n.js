@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.7 — 03-i18n.js
+// BEST Cheat for Chess.com & Lichess v17.6.8 — 03-i18n.js
 // Localization Dictionaries (11 Languages) & Translation Helpers
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================

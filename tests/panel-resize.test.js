@@ -279,10 +279,10 @@ test("initPanelResizer wires 8 handles, pointer drag/commit/cancel, keyboard, na
 
 test("styles.css removes native panel resize and puzzle width/height locks", () => {
   const css = fs.readFileSync(path.join(REPO_ROOT, "src/ui/styles.css"), "utf8");
-  const panelBlock = css.match(/#enginePanel\s*\{[\s\S]*?\}/)?.[0] || "";
+  const panelBlock = css.match(/#enginePanel\s*\{[\s\S]*?\n\}/)?.[0] || "";
   assert.match(panelBlock, /resize:\s*none;/);
 
-  const pzBlock = css.match(/#enginePanel\[data-mode="puzzle"\]\[data-layout\]:not\(\.minified\)\s*\{[\s\S]*?\}/)?.[0] || "";
+  const pzBlock = css.match(/#enginePanel\[data-mode="puzzle"\]\[data-layout\]:not\(\.minified\)\s*\{[\s\S]*?\n\}/)?.[0] || "";
   assert.ok(pzBlock.length > 0);
   assert.doesNotMatch(pzBlock, /width:\s*326px\s*!important/);
   assert.doesNotMatch(pzBlock, /height:\s*auto\s*!important/);
