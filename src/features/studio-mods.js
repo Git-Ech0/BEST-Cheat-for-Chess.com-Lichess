@@ -9,37 +9,37 @@ const getActiveBoardEl = (...args) => require("../automation/hover-premove.js").
 const REALISTIC_MOUSE_PRESETS = {
     win11: {
         label: "Windows 11",
-        mmShape: "arrow", mmSize: 20, mmColor: "#ffffff", mmStroke: "#0d1117", mmOpacity: 100,
+        mmShape: "arrow", mmSize: 22, mmColor: "#ffffff", mmStroke: "#000000", mmOpacity: 100,
         mmRingEnabled: false, mmTrailEnabled: false, mmClickRipple: false,
         mmSpeedMult: 1.02, mmArcMult: 1.05, mmHandedness: "right", mmOvershootRate: 44, mmTremorMult: 0.95, mmDwellMult: 0.98, mmIdleFreq: "normal", mmPreAimRate: 74, mmAttemptMult: 1.0, mmZigZag: 0
     },
     win_dark: {
         label: "Windows Dark",
-        mmShape: "win_dark", mmSize: 20, mmColor: "#111318", mmStroke: "#f8fafc", mmOpacity: 100,
+        mmShape: "win_dark", mmSize: 22, mmColor: "#0a0a0c", mmStroke: "#ffffff", mmOpacity: 100,
         mmRingEnabled: false, mmTrailEnabled: false, mmClickRipple: false,
         mmSpeedMult: 1.04, mmArcMult: 1.0, mmHandedness: "right", mmOvershootRate: 42, mmTremorMult: 0.9, mmDwellMult: 0.95, mmIdleFreq: "normal", mmPreAimRate: 72, mmAttemptMult: 0.95, mmZigZag: 0
     },
     macos: {
         label: "macOS Pointer",
-        mmShape: "mac", mmSize: 20, mmColor: "#0a0a0a", mmStroke: "#ffffff", mmOpacity: 100,
+        mmShape: "mac", mmSize: 22, mmColor: "#000000", mmStroke: "#ffffff", mmOpacity: 100,
         mmRingEnabled: false, mmTrailEnabled: false, mmClickRipple: false,
         mmSpeedMult: 0.98, mmArcMult: 1.12, mmHandedness: "right", mmOvershootRate: 46, mmTremorMult: 0.92, mmDwellMult: 1.04, mmIdleFreq: "normal", mmPreAimRate: 72, mmAttemptMult: 1.0, mmZigZag: 0
     },
     macos_light: {
         label: "macOS Light",
-        mmShape: "mac", mmSize: 20, mmColor: "#f8fafc", mmStroke: "#0f172a", mmOpacity: 100,
+        mmShape: "mac", mmSize: 22, mmColor: "#ffffff", mmStroke: "#111827", mmOpacity: 100,
         mmRingEnabled: false, mmTrailEnabled: false, mmClickRipple: false,
         mmSpeedMult: 0.96, mmArcMult: 1.15, mmHandedness: "right", mmOvershootRate: 48, mmTremorMult: 1.0, mmDwellMult: 1.06, mmIdleFreq: "normal", mmPreAimRate: 70, mmAttemptMult: 1.05, mmZigZag: 0
     },
     linux_adwaita: {
         label: "Linux (Adwaita)",
-        mmShape: "linux_adwaita", mmSize: 22, mmColor: "#1f2428", mmStroke: "#ffffff", mmOpacity: 100,
+        mmShape: "linux_adwaita", mmSize: 23, mmColor: "#141414", mmStroke: "#ffffff", mmOpacity: 100,
         mmRingEnabled: false, mmTrailEnabled: false, mmClickRipple: false,
         mmSpeedMult: 1.0, mmArcMult: 0.96, mmHandedness: "neutral", mmOvershootRate: 40, mmTremorMult: 0.88, mmDwellMult: 0.96, mmIdleFreq: "normal", mmPreAimRate: 75, mmAttemptMult: 0.9, mmZigZag: 0
     },
     chromeos: {
         label: "ChromeOS",
-        mmShape: "chromeos", mmSize: 20, mmColor: "#111827", mmStroke: "#ffffff", mmOpacity: 100,
+        mmShape: "chromeos", mmSize: 21, mmColor: "#111111", mmStroke: "#ffffff", mmOpacity: 100,
         mmRingEnabled: false, mmTrailEnabled: false, mmClickRipple: false,
         mmSpeedMult: 1.08, mmArcMult: 0.94, mmHandedness: "right", mmOvershootRate: 38, mmTremorMult: 0.85, mmDwellMult: 0.92, mmIdleFreq: "low", mmPreAimRate: 76, mmAttemptMult: 0.85, mmZigZag: 0
     },
@@ -345,11 +345,13 @@ const MouseMods = {
         if (shape === "dot") return `<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="7.5" fill="${col}" stroke="${stroke}" stroke-width="2.4"/></svg>`;
         if (shape === "ring") return `<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" stroke="${stroke}" stroke-width="4"/><circle cx="12" cy="12" r="8" stroke="${col}" stroke-width="2.2"/><circle cx="12" cy="12" r="2.2" fill="${col}"/></svg>`;
         if (shape === "hand") return `<svg viewBox="0 0 24 24" fill="none"><path d="M10 11V4.5a1.5 1.5 0 0 1 3 0V11m0-3.5a1.5 1.5 0 0 1 3 0V12m0-2.5a1.5 1.5 0 0 1 3 0v5.5a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-5.2-3L4.8 13.8a1.5 1.5 0 0 1 2.5-1.6L10 14.5V11z" fill="${col}" stroke="${stroke}" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
-        if (shape === "mac") return `<svg viewBox="0 0 24 24" fill="none"><path d="M4 2L17.5 14.5L11 15L14 21.5L11.5 22.6L8.5 16L4 20V2Z" fill="${col}" stroke="${stroke}" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
-        if (shape === "win_dark") return `<svg viewBox="0 0 24 24" fill="none"><path d="M2.5 1.5L17.5 11.8L10.2 13.0L13.8 20.4L11.2 21.6L7.6 14.3L2.5 18.8V1.5Z" fill="${col}" stroke="${stroke}" stroke-width="1.7" stroke-linejoin="round"/></svg>`;
-        if (shape === "linux_adwaita") return `<svg viewBox="0 0 24 24" fill="none"><path d="M3 2L18 12.2L11.2 13.2L14.2 19.6L11.5 20.8L8.6 14.6L3 19.2V2Z" fill="${col}" stroke="${stroke}" stroke-width="1.9" stroke-linejoin="round"/></svg>`;
-        if (shape === "chromeos") return `<svg viewBox="0 0 24 24" fill="none"><path d="M3.5 2.5L17.5 12.5L11.2 13.4L14.1 19.8L11.6 20.9L8.8 14.7L3.5 18.6V2.5Z" fill="${col}" stroke="${stroke}" stroke-width="2" stroke-linejoin="round"/></svg>`;
-        return `<svg viewBox="0 0 24 24" fill="none"><path d="M2 1.5L17.5 11.2L10.4 13.0L14.0 20.2L11.4 21.5L7.8 14.3L2.2 18.6V1.5Z" fill="${col}" stroke="${stroke}" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+        // Authentic OS-specific cursor silhouettes using outer-only fill-over-stroke rendering
+        const outerArrow = (d, sw) => `<svg viewBox="0 0 24 24" fill="none"><path d="${d}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round" stroke-linecap="round"/><path d="${d}" fill="${col}"/></svg>`;
+        if (shape === "mac") return outerArrow("M5.5 2V17.4L9.2 13.9L11.6 19.6L13.5 18.8L11.1 13.1L16.2 13.0L5.5 2Z", "2.8");
+        if (shape === "win_dark") return outerArrow("M4 2L17.4 13.4H10.5L13.5 19.6L11.2 20.7L8.2 14.5L4 18.2V2Z", "2.4");
+        if (shape === "linux_adwaita") return outerArrow("M4.5 2.5C4.5 1.85 5.25 1.5 5.75 1.95L17.5 12.1C18.0 12.55 17.75 13.4 17.05 13.5L11.5 14.1L13.9 19.1C14.15 19.6 13.9 20.2 13.4 20.45L12.1 21.05C11.6 21.3 11.0 21.05 10.75 20.55L8.4 15.55L5.7 18.05C5.2 18.5 4.5 18.15 4.5 17.5V2.5Z", "2.6");
+        if (shape === "chromeos") return outerArrow("M5.5 2.2L16.6 12.0L11.2 12.8L13.6 18.2L11.6 19.1L9.2 13.7L5.5 17.1V2.2Z", "3.2");
+        return outerArrow("M4 2L17.4 13.4H10.5L13.5 19.6L11.2 20.7L8.2 14.5L4 18.2V2Z", "2.2");
     },
     applyStyle() {
         const sRoot = state._simCursorShadow;
@@ -380,10 +382,22 @@ const MouseMods = {
             }
             const curSvg = el.querySelector("svg");
             if (curSvg) {
+                const hotspots = {
+                    arrow: [4 / 24, 2 / 24],
+                    win_dark: [4 / 24, 2 / 24],
+                    mac: [5.5 / 24, 2 / 24],
+                    linux_adwaita: [4.5 / 24, 2.5 / 24],
+                    chromeos: [5.5 / 24, 2.2 / 24],
+                    hand: [10 / 24, 4.5 / 24]
+                };
                 const centered = (shape === "crosshair" || shape === "dot" || shape === "ring");
+                const hs = hotspots[shape] || [4 / 24, 2 / 24];
+                const ox = centered ? (sz / 2) : (hs[0] * sz);
+                const oy = centered ? (sz / 2) : (hs[1] * sz);
                 curSvg.style.width = `${sz}px`;
                 curSvg.style.height = `${sz}px`;
-                curSvg.style.margin = centered ? `-${sz / 2}px 0 0 -${sz / 2}px` : `-1.5px 0 0 -2px`;
+                curSvg.style.margin = `-${oy.toFixed(2)}px 0 0 -${ox.toFixed(2)}px`;
+                curSvg.style.transformOrigin = `${ox.toFixed(2)}px ${oy.toFixed(2)}px`;
             }
         }
         const ring = el.querySelector(".sim-ring");

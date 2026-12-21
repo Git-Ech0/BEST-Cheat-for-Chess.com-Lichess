@@ -12,6 +12,7 @@ const {
     DEFAULT_WIDTH_BY_PROFILE,
     getViewportRect,
     getEffectiveLimits,
+    getProfileLimitOpts,
     parseStoredDimension,
     getActivePanelProfile,
     resolveStoredPanelDimensions,
@@ -314,14 +315,15 @@ function applyMenuPosition() {
     }
     if (!p.classList.contains("minified")) {
         const profile = getActivePanelProfile(p, settings.panelLayout || "double", isPuzzlePage);
+        const limitOpts = getProfileLimitOpts(vp, profile);
         const menuPos = settings.menuPosition || "top-right";
-        const dims = resolveStoredPanelDimensions(profile, site, vp);
+        const dims = resolveStoredPanelDimensions(profile, site, vp, undefined, limitOpts);
         const autoHeight = !dims.usedStoredH;
         const effectiveH = autoHeight
             ? (p.offsetHeight > 0 ? p.offsetHeight : dims.height)
             : dims.height;
-        const rect = resolveAnchoredRect(dims.width, effectiveH, menuPos, site, vp);
-        applyRectToPanel(p, rect, menuPos, vp, false, { autoHeight });
+        const rect = resolveAnchoredRect(dims.width, effectiveH, menuPos, site, vp, undefined, limitOpts);
+        applyRectToPanel(p, rect, menuPos, vp, false, { autoHeight, limitOpts });
         return;
     }
     p.style.width = ""; p.style.height = "";
@@ -549,10 +551,11 @@ const PANEL_LAYOUT_DEFAULTS = {
 };
 
 function getPanelMinWidth(fmt) {
-    const limits = getEffectiveLimits();
+    const vp = getViewportRect();
     const key = PANEL_LAYOUT_DEFAULTS[fmt] ? fmt : "double";
+    const limits = getEffectiveLimits(vp, getProfileLimitOpts(vp, key));
     const defMin = getSiteDefaults().panel[key]?.minW || PANEL_LAYOUT_DEFAULTS[key]?.minW || limits.minWidth;
-    return Math.floor(Math.min(defMin, limits.maxWidth));
+    return Math.floor(Math.min(Math.max(defMin, limits.minWidth), limits.maxWidth));
 }
 
 

@@ -70,15 +70,21 @@ function dispatchCurvedMouseSteps(startPt, endPt, totalMs, onMovePt, onDone, onA
     const p2x = sx + adx * t2 + nx * arc2;
     const p2y = sy + ady * t2 + ny * arc2;
 
-    const tSub = 0.58 + Math.random() * 0.14;
-    // Asymmetric velocity profile: longer ballistic drags peak earlier (alpha < 1) and decelerate longer
-    const alpha1 = dist >= 160 ? (0.64 + Math.random() * 0.12) : (0.82 + Math.random() * 0.14);
-    const alpha2 = 0.80 + Math.random() * 0.12;
+    const tSub = 0.54 + Math.random() * 0.18;
+    // Biomechanical asymmetric velocity skew + secondary corrective micro-impulse
+    const alpha1 = dist >= 160 ? (0.58 + Math.random() * 0.18) : (0.76 + Math.random() * 0.18);
+    const alpha2 = 0.72 + Math.random() * 0.18;
     const minJerk = (w) => w * w * w * (10 + w * (-15 + 6 * w));
-    const tremorScale = Math.min(1.15, Math.max(0.45, dist / 160)) * tremM;
-    const tremorFreqHz = 8.5 + Math.random() * 3.5;
+    const tremorScale = Math.min(1.2, Math.max(0.42, dist / 155)) * tremM;
+    const tremorFreqHz = 7.8 + Math.random() * 4.4;
     const tremorPhase = Math.random() * Math.PI * 2;
-    let tStart = null, prevTs = null, rafBackupTimer = 0;
+    const driftFreq = 1.6 + Math.random() * 1.4;
+    const driftPhase = Math.random() * Math.PI * 2;
+    // Subtle natural micro-hesitation midpoint & jittered polling cadence
+    const wobbleAmp = Math.min(3.4, dist * 0.018) * (0.55 + Math.random() * 0.75) * Math.max(0.25, arcM);
+    const settlePauseMs = dist >= 90 && dur >= 90 ? Math.round(14 + Math.random() * 28) : 0;
+    let tStart = null, prevTs = null, rafBackupTimer = 0, lastEmitAt = 0;
+    let velX = 0, velY = 0;
     SimCursor.active = true;
     SimCursor._activeSince = performance.now();
 
@@ -92,10 +98,12 @@ function dispatchCurvedMouseSteps(startPt, endPt, totalMs, onMovePt, onDone, onA
         }
         const now = Number.isFinite(ts) ? ts : performance.now();
         if (tStart === null) { tStart = now; prevTs = now; }
-        const dt = now - prevTs;
+        const dt = Math.max(1, Math.min(50, now - prevTs));
         prevTs = now;
         const rawT = Math.max(0, Math.min(1, (now - tStart) / dur));
-        const s1 = minJerk(Math.pow(rawT, alpha1));
+        // Slight organic timing warp prevents mathematically uniform speed curves
+        const warp = Math.pow(rawT, alpha1) + Math.sin(rawT * Math.PI * 2) * 0.018 * (1 - rawT);
+        const s1 = minJerk(Math.max(0, Math.min(1, warp)));
         const omt = 1 - s1;
         const bx = omt * omt * omt * sx + 3 * omt * omt * s1 * p1x + 3 * omt * s1 * s1 * p2x + s1 * s1 * s1 * aimX;
         const by = omt * omt * omt * sy + 3 * omt * omt * s1 * p1y + 3 * omt * s1 * s1 * p2y + s1 * s1 * s1 * aimY;
@@ -103,25 +111,38 @@ function dispatchCurvedMouseSteps(startPt, endPt, totalMs, onMovePt, onDone, onA
         let corrX = 0, corrY = 0;
         if (hasSubmovement && rawT > tSub) {
             const u2 = Math.max(0, Math.min(1, (rawT - tSub) / (1 - tSub)));
-            const s2 = minJerk(Math.pow(u2, alpha2));
-            corrX = (endPt.x - aimX) * s2;
-            corrY = (endPt.y - aimY) * s2;
+            // Ease-out-expo landing mimics real visual-feedback fingertip braking
+            const s2 = 0.65 * minJerk(Math.pow(u2, alpha2)) + 0.35 * (1 - Math.pow(2, -7.5 * u2));
+            corrX = (endPt.x - aimX) * Math.min(1, s2);
+            corrY = (endPt.y - aimY) * Math.min(1, s2);
         }
 
-        const ou = SimCursor._stepOU(dt, 0.74 * tremorScale, 42);
-        const physOsc = Math.sin((now - tStart) * 0.001 * Math.PI * 2 * tremorFreqHz + tremorPhase) * 0.55 * tremorScale;
-        const env = rawT < 0.96 ? (0.15 + 0.85 * Math.sin(Math.PI * s1)) * Math.max(0, 1 - Math.max(0, (rawT - 0.78) / 0.22)) : 0;
+        // Low-pass filtered Ornstein-Uhlenbeck velocity drift for smooth organic hand motion
+        const ou = SimCursor._stepOU(dt, 0.72 * tremorScale, 52);
+        const smoothK = 1 - Math.exp(-dt / 26);
+        velX += (ou.x - velX) * smoothK;
+        velY += (ou.y - velY) * smoothK;
+        const physOsc = Math.sin((now - tStart) * 0.001 * Math.PI * 2 * tremorFreqHz + tremorPhase) * 0.42 * tremorScale;
+        const slowWob = Math.sin(rawT * Math.PI * driftFreq + driftPhase) * wobbleAmp * Math.sin(Math.PI * rawT);
+        const env = rawT < 0.97 ? (0.12 + 0.88 * Math.sin(Math.PI * s1)) * Math.max(0, 1 - Math.max(0, (rawT - 0.80) / 0.20)) : 0;
         const zigWave = zigAmp > 0 ? Math.sin(rawT * Math.PI * zigCycles) * zigAmp * Math.sin(Math.PI * rawT) : 0;
-        let x = bx + corrX + (ou.x + nx * physOsc) * env + nx * zigWave;
-        let y = by + corrY + (ou.y + ny * physOsc * 0.65) * env + ny * zigWave;
+        let x = bx + corrX + (velX + nx * physOsc) * env + nx * (zigWave + slowWob);
+        let y = by + corrY + (velY + ny * physOsc * 0.65) * env + ny * (zigWave + slowWob * 0.65);
 
         if (!Number.isFinite(x) || !Number.isFinite(y)) {
             x = endPt.x;
             y = endPt.y;
         }
-        state._simMouse = { x, y, at: now };
-        SimCursor.move(x, y, true);
-        try { onMovePt(x, y); } catch (_) {}
+        // Real HID mice report integer/half-pixel steps with minor polling jitter
+        const qx = Math.round(x * 2) / 2;
+        const qy = Math.round(y * 2) / 2;
+        const pollGap = 6 + Math.random() * 7;
+        if (rawT >= 1 || !lastEmitAt || (now - lastEmitAt) >= pollGap) {
+            lastEmitAt = now;
+            state._simMouse = { x: qx, y: qy, at: now };
+            SimCursor.move(qx, qy, true);
+            try { onMovePt(qx, qy); } catch (_) {}
+        }
 
         if (rawT < 1) {
             rafBackupTimer = setTimeout(() => {
@@ -129,10 +150,17 @@ function dispatchCurvedMouseSteps(startPt, endPt, totalMs, onMovePt, onDone, onA
             }, Math.max(60, Math.min(220, Math.round(dur + 45))));
             requestAnimationFrame(frame);
         } else {
-            state._simMouse = { x: endPt.x, y: endPt.y, at: now };
-            SimCursor.move(endPt.x, endPt.y, false);
-            SimCursor.active = false;
-            if (onDone) try { onDone(); } catch (_) {}
+            const finishAtTarget = () => {
+                if (myGen !== SimCursor._moveGen) return;
+                const fx = Math.round(endPt.x * 2) / 2;
+                const fy = Math.round(endPt.y * 2) / 2;
+                state._simMouse = { x: fx, y: fy, at: performance.now() };
+                SimCursor.move(fx, fy, false);
+                SimCursor.active = false;
+                if (onDone) try { onDone(); } catch (_) {}
+            };
+            if (settlePauseMs > 0) setTimeout(finishAtTarget, settlePauseMs);
+            else finishAtTarget();
         }
     };
     rafBackupTimer = setTimeout(() => {
@@ -590,11 +618,17 @@ function completeHoverDrop(moveOverride = null) {
             }
         } else if (typeof liveG.getLegalMoves === "function") {
             const from = uci.slice(0, 2), to = uci.slice(2, 4), promo = uci.length > 4 ? uci[4].toLowerCase() : "";
-            const m = liveG.getLegalMoves().find(x => x.from === from && x.to === to && (!promo || !x.promotion || x.promotion === promo));
+            const legals = liveG.getLegalMoves();
+            const m = legals.find(x => x.from === from && x.to === to && (!promo || !x.promotion || String(x.promotion).toLowerCase() === promo))
+                || legals.find(x => x.from === from && x.to === to);
             if (m) {
                 const payload = { ...m, animate: false, userGenerated: true };
-                if (m.promotion || promo) payload.promotion = promo || m.promotion || "q";
-                try { liveG.move(payload); } catch (_) {}
+                const resolvedPromo = promo || (m.promotion ? String(m.promotion).toLowerCase() : "");
+                if (resolvedPromo) payload.promotion = resolvedPromo;
+                try {
+                    liveG.move(payload);
+                    if (payload.promotion) watchCcPromoChoice(from + to + payload.promotion);
+                } catch (_) {}
             }
         }
         setTimeout(() => {

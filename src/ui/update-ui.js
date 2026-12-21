@@ -105,6 +105,7 @@ function syncAllUI() {
     setChk("chkMoveAudio", settings.moveAudio);
     if (g("rowMoveAudioOpts")) g("rowMoveAudioOpts").style.display = settings.moveAudio ? "flex" : "none";
     setVal("selMoveAudioMode", settings.moveAudioMode || "best");
+    setVal("selMoveAudioStyle", settings.moveAudioStyle || "standard");
     setVal("inpMoveAudioRate", settings.moveAudioRate ?? 1.0);
     if (g("lblMoveAudioRate")) g("lblMoveAudioRate").textContent = Number(settings.moveAudioRate ?? 1.0).toFixed(1) + "x";
     setVal("inpMoveAudioVol", settings.moveAudioVolume ?? 0.9);
@@ -206,9 +207,12 @@ function syncAllUI() {
     setVal("inpLocalServerUrl", settings.localServerUrl || "");
     setChk("chkLocalServerDirect", settings.localServerDirect !== false);
     updateAutoQueueProgressUI();
-    if (g("rowDelayWindow")) g("rowDelayWindow").style.display = (!(settings.autoTimeMgmt && settings.humanMode) || settings.humanTimingMode === "custom") ? "flex" : "none";
+    if (g("rowHumanCustomDelay")) g("rowHumanCustomDelay").style.display = (settings.autoTimeMgmt && settings.humanMode && settings.humanTimingMode === "custom") ? "flex" : "none";
+    if (g("rowDelayWindow")) g("rowDelayWindow").style.display = !(settings.autoTimeMgmt && settings.humanMode) ? "flex" : "none";
     setVal("inpMin",       settings.minDelay);
     setVal("inpMax",       settings.maxDelay);
+    setVal("inpHumanMinDelay", settings.minDelay);
+    setVal("inpHumanMaxDelay", settings.maxDelay);
     setChk("chkPzMove",    settings.pzAutoMove);
     setChk("chkPzBarelyBeat", settings.pzBarelyBeat);
     setChk("chkPzStopRating", settings.pzStopRatingEnabled);
@@ -372,8 +376,9 @@ function updateUI() {
             }
         }
         setDisp(state.ui.rowHumanTiming, settings.humanMode ? "flex" : "none");
+        setDisp(state.ui.rowHumanCustomDelay, (humanActive && settings.humanTimingMode === "custom") ? "flex" : "none");
         setDisp(state.ui.rowScrambleOpts, settings.scrambleMode ? "flex" : "none");
-        setDisp(state.ui.rowDelayWindow, (!humanActive || settings.humanTimingMode === "custom") ? "flex" : "none");
+        setDisp(state.ui.rowDelayWindow, !humanActive ? "flex" : "none");
         if (state.ui.rowFocus) {
             let reason = "";
             if (humanActive) reason = t("focusOffHuman");

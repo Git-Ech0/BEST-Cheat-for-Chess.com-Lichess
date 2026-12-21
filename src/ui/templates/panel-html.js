@@ -136,6 +136,14 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                         <button type="button" class="seg-btn ${settings.humanTimingMode==="custom"?"active":""}" data-htime="custom" data-i18n="htCustom" style="font-size:10px;">Custom</button>
                     </div>
                 </div>
+                <div class="row" id="rowHumanCustomDelay" style="display:${(settings.humanMode && settings.humanTimingMode === "custom") ? "flex" : "none"};" data-i18n-title="delayWindow">
+                    <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="delayWindow">Delay Window (s)</label>
+                    <div style="display:flex; align-items:center; gap:6px;">
+                        <input type="number" id="inpHumanMinDelay" style="width:52px;" min="0" max="180" value="${settings.minDelay}" step="0.1">
+                        <span style="color:var(--bot-t-sec); font-size:11px;">–</span>
+                        <input type="number" id="inpHumanMaxDelay" style="width:52px;" min="0" max="180" value="${settings.maxDelay}" step="0.1">
+                    </div>
+                </div>
             </div>
             <div class="row game-only-ctrl" id="rowDepth" data-i18n-title="depth">
                 <label><span data-i18n="searchDepth">Search Depth</span> <span style="color:var(--bot-t-sec); font-size:11px;">(max <span id="lblMaxDepth">25</span>)</span></label>
@@ -234,7 +242,8 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 <div class="row game-only-ctrl" id="rowStreamerStyle" data-i18n-title="streamerStyle">
                     <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="streamerStyle">Privacy Style</label>
                     <select id="selStreamerStyle" style="width:128px; font-size:11.5px;">
-                        <option value="blur" data-i18n="streamerBlur" ${settings.streamerStyle!=="hide"?"selected":""}>Blur</option>
+                        <option value="off" data-i18n="optOff" ${settings.streamerStyle==="off"?"selected":""}>Off</option>
+                        <option value="blur" data-i18n="streamerBlur" ${(!settings.streamerStyle||settings.streamerStyle==="blur")?"selected":""}>Blur</option>
                         <option value="hide" data-i18n="streamerHide" ${settings.streamerStyle==="hide"?"selected":""}>Hide</option>
                     </select>
                 </div>
@@ -275,6 +284,13 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                         <option value="best" data-i18n="maModeBest" ${(settings.moveAudioMode||"best")==="best"?"selected":""}>Best Move</option>
                         <option value="played" data-i18n="maModePlayed" ${settings.moveAudioMode==="played"?"selected":""}>Played Moves</option>
                         <option value="both" data-i18n="maModeBoth" ${settings.moveAudioMode==="both"?"selected":""}>Both</option>
+                    </select>
+                </div>
+                <div class="row">
+                    <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="moveAudioStyleLbl">Style</label>
+                    <select id="selMoveAudioStyle" style="width:128px; font-size:11.5px;">
+                        <option value="standard" data-i18n="maStyleStd" ${(settings.moveAudioStyle||"standard")==="standard"?"selected":""}>Notation</option>
+                        <option value="semantic" data-i18n="maStyleSem" ${settings.moveAudioStyle==="semantic"?"selected":""}>Beginner (Relative)</option>
                     </select>
                 </div>
                 <div class="row">
@@ -525,7 +541,7 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     <label data-i18n="manualMoveKey">Manual Move Key</label>
                     <button id="btnMoveKeybind" style="width:90px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.moveKeybind || "None"}</button>
                 </div>
-                <div class="row" id="rowDelayWindow" style="display:${(!(settings.autoTimeMgmt && settings.humanMode) || settings.humanTimingMode === "custom") ? "flex" : "none"};" data-i18n-title="delayWindow">
+                <div class="row" id="rowDelayWindow" style="display:${!(settings.autoTimeMgmt && settings.humanMode) ? "flex" : "none"};" data-i18n-title="delayWindow">
                     <label data-i18n="delayWindow">Delay Window (s)</label>
                     <div style="display:flex; align-items:center; gap:6px;">
                         <input type="number" id="inpMin" style="width:52px;" min="0" max="180" value="${settings.minDelay}" step="0.1">

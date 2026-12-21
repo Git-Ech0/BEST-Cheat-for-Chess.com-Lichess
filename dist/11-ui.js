@@ -2051,6 +2051,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                 <button type="button" class="seg-btn ${settings.humanTimingMode==="custom"?"active":""}" data-htime="custom" data-i18n="htCustom" style="font-size:10px;">Custom</button>
                             </div>
                         </div>
+                        <div class="row" id="rowHumanCustomDelay" style="display:${(settings.humanMode && settings.humanTimingMode === "custom") ? "flex" : "none"};" data-i18n-title="delayWindow">
+                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="delayWindow">Delay Window (s)</label>
+                            <div style="display:flex; align-items:center; gap:6px;">
+                                <input type="number" id="inpHumanMinDelay" style="width:52px;" min="0" max="180" value="${settings.minDelay}" step="0.1">
+                                <span style="color:var(--bot-t-sec); font-size:11px;">–</span>
+                                <input type="number" id="inpHumanMaxDelay" style="width:52px;" min="0" max="180" value="${settings.maxDelay}" step="0.1">
+                            </div>
+                        </div>
                     </div>
                     <div class="row game-only-ctrl" id="rowDepth" data-i18n-title="depth">
                         <label><span data-i18n="searchDepth">Search Depth</span> <span style="color:var(--bot-t-sec); font-size:11px;">(max <span id="lblMaxDepth">25</span>)</span></label>
@@ -2149,7 +2157,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         <div class="row game-only-ctrl" id="rowStreamerStyle" data-i18n-title="streamerStyle">
                             <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="streamerStyle">Privacy Style</label>
                             <select id="selStreamerStyle" style="width:128px; font-size:11.5px;">
-                                <option value="blur" data-i18n="streamerBlur" ${settings.streamerStyle!=="hide"?"selected":""}>Blur</option>
+                                <option value="off" data-i18n="optOff" ${settings.streamerStyle==="off"?"selected":""}>Off</option>
+                                <option value="blur" data-i18n="streamerBlur" ${(!settings.streamerStyle||settings.streamerStyle==="blur")?"selected":""}>Blur</option>
                                 <option value="hide" data-i18n="streamerHide" ${settings.streamerStyle==="hide"?"selected":""}>Hide</option>
                             </select>
                         </div>
@@ -2190,6 +2199,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                 <option value="best" data-i18n="maModeBest" ${(settings.moveAudioMode||"best")==="best"?"selected":""}>Best Move</option>
                                 <option value="played" data-i18n="maModePlayed" ${settings.moveAudioMode==="played"?"selected":""}>Played Moves</option>
                                 <option value="both" data-i18n="maModeBoth" ${settings.moveAudioMode==="both"?"selected":""}>Both</option>
+                            </select>
+                        </div>
+                        <div class="row">
+                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="moveAudioStyleLbl">Style</label>
+                            <select id="selMoveAudioStyle" style="width:128px; font-size:11.5px;">
+                                <option value="standard" data-i18n="maStyleStd" ${(settings.moveAudioStyle||"standard")==="standard"?"selected":""}>Notation</option>
+                                <option value="semantic" data-i18n="maStyleSem" ${settings.moveAudioStyle==="semantic"?"selected":""}>Beginner (Relative)</option>
                             </select>
                         </div>
                         <div class="row">
@@ -2440,7 +2456,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <label data-i18n="manualMoveKey">Manual Move Key</label>
                             <button id="btnMoveKeybind" style="width:90px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.moveKeybind || "None"}</button>
                         </div>
-                        <div class="row" id="rowDelayWindow" style="display:${(!(settings.autoTimeMgmt && settings.humanMode) || settings.humanTimingMode === "custom") ? "flex" : "none"};" data-i18n-title="delayWindow">
+                        <div class="row" id="rowDelayWindow" style="display:${!(settings.autoTimeMgmt && settings.humanMode) ? "flex" : "none"};" data-i18n-title="delayWindow">
                             <label data-i18n="delayWindow">Delay Window (s)</label>
                             <div style="display:flex; align-items:center; gap:6px;">
                                 <input type="number" id="inpMin" style="width:52px;" min="0" max="180" value="${settings.minDelay}" step="0.1">
@@ -3468,6 +3484,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             DEFAULT_WIDTH_BY_PROFILE,
             getViewportRect,
             getEffectiveLimits,
+            getProfileLimitOpts,
             parseStoredDimension,
             getActivePanelProfile,
             resolveStoredPanelDimensions,
@@ -3770,14 +3787,15 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             }
             if (!p.classList.contains("minified")) {
                 const profile = getActivePanelProfile(p, settings.panelLayout || "double", isPuzzlePage);
+                const limitOpts = getProfileLimitOpts(vp, profile);
                 const menuPos = settings.menuPosition || "top-right";
-                const dims = resolveStoredPanelDimensions(profile, site, vp);
+                const dims = resolveStoredPanelDimensions(profile, site, vp, undefined, limitOpts);
                 const autoHeight = !dims.usedStoredH;
                 const effectiveH = autoHeight
                     ? (p.offsetHeight > 0 ? p.offsetHeight : dims.height)
                     : dims.height;
-                const rect = resolveAnchoredRect(dims.width, effectiveH, menuPos, site, vp);
-                applyRectToPanel(p, rect, menuPos, vp, false, { autoHeight });
+                const rect = resolveAnchoredRect(dims.width, effectiveH, menuPos, site, vp, undefined, limitOpts);
+                applyRectToPanel(p, rect, menuPos, vp, false, { autoHeight, limitOpts });
                 return;
             }
             p.style.width = ""; p.style.height = "";
@@ -4005,10 +4023,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         };
 
         function getPanelMinWidth(fmt) {
-            const limits = getEffectiveLimits();
+            const vp = getViewportRect();
             const key = PANEL_LAYOUT_DEFAULTS[fmt] ? fmt : "double";
+            const limits = getEffectiveLimits(vp, getProfileLimitOpts(vp, key));
             const defMin = getSiteDefaults().panel[key]?.minW || PANEL_LAYOUT_DEFAULTS[key]?.minW || limits.minWidth;
-            return Math.floor(Math.min(defMin, limits.maxWidth));
+            return Math.floor(Math.min(Math.max(defMin, limits.minWidth), limits.maxWidth));
         }
 
 
@@ -4213,6 +4232,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 chkMoveAudio: shadow.getElementById("chkMoveAudio"),
                 rowMoveAudioOpts: shadow.getElementById("rowMoveAudioOpts"),
                 selMoveAudioMode: shadow.getElementById("selMoveAudioMode"),
+                selMoveAudioStyle: shadow.getElementById("selMoveAudioStyle"),
                 inpMoveAudioRate: shadow.getElementById("inpMoveAudioRate"),
                 lblMoveAudioRate: shadow.getElementById("lblMoveAudioRate"),
                 inpMoveAudioVol: shadow.getElementById("inpMoveAudioVol"),
@@ -4264,6 +4284,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 selHumanPreset: shadow.getElementById("selHumanPreset"),
                 lblHumanNote: shadow.getElementById("lblHumanNote"),
                 rowHumanTiming: shadow.getElementById("rowHumanTiming"),
+                rowHumanCustomDelay: shadow.getElementById("rowHumanCustomDelay"),
+                inpHumanMinDelay: shadow.getElementById("inpHumanMinDelay"),
+                inpHumanMaxDelay: shadow.getElementById("inpHumanMaxDelay"),
                 chkScrambleMode: shadow.getElementById("chkScrambleMode"),
                 rowScrambleOpts: shadow.getElementById("rowScrambleOpts"),
                 inpScrambleSec: shadow.getElementById("inpScrambleSec"),
@@ -4530,7 +4553,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             return { left, top, width, height, right, bottom };
         }
 
-        function computePanelResizeRect(start, pointerStart, pointerNow, direction, viewport) {
+        function computePanelResizeRect(start, pointerStart, pointerNow, direction, viewport, limitOpts = {}) {
             if (!PANEL_RESIZE_DIRECTIONS.includes(direction)) return null;
             const s = normalizeStartRect(start);
             if (!s) return null;
@@ -4542,7 +4565,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (!Number.isFinite(psx) || !Number.isFinite(psy) || !Number.isFinite(pnx) || !Number.isFinite(pny)) {
                 return null;
             }
-            const { viewport: vp, margin, maxWidth, maxHeight, minWidth, minHeight } = getEffectiveLimits(viewport);
+            const { viewport: vp, margin, maxWidth, maxHeight, minWidth, minHeight } = getEffectiveLimits(viewport, limitOpts);
 
             const dx = pnx - psx;
             const dy = pny - psy;
@@ -4577,7 +4600,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             };
         }
 
-        function computeKeyboardResizeRect(start, direction, key, shiftKey, viewport) {
+        function computeKeyboardResizeRect(start, direction, key, shiftKey, viewport, limitOpts = {}) {
             if (!PANEL_RESIZE_DIRECTIONS.includes(direction)) return null;
             const west = direction.includes("w");
             const east = direction.includes("e");
@@ -4593,11 +4616,20 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             else if (key === "ArrowDown" && (north || south)) dy = step;
             else return null;
 
-            return computePanelResizeRect(start, { x: 0, y: 0 }, { x: dx, y: dy }, direction, viewport);
+            return computePanelResizeRect(start, { x: 0, y: 0 }, { x: dx, y: dy }, direction, viewport, limitOpts);
         }
 
-        function clampPanelRectToViewport(rect, viewport = null, anchor = "top-left") {
-            const { viewport: vp, margin, maxWidth, maxHeight, minWidth, minHeight } = getEffectiveLimits(viewport);
+        function getProfileLimitOpts(viewport = null, profile = null) {
+            const effVp = getViewportRect(viewport);
+            const isDesktop = effVp.width > 640;
+            return {
+                minWidth: (profile === "double" && isDesktop) ? 460 : PANEL_RESIZE_CONFIG.minWidth,
+                minHeight: (isDesktop && effVp.height >= 540) ? 360 : PANEL_RESIZE_CONFIG.minHeight
+            };
+        }
+
+        function clampPanelRectToViewport(rect, viewport = null, anchor = "top-left", limitOpts = {}) {
+            const { viewport: vp, margin, maxWidth, maxHeight, minWidth, minHeight } = getEffectiveLimits(viewport, limitOpts);
             const rawW = Number(rect?.width);
             const rawH = Number(rect?.height);
             const width = clamp(Number.isFinite(rawW) && rawW > 0 ? rawW : PANEL_RESIZE_CONFIG.defaultWidth, minWidth, maxWidth);
@@ -4730,9 +4762,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             return "double";
         }
 
-        function resolveStoredPanelDimensions(profile, siteKey, viewport, readStorage = defaultReadStorage) {
+        function resolveStoredPanelDimensions(profile, siteKey, viewport, readStorage = defaultReadStorage, limitOpts = {}) {
             const defaults = getDefaultPanelDimensions(profile, viewport);
-            const { minWidth, maxWidth, minHeight, maxHeight } = getEffectiveLimits(viewport);
+            const { minWidth, maxWidth, minHeight, maxHeight } = getEffectiveLimits(viewport, limitOpts);
             const storedW = parseStoredDimension(readStorage(`bot_${siteKey}_panelW_${profile}`));
             const storedH = parseStoredDimension(readStorage(`bot_${siteKey}_panelH_${profile}`));
             return {
@@ -4743,8 +4775,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             };
         }
 
-        function resolveAnchoredRect(width, height, menuPosition, siteKey, viewport, readStorage = defaultReadStorage) {
-            const { viewport: vp, margin, maxWidth, maxHeight, minWidth, minHeight } = getEffectiveLimits(viewport);
+        function resolveAnchoredRect(width, height, menuPosition, siteKey, viewport, readStorage = defaultReadStorage, limitOpts = {}) {
+            const { viewport: vp, margin, maxWidth, maxHeight, minWidth, minHeight } = getEffectiveLimits(viewport, limitOpts);
             const w = clamp(width, minWidth, maxWidth);
             const h = clamp(height, minHeight, maxHeight);
             let left;
@@ -4768,12 +4800,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 top = vp.top + margin;
             }
 
-            return clampPanelRectToViewport({ left, top, width: w, height: h }, vp, DOCKED_POSITIONS.has(menuPosition) ? menuPosition : "top-left");
+            return clampPanelRectToViewport({ left, top, width: w, height: h }, vp, DOCKED_POSITIONS.has(menuPosition) ? menuPosition : "top-left", limitOpts);
         }
 
         function applyRectToPanel(panel, rect, menuPosition, viewport, useLiveCoords = false, opts = {}) {
             if (!panel || !rect) return;
-            const { viewport: vp, minWidth, maxWidth, minHeight, maxHeight } = getEffectiveLimits(viewport);
+            const { viewport: vp, minWidth, maxWidth, minHeight, maxHeight } = getEffectiveLimits(viewport, opts?.limitOpts || {});
             const autoHeight = Boolean(opts?.autoHeight);
             const isMobilePortrait = vp.width <= 640 && vp.height > vp.width;
             const effMaxW = Math.max(1, Math.floor(maxWidth));
@@ -4914,10 +4946,15 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
             const getProfile = () => getActivePanelProfile(panel, getLayoutFn(), isPuzzlePageFn);
 
-            // Keep a session-local copy of each expanded layout's last visible size.
-            // Collapsing the panel must never replace the user's expanded dimensions
-            // with the compact HUD dimensions or depend solely on storage succeeding.
+            const resolveLimitOpts = (vp = null, profile = null) => getProfileLimitOpts(vp || getViewportFn(), profile || getProfile());
+
+            // Keep a session-local copy of each expanded layout's last visible size
+            // and last committed drag size so async ResizeObserver echoes or slow GM
+            // storage reads never flick the panel back to an old size.
             const expandedDimensionsByProfile = new Map();
+            const committedDimensionsByProfile = new Map();
+            let lastAppliedVp = null;
+            let lastResizeCommitAt = 0;
 
             const captureExpandedDimensions = () => {
                 if (destroyed || panel.classList?.contains("minified")) return null;
@@ -4932,12 +4969,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (!rawRect) return null;
 
                 const menuPosition = getMenuPositionFn();
+                const profile = getProfile();
                 const rect = clampPanelRectToViewport(
                     rawRect,
                     vp,
-                    DOCKED_POSITIONS.has(menuPosition) ? menuPosition : "top-left"
+                    DOCKED_POSITIONS.has(menuPosition) ? menuPosition : "top-left",
+                    resolveLimitOpts(vp, profile)
                 );
-                const profile = getProfile();
                 const snapshot = Object.freeze({
                     width: Math.round(rect.width),
                     height: Math.round(rect.height)
@@ -4952,17 +4990,19 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     rafId = 0;
                     if (!activeResize || destroyed) return;
                     const vp = getViewportFn();
+                    const limitOpts = activeResize.limitOpts || resolveLimitOpts(vp, activeResize.profile);
                     const next = computePanelResizeRect(
                         activeResize.startRect,
                         activeResize.startPoint,
                         activeResize.latestPoint,
                         activeResize.direction,
-                        vp
+                        vp,
+                        limitOpts
                     );
                     if (next) {
                         activeResize.lastRect = next;
                         const keepAutoH = !activeResize.changedH && activeResize.wasAutoHeight;
-                        applyRectToPanel(panel, next, activeResize.menuPosition, vp, true, { autoHeight: keepAutoH, keepHeightMode: true });
+                        applyRectToPanel(panel, next, activeResize.menuPosition, vp, true, { autoHeight: keepAutoH, keepHeightMode: true, limitOpts });
                     }
                 });
             };
@@ -4996,11 +5036,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 const vp = getViewportFn();
                 const shouldCommit = Boolean(commit && ctx.hasMoved);
                 let finalRect = shouldCommit ? (ctx.lastRect || ctx.startRect) : ctx.startRect;
+                const limitOpts = ctx.limitOpts || resolveLimitOpts(vp, ctx.profile);
                 if (shouldCommit) {
-                    const computed = computePanelResizeRect(ctx.startRect, ctx.startPoint, ctx.latestPoint, ctx.direction, vp);
+                    const computed = computePanelResizeRect(ctx.startRect, ctx.startPoint, ctx.latestPoint, ctx.direction, vp, limitOpts);
                     if (computed) finalRect = computed;
                 }
-                finalRect = clampPanelRectToViewport(finalRect, vp, DOCKED_POSITIONS.has(ctx.menuPosition) ? ctx.menuPosition : "top-left");
+                finalRect = clampPanelRectToViewport(finalRect, vp, DOCKED_POSITIONS.has(ctx.menuPosition) ? ctx.menuPosition : "top-left", limitOpts);
 
                 detachTransientListeners();
                 if (ctx.captured && typeof ctx.handle.releasePointerCapture === "function") {
@@ -5008,13 +5049,22 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 }
                 activeResize = null;
                 st._panelResizeActive = false;
+                lastResizeCommitAt = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+                st._lastPanelResizeEndAt = lastResizeCommitAt;
                 panel.classList?.remove("sf-resizing");
 
                 const keepAutoH = ctx.wasAutoHeight && !(shouldCommit && ctx.changedH);
                 if (ctx.hasMoved || !commit) {
-                    applyRectToPanel(panel, finalRect, ctx.menuPosition, vp, false, { autoHeight: keepAutoH });
+                    applyRectToPanel(panel, finalRect, ctx.menuPosition, vp, false, { autoHeight: keepAutoH, limitOpts });
+                    lastAppliedVp = { width: Math.round(vp.width), height: Math.round(vp.height) };
                 }
                 if (shouldCommit && rectsDiffer(ctx.startRect, finalRect)) {
+                    committedDimensionsByProfile.set(ctx.profile, {
+                        width: Math.round(finalRect.width),
+                        height: Math.round(finalRect.height),
+                        usedStoredW: true,
+                        usedStoredH: !keepAutoH
+                    });
                     persistPanelRect(finalRect, ctx.profile, ctx.menuPosition, getSiteKeyFn(), vp, writeStorage, {
                         saveW: true,
                         saveH: !keepAutoH
@@ -5101,7 +5151,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 }
 
                 const initProfile = getProfile();
-                const initDims = resolveStoredPanelDimensions(initProfile, getSiteKeyFn(), getViewportFn(), readStorage);
+                const initVp = getViewportFn();
+                const initLimitOpts = resolveLimitOpts(initVp, initProfile);
+                const initDims = resolveStoredPanelDimensions(initProfile, getSiteKeyFn(), initVp, readStorage, initLimitOpts);
                 const wasAutoHeight = !initDims.usedStoredH && panel.dataset?.heightMode !== "fixed";
                 st._panelResizeActive = true;
                 panel.classList?.add("sf-resizing");
@@ -5114,6 +5166,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     changedH: direction.includes("n") || direction.includes("s"),
                     wasAutoHeight,
                     profile: initProfile,
+                    limitOpts: initLimitOpts,
                     menuPosition: getMenuPositionFn(),
                     startRect,
                     lastRect: startRect,
@@ -5139,18 +5192,28 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 const vp = getViewportFn();
                 const curRect = normalizeStartRect(panel.getBoundingClientRect());
                 if (!curRect) return;
-                const nextRect = computeKeyboardResizeRect(curRect, direction, event.key, Boolean(event.shiftKey), vp);
+                const profile = getProfile();
+                const limitOpts = resolveLimitOpts(vp, profile);
+                const nextRect = computeKeyboardResizeRect(curRect, direction, event.key, Boolean(event.shiftKey), vp, limitOpts);
                 if (!nextRect) return;
 
                 if (typeof event.preventDefault === "function") event.preventDefault();
                 if (typeof event.stopPropagation === "function") event.stopPropagation();
 
                 const menuPos = getMenuPositionFn();
-                const profile = getProfile();
-                const dims = resolveStoredPanelDimensions(profile, getSiteKeyFn(), vp, readStorage);
+                const dims = committedDimensionsByProfile.get(profile) || resolveStoredPanelDimensions(profile, getSiteKeyFn(), vp, readStorage, limitOpts);
                 const changedH = direction.includes("n") || direction.includes("s");
                 const keepAutoH = !changedH && !dims.usedStoredH && panel.dataset?.heightMode !== "fixed";
-                applyRectToPanel(panel, nextRect, menuPos, vp, false, { autoHeight: keepAutoH });
+                lastResizeCommitAt = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+                st._lastPanelResizeEndAt = lastResizeCommitAt;
+                committedDimensionsByProfile.set(profile, {
+                    width: Math.round(nextRect.width),
+                    height: Math.round(nextRect.height),
+                    usedStoredW: true,
+                    usedStoredH: !keepAutoH
+                });
+                applyRectToPanel(panel, nextRect, menuPos, vp, false, { autoHeight: keepAutoH, limitOpts });
+                lastAppliedVp = { width: Math.round(vp.width), height: Math.round(vp.height) };
                 persistPanelRect(nextRect, profile, menuPos, getSiteKeyFn(), vp, writeStorage, {
                     saveW: true,
                     saveH: !keepAutoH
@@ -5179,35 +5242,51 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (destroyed || panel.classList?.contains("minified")) return null;
                 const vp = getViewportFn();
                 const profile = getProfile();
+                const limitOpts = resolveLimitOpts(vp, profile);
                 const menuPos = getMenuPositionFn();
                 const siteKey = getSiteKeyFn();
                 const expandedSnapshot = expandedDimensionsByProfile.get(profile);
-                const dims = expandedSnapshot || resolveStoredPanelDimensions(profile, siteKey, vp, readStorage);
+                const dims = expandedSnapshot || committedDimensionsByProfile.get(profile) || resolveStoredPanelDimensions(profile, siteKey, vp, readStorage, limitOpts);
                 const autoHeight = expandedSnapshot ? false : !dims.usedStoredH;
                 const raw = hasTransientAnim(panel) ? null : normalizeStartRect(panel.getBoundingClientRect());
                 const effectiveH = autoHeight
                     ? (panel.offsetHeight > 0 ? panel.offsetHeight : (raw?.height || dims.height))
                     : dims.height;
-                const rect = resolveAnchoredRect(dims.width, effectiveH, menuPos, siteKey, vp, readStorage);
-                applyRectToPanel(panel, rect, menuPos, vp, false, { autoHeight });
+                const rect = resolveAnchoredRect(dims.width, effectiveH, menuPos, siteKey, vp, readStorage, limitOpts);
+                applyRectToPanel(panel, rect, menuPos, vp, false, { autoHeight, limitOpts });
+                lastAppliedVp = { width: Math.round(vp.width), height: Math.round(vp.height) };
                 if (expandedSnapshot) expandedDimensionsByProfile.delete(profile);
                 return rect;
             };
 
             const clampToViewport = () => {
                 if (destroyed || st._panelResizeActive || st._uiDragging || panel.classList?.contains("minified") || hasTransientAnim(panel)) return null;
+                const nowTs = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
                 const vp = getViewportFn();
+                const vpChanged = !lastAppliedVp || lastAppliedVp.width !== Math.round(vp.width) || lastAppliedVp.height !== Math.round(vp.height);
+                if (!vpChanged && lastResizeCommitAt && (nowTs - lastResizeCommitAt) < 220) return null;
+                const raw = normalizeStartRect(panel.getBoundingClientRect());
+                const margin = getEffectiveLimits(vp).margin;
+                const overflows = raw && (
+                    raw.left < vp.left + margin - 1 ||
+                    raw.top < vp.top + margin - 1 ||
+                    raw.right > vp.left + vp.width - margin + 1 ||
+                    raw.bottom > vp.top + vp.height - margin + 1
+                );
+                // Never rewrite live styles when ResizeObserver bounces and the panel already fits inside the viewport.
+                if (!vpChanged && raw && !overflows) return raw;
                 const profile = getProfile();
+                const limitOpts = resolveLimitOpts(vp, profile);
                 const menuPos = getMenuPositionFn();
                 const siteKey = getSiteKeyFn();
-                const dims = resolveStoredPanelDimensions(profile, siteKey, vp, readStorage);
+                const dims = committedDimensionsByProfile.get(profile) || resolveStoredPanelDimensions(profile, siteKey, vp, readStorage, limitOpts);
                 const autoHeight = !dims.usedStoredH && panel.dataset?.heightMode !== "fixed";
-                const raw = normalizeStartRect(panel.getBoundingClientRect());
                 const desiredH = dims.usedStoredH
                     ? dims.height
                     : (panel.offsetHeight > 0 ? panel.offsetHeight : (raw?.height || dims.height));
-                const clamped = resolveAnchoredRect(dims.width, desiredH, menuPos, siteKey, vp, readStorage);
-                applyRectToPanel(panel, clamped, menuPos, vp, false, { autoHeight });
+                const clamped = resolveAnchoredRect(dims.width, desiredH, menuPos, siteKey, vp, readStorage, limitOpts);
+                applyRectToPanel(panel, clamped, menuPos, vp, false, { autoHeight, limitOpts });
+                lastAppliedVp = { width: Math.round(vp.width), height: Math.round(vp.height) };
                 return clamped;
             };
 
@@ -5300,6 +5379,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             clamp,
             getViewportRect,
             getEffectiveLimits,
+            getProfileLimitOpts,
             normalizeStartRect,
             computePanelResizeRect,
             computeKeyboardResizeRect,
@@ -7099,6 +7179,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (typeof state._destroyPanelControlsRo === "function") state._destroyPanelControlsRo();
             const panelControlsRo = new ResizeObserver((entries) => {
                 if (state._panelResizeActive || state._uiDragging) return;
+                if (state._lastPanelResizeEndAt && (performance.now() - state._lastPanelResizeEndAt) < 220) return;
                 const p = state.ui?.panel;
                 if (!p || ["sf-startup-anim", "sf-panel-expand", "sf-hud-pop", "sf-preview-pop"].some((c) => p.classList.contains(c))) return;
                 const rect = entries?.[0]?.contentRect;
@@ -7188,6 +7269,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state.ui.selMoveAudioMode.onchange = (e) => {
                     const v = ["best", "played", "both"].includes(e.target.value) ? e.target.value : "best";
                     saveSetting("moveAudioMode", v);
+                    MoveAudio.resetKeys();
+                };
+            }
+            if (state.ui.selMoveAudioStyle) {
+                state.ui.selMoveAudioStyle.onchange = (e) => {
+                    const v = e.target.value === "semantic" ? "semantic" : "standard";
+                    saveSetting("moveAudioStyle", v);
                     MoveAudio.resetKeys();
                 };
             }
@@ -7581,27 +7669,48 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     saveSetting("autoRematchDelay", v);
                 });
             }
-            bind(state.ui.inpMin, "minDelay", "num");
-            bind(state.ui.inpMax, "maxDelay", "num");
-            state.ui.inpMin.addEventListener("input", updateCalculatedDelay);
-            state.ui.inpMax.addEventListener("input", updateCalculatedDelay);
-            state.ui.inpMin.addEventListener("change", () => {
-                const minV = Math.min(180, Math.max(0, parseFloat(settings.minDelay) || 0));
-                saveSetting("minDelay", minV);
-                state.ui.inpMin.value = minV;
-                if (minV > (parseFloat(settings.maxDelay) || 0)) {
-                    saveSetting("maxDelay", minV);
-                    state.ui.inpMax.value = minV;
-                }
+            const syncDelayInputs = () => {
+                if (state.ui.inpMin) state.ui.inpMin.value = settings.minDelay;
+                if (state.ui.inpMax) state.ui.inpMax.value = settings.maxDelay;
+                if (state.ui.inpHumanMinDelay) state.ui.inpHumanMinDelay.value = settings.minDelay;
+                if (state.ui.inpHumanMaxDelay) state.ui.inpHumanMaxDelay.value = settings.maxDelay;
                 updateCalculatedDelay();
-            });
-            state.ui.inpMax.addEventListener("change", () => {
-                const maxV = Math.min(180, Math.max(0, parseFloat(settings.maxDelay) || 0));
-                const clampedMax = Math.max(parseFloat(settings.minDelay) || 0, maxV);
-                saveSetting("maxDelay", clampedMax);
-                state.ui.inpMax.value = clampedMax;
-                updateCalculatedDelay();
-            });
+            };
+            const bindDelayMin = (el) => {
+                if (!el) return;
+                el.addEventListener("input", () => {
+                    const raw = parseFloat(el.value);
+                    if (!Number.isNaN(raw)) {
+                        saveSetting("minDelay", Math.min(180, Math.max(0, raw)));
+                        updateCalculatedDelay();
+                    }
+                });
+                el.addEventListener("change", () => {
+                    const minV = Math.min(180, Math.max(0, parseFloat(el.value) || 0));
+                    saveSetting("minDelay", minV);
+                    if (minV > (parseFloat(settings.maxDelay) || 0)) saveSetting("maxDelay", minV);
+                    syncDelayInputs();
+                });
+            };
+            const bindDelayMax = (el) => {
+                if (!el) return;
+                el.addEventListener("input", () => {
+                    const raw = parseFloat(el.value);
+                    if (!Number.isNaN(raw)) {
+                        saveSetting("maxDelay", Math.min(180, Math.max(0, raw)));
+                        updateCalculatedDelay();
+                    }
+                });
+                el.addEventListener("change", () => {
+                    const maxV = Math.min(180, Math.max(0, parseFloat(el.value) || 0));
+                    saveSetting("maxDelay", Math.max(parseFloat(settings.minDelay) || 0, maxV));
+                    syncDelayInputs();
+                });
+            };
+            bindDelayMin(state.ui.inpMin);
+            bindDelayMax(state.ui.inpMax);
+            bindDelayMin(state.ui.inpHumanMinDelay);
+            bindDelayMax(state.ui.inpHumanMaxDelay);
             updateCalculatedDelay();
 
             state.ui.chkMove.addEventListener("change", (e) => {
@@ -7983,6 +8092,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setChk("chkMoveAudio", settings.moveAudio);
             if (g("rowMoveAudioOpts")) g("rowMoveAudioOpts").style.display = settings.moveAudio ? "flex" : "none";
             setVal("selMoveAudioMode", settings.moveAudioMode || "best");
+            setVal("selMoveAudioStyle", settings.moveAudioStyle || "standard");
             setVal("inpMoveAudioRate", settings.moveAudioRate ?? 1.0);
             if (g("lblMoveAudioRate")) g("lblMoveAudioRate").textContent = Number(settings.moveAudioRate ?? 1.0).toFixed(1) + "x";
             setVal("inpMoveAudioVol", settings.moveAudioVolume ?? 0.9);
@@ -8084,9 +8194,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setVal("inpLocalServerUrl", settings.localServerUrl || "");
             setChk("chkLocalServerDirect", settings.localServerDirect !== false);
             updateAutoQueueProgressUI();
-            if (g("rowDelayWindow")) g("rowDelayWindow").style.display = (!(settings.autoTimeMgmt && settings.humanMode) || settings.humanTimingMode === "custom") ? "flex" : "none";
+            if (g("rowHumanCustomDelay")) g("rowHumanCustomDelay").style.display = (settings.autoTimeMgmt && settings.humanMode && settings.humanTimingMode === "custom") ? "flex" : "none";
+            if (g("rowDelayWindow")) g("rowDelayWindow").style.display = !(settings.autoTimeMgmt && settings.humanMode) ? "flex" : "none";
             setVal("inpMin",       settings.minDelay);
             setVal("inpMax",       settings.maxDelay);
+            setVal("inpHumanMinDelay", settings.minDelay);
+            setVal("inpHumanMaxDelay", settings.maxDelay);
             setChk("chkPzMove",    settings.pzAutoMove);
             setChk("chkPzBarelyBeat", settings.pzBarelyBeat);
             setChk("chkPzStopRating", settings.pzStopRatingEnabled);
@@ -8250,8 +8363,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     }
                 }
                 setDisp(state.ui.rowHumanTiming, settings.humanMode ? "flex" : "none");
+                setDisp(state.ui.rowHumanCustomDelay, (humanActive && settings.humanTimingMode === "custom") ? "flex" : "none");
                 setDisp(state.ui.rowScrambleOpts, settings.scrambleMode ? "flex" : "none");
-                setDisp(state.ui.rowDelayWindow, (!humanActive || settings.humanTimingMode === "custom") ? "flex" : "none");
+                setDisp(state.ui.rowDelayWindow, !humanActive ? "flex" : "none");
                 if (state.ui.rowFocus) {
                     let reason = "";
                     if (humanActive) reason = t("focusOffHuman");

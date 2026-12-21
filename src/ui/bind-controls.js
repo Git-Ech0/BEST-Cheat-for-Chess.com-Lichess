@@ -253,6 +253,7 @@ function bindMainControls(shadow) {
     if (typeof state._destroyPanelControlsRo === "function") state._destroyPanelControlsRo();
     const panelControlsRo = new ResizeObserver((entries) => {
         if (state._panelResizeActive || state._uiDragging) return;
+        if (state._lastPanelResizeEndAt && (performance.now() - state._lastPanelResizeEndAt) < 220) return;
         const p = state.ui?.panel;
         if (!p || ["sf-startup-anim", "sf-panel-expand", "sf-hud-pop", "sf-preview-pop"].some((c) => p.classList.contains(c))) return;
         const rect = entries?.[0]?.contentRect;
@@ -342,6 +343,13 @@ function bindMainControls(shadow) {
         state.ui.selMoveAudioMode.onchange = (e) => {
             const v = ["best", "played", "both"].includes(e.target.value) ? e.target.value : "best";
             saveSetting("moveAudioMode", v);
+            MoveAudio.resetKeys();
+        };
+    }
+    if (state.ui.selMoveAudioStyle) {
+        state.ui.selMoveAudioStyle.onchange = (e) => {
+            const v = e.target.value === "semantic" ? "semantic" : "standard";
+            saveSetting("moveAudioStyle", v);
             MoveAudio.resetKeys();
         };
     }
@@ -735,27 +743,48 @@ function bindMainControls(shadow) {
             saveSetting("autoRematchDelay", v);
         });
     }
-    bind(state.ui.inpMin, "minDelay", "num");
-    bind(state.ui.inpMax, "maxDelay", "num");
-    state.ui.inpMin.addEventListener("input", updateCalculatedDelay);
-    state.ui.inpMax.addEventListener("input", updateCalculatedDelay);
-    state.ui.inpMin.addEventListener("change", () => {
-        const minV = Math.min(180, Math.max(0, parseFloat(settings.minDelay) || 0));
-        saveSetting("minDelay", minV);
-        state.ui.inpMin.value = minV;
-        if (minV > (parseFloat(settings.maxDelay) || 0)) {
-            saveSetting("maxDelay", minV);
-            state.ui.inpMax.value = minV;
-        }
+    const syncDelayInputs = () => {
+        if (state.ui.inpMin) state.ui.inpMin.value = settings.minDelay;
+        if (state.ui.inpMax) state.ui.inpMax.value = settings.maxDelay;
+        if (state.ui.inpHumanMinDelay) state.ui.inpHumanMinDelay.value = settings.minDelay;
+        if (state.ui.inpHumanMaxDelay) state.ui.inpHumanMaxDelay.value = settings.maxDelay;
         updateCalculatedDelay();
-    });
-    state.ui.inpMax.addEventListener("change", () => {
-        const maxV = Math.min(180, Math.max(0, parseFloat(settings.maxDelay) || 0));
-        const clampedMax = Math.max(parseFloat(settings.minDelay) || 0, maxV);
-        saveSetting("maxDelay", clampedMax);
-        state.ui.inpMax.value = clampedMax;
-        updateCalculatedDelay();
-    });
+    };
+    const bindDelayMin = (el) => {
+        if (!el) return;
+        el.addEventListener("input", () => {
+            const raw = parseFloat(el.value);
+            if (!Number.isNaN(raw)) {
+                saveSetting("minDelay", Math.min(180, Math.max(0, raw)));
+                updateCalculatedDelay();
+            }
+        });
+        el.addEventListener("change", () => {
+            const minV = Math.min(180, Math.max(0, parseFloat(el.value) || 0));
+            saveSetting("minDelay", minV);
+            if (minV > (parseFloat(settings.maxDelay) || 0)) saveSetting("maxDelay", minV);
+            syncDelayInputs();
+        });
+    };
+    const bindDelayMax = (el) => {
+        if (!el) return;
+        el.addEventListener("input", () => {
+            const raw = parseFloat(el.value);
+            if (!Number.isNaN(raw)) {
+                saveSetting("maxDelay", Math.min(180, Math.max(0, raw)));
+                updateCalculatedDelay();
+            }
+        });
+        el.addEventListener("change", () => {
+            const maxV = Math.min(180, Math.max(0, parseFloat(el.value) || 0));
+            saveSetting("maxDelay", Math.max(parseFloat(settings.minDelay) || 0, maxV));
+            syncDelayInputs();
+        });
+    };
+    bindDelayMin(state.ui.inpMin);
+    bindDelayMax(state.ui.inpMax);
+    bindDelayMin(state.ui.inpHumanMinDelay);
+    bindDelayMax(state.ui.inpHumanMaxDelay);
     updateCalculatedDelay();
 
     state.ui.chkMove.addEventListener("change", (e) => {

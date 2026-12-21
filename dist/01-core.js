@@ -511,6 +511,7 @@
             },
             moveAudio: false,
             moveAudioMode: "best",
+            moveAudioStyle: "standard",
             moveAudioRate: 1.0,
             moveAudioVolume: 0.9,
             language: "en",
@@ -1032,6 +1033,8 @@
         const VALID_LANGUAGES = new Set(["en", "es", "fr", "de", "pt", "ru", "zh", "hi", "ar", "tr", "vi"]);
         const VALID_LAYOUTS = new Set(["single", "double", "tabs"]);
         const VALID_MOVE_AUDIO_MODES = new Set(["best", "played", "both"]);
+        const VALID_MOVE_AUDIO_STYLES = new Set(["standard", "semantic"]);
+        const VALID_STREAMER_STYLES = new Set(["off", "blur", "hide"]);
         const VALID_STREAMER_MOUSE_PRESETS = new Set(["custom", "win11", "win_dark", "macos", "macos_light", "linux_adwaita", "chromeos", "stealth_sys"]);
         const RECORD_SETTING_KEYS = new Set(["openingToggles", "customGrades", "hiddenPanelItems", "streamerHideTargets"]);
         const isPlainRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -1045,8 +1048,10 @@
             if (key === "panelLayout") return VALID_LAYOUTS.has(val) ? val : DEFAULT_SETTINGS.panelLayout;
             if (key === "highlightColor") return (typeof val === "string" && /^#[0-9a-f]{6}$/i.test(val)) ? val : DEFAULT_SETTINGS.highlightColor;
             if (key === "moveAudioMode") return VALID_MOVE_AUDIO_MODES.has(val) ? val : DEFAULT_SETTINGS.moveAudioMode;
+            if (key === "moveAudioStyle") return VALID_MOVE_AUDIO_STYLES.has(val) ? val : DEFAULT_SETTINGS.moveAudioStyle;
             if (key === "moveAudioRate") return clampNum(val, DEFAULT_SETTINGS.moveAudioRate, 0.7, 1.6);
             if (key === "moveAudioVolume") return clampNum(val, DEFAULT_SETTINGS.moveAudioVolume, 0.1, 1.0);
+            if (key === "streamerStyle") return VALID_STREAMER_STYLES.has(val) ? val : DEFAULT_SETTINGS.streamerStyle;
             if (key === "streamerMousePreset") return VALID_STREAMER_MOUSE_PRESETS.has(val) ? val : DEFAULT_SETTINGS.streamerMousePreset;
             if (RECORD_SETTING_KEYS.has(key)) return isPlainRecord(val) ? { ...val } : { ...DEFAULT_SETTINGS[key] };
             return val;
@@ -1191,7 +1196,7 @@
                 }
             });
             if (settings.engineMode === "sfonline") settings.engineMode = "cloud";
-            for (const k of ["localModelId", "language", "panelLayout", "highlightColor", "moveAudioMode", "moveAudioRate", "moveAudioVolume", "streamerMousePreset", "openingToggles", "customGrades", "hiddenPanelItems", "streamerHideTargets"]) {
+            for (const k of ["localModelId", "language", "panelLayout", "highlightColor", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume", "streamerStyle", "streamerMousePreset", "openingToggles", "customGrades", "hiddenPanelItems", "streamerHideTargets"]) {
                 const prev = settings[k];
                 const safe = normalizeSettingValue(k, prev);
                 settings[k] = safe;

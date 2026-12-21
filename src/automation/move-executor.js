@@ -374,7 +374,7 @@ function playMove(move, isManual = false) {
         const hasPromoChoice = legals.some(m => m.from === from && m.to === to && m.promotion);
         const promotion = hasPromoChoice ? (move.length > 4 ? move.substring(4, 5).toLowerCase() : "q") : "";
         const uci = from + to + promotion;
-        const match = legals.find(m => m.from === from && m.to === to && (!promotion || m.promotion === promotion));
+        const match = legals.find(m => m.from === from && m.to === to && (!promotion || String(m.promotion || "").toLowerCase() === promotion));
         if (legals.length && !match) {
             state.currentBestMove = null;
             state.lastSanitizedBoardFEN = "";
@@ -439,7 +439,9 @@ function playMove(move, isManual = false) {
         const myRemCg = myClocksCg ? ((state.playingAs === 2 || preFen.split(" ")[1] === "b") ? myClocksCg.bMs : myClocksCg.wMs) : 60000;
         const scrCfgCg = state.searchTrace?.isScramble ? getScrambleConfig() : null;
         const instantScrCg = Boolean(scrCfgCg && (settings.scramblePremoveMode === "fullsend" || (scrCfgCg.minMs <= 0 && (scrCfgCg.maxMs <= 150 || (parseFloat(state.calculatedDelay) || 0) <= 0.06))));
-        if (isSimMouseOn() && !isMobileDevice() && !document.hidden && myRemCg >= 2000 && !instantScrCg) {
+        // Underpromotions must bypass Lichess DOM auto-queen by sending exact 5-char UCI over WS.
+        const isUnderpromoCg = Boolean(promotion && promotion !== "q");
+        if (!isUnderpromoCg && isSimMouseOn() && !isMobileDevice() && !document.hidden && myRemCg >= 2000 && !instantScrCg) {
             state._playMoveInFlight = performance.now();
             const started = playCgDomClickMove(uci, true, () => {
                 setTimeout(() => {
@@ -477,7 +479,8 @@ function playMove(move, isManual = false) {
     if (typeof game.getLegalMoves === "function") {
         const wantPromo = move.length > 4 ? move.substring(4, 5).toLowerCase() : "";
         const legals = game.getLegalMoves();
-        const m = legals.find(x => x.from === from && x.to === to && (!wantPromo || !x.promotion || x.promotion === wantPromo));
+        const m = legals.find(x => x.from === from && x.to === to && (!wantPromo || !x.promotion || String(x.promotion).toLowerCase() === wantPromo))
+            || legals.find(x => x.from === from && x.to === to);
         if (m) {
             if (isPz) {
                 state._pzLastPlayAt = performance.now();
@@ -493,7 +496,8 @@ function playMove(move, isManual = false) {
             const lowClockSkipDrag = isMobileDevice() || myRemCc < 2000 || Boolean(scrCfgCc && (myRemCc <= 8000 || settings.scramblePremoveMode === "fullsend" || (scrCfgCc.minMs <= 0 && (scrCfgCc.maxMs <= 150 || (parseFloat(state.calculatedDelay) || 0) <= 0.06))));
             const useCurvedCc = Boolean(!isPz && isSimMouseOn() && !document.hidden && !lowClockSkipDrag && state.board);
             const payload = { ...m, animate: Boolean(useCurvedCc && !state.searchTrace?.isScramble), userGenerated: true };
-            if (m.promotion || wantPromo) payload.promotion = wantPromo || m.promotion || "q";
+            const resolvedPromo = wantPromo || (m.promotion ? String(m.promotion).toLowerCase() : "");
+            if (resolvedPromo) payload.promotion = resolvedPromo;
             if (useCurvedCc) {
                 const rect = state.board.getBoundingClientRect();
                 if (rect.width > 0 && rect.height > 0) {
@@ -554,12 +558,16 @@ function playMove(move, isManual = false) {
                         if (liveG && isUserTurn(liveG) && !hasActivePremove(state.board) && (!liveRaw || !preFen || sanitizeFEN(liveRaw).split(" ")[0] === preFen.split(" ")[0])) {
                             if (PromoVisual.findContainers().length > 0) dismissStaleCcPromo();
                             try { liveG.move(payload); } catch (_) {}
+                            if (payload.promotion) watchCcPromoChoice(from + to + payload.promotion);
                             if (!isStartPosFen(preFen)) {
                                 setTimeout(() => {
                                     const rChk = getRawBoardFEN();
                                     const gChk = getActiveGame();
                                     if (gChk && isUserTurn(gChk) && !hasActivePremove(state.board) && rChk && preFen && sanitizeFEN(rChk).split(" ")[0] === preFen.split(" ")[0]) {
-                                        if (PromoVisual.findContainers().length > 0) dismissStaleCcPromo();
+                                        if (PromoVisual.findContainers().length > 0) {
+                                            if (payload.promotion) { watchCcPromoChoice(from + to + payload.promotion); return; }
+                                            dismissStaleCcPromo();
+                                        }
                                         try { gChk.move(payload); } catch (_) {}
                                         setTimeout(() => {
                                             const rChk2 = getRawBoardFEN();
@@ -635,6 +643,7 @@ function playMove(move, isManual = false) {
             const promoUci = from + to + (payload.promotion || "");
             try {
                 game.move(payload);
+                if (payload.promotion) watchCcPromoChoice(promoUci);
             } catch (_) {
                 if (!playCcDomClickMove(promoUci)) state.lastSanitizedBoardFEN = "";
             }
@@ -643,7 +652,10 @@ function playMove(move, isManual = false) {
                     if (isPremoveBlockingTurn() || state.isBrowsingHistory) return;
                     const nowRaw = getRawBoardFEN();
                     if (nowRaw && preFen && sanitizeFEN(nowRaw).split(" ")[0] === preFen.split(" ")[0] && isUserTurn(getActiveGame())) {
-                        if (PromoVisual.findContainers().length > 0) dismissStaleCcPromo();
+                        if (PromoVisual.findContainers().length > 0) {
+                            if (payload.promotion) { watchCcPromoChoice(promoUci); return; }
+                            dismissStaleCcPromo();
+                        }
                         playCcDomClickMove(promoUci);
                     }
                 }, 320);

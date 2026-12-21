@@ -144,6 +144,7 @@ const DEFAULT_SETTINGS = {
     },
     moveAudio: false,
     moveAudioMode: "best",
+    moveAudioStyle: "standard",
     moveAudioRate: 1.0,
     moveAudioVolume: 0.9,
     language: "en",

@@ -20,8 +20,9 @@ function isOverlayHidden(kind) {
 
 function applyStreamerMode() {
     const id = "sf-streamer-styles";
-    const active = !isPuzzlePage() && Boolean(settings.streamerMode);
-    const key = active ? (settings.streamerStyle || "blur") : "off";
+    const stylePref = settings.streamerStyle || "blur";
+    const active = !isPuzzlePage() && Boolean(settings.streamerMode) && stylePref !== "off";
+    const key = active ? stylePref : "off";
     if (state._lastStreamerKey === key && (key === "off" || document.getElementById(id))) return;
     state._lastStreamerKey = key;
     const existing = document.getElementById(id);
@@ -29,7 +30,7 @@ function applyStreamerMode() {
         if (existing) existing.remove();
         return;
     }
-    const styleMode = settings.streamerStyle === "hide" ? "hide" : "blur";
+    const styleMode = stylePref === "hide" ? "hide" : "blur";
     const effectCss = styleMode === "hide"
         ? "opacity: 0 !important; visibility: hidden !important;"
         : "filter: blur(7px) !important; user-select: none !important; transition: filter 0.15s ease !important;";
@@ -59,6 +60,12 @@ function applyStreamerMode() {
         .game-over-modal-title-component span,
         .nav-user-popover,
         .sidebar-user-profile,
+        a[data-user-activity-key="profile"],
+        a[data-user-activity-key="profile"] .cc-avatar-component,
+        a[data-user-activity-key="profile"] .sidebar-link-text,
+        .sidebar-link[href*="/member/"],
+        .sidebar-link[href*="/member/"] .cc-avatar-component,
+        .sidebar-link[href*="/member/"] .sidebar-link-text,
         .round__app .ruser-top name,
         .round__app .ruser-bottom name,
         .round__app .ruser-top a,

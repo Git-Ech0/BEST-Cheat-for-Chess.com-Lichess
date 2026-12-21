@@ -2700,13 +2700,28 @@
                     : [];
                 const canUsePriorMoves = hasMatchingUciHistory(fen);
                 let elo = Math.min(2600, Math.max(600, Number(settings.localMaiaElo) || 1500));
+                const curGameSeq = state._gameSessionSeq || 0;
+                if (state._smoothedMaiaGameSeq !== curGameSeq) {
+                    state._smoothedMaiaAutoElo = null;
+                    state._smoothedMaiaGameSeq = curGameSeq;
+                }
                 if (settings.autoSkill) {
                     const evForYou = getLatestEvalForYou(fen);
-                    const rawAutoElo = computeAutoSkillElo(evForYou);
-                    state._activeAutoSkillElo = rawAutoElo;
+                    const rawAutoElo = Math.min(2600, Math.max(600, computeAutoSkillElo(evForYou)));
+                    // Smooth Maia-3 Auto-Skill Elo across moves to avoid wild jumps when eval fluctuates.
+                    if (typeof state._smoothedMaiaAutoElo === "number" && Number.isFinite(state._smoothedMaiaAutoElo)) {
+                        const delta = Math.max(-120, Math.min(120, (rawAutoElo - state._smoothedMaiaAutoElo) * 0.45));
+                        elo = Math.round(Math.min(2600, Math.max(600, state._smoothedMaiaAutoElo + delta)));
+                    } else {
+                        elo = rawAutoElo;
+                    }
+                    state._smoothedMaiaAutoElo = elo;
+                    state._activeAutoSkillElo = elo;
                     state._activeAutoSkillEval = evForYou;
-                    elo = Math.min(2600, Math.max(600, rawAutoElo));
+                } else {
+                    state._smoothedMaiaAutoElo = null;
                 }
+                state._lastMaiaElo = elo;
                 state._maiaSentFen = fen;
                 state._maiaClocks = ctx.clocks;
                 state.lastLiveResult = formatLiveResult("...", { text: `Maia-3 (${elo}) Thinking...`, color: "#58a6ff" }, "", "Running neural forward pass...");
@@ -3305,6 +3320,7 @@
                     }
                     const pWhite = Math.min(0.99, Math.max(0.01, sideToMove === "b" ? (1 - winMover) : winMover));
                     const evalWhitePawns = (-Math.log(1 / pWhite - 1) / 0.368208).toFixed(2);
+                    state.lastExpectedWhiteCp = Math.round(parseFloat(evalWhitePawns) * 100);
                     const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
 
                     if (isHumanModeActive()) {
@@ -3365,8 +3381,11 @@
 
                     const probPct = picked?.probability ? Math.round(picked.probability * 100) : null;
                     const candSummary = cands.slice(0, 4).map(c => `${c.uci} (${Math.round((c.probability || 0) * 100)}%)`).join(" · ") || chosenMove;
+                    const usedMaiaElo = state._lastMaiaElo || settings.localMaiaElo;
+                    const maiaTempNum = Number(settings.localMaiaTemp) || 0;
+                    const maiaMeta = `Elo ${usedMaiaElo}${probPct !== null ? ` · ${probPct}%` : ""}${maiaTempNum > 0.05 ? ` · T${maiaTempNum.toFixed(1)}` : ""}`;
                     processBestMove(chosenMove, evalWhitePawns, null, [chosenMove], winMover * 100, duration, null, true);
-                    state.lastMoveResult = formatMoveResult(getActiveModelTitle(), `Elo ${settings.localMaiaElo}${probPct !== null ? ` · ${probPct}%` : ""}`, chosenMove);
+                    state.lastMoveResult = formatMoveResult(getActiveModelTitle(), maiaMeta, chosenMove);
                     const statusData = getEvalStatusData(parseFloat(evalWhitePawns), false);
                     const scoreTxt = (parseFloat(evalWhitePawns) > 0 ? "+" : "") + evalWhitePawns;
                     if (!(settings.moveGrading && state.graderReady)) {
