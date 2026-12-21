@@ -8,7 +8,25 @@ const { Visuals } = require("../visuals/visual-manager.js");
 const { SimCursor } = require("../visuals/sim-cursor.js");
 const { PromoVisual } = require("../visuals/grade-promo-visuals.js");
 const { getScrambleConfig, isUserTurn } = require("../analysis/dispatch.js");
-const { dispatchCurvedMouseSteps, watchCgPromoChoice, dismissStaleCcPromo, deselectBoardSelection, cancelHoverMove, completeHoverDrop, isStartPosFen, isPremoveBlockingTurn, hasActivePremove } = require("./hover-premove.js");
+const { dispatchCurvedMouseSteps, watchCgPromoChoice, watchCcPromoChoice, dismissStaleCcPromo, deselectBoardSelection, cancelHoverMove, completeHoverDrop, isStartPosFen, isPremoveBlockingTurn, hasActivePremove, getActiveBoardEl, dispatchBoardHoverPress, dispatchBoardHoverMove, dispatchBoardHoverRelease, getSqClientPt } = require("./hover-premove.js");
+
+function playCcDomClickMove(uci) {
+    const boardEl = getActiveBoardEl();
+    if (!boardEl || !uci || uci.length < 4) return false;
+    const fromSq = uci.slice(0, 2), toSq = uci.slice(2, 4);
+    const fromPt = getSqClientPt(boardEl, fromSq, "center");
+    const toPt = getSqClientPt(boardEl, toSq, "center");
+    if (!fromPt || !toPt) return false;
+    dispatchBoardHoverPress(boardEl, fromPt, fromSq, false);
+    dispatchBoardHoverRelease(boardEl, fromPt, null, true, fromSq, false);
+    setTimeout(() => {
+        if (isCgSite()) return;
+        dispatchBoardHoverPress(boardEl, toPt, toSq, false);
+        dispatchBoardHoverRelease(boardEl, toPt, uci, true, toSq, false);
+        if (uci.length > 4) watchCcPromoChoice(uci);
+    }, 20);
+    return true;
+}
 
 function playCgDomClickMove(move, curved = false, onFinished = null) {
     const boardEl = document.querySelector(".puzzle__board cg-board, .puz-board cg-board, .storm__board cg-board, .racer__board cg-board, .round__app__board cg-board, cg-board");
@@ -40,15 +58,27 @@ function playCgDomClickMove(move, curved = false, onFinished = null) {
     const ME = _pageWin.MouseEvent || MouseEvent;
     const pageDoc = _pageWin.document || document;
 
+    const PE = _pageWin.PointerEvent || PointerEvent;
     const fireTrusted = (target, evObj) => {
         RT.syntheticActive = true;
         try { target.dispatchEvent(evObj); } finally { RT.syntheticActive = false; }
     };
 
-    const mkMouse = (type, x, y, btns, bubble = false) => {
+    const mkMouse = (type, x, y, btns, bubble = true) => {
         const ev = new ME(type, SimCursor.makeMouseInit(x, y, btns, bubble));
         ev._sfSim = true;
         return ev;
+    };
+
+    const firePtrAndMouse = (target, mType, pType, x, y, btns, bubble = true) => {
+        if (typeof PE === "function") {
+            try {
+                const pe = new PE(pType, { ...SimCursor.makeMouseInit(x, y, btns, bubble), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
+                pe._sfSim = true;
+                fireTrusted(target, pe);
+            } catch (_) {}
+        }
+        fireTrusted(target, mkMouse(mType, x, y, btns, bubble));
     };
 
     const isSelVisible = () => {
@@ -257,31 +287,38 @@ function playCgDomClickMove(move, curved = false, onFinished = null) {
 
     const runInstantClickMove = () => {
         if (isSelVisible()) {
-            fireTrusted(boardEl, mkMouse("mousedown", a.x, a.y, 1, false));
+            firePtrAndMouse(boardEl, "mousedown", "pointerdown", a.x, a.y, 1, true);
             fireCgUp(a.x, a.y);
+            if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointerup", { ...SimCursor.makeMouseInit(a.x, a.y, 0, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 })); } catch (_) {}
             if (!isSelVisible()) {
-                fireTrusted(boardEl, mkMouse("mousedown", a.x, a.y, 1, false));
+                firePtrAndMouse(boardEl, "mousedown", "pointerdown", a.x, a.y, 1, true);
                 fireCgUp(a.x, a.y);
+                if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointerup", { ...SimCursor.makeMouseInit(a.x, a.y, 0, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 })); } catch (_) {}
             }
         } else {
-            fireTrusted(boardEl, mkMouse("mousedown", a.x, a.y, 1, false));
+            firePtrAndMouse(boardEl, "mousedown", "pointerdown", a.x, a.y, 1, true);
             fireCgUp(a.x, a.y);
+            if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointerup", { ...SimCursor.makeMouseInit(a.x, a.y, 0, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 })); } catch (_) {}
             if (isMobileDevice() && !isSelVisible()) fireCgTouchTap(a.x, a.y);
         }
-        fireTrusted(boardEl, mkMouse("mousedown", b.x, b.y, 1, false));
+        firePtrAndMouse(boardEl, "mousedown", "pointerdown", b.x, b.y, 1, true);
         fireCgUp(b.x, b.y);
+        if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointerup", { ...SimCursor.makeMouseInit(b.x, b.y, 0, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 })); } catch (_) {}
         if (isMobileDevice() && isSelVisible()) fireCgTouchTap(b.x, b.y);
     };
 
     const runTimerDragFallback = () => {
         if (document.querySelector("#promotion-choice, .promotion-choice")) return;
         if (state._pzSearchGen !== startGen || getRawBoardFEN() !== beforeSnap || !isUserTurn(getActiveGame())) return;
-        fireTrusted(boardEl, mkMouse("mousedown", a.x, a.y, 1, false));
+        firePtrAndMouse(boardEl, "mousedown", "pointerdown", a.x, a.y, 1, true);
         setTimeout(() => {
             fireCgMove(mid.x, mid.y);
+            if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointermove", { ...SimCursor.makeMouseInit(mid.x, mid.y, 1, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 })); } catch (_) {}
             fireCgMove(b.x, b.y);
+            if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointermove", { ...SimCursor.makeMouseInit(b.x, b.y, 1, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 })); } catch (_) {}
             setTimeout(() => {
                 fireCgUp(b.x, b.y);
+                if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointerup", { ...SimCursor.makeMouseInit(b.x, b.y, 0, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 })); } catch (_) {}
             }, 12);
         }, 12);
     };
@@ -377,6 +414,14 @@ function playMove(move, isManual = false) {
                 sfDbg("WS_SEND_MOVE", { uci, ack: _wsState.ack, wsUrl: _wsState.liveWs.url });
                 try {
                     _wsState.liveWs.send(JSON.stringify({ t: "move", d: { u: uci, a: _wsState.ack } }));
+                    // Safety fallback if WS silently drops or rejects the move
+                    setTimeout(() => {
+                        if (isPremoveBlockingTurn() || state.isBrowsingHistory) return;
+                        const nowRaw = getRawBoardFEN();
+                        if (nowRaw && preFen && sanitizeFEN(nowRaw).split(" ")[0] === preFen.split(" ")[0] && isUserTurn(getActiveGame())) {
+                            playCgDomClickMove(uci, false);
+                        }
+                    }, 650);
                 } catch (_) {
                     if (!isPremoveBlockingTurn()) playCgDomClickMove(uci, false);
                 }
@@ -587,16 +632,38 @@ function playMove(move, isManual = false) {
                     return;
                 }
             }
-            try { game.move(payload); } catch (_) { state.lastSanitizedBoardFEN = ""; }
+            const promoUci = from + to + (payload.promotion || "");
+            try {
+                game.move(payload);
+            } catch (_) {
+                if (!playCcDomClickMove(promoUci)) state.lastSanitizedBoardFEN = "";
+            }
+            if (!isStartPosFen(preFen)) {
+                setTimeout(() => {
+                    if (isPremoveBlockingTurn() || state.isBrowsingHistory) return;
+                    const nowRaw = getRawBoardFEN();
+                    if (nowRaw && preFen && sanitizeFEN(nowRaw).split(" ")[0] === preFen.split(" ")[0] && isUserTurn(getActiveGame())) {
+                        if (PromoVisual.findContainers().length > 0) dismissStaleCcPromo();
+                        playCcDomClickMove(promoUci);
+                    }
+                }, 320);
+            }
             return;
         } else {
+            if (playCcDomClickMove(from + to + wantPromo)) return;
             state.currentBestMove = null;
             state.lastSanitizedBoardFEN = "";
         }
+    } else if (move && move.length >= 4) {
+        Visuals.onMovePlayed();
+        state.currentBestMove = null;
+        state.pendingManualMove = false;
+        playCcDomClickMove(move);
     }
 }
 
 Object.assign(exports, {
     playCgDomClickMove,
+    playCcDomClickMove,
     playMove
 });

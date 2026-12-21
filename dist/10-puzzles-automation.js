@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.8 — 10-puzzles-automation.js
+// BEST Cheat for Chess.com & Lichess v17.7.0 — 10-puzzles-automation.js
 // Puzzle Solvers, Hover/Premove, Opp-Turn Precompute, Move Execution & Auto-Queue
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -850,6 +850,7 @@
         const { SimCursor } = require("visuals/sim-cursor.js");
         const { PromoVisual } = require("visuals/grade-promo-visuals.js");
         const { getScrambleConfig, isUserTurn } = require("analysis/dispatch.js");
+        const { getEffectiveMouseSettings } = require("features/studio-mods.js");
         const playCgDomClickMove = (...args) => require("automation/move-executor.js").playCgDomClickMove(...args);
 
         function dispatchCurvedMouseSteps(startPt, endPt, totalMs, onMovePt, onDone, onAbort = null) {
@@ -873,11 +874,12 @@
                 if (onDone) onDone();
                 return;
             }
-            const spdM = Math.min(2.5, Math.max(0.4, parseFloat(settings.mmSpeedMult) || 1.0));
-            const arcM = Math.min(2.0, Math.max(0.0, parseFloat(settings.mmArcMult) ?? 1.0));
-            const overProb = Math.min(1.0, Math.max(0.0, (parseFloat(settings.mmOvershootRate) ?? 46) / 100));
-            const tremM = Math.min(2.0, Math.max(0.0, parseFloat(settings.mmTremorMult) ?? 1.0));
-            const zigPct = Math.min(100, Math.max(0, parseFloat(settings.mmZigZag) || 0)) / 100;
+            const effM = getEffectiveMouseSettings();
+            const spdM = Math.min(2.5, Math.max(0.4, parseFloat(effM.mmSpeedMult) || 1.0));
+            const arcM = Math.min(2.0, Math.max(0.0, parseFloat(effM.mmArcMult) ?? 1.05));
+            const overProb = Math.min(1.0, Math.max(0.0, (parseFloat(effM.mmOvershootRate) ?? 48) / 100));
+            const tremM = Math.min(2.0, Math.max(0.0, parseFloat(effM.mmTremorMult) ?? 1.0));
+            const zigPct = Math.min(100, Math.max(0, parseFloat(effM.mmZigZag) || 0)) / 100;
             const zigAmp = zigPct > 0 ? Math.min(18, dist * 0.085) * zigPct * (0.7 + Math.random() * 0.6) : 0;
             const zigCycles = 2.5 + Math.random() * 2.5;
             const len = dist || 1;
@@ -909,11 +911,14 @@
             const p2x = sx + adx * t2 + nx * arc2;
             const p2y = sy + ady * t2 + ny * arc2;
 
-            const tSub = 0.56 + Math.random() * 0.14;
-            const alpha1 = 0.68 + Math.random() * 0.16;
-            const alpha2 = 0.78 + Math.random() * 0.12;
+            const tSub = 0.58 + Math.random() * 0.14;
+            // Asymmetric velocity profile: longer ballistic drags peak earlier (alpha < 1) and decelerate longer
+            const alpha1 = dist >= 160 ? (0.64 + Math.random() * 0.12) : (0.82 + Math.random() * 0.14);
+            const alpha2 = 0.80 + Math.random() * 0.12;
             const minJerk = (w) => w * w * w * (10 + w * (-15 + 6 * w));
             const tremorScale = Math.min(1.15, Math.max(0.45, dist / 160)) * tremM;
+            const tremorFreqHz = 8.5 + Math.random() * 3.5;
+            const tremorPhase = Math.random() * Math.PI * 2;
             let tStart = null, prevTs = null, rafBackupTimer = 0;
             SimCursor.active = true;
             SimCursor._activeSince = performance.now();
@@ -944,11 +949,12 @@
                     corrY = (endPt.y - aimY) * s2;
                 }
 
-                const ou = SimCursor._stepOU(dt, 0.78 * tremorScale, 38);
-                const env = rawT < 0.96 ? (0.18 + 0.82 * Math.sin(Math.PI * s1)) : 0;
+                const ou = SimCursor._stepOU(dt, 0.74 * tremorScale, 42);
+                const physOsc = Math.sin((now - tStart) * 0.001 * Math.PI * 2 * tremorFreqHz + tremorPhase) * 0.55 * tremorScale;
+                const env = rawT < 0.96 ? (0.15 + 0.85 * Math.sin(Math.PI * s1)) * Math.max(0, 1 - Math.max(0, (rawT - 0.78) / 0.22)) : 0;
                 const zigWave = zigAmp > 0 ? Math.sin(rawT * Math.PI * zigCycles) * zigAmp * Math.sin(Math.PI * rawT) : 0;
-                let x = bx + corrX + ou.x * env + nx * zigWave;
-                let y = by + corrY + ou.y * env + ny * zigWave;
+                let x = bx + corrX + (ou.x + nx * physOsc) * env + nx * zigWave;
+                let y = by + corrY + (ou.y + ny * physOsc * 0.65) * env + ny * zigWave;
 
                 if (!Number.isFinite(x) || !Number.isFinite(y)) {
                     x = endPt.x;
@@ -2635,7 +2641,25 @@
         const { SimCursor } = require("visuals/sim-cursor.js");
         const { PromoVisual } = require("visuals/grade-promo-visuals.js");
         const { getScrambleConfig, isUserTurn } = require("analysis/dispatch.js");
-        const { dispatchCurvedMouseSteps, watchCgPromoChoice, dismissStaleCcPromo, deselectBoardSelection, cancelHoverMove, completeHoverDrop, isStartPosFen, isPremoveBlockingTurn, hasActivePremove } = require("automation/hover-premove.js");
+        const { dispatchCurvedMouseSteps, watchCgPromoChoice, watchCcPromoChoice, dismissStaleCcPromo, deselectBoardSelection, cancelHoverMove, completeHoverDrop, isStartPosFen, isPremoveBlockingTurn, hasActivePremove, getActiveBoardEl, dispatchBoardHoverPress, dispatchBoardHoverMove, dispatchBoardHoverRelease, getSqClientPt } = require("automation/hover-premove.js");
+
+        function playCcDomClickMove(uci) {
+            const boardEl = getActiveBoardEl();
+            if (!boardEl || !uci || uci.length < 4) return false;
+            const fromSq = uci.slice(0, 2), toSq = uci.slice(2, 4);
+            const fromPt = getSqClientPt(boardEl, fromSq, "center");
+            const toPt = getSqClientPt(boardEl, toSq, "center");
+            if (!fromPt || !toPt) return false;
+            dispatchBoardHoverPress(boardEl, fromPt, fromSq, false);
+            dispatchBoardHoverRelease(boardEl, fromPt, null, true, fromSq, false);
+            setTimeout(() => {
+                if (isCgSite()) return;
+                dispatchBoardHoverPress(boardEl, toPt, toSq, false);
+                dispatchBoardHoverRelease(boardEl, toPt, uci, true, toSq, false);
+                if (uci.length > 4) watchCcPromoChoice(uci);
+            }, 20);
+            return true;
+        }
 
         function playCgDomClickMove(move, curved = false, onFinished = null) {
             const boardEl = document.querySelector(".puzzle__board cg-board, .puz-board cg-board, .storm__board cg-board, .racer__board cg-board, .round__app__board cg-board, cg-board");
@@ -2667,15 +2691,27 @@
             const ME = _pageWin.MouseEvent || MouseEvent;
             const pageDoc = _pageWin.document || document;
 
+            const PE = _pageWin.PointerEvent || PointerEvent;
             const fireTrusted = (target, evObj) => {
                 RT.syntheticActive = true;
                 try { target.dispatchEvent(evObj); } finally { RT.syntheticActive = false; }
             };
 
-            const mkMouse = (type, x, y, btns, bubble = false) => {
+            const mkMouse = (type, x, y, btns, bubble = true) => {
                 const ev = new ME(type, SimCursor.makeMouseInit(x, y, btns, bubble));
                 ev._sfSim = true;
                 return ev;
+            };
+
+            const firePtrAndMouse = (target, mType, pType, x, y, btns, bubble = true) => {
+                if (typeof PE === "function") {
+                    try {
+                        const pe = new PE(pType, { ...SimCursor.makeMouseInit(x, y, btns, bubble), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
+                        pe._sfSim = true;
+                        fireTrusted(target, pe);
+                    } catch (_) {}
+                }
+                fireTrusted(target, mkMouse(mType, x, y, btns, bubble));
             };
 
             const isSelVisible = () => {
@@ -2884,31 +2920,38 @@
 
             const runInstantClickMove = () => {
                 if (isSelVisible()) {
-                    fireTrusted(boardEl, mkMouse("mousedown", a.x, a.y, 1, false));
+                    firePtrAndMouse(boardEl, "mousedown", "pointerdown", a.x, a.y, 1, true);
                     fireCgUp(a.x, a.y);
+                    if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointerup", { ...SimCursor.makeMouseInit(a.x, a.y, 0, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 })); } catch (_) {}
                     if (!isSelVisible()) {
-                        fireTrusted(boardEl, mkMouse("mousedown", a.x, a.y, 1, false));
+                        firePtrAndMouse(boardEl, "mousedown", "pointerdown", a.x, a.y, 1, true);
                         fireCgUp(a.x, a.y);
+                        if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointerup", { ...SimCursor.makeMouseInit(a.x, a.y, 0, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 })); } catch (_) {}
                     }
                 } else {
-                    fireTrusted(boardEl, mkMouse("mousedown", a.x, a.y, 1, false));
+                    firePtrAndMouse(boardEl, "mousedown", "pointerdown", a.x, a.y, 1, true);
                     fireCgUp(a.x, a.y);
+                    if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointerup", { ...SimCursor.makeMouseInit(a.x, a.y, 0, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 })); } catch (_) {}
                     if (isMobileDevice() && !isSelVisible()) fireCgTouchTap(a.x, a.y);
                 }
-                fireTrusted(boardEl, mkMouse("mousedown", b.x, b.y, 1, false));
+                firePtrAndMouse(boardEl, "mousedown", "pointerdown", b.x, b.y, 1, true);
                 fireCgUp(b.x, b.y);
+                if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointerup", { ...SimCursor.makeMouseInit(b.x, b.y, 0, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 })); } catch (_) {}
                 if (isMobileDevice() && isSelVisible()) fireCgTouchTap(b.x, b.y);
             };
 
             const runTimerDragFallback = () => {
                 if (document.querySelector("#promotion-choice, .promotion-choice")) return;
                 if (state._pzSearchGen !== startGen || getRawBoardFEN() !== beforeSnap || !isUserTurn(getActiveGame())) return;
-                fireTrusted(boardEl, mkMouse("mousedown", a.x, a.y, 1, false));
+                firePtrAndMouse(boardEl, "mousedown", "pointerdown", a.x, a.y, 1, true);
                 setTimeout(() => {
                     fireCgMove(mid.x, mid.y);
+                    if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointermove", { ...SimCursor.makeMouseInit(mid.x, mid.y, 1, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 })); } catch (_) {}
                     fireCgMove(b.x, b.y);
+                    if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointermove", { ...SimCursor.makeMouseInit(b.x, b.y, 1, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 })); } catch (_) {}
                     setTimeout(() => {
                         fireCgUp(b.x, b.y);
+                        if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointerup", { ...SimCursor.makeMouseInit(b.x, b.y, 0, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 })); } catch (_) {}
                     }, 12);
                 }, 12);
             };
@@ -3004,6 +3047,14 @@
                         sfDbg("WS_SEND_MOVE", { uci, ack: _wsState.ack, wsUrl: _wsState.liveWs.url });
                         try {
                             _wsState.liveWs.send(JSON.stringify({ t: "move", d: { u: uci, a: _wsState.ack } }));
+                            // Safety fallback if WS silently drops or rejects the move
+                            setTimeout(() => {
+                                if (isPremoveBlockingTurn() || state.isBrowsingHistory) return;
+                                const nowRaw = getRawBoardFEN();
+                                if (nowRaw && preFen && sanitizeFEN(nowRaw).split(" ")[0] === preFen.split(" ")[0] && isUserTurn(getActiveGame())) {
+                                    playCgDomClickMove(uci, false);
+                                }
+                            }, 650);
                         } catch (_) {
                             if (!isPremoveBlockingTurn()) playCgDomClickMove(uci, false);
                         }
@@ -3214,17 +3265,39 @@
                             return;
                         }
                     }
-                    try { game.move(payload); } catch (_) { state.lastSanitizedBoardFEN = ""; }
+                    const promoUci = from + to + (payload.promotion || "");
+                    try {
+                        game.move(payload);
+                    } catch (_) {
+                        if (!playCcDomClickMove(promoUci)) state.lastSanitizedBoardFEN = "";
+                    }
+                    if (!isStartPosFen(preFen)) {
+                        setTimeout(() => {
+                            if (isPremoveBlockingTurn() || state.isBrowsingHistory) return;
+                            const nowRaw = getRawBoardFEN();
+                            if (nowRaw && preFen && sanitizeFEN(nowRaw).split(" ")[0] === preFen.split(" ")[0] && isUserTurn(getActiveGame())) {
+                                if (PromoVisual.findContainers().length > 0) dismissStaleCcPromo();
+                                playCcDomClickMove(promoUci);
+                            }
+                        }, 320);
+                    }
                     return;
                 } else {
+                    if (playCcDomClickMove(from + to + wantPromo)) return;
                     state.currentBestMove = null;
                     state.lastSanitizedBoardFEN = "";
                 }
+            } else if (move && move.length >= 4) {
+                Visuals.onMovePlayed();
+                state.currentBestMove = null;
+                state.pendingManualMove = false;
+                playCcDomClickMove(move);
             }
         }
 
         Object.assign(exports, {
             playCgDomClickMove,
+            playCcDomClickMove,
             playMove
         });
     });
@@ -3235,13 +3308,14 @@
         const { getEngineById } = require("engines/registry.js");
         const { state, DEFAULT_SETTINGS, settings } = require("core/state.js");
         const { hexToRgb, rgbToHsl } = require("core/colors.js");
-        const { CONFIG, isPuzzlePage, isMultiplayerMode, isSupportedScriptPage, getActiveGame } = require("core/config.js");
+        const { CONFIG, isPuzzlePage, isMultiplayerMode, isSupportedScriptPage, unwrapBoardEl, getActiveGame } = require("core/config.js");
         const { lsGet, getSiteKey, SITE_ONLY_KEYS, gmSave, saveSetting, saveModelSetting, MODEL_ONLY_KEYS } = require("core/storage.js");
         const { getCgDomMoves, isCgGameOver } = require("chess/chessground-adapter.js");
         const { applyStreamerMode, applyCosmetics } = require("features/cosmetics-streamer.js");
         const { PieceMods, BoardMods, MouseMods } = require("features/studio-mods.js");
         const { MusicPlayer } = require("features/music-player.js");
         const { GameHistory } = require("features/game-history.js");
+        const { MoveAudio } = require("features/move-audio.js");
         const { OpeningBook } = require("chess/openings-book.js");
         const { PlayerOpeningBook } = require("chess/player-openings.js");
         const { Visuals, isLiveGameActive } = require("visuals/visual-manager.js");
@@ -3710,10 +3784,11 @@
             GhostBoard.clear();
             PromoVisual.clear();
             const board = state.board || document.querySelector(CONFIG.BOARD_SEL);
-            if (board?.game?.markings) {
+            const boardMarkings = (unwrapBoardEl(board)?.game || board?.game)?.markings;
+            if (boardMarkings) {
                 try {
-                    if (typeof board.game.markings.removeAll === 'function') board.game.markings.removeAll();
-                    else if (typeof board.game.markings.clear === 'function') board.game.markings.clear();
+                    if (typeof boardMarkings.removeAll === 'function') boardMarkings.removeAll();
+                    else if (typeof boardMarkings.clear === 'function') boardMarkings.clear();
                 } catch (_) {}
             }
 
@@ -3792,12 +3867,14 @@
 
             // 4. Forcefully destroy and rebuild the UI
             if (typeof MusicPlayer !== "undefined") MusicPlayer.stop(true);
+            if (typeof MoveAudio !== "undefined") { MoveAudio.stop(); MoveAudio.resetKeys(); }
 
             if (typeof GameHistory !== "undefined") GameHistory.stopReplay();
             if (typeof PieceMods !== "undefined") PieceMods.apply();
             if (typeof BoardMods !== "undefined") BoardMods.apply();
             if (typeof MouseMods !== "undefined") MouseMods.applyStyle();
             if (typeof state._applyHiddenPanelItems === "function") state._applyHiddenPanelItems();
+            if (typeof state._destroyPanelControlsRo === "function") state._destroyPanelControlsRo();
             if (typeof state._destroyPanelResizer === "function") state._destroyPanelResizer();
             if (state._simCursorMount) { state._simCursorMount.remove(); state._simCursorMount = null; state._simCursorShadow = null; }
 
@@ -3815,12 +3892,10 @@
             applyLanguage();
             applyStreamerMode();
             applyCosmetics();
-            const nowSyncMods = performance.now();
-            if (!state._lastModsSyncAt || (nowSyncMods - state._lastModsSyncAt) >= 450) {
-                state._lastModsSyncAt = nowSyncMods;
-                if (typeof PieceMods !== "undefined") PieceMods.sync();
-                if (typeof BoardMods !== "undefined") BoardMods.sync();
-            }
+            if (typeof MouseMods !== "undefined") MouseMods.applyStyle();
+            if (typeof PieceMods !== "undefined") PieceMods.apply();
+            if (typeof BoardMods !== "undefined") BoardMods.apply();
+            state._lastModsSyncAt = performance.now();
 
             triggerStartupAnimation();
 
@@ -3864,6 +3939,7 @@
         const { readRawClocks, getClockTimesMs, isValidStandardFen } = require("analysis/clocks.js");
         const { SoundMods } = require("features/studio-mods.js");
         const { GameHistory } = require("features/game-history.js");
+        const { MoveAudio } = require("features/move-audio.js");
         const { Visuals, isLiveGameActive } = require("visuals/visual-manager.js");
         const { SimCursor } = require("visuals/sim-cursor.js");
         const { PromoVisual } = require("visuals/grade-promo-visuals.js");
@@ -3984,7 +4060,7 @@
                 try { state.currentCloudRequest.abort(); } catch (_) {}
                 state.currentCloudRequest = null;
             }
-            if (settings.autoTimeMgmt || settings.humanMode) getClockTimesMs(game, clean);
+            if (settings.autoTimeMgmt) getClockTimesMs(game, clean);
             if (state.isBrowsingHistory) {
                 Visuals.removeByType('bestmove');
                 Visuals.removeByType('analysis');
@@ -4017,6 +4093,9 @@
             cancelOppTurnPrecompute();
             state._precomputeScheduledFen = "";
             state.lastSeenFEN = clean;
+            if (trackMove && !isPuzzlePage() && mvInfo?.uci && typeof MoveAudio !== "undefined" && settings.moveAudio) {
+                MoveAudio.speakPlayed(prevFen, mvInfo.uci);
+            }
             if (trackMove && !isPuzzlePage() && mvInfo?.uci && typeof GameHistory !== "undefined") {
                 const moverWasUs = (prevFen.split(" ")[1] || "w") === ((state.playingAs === 2) ? "b" : "w");
                 GameHistory.recordMove(prevFen, clean, mvInfo, readRawClocks(game), state._lastRecordedThinkMs, moverWasUs ? (state.lastTelemetryTag || "") : "");

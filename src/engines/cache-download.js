@@ -34,10 +34,9 @@ function isMetaTrackedKey(key) {
 function buildCacheMeta(key, data) {
     if (key === MAIA3_RUNTIME_KEY) {
         const wasmBytes = computePayloadByteLength(data?.ortWasm);
-        const hasBundle = Boolean(
-            data && data.modules && data.entryUrl && data.ortEntryUrl &&
-            data.ortMjs && data.ortMjs.length > 1000 && wasmBytes > 100000
-        );
+        const hasRaw = Boolean(data?.modules && data?.ortMjs && data.ortMjs.length > 1000);
+        const hasCjs = Boolean(data?.cjsModules && data?.cjsOrtMjs && data.cjsOrtMjs.length > 1000);
+        const hasBundle = Boolean(data && data.entryUrl && data.ortEntryUrl && (hasRaw || hasCjs) && wasmBytes > 100000);
         return { exists: true, bytes: wasmBytes, hasBundle };
     }
     return { exists: true, bytes: computePayloadByteLength(data) };
@@ -83,6 +82,7 @@ function openCache(cb) {
                     if (_cachedDb === db) _cachedDb = null;
                 };
             } catch (_) {}
+            cleanupStalePartialChunks(db);
             flush(null, db);
         };
         dbReq.onerror = () => flush(new Error("IndexedDB open failed"), null);
@@ -178,10 +178,56 @@ function inspectEntryMeta(db, key, cb) {
     });
 }
 
+function cleanupStalePartialChunks(db) {
+    if (!db || state._partialsCleanedThisSession || typeof IDBKeyRange === "undefined") return;
+    state._partialsCleanedThisSession = true;
+    try {
+        const tx = db.transaction("engines", "readwrite");
+        const store = tx.objectStore("engines");
+        if (typeof store.openCursor !== "function") return;
+        const activeKeys = new Set();
+        const cutoff = Date.now() - 12 * 60 * 60 * 1000;
+        const metaReq = store.openCursor(IDBKeyRange.bound("dl_p_meta_", "dl_p_meta_\uffff"));
+        metaReq.onsuccess = (ev) => {
+            const cur = ev.target.result;
+            if (cur) {
+                const key = String(cur.key || "");
+                const resumeKey = key.slice("dl_p_meta_".length);
+                const savedAt = cur.value?.savedAt || 0;
+                if (!savedAt || savedAt < cutoff) {
+                    try { cur.delete(); } catch (_) {}
+                } else {
+                    activeKeys.add(resumeKey);
+                }
+                cur.continue();
+                return;
+            }
+            const chunkReq = store.openCursor(IDBKeyRange.bound("dl_p_", "dl_p_\uffff"));
+            chunkReq.onsuccess = (ev2) => {
+                const c2 = ev2.target.result;
+                if (!c2) return;
+                const k2 = String(c2.key || "");
+                if (!k2.startsWith("dl_p_meta_")) {
+                    let keep = false;
+                    for (const ak of activeKeys) {
+                        if (k2.startsWith(`dl_p_${ak}_`)) { keep = true; break; }
+                    }
+                    if (!keep) {
+                        try { c2.delete(); } catch (_) {}
+                    }
+                }
+                c2.continue();
+            };
+        };
+    } catch (_) {}
+}
+
 function deletePartialChunks(db, cacheKey, cb) {
     if (!db || !cacheKey) { cb && cb(); return; }
     const prefix = `dl_p_${cacheKey}_`;
     const metaKey = `dl_p_meta_${cacheKey}`;
+    let done = false;
+    const finish = () => { if (!done) { done = true; cb && cb(); } };
     try {
         const tx = db.transaction("engines", "readwrite");
         const store = tx.objectStore("engines");
@@ -196,9 +242,10 @@ function deletePartialChunks(db, cacheKey, cb) {
                 }
             };
         }
-        tx.oncomplete = () => cb && cb();
-        tx.onerror = () => cb && cb();
-    } catch (_) { cb && cb(); }
+        tx.oncomplete = finish;
+        tx.onerror = finish;
+        tx.onabort = finish;
+    } catch (_) { finish(); }
 }
 
 function formatTransferRate(bytesPerSec) {
@@ -772,14 +819,15 @@ function xhrBinaryChunked(url, cb, errCb, progCb, opts = {}) {
         let lastLoaded = 0;
         let lastActivity = performance.now();
         const startedAt = lastActivity;
+        const stallLimitMs = isProbe ? 15000 : 40000;
         let reqHandle = null;
         const stallTid = setInterval(() => {
-            if (!settled && !aborted && (performance.now() - lastActivity) > 40000) {
+            if (!settled && !aborted && (performance.now() - lastActivity) > stallLimitMs) {
                 settled = true;
                 clearInterval(stallTid);
                 if (reqHandle) activeReqs.delete(reqHandle);
                 try { reqHandle?.abort(); } catch (_) {}
-                reject(new Error("Chunk stalled: " + url));
+                reject(new Error((isProbe ? "Probe stalled: " : "Chunk stalled: ") + url));
             }
         }, 2000);
         const finishErr = (err) => {
@@ -855,8 +903,9 @@ function xhrBinaryChunked(url, cb, errCb, progCb, opts = {}) {
                 return await fetchRangeOnce(start, end, onChunkProg, isProbe);
             } catch (err) {
                 lastErr = err;
-                if (err?.status === 404 || err?.status === 413 || err?.status === 416) throw err;
+                if (err?.noRetry || err?.status === 403 || err?.status === 404 || err?.status === 413 || err?.status === 416) throw err;
                 if (attempt < 3 && !aborted) {
+                    if (isProbe && progCb) progCb(0, `Retrying download probe (${attempt + 2}/4)...`, 0, approxBytes);
                     await new Promise(r => {
                         const tid = setTimeout(() => { backoffTids.delete(tid); r(); }, 500 * (attempt + 1));
                         backoffTids.add(tid);
@@ -869,8 +918,14 @@ function xhrBinaryChunked(url, cb, errCb, progCb, opts = {}) {
 
     (async () => {
         try {
+            if (progCb) progCb(0, "Connecting to download server...", 0, approxBytes);
             const first = await fetchRangeRetry(0, PROBE_END, null, true);
             if (aborted) return;
+            if (first.status === 206 && !first.total) {
+                const e = new Error("Missing Content-Range total for chunked download: " + url);
+                e.noRetry = true;
+                throw e;
+            }
             if (first.status === 200 || !first.total || first.buf.byteLength >= first.total) {
                 if (!isValidBinaryPayload(first.buf, url)) throw new Error("Invalid binary payload: " + url);
                 if (progCb) progCb(100, `${(first.buf.byteLength / 1048576).toFixed(2)} MB (100%)`, first.buf.byteLength, first.buf.byteLength);
@@ -890,7 +945,9 @@ function xhrBinaryChunked(url, cb, errCb, progCb, opts = {}) {
             }
 
             const db = opts.db || null;
-            const resumeKey = (!opts.skipIdbWrite && opts.cacheKey && total >= 8 * 1024 * 1024) ? opts.cacheKey : "";
+            // Skip duplicating huge (>120 MB) models into hundreds of IDB partial chunks
+            // to prevent 2x disk/WAL bloat and quota aborts in Chromium and Firefox.
+            const resumeKey = (!opts.skipIdbWrite && opts.cacheKey && total >= 8 * 1024 * 1024 && total <= 120 * 1024 * 1024) ? opts.cacheKey : "";
             let canResume = false;
             if (db && resumeKey) {
                 const meta = await new Promise(res => readCache(db, `dl_p_meta_${resumeKey}`, (_, v) => res(v)));
@@ -898,15 +955,18 @@ function xhrBinaryChunked(url, cb, errCb, progCb, opts = {}) {
                     canResume = true;
                 } else {
                     await new Promise(res => deletePartialChunks(db, resumeKey, res));
-                    writeCache(db, `dl_p_meta_${resumeKey}`, { total, chunkSize });
+                    writeCache(db, `dl_p_meta_${resumeKey}`, { total, chunkSize, savedAt: Date.now() });
                 }
+            } else if (db && opts.cacheKey) {
+                deletePartialChunks(db, opts.cacheKey);
             }
 
             let completedBytes = first.buf.byteLength;
             const pendingTasks = [];
             if (canResume) {
-                for (const t of tasks) {
+                for (let ti = 0; ti < tasks.length; ti++) {
                     if (aborted) return;
+                    const t = tasks[ti];
                     const cachedPart = await new Promise(res => readCache(db, `dl_p_${resumeKey}_${t.start}_${t.end}`, (_, v) => res(v)));
                     const cArr = cachedPart ? (cachedPart instanceof Uint8Array ? cachedPart : new Uint8Array(cachedPart)) : null;
                     if (cArr && cArr.byteLength === t.expectedLen) {
@@ -914,6 +974,10 @@ function xhrBinaryChunked(url, cb, errCb, progCb, opts = {}) {
                         completedBytes += cArr.byteLength;
                     } else {
                         pendingTasks.push(t);
+                    }
+                    if (progCb && (ti === 0 || (ti & 3) === 3 || ti === tasks.length - 1)) {
+                        const rPct = Math.min(99, Math.max(1, Math.round((completedBytes / total) * 100)));
+                        progCb(rPct, `Restoring cached chunks (${ti + 1}/${tasks.length})...`, completedBytes, total);
                     }
                 }
             } else {
@@ -973,10 +1037,7 @@ function xhrBinaryChunked(url, cb, errCb, progCb, opts = {}) {
             if (aborted) return;
             if (!isValidBinaryPayload(out, url)) throw new Error("Invalid binary payload: " + url);
             if (db && resumeKey) {
-                await Promise.race([
-                    new Promise(res => deletePartialChunks(db, resumeKey, res)),
-                    new Promise(res => setTimeout(res, 600))
-                ]);
+                deletePartialChunks(db, resumeKey);
             }
             if (aborted) return;
             if (progCb) progCb(100, `${(total / 1048576).toFixed(2)}/${(total / 1048576).toFixed(2)} MB (100%)`, total, total);
@@ -1082,12 +1143,14 @@ function xhrBinary(url, cb, errCb, progCb, aliasNames = [], opts = {}) {
         if (mIdx >= mirrors.length) {
             sfDbg("DL_BIN_ALL_FAILED", { url, err: lastErr?.message || String(lastErr || "") });
             if (canGm) {
+                emitProg(1, "Falling back to direct download...", 0, approxBytes);
                 runDirect();
                 return;
             }
             emitErr(lastErr || new Error("Download failed: " + url));
             return;
         }
+        if (mIdx > 0) emitProg(0, `Switching mirror (${mIdx + 1}/${mirrors.length})...`, 0, approxBytes);
         sfDbg("DL_CHUNK_TRY", { url: mirrors[mIdx], mIdx });
         activeHandle = xhrBinaryChunked(
             mirrors[mIdx],

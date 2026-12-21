@@ -2,13 +2,14 @@ const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("../engines/registry.js");
 const { state, DEFAULT_SETTINGS, settings } = require("../core/state.js");
 const { hexToRgb, rgbToHsl } = require("../core/colors.js");
-const { CONFIG, isPuzzlePage, isMultiplayerMode, isSupportedScriptPage, getActiveGame } = require("../core/config.js");
+const { CONFIG, isPuzzlePage, isMultiplayerMode, isSupportedScriptPage, unwrapBoardEl, getActiveGame } = require("../core/config.js");
 const { lsGet, getSiteKey, SITE_ONLY_KEYS, gmSave, saveSetting, saveModelSetting, MODEL_ONLY_KEYS } = require("../core/storage.js");
 const { getCgDomMoves, isCgGameOver } = require("../chess/chessground-adapter.js");
 const { applyStreamerMode, applyCosmetics } = require("../features/cosmetics-streamer.js");
 const { PieceMods, BoardMods, MouseMods } = require("../features/studio-mods.js");
 const { MusicPlayer } = require("../features/music-player.js");
 const { GameHistory } = require("../features/game-history.js");
+const { MoveAudio } = require("../features/move-audio.js");
 const { OpeningBook } = require("../chess/openings-book.js");
 const { PlayerOpeningBook } = require("../chess/player-openings.js");
 const { Visuals, isLiveGameActive } = require("../visuals/visual-manager.js");
@@ -477,10 +478,11 @@ function resetSettings() {
     GhostBoard.clear();
     PromoVisual.clear();
     const board = state.board || document.querySelector(CONFIG.BOARD_SEL);
-    if (board?.game?.markings) {
+    const boardMarkings = (unwrapBoardEl(board)?.game || board?.game)?.markings;
+    if (boardMarkings) {
         try {
-            if (typeof board.game.markings.removeAll === 'function') board.game.markings.removeAll();
-            else if (typeof board.game.markings.clear === 'function') board.game.markings.clear();
+            if (typeof boardMarkings.removeAll === 'function') boardMarkings.removeAll();
+            else if (typeof boardMarkings.clear === 'function') boardMarkings.clear();
         } catch (_) {}
     }
 
@@ -559,12 +561,14 @@ function resetSettings() {
 
     // 4. Forcefully destroy and rebuild the UI
     if (typeof MusicPlayer !== "undefined") MusicPlayer.stop(true);
+    if (typeof MoveAudio !== "undefined") { MoveAudio.stop(); MoveAudio.resetKeys(); }
 
     if (typeof GameHistory !== "undefined") GameHistory.stopReplay();
     if (typeof PieceMods !== "undefined") PieceMods.apply();
     if (typeof BoardMods !== "undefined") BoardMods.apply();
     if (typeof MouseMods !== "undefined") MouseMods.applyStyle();
     if (typeof state._applyHiddenPanelItems === "function") state._applyHiddenPanelItems();
+    if (typeof state._destroyPanelControlsRo === "function") state._destroyPanelControlsRo();
     if (typeof state._destroyPanelResizer === "function") state._destroyPanelResizer();
     if (state._simCursorMount) { state._simCursorMount.remove(); state._simCursorMount = null; state._simCursorShadow = null; }
 
@@ -582,12 +586,10 @@ function resetSettings() {
     applyLanguage();
     applyStreamerMode();
     applyCosmetics();
-    const nowSyncMods = performance.now();
-    if (!state._lastModsSyncAt || (nowSyncMods - state._lastModsSyncAt) >= 450) {
-        state._lastModsSyncAt = nowSyncMods;
-        if (typeof PieceMods !== "undefined") PieceMods.sync();
-        if (typeof BoardMods !== "undefined") BoardMods.sync();
-    }
+    if (typeof MouseMods !== "undefined") MouseMods.applyStyle();
+    if (typeof PieceMods !== "undefined") PieceMods.apply();
+    if (typeof BoardMods !== "undefined") BoardMods.apply();
+    state._lastModsSyncAt = performance.now();
 
     triggerStartupAnimation();
 

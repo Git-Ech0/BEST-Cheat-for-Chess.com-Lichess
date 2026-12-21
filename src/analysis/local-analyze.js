@@ -1,7 +1,7 @@
 const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("../engines/registry.js");
 const { state, HUMAN_PRESETS, settings } = require("../core/state.js");
-const { sfDbg, isPuzzlePage, isAutoRunOn, isSimMouseOn, isSilentOn, getActiveGame } = require("../core/config.js");
+const { sfDbg, isPuzzlePage, isAutoRunOn, isSimMouseOn, isHumanModeActive, isSilentOn, getActiveGame } = require("../core/config.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { getClockTimesMs, isValidStandardFen } = require("./clocks.js");
@@ -141,9 +141,9 @@ function analyzeLocal(fen, depth) {
     state.isLocalSearching = true;
 
     const isPz = isPuzzlePage();
-    const useHuman = !isPz && settings.humanMode;
+    const useHuman = isHumanModeActive();
     const game = getActiveGame();
-    const clocks = (!isPz && (settings.autoTimeMgmt || useHuman)) ? getClockTimesMs(game, fen) : null;
+    const clocks = (!isPz && settings.autoTimeMgmt) ? getClockTimesMs(game, fen) : null;
     state.localStartClocks = clocks;
 
     const fParts = fen.split(" ");
@@ -169,7 +169,7 @@ function analyzeLocal(fen, depth) {
     const ourKingIdx = b64Now ? b64Now.indexOf(sideToMove === "w" ? "K" : "k") : -1;
     const oppGaveCheck = ourKingIdx >= 0 && isAttackedBy(b64Now, ourKingIdx, sideToMove !== "w");
 
-    if (!isPz && settings.humanMode && Array.isArray(state.plannedPV) && state.plannedPV.length >= 2 && state.oppLastUCI) {
+    if (isHumanModeActive() && Array.isArray(state.plannedPV) && state.plannedPV.length >= 2 && state.oppLastUCI) {
         if (state.plannedPV[0].slice(0, 4) === state.oppLastUCI.slice(0, 4)) {
             onPlannedLine = true;
             plannedReply = state.plannedPV[1];
@@ -182,7 +182,7 @@ function analyzeLocal(fen, depth) {
                 if (oppGaveCheck) surpriseBase += 0.30;
             }
         }
-    } else if (!isPz && settings.humanMode && fPly >= 8 && !oppRecapturedUs && oppGaveCheck) {
+    } else if (isHumanModeActive() && fPly >= 8 && !oppRecapturedUs && oppGaveCheck) {
         surpriseBase += 0.35;
     }
 
@@ -304,7 +304,7 @@ function analyzeLocal(fen, depth) {
         ? 42
         : (scr.maxMs <= 0 ? 25 : Math.max(25, Math.min(75, Math.round(scr.minMs * 0.22 + 25))));
     const nonHumanScrCap = 45;
-    const rawHumanCap = onPlannedLine ? Math.min(3200, Math.max(150, paceMs * 0.38)) : Math.min(13500, Math.max(240, paceMs * 1.15));
+    const rawHumanCap = onPlannedLine ? Math.min(2400, Math.max(220, paceMs * 0.45)) : Math.min(8200, Math.max(320, paceMs * 1.05));
     const rawNonHumanCap = Math.min(26000, Math.max(420, effectiveMs * (effectiveMs < 90000 ? 0.034 : 0.055)));
     let routineCapMs = isScramble
         ? (useHuman ? scrCapMs : nonHumanScrCap)
@@ -487,53 +487,79 @@ function handleLocalMessage(e) {
             const onnxKey = modelCacheKey + "_onnx";
             const aliases = isOnnx ? [`${modelCacheKey}.onnx`, "maia3.onnx"] : [];
             const skipIdbWrite = Boolean(isOnnx && settings.localServerUrl && settings.localServerDirect);
+            let replied = false;
+            const replyErr = (errMsg) => {
+                if (replied || !worker || state.localEngine !== worker) return;
+                replied = true;
+                try { worker.postMessage({ type: "gm_fetch_res", id: d.id, ok: false, error: errMsg || "Fetch error" }); } catch (_) {}
+            };
             const replyBuf = (buf, status = 200) => {
-                if (!worker || state.localEngine !== worker) return;
-                const ab = (buf instanceof Uint8Array)
-                    ? ((buf.byteOffset === 0 && buf.byteLength === buf.buffer.byteLength) ? buf.buffer : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength))
-                    : buf;
-                worker.postMessage({ type: "gm_fetch_res", id: d.id, ok: true, status, buffer: ab }, [ab]);
+                if (replied || !worker || state.localEngine !== worker) return;
+                replied = true;
+                if (isOnnx) {
+                    state._maiaInitStage = "compiling";
+                    state._lastDlProgressAt = performance.now();
+                    updateProgressUI(Math.max(state._loadingPct || 95, 98), `Compiling ${getActiveModelTitle()}`, "Building ONNX session...");
+                }
+                try {
+                    const ab = (buf instanceof Uint8Array)
+                        ? ((buf.byteOffset === 0 && buf.byteLength === buf.buffer.byteLength) ? buf.buffer : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength))
+                        : buf;
+                    worker.postMessage({ type: "gm_fetch_res", id: d.id, ok: true, status, buffer: ab }, [ab]);
+                } catch (postErr) {
+                    try { worker.postMessage({ type: "gm_fetch_res", id: d.id, ok: false, error: postErr?.message || "Worker transfer failed" }); } catch (_) {}
+                }
             };
             const modelInfo = worker?._maiaModel || m;
             const fetchRemote = () => {
                 const basePct = Math.max(5, state._loadingPct || 5);
                 const spanPct = Math.max(10, 98 - basePct);
+                state._maiaInitStage = "downloading";
                 state._lastDlProgressAt = performance.now();
+                updateProgressUI(basePct, isOnnx ? `Downloading ${getActiveModelTitle()}` : `Loading ${getActiveModelTitle()}`, isOnnx ? "Connecting to model host..." : "Fetching asset...");
                 registerLocalDlHandle(xhrBinary(d.url,
                     (bytes) => {
                         if (!worker || state.localEngine !== worker) return;
                         if (!bytes || (isOnnx && !isValidBinaryPayload(bytes, d.url))) {
-                            worker.postMessage({ type: "gm_fetch_res", id: d.id, ok: false, error: "Invalid ONNX payload" });
+                            replyErr("Invalid ONNX payload");
                             return;
                         }
                         if (db && isOnnx && !skipIdbWrite) {
                             try {
                                 invalidateStorageCache();
+                                state._maiaInitStage = "saving";
+                                state._lastDlProgressAt = performance.now();
+                                updateProgressUI(98, `Saving ${getActiveModelTitle()}`, `Writing ${((bytes.byteLength || bytes.length || 0) / 1048576).toFixed(1)} MB to IndexedDB...`);
                                 const tx = db.transaction("engines", "readwrite");
                                 const store = tx.objectStore("engines");
                                 store.put(bytes, onnxKey);
                                 store.put({ exists: true, bytes: bytes.byteLength || bytes.length || 0 }, "meta_v1_" + onnxKey);
                                 tx.oncomplete = () => replyBuf(bytes, 200);
                                 tx.onerror = () => replyBuf(bytes, 200);
+                                tx.onabort = () => replyBuf(bytes, 200);
                                 return;
                             } catch (_) {}
                         }
                         replyBuf(bytes, 200);
                     },
-                    (err) => {
-                        if (worker && state.localEngine === worker) worker.postMessage({ type: "gm_fetch_res", id: d.id, ok: false, error: err?.message || "Fetch error" });
-                    },
-                    isOnnx ? (pct, txt) => {
-                        if (state.localEngine === worker) {
+                    (err) => replyErr(err?.message || "Fetch error"),
+                    (pct, txt) => {
+                        if (state.localEngine !== worker) return;
+                        if (isOnnx) {
+                            state._maiaInitStage = "downloading";
                             const mapped = Math.min(98, Math.max(state._loadingPct || basePct, basePct + Math.round((pct / 100) * spanPct)));
                             updateProgressUI(mapped, `Downloading ${getActiveModelTitle()}`, txt);
+                        } else {
+                            state._lastDlProgressAt = performance.now();
                         }
-                    } : null,
+                    },
                     aliases,
                     { db, cacheKey: isOnnx ? (modelCacheKey + "_onnx_dl") : "", skipIdbWrite, approxBytes: modelInfo?.approxBytes || 0 }
                 ));
             };
             if (db && isOnnx) {
+                state._maiaInitStage = "downloading";
+                updateProgressUI(Math.max(state._loadingPct || 35, 35), `Loading ${getActiveModelTitle()}`, "Checking model cache...");
                 readCache(db, onnxKey, (_, cached) => {
                     const cBytes = cached ? (cached instanceof Uint8Array ? cached : new Uint8Array(cached)) : null;
                     sfDbg("LOCAL_ONNX_READ", { modelId: modelInfo?.id || m.id, key: onnxKey, bytes: cBytes?.byteLength || 0 });
@@ -551,18 +577,28 @@ function handleLocalMessage(e) {
             }
             return;
         }
+        if (d.type === "phase") {
+            if (d.stage) state._maiaInitStage = d.stage;
+            const nextPct = typeof d.pct === "number" ? Math.max(state._loadingPct || 0, d.pct) : (state._loadingPct || 35);
+            updateProgressUI(nextPct, d.phase || state._loadingPhase || `Loading ${getActiveModelTitle()}`, d.detail || state._loadingDetail || "");
+            return;
+        }
         if (d.type === "progress") {
+            state._lastDlProgressAt = performance.now();
             if (d.total > 0) {
                 const rawPct = Math.min(98, Math.round((d.loaded / d.total) * 100));
                 const pct = Math.max(state._loadingPct || 0, rawPct);
                 const loadedMB = (d.loaded / 1048576).toFixed(2);
                 const totalMB = (d.total / 1048576).toFixed(2);
                 updateProgressUI(pct, `Loading ${getActiveModelTitle()}`, `${loadedMB}/${totalMB} MB (${pct}%)`);
+            } else if (d.loaded > 0) {
+                updateProgressUI(state._loadingPct || 35, `Loading ${getActiveModelTitle()}`, `${(d.loaded / 1048576).toFixed(2)} MB loaded...`);
             }
             return;
         }
         if (d.type === "ready") {
             if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
+            state._maiaInitStage = "";
             state.engineLoadingInProgress = false;
             revokeEngineBlobUrls();
             setEngineStatus("ready", "");
@@ -605,6 +641,7 @@ function handleLocalMessage(e) {
                 : (d.message || "Worker error");
             handleError("Maia-3 Error", maiaErrMsg);
             if (!d.reqId) {
+                state._maiaInitStage = "";
                 if (state.localEngine) {
                     try { state.localEngine.terminate(); } catch (_) {}
                 }
@@ -663,7 +700,7 @@ function handleLocalMessage(e) {
             const evalWhitePawns = (-Math.log(1 / pWhite - 1) / 0.368208).toFixed(2);
             const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
 
-            if (!isPuzzlePage() && settings.humanMode) {
+            if (isHumanModeActive()) {
                 const tr = state.searchTrace || {};
                 const b64 = tr.b64 || fenToBoard64(state.lastSentFEN);
                 const feat = analyzeMoveFeatures(chosenMove, b64, sideToMove, state.oppLastTo);
@@ -938,7 +975,7 @@ function handleLocalMessage(e) {
                     postToLocal("stop");
                 }
                 const mpv1Now = state.localMultiPV?.[1];
-                if (!isPuzzlePage() && settings.humanMode && settings.autoTimeMgmt && !tr.stopSent &&
+                if (isHumanModeActive() && !tr.stopSent &&
                     mpv1Now && mpv1Now.type === "mate" && mpv1Now.rawVal === 1 && dNum >= 4) {
                     tr.stopSent = true;
                     tr.isTank = false;
@@ -948,7 +985,7 @@ function handleLocalMessage(e) {
                 }
 
                 // Live controller: brisk on routine/planned moves, upgrades to a real Tank on turning points
-                if (!isPuzzlePage() && settings.humanMode && settings.autoTimeMgmt && !tr.stopSent &&
+                if (isHumanModeActive() && !tr.stopSent &&
                     tr.lastCompletedDepth === dNum && pvIdx >= (tr.expectedMultiPV || 1)) {
                     let streak = 1;
                     const curM = tr.movesByDepth[dNum];
@@ -1167,7 +1204,7 @@ function handleLocalMessage(e) {
             let chosenMate = state.localMate;
             let chosenPV = state.localPV ? state.localPV.split(" ") : null;
 
-            if (!isPuzzlePage() && settings.humanMode) {
+            if (isHumanModeActive()) {
                 const decision = computeHumanGradientDecision(bestMove, state.localMultiPV, state.lastSentFEN, state.localStartClocks);
                 chosenMove = decision.move;
                 if (decision.pvObj) {

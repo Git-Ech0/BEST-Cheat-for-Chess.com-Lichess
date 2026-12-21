@@ -3,7 +3,9 @@ const { state, DEFAULT_SETTINGS, settings } = require("./state.js");
 const VALID_MODEL_IDS = new Set(LOCAL_ENGINES.map((e) => e.id));
 const VALID_LANGUAGES = new Set(["en", "es", "fr", "de", "pt", "ru", "zh", "hi", "ar", "tr", "vi"]);
 const VALID_LAYOUTS = new Set(["single", "double", "tabs"]);
-const RECORD_SETTING_KEYS = new Set(["openingToggles", "customGrades", "hiddenPanelItems"]);
+const VALID_MOVE_AUDIO_MODES = new Set(["best", "played", "both"]);
+const VALID_STREAMER_MOUSE_PRESETS = new Set(["custom", "win11", "win_dark", "macos", "macos_light", "linux_adwaita", "chromeos", "stealth_sys"]);
+const RECORD_SETTING_KEYS = new Set(["openingToggles", "customGrades", "hiddenPanelItems", "streamerHideTargets"]);
 const isPlainRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const clampNum = (raw, fallback, min, max) => {
     const n = Number(raw);
@@ -14,6 +16,10 @@ function normalizeSettingValue(key, val) {
     if (key === "language") return VALID_LANGUAGES.has(val) ? val : DEFAULT_SETTINGS.language;
     if (key === "panelLayout") return VALID_LAYOUTS.has(val) ? val : DEFAULT_SETTINGS.panelLayout;
     if (key === "highlightColor") return (typeof val === "string" && /^#[0-9a-f]{6}$/i.test(val)) ? val : DEFAULT_SETTINGS.highlightColor;
+    if (key === "moveAudioMode") return VALID_MOVE_AUDIO_MODES.has(val) ? val : DEFAULT_SETTINGS.moveAudioMode;
+    if (key === "moveAudioRate") return clampNum(val, DEFAULT_SETTINGS.moveAudioRate, 0.7, 1.6);
+    if (key === "moveAudioVolume") return clampNum(val, DEFAULT_SETTINGS.moveAudioVolume, 0.1, 1.0);
+    if (key === "streamerMousePreset") return VALID_STREAMER_MOUSE_PRESETS.has(val) ? val : DEFAULT_SETTINGS.streamerMousePreset;
     if (RECORD_SETTING_KEYS.has(key)) return isPlainRecord(val) ? { ...val } : { ...DEFAULT_SETTINGS[key] };
     return val;
 }
@@ -157,7 +163,7 @@ function loadSettings() {
         }
     });
     if (settings.engineMode === "sfonline") settings.engineMode = "cloud";
-    for (const k of ["localModelId", "language", "panelLayout", "highlightColor", "openingToggles", "customGrades", "hiddenPanelItems"]) {
+    for (const k of ["localModelId", "language", "panelLayout", "highlightColor", "moveAudioMode", "moveAudioRate", "moveAudioVolume", "streamerMousePreset", "openingToggles", "customGrades", "hiddenPanelItems", "streamerHideTargets"]) {
         const prev = settings[k];
         const safe = normalizeSettingValue(k, prev);
         settings[k] = safe;
@@ -165,6 +171,26 @@ function loadSettings() {
             gmSave(SITE_ONLY_KEYS.has(k) ? `bot_${site}_${k}` : `bot_${k}`, safe);
         }
     }
+    // Merge legacy silentMode / pzSilentMode into unified Streamer Mode
+    let legSilent, legPzSilent, hasStreamerSaved;
+    try { legSilent = GM_getValue("bot_silentMode"); } catch (_) {}
+    if (legSilent === undefined || legSilent === null) legSilent = lsGet("bot_silentMode", false);
+    try { legPzSilent = GM_getValue("bot_pzSilentMode"); } catch (_) {}
+    if (legPzSilent === undefined || legPzSilent === null) legPzSilent = lsGet("bot_pzSilentMode", false);
+    try { hasStreamerSaved = GM_getValue("bot_streamerMode"); } catch (_) {}
+    if ((hasStreamerSaved === undefined || hasStreamerSaved === null) && localStorage.getItem("bot_streamerMode") === null && (legSilent === true || legPzSilent === true)) {
+        settings.streamerMode = true;
+        settings.streamerHideOverlays = true;
+        gmSave("bot_streamerMode", true);
+        gmSave("bot_streamerHideOverlays", true);
+    }
+    if (!settings.uiKeybind || String(settings.uiKeybind).trim() === "") {
+        settings.uiKeybind = "Alt+H";
+    }
+    settings.streamerHideTargets = {
+        ...DEFAULT_SETTINGS.streamerHideTargets,
+        ...(isPlainRecord(settings.streamerHideTargets) ? settings.streamerHideTargets : {})
+    };
     let gmBox, gmArr;
     try { gmBox = GM_getValue("bot_showDefenseBoxes"); } catch(_) {}
     try { gmArr = GM_getValue("bot_showThreatArrows"); } catch(_) {}

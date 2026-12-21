@@ -1,6 +1,6 @@
 const { getEngineById } = require("../engines/registry.js");
 const { state, HUMAN_PRESETS, settings } = require("../core/state.js");
-const { isCgSite, isSimMouseOn } = require("../core/config.js");
+const { isCgSite, isSimMouseOn, isHumanModeActive } = require("../core/config.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { PV } = require("../visuals/pv-multibest.js");
 const { seeCapture } = require("../engines/grader.js");
@@ -462,7 +462,7 @@ function getAutoSkillBounds() {
     if (settings.engineMode === "local") {
         const m = getEngineById(settings.localModelId || "sf19_lite");
         if (m.format === "onnx") return { floor: 600, ceil: 2600 };
-        if (!settings.humanMode) {
+        if (!isHumanModeActive()) {
             if (m.hasNNUE) return { floor: 1320, ceil: 3190 };
             return { floor: 600, ceil: 2800 };
         }
@@ -626,8 +626,9 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
     const tcTotalEst = tr?.hasClock ? (myMs + incMs * 25) : 180000;
     const isBulletTc = Boolean(tr?.hasClock && tcTotalEst < 110000);
     const isBlitzTc = Boolean(tr?.hasClock && tcTotalEst >= 110000 && tcTotalEst < 360000);
-    const tcAutoMult = (settings.humanTimingMode !== "custom") ? (isBulletTc ? 0.36 : (isBlitzTc ? 0.78 : 1.0)) : 1.0;
-    const fastScale = (typeof tr?.fastScale === "number" ? tr.fastScale : (tr?.hasClock ? Math.min(1, Math.max(0.22, (myMs + incMs * 16) / 135000)) : 0.75)) * (isBulletTc && settings.humanTimingMode !== "custom" ? 0.55 : 1.0);
+    // paceMs is already scaled to the live time control; avoid double/triple compressing Bullet/Blitz.
+    const tcAutoMult = 1.0;
+    const fastScale = (typeof tr?.fastScale === "number" ? tr.fastScale : (tr?.hasClock ? Math.min(1, Math.max(0.28, (myMs + incMs * 16) / 180000)) : 0.75));
     const geomTension = tr?.boardGeom?.tensionPairs || 0;
 
     const sqXY = (sq) => (sq && sq.length >= 2) ? { f: sq.charCodeAt(0) - 97, r: 8 - parseInt(sq[1], 10) } : null;
@@ -1018,19 +1019,20 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
         if (tag === "CALC") tag = "CONTRAST";
     }
 
-    const panicCompress = isScramble ? 0.35 : (1 - 0.48 * panic);
+    const panicCompress = isScramble ? 0.45 : (1 - 0.34 * panic);
     let rawTotal = (T_saccade + (T_recognition + T_calc + T_verify) * tcAutoMult) * narrativeMult * panicCompress;
 
-    // Log-normal jitter applied BEFORE distribution shaper (wider in slower middlegames for organic variety)
+    // Smooth log-normal human jitter without artificial bimodal spikes
     const u1 = Math.max(1e-6, Math.random()), u2 = Math.random();
-    const zMax = (ply <= 6 && tag === "BOOK") ? 0.65 : (isLowCrunch ? 1.15 : 1.90);
-    const z = Math.max(-1.65, Math.min(zMax, Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)));
-    const sigmaJit = (!isOpeningPhase && !isScramble && !isLowCrunch && paceMs >= 4000) ? 0.40 : (isLowCrunch ? 0.22 : 0.28);
+    const zMax = (ply <= 6 && tag === "BOOK") ? 0.75 : (isLowCrunch ? 1.0 : 1.55);
+    const z = Math.max(-1.25, Math.min(zMax, Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)));
+    const sigmaJit = (!isOpeningPhase && !isScramble && !isLowCrunch && paceMs >= 3500) ? 0.32 : (isLowCrunch ? 0.20 : 0.25);
     rawTotal *= Math.exp(z * sigmaJit);
 
+    const normalMinBase = isBulletTc ? 190 : (isBlitzTc ? 340 : 520);
     let minFloorMs = ply === 0
-        ? (!isCgSite() && !isScramble ? (isBulletTc ? 380 + Math.random() * 200 : 620 + Math.random() * 300) : (isBulletTc ? 65 : 110))
-        : (isBulletTc ? 75 : 120);
+        ? (!isCgSite() && !isScramble ? (isBulletTc ? 420 + Math.random() * 220 : 680 + Math.random() * 340) : (isBulletTc ? 220 : 340))
+        : (isLowCrunch ? (isBulletTc ? 140 : 220) : normalMinBase);
     if (!isScramble && !isLowCrunch && !isBulletTc && !affect.flagMode && ply >= 14 && isQuietNonForcing && !chosenFeat.isRecapture && !isSimpleMate2) {
         const quietScale = (0.45 + 0.55 * fastScale) * (1 - 0.72 * taper);
         minFloorMs = Math.max(120, ((chosenFeat.isRetreat || chosenFeat.isWeirdRookLift)
@@ -1055,45 +1057,26 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
         customMaxMs = Math.min(180, Math.max(customMinMs / 1000, parseFloat(settings.maxDelay) || 0)) * 1000;
     }
 
-    // --- 6) Statistical Distribution Shaper (Range-Band Collapse + Rolling CV Enforcer) ---
+    // --- 6) Gentle anti-metronome variation (avoids jarring erratic whipsaws) ---
     const rec = Array.isArray(state.recentThinkTimes) ? state.recentThinkTimes : [];
-    if (!isCustomTiming && !isBulletTc && rec.length >= 3 && ply >= 12 && !isScramble && !isLowCrunch && !isWinningConvert && !affect.flagMode && tag !== "TANK" && tag !== "TACTIC-START" && tag !== "EUREKA" && tag !== "CONV-CHK" && !bigSurprise && !isSimpleMate2) {
-        const win4 = rec.slice(-3).concat([rawTotal]);
-        const wMin = Math.min(...win4), wMax = Math.max(...win4);
-        const wMean = win4.reduce((a, b) => a + b, 0) / 4;
-        const bandCollapsed = (wMax - wMin) <= Math.max(420, wMean * 0.44);
-
+    if (!isCustomTiming && rec.length >= 5 && ply >= 10 && !isScramble && !isLowCrunch && !isWinningConvert && !affect.flagMode && tag !== "TANK" && tag !== "TACTIC-START" && tag !== "EUREKA" && !bigSurprise && !isSimpleMate2) {
         const recMean = rec.reduce((a, b) => a + b, 0) / rec.length;
         const recVar = rec.reduce((a, b) => a + (b - recMean) * (b - recMean), 0) / rec.length;
-        const recCV = recMean > 80 ? (Math.sqrt(recVar) / recMean) : 0;
-        const tooMetronomic = (rec.length >= 5 && recCV < 0.54 && Math.abs(rawTotal - recMean) < recMean * 0.40);
-
-        if (bandCollapsed || tooMetronomic) {
-            const goFast = !inTacticalSeq && ((!isQuietNonForcing && (state.timingRegime === "FLOW" || Math.random() < 0.52)) ||
-                           (isQuietNonForcing && wMean > 1300 && Math.random() < 0.44));
-            if (goFast) {
-                rawTotal = Math.max(minFloorMs, rawTotal * (0.28 + Math.random() * 0.22));
-                state.timingRegime = "FLOW";
-                state.regimeMovesLeft = 2;
-            } else {
-                const maxUp = Math.min(13500, Math.max(1200, paceMs * 1.85));
-                rawTotal = Math.min(maxUp, Math.max(rawTotal * (1.28 + 0.24 * openingRamp + Math.random() * 0.35), wMax + (350 + 400 * openingRamp) + Math.random() * 600));
-                state.timingRegime = "CAUTIOUS";
-                state.regimeMovesLeft = 2;
-            }
+        const recCV = recMean > 100 ? (Math.sqrt(recVar) / recMean) : 0;
+        if (recCV < 0.22 && Math.abs(rawTotal - recMean) < recMean * 0.20) {
+            const nudge = Math.random() < 0.5 ? (0.76 + Math.random() * 0.10) : (1.14 + Math.random() * 0.14);
+            rawTotal = Math.max(minFloorMs, rawTotal * nudge);
         }
     }
 
-    // Gradual opening-to-middlegame ceiling so opening moves never spike artificially
-    if (!isScramble && !isCustomTiming && ply < 22) {
-        const tScale = Math.min(1.2, Math.max(isBulletTc ? 0.16 : 0.32, (paceMs / 7500) * tcAutoMult));
+    // Smooth opening-to-middlegame ceiling scaled cleanly to paceMs
+    if (!isScramble && !isCustomTiming && ply < 20) {
+        const openScale = Math.min(1.0, Math.max(0.28, paceMs / 5200));
         const openCeilingMs = ply <= 5
-            ? (1650 + Math.random() * 650) * tScale
+            ? (1800 + Math.random() * 700) * openScale
             : (ply <= 11
-                ? (2600 + (ply - 5) * 380) * tScale
-                : (ply <= 17
-                    ? (4800 + (ply - 11) * 750) * tScale
-                    : (9500 + (ply - 17) * 1400) * tScale));
+                ? (3000 + (ply - 5) * 420) * openScale
+                : (5600 + (ply - 11) * 680) * openScale);
         rawTotal = Math.min(rawTotal, Math.max(minFloorMs, openCeilingMs));
     }
 
@@ -1106,11 +1089,13 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
     }
 
     const overhead = Math.max(100, settings.localMoveOverhead || 120);
+    const isLongThinkTag = (tag === "TANK" || tag === "TACTIC-START" || tag === "EUREKA" || tag === "COLLAPSE!" || tag === "SURPRISE!");
+    const normalCap = isBulletTc ? 2800 : (isBlitzTc ? (isLongThinkTag ? 11500 : 6200) : (isLongThinkTag ? 22000 : 10500));
     const safeCapMs = isCustomTiming
         ? Math.max(60, Math.min(customMaxMs || 180000, myMs * 0.35, myMs - overhead - 200))
         : (isLowCrunch
-            ? Math.max(90, Math.min(isBulletTc ? 900 : 1250, myMs * 0.085, myMs - overhead - 200))
-            : Math.max(110, Math.min(isBulletTc ? 2400 : 14000, myMs * (isBulletTc ? 0.085 : 0.14), myMs - overhead - 250)));
+            ? Math.max(120, Math.min(isBulletTc ? 950 : 1400, myMs * 0.085, myMs - overhead - 200))
+            : Math.max(180, Math.min(normalCap, myMs * (isBulletTc ? 0.085 : 0.14), myMs - overhead - 250)));
     const safeRaw = Number.isFinite(rawTotal) ? rawTotal : paceMs;
     const trajFloorNorm = traj ? Math.min(safeCapMs, traj.totalMs) : minFloorMs;
     const targetTotalMs = Math.round(Math.min(safeCapMs, Math.max(minFloorMs, trajFloorNorm, safeRaw)));

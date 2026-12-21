@@ -1,11 +1,11 @@
 const { state, settings } = require("../core/state.js");
-const { CONFIG, sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, isMultiplayerPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, isEvalBarOn, getActiveGame, isBoardFlipped } = require("../core/config.js");
+const { CONFIG, sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, isMultiplayerPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, isEvalBarOn, unwrapBoardEl, isVisibleDomEl, getActiveGame, isBoardFlipped } = require("../core/config.js");
 const { _wsState } = require("../hooks/ws-capture.js");
 const { getRawBoardFEN, sanitizeFEN, fenToBoard64, detectMoveBetweenFens } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { _cgCache, getCgDomMoves, getCgPlayingColor, isCgGameOver } = require("../chess/chessground-adapter.js");
 const { readRawClocks, isValidStandardFen } = require("../analysis/clocks.js");
-const { isStreamerHideOverlays, applyStreamerMode, applyCosmetics } = require("../features/cosmetics-streamer.js");
+const { isUiTargetHidden, isOverlayHidden, applyStreamerMode, applyCosmetics } = require("../features/cosmetics-streamer.js");
 const { PieceMods, BoardMods, SoundMods } = require("../features/studio-mods.js");
 const { GameHistory } = require("../features/game-history.js");
 const { OpeningBook } = require("../chess/openings-book.js");
@@ -60,7 +60,7 @@ function mainLoop() {
         return;
     }
     state._nonGameCleared = false;
-    if (state.ui?.panel && state.uiVisible && state.ui.panel.classList.contains("ui-hidden")) {
+    if (state.ui?.panel && !isUiTargetHidden("panel") && state.ui.panel.classList.contains("ui-hidden")) {
         state.ui.panel.classList.remove("ui-hidden");
         triggerStartupAnimation();
     }
@@ -79,9 +79,10 @@ function mainLoop() {
                 document.querySelector(".round__app__board cg-board, .puzzle__board cg-board, .puz-board cg-board, .storm__board cg-board, .racer__board cg-board, cg-board");
             if (state.board && getComputedStyle(state.board).position === "static") state.board.style.position = "relative";
         }
-    } else if (!state.board || !state.board.isConnected || !state.board.game) {
+    } else if (!state.board || !state.board.isConnected || !(unwrapBoardEl(state.board)?.game || state.board.game)) {
         const customBoard = document.querySelector("chess-board#board-primary, wc-chess-board#board-primary, chess-board, wc-chess-board");
-        state.board = (customBoard && customBoard.game) ? customBoard : (document.querySelector(CONFIG.BOARD_SEL) || customBoard);
+        const rawCustom = unwrapBoardEl(customBoard);
+        state.board = (customBoard && (rawCustom?.game || customBoard.game)) ? customBoard : (document.querySelector(CONFIG.BOARD_SEL) || customBoard);
     }
 
     const game = getActiveGame();
@@ -95,7 +96,7 @@ function mainLoop() {
         if (typeof BoardMods !== "undefined") BoardMods.sync();
     }
 
-    if (isEvalBarOn() && !isSilentOn() && !isStreamerHideOverlays()) {
+    if (isEvalBarOn() && !isSilentOn() && !isOverlayHidden("evalBar")) {
         EvalBar.create();
     } else {
         EvalBar.destroy();
@@ -536,10 +537,8 @@ function mainLoop() {
                         if (state.ccTimeline[i].fen.split(" ").slice(0, 2).join(" ") === cleanKey) { foundIdx = i; break; }
                     }
                 }
-                const ccOverNow = Boolean(
-                    game?.isGameOver?.() ||
-                    document.querySelector('.game-result-component, .game-over-modal-content, .game-over-modal-shell-content, .game-over-modal-shell-container, [class*="game-over-modal"], .daily-game-footer-game-over')
-                );
+                const ccOverEl = document.querySelector('.game-result-component, .game-over-modal-content, .game-over-modal-shell-content, .game-over-modal-shell-container, [class*="game-over-modal"], .daily-game-footer-game-over');
+                const ccOverNow = Boolean(game?.isGameOver?.() || isVisibleDomEl(ccOverEl));
                 const ccExitedGameOver = Boolean(state._ccWasGameOver && !ccOverNow);
                 const ccBoardSwapped = Boolean(state._ccBoardRef && state.board && state.board !== state._ccBoardRef);
                 state._ccWasGameOver = ccOverNow;
@@ -672,10 +671,10 @@ function mainLoop() {
                     state.isThinking = false;
                     if (isCg && state.board) deselectBoardSelection(state.board);
                 }
-                if (settings.openingBook || (settings.moveGrading && !settings.silentMode)) {
+                if (settings.openingBook || (settings.moveGrading && !isSilentOn())) {
                     OpeningBook.ensureLoaded();
                 }
-                if ((settings.moveGrading && !settings.silentMode) || settings.autoSkill) {
+                if ((settings.moveGrading && !isSilentOn()) || settings.autoSkill) {
                     if (state.graderReady && !state.graderSearching && state.graderQueue.length) pumpGraderQueue();
                 }
                 if (state.searchTrace?.stopSent && !state.searchTrace.stopSentAt) {

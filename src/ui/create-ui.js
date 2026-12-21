@@ -90,8 +90,6 @@ function createUI() {
         if (typeof BoardMods !== "undefined") BoardMods.sync();
     }
 
-    triggerStartupAnimation();
-
     const discordToastKey = "bot_discordToastSeen_v1";
     let discordToastSeen;
     try { discordToastSeen = GM_getValue(discordToastKey); } catch(_) {}
@@ -133,6 +131,7 @@ function createUI() {
     bindLocalModal(shadow);
     bindVisualsModal(shadow);
     initPanelResizer(panel);
+    triggerStartupAnimation();
 }
 
 Object.assign(exports, { createUI });

@@ -8,7 +8,9 @@ async function buildMaia3RuntimeBundle(db, isCancelled = () => false, opts = {})
     if (db) {
         const cached = await new Promise(res => readCache(db, cacheKey, (_, v) => res(v)));
         const wasmLen = cached?.ortWasm ? (cached.ortWasm.byteLength || cached.ortWasm.length || 0) : 0;
-        if (cached && cached.modules && cached.entryUrl && cached.ortEntryUrl && cached.ortMjs && cached.ortMjs.length > 1000 && wasmLen > 100000) {
+        const hasRaw = Boolean(cached?.modules && cached?.ortMjs && cached.ortMjs.length > 1000);
+        const hasCjs = Boolean(cached?.cjsModules && cached?.cjsOrtMjs && cached.cjsOrtMjs.length > 1000);
+        if (cached && cached.entryUrl && cached.ortEntryUrl && (hasRaw || hasCjs) && wasmLen > 100000) {
             return cached;
         }
     }
@@ -85,7 +87,7 @@ async function buildMaia3RuntimeBundle(db, isCancelled = () => false, opts = {})
                 if (!isCancelled()) progScale(10 + Math.round(pct * 0.24), "Downloading ONNX Runtime WASM", txt);
             },
             [],
-            { approxBytes: 1838155, db, cacheKey: "ort_wasm_1220" }
+            { approxBytes: 10860000, db, cacheKey: "ort_wasm_1220" }
         ));
     });
     const ortMjsPromise = gmFetchTextPromise(ORT_MJS_URL, { approxBytes: 70000 });
@@ -500,7 +502,23 @@ function spawnMaia3Worker(bundle, model, db) {
     const rawWasm = bundle.ortWasm instanceof Uint8Array ? bundle.ortWasm : new Uint8Array(bundle.ortWasm || 0);
     const parts = [];
     parts.push(
-`try {
+`function _fmtMaiaErr(e) {
+    if (!e) return "Unknown worker error";
+    var inner = e.error || e.reason || null;
+    if (inner) {
+        if (typeof inner === "string") return inner;
+        if (inner.message) return (inner.name ? inner.name + ": " : "") + inner.message;
+        try { return String(inner); } catch (_) { return "Worker error"; }
+    }
+    return e.message || String(e);
+}
+self.addEventListener("error", function(err) {
+    self.postMessage({ type: "error", message: _fmtMaiaErr(err) });
+});
+self.addEventListener("unhandledrejection", function(ev) {
+    self.postMessage({ type: "error", message: "Unhandled Rejection: " + _fmtMaiaErr(ev) });
+});
+try {
 const _noopCache = {
     match: async () => undefined,
     matchAll: async () => [],
@@ -615,7 +633,10 @@ throw new Error("Dynamic import unsupported: " + s);
         parts.push(`__modFactories[${JSON.stringify(modUrl)}] = async function(__req, __reqDef, __exp, __dyn) {\n"use strict";\n`, cjsCode, "\n};\n");
     }
     if (didTranspile && db) {
-        writeCache(db, "maia3_js_bundle_v020_ort1220_r5", bundle);
+        const slimBundle = { ...bundle };
+        delete slimBundle.ortMjs;
+        delete slimBundle.modules;
+        writeCache(db, "maia3_js_bundle_v020_ort1220_r5", slimBundle);
     }
 
     parts.push(
@@ -658,6 +679,9 @@ if (d.type === "gm_fetch_res") {
         p.reject(new Error("Empty or truncated buffer for " + p.url));
         return;
     }
+    if (p.url.includes(".onnx")) {
+        self.postMessage({ type: "phase", stage: "compiling", pct: 99, phase: "Compiling Maia-3 Model", detail: "Building ONNX session..." });
+    }
     p.resolve(new Response(d.buffer, {
         status: d.status || 200,
         headers: {
@@ -669,15 +693,18 @@ if (d.type === "gm_fetch_res") {
 }
 if (d.type === "init") {
     __initPromise = (async () => {
+        self.postMessage({ type: "phase", stage: "booting", pct: 35, phase: "Booting Maia-3 Runtime", detail: "Loading ONNX Runtime modules..." });
         if (d.ortWasm) _ortWasmBytes = new Uint8Array(d.ortWasm);
         await __bootPromise;
         if (_ortWasmBytes && _ortWasmBytes.byteLength > 0 && ort && ort.env && ort.env.wasm) {
             try { ort.env.wasm.wasmBinary = _ortWasmBytes; } catch (_) {}
         }
+        const variant = d.variant || "5m";
+        self.postMessage({ type: "phase", stage: "loading", pct: 35, phase: "Loading Maia-3 Model", detail: "Requesting model weights..." });
         const inst = new Maia3({
-            variant: d.variant || "5m",
+            variant,
             intraOpNumThreads: 1,
-            graphOptimizationLevel: "all",
+            graphOptimizationLevel: variant === "79m" ? "basic" : "all",
             onProgress: (loaded, total) => {
                 self.postMessage({ type: "progress", loaded, total });
             }

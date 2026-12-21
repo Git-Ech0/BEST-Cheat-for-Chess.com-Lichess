@@ -2,7 +2,7 @@ const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
 const { hexToRgb } = require("../core/colors.js");
 const { CONFIG, isCgSite, isSilentOn, isBoardFlipped, positionSquareEl } = require("../core/config.js");
-const { isStreamerHideOverlays } = require("../features/cosmetics-streamer.js");
+const { isOverlayHidden } = require("../features/cosmetics-streamer.js");
 const getActiveBoardEl = (...args) => require("../automation/hover-premove.js").getActiveBoardEl(...args);
 
 // --- 3RD-PARTY STOCKFISH 19 LITE MOVE GRADING ENGINE & BADGE ---
@@ -111,7 +111,7 @@ const GradeVisual = {
     items: [],
     interval: null,
     show: (sq, meta) => {
-        if (!sq || !meta || !settings.moveGrading || isSilentOn() || isStreamerHideOverlays()) { GradeVisual.clear(); return; }
+        if (!sq || !meta || !settings.moveGrading || isSilentOn() || isOverlayHidden("grades")) { GradeVisual.clear(); return; }
         GradeVisual.sq = sq;
         GradeVisual.meta = meta;
         GradeVisual.items = [{ sq, meta, who: "Any" }];
@@ -119,7 +119,7 @@ const GradeVisual = {
         if (!GradeVisual.interval) GradeVisual.interval = setInterval(GradeVisual.draw, 260);
     },
     sync: () => {
-        if (!settings.moveGrading || isSilentOn() || isStreamerHideOverlays()) { GradeVisual.clear(); return; }
+        if (!settings.moveGrading || isSilentOn() || isOverlayHidden("grades")) { GradeVisual.clear(); return; }
         const disp = settings.gradeDisplay || "both";
         const u = (disp === "both" || disp === "you") ? state.lastUserGrade : null;
         const o = (disp === "both" || disp === "opp") ? state.lastOppGrade : null;
@@ -141,7 +141,7 @@ const GradeVisual = {
     },
     _els: [],
     draw: () => {
-        if (!GradeVisual.items.length || !settings.moveGrading || isSilentOn() || isStreamerHideOverlays()) { GradeVisual.clear(); return; }
+        if (!GradeVisual.items.length || !settings.moveGrading || isSilentOn() || isOverlayHidden("grades")) { GradeVisual.clear(); return; }
         if (!state.board || !state.board.isConnected) state.board = document.querySelector(CONFIG.BOARD_SEL);
         if (!state.board) return;
         const curFlip = String(isBoardFlipped(state.board));
@@ -282,7 +282,7 @@ const PromoVisual = {
         }
     },
     draw: () => {
-        if (isSilentOn() || isStreamerHideOverlays()) {
+        if (isSilentOn() || isOverlayHidden("arrows")) {
             if (PromoVisual._lastSig) PromoVisual.clear();
             return;
         }

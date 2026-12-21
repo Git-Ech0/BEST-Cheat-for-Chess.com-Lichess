@@ -2,7 +2,7 @@ const { state, settings } = require("../core/state.js");
 const { CONFIG, isSilentOn, isBoardFlipped, positionSquareEl } = require("../core/config.js");
 const { saveSetting } = require("../core/storage.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
-const { isStreamerHideOverlays } = require("../features/cosmetics-streamer.js");
+const { isOverlayHidden } = require("../features/cosmetics-streamer.js");
 const buildArrowPathD = (...args) => require("./pv-multibest.js").buildArrowPathD(...args);
 const findLeastValuableAttacker = (...args) => require("../engines/grader.js").findLeastValuableAttacker(...args);
 const seeCapture = (...args) => require("../engines/grader.js").seeCapture(...args);
@@ -82,7 +82,7 @@ const DefenseVisual = {
     interval: null,
     update: (fen) => {
         const nextFen = fen || state.lastSeenFEN || "";
-        if (isSilentOn() || isStreamerHideOverlays() || !isAnyTacticalOverlayOn() || !nextFen) {
+        if (isSilentOn() || isOverlayHidden("tactical") || !isAnyTacticalOverlayOn() || !nextFen) {
             if (DefenseVisual.hadEls || DefenseVisual.interval) DefenseVisual.clear();
             return;
         }
@@ -100,7 +100,7 @@ const DefenseVisual = {
         document.querySelectorAll(".board-defense-el").forEach(el => el.remove());
     },
     draw: () => {
-        if (isSilentOn() || isStreamerHideOverlays() || !isAnyTacticalOverlayOn() || !DefenseVisual.fen) {
+        if (isSilentOn() || isOverlayHidden("tactical") || !isAnyTacticalOverlayOn() || !DefenseVisual.fen) {
             DefenseVisual.clear();
             return;
         }

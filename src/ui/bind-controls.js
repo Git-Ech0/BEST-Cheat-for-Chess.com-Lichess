@@ -3,9 +3,11 @@ const { state, settings } = require("../core/state.js");
 const { sfDbg, isCgSite, isPuzzlePage, isLichessTrainingPage, isPzStopRatingReached, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, getActiveGame } = require("../core/config.js");
 const { getSiteKey, gmSave, saveSetting } = require("../core/storage.js");
 const { _cgCache, syncCgState } = require("../chess/chessground-adapter.js");
-const { isStreamerHideOverlays, applyStreamerMode, applyCosmetics } = require("../features/cosmetics-streamer.js");
+const { isOverlayHidden, applyStreamerMode, applyCosmetics } = require("../features/cosmetics-streamer.js");
+const { MouseMods } = require("../features/studio-mods.js");
 const { MusicPlayer } = require("../features/music-player.js");
 const { GameHistory } = require("../features/game-history.js");
+const { MoveAudio } = require("../features/move-audio.js");
 const { OpeningBook } = require("../chess/openings-book.js");
 const { Visuals, isActiveGameInProgress } = require("../visuals/visual-manager.js");
 const { SimCursor } = require("../visuals/sim-cursor.js");
@@ -136,72 +138,123 @@ function bindMainControls(shadow) {
 
 
     const toggleMin = () => {
-        const isMiniNow = state.ui.panel.classList.toggle("minified");
+        const panel = state.ui.panel;
+        const isCollapsing = !panel.classList.contains("minified");
+
+        // Capture expanded dimensions before the compact CSS becomes active.
+        // This also settles any in-progress resize before the mode transition.
+        if (isCollapsing && typeof state._capturePanelDimensionsForCollapse === "function") {
+            state._capturePanelDimensionsForCollapse();
+        }
+
+        const isMiniNow = panel.classList.toggle("minified");
         const sKey = getSiteKey();
         gmSave(`bot_${sKey}_isMini`, isMiniNow);
-        state.ui.panel.classList.remove("sf-startup-anim", "sf-panel-expand", "sf-hud-pop");
+        panel.classList.remove("sf-startup-anim", "sf-panel-expand", "sf-hud-pop", "sf-preview-pop");
         if (!isMiniNow) {
             if (typeof state._restorePanelDimensions === "function") state._restorePanelDimensions();
             else applyMenuPosition();
-            triggerTransientAnim(state.ui.panel, "sf-panel-expand", 360, true);
+            triggerTransientAnim(panel, "sf-panel-expand", 360, true);
         } else {
-            triggerTransientAnim(state.ui.panel, "sf-hud-pop", 320, true);
+            applyMenuPosition();
+            triggerTransientAnim(panel, "sf-hud-pop", 320, true);
         }
     };
     state.ui.minBtn.onclick = (e) => { e.stopPropagation(); toggleMin(); };
 
+    const getDragBounds = () => {
+        const vv = window.visualViewport;
+        const vvScale = Number(vv?.scale);
+        const isPinch = Number.isFinite(vvScale) && Math.abs(vvScale - 1) > 0.05;
+        const docEl = document.documentElement;
+        const vw = isPinch ? (docEl?.clientWidth || window.innerWidth) : (vv?.width || docEl?.clientWidth || window.innerWidth);
+        const vh = isPinch ? (docEl?.clientHeight || window.innerHeight) : (vv?.height || docEl?.clientHeight || window.innerHeight);
+        const margin = Math.min(8, Math.max(0, Math.min(vw, vh) / 2));
+        return { vw, vh, margin };
+    };
+
     if (state.ui.miniHud) {
-        let hudStartPt = null, hudOffset = null, hudMoved = false;
+        let hudStartPt = null, hudOffset = null, hudMoved = false, hudLastPos = null;
         bindUnifiedDrag(state.ui.miniHud,
             (e, pt) => {
-                if (settings.menuPosition !== "custom") { saveSetting("menuPosition", "custom"); state.ui.selMenuPos.value = "custom"; }
+                if (state._panelResizeActive) return false;
+                state.ui.panel.classList.remove("sf-startup-anim", "sf-panel-expand", "sf-hud-pop", "sf-preview-pop");
+                state.ui.panel.style.transform = "none";
+                const r = state.ui.panel.getBoundingClientRect();
                 hudStartPt = pt;
-                hudOffset = { x: pt.x - state.ui.panel.offsetLeft, y: pt.y - state.ui.panel.offsetTop };
+                hudOffset = { x: pt.x - r.left, y: pt.y - r.top };
                 hudMoved = false;
+                hudLastPos = null;
             },
             (mv, pt) => {
-                if (Math.hypot(pt.x - hudStartPt.x, pt.y - hudStartPt.y) > 4) hudMoved = true;
+                if (!hudMoved && Math.hypot(pt.x - hudStartPt.x, pt.y - hudStartPt.y) > 4) {
+                    hudMoved = true;
+                    if (settings.menuPosition !== "custom") { saveSetting("menuPosition", "custom"); state.ui.selMenuPos.value = "custom"; }
+                }
                 if (!hudMoved) return;
-                const vw = window.visualViewport?.width || window.innerWidth;
-                const vh = window.visualViewport?.height || window.innerHeight;
-                let x = Math.max(0, Math.min(pt.x - hudOffset.x, vw - state.ui.panel.offsetWidth));
-                let y = Math.max(0, Math.min(pt.y - hudOffset.y, vh - state.ui.panel.offsetHeight));
+                const { vw, vh, margin } = getDragBounds();
+                const r = state.ui.panel.getBoundingClientRect();
+                const x = Math.round(Math.max(margin, Math.min(pt.x - hudOffset.x, vw - (r.width || state.ui.panel.offsetWidth) - margin)));
+                const y = Math.round(Math.max(margin, Math.min(pt.y - hudOffset.y, vh - (r.height || state.ui.panel.offsetHeight) - margin)));
                 state.ui.panel.style.left = x + "px"; state.ui.panel.style.top = y + "px";
                 state.ui.panel.style.right = "auto"; state.ui.panel.style.bottom = "auto";
-                const sKey = getSiteKey();
-                gmSave(`bot_${sKey}_pX`, x);
-                gmSave(`bot_${sKey}_pY`, y);
+                hudLastPos = { x, y };
             },
-            () => { if (!hudMoved) toggleMin(); }
+            () => {
+                if (!hudMoved) { toggleMin(); return; }
+                if (hudLastPos) {
+                    const sKey = getSiteKey();
+                    gmSave(`bot_${sKey}_pX`, hudLastPos.x);
+                    gmSave(`bot_${sKey}_pY`, hudLastPos.y);
+                }
+            }
         );
     }
 
     state.ui.selMenuPos.onchange = (e) => { saveSetting("menuPosition", e.target.value); applyMenuPosition(); };
 
-    let hdrOffset = null;
+    let hdrStartPt = null, hdrOffset = null, hdrMoved = false, hdrLastPos = null;
     bindUnifiedDrag(state.ui.header,
         (e, pt) => {
             if (state._panelResizeActive) return false;
             if (e.target?.closest?.("button, #minBtn, .sf-panel-resize-handle")) return false;
             if (state.ui.panel.classList.contains("minified")) return false;
-            if (settings.menuPosition !== 'custom') { saveSetting("menuPosition", 'custom'); state.ui.selMenuPos.value = 'custom'; }
-            hdrOffset = { x: pt.x - state.ui.panel.offsetLeft, y: pt.y - state.ui.panel.offsetTop };
+            state.ui.panel.classList.remove("sf-startup-anim", "sf-panel-expand", "sf-hud-pop", "sf-preview-pop");
+            state.ui.panel.style.transform = "none";
+            const r = state.ui.panel.getBoundingClientRect();
+            hdrStartPt = pt;
+            hdrOffset = { x: pt.x - r.left, y: pt.y - r.top };
+            hdrMoved = false;
+            hdrLastPos = null;
         },
         (mv, pt) => {
-            const vw = window.visualViewport?.width || window.innerWidth;
-            const vh = window.visualViewport?.height || window.innerHeight;
-            let x = Math.max(0, Math.min(pt.x - hdrOffset.x, vw - state.ui.panel.offsetWidth));
-            let y = Math.max(0, Math.min(pt.y - hdrOffset.y, vh - state.ui.panel.offsetHeight));
+            if (!hdrMoved && Math.hypot(pt.x - hdrStartPt.x, pt.y - hdrStartPt.y) > 4) {
+                hdrMoved = true;
+                if (settings.menuPosition !== "custom") { saveSetting("menuPosition", "custom"); state.ui.selMenuPos.value = "custom"; }
+            }
+            if (!hdrMoved) return;
+            const { vw, vh, margin } = getDragBounds();
+            const r = state.ui.panel.getBoundingClientRect();
+            const x = Math.round(Math.max(margin, Math.min(pt.x - hdrOffset.x, vw - (r.width || state.ui.panel.offsetWidth) - margin)));
+            const y = Math.round(Math.max(margin, Math.min(pt.y - hdrOffset.y, vh - (r.height || state.ui.panel.offsetHeight) - margin)));
             state.ui.panel.style.left = x + "px"; state.ui.panel.style.top = y + "px";
             state.ui.panel.style.right = "auto"; state.ui.panel.style.bottom = "auto";
-            const sKey = getSiteKey();
-            gmSave(`bot_${sKey}_pX`, x);
-            gmSave(`bot_${sKey}_pY`, y);
+            hdrLastPos = { x, y };
+        },
+        () => {
+            if (hdrMoved && hdrLastPos) {
+                const sKey = getSiteKey();
+                gmSave(`bot_${sKey}_pX`, hdrLastPos.x);
+                gmSave(`bot_${sKey}_pY`, hdrLastPos.y);
+            }
         }
     );
 
-    new ResizeObserver((entries) => {
-        if (state._panelResizeActive) return;
+    if (typeof state._destroyPanelControlsRo === "function") state._destroyPanelControlsRo();
+    const panelControlsRo = new ResizeObserver((entries) => {
+        if (state._panelResizeActive || state._uiDragging) return;
+        const p = state.ui?.panel;
+        if (!p || ["sf-startup-anim", "sf-panel-expand", "sf-hud-pop", "sf-preview-pop"].some((c) => p.classList.contains(c))) return;
         const rect = entries?.[0]?.contentRect;
         const curW = rect ? Math.round(rect.width) : 0;
         const curH = rect ? Math.round(rect.height) : 0;
@@ -209,7 +262,12 @@ function bindMainControls(shadow) {
         state._lastPanelObsW = curW;
         state._lastPanelObsH = curH;
         scheduleEnforceBounds();
-    }).observe(state.ui.panel);
+    });
+    panelControlsRo.observe(state.ui.panel);
+    state._destroyPanelControlsRo = () => {
+        try { panelControlsRo.disconnect(); } catch (_) {}
+        state._destroyPanelControlsRo = null;
+    };
 
     if (state.ui.selFakeTitle) {
         state.ui.selFakeTitle.onchange = (e) => {
@@ -229,7 +287,8 @@ function bindMainControls(shadow) {
             if (state.ui.rowStreamerOpts) state.ui.rowStreamerOpts.style.display = e.target.checked ? "flex" : "none";
             applyStreamerMode();
             applyCosmetics();
-            refreshOverlayVis();
+            MouseMods.applyStyle();
+            if (typeof state._refreshOverlayVis === "function") state._refreshOverlayVis();
             updateUI();
         };
     }
@@ -239,38 +298,69 @@ function bindMainControls(shadow) {
             applyStreamerMode();
         };
     }
+    if (state.ui.selStreamerMouse) {
+        state.ui.selStreamerMouse.onchange = (e) => {
+            saveSetting("streamerMousePreset", e.target.value || "custom");
+            MouseMods.applyStyle();
+            if (state._simMouse && isSimMouseOn()) SimCursor.move(state._simMouse.x, state._simMouse.y, false);
+        };
+    }
     if (state.ui.chkStreamerOverlays) {
         state.ui.chkStreamerOverlays.onchange = (e) => {
             saveSetting("streamerHideOverlays", e.target.checked);
-            refreshOverlayVis();
+            if (typeof state._refreshOverlayVis === "function") state._refreshOverlayVis();
             updateUI();
+        };
+    }
+    if (state.ui.chkHideMainUi) {
+        state.ui.chkHideMainUi.onchange = (e) => {
+            state.uiVisible = !e.target.checked;
+            saveSetting("uiHidden", !state.uiVisible);
+            if (typeof state._applyUiVisibility === "function") state._applyUiVisibility();
         };
     }
     if (state.ui.btnStreamerHideUI) {
         state.ui.btnStreamerHideUI.onclick = () => {
-            state.uiVisible = false;
-            saveSetting("uiHidden", true);
-            if (state.ui?.panel) state.ui.panel.classList.add("ui-hidden");
-            refreshOverlayVis();
-            hideModalOvImmediate(state.ui?.modalOv);
-            hideModalOvImmediate(state.ui?.localModalOv);
-            hideModalOvImmediate(state.ui?.advUiModalOv);
-            hideModalOvImmediate(state.ui?.gradeVariantsModalOv);
-            hideModalOvImmediate(state.ui?.langModalOv);
-            hideModalOvImmediate(state.ui?.musicModalOv);
-            hideModalOvImmediate(state.ui?.historyModalOv);
-            hideModalOvImmediate(state.ui?.studioModalOv);
-            hideModalOvImmediate(state.ui?.hideItemsModalOv);
-            hideModalOvImmediate(state.ui?.openingsModalOv);
-            if (state.ui?.replayModalOv && state.ui.replayModalOv.style.display === "flex" && typeof GameHistory !== "undefined") GameHistory.closeReplay(true);
-
-            if (state.ui?.tallyPanel) state.ui.tallyPanel.style.display = "none";
-
-            if (state.ui?.discordToast) {
-                state.ui.discordToast.classList.remove("visible");
-                state.ui.discordToast.style.display = "none";
+            if (typeof state._openHideUiModal === "function") state._openHideUiModal("general");
+            else if (state.ui?.hideItemsModalOv) openModalOv(state.ui.hideItemsModalOv);
+        };
+    }
+    if (state.ui.chkMoveAudio) {
+        state.ui.chkMoveAudio.onchange = (e) => {
+            const on = Boolean(e.target.checked);
+            saveSetting("moveAudio", on);
+            if (state.ui.rowMoveAudioOpts) state.ui.rowMoveAudioOpts.style.display = on ? "flex" : "none";
+            if (on) {
+                MoveAudio.prime();
+                MoveAudio.resetKeys();
+            } else {
+                MoveAudio.stop();
             }
         };
+    }
+    if (state.ui.selMoveAudioMode) {
+        state.ui.selMoveAudioMode.onchange = (e) => {
+            const v = ["best", "played", "both"].includes(e.target.value) ? e.target.value : "best";
+            saveSetting("moveAudioMode", v);
+            MoveAudio.resetKeys();
+        };
+    }
+    if (state.ui.inpMoveAudioRate) {
+        state.ui.inpMoveAudioRate.oninput = (e) => {
+            const v = Math.min(1.6, Math.max(0.7, parseFloat(e.target.value) || 1.0));
+            saveSetting("moveAudioRate", v);
+            if (state.ui.lblMoveAudioRate) state.ui.lblMoveAudioRate.textContent = v.toFixed(1) + "x";
+        };
+    }
+    if (state.ui.inpMoveAudioVol) {
+        state.ui.inpMoveAudioVol.oninput = (e) => {
+            const v = Math.min(1.0, Math.max(0.1, parseFloat(e.target.value) || 0.9));
+            saveSetting("moveAudioVolume", v);
+            if (state.ui.lblMoveAudioVol) state.ui.lblMoveAudioVol.textContent = Math.round(v * 100) + "%";
+        };
+    }
+    if (state.ui.btnMoveAudioTest) {
+        state.ui.btnMoveAudioTest.onclick = () => MoveAudio.test();
     }
 
     bind(state.ui.chkOpeningBook, "openingBook", "chk");
@@ -320,7 +410,7 @@ function bindMainControls(shadow) {
                 cancelHoverMove();
                 SimCursor.hide();
             } else if (isSimMouseOn()) {
-                if (!isSilentOn() && !isStreamerHideOverlays()) {
+                if (!isSilentOn() && !isOverlayHidden("arrows")) {
                     const pt = state._simMouse || state._lastMouse;
                     if (pt) SimCursor.move(pt.x, pt.y, false);
                 }
@@ -338,7 +428,7 @@ function bindMainControls(shadow) {
                 cancelHoverMove();
                 SimCursor.hide();
             } else if (isSimMouseOn()) {
-                if (!isSilentOn() && !isStreamerHideOverlays()) {
+                if (!isSilentOn() && !isOverlayHidden("arrows")) {
                     const pt = state._simMouse || state._lastMouse || { x: Math.round(window.innerWidth * 0.5), y: Math.round(window.innerHeight * 0.5) };
                     SimCursor.move(pt.x, pt.y, false);
                 }
@@ -672,6 +762,29 @@ function bindMainControls(shadow) {
         state.ui.rowMoveKeybind.style.display = e.target.checked ? "none" : "flex";
     });
 
+    const formatCapturedKey = (ev) => {
+        if (ev.key === "Escape") return "None";
+        const mods = [];
+        if (ev.ctrlKey) mods.push("Ctrl");
+        if (ev.altKey) mods.push("Alt");
+        if (ev.shiftKey && (ev.key.length > 1 || mods.length > 0 || (ev.code && /^Key[A-Z]$/.test(ev.code)))) mods.push("Shift");
+        if (ev.metaKey) mods.push("Meta");
+        let base = "";
+        if (ev.key === " ") base = "Space";
+        else if (ev.code && /^Key([A-Z])$/.test(ev.code)) base = ev.code.slice(3);
+        else if (ev.code && /^Digit([0-9])$/.test(ev.code)) base = ev.code.slice(5);
+        else base = ev.key.length === 1 ? ev.key.toUpperCase() : ev.key;
+        return mods.length ? `${mods.join("+")}+${base}` : (ev.key === " " ? "Space" : (base.length === 1 ? ev.key : base));
+    };
+    const syncKeybindLabels = (key) => {
+        const lbl = (!settings[key] || settings[key] === "None") ? t("none") : settings[key];
+        if (key === "moveKeybind" && state.ui.btnMoveKeybind) state.ui.btnMoveKeybind.innerText = lbl;
+        if (key === "pzMoveKeybind" && state.ui.btnPzMoveKeybind) state.ui.btnPzMoveKeybind.innerText = lbl;
+        if (key === "uiKeybind") {
+            if (state.ui.btnUiKeybind) state.ui.btnUiKeybind.innerText = lbl;
+            if (state.ui.btnStreamerToggleKey) state.ui.btnStreamerToggleKey.innerText = lbl;
+        }
+    };
     const bindKeyButton = (btn, key) => {
         if (!btn) return;
         btn.onclick = (e) => {
@@ -684,27 +797,27 @@ function bindMainControls(shadow) {
                 state._capturingKeybind = false;
                 if (state._cancelKeybindCapture === cleanup) state._cancelKeybindCapture = null;
             };
-            const restoreLabel = () => {
-                btn.innerText = (!settings[key] || settings[key] === "None") ? t("none") : settings[key];
-            };
+            const restoreLabel = () => syncKeybindLabels(key);
             state._cancelKeybindCapture = () => { cleanup(); restoreLabel(); };
             const keyHandler = (ev) => {
                 ev.preventDefault();
                 ev.stopPropagation();
                 if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+                if (["Alt", "Control", "Shift", "Meta", "AltGraph"].includes(ev.key)) return;
                 cleanup();
-                const keyName = ev.key === " " ? "Space" : ev.key;
-                settings[key] = (keyName === "Escape") ? "None" : keyName;
+                settings[key] = formatCapturedKey(ev);
                 saveSetting(key, settings[key]);
-                restoreLabel();
+                syncKeybindLabels(key);
                 try { btn.blur(); } catch (_) {}
             };
             window.addEventListener("keydown", keyHandler, true);
         };
     };
+    state._bindKeyButton = bindKeyButton;
     bindKeyButton(state.ui.btnMoveKeybind, "moveKeybind");
     bindKeyButton(state.ui.btnPzMoveKeybind, "pzMoveKeybind");
     bindKeyButton(state.ui.btnUiKeybind, "uiKeybind");
+    bindKeyButton(state.ui.btnStreamerToggleKey, "uiKeybind");
 
     if (state.ui.chkPzMove) state.ui.chkPzMove.onchange = (e) => {
         saveSetting("pzAutoMove", e.target.checked);
@@ -762,21 +875,6 @@ function bindMainControls(shadow) {
             updateUI();
         });
     }
-    if (state.ui.chkPzSilent) state.ui.chkPzSilent.onchange = (e) => {
-        saveSetting("pzSilentMode", e.target.checked);
-        if (e.target.checked) {
-            Visuals.removeByType('bestmove');
-            Visuals.removeByType('analysis');
-            PV.clear(); MultiBest.clear(); DefenseVisual.clear(); PromoVisual.clear(); EvalBar.destroy();
-        } else {
-            if (state.currentBestMove) Visuals.add(state.currentBestMove, 'bestmove');
-            if (settings.showPVArrows) PV.update(state.currentPV);
-            if (settings.showMultiBest && state.lastCandidates?.length) MultiBest.update(state.lastCandidates, state.lastSentFEN);
-            DefenseVisual.update(state.lastSeenFEN);
-            PromoVisual.draw();
-        }
-        updateUI();
-    };
     if (state.ui.chkPzQueue) state.ui.chkPzQueue.onchange = (e) => {
         saveSetting("autoQueue", e.target.checked);
         if (state.ui.chkQueue) state.ui.chkQueue.checked = e.target.checked;

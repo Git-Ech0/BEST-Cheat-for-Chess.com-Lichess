@@ -2,6 +2,7 @@ const { state, DEFAULT_SETTINGS, settings } = require("../core/state.js");
 const { isPuzzlePage } = require("../core/config.js");
 const { saveSetting } = require("../core/storage.js");
 const { GameHistory } = require("../features/game-history.js");
+const { PieceMods, BoardMods, MouseMods } = require("../features/studio-mods.js");
 const { PlayerOpeningBook } = require("../chess/player-openings.js");
 const { OpeningRepertoire } = require("../chess/openings-repertoire.js");
 const { GhostBoard } = require("../visuals/ghost-board.js");
@@ -22,20 +23,75 @@ function bindAdvancedUi(shadow) {
         { id: "gradeBanner",  k: "hpGradeBanner",  sel: "#gradeBanner" },
         { id: "delayLabel",   k: "hpDelayLabel",   sel: "#delayDisplay" },
         { id: "autoFallback", k: "autoSwitch",     sel: "#rowAutoFallback" },
-        { id: "autoTime",     k: "autoTime",       sel: "#rowAutoTime, #clockDisplay" },
+        { id: "autoTime",     k: "autoTime",       sel: "#rowAutoTime, #clockDisplay, #rowHumanSubWrap" },
         { id: "openingBook",  k: "openingBook",    sel: "#rowOpeningBook" },
         { id: "openingsBtn",  k: "openingsLbl",    sel: "#rowOpeningsBtn" },
 
         { id: "scrambleMode", k: "scrambleMode",   sel: "#rowScrambleMode, #rowScrambleOpts" },
         { id: "engineFocus",  k: "engineFocus",    sel: "#rowFocus, #lblFocusNote, #rowFocusCustom" },
         { id: "autoSkill",    k: "autoSkill",      sel: "#rowAutoSkill, #rowAutoSkillOpts" },
-        { id: "silentMode",   k: "silentMode",     sel: "#chkSilentRow" },
         { id: "evalBar",      k: "evalBar",        sel: "#chkEvalBarRow" },
+        { id: "moveAudio",    k: "moveAudioLbl",   sel: "#rowMoveAudio, #rowMoveAudioOpts" },
         { id: "uiKeybind",    k: "toggleUiKey",    sel: "#rowUiKeybind" },
         { id: "streamerMode", k: "streamerMode",   sel: "#chkStreamerRow, #rowStreamerOpts" },
         { id: "analyzeBtn",   k: "analyzePos",     sel: "#btnAnalyze" },
         { id: "localBtn",     k: "localEngines",   sel: "#localBtn" }
     ];
+    const STREAMER_HIDE_TARGETS = [
+        { id: "panel",       k: "htPanel" },
+        { id: "tally",       k: "htTally" },
+        { id: "evalBar",     k: "htEvalBar" },
+        { id: "arrows",      k: "htArrows" },
+        { id: "grades",      k: "htGrades" },
+        { id: "tactical",    k: "htTactical" },
+        { id: "ghost",       k: "htGhost" },
+        { id: "studioBoard", k: "htStudioBoard" },
+        { id: "studioMouse", k: "htStudioMouse" },
+        { id: "modals",      k: "htModals" }
+    ];
+    const renderStreamerHideTargets = () => {
+        const list = shadow.getElementById("streamerHideTargetsList");
+        if (!list) return;
+        const cur = settings.streamerHideTargets || {};
+        list.innerHTML = STREAMER_HIDE_TARGETS.map((item) => `
+            <label class="switch-row" style="padding:3px 8px; border-radius:6px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                <span style="font-size:11px;">${escapeHtml(t(item.k))}</span>
+                <input type="checkbox" data-huitarget="${item.id}" ${cur[item.id] !== false ? "checked" : ""}>
+                <span class="switch-pill"></span>
+            </label>
+        `).join("");
+        list.querySelectorAll("[data-huitarget]").forEach((inp) => {
+            inp.onchange = (e) => {
+                const next = { ...(DEFAULT_SETTINGS.streamerHideTargets || {}), ...(settings.streamerHideTargets || {}), [e.target.dataset.huitarget]: e.target.checked };
+                saveSetting("streamerHideTargets", next);
+                if (!state.uiVisible) {
+                    PieceMods.apply();
+                    BoardMods.apply();
+                    MouseMods.applyStyle();
+                    if (typeof state._applyUiVisibility === "function") state._applyUiVisibility();
+                }
+            };
+        });
+    };
+    const switchHideModalTab = (tab) => {
+        const isGen = tab !== "items";
+        if (state.ui.hiTabGeneral) state.ui.hiTabGeneral.classList.toggle("active", isGen);
+        if (state.ui.hiTabItems) state.ui.hiTabItems.classList.toggle("active", !isGen);
+        if (state.ui.hiPaneGeneral) state.ui.hiPaneGeneral.style.display = isGen ? "flex" : "none";
+        if (state.ui.hiPaneItems) state.ui.hiPaneItems.style.display = isGen ? "none" : "flex";
+        if (isGen) renderStreamerHideTargets();
+        else renderHideItemsList();
+    };
+    const openHideUiModal = (tab = "general") => {
+        openModalOv(state.ui.hideItemsModalOv, () => {
+            if (state.ui.btnStreamerToggleKey) {
+                state.ui.btnStreamerToggleKey.textContent = (!settings.uiKeybind || settings.uiKeybind === "None") ? t("none") : settings.uiKeybind;
+            }
+            switchHideModalTab(tab);
+        });
+    };
+    state._openHideUiModal = openHideUiModal;
+    state._renderStreamerHideTargets = renderStreamerHideTargets;
     const applyHiddenPanelItems = () => {
         const hm = settings.hiddenPanelItems || {};
         let rules = "";
@@ -82,8 +138,25 @@ function bindAdvancedUi(shadow) {
     state._applyHiddenPanelItems = applyHiddenPanelItems;
     state._renderHideItemsList = renderHideItemsList;
     if (shadow.getElementById("btnHidePanelItems")) {
-        shadow.getElementById("btnHidePanelItems").onclick = () => openModalOv(state.ui.hideItemsModalOv, renderHideItemsList);
+        shadow.getElementById("btnHidePanelItems").onclick = () => openHideUiModal("items");
     }
+    if (state.ui.hiTabGeneral) state.ui.hiTabGeneral.onclick = () => switchHideModalTab("general");
+    if (state.ui.hiTabItems) state.ui.hiTabItems.onclick = () => switchHideModalTab("items");
+    if (shadow.getElementById("btnHiHideAll")) shadow.getElementById("btnHiHideAll").onclick = () => {
+        saveSetting("streamerHideTargets", { panel: true, tally: true, evalBar: true, arrows: true, grades: true, tactical: true, ghost: true, studioBoard: true, studioMouse: true, modals: true });
+        renderStreamerHideTargets();
+        if (!state.uiVisible && typeof state._applyUiVisibility === "function") state._applyUiVisibility();
+    };
+    if (shadow.getElementById("btnHiPanelOnly")) shadow.getElementById("btnHiPanelOnly").onclick = () => {
+        saveSetting("streamerHideTargets", { panel: true, tally: false, evalBar: false, arrows: false, grades: false, tactical: false, ghost: false, studioBoard: false, studioMouse: false, modals: false });
+        renderStreamerHideTargets();
+        if (!state.uiVisible && typeof state._applyUiVisibility === "function") state._applyUiVisibility();
+    };
+    if (shadow.getElementById("btnHiToggleNow")) shadow.getElementById("btnHiToggleNow").onclick = () => {
+        state.uiVisible = !state.uiVisible;
+        saveSetting("uiHidden", !state.uiVisible);
+        if (typeof state._applyUiVisibility === "function") state._applyUiVisibility();
+    };
     if (shadow.getElementById("hideItemsModalClose")) shadow.getElementById("hideItemsModalClose").onclick = () => closeModalOv(state.ui.hideItemsModalOv);
     if (state.ui.hideItemsModalOv) state.ui.hideItemsModalOv.onclick = (e) => { if (e.target === state.ui.hideItemsModalOv) closeModalOv(state.ui.hideItemsModalOv); };
     if (shadow.getElementById("btnHideShowAll")) shadow.getElementById("btnHideShowAll").onclick = () => {
@@ -98,7 +171,7 @@ function bindAdvancedUi(shadow) {
         renderHideItemsList();
     };
     applyHiddenPanelItems();
-    if (!isPuzzlePage()) GameHistory.loadAll(() => GameHistory.refreshSessionUI());
+    if (!isPuzzlePage()) GameHistory.loadTodayOnly(() => GameHistory.refreshSessionUI());
     GhostBoard.ensureListener();
     OpeningRepertoire.bindUI();
     if (!isPuzzlePage() && settings.playerBookEnabled) PlayerOpeningBook.ensureLoaded();

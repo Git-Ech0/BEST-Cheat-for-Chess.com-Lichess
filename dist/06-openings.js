@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.8 — 06-openings.js
+// BEST Cheat for Chess.com & Lichess v17.7.0 — 06-openings.js
 // Lichess Explorer, Opening Repertoire & Player-Specific Opening Books
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -12,6 +12,7 @@
     // --- module: chess/openings-book.js ---
     __BC.define("chess/openings-book.js", function (module, exports, require) {
         const { state, settings } = require("core/state.js");
+        const { isHumanModeActive } = require("core/config.js");
         const { ChessMini } = require("chess/chess-mini.js");
         const openCache = (...args) => require("engines/cache-download.js").openCache(...args);
         const readCache = (...args) => require("engines/cache-download.js").readCache(...args);
@@ -51,7 +52,7 @@
                 const moveNum = parseInt(parts[5], 10) || 1;
                 const ply = (moveNum - 1) * 2 + (side === "b" ? 1 : 0);
                 let maxBookPly = 14;
-                if (settings.humanMode) {
+                if (isHumanModeActive()) {
                     const hp = settings.autoSkill
                         ? (eloToHumanPreset(state._activeAutoSkillElo || settings.autoSkillAvg).name)
                         : (settings.humanPreset || "master");
@@ -599,7 +600,7 @@
     // --- module: chess/openings-repertoire.js ---
     __BC.define("chess/openings-repertoire.js", function (module, exports, require) {
         const { state, settings } = require("core/state.js");
-        const { _pageWin, isCgSite } = require("core/config.js");
+        const { _pageWin, isCgSite, isHumanModeActive } = require("core/config.js");
         const { saveSetting } = require("core/storage.js");
         const { ChessMini } = require("chess/chess-mini.js");
         const { OpeningBook } = require("chess/openings-book.js");
@@ -694,7 +695,27 @@
             { id: "traxler", name: "Traxler Counterattack", eco: "C57", cat: "gambit", lines: ["1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 Bc5"] },
             { id: "nakhmanson_gambit", name: "Nakhmanson Gambit", eco: "C55", cat: "gambit", lines: ["1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. d4 exd4 5. O-O Nxe4 6. Re1"] },
             { id: "staunton_gambit", name: "Staunton Gambit", eco: "A83", cat: "gambit", lines: ["1. d4 f5 2. e4 fxe4 3. Nc3 Nf6 4. Bg5"] },
-            { id: "icelandic_gambit", name: "Icelandic-Palme Gambit", eco: "B01", cat: "gambit", lines: ["1. e4 d5 2. exd5 Nf6 3. c4 e6 4. dxe6 Bxe6"] }
+            { id: "icelandic_gambit", name: "Icelandic-Palme Gambit", eco: "B01", cat: "gambit", lines: ["1. e4 d5 2. exd5 Nf6 3. c4 e6 4. dxe6 Bxe6"] },
+            {
+                id: "alien_gambit", name: "Alien Gambit", eco: "B15", cat: "gambit", maxPly: 22,
+                lines: [
+                    "1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Nf6 5. Ng5 h6 6. Nxf7 Kxf7 7. Nf3 Kg8 8. Bc4+ e6 9. O-O Bd6 10. Re1",
+                    "1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Nf6 5. Ng5 h6 6. Nxf7 Kxf7 7. Nf3 Bg4 8. Ne5+ Ke8 9. Nxg4 Nxg4 10. Qxg4",
+                    "1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Nf6 5. Ng5 h6 6. Nxf7 Kxf7 7. Nf3 Bf5 8. Ne5+ Kg8 9. Bc4+ e6 10. g4 Be4 11. Bxe6+",
+                    "1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Nf6 5. Ng5 h6 6. Nxf7 Kxf7 7. Nf3 e6 8. Ne5+ Kg8 9. Bd3",
+                    "1. e4 c6 2. d4 d5 3. Nd2 dxe4 4. Nxe4 Nf6 5. Ng5 h6 6. Nxf7 Kxf7 7. Nf3 c5 8. Ne5+ Kg8 9. Bc4+ e6 10. c3"
+                ]
+            },
+            {
+                id: "martian_gambit", name: "Martian Gambit", eco: "B18", cat: "gambit", maxPly: 22,
+                lines: [
+                    "1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Bf5 5. Ng5 Bg6 6. N1f3 h6 7. Ne6 fxe6 8. Ne5 Bf7 9. Bc4 Nd7 10. Nxf7 Kxf7 11. Qg4",
+                    "1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Bf5 5. Ng5 Bg6 6. N1f3 h6 7. Ne6 fxe6 8. Ne5 Bf5 9. g4 Bh7 10. Bd3 Bxd3 11. Qxd3",
+                    "1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Bf5 5. Ng5 Bg6 6. N1f3 h6 7. Ne6 fxe6 8. Ne5 Bh7 9. Bd3 Bxd3 10. Qxd3",
+                    "1. e4 c6 2. d4 d5 3. Nd2 dxe4 4. Nxe4 Bf5 5. Ng5 Bg6 6. N1f3 h6 7. Ne6 fxe6 8. Ne5 Bf5 9. g4 Be4 10. f3 Bh7 11. Bd3",
+                    "1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Bf5 5. Ng5 Bg6 6. N1f3 h6 7. Ne6 fxe6 8. Ne5 Bf5 9. g4 Bh7 10. Bd3 Nf6 11. g5"
+                ]
+            }
         ];
 
         const OpeningRepertoire = {
@@ -895,7 +916,7 @@
                 const ply = (moveNum - 1) * 2 + (side === "b" ? 1 : 0);
 
                 let maxBookPly = 16;
-                if (settings.humanMode) {
+                if (isHumanModeActive()) {
                     const hp = settings.autoSkill
                         ? (eloToHumanPreset(state._activeAutoSkillElo || settings.autoSkillAvg).name)
                         : (settings.humanPreset || "master");
@@ -906,10 +927,17 @@
                     else if (hp === "club") maxBookPly = 12;
                     else maxBookPly = 14;
                 }
-                if (ply > maxBookPly) return null;
-
                 const k = OpeningBook.epdKey(fen);
                 if (!k) return null;
+                const moveOpsAtPos = this.epdToMoveOps[k];
+                if (moveOpsAtPos) {
+                    for (const op of moveOpsAtPos) {
+                        if (op.maxPly && (this.getToggle(op.id)[side]) && op.maxPly > maxBookPly) {
+                            maxBookPly = op.maxPly;
+                        }
+                    }
+                }
+                if (ply > maxBookPly) return null;
 
                 let cm;
                 try { cm = new ChessMini(fen); } catch (_) { return null; }
@@ -1300,7 +1328,7 @@
         };
 
         function getTrapBookMove(fen) {
-            if (settings.humanMode || settings.engineFocus !== "traps" || !fen) return null;
+            if (isHumanModeActive() || settings.engineFocus !== "traps" || !fen) return null;
             const p = String(fen).trim().split(/\s+/);
             if (p.length < 3) return null;
             const entry = OPENING_TRAP_BOOK[`${p[0]} ${p[1]} ${p[2]}`];

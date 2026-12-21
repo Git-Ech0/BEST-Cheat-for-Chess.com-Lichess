@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.8 — 08-engines.js
+// BEST Cheat for Chess.com & Lichess v17.7.0 — 08-engines.js
 // WASM/ASM Engine Core, IndexedDB Downloader, Maia-3 ONNX Runtime & SF19 Grader
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -14,7 +14,7 @@
         const { RT } = require("core/runtime.js");
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { sfDbg, isMobileDevice, getActiveDepth } = require("core/config.js");
+        const { sfDbg, isMobileDevice, isHumanModeActive, getActiveDepth } = require("core/config.js");
         const { getRawBoardFEN, sanitizeFEN } = require("chess/board-fen.js");
         const openCache = (...args) => require("engines/cache-download.js").openCache(...args);
         const deleteCache = (...args) => require("engines/cache-download.js").deleteCache(...args);
@@ -64,7 +64,7 @@
             if (m.hasMoveOverhead) cmds.push(`setoption name Move Overhead value ${settings.localMoveOverhead}`);
             if (m.hasSlowMover)    cmds.push(`setoption name Slow Mover value ${settings.localSlowMover}`);
             if (m.hasMinThink)     cmds.push(`setoption name Minimum Thinking Time value ${settings.localMinThinkTime}`);
-            const wantWDL = Boolean(m.hasWDL && (settings.humanMode || settings.localShowWDL));
+            const wantWDL = Boolean(m.hasWDL && (isHumanModeActive() || settings.localShowWDL));
             if (m.hasWDL) {
                 cmds.push(`setoption name UCI_ShowWDL value ${wantWDL}`);
                 state._lastShowWDL = wantWDL;
@@ -377,10 +377,9 @@
         function buildCacheMeta(key, data) {
             if (key === MAIA3_RUNTIME_KEY) {
                 const wasmBytes = computePayloadByteLength(data?.ortWasm);
-                const hasBundle = Boolean(
-                    data && data.modules && data.entryUrl && data.ortEntryUrl &&
-                    data.ortMjs && data.ortMjs.length > 1000 && wasmBytes > 100000
-                );
+                const hasRaw = Boolean(data?.modules && data?.ortMjs && data.ortMjs.length > 1000);
+                const hasCjs = Boolean(data?.cjsModules && data?.cjsOrtMjs && data.cjsOrtMjs.length > 1000);
+                const hasBundle = Boolean(data && data.entryUrl && data.ortEntryUrl && (hasRaw || hasCjs) && wasmBytes > 100000);
                 return { exists: true, bytes: wasmBytes, hasBundle };
             }
             return { exists: true, bytes: computePayloadByteLength(data) };
@@ -426,6 +425,7 @@
                             if (_cachedDb === db) _cachedDb = null;
                         };
                     } catch (_) {}
+                    cleanupStalePartialChunks(db);
                     flush(null, db);
                 };
                 dbReq.onerror = () => flush(new Error("IndexedDB open failed"), null);
@@ -521,10 +521,56 @@
             });
         }
 
+        function cleanupStalePartialChunks(db) {
+            if (!db || state._partialsCleanedThisSession || typeof IDBKeyRange === "undefined") return;
+            state._partialsCleanedThisSession = true;
+            try {
+                const tx = db.transaction("engines", "readwrite");
+                const store = tx.objectStore("engines");
+                if (typeof store.openCursor !== "function") return;
+                const activeKeys = new Set();
+                const cutoff = Date.now() - 12 * 60 * 60 * 1000;
+                const metaReq = store.openCursor(IDBKeyRange.bound("dl_p_meta_", "dl_p_meta_\uffff"));
+                metaReq.onsuccess = (ev) => {
+                    const cur = ev.target.result;
+                    if (cur) {
+                        const key = String(cur.key || "");
+                        const resumeKey = key.slice("dl_p_meta_".length);
+                        const savedAt = cur.value?.savedAt || 0;
+                        if (!savedAt || savedAt < cutoff) {
+                            try { cur.delete(); } catch (_) {}
+                        } else {
+                            activeKeys.add(resumeKey);
+                        }
+                        cur.continue();
+                        return;
+                    }
+                    const chunkReq = store.openCursor(IDBKeyRange.bound("dl_p_", "dl_p_\uffff"));
+                    chunkReq.onsuccess = (ev2) => {
+                        const c2 = ev2.target.result;
+                        if (!c2) return;
+                        const k2 = String(c2.key || "");
+                        if (!k2.startsWith("dl_p_meta_")) {
+                            let keep = false;
+                            for (const ak of activeKeys) {
+                                if (k2.startsWith(`dl_p_${ak}_`)) { keep = true; break; }
+                            }
+                            if (!keep) {
+                                try { c2.delete(); } catch (_) {}
+                            }
+                        }
+                        c2.continue();
+                    };
+                };
+            } catch (_) {}
+        }
+
         function deletePartialChunks(db, cacheKey, cb) {
             if (!db || !cacheKey) { cb && cb(); return; }
             const prefix = `dl_p_${cacheKey}_`;
             const metaKey = `dl_p_meta_${cacheKey}`;
+            let done = false;
+            const finish = () => { if (!done) { done = true; cb && cb(); } };
             try {
                 const tx = db.transaction("engines", "readwrite");
                 const store = tx.objectStore("engines");
@@ -539,9 +585,10 @@
                         }
                     };
                 }
-                tx.oncomplete = () => cb && cb();
-                tx.onerror = () => cb && cb();
-            } catch (_) { cb && cb(); }
+                tx.oncomplete = finish;
+                tx.onerror = finish;
+                tx.onabort = finish;
+            } catch (_) { finish(); }
         }
 
         function formatTransferRate(bytesPerSec) {
@@ -1115,14 +1162,15 @@
                 let lastLoaded = 0;
                 let lastActivity = performance.now();
                 const startedAt = lastActivity;
+                const stallLimitMs = isProbe ? 15000 : 40000;
                 let reqHandle = null;
                 const stallTid = setInterval(() => {
-                    if (!settled && !aborted && (performance.now() - lastActivity) > 40000) {
+                    if (!settled && !aborted && (performance.now() - lastActivity) > stallLimitMs) {
                         settled = true;
                         clearInterval(stallTid);
                         if (reqHandle) activeReqs.delete(reqHandle);
                         try { reqHandle?.abort(); } catch (_) {}
-                        reject(new Error("Chunk stalled: " + url));
+                        reject(new Error((isProbe ? "Probe stalled: " : "Chunk stalled: ") + url));
                     }
                 }, 2000);
                 const finishErr = (err) => {
@@ -1198,8 +1246,9 @@
                         return await fetchRangeOnce(start, end, onChunkProg, isProbe);
                     } catch (err) {
                         lastErr = err;
-                        if (err?.status === 404 || err?.status === 413 || err?.status === 416) throw err;
+                        if (err?.noRetry || err?.status === 403 || err?.status === 404 || err?.status === 413 || err?.status === 416) throw err;
                         if (attempt < 3 && !aborted) {
+                            if (isProbe && progCb) progCb(0, `Retrying download probe (${attempt + 2}/4)...`, 0, approxBytes);
                             await new Promise(r => {
                                 const tid = setTimeout(() => { backoffTids.delete(tid); r(); }, 500 * (attempt + 1));
                                 backoffTids.add(tid);
@@ -1212,8 +1261,14 @@
 
             (async () => {
                 try {
+                    if (progCb) progCb(0, "Connecting to download server...", 0, approxBytes);
                     const first = await fetchRangeRetry(0, PROBE_END, null, true);
                     if (aborted) return;
+                    if (first.status === 206 && !first.total) {
+                        const e = new Error("Missing Content-Range total for chunked download: " + url);
+                        e.noRetry = true;
+                        throw e;
+                    }
                     if (first.status === 200 || !first.total || first.buf.byteLength >= first.total) {
                         if (!isValidBinaryPayload(first.buf, url)) throw new Error("Invalid binary payload: " + url);
                         if (progCb) progCb(100, `${(first.buf.byteLength / 1048576).toFixed(2)} MB (100%)`, first.buf.byteLength, first.buf.byteLength);
@@ -1233,7 +1288,9 @@
                     }
 
                     const db = opts.db || null;
-                    const resumeKey = (!opts.skipIdbWrite && opts.cacheKey && total >= 8 * 1024 * 1024) ? opts.cacheKey : "";
+                    // Skip duplicating huge (>120 MB) models into hundreds of IDB partial chunks
+                    // to prevent 2x disk/WAL bloat and quota aborts in Chromium and Firefox.
+                    const resumeKey = (!opts.skipIdbWrite && opts.cacheKey && total >= 8 * 1024 * 1024 && total <= 120 * 1024 * 1024) ? opts.cacheKey : "";
                     let canResume = false;
                     if (db && resumeKey) {
                         const meta = await new Promise(res => readCache(db, `dl_p_meta_${resumeKey}`, (_, v) => res(v)));
@@ -1241,15 +1298,18 @@
                             canResume = true;
                         } else {
                             await new Promise(res => deletePartialChunks(db, resumeKey, res));
-                            writeCache(db, `dl_p_meta_${resumeKey}`, { total, chunkSize });
+                            writeCache(db, `dl_p_meta_${resumeKey}`, { total, chunkSize, savedAt: Date.now() });
                         }
+                    } else if (db && opts.cacheKey) {
+                        deletePartialChunks(db, opts.cacheKey);
                     }
 
                     let completedBytes = first.buf.byteLength;
                     const pendingTasks = [];
                     if (canResume) {
-                        for (const t of tasks) {
+                        for (let ti = 0; ti < tasks.length; ti++) {
                             if (aborted) return;
+                            const t = tasks[ti];
                             const cachedPart = await new Promise(res => readCache(db, `dl_p_${resumeKey}_${t.start}_${t.end}`, (_, v) => res(v)));
                             const cArr = cachedPart ? (cachedPart instanceof Uint8Array ? cachedPart : new Uint8Array(cachedPart)) : null;
                             if (cArr && cArr.byteLength === t.expectedLen) {
@@ -1257,6 +1317,10 @@
                                 completedBytes += cArr.byteLength;
                             } else {
                                 pendingTasks.push(t);
+                            }
+                            if (progCb && (ti === 0 || (ti & 3) === 3 || ti === tasks.length - 1)) {
+                                const rPct = Math.min(99, Math.max(1, Math.round((completedBytes / total) * 100)));
+                                progCb(rPct, `Restoring cached chunks (${ti + 1}/${tasks.length})...`, completedBytes, total);
                             }
                         }
                     } else {
@@ -1316,10 +1380,7 @@
                     if (aborted) return;
                     if (!isValidBinaryPayload(out, url)) throw new Error("Invalid binary payload: " + url);
                     if (db && resumeKey) {
-                        await Promise.race([
-                            new Promise(res => deletePartialChunks(db, resumeKey, res)),
-                            new Promise(res => setTimeout(res, 600))
-                        ]);
+                        deletePartialChunks(db, resumeKey);
                     }
                     if (aborted) return;
                     if (progCb) progCb(100, `${(total / 1048576).toFixed(2)}/${(total / 1048576).toFixed(2)} MB (100%)`, total, total);
@@ -1425,12 +1486,14 @@
                 if (mIdx >= mirrors.length) {
                     sfDbg("DL_BIN_ALL_FAILED", { url, err: lastErr?.message || String(lastErr || "") });
                     if (canGm) {
+                        emitProg(1, "Falling back to direct download...", 0, approxBytes);
                         runDirect();
                         return;
                     }
                     emitErr(lastErr || new Error("Download failed: " + url));
                     return;
                 }
+                if (mIdx > 0) emitProg(0, `Switching mirror (${mIdx + 1}/${mirrors.length})...`, 0, approxBytes);
                 sfDbg("DL_CHUNK_TRY", { url: mirrors[mIdx], mIdx });
                 activeHandle = xhrBinaryChunked(
                     mirrors[mIdx],
@@ -1804,7 +1867,9 @@
             if (db) {
                 const cached = await new Promise(res => readCache(db, cacheKey, (_, v) => res(v)));
                 const wasmLen = cached?.ortWasm ? (cached.ortWasm.byteLength || cached.ortWasm.length || 0) : 0;
-                if (cached && cached.modules && cached.entryUrl && cached.ortEntryUrl && cached.ortMjs && cached.ortMjs.length > 1000 && wasmLen > 100000) {
+                const hasRaw = Boolean(cached?.modules && cached?.ortMjs && cached.ortMjs.length > 1000);
+                const hasCjs = Boolean(cached?.cjsModules && cached?.cjsOrtMjs && cached.cjsOrtMjs.length > 1000);
+                if (cached && cached.entryUrl && cached.ortEntryUrl && (hasRaw || hasCjs) && wasmLen > 100000) {
                     return cached;
                 }
             }
@@ -1881,7 +1946,7 @@
                         if (!isCancelled()) progScale(10 + Math.round(pct * 0.24), "Downloading ONNX Runtime WASM", txt);
                     },
                     [],
-                    { approxBytes: 1838155, db, cacheKey: "ort_wasm_1220" }
+                    { approxBytes: 10860000, db, cacheKey: "ort_wasm_1220" }
                 ));
             });
             const ortMjsPromise = gmFetchTextPromise(ORT_MJS_URL, { approxBytes: 70000 });
@@ -2296,7 +2361,23 @@
             const rawWasm = bundle.ortWasm instanceof Uint8Array ? bundle.ortWasm : new Uint8Array(bundle.ortWasm || 0);
             const parts = [];
             parts.push(
-        `try {
+        `function _fmtMaiaErr(e) {
+            if (!e) return "Unknown worker error";
+            var inner = e.error || e.reason || null;
+            if (inner) {
+                if (typeof inner === "string") return inner;
+                if (inner.message) return (inner.name ? inner.name + ": " : "") + inner.message;
+                try { return String(inner); } catch (_) { return "Worker error"; }
+            }
+            return e.message || String(e);
+        }
+        self.addEventListener("error", function(err) {
+            self.postMessage({ type: "error", message: _fmtMaiaErr(err) });
+        });
+        self.addEventListener("unhandledrejection", function(ev) {
+            self.postMessage({ type: "error", message: "Unhandled Rejection: " + _fmtMaiaErr(ev) });
+        });
+        try {
         const _noopCache = {
             match: async () => undefined,
             matchAll: async () => [],
@@ -2411,7 +2492,10 @@
                 parts.push(`__modFactories[${JSON.stringify(modUrl)}] = async function(__req, __reqDef, __exp, __dyn) {\n"use strict";\n`, cjsCode, "\n};\n");
             }
             if (didTranspile && db) {
-                writeCache(db, "maia3_js_bundle_v020_ort1220_r5", bundle);
+                const slimBundle = { ...bundle };
+                delete slimBundle.ortMjs;
+                delete slimBundle.modules;
+                writeCache(db, "maia3_js_bundle_v020_ort1220_r5", slimBundle);
             }
 
             parts.push(
@@ -2454,6 +2538,9 @@
                 p.reject(new Error("Empty or truncated buffer for " + p.url));
                 return;
             }
+            if (p.url.includes(".onnx")) {
+                self.postMessage({ type: "phase", stage: "compiling", pct: 99, phase: "Compiling Maia-3 Model", detail: "Building ONNX session..." });
+            }
             p.resolve(new Response(d.buffer, {
                 status: d.status || 200,
                 headers: {
@@ -2465,15 +2552,18 @@
         }
         if (d.type === "init") {
             __initPromise = (async () => {
+                self.postMessage({ type: "phase", stage: "booting", pct: 35, phase: "Booting Maia-3 Runtime", detail: "Loading ONNX Runtime modules..." });
                 if (d.ortWasm) _ortWasmBytes = new Uint8Array(d.ortWasm);
                 await __bootPromise;
                 if (_ortWasmBytes && _ortWasmBytes.byteLength > 0 && ort && ort.env && ort.env.wasm) {
                     try { ort.env.wasm.wasmBinary = _ortWasmBytes; } catch (_) {}
                 }
+                const variant = d.variant || "5m";
+                self.postMessage({ type: "phase", stage: "loading", pct: 35, phase: "Loading Maia-3 Model", detail: "Requesting model weights..." });
                 const inst = new Maia3({
-                    variant: d.variant || "5m",
+                    variant,
                     intraOpNumThreads: 1,
-                    graphOptimizationLevel: "all",
+                    graphOptimizationLevel: variant === "79m" ? "basic" : "all",
                     onProgress: (loaded, total) => {
                         self.postMessage({ type: "progress", loaded, total });
                     }
@@ -2623,7 +2713,7 @@
         const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
         const { _cgCache } = require("chess/chessground-adapter.js");
-        const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
+        const { isOverlayHidden } = require("features/cosmetics-streamer.js");
         const { GameHistory } = require("features/game-history.js");
         const { OpeningBook } = require("chess/openings-book.js");
         const { getTargetGradeDepth, GRADE_META, isCustomGradeOn, isMaiaLocalActive, GradeVisual } = require("visuals/grade-promo-visuals.js");
@@ -3180,7 +3270,7 @@
         function pumpGraderQueue() {
             if (isPuzzlePage() && !state._replayGradingActive) return;
             const wantMaiaCand = Boolean(settings.showMultiBest && isMaiaLocalActive());
-            const wantCandRefine = Boolean(settings.showMultiBest && !settings.silentMode && (settings.moveGrading || wantMaiaCand));
+            const wantCandRefine = Boolean(settings.showMultiBest && !isSilentOn() && (settings.moveGrading || wantMaiaCand));
             if (!settings.moveGrading && !settings.autoSkill && !wantMaiaCand && !state._replayGradingActive) return;
             if (!state.graderEngine && !state.graderLoading) { initGraderEngine(); return; }
             if (!state.graderReady || state.graderSearching || state._precomputeGraderJob || state._replayGraderJob) return;
@@ -3379,10 +3469,18 @@
                 depth: info.depth || prevSnap?.depth || getTargetGradeDepth(),
                 wasOppBlunder: prevSnap?.wasOppBlunder || false
             };
+            state._gradeSnapRev = (state._gradeSnapRev || 0) + 1;
             const keys = Object.keys(state.gradeSnapshots);
             if (keys.length > 48) {
-                const victim = keys.find(k => k !== state.lastSeenFEN && k !== fen) || keys[0];
-                delete state.gradeSnapshots[victim];
+                const protectedFens = new Set([state.lastSeenFEN, fen]);
+                if (MultiBest.fen) protectedFens.add(MultiBest.fen);
+                if (Array.isArray(MultiBest.cands)) {
+                    for (const c of MultiBest.cands) {
+                        if (c?._sim?.fen) protectedFens.add(c._sim.fen);
+                    }
+                }
+                const victim = keys.find(k => !protectedFens.has(k));
+                if (victim) delete state.gradeSnapshots[victim];
             }
 
             if (Array.isArray(state.pendingGrades) && state.pendingGrades.length) {
@@ -3399,6 +3497,7 @@
 
             if (settings.showMultiBest && MultiBest.cands.length && MultiBest.fen === state.lastSeenFEN) {
                 if (fen === MultiBest.fen || MultiBest.cands.some(c => c._sim?.fen === fen)) {
+                    MultiBest._resolvedCache = null;
                     MultiBest.draw();
                 }
             }
@@ -3883,7 +3982,7 @@
             if (typeof GameHistory !== "undefined") {
                 GameHistory.syncGrade(prevFen, currFen, playedUci, gradeObj, before, after);
             }
-            if ((!state.isBrowsingHistory || currFen === state.lastSeenFEN) && !isSilentOn() && !isStreamerHideOverlays()) {
+            if ((!state.isBrowsingHistory || currFen === state.lastSeenFEN) && !isSilentOn() && !isOverlayHidden("grades")) {
                 GradeVisual.sync();
             }
             updateUI();
@@ -4350,27 +4449,38 @@
                         state._loadedModelId = targetModel.id;
                         w.onerror = onEngineWorkerError;
                         w.onmessage = handleLocalMessage;
+                        state._maiaInitStage = "spawning";
                         state._lastDlProgressAt = performance.now();
                         const armMaiaWatchdog = () => {
                             if (RT.engineInitTimer) clearTimeout(RT.engineInitTimer);
+                            const stage = state._maiaInitStage || "spawning";
+                            const limitMs = (stage === "saving" || stage === "compiling") ? 180000 : 60000;
+                            const checkMs = Math.max(5000, Math.min(15000, limitMs));
                             RT.engineInitTimer = setTimeout(() => {
                                 RT.engineInitTimer = null;
                                 if (isStale() || state.engineStatus !== "loading") return;
+                                const curStage = state._maiaInitStage || "spawning";
+                                const curLimitMs = (curStage === "saving" || curStage === "compiling") ? 180000 : 60000;
                                 const idleMs = performance.now() - (state._lastDlProgressAt || 0);
-                                if (idleMs < 45000) {
+                                if (idleMs < curLimitMs) {
                                     armMaiaWatchdog();
                                     return;
                                 }
+                                const lastDetail = state._loadingDetail || curStage;
+                                cancelActiveLocalDownloads();
+                                state._maiaInitStage = "";
                                 if (state.localEngine === w) {
                                     try { w.terminate(); } catch (_) {}
                                     state.localEngine = null;
                                 }
+                                state._loadedModelId = "";
                                 state.engineLoadingInProgress = false;
                                 revokeEngineBlobUrls();
-                                setEngineStatus("error", "Maia-3 initialization stalled (45s no progress). Click Re-download.");
+                                const hint = targetModel.id === "maia3_79m" ? " Try Maia-3 5M/23M or click Re-download." : " Click Re-download.";
+                                setEngineStatus("error", `Maia-3 stalled at "${curStage}" (${lastDetail}, ${Math.round(idleMs / 1000)}s no progress).${hint}`);
                                 updateUI();
                                 updateLocalSettingsUI();
-                            }, 45000);
+                            }, checkMs);
                         };
                         armMaiaWatchdog();
                         const rawOrt = w._ortWasmBytes;
@@ -4560,6 +4670,7 @@
             state._cspSwitchAttempted = false;
             state._workerCrashTimes = [];
             state._lobbyStandby = false;
+            state._maiaInitStage = "";
         }
 
         function cancelLocalDownload() {

@@ -2,7 +2,7 @@ const { state, settings } = require("../core/state.js");
 const { CONFIG, isPuzzlePage, isSilentOn, isBoardFlipped } = require("../core/config.js");
 const { getRawBoardFEN, sanitizeFEN, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
-const { isStreamerHideOverlays } = require("../features/cosmetics-streamer.js");
+const { isOverlayHidden } = require("../features/cosmetics-streamer.js");
 const { PIECE_SVGS } = require("../features/game-history.js");
 const { getMultiBestCount, MultiBest } = require("./pv-multibest.js");
 const gmRequest = (...args) => require("../engines/cache-download.js").gmRequest(...args);
@@ -27,7 +27,7 @@ const GhostBoard = {
         const onMove = (ev) => {
             if (!ev.isTrusted || ev._sfSim) return;
             this._lastClientPt = { x: ev.clientX, y: ev.clientY };
-            if (!settings.showGhostBoard || isSilentOn() || isStreamerHideOverlays() || isPuzzlePage()) {
+            if (!settings.showGhostBoard || isSilentOn() || isOverlayHidden("ghost") || isPuzzlePage()) {
                 if (this._activeArrow) this.clear();
                 return;
             }
@@ -264,7 +264,7 @@ const GhostBoard = {
         this._hoverRaf = requestAnimationFrame(() => {
             this._hoverRaf = 0;
             const pt = this._lastClientPt;
-            if (!pt || !settings.showGhostBoard || isSilentOn() || isStreamerHideOverlays() || isPuzzlePage()) return;
+            if (!pt || !settings.showGhostBoard || isSilentOn() || isOverlayHidden("ghost") || isPuzzlePage()) return;
             this._runHoverCheck(pt.x, pt.y);
         });
     },
@@ -300,7 +300,7 @@ const GhostBoard = {
     },
 
     render(arrowObj) {
-        if (!settings.showGhostBoard || isSilentOn() || isStreamerHideOverlays() || isPuzzlePage()) {
+        if (!settings.showGhostBoard || isSilentOn() || isOverlayHidden("ghost") || isPuzzlePage()) {
             this.clear();
             return;
         }

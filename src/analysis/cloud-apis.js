@@ -1,5 +1,5 @@
 const { state, HUMAN_PRESETS, settings } = require("../core/state.js");
-const { isPuzzlePage, isSimMouseOn, isSilentOn, getActiveGame } = require("../core/config.js");
+const { isPuzzlePage, isSimMouseOn, isHumanModeActive, isSilentOn, getActiveGame } = require("../core/config.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { getClockTimesMs } = require("./clocks.js");
@@ -18,7 +18,7 @@ const { t } = require("../i18n/index.js");
 function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
     const isPz = isPuzzlePage();
     const game = getActiveGame();
-    const clocks = (!isPz && (settings.autoTimeMgmt || settings.humanMode)) ? getClockTimesMs(game, fen) : null;
+    const clocks = (!isPz && settings.autoTimeMgmt) ? getClockTimesMs(game, fen) : null;
     state.localStartClocks = clocks;
     state.localEval = null; state.localMate = null; state.localPV = null; state.localDepth = null;
     state.localMultiPV = {};
@@ -46,7 +46,7 @@ function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
     let oppDeviated = false;
     let surpriseBase = 0;
 
-    if (!isPz && settings.humanMode && Array.isArray(state.plannedPV) && state.plannedPV.length >= 2 && state.oppLastUCI) {
+    if (isHumanModeActive() && Array.isArray(state.plannedPV) && state.plannedPV.length >= 2 && state.oppLastUCI) {
         if (state.plannedPV[0].slice(0, 4) === state.oppLastUCI.slice(0, 4)) {
             onPlannedLine = true;
             plannedReply = state.plannedPV[1];
@@ -59,7 +59,7 @@ function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
                 if (oppGaveCheck) surpriseBase += 0.30;
             }
         }
-    } else if (!isPz && settings.humanMode && fPly >= 8 && !oppRecapturedUs && oppGaveCheck) {
+    } else if (isHumanModeActive() && fPly >= 8 && !oppRecapturedUs && oppGaveCheck) {
         surpriseBase += 0.35;
     }
 
@@ -90,7 +90,7 @@ function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
     const { paceMs, taper, fastScale } = computeClockPacing(effectiveMs, myMs, matPhase, scr, Boolean(clocks));
     const scrambleDrop = effectiveMs < 15000 ? Math.round((15000 - effectiveMs) / 3800) : 0;
     const legalLen = typeof game?.getLegalMoves === "function" ? game.getLegalMoves().length : 20;
-    const useHuman = !isPz && settings.humanMode;
+    const useHuman = isHumanModeActive();
     let activeHumanElo = null;
     if (useHuman && settings.autoSkill) {
         activeHumanElo = computeAutoSkillElo(getLatestEvalForYou(fen));
@@ -264,7 +264,7 @@ function finalizeCloudHumanMove(fallbackObj, sentFEN, depth, duration) {
     let chosenWin = pv1?.winChance ?? null;
     let chosenDepth = pv1?.depth || depth;
 
-    const useHuman = !isPuzzlePage() && settings.humanMode;
+    const useHuman = isHumanModeActive();
     if (useHuman && chosenMove) {
         const tr = state.searchTrace;
         if (tr && !tr.tier) {
@@ -692,7 +692,7 @@ function analyzeCloudWS(finalFEN, actualDepth, wantMultiPV, isRetry, ctx, fallba
             }
         }
 
-        if (data.type === "bestmove" || (settings.humanMode && rank === 1 && entry.type === "mate" && entry.rawVal === 1 && dNum >= 4)) {
+        if (data.type === "bestmove" || (isHumanModeActive() && rank === 1 && entry.type === "mate" && entry.rawVal === 1 && dNum >= 4)) {
             gotBestmove = true;
             finishWS();
         } else if (dNum >= actualDepth && Object.keys(state.localMultiPV).length >= wantMultiPV && !settleTimer) {
@@ -931,7 +931,7 @@ function handleCloudResponse(response, sentFEN, depth, isRetry, wantMultiPV = 1,
         pvEntries.forEach((p, idx) => { state.localMultiPV[idx + 1] = p; });
         state.lastCloudSource = "chess-api.com";
 
-        if ((isPuzzlePage() || !settings.humanMode) && wantMultiPV <= 1) {
+        if (!isHumanModeActive() && wantMultiPV <= 1) {
             state.isThinking = false;
             state.lastCandidates = buildCandidatesFromMultiPV(state.localMultiPV, sentFEN);
             const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);

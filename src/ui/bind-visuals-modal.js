@@ -2,7 +2,8 @@ const { state, settings } = require("../core/state.js");
 const { hexToRgb, rgbToHsl } = require("../core/colors.js");
 const { getActiveDepth, isSimMouseOn, isSilentOn, getActiveGame } = require("../core/config.js");
 const { getSiteKey, gmSave, saveSetting } = require("../core/storage.js");
-const { isStreamerHideOverlays } = require("../features/cosmetics-streamer.js");
+const { isOverlayHidden } = require("../features/cosmetics-streamer.js");
+const { PieceMods, BoardMods, MouseMods } = require("../features/studio-mods.js");
 const { Visuals } = require("../visuals/visual-manager.js");
 const { SimCursor } = require("../visuals/sim-cursor.js");
 const { GRADE_META, CUSTOM_GRADE_DEFS, getCustomGradeCount, gradeBadgeInnerHtml, isMaiaLocalActive, GradeVisual, PromoVisual } = require("../visuals/grade-promo-visuals.js");
@@ -125,32 +126,35 @@ function bindVisualsModal(shadow) {
     bind(state.ui.chkAutoTime, "autoTimeMgmt", "chk");
     bind(state.ui.chkAutoFallback, "autoFallback", "chk");
     bind(state.ui.chkRun, "autoRun", "chk");
-    bind(state.ui.chkSilent, "silentMode", "chk");
     const refreshOverlayVis = () => {
-        if (isStreamerHideOverlays() || settings.silentMode) {
+        const silent = isSilentOn();
+        if (silent || isOverlayHidden("arrows")) {
             Visuals.removeByType('bestmove');
             Visuals.removeByType('analysis');
             PV.clear();
-            GhostBoard.clear();
             MultiBest.clear();
-            DefenseVisual.clear();
             PromoVisual.clear();
-            SimCursor.hide();
         } else {
             if (state.currentBestMove) Visuals.add(state.currentBestMove, 'bestmove');
             if (settings.showPVArrows) PV.update(state.currentPV);
             if (settings.showMultiBest && state.lastCandidates?.length) MultiBest.update(state.lastCandidates, state.lastSentFEN);
-            DefenseVisual.update(state.lastSeenFEN);
             PromoVisual.draw();
-            if (isSimMouseOn() && state._lastMouse) SimCursor.move(state._lastMouse.x, state._lastMouse.y, false);
         }
-        if (isStreamerHideOverlays()) {
-            GradeVisual.clear();
-            EvalBar.destroy();
-        } else {
-            if (settings.moveGrading) GradeVisual.sync();
-            if (settings.showEvalBar) EvalBar.create();
+        if (silent || isOverlayHidden("studioMouse")) SimCursor.hide();
+        else if (isSimMouseOn() && (state._simMouse || state._lastMouse)) {
+            const pt = state._simMouse || state._lastMouse;
+            SimCursor.move(pt.x, pt.y, false);
         }
+        PieceMods.apply();
+        BoardMods.apply();
+        MouseMods.applyStyle();
+        if (silent || isOverlayHidden("ghost")) GhostBoard.clear();
+        if (silent || isOverlayHidden("tactical")) DefenseVisual.clear();
+        else DefenseVisual.update(state.lastSeenFEN);
+        if (silent || isOverlayHidden("grades")) GradeVisual.clear();
+        else if (settings.moveGrading) GradeVisual.sync();
+        if (silent || isOverlayHidden("evalBar")) EvalBar.destroy();
+        else if (settings.showEvalBar) EvalBar.create();
     };
     state._refreshOverlayVis = refreshOverlayVis;
 
@@ -223,7 +227,13 @@ function bindVisualsModal(shadow) {
     state._updateGradeVariantsBtn = updateGradeVariantsBtn;
     state._renderGradeVariantsModal = renderGradeVariantsModal;
     const regradeCurrentTimeline = () => {
-        if (!settings.moveGrading) return;
+        state._gradeSnapRev = (state._gradeSnapRev || 0) + 1;
+        MultiBest._resolvedCache = null;
+        if (!settings.moveGrading) {
+            if (settings.showMultiBest && MultiBest.cands.length) MultiBest.draw();
+            updateUI();
+            return;
+        }
         const { timeline, idx } = getActiveTimelineAndIdx();
         state.gradesByMoveKey = {};
         if (timeline && timeline.length > 1) {
@@ -300,7 +310,8 @@ function bindVisualsModal(shadow) {
     if (state.ui.selMultiBestMode) {
         state.ui.selMultiBestMode.onchange = (e) => {
             saveSetting("multiBestBadgeMode", e.target.value);
-            if (settings.showMultiBest && !settings.silentMode) {
+            if (settings.showMultiBest && !isSilentOn()) {
+                MultiBest._resolvedCache = null;
                 if (e.target.value !== "rank" && state.lastCandidates?.length && state.lastSentFEN) {
                     MultiBest.queueCandidates(state.lastCandidates, state.lastSentFEN);
                 }

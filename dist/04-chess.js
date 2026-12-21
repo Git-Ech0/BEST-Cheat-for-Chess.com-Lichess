@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.8 — 04-chess.js
+// BEST Cheat for Chess.com & Lichess v17.7.0 — 04-chess.js
 // ChessMini Engine, Board FEN Logic, Chessground Adapter & Clock Readers
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -12,7 +12,7 @@
     // --- module: chess/board-fen.js ---
     __BC.define("chess/board-fen.js", function (module, exports, require) {
         const { state } = require("core/state.js");
-        const { getActiveGame } = require("core/config.js");
+        const { unwrapBoardEl, getActiveGame } = require("core/config.js");
 
         // --- BOARD FEN LOGIC ---
         function getRawBoardFEN() {
@@ -31,10 +31,11 @@
             let parts = rawFEN.trim().split(/\s+/);
             if (parts.length < 4) {
                 let activeColor = "w";
-                if (state.board?.game) {
+                const rawBoardGame = unwrapBoardEl(state.board)?.game || state.board?.game;
+                if (rawBoardGame) {
                     let rawTurn = null;
-                    if (typeof state.board.game.getTurn === "function") rawTurn = state.board.game.getTurn();
-                    else if (typeof state.board.game.getPlayingAs === "function") rawTurn = state.board.game.getPlayingAs();
+                    if (typeof rawBoardGame.getTurn === "function") rawTurn = rawBoardGame.getTurn();
+                    else if (typeof rawBoardGame.getPlayingAs === "function") rawTurn = rawBoardGame.getPlayingAs();
                     if (rawTurn === 2 || rawTurn === "b" || rawTurn === "black") activeColor = "b";
                     else if (rawTurn === 1 || rawTurn === "w" || rawTurn === "white") activeColor = "w";
                 }

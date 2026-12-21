@@ -1,11 +1,11 @@
 const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
 const { rgbToHex, hslToRgb } = require("../core/colors.js");
-const { isPuzzlePage, isLichessTrainingPage, getLichessTrainingRating, isPzStopRatingReached, isMultiplayerPuzzlePage, isMultiplayerMode, isAutoMoveOn, isSimMouseOn, isSilentOn, getActiveGame } = require("../core/config.js");
+const { isPuzzlePage, isLichessTrainingPage, getLichessTrainingRating, isPzStopRatingReached, isMultiplayerPuzzlePage, isMultiplayerMode, isAutoMoveOn, isSimMouseOn, isHumanModeActive, isSilentOn, getActiveGame } = require("../core/config.js");
 const { saveSetting } = require("../core/storage.js");
 const { getRawBoardFEN, sanitizeFEN } = require("../chess/board-fen.js");
 const { readRawClocks, fmtClockMs } = require("../analysis/clocks.js");
-const { isStreamerHideOverlays } = require("../features/cosmetics-streamer.js");
+const { isUiTargetHidden, isOverlayHidden } = require("../features/cosmetics-streamer.js");
 const { OpeningRepertoire } = require("../chess/openings-repertoire.js");
 const { getTargetGradeDepth, GRADE_META, CUSTOM_GRADE_DEFS, isCustomGradeOn, getCustomGradeCount, gradeBadgeInnerHtml } = require("../visuals/grade-promo-visuals.js");
 const { resetGradeTally, getTallyAccText } = require("../visuals/pv-multibest.js");
@@ -17,44 +17,62 @@ const { applyMenuAnimations, applyMenuPosition, syncLocalSettingsInputs, updateL
 const { t, escapeHtml } = require("../i18n/index.js");
 
 function enforceBounds() {
-    const vw = window.visualViewport?.width || window.innerWidth;
-    const vh = window.visualViewport?.height || window.innerHeight;
-    if (state.ui?.panel && !state.ui.panel.classList.contains("ui-hidden") && !state._panelResizeActive) {
-        if (state.ui.panel.classList.contains("minified")) {
-            const rect = state.ui.panel.getBoundingClientRect();
-            if (settings.menuPosition === "custom") {
-                if (rect.right > vw + 1) state.ui.panel.style.left = Math.max(0, vw - rect.width) + "px";
-                if (rect.bottom > vh + 1) state.ui.panel.style.top = Math.max(0, vh - rect.height) + "px";
-                if (rect.left < 0) state.ui.panel.style.left = "0px";
-                if (rect.top < 0) state.ui.panel.style.top = "0px";
+    const vv = window.visualViewport;
+    const vvScale = Number(vv?.scale);
+    const isPinchZoomed = Number.isFinite(vvScale) && Math.abs(vvScale - 1) > 0.05;
+    const docEl = typeof document !== "undefined" ? document.documentElement : null;
+    const vw = isPinchZoomed ? (docEl?.clientWidth || window.innerWidth) : (vv?.width || docEl?.clientWidth || window.innerWidth);
+    const vh = isPinchZoomed ? (docEl?.clientHeight || window.innerHeight) : (vv?.height || docEl?.clientHeight || window.innerHeight);
+    const margin = Math.min(8, Math.max(0, Math.min(vw, vh) / 2));
+    const panel = state.ui?.panel;
+    const isPanelAnim = Boolean(panel && ["sf-startup-anim", "sf-panel-expand", "sf-hud-pop", "sf-preview-pop"].some((c) => panel.classList.contains(c)));
+    if (panel && !panel.classList.contains("ui-hidden") && !state._panelResizeActive && !state._uiDragging && !isPanelAnim) {
+        if (panel.classList.contains("minified")) {
+            const rect = panel.getBoundingClientRect();
+            if (rect.width > 0 && rect.height > 0) {
+                if (rect.right > vw - margin + 1) { panel.style.right = "auto"; panel.style.left = Math.max(margin, Math.round(vw - rect.width - margin)) + "px"; }
+                if (rect.bottom > vh - margin + 1) { panel.style.bottom = "auto"; panel.style.top = Math.max(margin, Math.round(vh - rect.height - margin)) + "px"; }
+                if (rect.left < margin) { panel.style.right = "auto"; panel.style.left = margin + "px"; }
+                if (rect.top < margin) { panel.style.bottom = "auto"; panel.style.top = margin + "px"; }
             }
         } else if (typeof state._clampPanelToViewport === "function") {
             state._clampPanelToViewport();
         } else {
-            const rect = state.ui.panel.getBoundingClientRect();
-            const minW = Math.min(vw - 16, getPanelMinWidth(isPuzzlePage() ? "puzzle" : (settings.panelLayout || "double")));
-            if (rect.right > vw + 2) {
-                if (vw <= 640) state.ui.panel.style.left = Math.max(0, vw - rect.width - 8) + "px";
-                else state.ui.panel.style.width = Math.max(Math.max(1, minW), Math.floor(vw - rect.left)) + "px";
+            const rect = panel.getBoundingClientRect();
+            const maxW = Math.max(1, Math.floor(vw - margin * 2));
+            const maxH = Math.max(1, Math.floor(vh - margin * 2));
+            if (rect.width > maxW) panel.style.width = maxW + "px";
+            if (rect.height > maxH && panel.style.height && panel.style.height !== "auto") panel.style.height = maxH + "px";
+            const r2 = panel.getBoundingClientRect();
+            if (r2.right > vw - margin + 1) {
+                panel.style.right = "auto";
+                panel.style.left = Math.max(margin, Math.round(vw - r2.width - margin)) + "px";
             }
-            const isBottomAnchor = (settings.menuPosition === "bottom-left" || settings.menuPosition === "bottom-right");
-            if (rect.bottom > vh + 2) {
-                if (vw <= 640) state.ui.panel.style.top = Math.max(0, vh - rect.height - 8) + "px";
-                else if (!isBottomAnchor && state.ui.panel.style.height && state.ui.panel.style.height !== "auto") {
-                    state.ui.panel.style.height = Math.max(Math.min(300, vh - 16), Math.floor(vh - rect.top)) + "px";
-                }
+            if (r2.bottom > vh - margin + 1) {
+                panel.style.bottom = "auto";
+                panel.style.top = Math.max(margin, Math.round(vh - r2.height - margin)) + "px";
             }
-            if (rect.left < 0) state.ui.panel.style.left = "0px";
-            if (rect.top < 0) state.ui.panel.style.top = "0px";
+            if (r2.left < margin) { panel.style.right = "auto"; panel.style.left = margin + "px"; }
+            if (r2.top < margin) { panel.style.bottom = "auto"; panel.style.top = margin + "px"; }
         }
     }
-    if (state.ui?.tallyPanel && state.ui.tallyPanel.style.display === "flex") {
-        const tr = state.ui.tallyPanel.getBoundingClientRect();
+    const tp = state.ui?.tallyPanel;
+    if (tp && tp.style.display === "flex" && !state._uiDragging) {
+        const maxW = Math.max(180, Math.floor(vw - margin * 2));
+        const maxH = Math.max(120, Math.floor(vh - margin * 2));
         const td = getSiteDefaults().tally;
-        if (tr.right > vw + 1) state.ui.tallyPanel.style.width = Math.max(Math.min(td.minW, vw - 16), vw - tr.left) + "px";
-        if (tr.bottom > vh + 1) state.ui.tallyPanel.style.height = Math.max(td.minH, vh - tr.top) + "px";
-        if (tr.left < 0) { state.ui.tallyPanel.style.right = "auto"; state.ui.tallyPanel.style.left = "0px"; }
-        if (tr.top < 0) state.ui.tallyPanel.style.top = "0px";
+        tp.style.minWidth = Math.min(td.minW, maxW) + "px";
+        tp.style.minHeight = Math.min(td.minH, maxH) + "px";
+        tp.style.maxWidth = maxW + "px";
+        tp.style.maxHeight = maxH + "px";
+        const tr = tp.getBoundingClientRect();
+        if (tr.width > maxW) tp.style.width = maxW + "px";
+        if (tr.height > maxH) tp.style.height = maxH + "px";
+        const r2 = tp.getBoundingClientRect();
+        if (r2.right > vw - margin + 1) { tp.style.right = "auto"; tp.style.left = Math.max(margin, Math.round(vw - r2.width - margin)) + "px"; }
+        if (r2.bottom > vh - margin + 1) { tp.style.bottom = "auto"; tp.style.top = Math.max(margin, Math.round(vh - r2.height - margin)) + "px"; }
+        if (r2.left < margin) { tp.style.right = "auto"; tp.style.left = margin + "px"; }
+        if (r2.top < margin) { tp.style.bottom = "auto"; tp.style.top = margin + "px"; }
     }
 }
 let _boundsRaf = 0;
@@ -77,11 +95,20 @@ function syncAllUI() {
     setChk("chkAutoTime",     settings.autoTimeMgmt);
     setChk("chkAutoFallback", settings.autoFallback);
     setChk("chkRun",       settings.autoRun);
-    setChk("chkSilent",    settings.silentMode);
     setChk("chkStreamer",  settings.streamerMode);
     setVal("selStreamerStyle", settings.streamerStyle || "blur");
+    setVal("selStreamerMouse", settings.streamerMousePreset || "custom");
     setChk("chkStreamerOverlays", settings.streamerHideOverlays);
+    setChk("chkHideMainUi", !state.uiVisible);
     if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = settings.streamerMode ? "flex" : "none";
+    if (g("rowHumanSubWrap")) g("rowHumanSubWrap").style.display = settings.autoTimeMgmt ? "flex" : "none";
+    setChk("chkMoveAudio", settings.moveAudio);
+    if (g("rowMoveAudioOpts")) g("rowMoveAudioOpts").style.display = settings.moveAudio ? "flex" : "none";
+    setVal("selMoveAudioMode", settings.moveAudioMode || "best");
+    setVal("inpMoveAudioRate", settings.moveAudioRate ?? 1.0);
+    if (g("lblMoveAudioRate")) g("lblMoveAudioRate").textContent = Number(settings.moveAudioRate ?? 1.0).toFixed(1) + "x";
+    setVal("inpMoveAudioVol", settings.moveAudioVolume ?? 0.9);
+    if (g("lblMoveAudioVol")) g("lblMoveAudioVol").textContent = Math.round((settings.moveAudioVolume ?? 0.9) * 100) + "%";
     setChk("chkGrade",     settings.moveGrading);
     setVal("inpGradeDepth", settings.gradeDepth || 15);
     if (g("rowGradeDepth")) g("rowGradeDepth").style.display = settings.moveGrading ? "flex" : "none";
@@ -179,7 +206,7 @@ function syncAllUI() {
     setVal("inpLocalServerUrl", settings.localServerUrl || "");
     setChk("chkLocalServerDirect", settings.localServerDirect !== false);
     updateAutoQueueProgressUI();
-    if (g("rowDelayWindow")) g("rowDelayWindow").style.display = (!settings.humanMode || settings.humanTimingMode === "custom") ? "flex" : "none";
+    if (g("rowDelayWindow")) g("rowDelayWindow").style.display = (!(settings.autoTimeMgmt && settings.humanMode) || settings.humanTimingMode === "custom") ? "flex" : "none";
     setVal("inpMin",       settings.minDelay);
     setVal("inpMax",       settings.maxDelay);
     setChk("chkPzMove",    settings.pzAutoMove);
@@ -188,7 +215,6 @@ function syncAllUI() {
     setVal("inpPzStopRating", settings.pzStopRating ?? 3999);
     if (g("rowPzStopRating")) g("rowPzStopRating").style.display = isLichessTrainingPage() ? "flex" : "none";
     if (g("rowPzStopRatingVal")) g("rowPzStopRatingVal").style.display = (isLichessTrainingPage() && settings.pzStopRatingEnabled) ? "flex" : "none";
-    setChk("chkPzSilent",  settings.pzSilentMode);
     setChk("chkPzQueue",   settings.autoQueue);
     setVal("inpPzQueueMin", settings.autoQueueMinDelay ?? settings.autoQueueDelay ?? 2);
     setVal("inpPzQueueMax", settings.autoQueueMaxDelay ?? settings.autoQueueDelay ?? 5);
@@ -263,6 +289,8 @@ function syncAllUI() {
     if (btnMK) btnMK.textContent = (!settings.moveKeybind || settings.moveKeybind === "None") ? t("none") : settings.moveKeybind;
     const btnUK = g("btnUiKeybind");
     if (btnUK) btnUK.textContent = (!settings.uiKeybind || settings.uiKeybind === "None") ? t("none") : settings.uiKeybind;
+    const btnSTK = g("btnStreamerToggleKey");
+    if (btnSTK) btnSTK.textContent = (!settings.uiKeybind || settings.uiKeybind === "None") ? t("none") : settings.uiKeybind;
 
     // Show/hide move keybind row
     const rowMK = g("rowMoveKeybind");
@@ -290,7 +318,7 @@ function updateUI() {
             else applyMenuPosition();
         }
     }
-    if (!state.ui.panel.classList.contains("minified") && !state._panelResizeActive) {
+    if (!state.ui.panel.classList.contains("minified") && !state._panelResizeActive && !state.ui.panel.classList.contains("sf-startup-anim") && !state.ui.panel.classList.contains("sf-panel-expand")) {
         const wantMin = getPanelMinWidth(isPz ? "puzzle" : (settings.panelLayout || "double")) + "px";
         if (state.ui.panel.style.minWidth !== wantMin) state.ui.panel.style.minWidth = wantMin;
     }
@@ -315,28 +343,23 @@ function updateUI() {
         const showManualDepth = Boolean(!isPz && !usingClock && !isMaiaLocal);
         if (state.ui.rowDepth) {
             setDisp(state.ui.rowDepth, showManualDepth ? "flex" : "none");
-            setOp(state.ui.rowDepth, (showManualDepth && settings.humanMode) ? "0.45" : "1");
+            setOp(state.ui.rowDepth, "1");
         }
-        setDis(state.ui.inpDepth, settings.humanMode);
-        if (state.ui.lblDepthNote) {
-            const showDNote = Boolean(showManualDepth && settings.humanMode);
-            setDisp(state.ui.lblDepthNote, showDNote ? "block" : "none");
-            if (showDNote) {
-                const dnTxt = t("depthManagedHuman");
-                if (state.ui.lblDepthNote.textContent !== dnTxt) state.ui.lblDepthNote.textContent = dnTxt;
-            }
-        }
+        setDis(state.ui.inpDepth, false);
+        if (state.ui.lblDepthNote) setDisp(state.ui.lblDepthNote, "none");
     }
     if (!isPz) {
+        const humanActive = isHumanModeActive();
         setDisp(state.ui.rowSimulateMouse, settings.autoMove ? "flex" : "none");
         setDisp(state.ui.rowSimMouseOpts, (settings.autoMove && settings.simulateMouse) ? "flex" : "none");
         setDisp(state.ui.rowPremoveScrOnly, settings.autoPremove ? "flex" : "none");
         setDisp(state.ui.rowAutoAbortGames, settings.autoAbortLowGames ? "flex" : "none");
         setOp(state.ui.rowHover, isSimMouseOn() ? "1" : "0.45");
         setDisp(state.ui.rowAutoTime, "flex");
+        setDisp(state.ui.rowHumanSubWrap, settings.autoTimeMgmt ? "flex" : "none");
         setDisp(state.ui.rowOpeningBook, "flex");
         if (state.ui.rowHumanPreset) {
-            const hControlled = Boolean(settings.humanMode && settings.autoSkill);
+            const hControlled = Boolean(humanActive && settings.autoSkill);
             setDisp(state.ui.rowHumanPreset, settings.humanMode ? "flex" : "none");
             setOp(state.ui.rowHumanPreset, hControlled ? "0.45" : "1");
             setDis(state.ui.selHumanPreset, hControlled);
@@ -350,10 +373,10 @@ function updateUI() {
         }
         setDisp(state.ui.rowHumanTiming, settings.humanMode ? "flex" : "none");
         setDisp(state.ui.rowScrambleOpts, settings.scrambleMode ? "flex" : "none");
-        setDisp(state.ui.rowDelayWindow, (!settings.humanMode || settings.humanTimingMode === "custom") ? "flex" : "none");
+        setDisp(state.ui.rowDelayWindow, (!humanActive || settings.humanTimingMode === "custom") ? "flex" : "none");
         if (state.ui.rowFocus) {
             let reason = "";
-            if (settings.humanMode) reason = t("focusOffHuman");
+            if (humanActive) reason = t("focusOffHuman");
             else if (settings.autoSkill) reason = t("focusOffAutoSkill");
             else if (isMaiaLocal) reason = t("focusOffMaia");
             const focusDisabled = Boolean(reason);
@@ -370,7 +393,7 @@ function updateUI() {
         if (state.ui.lblAutoSkillMode && settings.autoSkill) {
             const drvKey = isMaiaLocal
                 ? "autoSkillDriveMaia"
-                : (settings.humanMode
+                : (isHumanModeActive()
                     ? "autoSkillDriveHuman"
                     : (settings.engineMode === "local" ? "autoSkillDriveSf" : "autoSkillDriveCloud"));
             const drvTxt = t(drvKey);
@@ -391,6 +414,8 @@ function updateUI() {
         setDisp(state.ui.rowGradeEngine, settings.moveGrading ? "flex" : "none");
         setDisp(state.ui.rowGradeVariants, settings.moveGrading ? "flex" : "none");
         setDisp(state.ui.rowStreamerOpts, settings.streamerMode ? "flex" : "none");
+        setDisp(state.ui.rowStreamerStyle, "flex");
+        setDisp(state.ui.rowMoveAudioOpts, settings.moveAudio ? "flex" : "none");
         const mpMode = isMultiplayerMode();
         const qRow = state.ui.chkQueue?.closest?.(".switch-row");
         setDisp(qRow, mpMode ? "flex" : "none");
@@ -405,6 +430,9 @@ function updateUI() {
         setDisp(state.ui.rowPzQueue, mpPz ? "flex" : "none");
         setDisp(state.ui.rowPzQueueDelay, (mpPz && settings.autoQueue) ? "flex" : "none");
         setDisp(state.ui.rowPzMoveKeybind, settings.pzAutoMove ? "none" : "flex");
+        setDisp(state.ui.rowStreamerOpts, settings.streamerMode ? "flex" : "none");
+        setDisp(state.ui.rowStreamerStyle, "none");
+        setDisp(state.ui.rowMoveAudioOpts, settings.moveAudio ? "flex" : "none");
         if (state.ui.pzPaceDisplay) {
             const curR = stopHit ? getLichessTrainingRating() : null;
             const tag = state.pzPaceTag ? ` [${state.pzPaceTag}]` : "";
@@ -414,7 +442,7 @@ function updateUI() {
     }
     const isMinifiedPanel = state.ui.panel.classList.contains("minified");
     if (!isMinifiedPanel && state.ui.pzTempSolDisplay) {
-        const showTempSol = Boolean(isPz && !isSilentOn() && !isStreamerHideOverlays());
+        const showTempSol = Boolean(isPz && !isSilentOn() && !isOverlayHidden("arrows"));
         setDisp(state.ui.pzTempSolDisplay, showTempSol ? "flex" : "none");
         if (showTempSol) {
             const fenNow = state.lastSeenFEN || sanitizeFEN(getRawBoardFEN());
@@ -483,7 +511,7 @@ function updateUI() {
             state.ui.liveOutput.innerHTML = displayLiveHtml;
         }
         if (state.ui.gradeBanner) {
-            if (!isPz && settings.moveGrading && !silentNow && !isStreamerHideOverlays()) {
+            if (!isPz && settings.moveGrading && !silentNow && !isOverlayHidden("grades")) {
                 const bannerSig = `${settings.language}|${settings.gradeDisplay}|${settings.gradeEngine}|${state.gradeBreakdownOpen ? 1 : 0}|${state.graderLoading ? state.graderDownloadTxt : 0}|${state.lastUserGrade?.uci || ""}:${state.lastUserGrade?.meta?.code || ""}|${state.lastOppGrade?.uci || ""}:${state.lastOppGrade?.meta?.code || ""}|${state.lastGrade?.uci || ""}:${state.lastGrade?.meta?.code || ""}|${state.gradeTally?.w?.moves || 0}:${state.gradeTally?.b?.moves || 0}`;
                 if (state._lastBannerSig !== bannerSig) {
                     state._lastBannerSig = bannerSig;
@@ -524,7 +552,7 @@ function updateUI() {
         }
     }
     if (state.ui.tallyPanel && state.ui.gradeBreakdown) {
-        if (!isPz && settings.moveGrading && state.gradeBreakdownOpen && state.uiVisible && !silentNow && !isStreamerHideOverlays()) {
+        if (!isPz && settings.moveGrading && state.gradeBreakdownOpen && !isUiTargetHidden("tally") && !silentNow && !isOverlayHidden("grades")) {
             const tallyData = state.gradeTally || resetGradeTally();
             const tallySig = `${settings.language}|${settings.gradeDisplay}|${tallyData.w.moves}:${tallyData.b.moves}|${state.lastUserGrade?.uci || ""}:${state.lastUserGrade?.meta?.code || ""}|${state.lastOppGrade?.uci || ""}:${state.lastOppGrade?.meta?.code || ""}|${getCustomGradeCount()}`;
             if (state._lastTallySig !== tallySig) {
@@ -571,7 +599,7 @@ function updateUI() {
     if (state.ui.delayDisplay) {
         const min = Math.max(0, parseFloat(settings.minDelay) || 0);
         const max = Math.max(min, parseFloat(settings.maxDelay) || 0);
-        const isHumanActive = Boolean(settings.humanMode);
+        const isHumanActive = isHumanModeActive();
         const tagTxt = state.lastTelemetryTag ? ` [${state.lastTelemetryTag}]` : "";
         const txt = isHumanActive
             ? `${t("humanPaceLbl")} ${state.calculatedDelay || "0.0"}s${tagTxt}`
@@ -605,7 +633,7 @@ function updateUI() {
         if (state.ui.hudGrade) {
             const hudDisp = settings.gradeDisplay || "both";
             const hudG = hudDisp === "you" ? state.lastUserGrade : (hudDisp === "opp" ? state.lastOppGrade : state.lastGrade);
-            if (!isPz && settings.moveGrading && !silentNow && !isStreamerHideOverlays() && hudG) {
+            if (!isPz && settings.moveGrading && !silentNow && !isOverlayHidden("grades") && hudG) {
                 const gm = hudG.meta;
                 const gInner = gradeBadgeInnerHtml(gm, 11);
                 state.ui.hudGrade.style.display = "inline-flex";

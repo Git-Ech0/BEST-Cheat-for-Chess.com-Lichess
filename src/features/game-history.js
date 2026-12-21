@@ -1,5 +1,5 @@
 const { state, settings } = require("../core/state.js");
-const { isCgSite, isPuzzlePage, isSupportedScriptPage, isBoardFlipped } = require("../core/config.js");
+const { isCgSite, isPuzzlePage, isSupportedScriptPage, isHumanModeActive, isBoardFlipped } = require("../core/config.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { _cgCache, getCgInitData } = require("../chess/chessground-adapter.js");
@@ -48,9 +48,79 @@ const GameHistory = {
     DB_VER: 1,
     STORE: "games",
     LS_KEY: "bot_game_history_fallback_v1",
+    MAX_SAVED_GAMES: 200,
     _db: null,
     _saveTimer: null,
     _cachedList: [],
+    _allLoaded: false,
+
+    hydrateRecord(rec) {
+        if (!rec || !Array.isArray(rec.moves)) return rec;
+        for (let i = 0; i < rec.moves.length; i++) {
+            const mv = rec.moves[i];
+            if (mv && !mv.prevFen) {
+                mv.prevFen = i === 0 ? (rec.startFen || "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1") : rec.moves[i - 1].fen;
+            }
+        }
+        return rec;
+    },
+
+    stripRecordForStorage(rec) {
+        if (!rec) return null;
+        const copy = {
+            ...rec,
+            moves: Array.isArray(rec.moves)
+                ? rec.moves.map((m) => {
+                    if (!m) return m;
+                    const { prevFen: _omit, ...rest } = m;
+                    return rest;
+                })
+                : []
+        };
+        return JSON.parse(JSON.stringify(copy));
+    },
+
+    pruneOldGames(db) {
+        if (!db) return;
+        try {
+            const tx = db.transaction(this.STORE, "readwrite");
+            const store = tx.objectStore(this.STORE);
+            const idx = store.index("startedAt");
+            let count = 0;
+            const req = idx.openCursor(null, "prev");
+            req.onsuccess = (ev) => {
+                const cur = ev.target.result;
+                if (!cur) return;
+                count++;
+                if (count > this.MAX_SAVED_GAMES) {
+                    try { cur.delete(); } catch (_) {}
+                }
+                cur.continue();
+            };
+        } catch (_) {}
+    },
+
+    loadTodayOnly(cb) {
+        const startOfDay = new Date();
+        startOfDay.setHours(0, 0, 0, 0);
+        const dayMs = startOfDay.getTime();
+        this.openDb((db) => {
+            if (db && typeof IDBKeyRange !== "undefined") {
+                try {
+                    const req = db.transaction(this.STORE, "readonly").objectStore(this.STORE).index("startedAt").getAll(IDBKeyRange.lowerBound(dayMs));
+                    req.onsuccess = (ev) => {
+                        const rows = Array.isArray(ev.target.result) ? ev.target.result.map((r) => this.hydrateRecord(r)) : [];
+                        rows.sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
+                        this._cachedList = rows;
+                        if (cb) cb(rows);
+                    };
+                    req.onerror = () => { if (cb) cb(this._cachedList || []); };
+                    return;
+                } catch (_) {}
+            }
+            this.loadAll(cb);
+        });
+    },
     _filterQuery: "",
     _filterOutcome: "all",
     _filterSite: "all",
@@ -198,22 +268,30 @@ const GameHistory = {
     saveRecord(rec, force = false) {
         if (!force && !settings.saveGameHistory) return;
         if (!rec || !rec.id || !Array.isArray(rec.moves) || rec.moves.length === 0) return;
-        const cleanRec = JSON.parse(JSON.stringify(rec));
-        const idx = this._cachedList.findIndex(g => g.id === cleanRec.id);
-        if (idx !== -1) this._cachedList[idx] = cleanRec;
-        else this._cachedList.unshift(cleanRec);
+        const storedRec = this.stripRecordForStorage(rec);
+        const memRec = this.hydrateRecord({
+            ...storedRec,
+            moves: Array.isArray(storedRec.moves) ? storedRec.moves.map((m) => (m ? { ...m } : m)) : []
+        });
+        const idx = this._cachedList.findIndex(g => g.id === memRec.id);
+        if (idx !== -1) this._cachedList[idx] = memRec;
+        else this._cachedList.unshift(memRec);
         this._cachedList.sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
+        if (this._cachedList.length > this.MAX_SAVED_GAMES) {
+            this._cachedList.length = this.MAX_SAVED_GAMES;
+        }
         this.refreshSessionUI();
 
         this.openDb((db) => {
             if (db) {
                 try {
                     const tx = db.transaction(this.STORE, "readwrite");
-                    tx.objectStore(this.STORE).put(cleanRec);
+                    tx.objectStore(this.STORE).put(storedRec);
+                    if (rec._finalized) tx.oncomplete = () => this.pruneOldGames(db);
                 } catch (_) {}
             } else {
                 try {
-                    const slim = this._cachedList.slice(0, 40);
+                    const slim = this._cachedList.slice(0, 25).map((g) => this.stripRecordForStorage(g));
                     localStorage.setItem(this.LS_KEY, JSON.stringify(slim));
                 } catch (_) {}
             }
@@ -225,31 +303,38 @@ const GameHistory = {
         clearTimeout(this._saveTimer);
         this._saveTimer = setTimeout(() => {
             this.saveRecord(rec);
-        }, 350);
+        }, 1200);
     },
 
     loadAll(cb) {
         this.openDb((db) => {
             if (db) {
                 try {
-                    const req = db.transaction(this.STORE, "readonly").objectStore(this.STORE).getAll();
+                    const rows = [];
+                    const req = db.transaction(this.STORE, "readonly").objectStore(this.STORE).index("startedAt").openCursor(null, "prev");
                     req.onsuccess = (ev) => {
-                        const rows = Array.isArray(ev.target.result) ? ev.target.result : [];
-                        rows.sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
+                        const cur = ev.target.result;
+                        if (cur && rows.length < this.MAX_SAVED_GAMES) {
+                            rows.push(this.hydrateRecord(cur.value));
+                            cur.continue();
+                            return;
+                        }
                         this._cachedList = rows;
-                        cb(rows);
+                        this._allLoaded = true;
+                        if (cb) cb(rows);
                     };
-                    req.onerror = () => cb(this._cachedList || []);
+                    req.onerror = () => { if (cb) cb(this._cachedList || []); };
                 } catch (_) {
-                    cb(this._cachedList || []);
+                    if (cb) cb(this._cachedList || []);
                 }
             } else {
                 try {
                     const raw = localStorage.getItem(this.LS_KEY);
                     const rows = raw ? JSON.parse(raw) : [];
-                    this._cachedList = Array.isArray(rows) ? rows : [];
+                    this._cachedList = Array.isArray(rows) ? rows.slice(0, this.MAX_SAVED_GAMES).map((r) => this.hydrateRecord(r)) : [];
                 } catch (_) {}
-                cb(this._cachedList || []);
+                this._allLoaded = true;
+                if (cb) cb(this._cachedList || []);
             }
         });
     },
@@ -422,7 +507,7 @@ const GameHistory = {
         }
 
         const engMode = settings.engineMode === "local" ? getActiveModelTitle() : `Cloud (${getCloudSourceLabel() || "Auto"})`;
-        const engTag = settings.humanMode
+        const engTag = isHumanModeActive()
             ? `${engMode} · Human (${settings.humanPreset})`
             : (settings.autoSkill ? `${engMode} · Auto-Skill` : `${engMode} · ${settings.engineFocus || "balanced"}`);
 
@@ -826,7 +911,7 @@ const GameHistory = {
             maxThinkW: wThinkCnt ? wMaxThink : null,
             maxThinkB: bThinkCnt ? bMaxThink : null
         };
-        rec.pgn = this.buildPgn(rec);
+        if (rec._finalized) rec.pgn = this.buildPgn(rec);
     },
 
     buildPgn(rec) {

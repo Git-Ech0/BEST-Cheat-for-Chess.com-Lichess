@@ -1,5 +1,5 @@
 const { state, settings } = require("../core/state.js");
-const { CONFIG, isCgSite, isPuzzlePage, isSupportedScriptPage, isSilentOn, getActiveGame, isBoardFlipped } = require("../core/config.js");
+const { CONFIG, isCgSite, isPuzzlePage, isSupportedScriptPage, isSilentOn, unwrapBoardEl, isVisibleDomEl, getActiveGame, isBoardFlipped } = require("../core/config.js");
 const { drawCgNativeArrow } = require("../chess/chessground-adapter.js");
 const { isStreamerHideOverlays } = require("../features/cosmetics-streamer.js");
 const drawOutline = (...args) => require("./pv-multibest.js").drawOutline(...args);
@@ -119,7 +119,7 @@ const Visuals = {
         const els = Array.from(document.querySelectorAll(`.${id}`));
         if (vis.isNative && els.length === 0) {
             const cb = document.querySelector("chess-board, wc-chess-board");
-            const board = (state.board?.isConnected && state.board?.game) ? state.board : ((cb && cb.game) ? cb : document.querySelector(CONFIG.BOARD_SEL));
+            const board = (state.board?.isConnected && (unwrapBoardEl(state.board)?.game || state.board?.game)) ? state.board : ((cb && (unwrapBoardEl(cb)?.game || cb.game)) ? cb : document.querySelector(CONFIG.BOARD_SEL));
             const sq = vis.move ? vis.move.substring(0, 4) : "";
             if (board && sq) {
                 const roots = [board, board.shadowRoot].filter(Boolean);
@@ -156,8 +156,8 @@ const Visuals = {
 
         if ((vis?.isNative || settings.visualType === "nativeArrow") && !isCgSite()) {
             const cb = document.querySelector("chess-board, wc-chess-board");
-            const board = (state.board?.isConnected && state.board?.game) ? state.board : ((cb && cb.game) ? cb : document.querySelector(CONFIG.BOARD_SEL));
-            const mk = board?.game?.markings;
+            const board = (state.board?.isConnected && (unwrapBoardEl(state.board)?.game || state.board?.game)) ? state.board : ((cb && (unwrapBoardEl(cb)?.game || cb.game)) ? cb : document.querySelector(CONFIG.BOARD_SEL));
+            const mk = (unwrapBoardEl(board)?.game || board?.game)?.markings;
             if (mk) {
                 try {
                     const from = vis?.move?.substring(0, 2);
@@ -208,7 +208,8 @@ function isLiveGameActive() {
         const g = getActiveGame();
         if (!g) return false;
         if (typeof g.isGameOver === "function" && g.isGameOver()) return false;
-        if (document.querySelector('.game-result-component, .game-over-modal-content, .game-over-modal-shell-content, .game-over-modal-shell-container, [class*="game-over-modal"], .daily-game-footer-game-over, .result-wrap')) return false;
+        const overEls = document.querySelectorAll('.game-result-component, .game-over-modal-content, .game-over-modal-shell-content, .game-over-modal-shell-container, [class*="game-over-modal"], .daily-game-footer-game-over, .result-wrap');
+        for (const oe of overEls) { if (isVisibleDomEl(oe)) return false; }
         if (isCgSite()) return document.body.classList.contains("playing") && Boolean(state.lastSeenFEN);
         let pa = null;
         try { pa = typeof g.getPlayingAs === "function" ? g.getPlayingAs() : null; } catch (_) {}

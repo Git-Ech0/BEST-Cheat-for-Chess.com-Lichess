@@ -4,7 +4,7 @@ const { isCgSite, getNormalizedPath, isMobileDevice, isPuzzlePage, isSilentOn, g
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { _cgCache } = require("../chess/chessground-adapter.js");
-const { isStreamerHideOverlays } = require("../features/cosmetics-streamer.js");
+const { isOverlayHidden } = require("../features/cosmetics-streamer.js");
 const { GameHistory } = require("../features/game-history.js");
 const { OpeningBook } = require("../chess/openings-book.js");
 const { getTargetGradeDepth, GRADE_META, isCustomGradeOn, isMaiaLocalActive, GradeVisual } = require("../visuals/grade-promo-visuals.js");
@@ -561,7 +561,7 @@ function handleGraderMessage(e) {
 function pumpGraderQueue() {
     if (isPuzzlePage() && !state._replayGradingActive) return;
     const wantMaiaCand = Boolean(settings.showMultiBest && isMaiaLocalActive());
-    const wantCandRefine = Boolean(settings.showMultiBest && !settings.silentMode && (settings.moveGrading || wantMaiaCand));
+    const wantCandRefine = Boolean(settings.showMultiBest && !isSilentOn() && (settings.moveGrading || wantMaiaCand));
     if (!settings.moveGrading && !settings.autoSkill && !wantMaiaCand && !state._replayGradingActive) return;
     if (!state.graderEngine && !state.graderLoading) { initGraderEngine(); return; }
     if (!state.graderReady || state.graderSearching || state._precomputeGraderJob || state._replayGraderJob) return;
@@ -760,10 +760,18 @@ function recordGradeSnapshot(fen, info) {
         depth: info.depth || prevSnap?.depth || getTargetGradeDepth(),
         wasOppBlunder: prevSnap?.wasOppBlunder || false
     };
+    state._gradeSnapRev = (state._gradeSnapRev || 0) + 1;
     const keys = Object.keys(state.gradeSnapshots);
     if (keys.length > 48) {
-        const victim = keys.find(k => k !== state.lastSeenFEN && k !== fen) || keys[0];
-        delete state.gradeSnapshots[victim];
+        const protectedFens = new Set([state.lastSeenFEN, fen]);
+        if (MultiBest.fen) protectedFens.add(MultiBest.fen);
+        if (Array.isArray(MultiBest.cands)) {
+            for (const c of MultiBest.cands) {
+                if (c?._sim?.fen) protectedFens.add(c._sim.fen);
+            }
+        }
+        const victim = keys.find(k => !protectedFens.has(k));
+        if (victim) delete state.gradeSnapshots[victim];
     }
 
     if (Array.isArray(state.pendingGrades) && state.pendingGrades.length) {
@@ -780,6 +788,7 @@ function recordGradeSnapshot(fen, info) {
 
     if (settings.showMultiBest && MultiBest.cands.length && MultiBest.fen === state.lastSeenFEN) {
         if (fen === MultiBest.fen || MultiBest.cands.some(c => c._sim?.fen === fen)) {
+            MultiBest._resolvedCache = null;
             MultiBest.draw();
         }
     }
@@ -1264,7 +1273,7 @@ function computeAndShowGrade(prevFen, currFen, mvInfo) {
     if (typeof GameHistory !== "undefined") {
         GameHistory.syncGrade(prevFen, currFen, playedUci, gradeObj, before, after);
     }
-    if ((!state.isBrowsingHistory || currFen === state.lastSeenFEN) && !isSilentOn() && !isStreamerHideOverlays()) {
+    if ((!state.isBrowsingHistory || currFen === state.lastSeenFEN) && !isSilentOn() && !isOverlayHidden("grades")) {
         GradeVisual.sync();
     }
     updateUI();

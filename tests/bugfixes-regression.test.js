@@ -667,3 +667,48 @@ test("Clock snapshots preserve true zero and never carry across different positi
   assert.equal(readRawClocks(null, fen).wMs, 2000);
   assert.equal(readRawClocks(null, nextFen), null);
 });
+
+test("Maia gm_fetch replies even when IndexedDB aborts write and tracks phase updates", () => {
+  const onnxBytes = new Uint8Array(120000);
+  onnxBytes.set([0x08, 0x07, 0x12, 0x04], 0);
+  const mockTx = {
+    oncomplete: null,
+    onerror: null,
+    onabort: null,
+    objectStore: () => ({ put: () => ({}) })
+  };
+  const sb = createTestSandbox({
+    pathname: "/game7777",
+    gmXmlhttpRequest: (reqOpts) => {
+      queueMicrotask(() => reqOpts.onload?.({
+        status: 200,
+        response: onnxBytes.slice().buffer,
+        responseHeaders: `content-length: ${onnxBytes.byteLength}`
+      }));
+      return { abort() {} };
+    }
+  });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { handleLocalMessage } = sb.reg.require("analysis/local-analyze.js");
+  settings.localModelId = "maia3_79m";
+  state.engineStatus = "loading";
+  const worker = new sb.ctx.Worker("blob:maia3");
+  worker._maiaModel = { id: "maia3_79m", cacheKey: "maia3_79m", approxBytes: 120000 };
+  worker._maiaDb = {
+    transaction: () => mockTx
+  };
+  state.localEngine = worker;
+
+  handleLocalMessage({ currentTarget: worker, data: { type: "phase", stage: "booting", pct: 35, phase: "Booting Maia-3 Runtime", detail: "Loading ONNX..." } });
+  assert.equal(state._maiaInitStage, "booting");
+  assert.equal(state._loadingPhase, "Booting Maia-3 Runtime");
+
+  handleLocalMessage({ currentTarget: worker, data: { type: "gm_fetch", id: 9, url: "https://huggingface.co/cemoss17/maia3-onnx/resolve/main/maia3_79m.onnx" } });
+  return new Promise((resolve) => setTimeout(resolve, 10)).then(() => {
+    assert.equal(state._maiaInitStage, "saving");
+    mockTx.onabort?.();
+    const resMsg = worker.posted.find((m) => m.type === "gm_fetch_res" && m.id === 9);
+    assert.ok(resMsg && resMsg.ok === true, "Worker must receive gm_fetch_res even if IDB tx aborts");
+    assert.equal(state._maiaInitStage, "compiling");
+  });
+});

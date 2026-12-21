@@ -2,8 +2,8 @@ const { RT } = require("../core/runtime.js");
 const { state, settings } = require("../core/state.js");
 const { CONFIG, _pageWin, isCgSite, isPuzzlePage, isSimMouseOn, isSilentOn, getActiveGame, isBoardFlipped } = require("../core/config.js");
 const { fenToBoard64 } = require("../chess/board-fen.js");
-const { isStreamerHideOverlays } = require("../features/cosmetics-streamer.js");
-const { MouseMods } = require("../features/studio-mods.js");
+const { isOverlayHidden } = require("../features/cosmetics-streamer.js");
+const { MouseMods, getEffectiveMouseSettings } = require("../features/studio-mods.js");
 const { isActiveGameInProgress } = require("./visual-manager.js");
 const isUserTurn = (...args) => require("../analysis/dispatch.js").isUserTurn(...args);
 const dispatchCurvedMouseSteps = (...args) => require("../automation/hover-premove.js").dispatchCurvedMouseSteps(...args);
@@ -300,7 +300,8 @@ const SimCursor = {
         const altSq = (!isScr && remMs > 760 && Array.isArray(candidates) && candidates[1]?.move && candidates[1].move.slice(0, 2) !== fromSq && Math.random() < 0.30)
             ? candidates[1].move.slice(0, 2)
             : null;
-        if (!altSq && (Math.random() * 100) > (settings.mmPreAimRate ?? 72)) return;
+        const effM = getEffectiveMouseSettings();
+        if (!altSq && (Math.random() * 100) > (effM.mmPreAimRate ?? 74)) return;
 
         const fireHover = (x, y) => {
             try {
@@ -446,7 +447,7 @@ const SimCursor = {
         const hasPvTrace = Array.isArray(pvArr) && pvArr.length >= 3;
         if (!alts.length && !hasPvTrace) return;
 
-        const attMult = Math.min(2.0, Math.max(0.0, parseFloat(settings.mmAttemptMult) ?? 1.0));
+        const attMult = Math.min(2.0, Math.max(0.0, parseFloat(getEffectiveMouseSettings().mmAttemptMult) ?? 1.0));
         const triggerProb = ((isTense && alts.length) ? 0.64 : (alts.length ? 0.36 : 0.24)) * attMult;
         if (Math.random() > triggerProb) return;
 
@@ -611,12 +612,13 @@ const SimCursor = {
         runHop();
     },
     ensureIdle: () => {
-        if (settings.mmIdleFreq === "off") return;
+        const effIdle = getEffectiveMouseSettings().mmIdleFreq || "normal";
+        if (effIdle === "off") return;
         if (SimCursor._idleTimer || SimCursor._idleRaf || SimCursor.active || SimCursor.dragging || SimCursor._attempt || state._hoverState || state._premoveState || state._premovePlaced || state._playMoveInFlight) return;
         if (document.hidden || isPuzzlePage() || !isSimMouseOn() || !isActiveGameInProgress()) return;
         if (SimCursor._preAimedFen && SimCursor._preAimedFen === state.lastSentFEN) return;
         const justMoved = (performance.now() - (SimCursor._lastMoveEndAt || 0)) < 900;
-        const idleScale = settings.mmIdleFreq === "low" ? 1.85 : (settings.mmIdleFreq === "high" ? 0.55 : 1.0);
+        const idleScale = effIdle === "low" ? 1.85 : (effIdle === "high" ? 0.55 : 1.0);
         const delay = (justMoved ? (280 + Math.random() * 520) : Math.max(420, Math.min(3400, SimCursor._logNorm(1450, 0.45)))) * idleScale;
         SimCursor._idleTimer = setTimeout(() => {
             SimCursor._idleTimer = 0;
@@ -683,13 +685,15 @@ const SimCursor = {
         const sRoot = SimCursor.ensureLayer();
         const el = state.ui?.simCursor;
         if (!el || !sRoot) return;
-        if (!Number.isFinite(x) || !Number.isFinite(y) || isPuzzlePage() || !isSimMouseOn() || isSilentOn() || isStreamerHideOverlays() || document.hidden) {
-            if (isPuzzlePage() || !isSimMouseOn() || isSilentOn() || isStreamerHideOverlays() || document.hidden) el.style.display = "none";
+        const eff = getEffectiveMouseSettings();
+        const hiddenCur = isPuzzlePage() || !isSimMouseOn() || isSilentOn() || isOverlayHidden("studioMouse") || document.hidden;
+        if (!Number.isFinite(x) || !Number.isFinite(y) || hiddenCur) {
+            if (hiddenCur) el.style.display = "none";
             if (typeof MouseMods !== "undefined") MouseMods._lastTrailPt = null;
             return;
         }
         if (typeof MouseMods !== "undefined") MouseMods.applyStyle();
-        el.style.display = settings.mmShape === "hidden" ? "none" : "block";
+        el.style.display = eff.mmShape === "hidden" ? "none" : "block";
         el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
         const now = performance.now();
         if (isSimulated) {

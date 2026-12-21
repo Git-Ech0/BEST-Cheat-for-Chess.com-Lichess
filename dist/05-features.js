@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.8 — 05-features.js
+// BEST Cheat for Chess.com & Lichess v17.7.0 — 05-features.js
 // Streamer Cosmetics, Studio Mods, Background Music & Game History Replay
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -14,8 +14,21 @@
         const { state, settings } = require("core/state.js");
         const { isCgSite, isPuzzlePage } = require("core/config.js");
 
+        function isUiTargetHidden(targetKey) {
+            if (state.uiVisible) return false;
+            const t = settings.streamerHideTargets;
+            if (t && typeof t === "object" && Object.prototype.hasOwnProperty.call(t, targetKey)) {
+                return Boolean(t[targetKey]);
+            }
+            return Boolean(settings.panicHideOverlays !== false);
+        }
+
         function isStreamerHideOverlays() {
-            return (!isPuzzlePage() && Boolean(settings.streamerMode && settings.streamerHideOverlays)) || Boolean(!state.uiVisible && settings.panicHideOverlays);
+            return Boolean(settings.streamerMode && settings.streamerHideOverlays) || isUiTargetHidden("arrows");
+        }
+
+        function isOverlayHidden(kind) {
+            return Boolean(settings.streamerMode && settings.streamerHideOverlays) || isUiTargetHidden(kind);
         }
 
         function applyStreamerMode() {
@@ -232,7 +245,9 @@
         }
 
         Object.assign(exports, {
+            isUiTargetHidden,
             isStreamerHideOverlays,
+            isOverlayHidden,
             applyStreamerMode,
             clearCosmetics,
             applyCosmetics
@@ -244,9 +259,63 @@
         const { state, settings } = require("core/state.js");
         const { hexToRgb } = require("core/colors.js");
         const { _pageWin } = require("core/config.js");
+        const { isUiTargetHidden, isOverlayHidden } = require("features/cosmetics-streamer.js");
         // lazy ref for PIECE_SVGS from ./game-history.js
         // lazy ref for SimCursor from ../visuals/sim-cursor.js
         const getActiveBoardEl = (...args) => require("automation/hover-premove.js").getActiveBoardEl(...args);
+
+        const REALISTIC_MOUSE_PRESETS = {
+            win11: {
+                label: "Windows 11",
+                mmShape: "arrow", mmSize: 20, mmColor: "#ffffff", mmStroke: "#0d1117", mmOpacity: 100,
+                mmRingEnabled: false, mmTrailEnabled: false, mmClickRipple: false,
+                mmSpeedMult: 1.02, mmArcMult: 1.05, mmHandedness: "right", mmOvershootRate: 44, mmTremorMult: 0.95, mmDwellMult: 0.98, mmIdleFreq: "normal", mmPreAimRate: 74, mmAttemptMult: 1.0, mmZigZag: 0
+            },
+            win_dark: {
+                label: "Windows Dark",
+                mmShape: "win_dark", mmSize: 20, mmColor: "#111318", mmStroke: "#f8fafc", mmOpacity: 100,
+                mmRingEnabled: false, mmTrailEnabled: false, mmClickRipple: false,
+                mmSpeedMult: 1.04, mmArcMult: 1.0, mmHandedness: "right", mmOvershootRate: 42, mmTremorMult: 0.9, mmDwellMult: 0.95, mmIdleFreq: "normal", mmPreAimRate: 72, mmAttemptMult: 0.95, mmZigZag: 0
+            },
+            macos: {
+                label: "macOS Pointer",
+                mmShape: "mac", mmSize: 20, mmColor: "#0a0a0a", mmStroke: "#ffffff", mmOpacity: 100,
+                mmRingEnabled: false, mmTrailEnabled: false, mmClickRipple: false,
+                mmSpeedMult: 0.98, mmArcMult: 1.12, mmHandedness: "right", mmOvershootRate: 46, mmTremorMult: 0.92, mmDwellMult: 1.04, mmIdleFreq: "normal", mmPreAimRate: 72, mmAttemptMult: 1.0, mmZigZag: 0
+            },
+            macos_light: {
+                label: "macOS Light",
+                mmShape: "mac", mmSize: 20, mmColor: "#f8fafc", mmStroke: "#0f172a", mmOpacity: 100,
+                mmRingEnabled: false, mmTrailEnabled: false, mmClickRipple: false,
+                mmSpeedMult: 0.96, mmArcMult: 1.15, mmHandedness: "right", mmOvershootRate: 48, mmTremorMult: 1.0, mmDwellMult: 1.06, mmIdleFreq: "normal", mmPreAimRate: 70, mmAttemptMult: 1.05, mmZigZag: 0
+            },
+            linux_adwaita: {
+                label: "Linux (Adwaita)",
+                mmShape: "linux_adwaita", mmSize: 22, mmColor: "#1f2428", mmStroke: "#ffffff", mmOpacity: 100,
+                mmRingEnabled: false, mmTrailEnabled: false, mmClickRipple: false,
+                mmSpeedMult: 1.0, mmArcMult: 0.96, mmHandedness: "neutral", mmOvershootRate: 40, mmTremorMult: 0.88, mmDwellMult: 0.96, mmIdleFreq: "normal", mmPreAimRate: 75, mmAttemptMult: 0.9, mmZigZag: 0
+            },
+            chromeos: {
+                label: "ChromeOS",
+                mmShape: "chromeos", mmSize: 20, mmColor: "#111827", mmStroke: "#ffffff", mmOpacity: 100,
+                mmRingEnabled: false, mmTrailEnabled: false, mmClickRipple: false,
+                mmSpeedMult: 1.08, mmArcMult: 0.94, mmHandedness: "right", mmOvershootRate: 38, mmTremorMult: 0.85, mmDwellMult: 0.92, mmIdleFreq: "low", mmPreAimRate: 76, mmAttemptMult: 0.85, mmZigZag: 0
+            },
+            stealth_sys: {
+                label: "System Invisible",
+                mmShape: "hidden", mmSize: 18, mmColor: "#ffffff", mmStroke: "#000000", mmOpacity: 0,
+                mmRingEnabled: false, mmTrailEnabled: false, mmClickRipple: false,
+                mmSpeedMult: 1.02, mmArcMult: 1.05, mmHandedness: "right", mmOvershootRate: 46, mmTremorMult: 1.0, mmDwellMult: 1.0, mmIdleFreq: "normal", mmPreAimRate: 74, mmAttemptMult: 1.0, mmZigZag: 0
+            }
+        };
+
+        function getEffectiveMouseSettings() {
+            const pKey = settings.streamerMousePreset || "custom";
+            if (settings.streamerMode && pKey !== "custom" && REALISTIC_MOUSE_PRESETS[pKey]) {
+                return { ...settings, ...REALISTIC_MOUSE_PRESETS[pKey] };
+            }
+            return settings;
+        }
 
         // --- CUSTOM PIECE, BOARD, MOUSE & SOUND MODIFICATION ENGINES ---
         const PIECE_PRESETS = {
@@ -280,7 +349,7 @@
         };
 
         const MOUSE_PRESETS = {
-            default:   { label: "Default Pointer", shape: "arrow", size: 20, col: "#ffffff", strk: "#0d1117", op: 100, rOn: true, rCol: "#58a6ff", rSz: 18, tOn: true, tSty: "dots", tCol: "#58a6ff", tW: 4, tFade: 260, rip: false, spd: 1.0, arc: 1.0, hand: "right", over: 46, trem: 1.0, dwell: 1.0, idle: "normal", pre: 72, att: 1.0 },
+            default:   { label: "Default Pointer", shape: "arrow", size: 20, col: "#ffffff", strk: "#0d1117", op: 100, rOn: false, rCol: "#58a6ff", rSz: 18, tOn: false, tSty: "dots", tCol: "#58a6ff", tW: 4, tFade: 260, rip: false, spd: 1.0, arc: 1.05, hand: "right", over: 48, trem: 1.0, dwell: 1.0, idle: "normal", pre: 74, att: 1.0 },
             precPro:   { label: "Precision Pro", shape: "crosshair", size: 22, col: "#38bdf8", strk: "#082f49", op: 95, rOn: true, rCol: "#38bdf8", rSz: 16, tOn: true, tSty: "ribbon", tCol: "#38bdf8", tW: 2.5, tFade: 180, rip: true, spd: 1.35, arc: 0.55, hand: "right", over: 18, trem: 0.45, dwell: 0.75, idle: "low", pre: 85, att: 0.4 },
             stealthG:  { label: "Stealth Ghost", shape: "dot", size: 12, col: "#e2e8f0", strk: "#0f172a", op: 55, rOn: false, rCol: "#94a3b8", rSz: 14, tOn: false, tSty: "dots", tCol: "#94a3b8", tW: 3, tFade: 140, rip: false, spd: 1.05, arc: 1.15, hand: "right", over: 52, trem: 1.15, dwell: 1.05, idle: "normal", pre: 65, att: 1.1 },
             blitzSnap: { label: "Blitz Snap", shape: "ring", size: 18, col: "#3fb950", strk: "#052e16", op: 95, rOn: true, rCol: "#3fb950", rSz: 14, tOn: true, tSty: "sparks", tCol: "#3fb950", tW: 3.5, tFade: 150, rip: true, spd: 1.75, arc: 0.45, hand: "right", over: 12, trem: 0.5, dwell: 0.55, idle: "low", pre: 90, att: 0.25 },
@@ -341,7 +410,7 @@
                 return uri;
             },
             buildCss() {
-                if (!settings.pmEnabled) return "";
+                if (!settings.pmEnabled || isUiTargetHidden("studioBoard")) return "";
                 const scale = Math.min(115, Math.max(65, parseInt(settings.pmScale, 10) || 100));
                 const wOp = Math.min(100, Math.max(20, parseInt(settings.pmWhiteOpacity, 10) ?? 100)) / 100;
                 const bOp = Math.min(100, Math.max(20, parseInt(settings.pmBlackOpacity, 10) ?? 100)) / 100;
@@ -418,6 +487,7 @@
                 this._lastSig = sig;
             },
             sync() {
+                if (isUiTargetHidden("studioBoard")) return;
                 if (!settings.pmEnabled && this._lastSig === "off") return;
                 const b = getActiveBoardEl();
                 if (settings.pmEnabled && b?.shadowRoot && !b.shadowRoot.querySelector("#sf-custom-pieces-css")) this.apply();
@@ -459,7 +529,7 @@
                 return `url("data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800">${squares}${overlay}</svg>`)}")`;
             },
             buildCss() {
-                if (!settings.bmEnabled) return "";
+                if (!settings.bmEnabled || isUiTargetHidden("studioBoard")) return "";
                 const uri = this.buildBoardUri();
                 const lmHex = settings.bmLastMoveColor || "#f6f669";
                 const lmOp = Math.min(100, Math.max(0, parseInt(settings.bmLastMoveOpacity, 10) ?? 50)) / 100;
@@ -517,6 +587,7 @@
                 this._lastSig = sig;
             },
             sync() {
+                if (isUiTargetHidden("studioBoard")) return;
                 if (!settings.bmEnabled && this._lastSig === "off") return;
                 const b = getActiveBoardEl();
                 if (settings.bmEnabled && b?.shadowRoot && !b.shadowRoot.querySelector("#sf-custom-board-css")) this.apply();
@@ -533,22 +604,27 @@
                 if (shape === "ring") return `<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" stroke="${stroke}" stroke-width="4"/><circle cx="12" cy="12" r="8" stroke="${col}" stroke-width="2.2"/><circle cx="12" cy="12" r="2.2" fill="${col}"/></svg>`;
                 if (shape === "hand") return `<svg viewBox="0 0 24 24" fill="none"><path d="M10 11V4.5a1.5 1.5 0 0 1 3 0V11m0-3.5a1.5 1.5 0 0 1 3 0V12m0-2.5a1.5 1.5 0 0 1 3 0v5.5a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-5.2-3L4.8 13.8a1.5 1.5 0 0 1 2.5-1.6L10 14.5V11z" fill="${col}" stroke="${stroke}" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
                 if (shape === "mac") return `<svg viewBox="0 0 24 24" fill="none"><path d="M4 2L17.5 14.5L11 15L14 21.5L11.5 22.6L8.5 16L4 20V2Z" fill="${col}" stroke="${stroke}" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+                if (shape === "win_dark") return `<svg viewBox="0 0 24 24" fill="none"><path d="M2.5 1.5L17.5 11.8L10.2 13.0L13.8 20.4L11.2 21.6L7.6 14.3L2.5 18.8V1.5Z" fill="${col}" stroke="${stroke}" stroke-width="1.7" stroke-linejoin="round"/></svg>`;
+                if (shape === "linux_adwaita") return `<svg viewBox="0 0 24 24" fill="none"><path d="M3 2L18 12.2L11.2 13.2L14.2 19.6L11.5 20.8L8.6 14.6L3 19.2V2Z" fill="${col}" stroke="${stroke}" stroke-width="1.9" stroke-linejoin="round"/></svg>`;
+                if (shape === "chromeos") return `<svg viewBox="0 0 24 24" fill="none"><path d="M3.5 2.5L17.5 12.5L11.2 13.4L14.1 19.8L11.6 20.9L8.8 14.7L3.5 18.6V2.5Z" fill="${col}" stroke="${stroke}" stroke-width="2" stroke-linejoin="round"/></svg>`;
                 return `<svg viewBox="0 0 24 24" fill="none"><path d="M2 1.5L17.5 11.2L10.4 13.0L14.0 20.2L11.4 21.5L7.8 14.3L2.2 18.6V1.5Z" fill="${col}" stroke="${stroke}" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
             },
             applyStyle() {
                 const sRoot = state._simCursorShadow;
                 const el = state.ui?.simCursor;
                 if (!sRoot || !el) return;
-                const shape = settings.mmShape || "arrow";
-                const sz = Math.min(40, Math.max(10, parseInt(settings.mmSize, 10) || 20));
-                const op = Math.min(100, Math.max(0, parseInt(settings.mmOpacity, 10) ?? 100)) / 100;
-                const col = safeHexCol(settings.mmColor, "#ffffff");
-                const strk = safeHexCol(settings.mmStroke, "#0d1117");
-                const rOn = Boolean(settings.mmRingEnabled);
-                const rCol = safeHexCol(settings.mmRingColor, "#58a6ff");
-                const rSz = Math.min(36, Math.max(10, parseInt(settings.mmRingSize, 10) || 18));
+                const eff = getEffectiveMouseSettings();
+                const hideCur = isOverlayHidden("studioMouse") || eff.mmShape === "hidden";
+                const shape = eff.mmShape || "arrow";
+                const sz = Math.min(40, Math.max(10, parseInt(eff.mmSize, 10) || 20));
+                const op = Math.min(100, Math.max(0, parseInt(eff.mmOpacity, 10) ?? 100)) / 100;
+                const col = safeHexCol(eff.mmColor, "#ffffff");
+                const strk = safeHexCol(eff.mmStroke, "#0d1117");
+                const rOn = Boolean(eff.mmRingEnabled);
+                const rCol = safeHexCol(eff.mmRingColor, "#58a6ff");
+                const rSz = Math.min(36, Math.max(10, parseInt(eff.mmRingSize, 10) || 18));
                 const svgWrap = el.querySelector("svg");
-                if (shape === "hidden") {
+                if (hideCur) {
                     el.style.opacity = "0";
                 } else {
                     el.style.opacity = String(op);
@@ -570,7 +646,7 @@
                 }
                 const ring = el.querySelector(".sim-ring");
                 if (ring) {
-                    ring.style.display = (rOn && shape !== "hidden") ? "block" : "none";
+                    ring.style.display = (rOn && !hideCur) ? "block" : "none";
                     ring.style.width = `${rSz}px`;
                     ring.style.height = `${rSz}px`;
                     ring.style.left = `-${rSz / 2}px`;
@@ -579,20 +655,21 @@
                     const { r, g, b } = hexToRgb(rCol);
                     ring.style.background = `rgba(${r},${g},${b},0.18)`;
                 }
-                if (settings.mmHandedness === "left") require("visuals/sim-cursor.js").SimCursor._handSide = -1;
-                else if (settings.mmHandedness === "right") require("visuals/sim-cursor.js").SimCursor._handSide = 1;
+                if (eff.mmHandedness === "left") require("visuals/sim-cursor.js").SimCursor._handSide = -1;
+                else if (eff.mmHandedness === "right") require("visuals/sim-cursor.js").SimCursor._handSide = 1;
                 else require("visuals/sim-cursor.js").SimCursor._handSide = 0;
             },
             _lastTrailPt: null,
             spawnTrail(sRoot, x, y) {
-                if (!settings.mmTrailEnabled || settings.mmShape === "hidden") {
+                const eff = getEffectiveMouseSettings();
+                if (!eff.mmTrailEnabled || eff.mmShape === "hidden" || isOverlayHidden("studioMouse")) {
                     this._lastTrailPt = null;
                     return;
                 }
-                const style = settings.mmTrailStyle || "dots";
-                const col = settings.mmTrailColor || "#58a6ff";
-                const w = Math.min(12, Math.max(2, parseFloat(settings.mmTrailWidth) || 4));
-                const fadeMs = Math.min(650, Math.max(80, parseInt(settings.mmTrailFadeMs, 10) || 260));
+                const style = eff.mmTrailStyle || "dots";
+                const col = eff.mmTrailColor || "#58a6ff";
+                const w = Math.min(12, Math.max(2, parseFloat(eff.mmTrailWidth) || 4));
+                const fadeMs = Math.min(650, Math.max(80, parseInt(eff.mmTrailFadeMs, 10) || 260));
                 const { r, g, b } = hexToRgb(col);
                 const now = performance.now();
                 const prev = (this._lastTrailPt && (now - this._lastTrailPt.at) < 140) ? this._lastTrailPt : null;
@@ -628,9 +705,10 @@
                 }
             },
             spawnClickRipple(x, y) {
+                const eff = getEffectiveMouseSettings();
                 const sRoot = state._simCursorShadow;
-                if (!sRoot || !settings.mmClickRipple || settings.mmShape === "hidden") return;
-                const col = settings.mmRingColor || "#58a6ff";
+                if (!sRoot || !eff.mmClickRipple || eff.mmShape === "hidden" || isOverlayHidden("studioMouse")) return;
+                const col = eff.mmRingColor || "#58a6ff";
                 const rip = document.createElement("div");
                 rip.className = "sim-cursor-trail";
                 rip.style.left = `${x.toFixed(1)}px`;
@@ -805,6 +883,8 @@
             PIECE_PRESETS,
             BOARD_PRESETS,
             MOUSE_PRESETS,
+            REALISTIC_MOUSE_PRESETS,
+            getEffectiveMouseSettings,
             SOUND_PACKS,
             PieceMods,
             BoardMods,
@@ -1901,6 +1981,9 @@
                     this.indexByTab.radio = -1;
                     this.indexByTab.youtube = -1;
                 }
+                if (this.failedUrls && this.failedUrls.size > 200) {
+                    this.failedUrls.clear();
+                }
                 this.stopTick();
                 this.renderUI();
             },
@@ -2299,7 +2382,7 @@
 
             togglePlay() {
                 if (this.isLoadingTrack) {
-                    this.stop(false);
+                    this.stop(true);
                     this.statusText = t("musicCancelled");
                     this.renderUI();
                     return;
@@ -2772,7 +2855,7 @@
     // --- module: features/game-history.js ---
     __BC.define("features/game-history.js", function (module, exports, require) {
         const { state, settings } = require("core/state.js");
-        const { isCgSite, isPuzzlePage, isSupportedScriptPage, isBoardFlipped } = require("core/config.js");
+        const { isCgSite, isPuzzlePage, isSupportedScriptPage, isHumanModeActive, isBoardFlipped } = require("core/config.js");
         const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
         const { _cgCache, getCgInitData } = require("chess/chessground-adapter.js");
@@ -2821,9 +2904,79 @@
             DB_VER: 1,
             STORE: "games",
             LS_KEY: "bot_game_history_fallback_v1",
+            MAX_SAVED_GAMES: 200,
             _db: null,
             _saveTimer: null,
             _cachedList: [],
+            _allLoaded: false,
+
+            hydrateRecord(rec) {
+                if (!rec || !Array.isArray(rec.moves)) return rec;
+                for (let i = 0; i < rec.moves.length; i++) {
+                    const mv = rec.moves[i];
+                    if (mv && !mv.prevFen) {
+                        mv.prevFen = i === 0 ? (rec.startFen || "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1") : rec.moves[i - 1].fen;
+                    }
+                }
+                return rec;
+            },
+
+            stripRecordForStorage(rec) {
+                if (!rec) return null;
+                const copy = {
+                    ...rec,
+                    moves: Array.isArray(rec.moves)
+                        ? rec.moves.map((m) => {
+                            if (!m) return m;
+                            const { prevFen: _omit, ...rest } = m;
+                            return rest;
+                        })
+                        : []
+                };
+                return JSON.parse(JSON.stringify(copy));
+            },
+
+            pruneOldGames(db) {
+                if (!db) return;
+                try {
+                    const tx = db.transaction(this.STORE, "readwrite");
+                    const store = tx.objectStore(this.STORE);
+                    const idx = store.index("startedAt");
+                    let count = 0;
+                    const req = idx.openCursor(null, "prev");
+                    req.onsuccess = (ev) => {
+                        const cur = ev.target.result;
+                        if (!cur) return;
+                        count++;
+                        if (count > this.MAX_SAVED_GAMES) {
+                            try { cur.delete(); } catch (_) {}
+                        }
+                        cur.continue();
+                    };
+                } catch (_) {}
+            },
+
+            loadTodayOnly(cb) {
+                const startOfDay = new Date();
+                startOfDay.setHours(0, 0, 0, 0);
+                const dayMs = startOfDay.getTime();
+                this.openDb((db) => {
+                    if (db && typeof IDBKeyRange !== "undefined") {
+                        try {
+                            const req = db.transaction(this.STORE, "readonly").objectStore(this.STORE).index("startedAt").getAll(IDBKeyRange.lowerBound(dayMs));
+                            req.onsuccess = (ev) => {
+                                const rows = Array.isArray(ev.target.result) ? ev.target.result.map((r) => this.hydrateRecord(r)) : [];
+                                rows.sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
+                                this._cachedList = rows;
+                                if (cb) cb(rows);
+                            };
+                            req.onerror = () => { if (cb) cb(this._cachedList || []); };
+                            return;
+                        } catch (_) {}
+                    }
+                    this.loadAll(cb);
+                });
+            },
             _filterQuery: "",
             _filterOutcome: "all",
             _filterSite: "all",
@@ -2971,22 +3124,30 @@
             saveRecord(rec, force = false) {
                 if (!force && !settings.saveGameHistory) return;
                 if (!rec || !rec.id || !Array.isArray(rec.moves) || rec.moves.length === 0) return;
-                const cleanRec = JSON.parse(JSON.stringify(rec));
-                const idx = this._cachedList.findIndex(g => g.id === cleanRec.id);
-                if (idx !== -1) this._cachedList[idx] = cleanRec;
-                else this._cachedList.unshift(cleanRec);
+                const storedRec = this.stripRecordForStorage(rec);
+                const memRec = this.hydrateRecord({
+                    ...storedRec,
+                    moves: Array.isArray(storedRec.moves) ? storedRec.moves.map((m) => (m ? { ...m } : m)) : []
+                });
+                const idx = this._cachedList.findIndex(g => g.id === memRec.id);
+                if (idx !== -1) this._cachedList[idx] = memRec;
+                else this._cachedList.unshift(memRec);
                 this._cachedList.sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
+                if (this._cachedList.length > this.MAX_SAVED_GAMES) {
+                    this._cachedList.length = this.MAX_SAVED_GAMES;
+                }
                 this.refreshSessionUI();
 
                 this.openDb((db) => {
                     if (db) {
                         try {
                             const tx = db.transaction(this.STORE, "readwrite");
-                            tx.objectStore(this.STORE).put(cleanRec);
+                            tx.objectStore(this.STORE).put(storedRec);
+                            if (rec._finalized) tx.oncomplete = () => this.pruneOldGames(db);
                         } catch (_) {}
                     } else {
                         try {
-                            const slim = this._cachedList.slice(0, 40);
+                            const slim = this._cachedList.slice(0, 25).map((g) => this.stripRecordForStorage(g));
                             localStorage.setItem(this.LS_KEY, JSON.stringify(slim));
                         } catch (_) {}
                     }
@@ -2998,31 +3159,38 @@
                 clearTimeout(this._saveTimer);
                 this._saveTimer = setTimeout(() => {
                     this.saveRecord(rec);
-                }, 350);
+                }, 1200);
             },
 
             loadAll(cb) {
                 this.openDb((db) => {
                     if (db) {
                         try {
-                            const req = db.transaction(this.STORE, "readonly").objectStore(this.STORE).getAll();
+                            const rows = [];
+                            const req = db.transaction(this.STORE, "readonly").objectStore(this.STORE).index("startedAt").openCursor(null, "prev");
                             req.onsuccess = (ev) => {
-                                const rows = Array.isArray(ev.target.result) ? ev.target.result : [];
-                                rows.sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
+                                const cur = ev.target.result;
+                                if (cur && rows.length < this.MAX_SAVED_GAMES) {
+                                    rows.push(this.hydrateRecord(cur.value));
+                                    cur.continue();
+                                    return;
+                                }
                                 this._cachedList = rows;
-                                cb(rows);
+                                this._allLoaded = true;
+                                if (cb) cb(rows);
                             };
-                            req.onerror = () => cb(this._cachedList || []);
+                            req.onerror = () => { if (cb) cb(this._cachedList || []); };
                         } catch (_) {
-                            cb(this._cachedList || []);
+                            if (cb) cb(this._cachedList || []);
                         }
                     } else {
                         try {
                             const raw = localStorage.getItem(this.LS_KEY);
                             const rows = raw ? JSON.parse(raw) : [];
-                            this._cachedList = Array.isArray(rows) ? rows : [];
+                            this._cachedList = Array.isArray(rows) ? rows.slice(0, this.MAX_SAVED_GAMES).map((r) => this.hydrateRecord(r)) : [];
                         } catch (_) {}
-                        cb(this._cachedList || []);
+                        this._allLoaded = true;
+                        if (cb) cb(this._cachedList || []);
                     }
                 });
             },
@@ -3195,7 +3363,7 @@
                 }
 
                 const engMode = settings.engineMode === "local" ? getActiveModelTitle() : `Cloud (${getCloudSourceLabel() || "Auto"})`;
-                const engTag = settings.humanMode
+                const engTag = isHumanModeActive()
                     ? `${engMode} · Human (${settings.humanPreset})`
                     : (settings.autoSkill ? `${engMode} · Auto-Skill` : `${engMode} · ${settings.engineFocus || "balanced"}`);
 
@@ -3599,7 +3767,7 @@
                     maxThinkW: wThinkCnt ? wMaxThink : null,
                     maxThinkB: bThinkCnt ? bMaxThink : null
                 };
-                rec.pgn = this.buildPgn(rec);
+                if (rec._finalized) rec.pgn = this.buildPgn(rec);
             },
 
             buildPgn(rec) {
@@ -4624,6 +4792,178 @@
             PIECE_SVGS,
             GameHistory
         });
+    });
+
+    // --- module: features/move-audio.js ---
+    __BC.define("features/move-audio.js", function (module, exports, require) {
+        const { state, settings } = require("core/state.js");
+        const { _pageWin, isPuzzlePage } = require("core/config.js");
+        const { ChessMini } = require("chess/chess-mini.js");
+
+        const PIECE_WORDS = {
+            K: "King",
+            Q: "Queen",
+            R: "Rook",
+            B: "Bishop",
+            N: "Knight"
+        };
+
+        const MoveAudio = {
+            _lastBestKey: "",
+            _lastPlayedKey: "",
+
+            getSynth() {
+                try {
+                    return _pageWin.speechSynthesis || (typeof window !== "undefined" ? window.speechSynthesis : null) || null;
+                } catch (_) {
+                    return null;
+                }
+            },
+
+            getUtteranceCtor() {
+                try {
+                    return _pageWin.SpeechSynthesisUtterance || (typeof window !== "undefined" ? window.SpeechSynthesisUtterance : null) || null;
+                } catch (_) {
+                    return null;
+                }
+            },
+
+            prime() {
+                const synth = this.getSynth();
+                const Utt = this.getUtteranceCtor();
+                if (!synth || !Utt) return;
+                try {
+                    if (synth.paused) synth.resume();
+                    const u = new Utt(" ");
+                    u.volume = 0;
+                    u.rate = 1.5;
+                    synth.speak(u);
+                } catch (_) {}
+            },
+
+            formatUciForSpeech(uci, fen = "") {
+                if (!uci || typeof uci !== "string" || uci.length < 4) return "";
+                let san = "";
+                if (fen) {
+                    try {
+                        const cm = new ChessMini(fen);
+                        san = cm.uciToSAN(uci) || "";
+                    } catch (_) {}
+                }
+                if (!san || san === uci) {
+                    const base = `${uci.slice(0, 2).toUpperCase()} to ${uci.slice(2, 4).toUpperCase()}`;
+                    if (uci.length > 4) {
+                        const pWord = PIECE_WORDS[uci[4].toUpperCase()] || uci[4].toUpperCase();
+                        return `${base}, promotes to ${pWord}`;
+                    }
+                    return base;
+                }
+                return this.formatSanForSpeech(san);
+            },
+
+            formatSanForSpeech(rawSan) {
+                if (!rawSan || typeof rawSan !== "string") return "";
+                let s = rawSan.trim().replace(/[!?]+$/g, "");
+                let suffix = "";
+                if (s.endsWith("#")) {
+                    suffix = ", checkmate";
+                    s = s.slice(0, -1);
+                } else if (s.endsWith("+")) {
+                    suffix = ", check";
+                    s = s.slice(0, -1);
+                }
+                if (/^(O-O-O|0-0-0)$/i.test(s)) return "Castles queenside" + suffix;
+                if (/^(O-O|0-0)$/i.test(s)) return "Castles kingside" + suffix;
+
+                let promo = "";
+                const pm = s.match(/=([QRBN])$/i);
+                if (pm) {
+                    promo = `, promotes to ${PIECE_WORDS[pm[1].toUpperCase()] || pm[1]}`;
+                    s = s.slice(0, -2);
+                }
+
+                const pmMatch = s.match(/^([KQRBN])([a-h]?[1-8]?)(x?)([a-h][1-8])$/);
+                if (pmMatch) {
+                    const [, piece, disambig, cap, dest] = pmMatch;
+                    const pWord = PIECE_WORDS[piece];
+                    const disPart = disambig ? ` ${disambig === "a" ? "A" : disambig}` : "";
+                    const actPart = cap ? " takes " : (disambig ? " to " : " ");
+                    return `${pWord}${disPart}${actPart}${dest}${promo}${suffix}`.replace(/\s+/g, " ").trim();
+                }
+
+                const isCapture = s.includes("x");
+                s = s.replace(/x/g, " takes ");
+
+                const first = s[0];
+                if (PIECE_WORDS[first]) {
+                    s = `${PIECE_WORDS[first]} ${s.slice(1)}`;
+                } else if (first === "a" && isCapture) {
+                    s = "A" + s.slice(1);
+                }
+
+                s = s.replace(/\s+/g, " ").trim();
+                return s + promo + suffix;
+            },
+
+            speak(text, opts = {}) {
+                if (!text) return false;
+                const synth = this.getSynth();
+                const Utt = this.getUtteranceCtor();
+                if (!synth || !Utt) return false;
+                try {
+                    if (opts.cancel !== false) synth.cancel();
+                    if (synth.paused) synth.resume();
+                    const u = new Utt(String(text));
+                    u.lang = "en-US";
+                    const rate = Number(settings.moveAudioRate);
+                    u.rate = Number.isFinite(rate) ? Math.max(0.7, Math.min(1.6, rate)) : 1.0;
+                    const vol = Number(settings.moveAudioVolume);
+                    u.volume = Number.isFinite(vol) ? Math.max(0.1, Math.min(1.0, vol)) : 0.9;
+                    synth.speak(u);
+                    return true;
+                } catch (_) {
+                    return false;
+                }
+            },
+
+            speakBest(uci, fen) {
+                if (!settings.moveAudio) return;
+                const mode = settings.moveAudioMode || "best";
+                if (mode !== "best" && mode !== "both") return;
+                const key = `${fen || ""}|${uci || ""}`;
+                if (!uci || key === this._lastBestKey) return;
+                this._lastBestKey = key;
+                const phrase = this.formatUciForSpeech(uci, fen);
+                if (phrase) this.speak(phrase, { cancel: mode !== "both" });
+            },
+
+            speakPlayed(prevFen, uci) {
+                if (!settings.moveAudio || isPuzzlePage()) return;
+                const mode = settings.moveAudioMode || "best";
+                if (mode !== "played" && mode !== "both") return;
+                const key = `${prevFen || ""}|${uci || ""}`;
+                if (!uci || key === this._lastPlayedKey) return;
+                this._lastPlayedKey = key;
+                const phrase = this.formatUciForSpeech(uci, prevFen);
+                if (phrase) this.speak(phrase, { cancel: mode !== "both" });
+            },
+
+            test() {
+                this.speak("Knight takes f3, check");
+            },
+
+            resetKeys() {
+                this._lastBestKey = "";
+                this._lastPlayedKey = "";
+            },
+
+            stop() {
+                const synth = this.getSynth();
+                try { synth?.cancel?.(); } catch (_) {}
+            }
+        };
+
+        Object.assign(exports, { MoveAudio });
     });
 
 })();

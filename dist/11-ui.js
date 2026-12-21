@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.8 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v17.7.0 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -66,7 +66,9 @@
     min-width: min({{MIN_W}}px, calc(100vw - 16px));
     max-width: calc(100vw - 16px);
     min-height: min(300px, calc(100vh - 16px));
+    min-height: min(300px, calc(100dvh - 16px));
     max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - 16px);
     background: var(--bot-bg);
     border: 1px solid var(--bot-b);
     color: var(--bot-t);
@@ -89,14 +91,19 @@
     user-select: none !important;
     transition: none !important;
 }
+#enginePanel.sf-resizing #panelContent {
+    pointer-events: none;
+}
 .sf-panel-resize-layer {
     position: absolute;
     inset: 0;
     pointer-events: none;
     z-index: 25;
 }
-#enginePanel.minified .sf-panel-resize-layer {
+#enginePanel.minified .sf-panel-resize-layer,
+#enginePanel.minified .sf-panel-resize-handle {
     display: none !important;
+    pointer-events: none !important;
 }
 .sf-panel-resize-handle {
     position: absolute;
@@ -121,22 +128,22 @@
     outline: 2px solid var(--adv-accent, #58a6ff);
     outline-offset: -2px;
 }
-.sf-panel-resize-handle[data-resize="n"]  { top: 0; left: 14px; right: 14px; height: 7px; cursor: ns-resize; }
-.sf-panel-resize-handle[data-resize="s"]  { bottom: 0; left: 14px; right: 14px; height: 7px; cursor: ns-resize; }
-.sf-panel-resize-handle[data-resize="e"]  { right: 0; top: 14px; bottom: 14px; width: 7px; cursor: ew-resize; }
-.sf-panel-resize-handle[data-resize="w"]  { left: 0; top: 14px; bottom: 14px; width: 7px; cursor: ew-resize; }
-.sf-panel-resize-handle[data-resize="ne"] { top: 0; right: 0; width: 14px; height: 14px; cursor: nesw-resize; }
-.sf-panel-resize-handle[data-resize="nw"] { top: 0; left: 0; width: 14px; height: 14px; cursor: nwse-resize; }
+.sf-panel-resize-handle[data-resize="n"]  { top: 0; left: 14px; right: 14px; height: 5px; cursor: ns-resize; }
+.sf-panel-resize-handle[data-resize="s"]  { bottom: 0; left: 14px; right: 14px; height: 6px; cursor: ns-resize; }
+.sf-panel-resize-handle[data-resize="e"]  { right: 0; top: 14px; bottom: 14px; width: 6px; cursor: ew-resize; }
+.sf-panel-resize-handle[data-resize="w"]  { left: 0; top: 14px; bottom: 14px; width: 6px; cursor: ew-resize; }
+.sf-panel-resize-handle[data-resize="ne"] { top: 0; right: 0; width: 12px; height: 12px; cursor: nesw-resize; }
+.sf-panel-resize-handle[data-resize="nw"] { top: 0; left: 0; width: 12px; height: 12px; cursor: nwse-resize; }
 .sf-panel-resize-handle[data-resize="se"] {
     bottom: 0;
     right: 0;
     width: 14px;
     height: 14px;
     cursor: nwse-resize;
-    opacity: 0.45;
-    background: linear-gradient(135deg, transparent 52%, rgba(255,255,255,0.35) 52%, rgba(255,255,255,0.35) 62%, transparent 62%, transparent 74%, rgba(255,255,255,0.35) 74%, rgba(255,255,255,0.35) 84%, transparent 84%) !important;
+    opacity: 0.55;
+    background: linear-gradient(135deg, transparent 52%, rgba(255,255,255,0.4) 52%, rgba(255,255,255,0.4) 62%, transparent 62%, transparent 74%, rgba(255,255,255,0.4) 74%, rgba(255,255,255,0.4) 84%, transparent 84%) !important;
 }
-.sf-panel-resize-handle[data-resize="sw"] { bottom: 0; left: 0; width: 14px; height: 14px; cursor: nesw-resize; }
+.sf-panel-resize-handle[data-resize="sw"] { bottom: 0; left: 0; width: 12px; height: 12px; cursor: nesw-resize; }
 
 
 #enginePanel.ui-hidden {
@@ -155,12 +162,16 @@
 #enginePanel[data-compact="true"] .sect { padding-top: 5px; }
 #enginePanel[data-compact="true"] input, #enginePanel[data-compact="true"] select { height: 22px; font-size: 11px; }
 #enginePanel.minified {
-    width: auto !important;
-    height: 36px !important;
+    /* A compact panel has its own fixed, viewport-safe geometry. Explicit
+       dimensions prevent fixed-position intrinsic sizing from collapsing it. */
+    container-type: normal !important;
+    width: min(320px, calc(100vw - 16px)) !important;
+    min-width: min(260px, calc(100vw - 16px)) !important;
+    max-width: calc(100vw - 16px) !important;
+    height: 42px !important;
+    min-height: 42px !important;
+    max-height: 42px !important;
     resize: none !important;
-    min-height: 0 !important;
-    min-width: 0 !important;
-    max-width: min(94vw, 480px) !important;
     overflow: hidden !important;
     background: var(--bot-bg) !important;
     border: 1px solid var(--bot-b) !important;
@@ -190,6 +201,20 @@
 }
 #enginePanel.minified #miniHud {
     display: flex !important;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+    gap: 6px;
+}
+#enginePanel.minified #miniHud > :not(#hudAdv) {
+    flex: 0 0 auto;
+}
+#enginePanel.minified #hudAdv {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none;
 }
 #hudIcon {
     width: 20px;
@@ -263,7 +288,7 @@
     background: linear-gradient(180deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0.01) 100%);
     border-bottom: 1px solid var(--bot-b);
     color: var(--bot-t);
-    padding: 4px 10px;
+    padding: 7px 12px 6px 12px;
     font-weight: 600;
     font-size: 12.5px;
     letter-spacing: 0.03em;
@@ -346,7 +371,8 @@
 #minBtn:hover { background: rgba(255,255,255,0.18); }
 
 #panelContent {
-    padding: 10px 13px;
+    padding: 10px 8px 10px 12px;
+    margin-right: 6px;
     display: block;
     overflow-y: auto;
     overflow-x: hidden;
@@ -528,6 +554,16 @@ input[type=range]::-webkit-slider-thumb {
     border: 1px solid rgba(0,0,0,0.4);
     box-shadow: 0 1px 4px rgba(0,0,0,0.4);
 }
+input[type=range]::-moz-range-track {
+    width: 100%; height: 4px; cursor: pointer;
+    background: rgba(255,255,255,0.12); border-radius: 2px; border: none;
+}
+input[type=range]::-moz-range-thumb {
+    height: 14px; width: 14px; border-radius: 50%;
+    background: var(--bot-p); cursor: pointer;
+    border: 1px solid rgba(0,0,0,0.4);
+    box-shadow: 0 1px 4px rgba(0,0,0,0.4);
+}
 
 button {
     background: var(--bot-p);
@@ -621,12 +657,30 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 }
 .vis-swatch svg { width: 11px; height: 11px; display: block; }
 .seg-compact .seg-btn { font-size: 10.5px; padding: 4px 6px; }
-#advUiModal { width: min(440px, 94vw); }
-#musicModal { width: min(456px, 94vw); }
-#historyModal { width: min(640px, 95vw); max-height: 90vh; }
-#replayModal { width: min(920px, 96vw); max-height: 92vh; }
+#advUiModal { width: min(440px, calc(100vw - 16px)); }
+#musicModal { width: min(456px, calc(100vw - 16px)); }
+#studioModal { width: min(540px, calc(100vw - 16px)); max-height: 90vh; max-height: 90dvh; }
+#hideItemsModal { width: min(460px, calc(100vw - 16px)); max-height: 86vh; max-height: 86dvh; }
+#historyModal { width: min(640px, calc(100vw - 16px)); max-height: 90vh; max-height: 90dvh; }
+#replayModal { width: min(920px, calc(100vw - 16px)); max-height: 92vh; max-height: 92dvh; }
 #replayModalOv { z-index: 10005; }
-.gh-list { display: flex; flex-direction: column; gap: 7px; max-height: 58vh; overflow-y: auto; padding-right: 2px; contain: layout style; }
+.human-sub-wrap { display: flex; flex-direction: column; gap: 5px; padding: 6px 8px; border-radius: 8px; background: var(--bot-card-bg); border: 1px solid var(--bot-card-b); }
+.studio-adv-details { border-top: 1px solid var(--bot-b); padding-top: 6px; }
+.studio-adv-details.vis-card { border-top: 1px solid var(--bot-card-b); padding-top: 8px; }
+.studio-adv-details > summary { cursor: pointer; font-size: 11px; font-weight: 700; color: var(--bot-t-sec); user-select: none; padding: 3px 0; list-style: none; display: flex; align-items: center; justify-content: space-between; }
+.studio-adv-details > summary::-webkit-details-marker { display: none; }
+.studio-adv-details > summary::after { content: "▾"; font-size: 11px; transition: transform 0.15s ease; }
+.studio-adv-details[open] > summary::after { transform: rotate(180deg); }
+.studio-adv-body { display: flex; flex-direction: column; gap: 7px; padding-top: 6px; }
+.hide-items-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.autoskill-nums-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.op-player-controls { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+.local-asset-row { display: flex; justify-content: space-between; align-items: center; gap: 6px 8px; flex-wrap: wrap; padding: 7px 10px; background: var(--bot-input-bg); border: 1px solid var(--bot-b); border-radius: 6px; }
+.local-asset-val { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--bot-t-sec); font-size: 11px; overflow-wrap: anywhere; }
+.local-btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.music-status-vol-row { display: flex; align-items: center; justify-content: space-between; gap: 6px 8px; margin-top: 2px; flex-wrap: wrap; }
+.music-vol-wrap { display: flex; align-items: center; gap: 5px; width: 135px; flex-shrink: 0; }
+.gh-list { display: flex; flex-direction: column; gap: 7px; max-height: 58vh; max-height: 58dvh; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding-right: 2px; contain: layout style; }
 .gh-card {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
     padding: 9px 11px; border-radius: 9px; cursor: pointer;
@@ -1333,15 +1387,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 @media (pointer: coarse), (max-width: 640px) {
     .gv-card input:checked + .switch-pill::after { transform: translateX(16px); }
 }
-.gv-card input:checked + .switch-pill { background: var(--bot-p); }
-.gv-card input:checked + .switch-pill::after { transform: translateX(14px); }
-[data-ui="advanced"] .gv-card input:checked + .switch-pill {
-    background: var(--adv-accent, #58a6ff);
-    box-shadow: 0 0 calc(10px * var(--adv-glow, 0.55)) rgba(var(--adv-accent-rgb, 88, 166, 255), 0.55);
-}
-@media (pointer: coarse), (max-width: 640px) {
-    .gv-card input:checked + .switch-pill::after { transform: translateX(16px); }
-}
 .gv-badge {
     width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0;
     display: inline-flex; align-items: center; justify-content: center;
@@ -1464,6 +1509,20 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     display: flex;
     flex-direction: column;
     gap: 8px;
+}
+#enginePanel[data-narrow="true"] .row {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+}
+#enginePanel[data-narrow="true"] .row > label,
+#enginePanel[data-narrow="true"] .switch-row > span:first-child {
+    min-width: 0;
+    overflow-wrap: break-word;
+}
+#enginePanel[data-narrow="true"] .row > select,
+#enginePanel[data-narrow="true"] .row > button,
+#enginePanel[data-narrow="true"] .row > .seg-control {
+    max-width: 100%;
 }
 #enginePanel[data-mode="puzzle"][data-layout] .game-only-ctrl,
 #enginePanel[data-mode="puzzle"][data-layout] #heroGrid,
@@ -1729,10 +1788,23 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 }
 .slider-group { display: flex; align-items: center; gap: 8px; flex: 1; }
 .slider-group span { font-size: 11px; color: var(--bot-t-sec); min-width: 14px; }
+.modal-overlay {
+    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+}
+.op-list, .rp-mv-list, #musicQueueList, #gradeBreakdown {
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+}
+@media (max-width: 720px) {
+    .rp-mv-list { max-height: 220px; }
+    .rp-eval-wrap { width: 16px; }
+    .rp-ctrl-bar { justify-content: center; }
+}
 @media (max-width: 640px) {
     #enginePanel:not(.minified) {
         max-width: calc(100vw - 16px) !important;
         max-height: calc(100dvh - 16px) !important;
+        border-radius: 16px;
     }
     #enginePanel[data-layout="double"] #heroGrid,
     #enginePanel[data-layout="double"] #panelGrid,
@@ -1743,47 +1815,98 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     }
     #enginePanel.minified {
         max-width: calc(100vw - 16px) !important;
+        height: 42px !important;
+        min-height: 42px !important;
+        max-height: 42px !important;
     }
+    #miniHud {
+        overflow: hidden;
+        min-width: 0;
+        max-width: 100%;
+        gap: 5px;
+    }
+    #hudChevron { width: 24px; height: 24px; }
+    #panelHeader {
+        padding: 10px 12px 7px 12px;
+        gap: 5px 6px;
+    }
+    #panelContent {
+        padding: 10px 16px 14px 16px;
+        margin-right: 0;
+        scrollbar-gutter: auto;
+    }
+    .row { flex-wrap: wrap; gap: 4px 8px; }
+    .row > label, .switch-row > span:first-child { min-width: 0; overflow-wrap: break-word; }
+    .row > select, .row > button, .row > .seg-control, .local-srv-inp { max-width: 100%; }
     .modal-overlay {
-        padding: 8px;
+        height: 100vh;
         height: 100dvh;
     }
-    .modal-window, #modal.modal-two-col, #localModal, #advUiModal {
-        width: min(440px, calc(100vw - 16px)) !important;
+    .modal-window, #modal.modal-two-col, #localModal, #advUiModal, #studioModal, #openingsModal, #hideItemsModal, #gradeVariantsModal, #historyModal, #musicModal {
+        width: min(460px, calc(100vw - 16px)) !important;
         max-height: 90dvh !important;
     }
+    #replayModal {
+        width: calc(100vw - 16px) !important;
+        max-height: 92dvh !important;
+    }
+    .modal-body { padding: 12px; }
     #tallyPanel {
-        width: min(290px, calc(100vw - 16px)) !important;
+        width: min(300px, calc(100vw - 16px)) !important;
         min-width: 220px !important;
         max-width: calc(100vw - 16px) !important;
         max-height: calc(100dvh - 16px) !important;
     }
     #discordToast {
-        right: 8px;
-        bottom: 8px;
+        right: max(8px, env(safe-area-inset-right));
+        bottom: max(8px, env(safe-area-inset-bottom));
         width: min(304px, calc(100vw - 16px));
     }
 }
+@media (max-width: 480px) {
+    .hide-items-grid { grid-template-columns: minmax(0, 1fr); }
+    .skin-row { grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); }
+    #panelHeader .icon-hdr-btn { min-width: 28px; height: 28px; padding: 0 5px !important; font-size: 10px; }
+    #segPzSpeed, #rowPanelLayout .seg-control, #segMenuAnim, #segRematchMode { width: 100% !important; }
+    #studioModal .row > select, #modal .row > select, .local-srv-inp { width: 100% !important; }
+    .music-vol-wrap { width: 100%; }
+}
+@media (max-width: 420px) {
+    .ver-badge { display: none; }
+    .hud-adv { max-width: 82px; }
+}
+@media (max-width: 340px) {
+    #langList { grid-template-columns: minmax(0, 1fr); }
+}
 @media (pointer: coarse), (max-width: 640px) {
     #enginePanel, #tallyPanel { resize: none !important; }
-    .sf-panel-resize-handle[data-resize="n"],
-    .sf-panel-resize-handle[data-resize="s"] { height: 12px; left: 22px; right: 22px; }
+    #panelHeader { padding: 10px 14px 7px 14px; }
+    #panelContent { padding: 10px 16px 14px 16px; margin-right: 0; scrollbar-gutter: auto; }
+    .sf-panel-resize-handle[data-resize="n"] { height: 7px; left: 20px; right: 20px; }
+    .sf-panel-resize-handle[data-resize="s"] { height: 10px; left: 22px; right: 22px; }
     .sf-panel-resize-handle[data-resize="e"],
-    .sf-panel-resize-handle[data-resize="w"] { width: 12px; top: 22px; bottom: 22px; }
+    .sf-panel-resize-handle[data-resize="w"] { width: 8px; top: 20px; bottom: 20px; }
     .sf-panel-resize-handle[data-resize="ne"],
-    .sf-panel-resize-handle[data-resize="nw"],
+    .sf-panel-resize-handle[data-resize="nw"] { width: 14px; height: 14px; }
     .sf-panel-resize-handle[data-resize="se"],
-    .sf-panel-resize-handle[data-resize="sw"] { width: 22px; height: 22px; }
-    .row, .switch-row { min-height: 34px !important; }
-    button { min-height: 32px; }
-    .icon-hdr-btn { min-width: 32px; height: 28px; }
+    .sf-panel-resize-handle[data-resize="sw"] { width: 20px; height: 20px; }
+    .row, .switch-row { min-height: 36px !important; }
+    .btn-action-primary, .btn-action-secondary, .lang-item, .music-ctrl-btn, .music-play-btn { min-height: 34px; }
+    .icon-hdr-btn { min-width: 30px; height: 28px; }
     #minBtn { width: 28px; height: 28px; }
+    .modal-close-btn { width: 30px; height: 30px; }
+    .seg-btn { min-height: 28px; }
     .switch-pill { width: 36px; height: 20px; border-radius: 10px; }
     .switch-pill::after { width: 16px; height: 16px; }
     .switch-row input:checked + .switch-pill::after { transform: translateX(16px); }
     input[type=range] { height: 24px; }
     input[type=range]::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -8px; }
+    input[type=range]::-moz-range-thumb { width: 20px; height: 20px; }
     .dual-dot { width: 18px; height: 18px; }
+}
+@media (pointer: coarse) and (max-width: 640px) {
+    input[type="text"], input[type="number"], select, textarea { font-size: 16px !important; min-height: 32px; }
+    input[type="number"] { min-width: 58px; }
 }
 `;
     });
@@ -1826,7 +1949,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const style = renderStyles({ settings, savedW, savedH, initSize, reportGeom });
             return `
         <style>${style}</style>
-        <div id="enginePanel" data-layout="${initLayout}" data-compact="${settings.compactMode ? "true" : "false"}" data-tab="${state.activeMainTab || "engine"}" data-mode="${isPuzzlePage() ? "puzzle" : "game"}" class="${isMini ? "minified" : ""}${state.uiVisible ? "" : " ui-hidden"}">
+        <div id="enginePanel" data-layout="${initLayout}" data-compact="${settings.compactMode ? "true" : "false"}" data-tab="${state.activeMainTab || "engine"}" data-mode="${isPuzzlePage() ? "puzzle" : "game"}" class="${isMini ? "minified" : ""}${(!state.uiVisible && settings.streamerHideTargets?.panel !== false) ? " ui-hidden" : ""}">
             <div id="miniHud" data-i18n-title="miniHud" title="Drag to move · Click to expand">
                 <span id="hudIcon">${STOCKFISH_ICON}</span>
                 <span id="hudScore" class="score-pill">0.0</span>
@@ -1898,6 +2021,37 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         <span class="switch-pill"></span>
                     </label>
                     <div id="clockDisplay" class="game-only-ctrl" style="display:none; font-size:11px; color:#58a6ff; font-family:monospace; font-variant-numeric:tabular-nums; text-align:right; height:16px; line-height:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${t("clockDetecting")}</div>
+                    <div id="rowHumanSubWrap" class="human-sub-wrap game-only-ctrl" style="display:${settings.autoTimeMgmt ? "flex" : "none"};">
+                        <label class="switch-row" data-i18n-title="humanMode">
+                            <span data-i18n="humanMode">Humanized Mode</span>
+                            <input type="checkbox" id="chkHumanMode" ${settings.humanMode ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <div class="row" id="rowHumanPreset" style="display:${settings.humanMode ? "flex" : "none"};" data-i18n-title="humanPreset">
+                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="humanProfile">Human Profile</label>
+                            <select id="selHumanPreset" style="width:142px; font-size:11.5px;">
+                                <option value="beginner" ${settings.humanPreset==="beginner"?"selected":""}>Beginner (~600)</option>
+                                <option value="novice" ${settings.humanPreset==="novice"?"selected":""}>Novice (~950)</option>
+                                <option value="casual" ${settings.humanPreset==="casual"?"selected":""}>Casual (~1250)</option>
+                                <option value="intermediate" ${settings.humanPreset==="intermediate"?"selected":""}>Intermediate (~1500)</option>
+                                <option value="club" ${settings.humanPreset==="club"?"selected":""}>Club (~1750)</option>
+                                <option value="expert" ${settings.humanPreset==="expert"?"selected":""}>Expert (~2050)</option>
+                                <option value="master" ${settings.humanPreset==="master"?"selected":""}>Master (~2350)</option>
+                                <option value="tal" ${settings.humanPreset==="tal"?"selected":""}>Tal (Sac Attack)</option>
+                                <option value="hikaru" ${settings.humanPreset==="hikaru"?"selected":""}>Hikaru (Blitz GM)</option>
+                                <option value="gm" ${settings.humanPreset==="gm"?"selected":""}>GM (~2650)</option>
+                                <option value="stealth" ${settings.humanPreset==="stealth"?"selected":""}>Stealth (Max Win)</option>
+                            </select>
+                        </div>
+                        <div id="lblHumanNote" style="display:none; font-size:10.5px; color:#58a6ff; text-align:right;"></div>
+                        <div class="row" id="rowHumanTiming" style="display:${settings.humanMode ? "flex" : "none"};" data-i18n-title="humanTiming">
+                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="humanTimingLbl">Timing Mode</label>
+                            <div class="seg-control seg-compact" id="segHumanTiming" style="width:144px;">
+                                <button type="button" class="seg-btn ${(settings.humanTimingMode||"auto")!=="custom"?"active":""}" data-htime="auto" data-i18n="htAuto" style="font-size:10px;">Auto</button>
+                                <button type="button" class="seg-btn ${settings.humanTimingMode==="custom"?"active":""}" data-htime="custom" data-i18n="htCustom" style="font-size:10px;">Custom</button>
+                            </div>
+                        </div>
+                    </div>
                     <div class="row game-only-ctrl" id="rowDepth" data-i18n-title="depth">
                         <label><span data-i18n="searchDepth">Search Depth</span> <span style="color:var(--bot-t-sec); font-size:11px;">(max <span id="lblMaxDepth">25</span>)</span></label>
                         <input type="number" id="inpDepth" min="1" max="25" value="${settings.depth}">
@@ -1910,7 +2064,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     </label>
                     <div class="row game-only-ctrl" id="rowOpeningsBtn" data-i18n-title="openingsBtn">
                         <label data-i18n="openingsLbl">Openings</label>
-                        <button type="button" id="btnOpenings" class="btn-action-secondary" style="width:146px; height:26px; font-size:11px; padding:0 8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">All On (84)</button>
+                        <button type="button" id="btnOpenings" class="btn-action-secondary" style="width:146px; height:26px; font-size:11px; padding:0 8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">All On (86)</button>
                     </div>
 
                     <div class="game-only-ctrl" id="wrapGameEngineExtras" style="display:flex; flex-direction:column; gap:var(--bot-gap, 7px);">
@@ -1951,15 +2105,15 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     </label>
                     <div id="rowAutoSkillOpts" style="display:${settings.autoSkill ? "flex" : "none"}; flex-direction:column; gap:4px; padding:5px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
                         <div id="lblAutoSkillMode" style="font-size:10.5px; color:#58a6ff; font-weight:600;"></div>
-                        <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+                        <div class="autoskill-nums-row">
                             <div style="display:flex; align-items:center; gap:4px;">
                                 <span style="font-size:10.5px; color:var(--bot-t-sec);" data-i18n="autoSkillAvg">Average</span>
-                                <input type="number" id="inpAutoSkillAvg" min="600" max="3190" step="10" value="${settings.autoSkillAvg}" style="width:48px; height:22px; padding:1px 3px; font-size:11px;">
+                                <input type="number" id="inpAutoSkillAvg" min="600" max="3190" step="10" value="${settings.autoSkillAvg}" style="width:52px; height:22px; padding:1px 3px; font-size:11px;">
                             </div>
                             <div style="display:flex; align-items:center; gap:3px;">
-                                <input type="number" id="inpAutoSkillMin" min="600" max="3190" step="10" value="${settings.autoSkillMin}" style="width:46px; height:22px; padding:1px 3px; font-size:11px;">
+                                <input type="number" id="inpAutoSkillMin" min="600" max="3190" step="10" value="${settings.autoSkillMin}" style="width:50px; height:22px; padding:1px 3px; font-size:11px;">
                                 <span style="color:var(--bot-t-sec); font-size:10px;">–</span>
-                                <input type="number" id="inpAutoSkillMax" min="600" max="3190" step="10" value="${settings.autoSkillMax}" style="width:46px; height:22px; padding:1px 3px; font-size:11px;">
+                                <input type="number" id="inpAutoSkillMax" min="600" max="3190" step="10" value="${settings.autoSkillMax}" style="width:50px; height:22px; padding:1px 3px; font-size:11px;">
                             </div>
                         </div>
                         <div style="display:flex; align-items:center; gap:7px;">
@@ -1977,11 +2131,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         </div>
                     </div>
                     </div>
-                    <label class="switch-row game-only-ctrl" id="chkSilentRow" data-i18n-title="silent">
-                        <span data-i18n="silentMode">Silent Mode</span>
-                        <input type="checkbox" id="chkSilent" ${settings.silentMode ? "checked" : ""}>
-                        <span class="switch-pill"></span>
-                    </label>
                     <label class="switch-row game-only-ctrl" id="chkEvalBarRow" data-i18n-title="evalBar">
                         <span data-i18n="evalBar">Evaluation Bar</span>
                         <input type="checkbox" id="chkEvalBar" ${settings.showEvalBar ? "checked" : ""}>
@@ -1989,19 +2138,32 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     </label>
                     <div class="row" id="rowUiKeybind" data-i18n-title="uiKey">
                         <label data-i18n="toggleUiKey">Toggle UI Key</label>
-                        <button id="btnUiKeybind" style="width:90px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.uiKeybind || "None"}</button>
+                        <button id="btnUiKeybind" style="width:90px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.uiKeybind || "Alt+H"}</button>
                     </div>
-                    <label class="switch-row game-only-ctrl" id="chkStreamerRow" data-i18n-title="streamer">
+                    <label class="switch-row" id="chkStreamerRow" data-i18n-title="streamer">
                         <span data-i18n="streamerMode">Streamer Mode</span>
                         <input type="checkbox" id="chkStreamer" ${settings.streamerMode ? "checked" : ""}>
                         <span class="switch-pill"></span>
                     </label>
-                    <div id="rowStreamerOpts" class="game-only-ctrl" style="display:${settings.streamerMode ? "flex" : "none"}; flex-direction:column; gap:5px; padding:7px 9px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
-                        <div class="row" data-i18n-title="streamerStyle">
+                    <div id="rowStreamerOpts" style="display:${settings.streamerMode ? "flex" : "none"}; flex-direction:column; gap:5px; padding:7px 9px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                        <div class="row game-only-ctrl" id="rowStreamerStyle" data-i18n-title="streamerStyle">
                             <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="streamerStyle">Privacy Style</label>
-                            <select id="selStreamerStyle" style="width:118px; font-size:11.5px;">
+                            <select id="selStreamerStyle" style="width:128px; font-size:11.5px;">
                                 <option value="blur" data-i18n="streamerBlur" ${settings.streamerStyle!=="hide"?"selected":""}>Blur</option>
                                 <option value="hide" data-i18n="streamerHide" ${settings.streamerStyle==="hide"?"selected":""}>Hide</option>
+                            </select>
+                        </div>
+                        <div class="row game-only-ctrl" id="rowStreamerMouse" data-i18n-title="streamerMouse">
+                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="streamerMouseLbl">Realistic Mouse</label>
+                            <select id="selStreamerMouse" style="width:128px; font-size:11.5px;">
+                                <option value="custom" data-i18n="stMouseCustom" ${(settings.streamerMousePreset||"custom")==="custom"?"selected":""}>Custom</option>
+                                <option value="win11" ${settings.streamerMousePreset==="win11"?"selected":""}>Windows 11</option>
+                                <option value="win_dark" ${settings.streamerMousePreset==="win_dark"?"selected":""}>Windows Dark</option>
+                                <option value="macos" ${settings.streamerMousePreset==="macos"?"selected":""}>macOS Pointer</option>
+                                <option value="macos_light" ${settings.streamerMousePreset==="macos_light"?"selected":""}>macOS Light</option>
+                                <option value="linux_adwaita" ${settings.streamerMousePreset==="linux_adwaita"?"selected":""}>Linux (Adwaita)</option>
+                                <option value="chromeos" ${settings.streamerMousePreset==="chromeos"?"selected":""}>ChromeOS</option>
+                                <option value="stealth_sys" ${settings.streamerMousePreset==="stealth_sys"?"selected":""}>System Invisible</option>
                             </select>
                         </div>
                         <label class="switch-row" data-i18n-title="streamerOverlays">
@@ -2009,7 +2171,42 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <input type="checkbox" id="chkStreamerOverlays" ${settings.streamerHideOverlays ? "checked" : ""}>
                             <span class="switch-pill"></span>
                         </label>
-                        <button type="button" id="btnStreamerHideUI" class="btn-action-secondary" style="height:26px; font-size:11px;" data-i18n="streamerHideUi" data-i18n-title="streamerHideUi">Hide Panel (Alt+H to show)</button>
+                        <label class="switch-row" data-i18n-title="hideMainUi">
+                            <span style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="hideMainUiLbl">Hide Main UI</span>
+                            <input type="checkbox" id="chkHideMainUi" ${state.uiVisible ? "" : "checked"}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <button type="button" id="btnStreamerHideUI" class="btn-action-secondary" style="height:26px; font-size:11px;" data-i18n="streamerHideUiCfg" data-i18n-title="streamerHideUiCfg">Configure Hide UI &amp; Key...</button>
+                    </div>
+                    <label class="switch-row" id="rowMoveAudio" data-i18n-title="moveAudio">
+                        <span data-i18n="moveAudioLbl">Move Audio (TTS)</span>
+                        <input type="checkbox" id="chkMoveAudio" ${settings.moveAudio ? "checked" : ""}>
+                        <span class="switch-pill"></span>
+                    </label>
+                    <div id="rowMoveAudioOpts" style="display:${settings.moveAudio ? "flex" : "none"}; flex-direction:column; gap:5px; padding:7px 9px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                        <div class="row">
+                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="moveAudioModeLbl">Speak</label>
+                            <select id="selMoveAudioMode" style="width:128px; font-size:11.5px;">
+                                <option value="best" data-i18n="maModeBest" ${(settings.moveAudioMode||"best")==="best"?"selected":""}>Best Move</option>
+                                <option value="played" data-i18n="maModePlayed" ${settings.moveAudioMode==="played"?"selected":""}>Played Moves</option>
+                                <option value="both" data-i18n="maModeBoth" ${settings.moveAudioMode==="both"?"selected":""}>Both</option>
+                            </select>
+                        </div>
+                        <div class="row">
+                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="moveAudioRateLbl">Speed</label>
+                            <div class="slider-group">
+                                <input type="range" id="inpMoveAudioRate" min="0.7" max="1.6" step="0.1" value="${settings.moveAudioRate ?? 1.0}">
+                                <span id="lblMoveAudioRate" style="width:32px; text-align:right; font-family:monospace;">${Number(settings.moveAudioRate ?? 1.0).toFixed(1)}x</span>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="stVol">Volume</label>
+                            <div class="slider-group">
+                                <input type="range" id="inpMoveAudioVol" min="0.1" max="1.0" step="0.05" value="${settings.moveAudioVolume ?? 0.9}">
+                                <span id="lblMoveAudioVol" style="width:34px; text-align:right; font-family:monospace;">${Math.round((settings.moveAudioVolume ?? 0.9) * 100)}%</span>
+                            </div>
+                        </div>
+                        <button type="button" id="btnMoveAudioTest" class="btn-action-secondary" style="height:26px; font-size:11px;" data-i18n="moveAudioTest">Test Voice</button>
                     </div>
                 </div>
 
@@ -2047,11 +2244,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="targetRatingShort">Target Rating</label>
                             <input type="number" id="inpPzStopRating" min="400" max="5000" step="10" value="${settings.pzStopRating ?? 3999}" style="width:64px;">
                         </div>
-                        <label class="switch-row" data-i18n-title="silent">
-                            <span data-i18n="silentMode">Silent Mode</span>
-                            <input type="checkbox" id="chkPzSilent" ${settings.pzSilentMode ? "checked" : ""}>
-                            <span class="switch-pill"></span>
-                        </label>
                         <label class="switch-row" id="rowPzQueue" style="display:${isMultiplayerPuzzlePage() ? "flex" : "none"};" data-i18n-title="autoQueue">
                             <span data-i18n="autoQueue">Auto-Queue</span>
                             <input type="checkbox" id="chkPzQueue" ${settings.autoQueue ? "checked" : ""}>
@@ -2163,35 +2355,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <input type="checkbox" id="chkHover" ${settings.autoHover ? "checked" : ""}>
                             <span class="switch-pill"></span>
                         </label>
-                        <label class="switch-row" data-i18n-title="humanMode">
-                            <span data-i18n="humanMode">Humanized Mode</span>
-                            <input type="checkbox" id="chkHumanMode" ${settings.humanMode ? "checked" : ""}>
-                            <span class="switch-pill"></span>
-                        </label>
-                        <div class="row" id="rowHumanPreset" style="display:${settings.humanMode ? "flex" : "none"};" data-i18n-title="humanPreset">
-                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="humanProfile">Human Profile</label>
-                            <select id="selHumanPreset" style="width:142px; font-size:11.5px;">
-                                <option value="beginner" ${settings.humanPreset==="beginner"?"selected":""}>Beginner (~600)</option>
-                                <option value="novice" ${settings.humanPreset==="novice"?"selected":""}>Novice (~950)</option>
-                                <option value="casual" ${settings.humanPreset==="casual"?"selected":""}>Casual (~1250)</option>
-                                <option value="intermediate" ${settings.humanPreset==="intermediate"?"selected":""}>Intermediate (~1500)</option>
-                                <option value="club" ${settings.humanPreset==="club"?"selected":""}>Club (~1750)</option>
-                                <option value="expert" ${settings.humanPreset==="expert"?"selected":""}>Expert (~2050)</option>
-                                <option value="master" ${settings.humanPreset==="master"?"selected":""}>Master (~2350)</option>
-                                <option value="tal" ${settings.humanPreset==="tal"?"selected":""}>Tal (Sac Attack)</option>
-                                <option value="hikaru" ${settings.humanPreset==="hikaru"?"selected":""}>Hikaru (Blitz GM)</option>
-                                <option value="gm" ${settings.humanPreset==="gm"?"selected":""}>GM (~2650)</option>
-                                <option value="stealth" ${settings.humanPreset==="stealth"?"selected":""}>Stealth (Max Win)</option>
-                            </select>
-                        </div>
-                        <div id="lblHumanNote" style="display:none; font-size:10.5px; color:#58a6ff; text-align:right;"></div>
-                        <div class="row" id="rowHumanTiming" style="display:${settings.humanMode ? "flex" : "none"};" data-i18n-title="humanTiming">
-                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="humanTimingLbl">Timing Mode</label>
-                            <div class="seg-control seg-compact" id="segHumanTiming" style="width:144px;">
-                                <button type="button" class="seg-btn ${(settings.humanTimingMode||"auto")!=="custom"?"active":""}" data-htime="auto" data-i18n="htAuto" style="font-size:10px;">Auto</button>
-                                <button type="button" class="seg-btn ${settings.humanTimingMode==="custom"?"active":""}" data-htime="custom" data-i18n="htCustom" style="font-size:10px;">Custom</button>
-                            </div>
-                        </div>
                         <label class="switch-row" id="rowScrambleMode" data-i18n-title="scrambleMode">
                             <span data-i18n="scrambleMode">Scramble Mode</span>
                             <input type="checkbox" id="chkScrambleMode" ${settings.scrambleMode ? "checked" : ""}>
@@ -2277,7 +2440,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <label data-i18n="manualMoveKey">Manual Move Key</label>
                             <button id="btnMoveKeybind" style="width:90px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.moveKeybind || "None"}</button>
                         </div>
-                        <div class="row" id="rowDelayWindow" style="display:${(!settings.humanMode || settings.humanTimingMode === "custom") ? "flex" : "none"};" data-i18n-title="delayWindow">
+                        <div class="row" id="rowDelayWindow" style="display:${(!(settings.autoTimeMgmt && settings.humanMode) || settings.humanTimingMode === "custom") ? "flex" : "none"};" data-i18n-title="delayWindow">
                             <label data-i18n="delayWindow">Delay Window (s)</label>
                             <div style="display:flex; align-items:center; gap:6px;">
                                 <input type="number" id="inpMin" style="width:52px;" min="0" max="180" value="${settings.minDelay}" step="0.1">
@@ -2400,9 +2563,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <button type="button" id="musicLoopBtn" class="music-ctrl-btn" data-i18n-title="musicLoopTt" title="Loop Track" aria-label="Loop">${MUSIC_ICONS.loop}</button>
                             <button type="button" id="musicRefreshBtn" class="music-ctrl-btn" data-i18n-title="musicRefreshTt" title="Load More / Refresh" aria-label="Refresh">${MUSIC_ICONS.refresh}</button>
                         </div>
-                        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:2px;">
-                            <span id="musicStatusTxt" data-i18n="musicPromptTracks" style="font-size:10.5px; color:#58a6ff; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Pick a genre or press Play.</span>
-                            <div style="display:flex; align-items:center; gap:5px; width:135px; flex-shrink:0;">
+                        <div class="music-status-vol-row">
+                            <span id="musicStatusTxt" data-i18n="musicPromptTracks" style="font-size:10.5px; color:#58a6ff; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; flex:1 1 120px;">Pick a genre or press Play.</span>
+                            <div class="music-vol-wrap">
                                 <button type="button" id="musicMuteBtn" class="music-ctrl-btn" style="width:24px; height:22px; border:none; background:transparent;" data-i18n-title="musicMuteTt" title="Mute" aria-label="Mute">${MUSIC_ICONS.volHigh}</button>
                                 <input type="range" id="musicVolRange" min="0" max="100" step="1" value="${Math.round((settings.musicVolume ?? 0.45) * 100)}" style="flex:1;">
                                 <span id="musicVolLbl" style="font-size:10.5px; font-family:monospace; color:var(--bot-t-sec); min-width:30px; text-align:right;">${Math.round((settings.musicVolume ?? 0.45) * 100)}%</span>
@@ -2542,7 +2705,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
         <!-- 4-Tab Customization Studio Modal -->
         <div id="studioModalOv" class="modal-overlay">
-            <div id="studioModal" class="modal-window" style="width:min(540px, 95vw); max-height:90vh;">
+            <div id="studioModal" class="modal-window">
                 <div class="modal-header">
                     <h3>Customization Studio</h3>
                     <button id="studioModalClose" class="modal-close-btn">×</button>
@@ -2620,7 +2783,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <div class="row"><label>Cursor Shape</label>
                                 <select id="mmShape" style="width:190px;">
                                     <option value="arrow">Classic Arrow</option>
+                                    <option value="win_dark">Windows Dark</option>
                                     <option value="mac">macOS Pointer</option>
+                                    <option value="linux_adwaita">Linux (Adwaita)</option>
+                                    <option value="chromeos">ChromeOS</option>
                                     <option value="crosshair">Precision Crosshair</option>
                                     <option value="dot">Minimal Dot</option>
                                     <option value="ring">Target Ring</option>
@@ -2630,22 +2796,29 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             </div>
                             <div class="row"><label>Size / Opacity</label><div style="display:flex; gap:8px; flex:1;"><input type="range" id="mmSize" min="10" max="40" step="1"><input type="range" id="mmOpacity" min="0" max="100" step="5"></div></div>
                             <div class="row"><label>Fill / Outline Color</label><div style="display:flex; gap:6px;"><input type="color" id="mmColor" style="width:44px; padding:1px;"><input type="color" id="mmStroke" style="width:44px; padding:1px;"></div></div>
-                            <label class="switch-row"><span>Drag Ring / Color / Size</span><div style="display:flex; align-items:center; gap:6px;"><input type="color" id="mmRingColor" style="width:36px; padding:1px;"><input type="number" id="mmRingSize" min="10" max="36" style="width:48px;"><input type="checkbox" id="mmRingEnabled"><span class="switch-pill"></span></div></label>
-                            <label class="switch-row"><span>Cursor Trail</span><input type="checkbox" id="mmTrailEnabled"><span class="switch-pill"></span></label>
-                            <div class="row"><label>Trail Style / Color</label><div style="display:flex; gap:6px;"><select id="mmTrailStyle" style="width:110px;"><option value="dots">Dots</option><option value="ribbon">Glow Ribbon</option><option value="sparks">Sparks</option></select><input type="color" id="mmTrailColor" style="width:38px; padding:1px;"></div></div>
-                            <div class="row"><label>Trail Width / Fade (ms)</label><div style="display:flex; gap:8px; flex:1;"><input type="range" id="mmTrailWidth" min="2" max="12" step="0.5"><input type="range" id="mmTrailFadeMs" min="80" max="650" step="20"></div></div>
-                            <label class="switch-row"><span>Click Ripple Effect</span><input type="checkbox" id="mmClickRipple"><span class="switch-pill"></span></label>
+                            <details class="studio-adv-details">
+                                <summary data-i18n="stMouseAdvFx">Effects (Ring, Trail &amp; Ripple)</summary>
+                                <div class="studio-adv-body">
+                                    <label class="switch-row"><span>Drag Ring / Color / Size</span><div style="display:flex; align-items:center; gap:6px;"><input type="color" id="mmRingColor" style="width:36px; padding:1px;"><input type="number" id="mmRingSize" min="10" max="36" style="width:48px;"><input type="checkbox" id="mmRingEnabled"><span class="switch-pill"></span></div></label>
+                                    <label class="switch-row"><span>Cursor Trail</span><input type="checkbox" id="mmTrailEnabled"><span class="switch-pill"></span></label>
+                                    <div class="row"><label>Trail Style / Color</label><div style="display:flex; gap:6px;"><select id="mmTrailStyle" style="width:110px;"><option value="dots">Dots</option><option value="ribbon">Glow Ribbon</option><option value="sparks">Sparks</option></select><input type="color" id="mmTrailColor" style="width:38px; padding:1px;"></div></div>
+                                    <div class="row"><label>Trail Width / Fade (ms)</label><div style="display:flex; gap:8px; flex:1;"><input type="range" id="mmTrailWidth" min="2" max="12" step="0.5"><input type="range" id="mmTrailFadeMs" min="80" max="650" step="20"></div></div>
+                                    <label class="switch-row"><span>Click Ripple Effect</span><input type="checkbox" id="mmClickRipple"><span class="switch-pill"></span></label>
+                                </div>
+                            </details>
                         </div>
-                        <div class="vis-card">
-                            <div class="vis-card-title"><span>Cursor Physics &amp; Humanization</span></div>
-                            <div class="row"><label>Speed Multiplier</label><div class="slider-group"><input type="range" id="mmSpeedMult" min="0.4" max="2.5" step="0.05"><span id="lblMmSpd" style="width:38px; font-family:monospace;">1.00x</span></div></div>
-                            <div class="row"><label>Curve Arc Strength</label><div class="slider-group"><input type="range" id="mmArcMult" min="0" max="2" step="0.05"><span id="lblMmArc" style="width:38px; font-family:monospace;">100%</span></div></div>
-                            <div class="row"><label>Handedness Wrist Arc</label><select id="mmHandedness" style="width:140px;"><option value="right">Right-Handed</option><option value="left">Left-Handed</option><option value="neutral">Neutral</option></select></div>
-                            <div class="row"><label>Overshoot / Micro-Tremor</label><div style="display:flex; gap:8px; flex:1;"><input type="range" id="mmOvershootRate" min="0" max="100" step="2"><input type="range" id="mmTremorMult" min="0" max="2" step="0.05"></div></div>
-                            <div class="row"><label>Zig-Zag Wave %</label><div class="slider-group"><input type="range" id="mmZigZag" min="0" max="100" step="5"><span id="lblMmZig" style="width:36px; font-family:monospace;">0%</span></div></div>
-                            <div class="row"><label>Press Dwell / Attempt Mult</label><div style="display:flex; gap:8px; flex:1;"><input type="range" id="mmDwellMult" min="0.3" max="2.0" step="0.05"><input type="range" id="mmAttemptMult" min="0" max="2" step="0.1"></div></div>
-                            <div class="row"><label>Idle Drift / Pre-Aim %</label><div style="display:flex; gap:6px;"><select id="mmIdleFreq" style="width:92px;"><option value="off">Off</option><option value="low">Low</option><option value="normal">Normal</option><option value="high">High</option></select><input type="number" id="mmPreAimRate" min="0" max="100" step="5" style="width:54px;"></div></div>
-                        </div>
+                        <details class="studio-adv-details vis-card" style="padding:8px 12px;">
+                            <summary data-i18n="stCurPhys">Cursor Physics &amp; Humanization</summary>
+                            <div class="studio-adv-body">
+                                <div class="row"><label>Speed Multiplier</label><div class="slider-group"><input type="range" id="mmSpeedMult" min="0.4" max="2.5" step="0.05"><span id="lblMmSpd" style="width:38px; font-family:monospace;">1.00x</span></div></div>
+                                <div class="row"><label>Curve Arc Strength</label><div class="slider-group"><input type="range" id="mmArcMult" min="0" max="2" step="0.05"><span id="lblMmArc" style="width:38px; font-family:monospace;">100%</span></div></div>
+                                <div class="row"><label>Handedness Wrist Arc</label><select id="mmHandedness" style="width:140px;"><option value="right">Right-Handed</option><option value="left">Left-Handed</option><option value="neutral">Neutral</option></select></div>
+                                <div class="row"><label>Overshoot / Micro-Tremor</label><div style="display:flex; gap:8px; flex:1;"><input type="range" id="mmOvershootRate" min="0" max="100" step="2"><input type="range" id="mmTremorMult" min="0" max="2" step="0.05"></div></div>
+                                <div class="row"><label>Zig-Zag Wave %</label><div class="slider-group"><input type="range" id="mmZigZag" min="0" max="100" step="5"><span id="lblMmZig" style="width:36px; font-family:monospace;">0%</span></div></div>
+                                <div class="row"><label>Press Dwell / Attempt Mult</label><div style="display:flex; gap:8px; flex:1;"><input type="range" id="mmDwellMult" min="0.3" max="2.0" step="0.05"><input type="range" id="mmAttemptMult" min="0" max="2" step="0.1"></div></div>
+                                <div class="row"><label>Idle Drift / Pre-Aim %</label><div style="display:flex; gap:6px;"><select id="mmIdleFreq" style="width:92px;"><option value="off">Off</option><option value="low">Low</option><option value="normal">Normal</option><option value="high">High</option></select><input type="number" id="mmPreAimRate" min="0" max="100" step="5" style="width:54px;"></div></div>
+                            </div>
+                        </details>
                     </div>
 
                     <div id="stPaneSounds" class="st-pane" style="display:none; flex-direction:column; gap:8px;">
@@ -2674,20 +2847,38 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             </div>
         </div>
 
-        <!-- Hide Main Panel Elements Modal -->
+        <!-- Hide UI & Panel Elements Modal -->
         <div id="hideItemsModalOv" class="modal-overlay" style="z-index:10004;">
-            <div id="hideItemsModal" class="modal-window" style="width:min(460px, 94vw); max-height:86vh;">
+            <div id="hideItemsModal" class="modal-window">
                 <div class="modal-header">
-                    <h3 data-i18n="hideItemsTitle">Hide Main Panel Elements</h3>
+                    <h3 data-i18n="hideItemsTitle">Hide UI &amp; Elements</h3>
                     <button id="hideItemsModalClose" class="modal-close-btn">×</button>
                 </div>
                 <div class="modal-body" style="gap:8px;">
-                    <div data-i18n="hideItemsDesc" style="font-size:11px; color:var(--bot-t-sec);">Hide optional sections or header icons. Visuals and Collapse remain visible so you can always restore them.</div>
-                    <div style="display:flex; gap:6px;">
-                        <button type="button" id="btnHideShowAll" data-i18n="hideShowAll" class="btn-action-secondary" style="flex:1; height:26px; font-size:11px;">Show All</button>
-                        <button type="button" id="btnHideMinimal" data-i18n="hideMinimal" class="btn-action-secondary" style="flex:1; height:26px; font-size:11px;">Minimal Panel</button>
+                    <div class="seg-control">
+                        <button type="button" id="hiTabGeneral" class="seg-btn active" data-i18n="hiTabGeneral">Hide UI (Streamer)</button>
+                        <button type="button" id="hiTabItems" class="seg-btn" data-i18n="hiTabItems">Panel Items</button>
                     </div>
-                    <div id="hideItemsList" style="display:grid; grid-template-columns:1fr 1fr; gap:6px;"></div>
+                    <div id="hiPaneGeneral" style="display:flex; flex-direction:column; gap:8px;">
+                        <div class="row" data-i18n-title="uiKey">
+                            <label data-i18n="toggleUiKey">Toggle UI Key</label>
+                            <button type="button" id="btnStreamerToggleKey" style="width:104px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.uiKeybind || "Alt+H"}</button>
+                        </div>
+                        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                            <button type="button" id="btnHiHideAll" data-i18n="hiHideAll" class="btn-action-secondary" style="flex:1; height:26px; font-size:11px;">Hide All</button>
+                            <button type="button" id="btnHiPanelOnly" data-i18n="hiPanelOnly" class="btn-action-secondary" style="flex:1; height:26px; font-size:11px;">Panel Only</button>
+                            <button type="button" id="btnHiToggleNow" data-i18n="hiToggleNow" class="btn-action-primary" style="flex:1; height:26px; font-size:11px;">Toggle Now</button>
+                        </div>
+                        <div id="streamerHideTargetsList" class="hide-items-grid"></div>
+                    </div>
+                    <div id="hiPaneItems" style="display:none; flex-direction:column; gap:8px;">
+                        <div data-i18n="hideItemsDesc" style="font-size:11px; color:var(--bot-t-sec);">Hide optional sections or header icons. Visuals and Collapse remain visible so you can always restore them.</div>
+                        <div style="display:flex; gap:6px;">
+                            <button type="button" id="btnHideShowAll" data-i18n="hideShowAll" class="btn-action-secondary" style="flex:1; height:26px; font-size:11px;">Show All</button>
+                            <button type="button" id="btnHideMinimal" data-i18n="hideMinimal" class="btn-action-secondary" style="flex:1; height:26px; font-size:11px;">Minimal Panel</button>
+                        </div>
+                        <div id="hideItemsList" class="hide-items-grid"></div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -2705,13 +2896,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <span class="sect-title" style="margin:0;" data-i18n="playerBook">Player Opening Book</span>
                             <span id="lblOpeningsPlayerStatus" style="font-size:10px; color:var(--bot-t-sec); font-family:monospace; max-width:65%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${t("openingsNoPlayer")}</span>
                         </div>
-                        <div style="display:flex; gap:5px; align-items:center;">
+                        <div class="op-player-controls">
                             <select id="selOpeningsPlayerSite" style="width:94px; font-size:11px;">
                                 <option value="chesscom" ${(settings.playerBookSite||"chesscom")==="chesscom"?"selected":""}>Chess.com</option>
                                 <option value="lichess" ${settings.playerBookSite==="lichess"?"selected":""}>Lichess</option>
                                 <option value="local" data-i18n="pbLocalHist" ${settings.playerBookSite==="local"?"selected":""}>Local Hist</option>
                             </select>
-                            <input type="text" id="inpOpeningsPlayerUser" data-i18n-ph="pbUserPh" placeholder="Username..." value="${escapeHtml(settings.playerBookUser || "")}" style="flex:1; min-width:0; font-size:11px; height:26px;">
+                            <input type="text" id="inpOpeningsPlayerUser" data-i18n-ph="pbUserPh" placeholder="Username..." value="${escapeHtml(settings.playerBookUser || "")}" style="flex:1 1 110px; min-width:0; font-size:11px; height:26px;">
                             <button type="button" id="btnOpeningsPlayerMine" data-i18n="pbMine" data-i18n-title="pbMine" class="btn-action-secondary" style="width:auto; height:26px; padding:0 8px; font-size:10.5px;">Mine</button>
                             <button type="button" id="btnOpeningsPlayerScan" data-i18n="pbScan" class="btn-action-primary" style="width:auto; height:26px; padding:0 10px; font-size:10.5px;">Scan</button>
                             <button type="button" id="btnOpeningsPlayerClear" data-i18n="openingsClearPlayer" class="btn-action-secondary" style="display:none; width:auto; height:26px; padding:0 8px; font-size:10.5px; color:#f85149 !important; border-color:rgba(248,81,73,0.35) !important;">Clear</button>
@@ -3147,13 +3338,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         </div>
 
                         <div id="localAssetInventory" style="display:flex; flex-direction:column; gap:6px; font-size:11.5px;">
-                            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 10px; background:var(--bot-input-bg); border:1px solid var(--bot-b); border-radius:6px;">
+                            <div class="local-asset-row">
                                 <span style="color:var(--bot-t); font-weight:500;" data-i18n="runnerScript">Runner Script (JS)</span>
-                                <span id="assetStatusJs" style="font-family:monospace; color:var(--bot-t-sec); font-size:11px; white-space:nowrap;">Checking...</span>
+                                <span id="assetStatusJs" class="local-asset-val">Checking...</span>
                             </div>
-                            <div id="rowAssetWasm" style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 10px; background:var(--bot-input-bg); border:1px solid var(--bot-b); border-radius:6px;">
+                            <div id="rowAssetWasm" class="local-asset-row">
                                 <span style="color:var(--bot-t); font-weight:500;" data-i18n="neuralWeights">Neural Weights (WASM / NNUE)</span>
-                                <span id="assetStatusWasm" style="font-family:monospace; color:var(--bot-t-sec); font-size:11px; white-space:nowrap;">Checking...</span>
+                                <span id="assetStatusWasm" class="local-asset-val">Checking...</span>
                             </div>
                         </div>
 
@@ -3167,16 +3358,16 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             </div>
                         </div>
 
-                        <div style="display:flex; gap:8px;">
-                            <button id="btnLocalInstall" class="btn-action-primary" data-i18n="installLaunch" style="flex:1.4; height:32px; font-weight:600;">Install / Launch</button>
-                            <button id="btnLocalReinstall" class="btn-action-secondary" data-i18n="redownload" style="flex:1; height:32px;">Re-download</button>
-                            <button id="btnLocalUninstall" class="btn-action-secondary" data-i18n="clearCache" style="flex:1; height:32px; color:#f85149 !important; border-color:rgba(248,81,73,0.3) !important;">Clear Cache</button>
+                        <div class="local-btn-row">
+                            <button id="btnLocalInstall" class="btn-action-primary" data-i18n="installLaunch" style="flex:1.4 1 120px; height:32px; font-weight:600;">Install / Launch</button>
+                            <button id="btnLocalReinstall" class="btn-action-secondary" data-i18n="redownload" style="flex:1 1 92px; height:32px;">Re-download</button>
+                            <button id="btnLocalUninstall" class="btn-action-secondary" data-i18n="clearCache" style="flex:1 1 92px; height:32px; color:#f85149 !important; border-color:rgba(248,81,73,0.3) !important;">Clear Cache</button>
                         </div>
                         <div style="border-top:1px solid var(--bot-b); margin-top:4px; padding-top:8px; display:flex; flex-direction:column; gap:6px;">
                             <div class="sect-title" data-i18n="sharedFolderTitle">Shared Folder (Firefox Containers)</div>
                             <div class="row" data-i18n-title="localServerUrl">
                                 <label style="font-size:11.5px;" data-i18n="localServerLbl">Local Folder URL</label>
-                                <input type="text" id="inpLocalServerUrl" placeholder="http://127.0.0.1:8765" value="${escapeHtml(settings.localServerUrl || "")}" style="width:180px; font-family:monospace; font-size:11px;">
+                                <input type="text" id="inpLocalServerUrl" class="local-srv-inp" placeholder="http://127.0.0.1:8765" value="${escapeHtml(settings.localServerUrl || "")}" style="width:180px; font-family:monospace; font-size:11px;">
                             </div>
                             <label class="switch-row" data-i18n-title="localServerDirect">
                                 <span style="font-size:11.5px;" data-i18n="localServerDirectLbl">Stream Direct (Zero Container Disk Copy)</span>
@@ -3266,7 +3457,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
         const { hexToRgb, rgbToHex, hslToRgb } = require("core/colors.js");
-        const { isPuzzlePage, isSupportedScriptPage } = require("core/config.js");
+        const { isPuzzlePage, isSupportedScriptPage, isHumanModeActive } = require("core/config.js");
         const { lsGet, getSiteKey, SITE_UI_DEFAULTS, saveSetting } = require("core/storage.js");
         const { Visuals } = require("visuals/visual-manager.js");
         const { getEffectiveLocalModelId } = require("engines/engine-core.js");
@@ -3581,23 +3772,33 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 const profile = getActivePanelProfile(p, settings.panelLayout || "double", isPuzzlePage);
                 const menuPos = settings.menuPosition || "top-right";
                 const dims = resolveStoredPanelDimensions(profile, site, vp);
-                const rect = resolveAnchoredRect(dims.width, dims.height, menuPos, site, vp);
-                applyRectToPanel(p, rect, menuPos, vp, false);
+                const autoHeight = !dims.usedStoredH;
+                const effectiveH = autoHeight
+                    ? (p.offsetHeight > 0 ? p.offsetHeight : dims.height)
+                    : dims.height;
+                const rect = resolveAnchoredRect(dims.width, effectiveH, menuPos, site, vp);
+                applyRectToPanel(p, rect, menuPos, vp, false, { autoHeight });
                 return;
             }
+            p.style.width = ""; p.style.height = "";
+            p.style.minWidth = ""; p.style.maxWidth = "";
+            p.style.minHeight = ""; p.style.maxHeight = "";
             p.style.top = ""; p.style.bottom = ""; p.style.left = ""; p.style.right = "";
+            const edgePx = vw <= 640 ? 8 : 12;
             if (settings.menuPosition === "custom") {
                 let savedX; try { savedX = GM_getValue(`bot_${site}_pX`); } catch(_) {} if (savedX === undefined || savedX === null) savedX = lsGet(`bot_${site}_pX`, "auto");
                 let savedY; try { savedY = GM_getValue(`bot_${site}_pY`); } catch(_) {} if (savedY === undefined || savedY === null) savedY = lsGet(`bot_${site}_pY`, "0");
                 const numX = Number(savedX), numY = Number(savedY);
                 if (savedX === "auto" || !Number.isFinite(numX)) { p.style.right = margin; p.style.left = "auto"; }
                 else p.style.left = numX + "px";
-                p.style.top = (Number.isFinite(numY) ? numY : 0) + "px";
+                p.style.top = (Number.isFinite(numY) ? numY : edgePx) + "px";
                 const rect = p.getBoundingClientRect();
-                if (rect.left < 0) p.style.left = "0px";
-                if (rect.top < 0) p.style.top = "0px";
-                if (rect.right > vw) p.style.left = Math.max(0, vw - rect.width) + "px";
-                if (rect.bottom > vh) p.style.top = Math.max(0, vh - rect.height) + "px";
+                if (rect.width > 0 && rect.height > 0) {
+                    if (rect.left < edgePx) { p.style.right = "auto"; p.style.left = edgePx + "px"; }
+                    if (rect.top < edgePx) { p.style.bottom = "auto"; p.style.top = edgePx + "px"; }
+                    if (rect.right > vw - edgePx) { p.style.right = "auto"; p.style.left = Math.max(edgePx, Math.round(vw - rect.width - edgePx)) + "px"; }
+                    if (rect.bottom > vh - edgePx) { p.style.bottom = "auto"; p.style.top = Math.max(edgePx, Math.round(vh - rect.height - edgePx)) + "px"; }
+                }
             } else if (settings.menuPosition === "top-left") { p.style.top = margin; p.style.left = margin; }
             else if (settings.menuPosition === "top-right") { p.style.top = margin; p.style.right = margin; }
             else if (settings.menuPosition === "bottom-left") { p.style.bottom = margin; p.style.left = margin; }
@@ -3759,7 +3960,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const isPzNow = isPuzzlePage();
             const strengthManagedBy = (!isPzNow && settings.autoSkill)
                 ? "autoskill"
-                : ((!isPzNow && settings.humanMode && !isMaia) ? "human" : "");
+                : ((isHumanModeActive() && !isMaia) ? "human" : "");
             const strengthBanner = state.shadow.getElementById("localStrengthBanner");
             if (strengthBanner) {
                 if (strengthManagedBy === "autoskill") {
@@ -3807,7 +4008,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const limits = getEffectiveLimits();
             const key = PANEL_LAYOUT_DEFAULTS[fmt] ? fmt : "double";
             const defMin = getSiteDefaults().panel[key]?.minW || PANEL_LAYOUT_DEFAULTS[key]?.minW || limits.minWidth;
-            return Math.round(Math.min(defMin, limits.maxWidth));
+            return Math.floor(Math.min(defMin, limits.maxWidth));
         }
 
 
@@ -3855,26 +4056,40 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const tp = state.ui?.tallyPanel;
             if (!tp) return;
             const g = getReportStoredGeometry();
-            tp.style.minWidth = g.minW + "px";
-            tp.style.minHeight = g.minH + "px";
+            const vp = getViewportRect();
+            const margin = vp.width <= 640 ? 8 : 12;
+            const maxW = Math.max(180, Math.floor(vp.width - margin * 2));
+            const maxH = Math.max(120, Math.floor(vp.height - margin * 2));
+            tp.style.minWidth = Math.min(g.minW, maxW) + "px";
+            tp.style.minHeight = Math.min(g.minH, maxH) + "px";
+            tp.style.maxWidth = maxW + "px";
+            tp.style.maxHeight = maxH + "px";
             tp.style.width = g.w;
             tp.style.height = g.h;
             tp.style.bottom = "";
             if (g.x === "auto") {
                 tp.style.left = "auto";
-                tp.style.right = g.right + "px";
+                tp.style.right = Math.min(g.right, Math.max(margin, maxW)) + "px";
             } else {
                 tp.style.right = "auto";
-                tp.style.left = Math.max(0, Number(g.x) || 0) + "px";
+                tp.style.left = Math.max(margin, Number(g.x) || margin) + "px";
             }
-            tp.style.top = Math.max(0, Number(g.y) || 0) + "px";
+            tp.style.top = Math.max(margin, Number(g.y) || margin) + "px";
             if (tp.style.display === "flex") {
                 const tr = tp.getBoundingClientRect();
-                if (tr.right > window.innerWidth) {
+                if (tr.width > maxW) tp.style.width = maxW + "px";
+                if (tr.height > maxH) tp.style.height = maxH + "px";
+                const r2 = tp.getBoundingClientRect();
+                if (r2.right > vp.width - margin) {
                     tp.style.right = "auto";
-                    tp.style.left = Math.max(0, window.innerWidth - tr.width - 12) + "px";
+                    tp.style.left = Math.max(margin, Math.round(vp.width - r2.width - margin)) + "px";
                 }
-                if (tr.bottom > window.innerHeight) tp.style.top = Math.max(0, window.innerHeight - tr.height - 12) + "px";
+                if (r2.left < margin) {
+                    tp.style.right = "auto";
+                    tp.style.left = margin + "px";
+                }
+                if (r2.bottom > vp.height - margin) tp.style.top = Math.max(margin, Math.round(vp.height - r2.height - margin)) + "px";
+                if (r2.top < margin) tp.style.top = margin + "px";
             }
         }
 
@@ -3940,6 +4155,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 inpDepth: shadow.getElementById("inpDepth"),
                 chkAutoTime: shadow.getElementById("chkAutoTime"),
                 rowAutoTime: shadow.getElementById("rowAutoTime"),
+                rowHumanSubWrap: shadow.getElementById("rowHumanSubWrap"),
                 chkAutoFallback: shadow.getElementById("chkAutoFallback"),
                 rowAutoFallback: shadow.getElementById("rowAutoFallback"),
                 clockDisplay: shadow.getElementById("clockDisplay"),
@@ -3985,12 +4201,29 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 lblAutoSkillDotMin: shadow.getElementById("lblAutoSkillDotMin"),
                 lblAutoSkillDotMax: shadow.getElementById("lblAutoSkillDotMax"),
                 chkRun: shadow.getElementById("chkRun"),
-                chkSilent: shadow.getElementById("chkSilent"),
                 chkStreamer: shadow.getElementById("chkStreamer"),
                 rowStreamerOpts: shadow.getElementById("rowStreamerOpts"),
+                rowStreamerStyle: shadow.getElementById("rowStreamerStyle"),
                 selStreamerStyle: shadow.getElementById("selStreamerStyle"),
+                selStreamerMouse: shadow.getElementById("selStreamerMouse"),
                 chkStreamerOverlays: shadow.getElementById("chkStreamerOverlays"),
+                chkHideMainUi: shadow.getElementById("chkHideMainUi"),
                 btnStreamerHideUI: shadow.getElementById("btnStreamerHideUI"),
+                rowMoveAudio: shadow.getElementById("rowMoveAudio"),
+                chkMoveAudio: shadow.getElementById("chkMoveAudio"),
+                rowMoveAudioOpts: shadow.getElementById("rowMoveAudioOpts"),
+                selMoveAudioMode: shadow.getElementById("selMoveAudioMode"),
+                inpMoveAudioRate: shadow.getElementById("inpMoveAudioRate"),
+                lblMoveAudioRate: shadow.getElementById("lblMoveAudioRate"),
+                inpMoveAudioVol: shadow.getElementById("inpMoveAudioVol"),
+                lblMoveAudioVol: shadow.getElementById("lblMoveAudioVol"),
+                btnMoveAudioTest: shadow.getElementById("btnMoveAudioTest"),
+                btnStreamerToggleKey: shadow.getElementById("btnStreamerToggleKey"),
+                hiTabGeneral: shadow.getElementById("hiTabGeneral"),
+                hiTabItems: shadow.getElementById("hiTabItems"),
+                hiPaneGeneral: shadow.getElementById("hiPaneGeneral"),
+                hiPaneItems: shadow.getElementById("hiPaneItems"),
+                streamerHideTargetsList: shadow.getElementById("streamerHideTargetsList"),
                 chkGrade: shadow.getElementById("chkGrade"),
                 rowGradeDepth: shadow.getElementById("rowGradeDepth"),
                 inpGradeDepth: shadow.getElementById("inpGradeDepth"),
@@ -4085,7 +4318,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 chkPzStopRating: shadow.getElementById("chkPzStopRating"),
                 rowPzStopRatingVal: shadow.getElementById("rowPzStopRatingVal"),
                 inpPzStopRating: shadow.getElementById("inpPzStopRating"),
-                chkPzSilent: shadow.getElementById("chkPzSilent"),
                 rowPzQueue: shadow.getElementById("rowPzQueue"),
                 chkPzQueue: shadow.getElementById("chkPzQueue"),
                 rowPzQueueDelay: shadow.getElementById("rowPzQueueDelay"),
@@ -4200,6 +4432,20 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
         const DOCKED_POSITIONS = new Set(["top-left", "top-right", "bottom-left", "bottom-right"]);
         const MAX_ACCEPTED_STORED_PX = 10000;
+        const TRANSIENT_ANIM_CLASSES = Object.freeze(["sf-startup-anim", "sf-panel-expand", "sf-hud-pop", "sf-preview-pop"]);
+
+        function hasTransientAnim(panel) {
+            if (!panel?.classList) return false;
+            return TRANSIENT_ANIM_CLASSES.some((c) => panel.classList.contains(c));
+        }
+
+        function clearTransientAnim(panel) {
+            if (!panel) return;
+            if (panel.classList) {
+                for (const c of TRANSIENT_ANIM_CLASSES) panel.classList.remove(c);
+            }
+            if (panel.style) panel.style.transform = "none";
+        }
 
         function clamp(value, min, max) {
             if (!Number.isFinite(value)) return min;
@@ -4219,13 +4465,16 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             }
             const wObj = winObj || (typeof window !== "undefined" ? window : null);
             const vv = wObj?.visualViewport || null;
-            const rawW = Number(vv?.width || wObj?.innerWidth || 0);
-            const rawH = Number(vv?.height || wObj?.innerHeight || 0);
-            const rawL = Number(vv?.offsetLeft || 0);
-            const rawT = Number(vv?.offsetTop || 0);
+            const docEl = wObj?.document?.documentElement || (typeof document !== "undefined" ? document.documentElement : null);
+            const vvScale = Number(vv?.scale);
+            const isPinchZoomed = Number.isFinite(vvScale) && Math.abs(vvScale - 1) > 0.05;
+            const layoutW = Number(docEl?.clientWidth || wObj?.innerWidth || 0);
+            const layoutH = Number(docEl?.clientHeight || wObj?.innerHeight || 0);
+            const rawW = isPinchZoomed ? layoutW : Number(vv?.width || layoutW);
+            const rawH = isPinchZoomed ? layoutH : Number(vv?.height || layoutH);
             return {
-                left: Number.isFinite(rawL) ? rawL : 0,
-                top: Number.isFinite(rawT) ? rawT : 0,
+                left: 0,
+                top: 0,
                 width: (Number.isFinite(rawW) && rawW > 0) ? rawW : 1024,
                 height: (Number.isFinite(rawH) && rawH > 0) ? rawH : 768
             };
@@ -4244,8 +4493,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 Math.max(0, vp.width / 2),
                 Math.max(0, vp.height / 2)
             );
-            const availableWidth = Math.max(1, vp.width - margin * 2);
-            const availableHeight = Math.max(1, vp.height - margin * 2);
+            const availableWidth = Math.max(1, Math.floor(vp.width - margin * 2));
+            const availableHeight = Math.max(1, Math.floor(vp.height - margin * 2));
             const maxWidth = Math.min(rawMaxW, availableWidth);
             const maxHeight = Math.min(rawMaxH, availableHeight);
             const minWidth = Math.min(rawMinW, maxWidth);
@@ -4308,15 +4557,15 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const rawTop = north ? s.top + dy : s.top;
             const rawBottom = south ? s.bottom + dy : s.bottom;
 
-            const width = clamp(rawRight - rawLeft, minWidth, maxWidth);
-            const height = clamp(rawBottom - rawTop, minHeight, maxHeight);
+            const width = Math.round(clamp(rawRight - rawLeft, minWidth, maxWidth));
+            const height = Math.round(clamp(rawBottom - rawTop, minHeight, maxHeight));
 
             // West handles keep the original right edge fixed; North handles keep the original bottom edge fixed.
             let left = west ? s.right - width : s.left;
             let top = north ? s.bottom - height : s.top;
 
-            left = clamp(left, vp.left + margin, vp.left + vp.width - margin - width);
-            top = clamp(top, vp.top + margin, vp.top + vp.height - margin - height);
+            left = Math.round(clamp(left, vp.left + margin, vp.left + vp.width - margin - width));
+            top = Math.round(clamp(top, vp.top + margin, vp.top + vp.height - margin - height));
 
             return {
                 left,
@@ -4522,18 +4771,31 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             return clampPanelRectToViewport({ left, top, width: w, height: h }, vp, DOCKED_POSITIONS.has(menuPosition) ? menuPosition : "top-left");
         }
 
-        function applyRectToPanel(panel, rect, menuPosition, viewport, useLiveCoords = false) {
+        function applyRectToPanel(panel, rect, menuPosition, viewport, useLiveCoords = false, opts = {}) {
             if (!panel || !rect) return;
             const { viewport: vp, minWidth, maxWidth, minHeight, maxHeight } = getEffectiveLimits(viewport);
-            const w = Math.round(clamp(rect.width, minWidth, maxWidth));
-            const h = Math.round(clamp(rect.height, minHeight, maxHeight));
+            const autoHeight = Boolean(opts?.autoHeight);
+            const isMobilePortrait = vp.width <= 640 && vp.height > vp.width;
+            const effMaxW = Math.max(1, Math.floor(maxWidth));
+            const effMinW = Math.min(Math.round(minWidth), effMaxW);
+            const effMaxH = Math.max(1, Math.floor(
+                (autoHeight && isMobilePortrait)
+                    ? Math.min(maxHeight, Math.max(Math.min(minHeight, maxHeight), vp.height * 0.62))
+                    : maxHeight
+            ));
+            const effMinH = Math.min(Math.round(minHeight), effMaxH);
+            const w = Math.round(clamp(rect.width, effMinW, effMaxW));
+            const h = Math.round(clamp(rect.height, autoHeight ? 0 : effMinH, effMaxH));
 
             panel.style.width = `${w}px`;
-            panel.style.height = `${h}px`;
-            panel.style.minWidth = `${Math.round(minWidth)}px`;
-            panel.style.maxWidth = `${Math.round(maxWidth)}px`;
-            panel.style.minHeight = `${Math.round(minHeight)}px`;
-            panel.style.maxHeight = `${Math.round(maxHeight)}px`;
+            panel.style.height = autoHeight ? "auto" : `${h}px`;
+            panel.style.minWidth = `${effMinW}px`;
+            panel.style.maxWidth = `${effMaxW}px`;
+            panel.style.minHeight = autoHeight ? "0px" : `${effMinH}px`;
+            panel.style.maxHeight = `${effMaxH}px`;
+            if (panel.dataset && !opts?.keepHeightMode) {
+                panel.dataset.heightMode = autoHeight ? "auto" : "fixed";
+            }
 
             if (useLiveCoords || menuPosition === "custom" || !DOCKED_POSITIONS.has(menuPosition)) {
                 panel.style.left = `${Math.round(rect.left)}px`;
@@ -4568,13 +4830,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             }
         }
 
-        function persistPanelRect(rect, profile, menuPosition, siteKey, viewport, writeStorage = defaultGmSave) {
+        function persistPanelRect(rect, profile, menuPosition, siteKey, viewport, writeStorage = defaultGmSave, opts = {}) {
             if (!rect) return;
             const vp = getViewportRect(viewport);
             const w = Math.round(rect.width);
             const h = Math.round(rect.height);
-            writeStorage(`bot_${siteKey}_panelW_${profile}`, `${w}px`);
-            writeStorage(`bot_${siteKey}_panelH_${profile}`, `${h}px`);
+            if (opts.saveW !== false) writeStorage(`bot_${siteKey}_panelW_${profile}`, `${w}px`);
+            if (opts.saveH !== false) writeStorage(`bot_${siteKey}_panelH_${profile}`, `${h}px`);
 
             if (menuPosition === "custom") {
                 writeStorage(`bot_${siteKey}_pX`, Math.round(rect.left));
@@ -4652,6 +4914,38 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
             const getProfile = () => getActivePanelProfile(panel, getLayoutFn(), isPuzzlePageFn);
 
+            // Keep a session-local copy of each expanded layout's last visible size.
+            // Collapsing the panel must never replace the user's expanded dimensions
+            // with the compact HUD dimensions or depend solely on storage succeeding.
+            const expandedDimensionsByProfile = new Map();
+
+            const captureExpandedDimensions = () => {
+                if (destroyed || panel.classList?.contains("minified")) return null;
+
+                // Settle a resize before taking the snapshot so no queued pointer frame
+                // can race with the transition into the compact state.
+                if (activeResize) finishResize(false);
+                clearTransientAnim(panel);
+
+                const vp = getViewportFn();
+                const rawRect = normalizeStartRect(panel.getBoundingClientRect());
+                if (!rawRect) return null;
+
+                const menuPosition = getMenuPositionFn();
+                const rect = clampPanelRectToViewport(
+                    rawRect,
+                    vp,
+                    DOCKED_POSITIONS.has(menuPosition) ? menuPosition : "top-left"
+                );
+                const profile = getProfile();
+                const snapshot = Object.freeze({
+                    width: Math.round(rect.width),
+                    height: Math.round(rect.height)
+                });
+                expandedDimensionsByProfile.set(profile, snapshot);
+                return snapshot;
+            };
+
             const scheduleFrame = () => {
                 if (rafId || !activeResize) return;
                 rafId = rafFn(() => {
@@ -4667,7 +4961,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     );
                     if (next) {
                         activeResize.lastRect = next;
-                        applyRectToPanel(panel, next, activeResize.menuPosition, vp, true);
+                        const keepAutoH = !activeResize.changedH && activeResize.wasAutoHeight;
+                        applyRectToPanel(panel, next, activeResize.menuPosition, vp, true, { autoHeight: keepAutoH, keepHeightMode: true });
                     }
                 });
             };
@@ -4699,8 +4994,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     ctx.latestPoint = { x: finalPoint.x, y: finalPoint.y };
                 }
                 const vp = getViewportFn();
-                let finalRect = ctx.lastRect || ctx.startRect;
-                if (commit) {
+                const shouldCommit = Boolean(commit && ctx.hasMoved);
+                let finalRect = shouldCommit ? (ctx.lastRect || ctx.startRect) : ctx.startRect;
+                if (shouldCommit) {
                     const computed = computePanelResizeRect(ctx.startRect, ctx.startPoint, ctx.latestPoint, ctx.direction, vp);
                     if (computed) finalRect = computed;
                 }
@@ -4714,9 +5010,15 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 st._panelResizeActive = false;
                 panel.classList?.remove("sf-resizing");
 
-                applyRectToPanel(panel, finalRect, ctx.menuPosition, vp, false);
-                if (commit || rectsDiffer(ctx.startRect, finalRect)) {
-                    persistPanelRect(finalRect, ctx.profile, ctx.menuPosition, getSiteKeyFn(), vp, writeStorage);
+                const keepAutoH = ctx.wasAutoHeight && !(shouldCommit && ctx.changedH);
+                if (ctx.hasMoved || !commit) {
+                    applyRectToPanel(panel, finalRect, ctx.menuPosition, vp, false, { autoHeight: keepAutoH });
+                }
+                if (shouldCommit && rectsDiffer(ctx.startRect, finalRect)) {
+                    persistPanelRect(finalRect, ctx.profile, ctx.menuPosition, getSiteKeyFn(), vp, writeStorage, {
+                        saveW: true,
+                        saveH: !keepAutoH
+                    });
                 }
             };
 
@@ -4726,6 +5028,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 const x = Number(event.clientX);
                 const y = Number(event.clientY);
                 if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+                if (event.pointerType === "mouse" && event.buttons === 0) {
+                    finishResize(true, { x, y });
+                    return;
+                }
+                if (Math.abs(x - activeResize.startPoint.x) >= 1 || Math.abs(y - activeResize.startPoint.y) >= 1) {
+                    activeResize.hasMoved = true;
+                }
                 activeResize.latestPoint = { x, y };
                 scheduleFrame();
             };
@@ -4748,7 +5057,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const onLostCapture = (event) => {
                 if (!activeResize || destroyed) return;
                 if (event?.pointerId !== undefined && event.pointerId !== activeResize.pointerId) return;
-                finishResize(false);
+                // Keep the active drag alive via window-level capture listeners so transient
+                // capture loss around pointerup or shadow boundaries never snaps the panel back.
+                activeResize.captured = false;
             };
 
             const onWindowBlur = () => {
@@ -4769,6 +5080,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (typeof event.preventDefault === "function") event.preventDefault();
                 if (typeof event.stopPropagation === "function") event.stopPropagation();
 
+                clearTransientAnim(panel);
                 const rawRect = panel.getBoundingClientRect();
                 const startRect = normalizeStartRect(rawRect);
                 if (!startRect) return;
@@ -4788,6 +5100,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     }
                 }
 
+                const initProfile = getProfile();
+                const initDims = resolveStoredPanelDimensions(initProfile, getSiteKeyFn(), getViewportFn(), readStorage);
+                const wasAutoHeight = !initDims.usedStoredH && panel.dataset?.heightMode !== "fixed";
                 st._panelResizeActive = true;
                 panel.classList?.add("sf-resizing");
                 activeResize = {
@@ -4795,7 +5110,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     handle,
                     direction,
                     captured,
-                    profile: getProfile(),
+                    hasMoved: false,
+                    changedH: direction.includes("n") || direction.includes("s"),
+                    wasAutoHeight,
+                    profile: initProfile,
                     menuPosition: getMenuPositionFn(),
                     startRect,
                     lastRect: startRect,
@@ -4829,8 +5147,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
                 const menuPos = getMenuPositionFn();
                 const profile = getProfile();
-                applyRectToPanel(panel, nextRect, menuPos, vp, false);
-                persistPanelRect(nextRect, profile, menuPos, getSiteKeyFn(), vp, writeStorage);
+                const dims = resolveStoredPanelDimensions(profile, getSiteKeyFn(), vp, readStorage);
+                const changedH = direction.includes("n") || direction.includes("s");
+                const keepAutoH = !changedH && !dims.usedStoredH && panel.dataset?.heightMode !== "fixed";
+                applyRectToPanel(panel, nextRect, menuPos, vp, false, { autoHeight: keepAutoH });
+                persistPanelRect(nextRect, profile, menuPos, getSiteKeyFn(), vp, writeStorage, {
+                    saveW: true,
+                    saveH: !keepAutoH
+                });
             };
 
             for (const direction of PANEL_RESIZE_DIRECTIONS) {
@@ -4857,20 +5181,33 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 const profile = getProfile();
                 const menuPos = getMenuPositionFn();
                 const siteKey = getSiteKeyFn();
-                const dims = resolveStoredPanelDimensions(profile, siteKey, vp, readStorage);
-                const rect = resolveAnchoredRect(dims.width, dims.height, menuPos, siteKey, vp, readStorage);
-                applyRectToPanel(panel, rect, menuPos, vp, false);
+                const expandedSnapshot = expandedDimensionsByProfile.get(profile);
+                const dims = expandedSnapshot || resolveStoredPanelDimensions(profile, siteKey, vp, readStorage);
+                const autoHeight = expandedSnapshot ? false : !dims.usedStoredH;
+                const raw = hasTransientAnim(panel) ? null : normalizeStartRect(panel.getBoundingClientRect());
+                const effectiveH = autoHeight
+                    ? (panel.offsetHeight > 0 ? panel.offsetHeight : (raw?.height || dims.height))
+                    : dims.height;
+                const rect = resolveAnchoredRect(dims.width, effectiveH, menuPos, siteKey, vp, readStorage);
+                applyRectToPanel(panel, rect, menuPos, vp, false, { autoHeight });
+                if (expandedSnapshot) expandedDimensionsByProfile.delete(profile);
                 return rect;
             };
 
             const clampToViewport = () => {
-                if (destroyed || st._panelResizeActive || panel.classList?.contains("minified")) return null;
+                if (destroyed || st._panelResizeActive || st._uiDragging || panel.classList?.contains("minified") || hasTransientAnim(panel)) return null;
                 const vp = getViewportFn();
+                const profile = getProfile();
                 const menuPos = getMenuPositionFn();
+                const siteKey = getSiteKeyFn();
+                const dims = resolveStoredPanelDimensions(profile, siteKey, vp, readStorage);
+                const autoHeight = !dims.usedStoredH && panel.dataset?.heightMode !== "fixed";
                 const raw = normalizeStartRect(panel.getBoundingClientRect());
-                if (!raw) return null;
-                const clamped = clampPanelRectToViewport(raw, vp, DOCKED_POSITIONS.has(menuPos) ? menuPos : "top-left");
-                applyRectToPanel(panel, clamped, menuPos, vp, false);
+                const desiredH = dims.usedStoredH
+                    ? dims.height
+                    : (panel.offsetHeight > 0 ? panel.offsetHeight : (raw?.height || dims.height));
+                const clamped = resolveAnchoredRect(dims.width, desiredH, menuPos, siteKey, vp, readStorage);
+                applyRectToPanel(panel, clamped, menuPos, vp, false, { autoHeight });
                 return clamped;
             };
 
@@ -4923,12 +5260,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 handleEntries.length = 0;
                 if (typeof layer.remove === "function") layer.remove();
                 if (st._destroyPanelResizer === destroy) st._destroyPanelResizer = null;
+                if (st._capturePanelDimensionsForCollapse === captureExpandedDimensions) st._capturePanelDimensionsForCollapse = null;
                 if (st._restorePanelDimensions === restoreDimensions) st._restorePanelDimensions = null;
                 if (st._clampPanelToViewport === clampToViewport) st._clampPanelToViewport = null;
                 if (st._updateResizeHandleLabels === updateLabels) st._updateResizeHandleLabels = null;
             };
 
             st._destroyPanelResizer = destroy;
+            st._capturePanelDimensionsForCollapse = captureExpandedDimensions;
             st._restorePanelDimensions = restoreDimensions;
             st._clampPanelToViewport = clampToViewport;
             st._updateResizeHandleLabels = updateLabels;
@@ -4941,6 +5280,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 layer,
                 handles: handleEntries.map((e) => e.handle),
                 destroy,
+                captureExpandedDimensions,
                 restoreDimensions,
                 clampToViewport,
                 updateLabels,
@@ -4954,6 +5294,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             PANEL_RESIZE_FALLBACK_LABELS,
             DEFAULT_WIDTH_BY_PROFILE,
             DOCKED_POSITIONS,
+            TRANSIENT_ANIM_CLASSES,
+            hasTransientAnim,
+            clearTransientAnim,
             clamp,
             getViewportRect,
             getEffectiveLimits,
@@ -4979,9 +5322,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     __BC.define("ui/bind-helpers.js", function (module, exports, require) {
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { isSimMouseOn } = require("core/config.js");
+        const { isSimMouseOn, isSilentOn } = require("core/config.js");
         const { saveSetting } = require("core/storage.js");
-        const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
+        const { isOverlayHidden } = require("features/cosmetics-streamer.js");
         const { OpeningBook } = require("chess/openings-book.js");
         const { Visuals } = require("visuals/visual-manager.js");
         const { SimCursor } = require("visuals/sim-cursor.js");
@@ -5075,43 +5418,18 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     else EvalBar.destroy();
                 }
                 if (key === "showPVArrows") {
-                    if (val && !settings.silentMode) PV.update(state.currentPV);
+                    if (val && !isSilentOn() && !isOverlayHidden("arrows")) PV.update(state.currentPV);
                     else PV.clear();
                 }
                 if (key === "showMultiBest") {
                     if (state.ui.rowMultiBestCount) state.ui.rowMultiBestCount.style.display = val ? "flex" : "none";
                     if (state.ui.rowMultiBestMode) state.ui.rowMultiBestMode.style.display = val ? "flex" : "none";
-                    if (val && !settings.silentMode) {
+                    if (val && !isSilentOn() && !isOverlayHidden("arrows")) {
                         if (isMaiaLocalActive()) initGraderEngine();
                         if (state.lastCandidates?.length) MultiBest.update(state.lastCandidates, state.lastSentFEN);
                     } else {
                         MultiBest.clear();
                         if (!settings.moveGrading) destroyGraderEngine();
-                    }
-                }
-
-                if (key === "silentMode") {
-                    if (val) {
-                        Visuals.removeByType('bestmove');
-                        Visuals.removeByType('analysis');
-                        PV.clear();
-                        GhostBoard.clear();
-                        PromoVisual.clear();
-                        MultiBest.clear();
-                        DefenseVisual.clear();
-                        SimCursor.hide();
-                        GradeVisual.clear();
-                        EvalBar.destroy();
-                    } else {
-                        if (state.currentBestMove) Visuals.add(state.currentBestMove, 'bestmove');
-                        if (settings.showPVArrows) PV.update(state.currentPV);
-                        if (settings.showMultiBest && state.lastCandidates?.length) MultiBest.update(state.lastCandidates, state.lastSentFEN);
-                        DefenseVisual.update(state.lastSeenFEN);
-                        PromoVisual.draw();
-                        const curPt = state._simMouse || state._lastMouse;
-                        if (isSimMouseOn() && curPt) SimCursor.move(curPt.x, curPt.y, false);
-                        if (settings.moveGrading) GradeVisual.sync();
-                        if (settings.showEvalBar && !isStreamerHideOverlays()) EvalBar.create();
                     }
                 }
                 if (key === "humanMode") {
@@ -5684,6 +6002,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { isPuzzlePage } = require("core/config.js");
         const { saveSetting } = require("core/storage.js");
         const { GameHistory } = require("features/game-history.js");
+        const { PieceMods, BoardMods, MouseMods } = require("features/studio-mods.js");
         const { PlayerOpeningBook } = require("chess/player-openings.js");
         const { OpeningRepertoire } = require("chess/openings-repertoire.js");
         const { GhostBoard } = require("visuals/ghost-board.js");
@@ -5704,20 +6023,75 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 { id: "gradeBanner",  k: "hpGradeBanner",  sel: "#gradeBanner" },
                 { id: "delayLabel",   k: "hpDelayLabel",   sel: "#delayDisplay" },
                 { id: "autoFallback", k: "autoSwitch",     sel: "#rowAutoFallback" },
-                { id: "autoTime",     k: "autoTime",       sel: "#rowAutoTime, #clockDisplay" },
+                { id: "autoTime",     k: "autoTime",       sel: "#rowAutoTime, #clockDisplay, #rowHumanSubWrap" },
                 { id: "openingBook",  k: "openingBook",    sel: "#rowOpeningBook" },
                 { id: "openingsBtn",  k: "openingsLbl",    sel: "#rowOpeningsBtn" },
 
                 { id: "scrambleMode", k: "scrambleMode",   sel: "#rowScrambleMode, #rowScrambleOpts" },
                 { id: "engineFocus",  k: "engineFocus",    sel: "#rowFocus, #lblFocusNote, #rowFocusCustom" },
                 { id: "autoSkill",    k: "autoSkill",      sel: "#rowAutoSkill, #rowAutoSkillOpts" },
-                { id: "silentMode",   k: "silentMode",     sel: "#chkSilentRow" },
                 { id: "evalBar",      k: "evalBar",        sel: "#chkEvalBarRow" },
+                { id: "moveAudio",    k: "moveAudioLbl",   sel: "#rowMoveAudio, #rowMoveAudioOpts" },
                 { id: "uiKeybind",    k: "toggleUiKey",    sel: "#rowUiKeybind" },
                 { id: "streamerMode", k: "streamerMode",   sel: "#chkStreamerRow, #rowStreamerOpts" },
                 { id: "analyzeBtn",   k: "analyzePos",     sel: "#btnAnalyze" },
                 { id: "localBtn",     k: "localEngines",   sel: "#localBtn" }
             ];
+            const STREAMER_HIDE_TARGETS = [
+                { id: "panel",       k: "htPanel" },
+                { id: "tally",       k: "htTally" },
+                { id: "evalBar",     k: "htEvalBar" },
+                { id: "arrows",      k: "htArrows" },
+                { id: "grades",      k: "htGrades" },
+                { id: "tactical",    k: "htTactical" },
+                { id: "ghost",       k: "htGhost" },
+                { id: "studioBoard", k: "htStudioBoard" },
+                { id: "studioMouse", k: "htStudioMouse" },
+                { id: "modals",      k: "htModals" }
+            ];
+            const renderStreamerHideTargets = () => {
+                const list = shadow.getElementById("streamerHideTargetsList");
+                if (!list) return;
+                const cur = settings.streamerHideTargets || {};
+                list.innerHTML = STREAMER_HIDE_TARGETS.map((item) => `
+                    <label class="switch-row" style="padding:3px 8px; border-radius:6px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                        <span style="font-size:11px;">${escapeHtml(t(item.k))}</span>
+                        <input type="checkbox" data-huitarget="${item.id}" ${cur[item.id] !== false ? "checked" : ""}>
+                        <span class="switch-pill"></span>
+                    </label>
+                `).join("");
+                list.querySelectorAll("[data-huitarget]").forEach((inp) => {
+                    inp.onchange = (e) => {
+                        const next = { ...(DEFAULT_SETTINGS.streamerHideTargets || {}), ...(settings.streamerHideTargets || {}), [e.target.dataset.huitarget]: e.target.checked };
+                        saveSetting("streamerHideTargets", next);
+                        if (!state.uiVisible) {
+                            PieceMods.apply();
+                            BoardMods.apply();
+                            MouseMods.applyStyle();
+                            if (typeof state._applyUiVisibility === "function") state._applyUiVisibility();
+                        }
+                    };
+                });
+            };
+            const switchHideModalTab = (tab) => {
+                const isGen = tab !== "items";
+                if (state.ui.hiTabGeneral) state.ui.hiTabGeneral.classList.toggle("active", isGen);
+                if (state.ui.hiTabItems) state.ui.hiTabItems.classList.toggle("active", !isGen);
+                if (state.ui.hiPaneGeneral) state.ui.hiPaneGeneral.style.display = isGen ? "flex" : "none";
+                if (state.ui.hiPaneItems) state.ui.hiPaneItems.style.display = isGen ? "none" : "flex";
+                if (isGen) renderStreamerHideTargets();
+                else renderHideItemsList();
+            };
+            const openHideUiModal = (tab = "general") => {
+                openModalOv(state.ui.hideItemsModalOv, () => {
+                    if (state.ui.btnStreamerToggleKey) {
+                        state.ui.btnStreamerToggleKey.textContent = (!settings.uiKeybind || settings.uiKeybind === "None") ? t("none") : settings.uiKeybind;
+                    }
+                    switchHideModalTab(tab);
+                });
+            };
+            state._openHideUiModal = openHideUiModal;
+            state._renderStreamerHideTargets = renderStreamerHideTargets;
             const applyHiddenPanelItems = () => {
                 const hm = settings.hiddenPanelItems || {};
                 let rules = "";
@@ -5764,8 +6138,25 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             state._applyHiddenPanelItems = applyHiddenPanelItems;
             state._renderHideItemsList = renderHideItemsList;
             if (shadow.getElementById("btnHidePanelItems")) {
-                shadow.getElementById("btnHidePanelItems").onclick = () => openModalOv(state.ui.hideItemsModalOv, renderHideItemsList);
+                shadow.getElementById("btnHidePanelItems").onclick = () => openHideUiModal("items");
             }
+            if (state.ui.hiTabGeneral) state.ui.hiTabGeneral.onclick = () => switchHideModalTab("general");
+            if (state.ui.hiTabItems) state.ui.hiTabItems.onclick = () => switchHideModalTab("items");
+            if (shadow.getElementById("btnHiHideAll")) shadow.getElementById("btnHiHideAll").onclick = () => {
+                saveSetting("streamerHideTargets", { panel: true, tally: true, evalBar: true, arrows: true, grades: true, tactical: true, ghost: true, studioBoard: true, studioMouse: true, modals: true });
+                renderStreamerHideTargets();
+                if (!state.uiVisible && typeof state._applyUiVisibility === "function") state._applyUiVisibility();
+            };
+            if (shadow.getElementById("btnHiPanelOnly")) shadow.getElementById("btnHiPanelOnly").onclick = () => {
+                saveSetting("streamerHideTargets", { panel: true, tally: false, evalBar: false, arrows: false, grades: false, tactical: false, ghost: false, studioBoard: false, studioMouse: false, modals: false });
+                renderStreamerHideTargets();
+                if (!state.uiVisible && typeof state._applyUiVisibility === "function") state._applyUiVisibility();
+            };
+            if (shadow.getElementById("btnHiToggleNow")) shadow.getElementById("btnHiToggleNow").onclick = () => {
+                state.uiVisible = !state.uiVisible;
+                saveSetting("uiHidden", !state.uiVisible);
+                if (typeof state._applyUiVisibility === "function") state._applyUiVisibility();
+            };
             if (shadow.getElementById("hideItemsModalClose")) shadow.getElementById("hideItemsModalClose").onclick = () => closeModalOv(state.ui.hideItemsModalOv);
             if (state.ui.hideItemsModalOv) state.ui.hideItemsModalOv.onclick = (e) => { if (e.target === state.ui.hideItemsModalOv) closeModalOv(state.ui.hideItemsModalOv); };
             if (shadow.getElementById("btnHideShowAll")) shadow.getElementById("btnHideShowAll").onclick = () => {
@@ -5780,7 +6171,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 renderHideItemsList();
             };
             applyHiddenPanelItems();
-            if (!isPuzzlePage()) GameHistory.loadAll(() => GameHistory.refreshSessionUI());
+            if (!isPuzzlePage()) GameHistory.loadTodayOnly(() => GameHistory.refreshSessionUI());
             GhostBoard.ensureListener();
             OpeningRepertoire.bindUI();
             if (!isPuzzlePage() && settings.playerBookEnabled) PlayerOpeningBook.ensureLoaded();
@@ -5988,7 +6379,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { hexToRgb, rgbToHsl } = require("core/colors.js");
         const { getActiveDepth, isSimMouseOn, isSilentOn, getActiveGame } = require("core/config.js");
         const { getSiteKey, gmSave, saveSetting } = require("core/storage.js");
-        const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
+        const { isOverlayHidden } = require("features/cosmetics-streamer.js");
+        const { PieceMods, BoardMods, MouseMods } = require("features/studio-mods.js");
         const { Visuals } = require("visuals/visual-manager.js");
         const { SimCursor } = require("visuals/sim-cursor.js");
         const { GRADE_META, CUSTOM_GRADE_DEFS, getCustomGradeCount, gradeBadgeInnerHtml, isMaiaLocalActive, GradeVisual, PromoVisual } = require("visuals/grade-promo-visuals.js");
@@ -6111,32 +6503,35 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             bind(state.ui.chkAutoTime, "autoTimeMgmt", "chk");
             bind(state.ui.chkAutoFallback, "autoFallback", "chk");
             bind(state.ui.chkRun, "autoRun", "chk");
-            bind(state.ui.chkSilent, "silentMode", "chk");
             const refreshOverlayVis = () => {
-                if (isStreamerHideOverlays() || settings.silentMode) {
+                const silent = isSilentOn();
+                if (silent || isOverlayHidden("arrows")) {
                     Visuals.removeByType('bestmove');
                     Visuals.removeByType('analysis');
                     PV.clear();
-                    GhostBoard.clear();
                     MultiBest.clear();
-                    DefenseVisual.clear();
                     PromoVisual.clear();
-                    SimCursor.hide();
                 } else {
                     if (state.currentBestMove) Visuals.add(state.currentBestMove, 'bestmove');
                     if (settings.showPVArrows) PV.update(state.currentPV);
                     if (settings.showMultiBest && state.lastCandidates?.length) MultiBest.update(state.lastCandidates, state.lastSentFEN);
-                    DefenseVisual.update(state.lastSeenFEN);
                     PromoVisual.draw();
-                    if (isSimMouseOn() && state._lastMouse) SimCursor.move(state._lastMouse.x, state._lastMouse.y, false);
                 }
-                if (isStreamerHideOverlays()) {
-                    GradeVisual.clear();
-                    EvalBar.destroy();
-                } else {
-                    if (settings.moveGrading) GradeVisual.sync();
-                    if (settings.showEvalBar) EvalBar.create();
+                if (silent || isOverlayHidden("studioMouse")) SimCursor.hide();
+                else if (isSimMouseOn() && (state._simMouse || state._lastMouse)) {
+                    const pt = state._simMouse || state._lastMouse;
+                    SimCursor.move(pt.x, pt.y, false);
                 }
+                PieceMods.apply();
+                BoardMods.apply();
+                MouseMods.applyStyle();
+                if (silent || isOverlayHidden("ghost")) GhostBoard.clear();
+                if (silent || isOverlayHidden("tactical")) DefenseVisual.clear();
+                else DefenseVisual.update(state.lastSeenFEN);
+                if (silent || isOverlayHidden("grades")) GradeVisual.clear();
+                else if (settings.moveGrading) GradeVisual.sync();
+                if (silent || isOverlayHidden("evalBar")) EvalBar.destroy();
+                else if (settings.showEvalBar) EvalBar.create();
             };
             state._refreshOverlayVis = refreshOverlayVis;
 
@@ -6209,7 +6604,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             state._updateGradeVariantsBtn = updateGradeVariantsBtn;
             state._renderGradeVariantsModal = renderGradeVariantsModal;
             const regradeCurrentTimeline = () => {
-                if (!settings.moveGrading) return;
+                state._gradeSnapRev = (state._gradeSnapRev || 0) + 1;
+                MultiBest._resolvedCache = null;
+                if (!settings.moveGrading) {
+                    if (settings.showMultiBest && MultiBest.cands.length) MultiBest.draw();
+                    updateUI();
+                    return;
+                }
                 const { timeline, idx } = getActiveTimelineAndIdx();
                 state.gradesByMoveKey = {};
                 if (timeline && timeline.length > 1) {
@@ -6286,7 +6687,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (state.ui.selMultiBestMode) {
                 state.ui.selMultiBestMode.onchange = (e) => {
                     saveSetting("multiBestBadgeMode", e.target.value);
-                    if (settings.showMultiBest && !settings.silentMode) {
+                    if (settings.showMultiBest && !isSilentOn()) {
+                        MultiBest._resolvedCache = null;
                         if (e.target.value !== "rank" && state.lastCandidates?.length && state.lastSentFEN) {
                             MultiBest.queueCandidates(state.lastCandidates, state.lastSentFEN);
                         }
@@ -6447,9 +6849,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { sfDbg, isCgSite, isPuzzlePage, isLichessTrainingPage, isPzStopRatingReached, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, getActiveGame } = require("core/config.js");
         const { getSiteKey, gmSave, saveSetting } = require("core/storage.js");
         const { _cgCache, syncCgState } = require("chess/chessground-adapter.js");
-        const { isStreamerHideOverlays, applyStreamerMode, applyCosmetics } = require("features/cosmetics-streamer.js");
+        const { isOverlayHidden, applyStreamerMode, applyCosmetics } = require("features/cosmetics-streamer.js");
+        const { MouseMods } = require("features/studio-mods.js");
         const { MusicPlayer } = require("features/music-player.js");
         const { GameHistory } = require("features/game-history.js");
+        const { MoveAudio } = require("features/move-audio.js");
         const { OpeningBook } = require("chess/openings-book.js");
         const { Visuals, isActiveGameInProgress } = require("visuals/visual-manager.js");
         const { SimCursor } = require("visuals/sim-cursor.js");
@@ -6580,72 +6984,123 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
 
             const toggleMin = () => {
-                const isMiniNow = state.ui.panel.classList.toggle("minified");
+                const panel = state.ui.panel;
+                const isCollapsing = !panel.classList.contains("minified");
+
+                // Capture expanded dimensions before the compact CSS becomes active.
+                // This also settles any in-progress resize before the mode transition.
+                if (isCollapsing && typeof state._capturePanelDimensionsForCollapse === "function") {
+                    state._capturePanelDimensionsForCollapse();
+                }
+
+                const isMiniNow = panel.classList.toggle("minified");
                 const sKey = getSiteKey();
                 gmSave(`bot_${sKey}_isMini`, isMiniNow);
-                state.ui.panel.classList.remove("sf-startup-anim", "sf-panel-expand", "sf-hud-pop");
+                panel.classList.remove("sf-startup-anim", "sf-panel-expand", "sf-hud-pop", "sf-preview-pop");
                 if (!isMiniNow) {
                     if (typeof state._restorePanelDimensions === "function") state._restorePanelDimensions();
                     else applyMenuPosition();
-                    triggerTransientAnim(state.ui.panel, "sf-panel-expand", 360, true);
+                    triggerTransientAnim(panel, "sf-panel-expand", 360, true);
                 } else {
-                    triggerTransientAnim(state.ui.panel, "sf-hud-pop", 320, true);
+                    applyMenuPosition();
+                    triggerTransientAnim(panel, "sf-hud-pop", 320, true);
                 }
             };
             state.ui.minBtn.onclick = (e) => { e.stopPropagation(); toggleMin(); };
 
+            const getDragBounds = () => {
+                const vv = window.visualViewport;
+                const vvScale = Number(vv?.scale);
+                const isPinch = Number.isFinite(vvScale) && Math.abs(vvScale - 1) > 0.05;
+                const docEl = document.documentElement;
+                const vw = isPinch ? (docEl?.clientWidth || window.innerWidth) : (vv?.width || docEl?.clientWidth || window.innerWidth);
+                const vh = isPinch ? (docEl?.clientHeight || window.innerHeight) : (vv?.height || docEl?.clientHeight || window.innerHeight);
+                const margin = Math.min(8, Math.max(0, Math.min(vw, vh) / 2));
+                return { vw, vh, margin };
+            };
+
             if (state.ui.miniHud) {
-                let hudStartPt = null, hudOffset = null, hudMoved = false;
+                let hudStartPt = null, hudOffset = null, hudMoved = false, hudLastPos = null;
                 bindUnifiedDrag(state.ui.miniHud,
                     (e, pt) => {
-                        if (settings.menuPosition !== "custom") { saveSetting("menuPosition", "custom"); state.ui.selMenuPos.value = "custom"; }
+                        if (state._panelResizeActive) return false;
+                        state.ui.panel.classList.remove("sf-startup-anim", "sf-panel-expand", "sf-hud-pop", "sf-preview-pop");
+                        state.ui.panel.style.transform = "none";
+                        const r = state.ui.panel.getBoundingClientRect();
                         hudStartPt = pt;
-                        hudOffset = { x: pt.x - state.ui.panel.offsetLeft, y: pt.y - state.ui.panel.offsetTop };
+                        hudOffset = { x: pt.x - r.left, y: pt.y - r.top };
                         hudMoved = false;
+                        hudLastPos = null;
                     },
                     (mv, pt) => {
-                        if (Math.hypot(pt.x - hudStartPt.x, pt.y - hudStartPt.y) > 4) hudMoved = true;
+                        if (!hudMoved && Math.hypot(pt.x - hudStartPt.x, pt.y - hudStartPt.y) > 4) {
+                            hudMoved = true;
+                            if (settings.menuPosition !== "custom") { saveSetting("menuPosition", "custom"); state.ui.selMenuPos.value = "custom"; }
+                        }
                         if (!hudMoved) return;
-                        const vw = window.visualViewport?.width || window.innerWidth;
-                        const vh = window.visualViewport?.height || window.innerHeight;
-                        let x = Math.max(0, Math.min(pt.x - hudOffset.x, vw - state.ui.panel.offsetWidth));
-                        let y = Math.max(0, Math.min(pt.y - hudOffset.y, vh - state.ui.panel.offsetHeight));
+                        const { vw, vh, margin } = getDragBounds();
+                        const r = state.ui.panel.getBoundingClientRect();
+                        const x = Math.round(Math.max(margin, Math.min(pt.x - hudOffset.x, vw - (r.width || state.ui.panel.offsetWidth) - margin)));
+                        const y = Math.round(Math.max(margin, Math.min(pt.y - hudOffset.y, vh - (r.height || state.ui.panel.offsetHeight) - margin)));
                         state.ui.panel.style.left = x + "px"; state.ui.panel.style.top = y + "px";
                         state.ui.panel.style.right = "auto"; state.ui.panel.style.bottom = "auto";
-                        const sKey = getSiteKey();
-                        gmSave(`bot_${sKey}_pX`, x);
-                        gmSave(`bot_${sKey}_pY`, y);
+                        hudLastPos = { x, y };
                     },
-                    () => { if (!hudMoved) toggleMin(); }
+                    () => {
+                        if (!hudMoved) { toggleMin(); return; }
+                        if (hudLastPos) {
+                            const sKey = getSiteKey();
+                            gmSave(`bot_${sKey}_pX`, hudLastPos.x);
+                            gmSave(`bot_${sKey}_pY`, hudLastPos.y);
+                        }
+                    }
                 );
             }
 
             state.ui.selMenuPos.onchange = (e) => { saveSetting("menuPosition", e.target.value); applyMenuPosition(); };
 
-            let hdrOffset = null;
+            let hdrStartPt = null, hdrOffset = null, hdrMoved = false, hdrLastPos = null;
             bindUnifiedDrag(state.ui.header,
                 (e, pt) => {
                     if (state._panelResizeActive) return false;
                     if (e.target?.closest?.("button, #minBtn, .sf-panel-resize-handle")) return false;
                     if (state.ui.panel.classList.contains("minified")) return false;
-                    if (settings.menuPosition !== 'custom') { saveSetting("menuPosition", 'custom'); state.ui.selMenuPos.value = 'custom'; }
-                    hdrOffset = { x: pt.x - state.ui.panel.offsetLeft, y: pt.y - state.ui.panel.offsetTop };
+                    state.ui.panel.classList.remove("sf-startup-anim", "sf-panel-expand", "sf-hud-pop", "sf-preview-pop");
+                    state.ui.panel.style.transform = "none";
+                    const r = state.ui.panel.getBoundingClientRect();
+                    hdrStartPt = pt;
+                    hdrOffset = { x: pt.x - r.left, y: pt.y - r.top };
+                    hdrMoved = false;
+                    hdrLastPos = null;
                 },
                 (mv, pt) => {
-                    const vw = window.visualViewport?.width || window.innerWidth;
-                    const vh = window.visualViewport?.height || window.innerHeight;
-                    let x = Math.max(0, Math.min(pt.x - hdrOffset.x, vw - state.ui.panel.offsetWidth));
-                    let y = Math.max(0, Math.min(pt.y - hdrOffset.y, vh - state.ui.panel.offsetHeight));
+                    if (!hdrMoved && Math.hypot(pt.x - hdrStartPt.x, pt.y - hdrStartPt.y) > 4) {
+                        hdrMoved = true;
+                        if (settings.menuPosition !== "custom") { saveSetting("menuPosition", "custom"); state.ui.selMenuPos.value = "custom"; }
+                    }
+                    if (!hdrMoved) return;
+                    const { vw, vh, margin } = getDragBounds();
+                    const r = state.ui.panel.getBoundingClientRect();
+                    const x = Math.round(Math.max(margin, Math.min(pt.x - hdrOffset.x, vw - (r.width || state.ui.panel.offsetWidth) - margin)));
+                    const y = Math.round(Math.max(margin, Math.min(pt.y - hdrOffset.y, vh - (r.height || state.ui.panel.offsetHeight) - margin)));
                     state.ui.panel.style.left = x + "px"; state.ui.panel.style.top = y + "px";
                     state.ui.panel.style.right = "auto"; state.ui.panel.style.bottom = "auto";
-                    const sKey = getSiteKey();
-                    gmSave(`bot_${sKey}_pX`, x);
-                    gmSave(`bot_${sKey}_pY`, y);
+                    hdrLastPos = { x, y };
+                },
+                () => {
+                    if (hdrMoved && hdrLastPos) {
+                        const sKey = getSiteKey();
+                        gmSave(`bot_${sKey}_pX`, hdrLastPos.x);
+                        gmSave(`bot_${sKey}_pY`, hdrLastPos.y);
+                    }
                 }
             );
 
-            new ResizeObserver((entries) => {
-                if (state._panelResizeActive) return;
+            if (typeof state._destroyPanelControlsRo === "function") state._destroyPanelControlsRo();
+            const panelControlsRo = new ResizeObserver((entries) => {
+                if (state._panelResizeActive || state._uiDragging) return;
+                const p = state.ui?.panel;
+                if (!p || ["sf-startup-anim", "sf-panel-expand", "sf-hud-pop", "sf-preview-pop"].some((c) => p.classList.contains(c))) return;
                 const rect = entries?.[0]?.contentRect;
                 const curW = rect ? Math.round(rect.width) : 0;
                 const curH = rect ? Math.round(rect.height) : 0;
@@ -6653,7 +7108,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state._lastPanelObsW = curW;
                 state._lastPanelObsH = curH;
                 scheduleEnforceBounds();
-            }).observe(state.ui.panel);
+            });
+            panelControlsRo.observe(state.ui.panel);
+            state._destroyPanelControlsRo = () => {
+                try { panelControlsRo.disconnect(); } catch (_) {}
+                state._destroyPanelControlsRo = null;
+            };
 
             if (state.ui.selFakeTitle) {
                 state.ui.selFakeTitle.onchange = (e) => {
@@ -6673,7 +7133,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     if (state.ui.rowStreamerOpts) state.ui.rowStreamerOpts.style.display = e.target.checked ? "flex" : "none";
                     applyStreamerMode();
                     applyCosmetics();
-                    refreshOverlayVis();
+                    MouseMods.applyStyle();
+                    if (typeof state._refreshOverlayVis === "function") state._refreshOverlayVis();
                     updateUI();
                 };
             }
@@ -6683,38 +7144,69 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     applyStreamerMode();
                 };
             }
+            if (state.ui.selStreamerMouse) {
+                state.ui.selStreamerMouse.onchange = (e) => {
+                    saveSetting("streamerMousePreset", e.target.value || "custom");
+                    MouseMods.applyStyle();
+                    if (state._simMouse && isSimMouseOn()) SimCursor.move(state._simMouse.x, state._simMouse.y, false);
+                };
+            }
             if (state.ui.chkStreamerOverlays) {
                 state.ui.chkStreamerOverlays.onchange = (e) => {
                     saveSetting("streamerHideOverlays", e.target.checked);
-                    refreshOverlayVis();
+                    if (typeof state._refreshOverlayVis === "function") state._refreshOverlayVis();
                     updateUI();
+                };
+            }
+            if (state.ui.chkHideMainUi) {
+                state.ui.chkHideMainUi.onchange = (e) => {
+                    state.uiVisible = !e.target.checked;
+                    saveSetting("uiHidden", !state.uiVisible);
+                    if (typeof state._applyUiVisibility === "function") state._applyUiVisibility();
                 };
             }
             if (state.ui.btnStreamerHideUI) {
                 state.ui.btnStreamerHideUI.onclick = () => {
-                    state.uiVisible = false;
-                    saveSetting("uiHidden", true);
-                    if (state.ui?.panel) state.ui.panel.classList.add("ui-hidden");
-                    refreshOverlayVis();
-                    hideModalOvImmediate(state.ui?.modalOv);
-                    hideModalOvImmediate(state.ui?.localModalOv);
-                    hideModalOvImmediate(state.ui?.advUiModalOv);
-                    hideModalOvImmediate(state.ui?.gradeVariantsModalOv);
-                    hideModalOvImmediate(state.ui?.langModalOv);
-                    hideModalOvImmediate(state.ui?.musicModalOv);
-                    hideModalOvImmediate(state.ui?.historyModalOv);
-                    hideModalOvImmediate(state.ui?.studioModalOv);
-                    hideModalOvImmediate(state.ui?.hideItemsModalOv);
-                    hideModalOvImmediate(state.ui?.openingsModalOv);
-                    if (state.ui?.replayModalOv && state.ui.replayModalOv.style.display === "flex" && typeof GameHistory !== "undefined") GameHistory.closeReplay(true);
-
-                    if (state.ui?.tallyPanel) state.ui.tallyPanel.style.display = "none";
-
-                    if (state.ui?.discordToast) {
-                        state.ui.discordToast.classList.remove("visible");
-                        state.ui.discordToast.style.display = "none";
+                    if (typeof state._openHideUiModal === "function") state._openHideUiModal("general");
+                    else if (state.ui?.hideItemsModalOv) openModalOv(state.ui.hideItemsModalOv);
+                };
+            }
+            if (state.ui.chkMoveAudio) {
+                state.ui.chkMoveAudio.onchange = (e) => {
+                    const on = Boolean(e.target.checked);
+                    saveSetting("moveAudio", on);
+                    if (state.ui.rowMoveAudioOpts) state.ui.rowMoveAudioOpts.style.display = on ? "flex" : "none";
+                    if (on) {
+                        MoveAudio.prime();
+                        MoveAudio.resetKeys();
+                    } else {
+                        MoveAudio.stop();
                     }
                 };
+            }
+            if (state.ui.selMoveAudioMode) {
+                state.ui.selMoveAudioMode.onchange = (e) => {
+                    const v = ["best", "played", "both"].includes(e.target.value) ? e.target.value : "best";
+                    saveSetting("moveAudioMode", v);
+                    MoveAudio.resetKeys();
+                };
+            }
+            if (state.ui.inpMoveAudioRate) {
+                state.ui.inpMoveAudioRate.oninput = (e) => {
+                    const v = Math.min(1.6, Math.max(0.7, parseFloat(e.target.value) || 1.0));
+                    saveSetting("moveAudioRate", v);
+                    if (state.ui.lblMoveAudioRate) state.ui.lblMoveAudioRate.textContent = v.toFixed(1) + "x";
+                };
+            }
+            if (state.ui.inpMoveAudioVol) {
+                state.ui.inpMoveAudioVol.oninput = (e) => {
+                    const v = Math.min(1.0, Math.max(0.1, parseFloat(e.target.value) || 0.9));
+                    saveSetting("moveAudioVolume", v);
+                    if (state.ui.lblMoveAudioVol) state.ui.lblMoveAudioVol.textContent = Math.round(v * 100) + "%";
+                };
+            }
+            if (state.ui.btnMoveAudioTest) {
+                state.ui.btnMoveAudioTest.onclick = () => MoveAudio.test();
             }
 
             bind(state.ui.chkOpeningBook, "openingBook", "chk");
@@ -6764,7 +7256,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         cancelHoverMove();
                         SimCursor.hide();
                     } else if (isSimMouseOn()) {
-                        if (!isSilentOn() && !isStreamerHideOverlays()) {
+                        if (!isSilentOn() && !isOverlayHidden("arrows")) {
                             const pt = state._simMouse || state._lastMouse;
                             if (pt) SimCursor.move(pt.x, pt.y, false);
                         }
@@ -6782,7 +7274,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         cancelHoverMove();
                         SimCursor.hide();
                     } else if (isSimMouseOn()) {
-                        if (!isSilentOn() && !isStreamerHideOverlays()) {
+                        if (!isSilentOn() && !isOverlayHidden("arrows")) {
                             const pt = state._simMouse || state._lastMouse || { x: Math.round(window.innerWidth * 0.5), y: Math.round(window.innerHeight * 0.5) };
                             SimCursor.move(pt.x, pt.y, false);
                         }
@@ -7116,6 +7608,29 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state.ui.rowMoveKeybind.style.display = e.target.checked ? "none" : "flex";
             });
 
+            const formatCapturedKey = (ev) => {
+                if (ev.key === "Escape") return "None";
+                const mods = [];
+                if (ev.ctrlKey) mods.push("Ctrl");
+                if (ev.altKey) mods.push("Alt");
+                if (ev.shiftKey && (ev.key.length > 1 || mods.length > 0 || (ev.code && /^Key[A-Z]$/.test(ev.code)))) mods.push("Shift");
+                if (ev.metaKey) mods.push("Meta");
+                let base = "";
+                if (ev.key === " ") base = "Space";
+                else if (ev.code && /^Key([A-Z])$/.test(ev.code)) base = ev.code.slice(3);
+                else if (ev.code && /^Digit([0-9])$/.test(ev.code)) base = ev.code.slice(5);
+                else base = ev.key.length === 1 ? ev.key.toUpperCase() : ev.key;
+                return mods.length ? `${mods.join("+")}+${base}` : (ev.key === " " ? "Space" : (base.length === 1 ? ev.key : base));
+            };
+            const syncKeybindLabels = (key) => {
+                const lbl = (!settings[key] || settings[key] === "None") ? t("none") : settings[key];
+                if (key === "moveKeybind" && state.ui.btnMoveKeybind) state.ui.btnMoveKeybind.innerText = lbl;
+                if (key === "pzMoveKeybind" && state.ui.btnPzMoveKeybind) state.ui.btnPzMoveKeybind.innerText = lbl;
+                if (key === "uiKeybind") {
+                    if (state.ui.btnUiKeybind) state.ui.btnUiKeybind.innerText = lbl;
+                    if (state.ui.btnStreamerToggleKey) state.ui.btnStreamerToggleKey.innerText = lbl;
+                }
+            };
             const bindKeyButton = (btn, key) => {
                 if (!btn) return;
                 btn.onclick = (e) => {
@@ -7128,27 +7643,27 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         state._capturingKeybind = false;
                         if (state._cancelKeybindCapture === cleanup) state._cancelKeybindCapture = null;
                     };
-                    const restoreLabel = () => {
-                        btn.innerText = (!settings[key] || settings[key] === "None") ? t("none") : settings[key];
-                    };
+                    const restoreLabel = () => syncKeybindLabels(key);
                     state._cancelKeybindCapture = () => { cleanup(); restoreLabel(); };
                     const keyHandler = (ev) => {
                         ev.preventDefault();
                         ev.stopPropagation();
                         if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+                        if (["Alt", "Control", "Shift", "Meta", "AltGraph"].includes(ev.key)) return;
                         cleanup();
-                        const keyName = ev.key === " " ? "Space" : ev.key;
-                        settings[key] = (keyName === "Escape") ? "None" : keyName;
+                        settings[key] = formatCapturedKey(ev);
                         saveSetting(key, settings[key]);
-                        restoreLabel();
+                        syncKeybindLabels(key);
                         try { btn.blur(); } catch (_) {}
                     };
                     window.addEventListener("keydown", keyHandler, true);
                 };
             };
+            state._bindKeyButton = bindKeyButton;
             bindKeyButton(state.ui.btnMoveKeybind, "moveKeybind");
             bindKeyButton(state.ui.btnPzMoveKeybind, "pzMoveKeybind");
             bindKeyButton(state.ui.btnUiKeybind, "uiKeybind");
+            bindKeyButton(state.ui.btnStreamerToggleKey, "uiKeybind");
 
             if (state.ui.chkPzMove) state.ui.chkPzMove.onchange = (e) => {
                 saveSetting("pzAutoMove", e.target.checked);
@@ -7206,21 +7721,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     updateUI();
                 });
             }
-            if (state.ui.chkPzSilent) state.ui.chkPzSilent.onchange = (e) => {
-                saveSetting("pzSilentMode", e.target.checked);
-                if (e.target.checked) {
-                    Visuals.removeByType('bestmove');
-                    Visuals.removeByType('analysis');
-                    PV.clear(); MultiBest.clear(); DefenseVisual.clear(); PromoVisual.clear(); EvalBar.destroy();
-                } else {
-                    if (state.currentBestMove) Visuals.add(state.currentBestMove, 'bestmove');
-                    if (settings.showPVArrows) PV.update(state.currentPV);
-                    if (settings.showMultiBest && state.lastCandidates?.length) MultiBest.update(state.lastCandidates, state.lastSentFEN);
-                    DefenseVisual.update(state.lastSeenFEN);
-                    PromoVisual.draw();
-                }
-                updateUI();
-            };
             if (state.ui.chkPzQueue) state.ui.chkPzQueue.onchange = (e) => {
                 saveSetting("autoQueue", e.target.checked);
                 if (state.ui.chkQueue) state.ui.chkQueue.checked = e.target.checked;
@@ -7327,8 +7827,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (typeof BoardMods !== "undefined") BoardMods.sync();
             }
 
-            triggerStartupAnimation();
-
             const discordToastKey = "bot_discordToastSeen_v1";
             let discordToastSeen;
             try { discordToastSeen = GM_getValue(discordToastKey); } catch(_) {}
@@ -7370,6 +7868,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             bindLocalModal(shadow);
             bindVisualsModal(shadow);
             initPanelResizer(panel);
+            triggerStartupAnimation();
         }
 
         Object.assign(exports, { createUI });
@@ -7380,11 +7879,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
         const { rgbToHex, hslToRgb } = require("core/colors.js");
-        const { isPuzzlePage, isLichessTrainingPage, getLichessTrainingRating, isPzStopRatingReached, isMultiplayerPuzzlePage, isMultiplayerMode, isAutoMoveOn, isSimMouseOn, isSilentOn, getActiveGame } = require("core/config.js");
+        const { isPuzzlePage, isLichessTrainingPage, getLichessTrainingRating, isPzStopRatingReached, isMultiplayerPuzzlePage, isMultiplayerMode, isAutoMoveOn, isSimMouseOn, isHumanModeActive, isSilentOn, getActiveGame } = require("core/config.js");
         const { saveSetting } = require("core/storage.js");
         const { getRawBoardFEN, sanitizeFEN } = require("chess/board-fen.js");
         const { readRawClocks, fmtClockMs } = require("analysis/clocks.js");
-        const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
+        const { isUiTargetHidden, isOverlayHidden } = require("features/cosmetics-streamer.js");
         const { OpeningRepertoire } = require("chess/openings-repertoire.js");
         const { getTargetGradeDepth, GRADE_META, CUSTOM_GRADE_DEFS, isCustomGradeOn, getCustomGradeCount, gradeBadgeInnerHtml } = require("visuals/grade-promo-visuals.js");
         const { resetGradeTally, getTallyAccText } = require("visuals/pv-multibest.js");
@@ -7396,44 +7895,62 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { t, escapeHtml } = require("i18n/index.js");
 
         function enforceBounds() {
-            const vw = window.visualViewport?.width || window.innerWidth;
-            const vh = window.visualViewport?.height || window.innerHeight;
-            if (state.ui?.panel && !state.ui.panel.classList.contains("ui-hidden") && !state._panelResizeActive) {
-                if (state.ui.panel.classList.contains("minified")) {
-                    const rect = state.ui.panel.getBoundingClientRect();
-                    if (settings.menuPosition === "custom") {
-                        if (rect.right > vw + 1) state.ui.panel.style.left = Math.max(0, vw - rect.width) + "px";
-                        if (rect.bottom > vh + 1) state.ui.panel.style.top = Math.max(0, vh - rect.height) + "px";
-                        if (rect.left < 0) state.ui.panel.style.left = "0px";
-                        if (rect.top < 0) state.ui.panel.style.top = "0px";
+            const vv = window.visualViewport;
+            const vvScale = Number(vv?.scale);
+            const isPinchZoomed = Number.isFinite(vvScale) && Math.abs(vvScale - 1) > 0.05;
+            const docEl = typeof document !== "undefined" ? document.documentElement : null;
+            const vw = isPinchZoomed ? (docEl?.clientWidth || window.innerWidth) : (vv?.width || docEl?.clientWidth || window.innerWidth);
+            const vh = isPinchZoomed ? (docEl?.clientHeight || window.innerHeight) : (vv?.height || docEl?.clientHeight || window.innerHeight);
+            const margin = Math.min(8, Math.max(0, Math.min(vw, vh) / 2));
+            const panel = state.ui?.panel;
+            const isPanelAnim = Boolean(panel && ["sf-startup-anim", "sf-panel-expand", "sf-hud-pop", "sf-preview-pop"].some((c) => panel.classList.contains(c)));
+            if (panel && !panel.classList.contains("ui-hidden") && !state._panelResizeActive && !state._uiDragging && !isPanelAnim) {
+                if (panel.classList.contains("minified")) {
+                    const rect = panel.getBoundingClientRect();
+                    if (rect.width > 0 && rect.height > 0) {
+                        if (rect.right > vw - margin + 1) { panel.style.right = "auto"; panel.style.left = Math.max(margin, Math.round(vw - rect.width - margin)) + "px"; }
+                        if (rect.bottom > vh - margin + 1) { panel.style.bottom = "auto"; panel.style.top = Math.max(margin, Math.round(vh - rect.height - margin)) + "px"; }
+                        if (rect.left < margin) { panel.style.right = "auto"; panel.style.left = margin + "px"; }
+                        if (rect.top < margin) { panel.style.bottom = "auto"; panel.style.top = margin + "px"; }
                     }
                 } else if (typeof state._clampPanelToViewport === "function") {
                     state._clampPanelToViewport();
                 } else {
-                    const rect = state.ui.panel.getBoundingClientRect();
-                    const minW = Math.min(vw - 16, getPanelMinWidth(isPuzzlePage() ? "puzzle" : (settings.panelLayout || "double")));
-                    if (rect.right > vw + 2) {
-                        if (vw <= 640) state.ui.panel.style.left = Math.max(0, vw - rect.width - 8) + "px";
-                        else state.ui.panel.style.width = Math.max(Math.max(1, minW), Math.floor(vw - rect.left)) + "px";
+                    const rect = panel.getBoundingClientRect();
+                    const maxW = Math.max(1, Math.floor(vw - margin * 2));
+                    const maxH = Math.max(1, Math.floor(vh - margin * 2));
+                    if (rect.width > maxW) panel.style.width = maxW + "px";
+                    if (rect.height > maxH && panel.style.height && panel.style.height !== "auto") panel.style.height = maxH + "px";
+                    const r2 = panel.getBoundingClientRect();
+                    if (r2.right > vw - margin + 1) {
+                        panel.style.right = "auto";
+                        panel.style.left = Math.max(margin, Math.round(vw - r2.width - margin)) + "px";
                     }
-                    const isBottomAnchor = (settings.menuPosition === "bottom-left" || settings.menuPosition === "bottom-right");
-                    if (rect.bottom > vh + 2) {
-                        if (vw <= 640) state.ui.panel.style.top = Math.max(0, vh - rect.height - 8) + "px";
-                        else if (!isBottomAnchor && state.ui.panel.style.height && state.ui.panel.style.height !== "auto") {
-                            state.ui.panel.style.height = Math.max(Math.min(300, vh - 16), Math.floor(vh - rect.top)) + "px";
-                        }
+                    if (r2.bottom > vh - margin + 1) {
+                        panel.style.bottom = "auto";
+                        panel.style.top = Math.max(margin, Math.round(vh - r2.height - margin)) + "px";
                     }
-                    if (rect.left < 0) state.ui.panel.style.left = "0px";
-                    if (rect.top < 0) state.ui.panel.style.top = "0px";
+                    if (r2.left < margin) { panel.style.right = "auto"; panel.style.left = margin + "px"; }
+                    if (r2.top < margin) { panel.style.bottom = "auto"; panel.style.top = margin + "px"; }
                 }
             }
-            if (state.ui?.tallyPanel && state.ui.tallyPanel.style.display === "flex") {
-                const tr = state.ui.tallyPanel.getBoundingClientRect();
+            const tp = state.ui?.tallyPanel;
+            if (tp && tp.style.display === "flex" && !state._uiDragging) {
+                const maxW = Math.max(180, Math.floor(vw - margin * 2));
+                const maxH = Math.max(120, Math.floor(vh - margin * 2));
                 const td = getSiteDefaults().tally;
-                if (tr.right > vw + 1) state.ui.tallyPanel.style.width = Math.max(Math.min(td.minW, vw - 16), vw - tr.left) + "px";
-                if (tr.bottom > vh + 1) state.ui.tallyPanel.style.height = Math.max(td.minH, vh - tr.top) + "px";
-                if (tr.left < 0) { state.ui.tallyPanel.style.right = "auto"; state.ui.tallyPanel.style.left = "0px"; }
-                if (tr.top < 0) state.ui.tallyPanel.style.top = "0px";
+                tp.style.minWidth = Math.min(td.minW, maxW) + "px";
+                tp.style.minHeight = Math.min(td.minH, maxH) + "px";
+                tp.style.maxWidth = maxW + "px";
+                tp.style.maxHeight = maxH + "px";
+                const tr = tp.getBoundingClientRect();
+                if (tr.width > maxW) tp.style.width = maxW + "px";
+                if (tr.height > maxH) tp.style.height = maxH + "px";
+                const r2 = tp.getBoundingClientRect();
+                if (r2.right > vw - margin + 1) { tp.style.right = "auto"; tp.style.left = Math.max(margin, Math.round(vw - r2.width - margin)) + "px"; }
+                if (r2.bottom > vh - margin + 1) { tp.style.bottom = "auto"; tp.style.top = Math.max(margin, Math.round(vh - r2.height - margin)) + "px"; }
+                if (r2.left < margin) { tp.style.right = "auto"; tp.style.left = margin + "px"; }
+                if (r2.top < margin) { tp.style.bottom = "auto"; tp.style.top = margin + "px"; }
             }
         }
         let _boundsRaf = 0;
@@ -7456,11 +7973,20 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setChk("chkAutoTime",     settings.autoTimeMgmt);
             setChk("chkAutoFallback", settings.autoFallback);
             setChk("chkRun",       settings.autoRun);
-            setChk("chkSilent",    settings.silentMode);
             setChk("chkStreamer",  settings.streamerMode);
             setVal("selStreamerStyle", settings.streamerStyle || "blur");
+            setVal("selStreamerMouse", settings.streamerMousePreset || "custom");
             setChk("chkStreamerOverlays", settings.streamerHideOverlays);
+            setChk("chkHideMainUi", !state.uiVisible);
             if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = settings.streamerMode ? "flex" : "none";
+            if (g("rowHumanSubWrap")) g("rowHumanSubWrap").style.display = settings.autoTimeMgmt ? "flex" : "none";
+            setChk("chkMoveAudio", settings.moveAudio);
+            if (g("rowMoveAudioOpts")) g("rowMoveAudioOpts").style.display = settings.moveAudio ? "flex" : "none";
+            setVal("selMoveAudioMode", settings.moveAudioMode || "best");
+            setVal("inpMoveAudioRate", settings.moveAudioRate ?? 1.0);
+            if (g("lblMoveAudioRate")) g("lblMoveAudioRate").textContent = Number(settings.moveAudioRate ?? 1.0).toFixed(1) + "x";
+            setVal("inpMoveAudioVol", settings.moveAudioVolume ?? 0.9);
+            if (g("lblMoveAudioVol")) g("lblMoveAudioVol").textContent = Math.round((settings.moveAudioVolume ?? 0.9) * 100) + "%";
             setChk("chkGrade",     settings.moveGrading);
             setVal("inpGradeDepth", settings.gradeDepth || 15);
             if (g("rowGradeDepth")) g("rowGradeDepth").style.display = settings.moveGrading ? "flex" : "none";
@@ -7558,7 +8084,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setVal("inpLocalServerUrl", settings.localServerUrl || "");
             setChk("chkLocalServerDirect", settings.localServerDirect !== false);
             updateAutoQueueProgressUI();
-            if (g("rowDelayWindow")) g("rowDelayWindow").style.display = (!settings.humanMode || settings.humanTimingMode === "custom") ? "flex" : "none";
+            if (g("rowDelayWindow")) g("rowDelayWindow").style.display = (!(settings.autoTimeMgmt && settings.humanMode) || settings.humanTimingMode === "custom") ? "flex" : "none";
             setVal("inpMin",       settings.minDelay);
             setVal("inpMax",       settings.maxDelay);
             setChk("chkPzMove",    settings.pzAutoMove);
@@ -7567,7 +8093,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setVal("inpPzStopRating", settings.pzStopRating ?? 3999);
             if (g("rowPzStopRating")) g("rowPzStopRating").style.display = isLichessTrainingPage() ? "flex" : "none";
             if (g("rowPzStopRatingVal")) g("rowPzStopRatingVal").style.display = (isLichessTrainingPage() && settings.pzStopRatingEnabled) ? "flex" : "none";
-            setChk("chkPzSilent",  settings.pzSilentMode);
             setChk("chkPzQueue",   settings.autoQueue);
             setVal("inpPzQueueMin", settings.autoQueueMinDelay ?? settings.autoQueueDelay ?? 2);
             setVal("inpPzQueueMax", settings.autoQueueMaxDelay ?? settings.autoQueueDelay ?? 5);
@@ -7642,6 +8167,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (btnMK) btnMK.textContent = (!settings.moveKeybind || settings.moveKeybind === "None") ? t("none") : settings.moveKeybind;
             const btnUK = g("btnUiKeybind");
             if (btnUK) btnUK.textContent = (!settings.uiKeybind || settings.uiKeybind === "None") ? t("none") : settings.uiKeybind;
+            const btnSTK = g("btnStreamerToggleKey");
+            if (btnSTK) btnSTK.textContent = (!settings.uiKeybind || settings.uiKeybind === "None") ? t("none") : settings.uiKeybind;
 
             // Show/hide move keybind row
             const rowMK = g("rowMoveKeybind");
@@ -7669,7 +8196,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     else applyMenuPosition();
                 }
             }
-            if (!state.ui.panel.classList.contains("minified") && !state._panelResizeActive) {
+            if (!state.ui.panel.classList.contains("minified") && !state._panelResizeActive && !state.ui.panel.classList.contains("sf-startup-anim") && !state.ui.panel.classList.contains("sf-panel-expand")) {
                 const wantMin = getPanelMinWidth(isPz ? "puzzle" : (settings.panelLayout || "double")) + "px";
                 if (state.ui.panel.style.minWidth !== wantMin) state.ui.panel.style.minWidth = wantMin;
             }
@@ -7694,28 +8221,23 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 const showManualDepth = Boolean(!isPz && !usingClock && !isMaiaLocal);
                 if (state.ui.rowDepth) {
                     setDisp(state.ui.rowDepth, showManualDepth ? "flex" : "none");
-                    setOp(state.ui.rowDepth, (showManualDepth && settings.humanMode) ? "0.45" : "1");
+                    setOp(state.ui.rowDepth, "1");
                 }
-                setDis(state.ui.inpDepth, settings.humanMode);
-                if (state.ui.lblDepthNote) {
-                    const showDNote = Boolean(showManualDepth && settings.humanMode);
-                    setDisp(state.ui.lblDepthNote, showDNote ? "block" : "none");
-                    if (showDNote) {
-                        const dnTxt = t("depthManagedHuman");
-                        if (state.ui.lblDepthNote.textContent !== dnTxt) state.ui.lblDepthNote.textContent = dnTxt;
-                    }
-                }
+                setDis(state.ui.inpDepth, false);
+                if (state.ui.lblDepthNote) setDisp(state.ui.lblDepthNote, "none");
             }
             if (!isPz) {
+                const humanActive = isHumanModeActive();
                 setDisp(state.ui.rowSimulateMouse, settings.autoMove ? "flex" : "none");
                 setDisp(state.ui.rowSimMouseOpts, (settings.autoMove && settings.simulateMouse) ? "flex" : "none");
                 setDisp(state.ui.rowPremoveScrOnly, settings.autoPremove ? "flex" : "none");
                 setDisp(state.ui.rowAutoAbortGames, settings.autoAbortLowGames ? "flex" : "none");
                 setOp(state.ui.rowHover, isSimMouseOn() ? "1" : "0.45");
                 setDisp(state.ui.rowAutoTime, "flex");
+                setDisp(state.ui.rowHumanSubWrap, settings.autoTimeMgmt ? "flex" : "none");
                 setDisp(state.ui.rowOpeningBook, "flex");
                 if (state.ui.rowHumanPreset) {
-                    const hControlled = Boolean(settings.humanMode && settings.autoSkill);
+                    const hControlled = Boolean(humanActive && settings.autoSkill);
                     setDisp(state.ui.rowHumanPreset, settings.humanMode ? "flex" : "none");
                     setOp(state.ui.rowHumanPreset, hControlled ? "0.45" : "1");
                     setDis(state.ui.selHumanPreset, hControlled);
@@ -7729,10 +8251,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 }
                 setDisp(state.ui.rowHumanTiming, settings.humanMode ? "flex" : "none");
                 setDisp(state.ui.rowScrambleOpts, settings.scrambleMode ? "flex" : "none");
-                setDisp(state.ui.rowDelayWindow, (!settings.humanMode || settings.humanTimingMode === "custom") ? "flex" : "none");
+                setDisp(state.ui.rowDelayWindow, (!humanActive || settings.humanTimingMode === "custom") ? "flex" : "none");
                 if (state.ui.rowFocus) {
                     let reason = "";
-                    if (settings.humanMode) reason = t("focusOffHuman");
+                    if (humanActive) reason = t("focusOffHuman");
                     else if (settings.autoSkill) reason = t("focusOffAutoSkill");
                     else if (isMaiaLocal) reason = t("focusOffMaia");
                     const focusDisabled = Boolean(reason);
@@ -7749,7 +8271,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (state.ui.lblAutoSkillMode && settings.autoSkill) {
                     const drvKey = isMaiaLocal
                         ? "autoSkillDriveMaia"
-                        : (settings.humanMode
+                        : (isHumanModeActive()
                             ? "autoSkillDriveHuman"
                             : (settings.engineMode === "local" ? "autoSkillDriveSf" : "autoSkillDriveCloud"));
                     const drvTxt = t(drvKey);
@@ -7770,6 +8292,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setDisp(state.ui.rowGradeEngine, settings.moveGrading ? "flex" : "none");
                 setDisp(state.ui.rowGradeVariants, settings.moveGrading ? "flex" : "none");
                 setDisp(state.ui.rowStreamerOpts, settings.streamerMode ? "flex" : "none");
+                setDisp(state.ui.rowStreamerStyle, "flex");
+                setDisp(state.ui.rowMoveAudioOpts, settings.moveAudio ? "flex" : "none");
                 const mpMode = isMultiplayerMode();
                 const qRow = state.ui.chkQueue?.closest?.(".switch-row");
                 setDisp(qRow, mpMode ? "flex" : "none");
@@ -7784,6 +8308,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setDisp(state.ui.rowPzQueue, mpPz ? "flex" : "none");
                 setDisp(state.ui.rowPzQueueDelay, (mpPz && settings.autoQueue) ? "flex" : "none");
                 setDisp(state.ui.rowPzMoveKeybind, settings.pzAutoMove ? "none" : "flex");
+                setDisp(state.ui.rowStreamerOpts, settings.streamerMode ? "flex" : "none");
+                setDisp(state.ui.rowStreamerStyle, "none");
+                setDisp(state.ui.rowMoveAudioOpts, settings.moveAudio ? "flex" : "none");
                 if (state.ui.pzPaceDisplay) {
                     const curR = stopHit ? getLichessTrainingRating() : null;
                     const tag = state.pzPaceTag ? ` [${state.pzPaceTag}]` : "";
@@ -7793,7 +8320,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             }
             const isMinifiedPanel = state.ui.panel.classList.contains("minified");
             if (!isMinifiedPanel && state.ui.pzTempSolDisplay) {
-                const showTempSol = Boolean(isPz && !isSilentOn() && !isStreamerHideOverlays());
+                const showTempSol = Boolean(isPz && !isSilentOn() && !isOverlayHidden("arrows"));
                 setDisp(state.ui.pzTempSolDisplay, showTempSol ? "flex" : "none");
                 if (showTempSol) {
                     const fenNow = state.lastSeenFEN || sanitizeFEN(getRawBoardFEN());
@@ -7862,7 +8389,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     state.ui.liveOutput.innerHTML = displayLiveHtml;
                 }
                 if (state.ui.gradeBanner) {
-                    if (!isPz && settings.moveGrading && !silentNow && !isStreamerHideOverlays()) {
+                    if (!isPz && settings.moveGrading && !silentNow && !isOverlayHidden("grades")) {
                         const bannerSig = `${settings.language}|${settings.gradeDisplay}|${settings.gradeEngine}|${state.gradeBreakdownOpen ? 1 : 0}|${state.graderLoading ? state.graderDownloadTxt : 0}|${state.lastUserGrade?.uci || ""}:${state.lastUserGrade?.meta?.code || ""}|${state.lastOppGrade?.uci || ""}:${state.lastOppGrade?.meta?.code || ""}|${state.lastGrade?.uci || ""}:${state.lastGrade?.meta?.code || ""}|${state.gradeTally?.w?.moves || 0}:${state.gradeTally?.b?.moves || 0}`;
                         if (state._lastBannerSig !== bannerSig) {
                             state._lastBannerSig = bannerSig;
@@ -7903,7 +8430,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 }
             }
             if (state.ui.tallyPanel && state.ui.gradeBreakdown) {
-                if (!isPz && settings.moveGrading && state.gradeBreakdownOpen && state.uiVisible && !silentNow && !isStreamerHideOverlays()) {
+                if (!isPz && settings.moveGrading && state.gradeBreakdownOpen && !isUiTargetHidden("tally") && !silentNow && !isOverlayHidden("grades")) {
                     const tallyData = state.gradeTally || resetGradeTally();
                     const tallySig = `${settings.language}|${settings.gradeDisplay}|${tallyData.w.moves}:${tallyData.b.moves}|${state.lastUserGrade?.uci || ""}:${state.lastUserGrade?.meta?.code || ""}|${state.lastOppGrade?.uci || ""}:${state.lastOppGrade?.meta?.code || ""}|${getCustomGradeCount()}`;
                     if (state._lastTallySig !== tallySig) {
@@ -7950,7 +8477,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (state.ui.delayDisplay) {
                 const min = Math.max(0, parseFloat(settings.minDelay) || 0);
                 const max = Math.max(min, parseFloat(settings.maxDelay) || 0);
-                const isHumanActive = Boolean(settings.humanMode);
+                const isHumanActive = isHumanModeActive();
                 const tagTxt = state.lastTelemetryTag ? ` [${state.lastTelemetryTag}]` : "";
                 const txt = isHumanActive
                     ? `${t("humanPaceLbl")} ${state.calculatedDelay || "0.0"}s${tagTxt}`
@@ -7984,7 +8511,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (state.ui.hudGrade) {
                     const hudDisp = settings.gradeDisplay || "both";
                     const hudG = hudDisp === "you" ? state.lastUserGrade : (hudDisp === "opp" ? state.lastOppGrade : state.lastGrade);
-                    if (!isPz && settings.moveGrading && !silentNow && !isStreamerHideOverlays() && hudG) {
+                    if (!isPz && settings.moveGrading && !silentNow && !isOverlayHidden("grades") && hudG) {
                         const gm = hudG.meta;
                         const gInner = gradeBadgeInnerHtml(gm, 11);
                         state.ui.hudGrade.style.display = "inline-flex";

@@ -9,6 +9,7 @@ const { Visuals, isLiveGameActive } = require("../visuals/visual-manager.js");
 const { SimCursor } = require("../visuals/sim-cursor.js");
 const { PromoVisual } = require("../visuals/grade-promo-visuals.js");
 const { getScrambleConfig, isUserTurn } = require("../analysis/dispatch.js");
+const { getEffectiveMouseSettings } = require("../features/studio-mods.js");
 const playCgDomClickMove = (...args) => require("./move-executor.js").playCgDomClickMove(...args);
 
 function dispatchCurvedMouseSteps(startPt, endPt, totalMs, onMovePt, onDone, onAbort = null) {
@@ -32,11 +33,12 @@ function dispatchCurvedMouseSteps(startPt, endPt, totalMs, onMovePt, onDone, onA
         if (onDone) onDone();
         return;
     }
-    const spdM = Math.min(2.5, Math.max(0.4, parseFloat(settings.mmSpeedMult) || 1.0));
-    const arcM = Math.min(2.0, Math.max(0.0, parseFloat(settings.mmArcMult) ?? 1.0));
-    const overProb = Math.min(1.0, Math.max(0.0, (parseFloat(settings.mmOvershootRate) ?? 46) / 100));
-    const tremM = Math.min(2.0, Math.max(0.0, parseFloat(settings.mmTremorMult) ?? 1.0));
-    const zigPct = Math.min(100, Math.max(0, parseFloat(settings.mmZigZag) || 0)) / 100;
+    const effM = getEffectiveMouseSettings();
+    const spdM = Math.min(2.5, Math.max(0.4, parseFloat(effM.mmSpeedMult) || 1.0));
+    const arcM = Math.min(2.0, Math.max(0.0, parseFloat(effM.mmArcMult) ?? 1.05));
+    const overProb = Math.min(1.0, Math.max(0.0, (parseFloat(effM.mmOvershootRate) ?? 48) / 100));
+    const tremM = Math.min(2.0, Math.max(0.0, parseFloat(effM.mmTremorMult) ?? 1.0));
+    const zigPct = Math.min(100, Math.max(0, parseFloat(effM.mmZigZag) || 0)) / 100;
     const zigAmp = zigPct > 0 ? Math.min(18, dist * 0.085) * zigPct * (0.7 + Math.random() * 0.6) : 0;
     const zigCycles = 2.5 + Math.random() * 2.5;
     const len = dist || 1;
@@ -68,11 +70,14 @@ function dispatchCurvedMouseSteps(startPt, endPt, totalMs, onMovePt, onDone, onA
     const p2x = sx + adx * t2 + nx * arc2;
     const p2y = sy + ady * t2 + ny * arc2;
 
-    const tSub = 0.56 + Math.random() * 0.14;
-    const alpha1 = 0.68 + Math.random() * 0.16;
-    const alpha2 = 0.78 + Math.random() * 0.12;
+    const tSub = 0.58 + Math.random() * 0.14;
+    // Asymmetric velocity profile: longer ballistic drags peak earlier (alpha < 1) and decelerate longer
+    const alpha1 = dist >= 160 ? (0.64 + Math.random() * 0.12) : (0.82 + Math.random() * 0.14);
+    const alpha2 = 0.80 + Math.random() * 0.12;
     const minJerk = (w) => w * w * w * (10 + w * (-15 + 6 * w));
     const tremorScale = Math.min(1.15, Math.max(0.45, dist / 160)) * tremM;
+    const tremorFreqHz = 8.5 + Math.random() * 3.5;
+    const tremorPhase = Math.random() * Math.PI * 2;
     let tStart = null, prevTs = null, rafBackupTimer = 0;
     SimCursor.active = true;
     SimCursor._activeSince = performance.now();
@@ -103,11 +108,12 @@ function dispatchCurvedMouseSteps(startPt, endPt, totalMs, onMovePt, onDone, onA
             corrY = (endPt.y - aimY) * s2;
         }
 
-        const ou = SimCursor._stepOU(dt, 0.78 * tremorScale, 38);
-        const env = rawT < 0.96 ? (0.18 + 0.82 * Math.sin(Math.PI * s1)) : 0;
+        const ou = SimCursor._stepOU(dt, 0.74 * tremorScale, 42);
+        const physOsc = Math.sin((now - tStart) * 0.001 * Math.PI * 2 * tremorFreqHz + tremorPhase) * 0.55 * tremorScale;
+        const env = rawT < 0.96 ? (0.15 + 0.85 * Math.sin(Math.PI * s1)) * Math.max(0, 1 - Math.max(0, (rawT - 0.78) / 0.22)) : 0;
         const zigWave = zigAmp > 0 ? Math.sin(rawT * Math.PI * zigCycles) * zigAmp * Math.sin(Math.PI * rawT) : 0;
-        let x = bx + corrX + ou.x * env + nx * zigWave;
-        let y = by + corrY + ou.y * env + ny * zigWave;
+        let x = bx + corrX + (ou.x + nx * physOsc) * env + nx * zigWave;
+        let y = by + corrY + (ou.y + ny * physOsc * 0.65) * env + ny * zigWave;
 
         if (!Number.isFinite(x) || !Number.isFinite(y)) {
             x = endPt.x;

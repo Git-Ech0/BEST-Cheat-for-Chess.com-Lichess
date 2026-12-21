@@ -1,7 +1,7 @@
 const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("./registry.js");
 const { state, settings } = require("../core/state.js");
-const { sfDbg, isMobileDevice, getActiveDepth } = require("../core/config.js");
+const { sfDbg, isMobileDevice, isHumanModeActive, getActiveDepth } = require("../core/config.js");
 const { getRawBoardFEN, sanitizeFEN } = require("../chess/board-fen.js");
 const openCache = (...args) => require("./cache-download.js").openCache(...args);
 const deleteCache = (...args) => require("./cache-download.js").deleteCache(...args);
@@ -51,7 +51,7 @@ function sendEngineInitCommands(eng) {
     if (m.hasMoveOverhead) cmds.push(`setoption name Move Overhead value ${settings.localMoveOverhead}`);
     if (m.hasSlowMover)    cmds.push(`setoption name Slow Mover value ${settings.localSlowMover}`);
     if (m.hasMinThink)     cmds.push(`setoption name Minimum Thinking Time value ${settings.localMinThinkTime}`);
-    const wantWDL = Boolean(m.hasWDL && (settings.humanMode || settings.localShowWDL));
+    const wantWDL = Boolean(m.hasWDL && (isHumanModeActive() || settings.localShowWDL));
     if (m.hasWDL) {
         cmds.push(`setoption name UCI_ShowWDL value ${wantWDL}`);
         state._lastShowWDL = wantWDL;

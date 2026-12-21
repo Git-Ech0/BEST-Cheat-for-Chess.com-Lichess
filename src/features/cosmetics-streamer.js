@@ -1,8 +1,21 @@
 const { state, settings } = require("../core/state.js");
 const { isCgSite, isPuzzlePage } = require("../core/config.js");
 
+function isUiTargetHidden(targetKey) {
+    if (state.uiVisible) return false;
+    const t = settings.streamerHideTargets;
+    if (t && typeof t === "object" && Object.prototype.hasOwnProperty.call(t, targetKey)) {
+        return Boolean(t[targetKey]);
+    }
+    return Boolean(settings.panicHideOverlays !== false);
+}
+
 function isStreamerHideOverlays() {
-    return (!isPuzzlePage() && Boolean(settings.streamerMode && settings.streamerHideOverlays)) || Boolean(!state.uiVisible && settings.panicHideOverlays);
+    return Boolean(settings.streamerMode && settings.streamerHideOverlays) || isUiTargetHidden("arrows");
+}
+
+function isOverlayHidden(kind) {
+    return Boolean(settings.streamerMode && settings.streamerHideOverlays) || isUiTargetHidden(kind);
 }
 
 function applyStreamerMode() {
@@ -219,7 +232,9 @@ function applyCosmetics() {
 }
 
 Object.assign(exports, {
+    isUiTargetHidden,
     isStreamerHideOverlays,
+    isOverlayHidden,
     applyStreamerMode,
     clearCosmetics,
     applyCosmetics

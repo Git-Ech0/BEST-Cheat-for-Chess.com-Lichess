@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.8 — 01-core.js
+// BEST Cheat for Chess.com & Lichess v17.7.0 — 01-core.js
 // Core Runtime, Engine Registry, State, Settings & Storage
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -492,10 +492,27 @@
             scrambleMaxDelay: 0.7,
             scramblePremoveMode: "smart",
             moveKeybind: "None",
-            uiKeybind: "None",
+            uiKeybind: "Alt+H",
             panelLayout: "double",
             compactMode: false,
             panicHideOverlays: true,
+            streamerMousePreset: "custom",
+            streamerHideTargets: {
+                panel: true,
+                tally: true,
+                evalBar: true,
+                arrows: true,
+                grades: true,
+                tactical: true,
+                ghost: true,
+                studioBoard: true,
+                studioMouse: true,
+                modals: true
+            },
+            moveAudio: false,
+            moveAudioMode: "best",
+            moveAudioRate: 1.0,
+            moveAudioVolume: 0.9,
             language: "en",
             autoQueueDelay: 2,
             autoQueueMinDelay: 2,
@@ -520,7 +537,6 @@
             maxThinkingTime: 0,
             searchMoves: "",
             autoRun: true,
-            silentMode: false,
             streamerMode: false,
             streamerStyle: "blur",
             streamerHideOverlays: false,
@@ -568,7 +584,6 @@
             autoSkillMax: 2400,
             pzDepth: 14,
             pzAutoMove: true,
-            pzSilentMode: false,
             pzMoveKeybind: "None",
             pzSpeed: "medium",
             pzBarelyBeat: false,
@@ -635,23 +650,23 @@
             mmColor: "#ffffff",
             mmStroke: "#0d1117",
             mmOpacity: 100,
-            mmRingEnabled: true,
+            mmRingEnabled: false,
             mmRingColor: "#58a6ff",
             mmRingSize: 18,
-            mmTrailEnabled: true,
+            mmTrailEnabled: false,
             mmTrailStyle: "dots",
             mmTrailColor: "#58a6ff",
             mmTrailWidth: 4,
             mmTrailFadeMs: 260,
             mmClickRipple: false,
             mmSpeedMult: 1.0,
-            mmArcMult: 1.0,
+            mmArcMult: 1.05,
             mmHandedness: "right",
-            mmOvershootRate: 46,
+            mmOvershootRate: 48,
             mmTremorMult: 1.0,
             mmDwellMult: 1.0,
             mmIdleFreq: "normal",
-            mmPreAimRate: 72,
+            mmPreAimRate: 74,
             mmAttemptMult: 1.0,
             mmZigZag: 0,
             smPack: "off",
@@ -703,7 +718,8 @@
             ...DEFAULT_SETTINGS,
             openingToggles: { ...DEFAULT_SETTINGS.openingToggles },
             customGrades: { ...DEFAULT_SETTINGS.customGrades },
-            hiddenPanelItems: { ...DEFAULT_SETTINGS.hiddenPanelItems }
+            hiddenPanelItems: { ...DEFAULT_SETTINGS.hiddenPanelItems },
+            streamerHideTargets: { ...DEFAULT_SETTINGS.streamerHideTargets }
         };
 
         Object.assign(exports, {
@@ -915,15 +931,36 @@
         function isAutoRunOn() { return isPuzzlePage() ? true : Boolean(settings.autoRun); }
         function isAutoMoveOn() { return isPuzzlePage() ? Boolean(settings.pzAutoMove) : Boolean(settings.autoMove); }
         function isSimMouseOn() { return !isPuzzlePage() && isAutoMoveOn() && Boolean(settings.simulateMouse); }
-        function isSilentOn() { return isPuzzlePage() ? Boolean(settings.pzSilentMode) : Boolean(settings.silentMode); }
+        function isHumanModeActive() { return !isPuzzlePage() && Boolean(settings.autoTimeMgmt && settings.humanMode); }
+        function isSilentOn() { return Boolean(settings.streamerMode && settings.streamerHideOverlays); }
         function isEvalBarOn() { return isPuzzlePage() ? false : Boolean(settings.showEvalBar); }
         function getMoveKeybind() { return isPuzzlePage() ? (settings.pzMoveKeybind || "None") : (settings.moveKeybind || "None"); }
 
+        function unwrapBoardEl(el) {
+            if (!el) return null;
+            try { return el.wrappedJSObject || el; } catch (_) { return el; }
+        }
+
+        function isVisibleDomEl(el) {
+            if (!el) return false;
+            try {
+                const cs = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
+                if (cs && (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0)) return false;
+                if (typeof el.getBoundingClientRect === "function") {
+                    const r = el.getBoundingClientRect();
+                    return r.width > 0 && r.height > 0;
+                }
+            } catch (_) {}
+            return true;
+        }
+
         function getActiveGame() {
             if (isCgSite()) return getCgGameProxy();
-            if (state.board?.isConnected && state.board.game) return state.board.game;
+            const cur = unwrapBoardEl(state.board);
+            if (state.board?.isConnected && (cur?.game || state.board.game)) return cur?.game || state.board.game;
             const cb = document.querySelector("chess-board#board-primary, wc-chess-board#board-primary, chess-board, wc-chess-board");
-            return cb?.game || null;
+            const rawCb = unwrapBoardEl(cb);
+            return rawCb?.game || cb?.game || null;
         }
 
 
@@ -975,9 +1012,12 @@
             isAutoRunOn,
             isAutoMoveOn,
             isSimMouseOn,
+            isHumanModeActive,
             isSilentOn,
             isEvalBarOn,
             getMoveKeybind,
+            unwrapBoardEl,
+            isVisibleDomEl,
             getActiveGame,
             isBoardFlipped,
             positionSquareEl
@@ -991,7 +1031,9 @@
         const VALID_MODEL_IDS = new Set(LOCAL_ENGINES.map((e) => e.id));
         const VALID_LANGUAGES = new Set(["en", "es", "fr", "de", "pt", "ru", "zh", "hi", "ar", "tr", "vi"]);
         const VALID_LAYOUTS = new Set(["single", "double", "tabs"]);
-        const RECORD_SETTING_KEYS = new Set(["openingToggles", "customGrades", "hiddenPanelItems"]);
+        const VALID_MOVE_AUDIO_MODES = new Set(["best", "played", "both"]);
+        const VALID_STREAMER_MOUSE_PRESETS = new Set(["custom", "win11", "win_dark", "macos", "macos_light", "linux_adwaita", "chromeos", "stealth_sys"]);
+        const RECORD_SETTING_KEYS = new Set(["openingToggles", "customGrades", "hiddenPanelItems", "streamerHideTargets"]);
         const isPlainRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
         const clampNum = (raw, fallback, min, max) => {
             const n = Number(raw);
@@ -1002,6 +1044,10 @@
             if (key === "language") return VALID_LANGUAGES.has(val) ? val : DEFAULT_SETTINGS.language;
             if (key === "panelLayout") return VALID_LAYOUTS.has(val) ? val : DEFAULT_SETTINGS.panelLayout;
             if (key === "highlightColor") return (typeof val === "string" && /^#[0-9a-f]{6}$/i.test(val)) ? val : DEFAULT_SETTINGS.highlightColor;
+            if (key === "moveAudioMode") return VALID_MOVE_AUDIO_MODES.has(val) ? val : DEFAULT_SETTINGS.moveAudioMode;
+            if (key === "moveAudioRate") return clampNum(val, DEFAULT_SETTINGS.moveAudioRate, 0.7, 1.6);
+            if (key === "moveAudioVolume") return clampNum(val, DEFAULT_SETTINGS.moveAudioVolume, 0.1, 1.0);
+            if (key === "streamerMousePreset") return VALID_STREAMER_MOUSE_PRESETS.has(val) ? val : DEFAULT_SETTINGS.streamerMousePreset;
             if (RECORD_SETTING_KEYS.has(key)) return isPlainRecord(val) ? { ...val } : { ...DEFAULT_SETTINGS[key] };
             return val;
         }
@@ -1145,7 +1191,7 @@
                 }
             });
             if (settings.engineMode === "sfonline") settings.engineMode = "cloud";
-            for (const k of ["localModelId", "language", "panelLayout", "highlightColor", "openingToggles", "customGrades", "hiddenPanelItems"]) {
+            for (const k of ["localModelId", "language", "panelLayout", "highlightColor", "moveAudioMode", "moveAudioRate", "moveAudioVolume", "streamerMousePreset", "openingToggles", "customGrades", "hiddenPanelItems", "streamerHideTargets"]) {
                 const prev = settings[k];
                 const safe = normalizeSettingValue(k, prev);
                 settings[k] = safe;
@@ -1153,6 +1199,26 @@
                     gmSave(SITE_ONLY_KEYS.has(k) ? `bot_${site}_${k}` : `bot_${k}`, safe);
                 }
             }
+            // Merge legacy silentMode / pzSilentMode into unified Streamer Mode
+            let legSilent, legPzSilent, hasStreamerSaved;
+            try { legSilent = GM_getValue("bot_silentMode"); } catch (_) {}
+            if (legSilent === undefined || legSilent === null) legSilent = lsGet("bot_silentMode", false);
+            try { legPzSilent = GM_getValue("bot_pzSilentMode"); } catch (_) {}
+            if (legPzSilent === undefined || legPzSilent === null) legPzSilent = lsGet("bot_pzSilentMode", false);
+            try { hasStreamerSaved = GM_getValue("bot_streamerMode"); } catch (_) {}
+            if ((hasStreamerSaved === undefined || hasStreamerSaved === null) && localStorage.getItem("bot_streamerMode") === null && (legSilent === true || legPzSilent === true)) {
+                settings.streamerMode = true;
+                settings.streamerHideOverlays = true;
+                gmSave("bot_streamerMode", true);
+                gmSave("bot_streamerHideOverlays", true);
+            }
+            if (!settings.uiKeybind || String(settings.uiKeybind).trim() === "") {
+                settings.uiKeybind = "Alt+H";
+            }
+            settings.streamerHideTargets = {
+                ...DEFAULT_SETTINGS.streamerHideTargets,
+                ...(isPlainRecord(settings.streamerHideTargets) ? settings.streamerHideTargets : {})
+            };
             let gmBox, gmArr;
             try { gmBox = GM_getValue("bot_showDefenseBoxes"); } catch(_) {}
             try { gmArr = GM_getValue("bot_showThreatArrows"); } catch(_) {}

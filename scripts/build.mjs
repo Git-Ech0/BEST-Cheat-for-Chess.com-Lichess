@@ -69,7 +69,8 @@ export const CHUNKS = [
       "features/cosmetics-streamer.js",
       "features/studio-mods.js",
       "features/music-player.js",
-      "features/game-history.js"
+      "features/game-history.js",
+      "features/move-audio.js"
     ]
   },
   {

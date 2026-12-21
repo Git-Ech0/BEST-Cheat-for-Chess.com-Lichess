@@ -1,6 +1,6 @@
 const { state, settings } = require("../core/state.js");
 const { hexToRgb } = require("../core/colors.js");
-const { CONFIG, isPuzzlePage, isSilentOn, getActiveGame, isBoardFlipped } = require("../core/config.js");
+const { CONFIG, isPuzzlePage, isHumanModeActive, isSilentOn, getActiveGame, isBoardFlipped } = require("../core/config.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { isStreamerHideOverlays } = require("../features/cosmetics-streamer.js");
 const { OpeningBook } = require("../chess/openings-book.js");
@@ -384,7 +384,7 @@ function buildCandidatesFromMultiPV(mpv, fen, chosenMove = null) {
 function pickFocusMove(bestMove, mpv, fen) {
     const focus = settings.engineFocus || "balanced";
     const insufMode = Boolean(settings.playInsufficientDraw && (state.searchTrace?.isScramble || (mpv?.[1]?.cpMover ?? 0) <= -150));
-    if (settings.humanMode || (focus === "balanced" && !insufMode)) return mpv?.[1] || { move: bestMove };
+    if (isHumanModeActive() || (focus === "balanced" && !insufMode)) return mpv?.[1] || { move: bestMove };
     const pv1 = mpv?.[1];
     if (!pv1 || !pv1.move) return { move: bestMove };
     if (pv1.type === "mate" && pv1.rawVal > 0 && pv1.rawVal <= 4) return pv1;
@@ -641,7 +641,7 @@ const MultiBest = {
 
         const badgeMode = settings.multiBestBadgeMode || "both";
         const limit = getMultiBestCount();
-        const snapSig = `${MultiBest.fen}|${badgeMode}|${limit}|${Object.keys(state.gradeSnapshots || {}).length}|${MultiBest.cands.map(c => c?.move || "").join(",")}`;
+        const snapSig = `${MultiBest.fen}|${badgeMode}|${limit}|${state._gradeSnapRev || 0}|${Object.keys(state.gradeSnapshots || {}).length}|${MultiBest.cands.map(c => c?.move || "").join(",")}`;
         let resolved;
         if (MultiBest._resolvedCache && MultiBest._resolvedCache.key === snapSig) {
             resolved = MultiBest._resolvedCache.resolved;

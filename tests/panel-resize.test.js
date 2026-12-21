@@ -277,10 +277,192 @@ test("initPanelResizer wires 8 handles, pointer drag/commit/cancel, keyboard, na
   assert.equal(panel.querySelector(".sf-panel-resize-layer"), null);
 });
 
-test("styles.css removes native panel resize and puzzle width/height locks", () => {
+test("auto height is preserved on horizontal drag, zero-move tap does not persist, and lostpointercapture keeps drag alive", () => {
+  const sb = createResizeSandbox({ vw: 1280, vh: 800 });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const pr = sb.reg.require("ui/panel-resize.js");
+
+  settings.menuPosition = "top-right";
+  const panel = sb.makeEl("DIV");
+  panel.dataset.mode = "puzzle";
+  const resizer = pr.initPanelResizer(panel);
+
+  assert.equal(panel.style.height, "auto");
+  assert.equal(panel.dataset.heightMode, "auto");
+  assert.equal(panel.style.minHeight, "0px");
+
+  const wHandle = resizer.handles.find((h) => h.dataset.resize === "w");
+  panel._rect = { left: 834, top: 8, width: 438, height: 340, right: 1272, bottom: 348 };
+
+  // Zero-movement tap/click must not freeze auto height or write storage
+  wHandle.emit("pointerdown", { isPrimary: true, pointerType: "touch", button: 0, pointerId: 1, clientX: 834, clientY: 180, preventDefault() {}, stopPropagation() {} });
+  sb.emitWin("pointerup", { pointerId: 1, clientX: 834, clientY: 180 });
+  assert.equal(sb.gmStore.has("bot_cc_panelW_puzzle"), false);
+  assert.equal(sb.gmStore.has("bot_cc_panelH_puzzle"), false);
+  assert.equal(panel.style.height, "auto");
+
+  // Horizontal drag + transient lostpointercapture must stay active and preserve auto height
+  wHandle.emit("pointerdown", { isPrimary: true, pointerType: "mouse", button: 0, pointerId: 2, clientX: 834, clientY: 180, preventDefault() {}, stopPropagation() {} });
+  sb.emitWin("pointermove", { pointerId: 2, pointerType: "mouse", buttons: 1, clientX: 700, clientY: 180 });
+  wHandle.emit("lostpointercapture", { pointerId: 2 });
+  assert.equal(state._panelResizeActive, true);
+  sb.emitWin("pointerup", { pointerId: 2, clientX: 700, clientY: 180 });
+  assert.equal(sb.gmStore.get("bot_cc_panelW_puzzle"), "572px");
+  assert.equal(sb.gmStore.has("bot_cc_panelH_puzzle"), false);
+  assert.equal(panel.style.height, "auto");
+
+  // pointercancel reverts to startRect without persisting
+  panel._rect = { left: 700, top: 8, width: 572, height: 340, right: 1272, bottom: 348 };
+  wHandle.emit("pointerdown", { isPrimary: true, pointerType: "mouse", button: 0, pointerId: 3, clientX: 700, clientY: 180, preventDefault() {}, stopPropagation() {} });
+  sb.emitWin("pointermove", { pointerId: 3, pointerType: "mouse", buttons: 1, clientX: 500, clientY: 180 });
+  sb.emitWin("pointercancel", { pointerId: 3 });
+  assert.equal(panel.style.width, "572px");
+  assert.equal(sb.gmStore.get("bot_cc_panelW_puzzle"), "572px");
+
+  // mouse pointermove with buttons === 0 commits stuck drag cleanly
+  wHandle.emit("pointerdown", { isPrimary: true, pointerType: "mouse", button: 0, pointerId: 4, clientX: 700, clientY: 180, preventDefault() {}, stopPropagation() {} });
+  sb.emitWin("pointermove", { pointerId: 4, pointerType: "mouse", buttons: 1, clientX: 640, clientY: 180 });
+  sb.emitWin("pointermove", { pointerId: 4, pointerType: "mouse", buttons: 0, clientX: 640, clientY: 180 });
+  assert.equal(state._panelResizeActive, false);
+  assert.equal(sb.gmStore.get("bot_cc_panelW_puzzle"), "632px");
+
+  resizer.destroy();
+});
+
+test("clampToViewport skips during scale animations, restores desired width, and caps mobile portrait auto maxHeight", () => {
+  let vp = { width: 1280, height: 800 };
+  const sb = createResizeSandbox({ vw: vp.width, vh: vp.height });
+  const { settings } = sb.reg.require("core/state.js");
+  const pr = sb.reg.require("ui/panel-resize.js");
+
+  settings.menuPosition = "top-right";
+  sb.gmStore.set("bot_cc_panelW_double", "560px");
+  const panel = sb.makeEl("DIV");
+  panel.dataset.mode = "game";
+  const resizer = pr.initPanelResizer(panel, {
+    getViewport: () => ({ left: 0, top: 0, width: vp.width, height: vp.height }),
+    getPanelLayout: () => "double"
+  });
+
+  // Skip during transient animation so scaled getBoundingClientRect never sticks
+  panel.classList.add("sf-startup-anim");
+  assert.equal(resizer.clampToViewport(), null);
+  panel.classList.remove("sf-startup-anim");
+
+  // Shrink viewport to mobile portrait -> clamps width & caps auto maxHeight at 62%
+  vp = { width: 390, height: 844 };
+  resizer.clampToViewport();
+  assert.equal(panel.style.width, "374px");
+  assert.equal(panel.style.height, "auto");
+  assert.equal(panel.style.maxHeight, "523px");
+  assert.equal(panel.getAttribute("data-narrow"), "true");
+
+  // Widen viewport back -> restores saved 560px width
+  vp = { width: 1280, height: 800 };
+  resizer.clampToViewport();
+  assert.equal(panel.style.width, "560px");
+  assert.equal(panel.getAttribute("data-narrow"), null);
+
+  // Pinch-zoomed visualViewport falls back to layout viewport dimensions
+  const zoomedVp = pr.getViewportRect(null, {
+    innerWidth: 1000,
+    innerHeight: 700,
+    document: { documentElement: { clientWidth: 985, clientHeight: 700 } },
+    visualViewport: { width: 492, height: 350, scale: 2, offsetLeft: 100, offsetTop: 50 }
+  });
+  assert.equal(zoomedVp.width, 985);
+  assert.equal(zoomedVp.height, 700);
+  assert.equal(zoomedVp.left, 0);
+  assert.equal(zoomedVp.top, 0);
+
+  resizer.destroy();
+});
+
+test("collapsed mode keeps a fixed compact HUD, blocks resizing, and restores the expanded profile size", () => {
+  const sb = createResizeSandbox({ vw: 1280, vh: 800 });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const pr = sb.reg.require("ui/panel-resize.js");
+
+  settings.menuPosition = "top-right";
+  const panel = sb.makeEl("DIV");
+  panel.dataset.mode = "puzzle";
+  const resizer = pr.initPanelResizer(panel);
+
+  // Simulate a user-selected expanded size that differs from the default.
+  panel._rect = { left: 200, top: 60, width: 720, height: 640, right: 920, bottom: 700 };
+  const captured = resizer.captureExpandedDimensions();
+  assert.equal(captured.width, 720);
+  assert.equal(captured.height, 640);
+  assert.equal(typeof state._capturePanelDimensionsForCollapse, "function");
+
+  // While collapsed, neither pointer nor keyboard input can resize the panel.
+  panel.classList.add("minified");
+  const eastHandle = resizer.handles.find((h) => h.dataset.resize === "e");
+  eastHandle.emit("pointerdown", {
+    isPrimary: true, pointerType: "mouse", button: 0, pointerId: 44,
+    clientX: 920, clientY: 300,
+    preventDefault() {}, stopPropagation() {}
+  });
+  assert.equal(Boolean(state._panelResizeActive), false);
+  let keyboardPrevented = false;
+  eastHandle.emit("keydown", {
+    key: "ArrowRight", shiftKey: false,
+    preventDefault() { keyboardPrevented = true; },
+    stopPropagation() {}
+  });
+  assert.equal(keyboardPrevented, false);
+  assert.equal(Boolean(state._panelResizeActive), false);
+
+  // Expanding restores the captured dimensions, not the collapsed HUD size.
+  panel.classList.remove("minified");
+  const restored = resizer.restoreDimensions();
+  assert.equal(restored.width, 720);
+  assert.equal(restored.height, 640);
+  assert.equal(panel.style.width, "720px");
+  assert.equal(panel.style.height, "640px");
+
+  // A collapse request also settles an active pointer resize before taking
+  // its next snapshot, leaving no live pointer operation behind.
+  eastHandle.emit("pointerdown", {
+    isPrimary: true, pointerType: "mouse", button: 0, pointerId: 45,
+    clientX: 920, clientY: 300,
+    preventDefault() {}, stopPropagation() {}
+  });
+  assert.equal(Boolean(state._panelResizeActive), true);
+  const capturedDuringResize = resizer.captureExpandedDimensions();
+  assert.equal(capturedDuringResize.width, 720);
+  assert.equal(capturedDuringResize.height, 640);
+  assert.equal(Boolean(state._panelResizeActive), false);
+
+  resizer.destroy();
+  assert.equal(state._capturePanelDimensionsForCollapse, null);
+});
+
+test("styles.css removes native panel resize, puzzle locks, and enforces fixed minified HUD geometry", () => {
   const css = fs.readFileSync(path.join(REPO_ROOT, "src/ui/styles.css"), "utf8");
   const panelBlock = css.match(/#enginePanel\s*\{[\s\S]*?\n\}/)?.[0] || "";
   assert.match(panelBlock, /resize:\s*none;/);
+
+  const miniBlock = css.match(/#enginePanel\.minified\s*\{[\s\S]*?\n\}/)?.[0] || "";
+  assert.ok(miniBlock.length > 0);
+  assert.match(miniBlock, /container-type:\s*normal\s*!important;/);
+  assert.doesNotMatch(miniBlock, /^\s*width:\s*auto\b/m);
+  assert.match(miniBlock, /width:\s*min\(320px,\s*calc\(100vw\s*-\s*16px\)\)\s*!important/);
+  assert.match(miniBlock, /min-width:\s*min\(260px,\s*calc\(100vw\s*-\s*16px\)\)\s*!important/);
+  assert.match(miniBlock, /height:\s*42px\s*!important/);
+  assert.match(miniBlock, /min-height:\s*42px\s*!important/);
+  assert.match(miniBlock, /max-height:\s*42px\s*!important/);
+
+  const miniHudBlock = css.match(/#enginePanel\.minified #miniHud\s*\{[\s\S]*?\n\}/)?.[0] || "";
+  assert.match(miniHudBlock, /width:\s*100%/);
+  assert.match(miniHudBlock, /min-width:\s*0/);
+
+  const disabledHandlesBlock = css.match(/#enginePanel\.minified \.sf-panel-resize-layer,[\s\S]*?\.sf-panel-resize-handle\s*\{[\s\S]*?\n\}/)?.[0] || "";
+  assert.match(disabledHandlesBlock, /display:\s*none\s*!important/);
+  assert.match(disabledHandlesBlock, /pointer-events:\s*none\s*!important/);
+
+  const contentBlock = css.match(/(?:^|\n)(#panelContent\s*\{[\s\S]*?\n\})/)?.[1] || "";
+  assert.match(contentBlock, /margin-right:\s*6px;/);
 
   const pzBlock = css.match(/#enginePanel\[data-mode="puzzle"\]\[data-layout\]:not\(\.minified\)\s*\{[\s\S]*?\n\}/)?.[0] || "";
   assert.ok(pzBlock.length > 0);

@@ -1,7 +1,7 @@
 const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
 const { hexToRgb, rgbToHex, hslToRgb } = require("../core/colors.js");
-const { isPuzzlePage, isSupportedScriptPage } = require("../core/config.js");
+const { isPuzzlePage, isSupportedScriptPage, isHumanModeActive } = require("../core/config.js");
 const { lsGet, getSiteKey, SITE_UI_DEFAULTS, saveSetting } = require("../core/storage.js");
 const { Visuals } = require("../visuals/visual-manager.js");
 const { getEffectiveLocalModelId } = require("../engines/engine-core.js");
@@ -316,23 +316,33 @@ function applyMenuPosition() {
         const profile = getActivePanelProfile(p, settings.panelLayout || "double", isPuzzlePage);
         const menuPos = settings.menuPosition || "top-right";
         const dims = resolveStoredPanelDimensions(profile, site, vp);
-        const rect = resolveAnchoredRect(dims.width, dims.height, menuPos, site, vp);
-        applyRectToPanel(p, rect, menuPos, vp, false);
+        const autoHeight = !dims.usedStoredH;
+        const effectiveH = autoHeight
+            ? (p.offsetHeight > 0 ? p.offsetHeight : dims.height)
+            : dims.height;
+        const rect = resolveAnchoredRect(dims.width, effectiveH, menuPos, site, vp);
+        applyRectToPanel(p, rect, menuPos, vp, false, { autoHeight });
         return;
     }
+    p.style.width = ""; p.style.height = "";
+    p.style.minWidth = ""; p.style.maxWidth = "";
+    p.style.minHeight = ""; p.style.maxHeight = "";
     p.style.top = ""; p.style.bottom = ""; p.style.left = ""; p.style.right = "";
+    const edgePx = vw <= 640 ? 8 : 12;
     if (settings.menuPosition === "custom") {
         let savedX; try { savedX = GM_getValue(`bot_${site}_pX`); } catch(_) {} if (savedX === undefined || savedX === null) savedX = lsGet(`bot_${site}_pX`, "auto");
         let savedY; try { savedY = GM_getValue(`bot_${site}_pY`); } catch(_) {} if (savedY === undefined || savedY === null) savedY = lsGet(`bot_${site}_pY`, "0");
         const numX = Number(savedX), numY = Number(savedY);
         if (savedX === "auto" || !Number.isFinite(numX)) { p.style.right = margin; p.style.left = "auto"; }
         else p.style.left = numX + "px";
-        p.style.top = (Number.isFinite(numY) ? numY : 0) + "px";
+        p.style.top = (Number.isFinite(numY) ? numY : edgePx) + "px";
         const rect = p.getBoundingClientRect();
-        if (rect.left < 0) p.style.left = "0px";
-        if (rect.top < 0) p.style.top = "0px";
-        if (rect.right > vw) p.style.left = Math.max(0, vw - rect.width) + "px";
-        if (rect.bottom > vh) p.style.top = Math.max(0, vh - rect.height) + "px";
+        if (rect.width > 0 && rect.height > 0) {
+            if (rect.left < edgePx) { p.style.right = "auto"; p.style.left = edgePx + "px"; }
+            if (rect.top < edgePx) { p.style.bottom = "auto"; p.style.top = edgePx + "px"; }
+            if (rect.right > vw - edgePx) { p.style.right = "auto"; p.style.left = Math.max(edgePx, Math.round(vw - rect.width - edgePx)) + "px"; }
+            if (rect.bottom > vh - edgePx) { p.style.bottom = "auto"; p.style.top = Math.max(edgePx, Math.round(vh - rect.height - edgePx)) + "px"; }
+        }
     } else if (settings.menuPosition === "top-left") { p.style.top = margin; p.style.left = margin; }
     else if (settings.menuPosition === "top-right") { p.style.top = margin; p.style.right = margin; }
     else if (settings.menuPosition === "bottom-left") { p.style.bottom = margin; p.style.left = margin; }
@@ -494,7 +504,7 @@ function updateLocalSettingsUI(opts = {}) {
     const isPzNow = isPuzzlePage();
     const strengthManagedBy = (!isPzNow && settings.autoSkill)
         ? "autoskill"
-        : ((!isPzNow && settings.humanMode && !isMaia) ? "human" : "");
+        : ((isHumanModeActive() && !isMaia) ? "human" : "");
     const strengthBanner = state.shadow.getElementById("localStrengthBanner");
     if (strengthBanner) {
         if (strengthManagedBy === "autoskill") {
@@ -542,7 +552,7 @@ function getPanelMinWidth(fmt) {
     const limits = getEffectiveLimits();
     const key = PANEL_LAYOUT_DEFAULTS[fmt] ? fmt : "double";
     const defMin = getSiteDefaults().panel[key]?.minW || PANEL_LAYOUT_DEFAULTS[key]?.minW || limits.minWidth;
-    return Math.round(Math.min(defMin, limits.maxWidth));
+    return Math.floor(Math.min(defMin, limits.maxWidth));
 }
 
 
@@ -590,26 +600,40 @@ function applyTallyPositionAndSize() {
     const tp = state.ui?.tallyPanel;
     if (!tp) return;
     const g = getReportStoredGeometry();
-    tp.style.minWidth = g.minW + "px";
-    tp.style.minHeight = g.minH + "px";
+    const vp = getViewportRect();
+    const margin = vp.width <= 640 ? 8 : 12;
+    const maxW = Math.max(180, Math.floor(vp.width - margin * 2));
+    const maxH = Math.max(120, Math.floor(vp.height - margin * 2));
+    tp.style.minWidth = Math.min(g.minW, maxW) + "px";
+    tp.style.minHeight = Math.min(g.minH, maxH) + "px";
+    tp.style.maxWidth = maxW + "px";
+    tp.style.maxHeight = maxH + "px";
     tp.style.width = g.w;
     tp.style.height = g.h;
     tp.style.bottom = "";
     if (g.x === "auto") {
         tp.style.left = "auto";
-        tp.style.right = g.right + "px";
+        tp.style.right = Math.min(g.right, Math.max(margin, maxW)) + "px";
     } else {
         tp.style.right = "auto";
-        tp.style.left = Math.max(0, Number(g.x) || 0) + "px";
+        tp.style.left = Math.max(margin, Number(g.x) || margin) + "px";
     }
-    tp.style.top = Math.max(0, Number(g.y) || 0) + "px";
+    tp.style.top = Math.max(margin, Number(g.y) || margin) + "px";
     if (tp.style.display === "flex") {
         const tr = tp.getBoundingClientRect();
-        if (tr.right > window.innerWidth) {
+        if (tr.width > maxW) tp.style.width = maxW + "px";
+        if (tr.height > maxH) tp.style.height = maxH + "px";
+        const r2 = tp.getBoundingClientRect();
+        if (r2.right > vp.width - margin) {
             tp.style.right = "auto";
-            tp.style.left = Math.max(0, window.innerWidth - tr.width - 12) + "px";
+            tp.style.left = Math.max(margin, Math.round(vp.width - r2.width - margin)) + "px";
         }
-        if (tr.bottom > window.innerHeight) tp.style.top = Math.max(0, window.innerHeight - tr.height - 12) + "px";
+        if (r2.left < margin) {
+            tp.style.right = "auto";
+            tp.style.left = margin + "px";
+        }
+        if (r2.bottom > vp.height - margin) tp.style.top = Math.max(margin, Math.round(vp.height - r2.height - margin)) + "px";
+        if (r2.top < margin) tp.style.top = margin + "px";
     }
 }
 

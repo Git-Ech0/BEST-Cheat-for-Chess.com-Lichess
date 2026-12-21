@@ -1084,6 +1084,9 @@ const MusicPlayer = {
             this.indexByTab.radio = -1;
             this.indexByTab.youtube = -1;
         }
+        if (this.failedUrls && this.failedUrls.size > 200) {
+            this.failedUrls.clear();
+        }
         this.stopTick();
         this.renderUI();
     },
@@ -1482,7 +1485,7 @@ const MusicPlayer = {
 
     togglePlay() {
         if (this.isLoadingTrack) {
-            this.stop(false);
+            this.stop(true);
             this.statusText = t("musicCancelled");
             this.renderUI();
             return;

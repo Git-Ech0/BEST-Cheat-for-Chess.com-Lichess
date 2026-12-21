@@ -6,6 +6,7 @@ const { ChessMini } = require("../chess/chess-mini.js");
 const { readRawClocks, getClockTimesMs, isValidStandardFen } = require("../analysis/clocks.js");
 const { SoundMods } = require("../features/studio-mods.js");
 const { GameHistory } = require("../features/game-history.js");
+const { MoveAudio } = require("../features/move-audio.js");
 const { Visuals, isLiveGameActive } = require("../visuals/visual-manager.js");
 const { SimCursor } = require("../visuals/sim-cursor.js");
 const { PromoVisual } = require("../visuals/grade-promo-visuals.js");
@@ -126,7 +127,7 @@ function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, tim
         try { state.currentCloudRequest.abort(); } catch (_) {}
         state.currentCloudRequest = null;
     }
-    if (settings.autoTimeMgmt || settings.humanMode) getClockTimesMs(game, clean);
+    if (settings.autoTimeMgmt) getClockTimesMs(game, clean);
     if (state.isBrowsingHistory) {
         Visuals.removeByType('bestmove');
         Visuals.removeByType('analysis');
@@ -159,6 +160,9 @@ function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, tim
     cancelOppTurnPrecompute();
     state._precomputeScheduledFen = "";
     state.lastSeenFEN = clean;
+    if (trackMove && !isPuzzlePage() && mvInfo?.uci && typeof MoveAudio !== "undefined" && settings.moveAudio) {
+        MoveAudio.speakPlayed(prevFen, mvInfo.uci);
+    }
     if (trackMove && !isPuzzlePage() && mvInfo?.uci && typeof GameHistory !== "undefined") {
         const moverWasUs = (prevFen.split(" ")[1] || "w") === ((state.playingAs === 2) ? "b" : "w");
         GameHistory.recordMove(prevFen, clean, mvInfo, readRawClocks(game), state._lastRecordedThinkMs, moverWasUs ? (state.lastTelemetryTag || "") : "");

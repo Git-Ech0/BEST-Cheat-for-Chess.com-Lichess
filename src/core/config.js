@@ -142,15 +142,36 @@ function getActiveDepth() { return isPuzzlePage() ? Math.max(18, parseInt(settin
 function isAutoRunOn() { return isPuzzlePage() ? true : Boolean(settings.autoRun); }
 function isAutoMoveOn() { return isPuzzlePage() ? Boolean(settings.pzAutoMove) : Boolean(settings.autoMove); }
 function isSimMouseOn() { return !isPuzzlePage() && isAutoMoveOn() && Boolean(settings.simulateMouse); }
-function isSilentOn() { return isPuzzlePage() ? Boolean(settings.pzSilentMode) : Boolean(settings.silentMode); }
+function isHumanModeActive() { return !isPuzzlePage() && Boolean(settings.autoTimeMgmt && settings.humanMode); }
+function isSilentOn() { return Boolean(settings.streamerMode && settings.streamerHideOverlays); }
 function isEvalBarOn() { return isPuzzlePage() ? false : Boolean(settings.showEvalBar); }
 function getMoveKeybind() { return isPuzzlePage() ? (settings.pzMoveKeybind || "None") : (settings.moveKeybind || "None"); }
 
+function unwrapBoardEl(el) {
+    if (!el) return null;
+    try { return el.wrappedJSObject || el; } catch (_) { return el; }
+}
+
+function isVisibleDomEl(el) {
+    if (!el) return false;
+    try {
+        const cs = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
+        if (cs && (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0)) return false;
+        if (typeof el.getBoundingClientRect === "function") {
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0;
+        }
+    } catch (_) {}
+    return true;
+}
+
 function getActiveGame() {
     if (isCgSite()) return getCgGameProxy();
-    if (state.board?.isConnected && state.board.game) return state.board.game;
+    const cur = unwrapBoardEl(state.board);
+    if (state.board?.isConnected && (cur?.game || state.board.game)) return cur?.game || state.board.game;
     const cb = document.querySelector("chess-board#board-primary, wc-chess-board#board-primary, chess-board, wc-chess-board");
-    return cb?.game || null;
+    const rawCb = unwrapBoardEl(cb);
+    return rawCb?.game || cb?.game || null;
 }
 
 
@@ -202,9 +223,12 @@ Object.assign(exports, {
     isAutoRunOn,
     isAutoMoveOn,
     isSimMouseOn,
+    isHumanModeActive,
     isSilentOn,
     isEvalBarOn,
     getMoveKeybind,
+    unwrapBoardEl,
+    isVisibleDomEl,
     getActiveGame,
     isBoardFlipped,
     positionSquareEl

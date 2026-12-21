@@ -216,27 +216,38 @@ function loadLocalEngine(forceLoad = false) {
                 state._loadedModelId = targetModel.id;
                 w.onerror = onEngineWorkerError;
                 w.onmessage = handleLocalMessage;
+                state._maiaInitStage = "spawning";
                 state._lastDlProgressAt = performance.now();
                 const armMaiaWatchdog = () => {
                     if (RT.engineInitTimer) clearTimeout(RT.engineInitTimer);
+                    const stage = state._maiaInitStage || "spawning";
+                    const limitMs = (stage === "saving" || stage === "compiling") ? 180000 : 60000;
+                    const checkMs = Math.max(5000, Math.min(15000, limitMs));
                     RT.engineInitTimer = setTimeout(() => {
                         RT.engineInitTimer = null;
                         if (isStale() || state.engineStatus !== "loading") return;
+                        const curStage = state._maiaInitStage || "spawning";
+                        const curLimitMs = (curStage === "saving" || curStage === "compiling") ? 180000 : 60000;
                         const idleMs = performance.now() - (state._lastDlProgressAt || 0);
-                        if (idleMs < 45000) {
+                        if (idleMs < curLimitMs) {
                             armMaiaWatchdog();
                             return;
                         }
+                        const lastDetail = state._loadingDetail || curStage;
+                        cancelActiveLocalDownloads();
+                        state._maiaInitStage = "";
                         if (state.localEngine === w) {
                             try { w.terminate(); } catch (_) {}
                             state.localEngine = null;
                         }
+                        state._loadedModelId = "";
                         state.engineLoadingInProgress = false;
                         revokeEngineBlobUrls();
-                        setEngineStatus("error", "Maia-3 initialization stalled (45s no progress). Click Re-download.");
+                        const hint = targetModel.id === "maia3_79m" ? " Try Maia-3 5M/23M or click Re-download." : " Click Re-download.";
+                        setEngineStatus("error", `Maia-3 stalled at "${curStage}" (${lastDetail}, ${Math.round(idleMs / 1000)}s no progress).${hint}`);
                         updateUI();
                         updateLocalSettingsUI();
-                    }, 45000);
+                    }, checkMs);
                 };
                 armMaiaWatchdog();
                 const rawOrt = w._ortWasmBytes;
@@ -426,6 +437,7 @@ function resetLocalLoaderRuntime() {
     state._cspSwitchAttempted = false;
     state._workerCrashTimes = [];
     state._lobbyStandby = false;
+    state._maiaInitStage = "";
 }
 
 function cancelLocalDownload() {

@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.8 — 12-main.js
+// BEST Cheat for Chess.com & Lichess v17.7.0 — 12-main.js
 // Main Tick Loop, Input Capture, Live Presence & Bootstrap Entrypoint
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -12,13 +12,13 @@
     // --- module: main/tick-loop.js ---
     __BC.define("main/tick-loop.js", function (module, exports, require) {
         const { state, settings } = require("core/state.js");
-        const { CONFIG, sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, isMultiplayerPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, isEvalBarOn, getActiveGame, isBoardFlipped } = require("core/config.js");
+        const { CONFIG, sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, isMultiplayerPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, isEvalBarOn, unwrapBoardEl, isVisibleDomEl, getActiveGame, isBoardFlipped } = require("core/config.js");
         const { _wsState } = require("hooks/ws-capture.js");
         const { getRawBoardFEN, sanitizeFEN, fenToBoard64, detectMoveBetweenFens } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
         const { _cgCache, getCgDomMoves, getCgPlayingColor, isCgGameOver } = require("chess/chessground-adapter.js");
         const { readRawClocks, isValidStandardFen } = require("analysis/clocks.js");
-        const { isStreamerHideOverlays, applyStreamerMode, applyCosmetics } = require("features/cosmetics-streamer.js");
+        const { isUiTargetHidden, isOverlayHidden, applyStreamerMode, applyCosmetics } = require("features/cosmetics-streamer.js");
         const { PieceMods, BoardMods, SoundMods } = require("features/studio-mods.js");
         const { GameHistory } = require("features/game-history.js");
         const { OpeningBook } = require("chess/openings-book.js");
@@ -73,7 +73,7 @@
                 return;
             }
             state._nonGameCleared = false;
-            if (state.ui?.panel && state.uiVisible && state.ui.panel.classList.contains("ui-hidden")) {
+            if (state.ui?.panel && !isUiTargetHidden("panel") && state.ui.panel.classList.contains("ui-hidden")) {
                 state.ui.panel.classList.remove("ui-hidden");
                 triggerStartupAnimation();
             }
@@ -92,9 +92,10 @@
                         document.querySelector(".round__app__board cg-board, .puzzle__board cg-board, .puz-board cg-board, .storm__board cg-board, .racer__board cg-board, cg-board");
                     if (state.board && getComputedStyle(state.board).position === "static") state.board.style.position = "relative";
                 }
-            } else if (!state.board || !state.board.isConnected || !state.board.game) {
+            } else if (!state.board || !state.board.isConnected || !(unwrapBoardEl(state.board)?.game || state.board.game)) {
                 const customBoard = document.querySelector("chess-board#board-primary, wc-chess-board#board-primary, chess-board, wc-chess-board");
-                state.board = (customBoard && customBoard.game) ? customBoard : (document.querySelector(CONFIG.BOARD_SEL) || customBoard);
+                const rawCustom = unwrapBoardEl(customBoard);
+                state.board = (customBoard && (rawCustom?.game || customBoard.game)) ? customBoard : (document.querySelector(CONFIG.BOARD_SEL) || customBoard);
             }
 
             const game = getActiveGame();
@@ -108,7 +109,7 @@
                 if (typeof BoardMods !== "undefined") BoardMods.sync();
             }
 
-            if (isEvalBarOn() && !isSilentOn() && !isStreamerHideOverlays()) {
+            if (isEvalBarOn() && !isSilentOn() && !isOverlayHidden("evalBar")) {
                 EvalBar.create();
             } else {
                 EvalBar.destroy();
@@ -549,10 +550,8 @@
                                 if (state.ccTimeline[i].fen.split(" ").slice(0, 2).join(" ") === cleanKey) { foundIdx = i; break; }
                             }
                         }
-                        const ccOverNow = Boolean(
-                            game?.isGameOver?.() ||
-                            document.querySelector('.game-result-component, .game-over-modal-content, .game-over-modal-shell-content, .game-over-modal-shell-container, [class*="game-over-modal"], .daily-game-footer-game-over')
-                        );
+                        const ccOverEl = document.querySelector('.game-result-component, .game-over-modal-content, .game-over-modal-shell-content, .game-over-modal-shell-container, [class*="game-over-modal"], .daily-game-footer-game-over');
+                        const ccOverNow = Boolean(game?.isGameOver?.() || isVisibleDomEl(ccOverEl));
                         const ccExitedGameOver = Boolean(state._ccWasGameOver && !ccOverNow);
                         const ccBoardSwapped = Boolean(state._ccBoardRef && state.board && state.board !== state._ccBoardRef);
                         state._ccWasGameOver = ccOverNow;
@@ -685,10 +684,10 @@
                             state.isThinking = false;
                             if (isCg && state.board) deselectBoardSelection(state.board);
                         }
-                        if (settings.openingBook || (settings.moveGrading && !settings.silentMode)) {
+                        if (settings.openingBook || (settings.moveGrading && !isSilentOn())) {
                             OpeningBook.ensureLoaded();
                         }
-                        if ((settings.moveGrading && !settings.silentMode) || settings.autoSkill) {
+                        if ((settings.moveGrading && !isSilentOn()) || settings.autoSkill) {
                             if (state.graderReady && !state.graderSearching && state.graderQueue.length) pumpGraderQueue();
                         }
                         if (state.searchTrace?.stopSent && !state.searchTrace.stopSentAt) {
@@ -1007,8 +1006,9 @@
         const { isPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoMoveOn, isSimMouseOn, isSilentOn, getMoveKeybind, getActiveGame } = require("core/config.js");
         const { saveSetting } = require("core/storage.js");
         const { getRawBoardFEN, sanitizeFEN } = require("chess/board-fen.js");
-        const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
+        const { isUiTargetHidden, isOverlayHidden } = require("features/cosmetics-streamer.js");
         const { GameHistory } = require("features/game-history.js");
+        const { PieceMods, BoardMods, MouseMods } = require("features/studio-mods.js");
         const { isActiveGameInProgress, isLiveGameActive } = require("visuals/visual-manager.js");
         const { SimCursor } = require("visuals/sim-cursor.js");
         const { GhostBoard } = require("visuals/ghost-board.js");
@@ -1018,26 +1018,94 @@
         const { updateUI } = require("ui/update-ui.js");
 
         // --- GLOBAL KEYBIND & PANEL INPUT CAPTURE ---
-        function isTypingInScriptPanel(e) {
-            const path = typeof e.composedPath === "function" ? e.composedPath() : [];
-            for (const n of path) {
-                if (n && state._shadowMount && n === state._shadowMount) return true;
+        const NON_TEXT_INPUT_TYPES = new Set(["checkbox", "radio", "range", "button", "color", "submit", "reset", "file"]);
+
+        function isTextEditableEl(el) {
+            if (!el || !el.tagName) return false;
+            const tag = el.tagName.toUpperCase();
+            if (tag === "TEXTAREA" || tag === "SELECT") return true;
+            if (tag === "INPUT") return !NON_TEXT_INPUT_TYPES.has(String(el.type || "text").toLowerCase());
+            return Boolean(el.isContentEditable);
+        }
+
+        function isTypingInScriptPanel() {
+            return isTextEditableEl(state.shadow?.activeElement);
+        }
+
+        function matchesKeybindSpec(e, spec) {
+            if (!spec || spec === "None") return false;
+            const parts = String(spec).split("+").map((p) => p.trim()).filter(Boolean);
+            if (!parts.length) return false;
+            let wantCtrl = false, wantAlt = false, wantShift = false, wantMeta = false;
+            const keyTokens = [];
+            for (const p of parts) {
+                const low = p.toLowerCase();
+                if (low === "ctrl" || low === "control") wantCtrl = true;
+                else if (low === "alt" || low === "option") wantAlt = true;
+                else if (low === "shift") wantShift = true;
+                else if (low === "meta" || low === "cmd" || low === "command") wantMeta = true;
+                else keyTokens.push(low);
             }
-            const shadowEl = state.shadow?.activeElement;
-            if (shadowEl && (shadowEl.tagName === "INPUT" || shadowEl.tagName === "TEXTAREA" || shadowEl.tagName === "SELECT")) return true;
-            if (e.target && state._shadowMount && e.target === state._shadowMount) return true;
+            const main = keyTokens[keyTokens.length - 1] || "";
+            if (!main) return false;
+            if (Boolean(e.ctrlKey) !== wantCtrl) return false;
+            if (Boolean(e.altKey) !== wantAlt) return false;
+            if (Boolean(e.shiftKey) !== wantShift) return false;
+            if (Boolean(e.metaKey) !== wantMeta) return false;
+            const eKey = (e.key === " " ? "space" : String(e.key || "")).toLowerCase();
+            if (eKey === main) return true;
+            const eCode = String(e.code || "").toLowerCase();
+            if (main.length === 1 && /^[a-z]$/.test(main) && eCode === `key${main}`) return true;
+            if (main.length === 1 && /^[0-9]$/.test(main) && eCode === `digit${main}`) return true;
+            if (main === "space" && eCode === "space") return true;
+            if (eCode && eCode === main) return true;
             return false;
         }
 
         function isScriptShortcutKey(e) {
-            const keyName = e.key === " " ? "Space" : e.key;
-            const low = String(keyName || "").toLowerCase();
-            if (!low) return false;
-            if (settings.uiKeybind && settings.uiKeybind !== "None" && low === settings.uiKeybind.toLowerCase()) return "ui";
+            const uiKey = (!settings.uiKeybind || String(settings.uiKeybind).trim() === "") ? "Alt+H" : settings.uiKeybind;
+            if (uiKey !== "None" && matchesKeybindSpec(e, uiKey)) return "ui";
             const mk = getMoveKeybind();
-            if (!isAutoMoveOn() && mk && mk !== "None" && low === mk.toLowerCase()) return "move";
+            if (!isAutoMoveOn() && mk && mk !== "None" && matchesKeybindSpec(e, mk)) return "move";
             return false;
         }
+
+        function applyUiVisibility() {
+            if (state.ui?.panel) {
+                state.ui.panel.classList.toggle("ui-hidden", isUiTargetHidden("panel"));
+            }
+            if (isUiTargetHidden("modals")) {
+                hideModalOvImmediate(state.ui?.modalOv);
+                hideModalOvImmediate(state.ui?.localModalOv);
+                hideModalOvImmediate(state.ui?.advUiModalOv);
+                hideModalOvImmediate(state.ui?.gradeVariantsModalOv);
+                hideModalOvImmediate(state.ui?.langModalOv);
+                hideModalOvImmediate(state.ui?.musicModalOv);
+                hideModalOvImmediate(state.ui?.historyModalOv);
+                hideModalOvImmediate(state.ui?.studioModalOv);
+                hideModalOvImmediate(state.ui?.hideItemsModalOv);
+                hideModalOvImmediate(state.ui?.openingsModalOv);
+                if (state.ui?.replayModalOv && state.ui.replayModalOv.style.display === "flex" && typeof GameHistory !== "undefined") GameHistory.closeReplay(true);
+                if (state.ui?.discordToast) {
+                    state.ui.discordToast.classList.remove("visible");
+                    state.ui.discordToast.style.display = "none";
+                }
+            }
+            if (isUiTargetHidden("tally") && state.ui?.tallyPanel) {
+                state.ui.tallyPanel.style.display = "none";
+            }
+            if (state.uiVisible) {
+                applyMenuPosition();
+                updateUI();
+                triggerStartupAnimation();
+            }
+            if (state.ui?.chkHideMainUi) state.ui.chkHideMainUi.checked = !state.uiVisible;
+            PieceMods.apply();
+            BoardMods.apply();
+            MouseMods.applyStyle();
+            if (typeof state._refreshOverlayVis === "function") state._refreshOverlayVis();
+        }
+        state._applyUiVisibility = applyUiVisibility;
 
         let _inputCaptureInstalled = false;
         function installInputCapture() {
@@ -1085,46 +1153,22 @@
                     if (state.ui.localModalOv?.style.display === "flex") { closeModalOv(state.ui.localModalOv); return; }
                     if (state.gradeBreakdownOpen) { state.gradeBreakdownOpen = false; updateUI(); return; }
                 }
-                if (e.target?.tagName === "INPUT" || e.target?.tagName === "TEXTAREA" || e.target?.isContentEditable) return;
-
                 let kind = isScriptShortcutKey(e);
-                if (!kind && (!settings.uiKeybind || settings.uiKeybind === "None" || !state.uiVisible) && e.altKey && (e.key === "h" || e.key === "H" || e.code === "KeyH")) kind = "ui";
+                if (!kind && (!settings.uiKeybind || settings.uiKeybind === "None" || !state.uiVisible) && e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "h" || e.key === "H" || e.code === "KeyH")) kind = "ui";
+                if (isTextEditableEl(e.target) && !(kind === "ui" && (e.altKey || e.ctrlKey || e.metaKey))) return;
+
                 if (kind === "ui") {
-                    if (!isSupportedScriptPage()) return;
+                    if (e.repeat || !isSupportedScriptPage()) return;
                     e.preventDefault();
                     e.stopPropagation();
                     if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
                     state.uiVisible = !state.uiVisible;
                     saveSetting("uiHidden", !state.uiVisible);
-                    if (state.ui?.panel) state.ui.panel.classList.toggle("ui-hidden", !state.uiVisible);
-                    if (!state.uiVisible) {
-                        hideModalOvImmediate(state.ui?.modalOv);
-                        hideModalOvImmediate(state.ui?.localModalOv);
-                        hideModalOvImmediate(state.ui?.advUiModalOv);
-                        hideModalOvImmediate(state.ui?.gradeVariantsModalOv);
-                        hideModalOvImmediate(state.ui?.langModalOv);
-                        hideModalOvImmediate(state.ui?.musicModalOv);
-                        hideModalOvImmediate(state.ui?.historyModalOv);
-                        hideModalOvImmediate(state.ui?.studioModalOv);
-                        hideModalOvImmediate(state.ui?.hideItemsModalOv);
-                        hideModalOvImmediate(state.ui?.openingsModalOv);
-                        if (state.ui?.replayModalOv && state.ui.replayModalOv.style.display === "flex" && typeof GameHistory !== "undefined") GameHistory.closeReplay(true);
-
-                        if (state.ui?.tallyPanel) state.ui.tallyPanel.style.display = "none";
-
-                        if (state.ui?.discordToast) {
-                            state.ui.discordToast.classList.remove("visible");
-                            state.ui.discordToast.style.display = "none";
-                        }
-                    } else {
-                        applyMenuPosition();
-                        updateUI();
-                        triggerStartupAnimation();
-                    }
-                    if (typeof state._refreshOverlayVis === "function") state._refreshOverlayVis();
+                    applyUiVisibility();
                     return;
                 }
                 if (kind === "move") {
+                    if (e.repeat) return;
                     e.preventDefault();
                     e.stopPropagation();
                     if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
@@ -1132,7 +1176,9 @@
                     if (!game || !isUserTurn(game)) return;
                     const currentRaw = getRawBoardFEN();
                     const cleanNow = currentRaw ? sanitizeFEN(currentRaw) : "";
-                    const fenMatches = Boolean(cleanNow && state.lastSanitizedBoardFEN && cleanNow === state.lastSanitizedBoardFEN);
+                    const curBoard = cleanNow ? cleanNow.split(" ")[0] : "";
+                    const sentBoard = state.lastSentFEN ? state.lastSentFEN.split(" ")[0] : "";
+                    const fenMatches = Boolean(curBoard && sentBoard && curBoard === sentBoard);
 
                     if (state.currentBestMove && fenMatches && !state.isThinking) {
                         state.pendingManualMove = false;
@@ -1142,8 +1188,8 @@
                         updateUI();
                     } else if (cleanNow) {
                         state.isThinking = false;
-                        analyze(getActiveDepth());
                         state.pendingManualMove = true;
+                        analyze(getActiveDepth(), null, true);
                         updateUI();
                     }
                 }
@@ -1162,7 +1208,7 @@
                         if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
                         return;
                     }
-                    if (e.target?.tagName === "INPUT" || e.target?.tagName === "TEXTAREA" || e.target?.isContentEditable) return;
+                    if (isTextEditableEl(e.target)) return;
                     if (isScriptShortcutKey(e)) {
                         e.preventDefault();
                         e.stopPropagation();
@@ -1198,7 +1244,7 @@
                     } else if (ev.type === "pointercancel" && typeof state._activePanelResizeCancel === "function") {
                         state._activePanelResizeCancel(ev);
                     }
-                    if (ev.cancelable && ev.type !== "touchmove") ev.preventDefault();
+                    if (ev.cancelable) ev.preventDefault();
                     ev.stopImmediatePropagation();
                     return;
                 }
@@ -1247,7 +1293,7 @@
                     return;
                 }
                 if (state._siteMouseDown) return;
-                if (tp === "mousemove" && settings.showGhostBoard && !isSilentOn() && !isStreamerHideOverlays() && !isPuzzlePage() && typeof GhostBoard !== "undefined") {
+                if (tp === "mousemove" && settings.showGhostBoard && !isSilentOn() && !isOverlayHidden("ghost") && !isPuzzlePage() && typeof GhostBoard !== "undefined") {
                     GhostBoard.checkHover(ev.clientX, ev.clientY);
                 }
                 ev.stopImmediatePropagation();
@@ -1282,8 +1328,11 @@
         }
 
         Object.assign(exports, {
+            isTextEditableEl,
             isTypingInScriptPanel,
+            matchesKeybindSpec,
             isScriptShortcutKey,
+            applyUiVisibility,
             installInputCapture
         });
     });

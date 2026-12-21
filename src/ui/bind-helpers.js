@@ -1,8 +1,8 @@
 const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
-const { isSimMouseOn } = require("../core/config.js");
+const { isSimMouseOn, isSilentOn } = require("../core/config.js");
 const { saveSetting } = require("../core/storage.js");
-const { isStreamerHideOverlays } = require("../features/cosmetics-streamer.js");
+const { isOverlayHidden } = require("../features/cosmetics-streamer.js");
 const { OpeningBook } = require("../chess/openings-book.js");
 const { Visuals } = require("../visuals/visual-manager.js");
 const { SimCursor } = require("../visuals/sim-cursor.js");
@@ -96,43 +96,18 @@ function bindSettingControl(el, key, type = "val") {
             else EvalBar.destroy();
         }
         if (key === "showPVArrows") {
-            if (val && !settings.silentMode) PV.update(state.currentPV);
+            if (val && !isSilentOn() && !isOverlayHidden("arrows")) PV.update(state.currentPV);
             else PV.clear();
         }
         if (key === "showMultiBest") {
             if (state.ui.rowMultiBestCount) state.ui.rowMultiBestCount.style.display = val ? "flex" : "none";
             if (state.ui.rowMultiBestMode) state.ui.rowMultiBestMode.style.display = val ? "flex" : "none";
-            if (val && !settings.silentMode) {
+            if (val && !isSilentOn() && !isOverlayHidden("arrows")) {
                 if (isMaiaLocalActive()) initGraderEngine();
                 if (state.lastCandidates?.length) MultiBest.update(state.lastCandidates, state.lastSentFEN);
             } else {
                 MultiBest.clear();
                 if (!settings.moveGrading) destroyGraderEngine();
-            }
-        }
-
-        if (key === "silentMode") {
-            if (val) {
-                Visuals.removeByType('bestmove');
-                Visuals.removeByType('analysis');
-                PV.clear();
-                GhostBoard.clear();
-                PromoVisual.clear();
-                MultiBest.clear();
-                DefenseVisual.clear();
-                SimCursor.hide();
-                GradeVisual.clear();
-                EvalBar.destroy();
-            } else {
-                if (state.currentBestMove) Visuals.add(state.currentBestMove, 'bestmove');
-                if (settings.showPVArrows) PV.update(state.currentPV);
-                if (settings.showMultiBest && state.lastCandidates?.length) MultiBest.update(state.lastCandidates, state.lastSentFEN);
-                DefenseVisual.update(state.lastSeenFEN);
-                PromoVisual.draw();
-                const curPt = state._simMouse || state._lastMouse;
-                if (isSimMouseOn() && curPt) SimCursor.move(curPt.x, curPt.y, false);
-                if (settings.moveGrading) GradeVisual.sync();
-                if (settings.showEvalBar && !isStreamerHideOverlays()) EvalBar.create();
             }
         }
         if (key === "humanMode") {

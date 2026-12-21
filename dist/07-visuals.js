@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.8 — 07-visuals.js
+// BEST Cheat for Chess.com & Lichess v17.7.0 — 07-visuals.js
 // Visual Overlays, Simulated Cursor, Tactical Pins, Ghost Board, PV & Eval Bar
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -12,7 +12,7 @@
     // --- module: visuals/visual-manager.js ---
     __BC.define("visuals/visual-manager.js", function (module, exports, require) {
         const { state, settings } = require("core/state.js");
-        const { CONFIG, isCgSite, isPuzzlePage, isSupportedScriptPage, isSilentOn, getActiveGame, isBoardFlipped } = require("core/config.js");
+        const { CONFIG, isCgSite, isPuzzlePage, isSupportedScriptPage, isSilentOn, unwrapBoardEl, isVisibleDomEl, getActiveGame, isBoardFlipped } = require("core/config.js");
         const { drawCgNativeArrow } = require("chess/chessground-adapter.js");
         const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
         const drawOutline = (...args) => require("visuals/pv-multibest.js").drawOutline(...args);
@@ -132,7 +132,7 @@
                 const els = Array.from(document.querySelectorAll(`.${id}`));
                 if (vis.isNative && els.length === 0) {
                     const cb = document.querySelector("chess-board, wc-chess-board");
-                    const board = (state.board?.isConnected && state.board?.game) ? state.board : ((cb && cb.game) ? cb : document.querySelector(CONFIG.BOARD_SEL));
+                    const board = (state.board?.isConnected && (unwrapBoardEl(state.board)?.game || state.board?.game)) ? state.board : ((cb && (unwrapBoardEl(cb)?.game || cb.game)) ? cb : document.querySelector(CONFIG.BOARD_SEL));
                     const sq = vis.move ? vis.move.substring(0, 4) : "";
                     if (board && sq) {
                         const roots = [board, board.shadowRoot].filter(Boolean);
@@ -169,8 +169,8 @@
 
                 if ((vis?.isNative || settings.visualType === "nativeArrow") && !isCgSite()) {
                     const cb = document.querySelector("chess-board, wc-chess-board");
-                    const board = (state.board?.isConnected && state.board?.game) ? state.board : ((cb && cb.game) ? cb : document.querySelector(CONFIG.BOARD_SEL));
-                    const mk = board?.game?.markings;
+                    const board = (state.board?.isConnected && (unwrapBoardEl(state.board)?.game || state.board?.game)) ? state.board : ((cb && (unwrapBoardEl(cb)?.game || cb.game)) ? cb : document.querySelector(CONFIG.BOARD_SEL));
+                    const mk = (unwrapBoardEl(board)?.game || board?.game)?.markings;
                     if (mk) {
                         try {
                             const from = vis?.move?.substring(0, 2);
@@ -221,7 +221,8 @@
                 const g = getActiveGame();
                 if (!g) return false;
                 if (typeof g.isGameOver === "function" && g.isGameOver()) return false;
-                if (document.querySelector('.game-result-component, .game-over-modal-content, .game-over-modal-shell-content, .game-over-modal-shell-container, [class*="game-over-modal"], .daily-game-footer-game-over, .result-wrap')) return false;
+                const overEls = document.querySelectorAll('.game-result-component, .game-over-modal-content, .game-over-modal-shell-content, .game-over-modal-shell-container, [class*="game-over-modal"], .daily-game-footer-game-over, .result-wrap');
+                for (const oe of overEls) { if (isVisibleDomEl(oe)) return false; }
                 if (isCgSite()) return document.body.classList.contains("playing") && Boolean(state.lastSeenFEN);
                 let pa = null;
                 try { pa = typeof g.getPlayingAs === "function" ? g.getPlayingAs() : null; } catch (_) {}
@@ -248,8 +249,8 @@
         const { state, settings } = require("core/state.js");
         const { CONFIG, _pageWin, isCgSite, isPuzzlePage, isSimMouseOn, isSilentOn, getActiveGame, isBoardFlipped } = require("core/config.js");
         const { fenToBoard64 } = require("chess/board-fen.js");
-        const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
-        const { MouseMods } = require("features/studio-mods.js");
+        const { isOverlayHidden } = require("features/cosmetics-streamer.js");
+        const { MouseMods, getEffectiveMouseSettings } = require("features/studio-mods.js");
         const { isActiveGameInProgress } = require("visuals/visual-manager.js");
         const isUserTurn = (...args) => require("analysis/dispatch.js").isUserTurn(...args);
         const dispatchCurvedMouseSteps = (...args) => require("automation/hover-premove.js").dispatchCurvedMouseSteps(...args);
@@ -546,7 +547,8 @@
                 const altSq = (!isScr && remMs > 760 && Array.isArray(candidates) && candidates[1]?.move && candidates[1].move.slice(0, 2) !== fromSq && Math.random() < 0.30)
                     ? candidates[1].move.slice(0, 2)
                     : null;
-                if (!altSq && (Math.random() * 100) > (settings.mmPreAimRate ?? 72)) return;
+                const effM = getEffectiveMouseSettings();
+                if (!altSq && (Math.random() * 100) > (effM.mmPreAimRate ?? 74)) return;
 
                 const fireHover = (x, y) => {
                     try {
@@ -692,7 +694,7 @@
                 const hasPvTrace = Array.isArray(pvArr) && pvArr.length >= 3;
                 if (!alts.length && !hasPvTrace) return;
 
-                const attMult = Math.min(2.0, Math.max(0.0, parseFloat(settings.mmAttemptMult) ?? 1.0));
+                const attMult = Math.min(2.0, Math.max(0.0, parseFloat(getEffectiveMouseSettings().mmAttemptMult) ?? 1.0));
                 const triggerProb = ((isTense && alts.length) ? 0.64 : (alts.length ? 0.36 : 0.24)) * attMult;
                 if (Math.random() > triggerProb) return;
 
@@ -857,12 +859,13 @@
                 runHop();
             },
             ensureIdle: () => {
-                if (settings.mmIdleFreq === "off") return;
+                const effIdle = getEffectiveMouseSettings().mmIdleFreq || "normal";
+                if (effIdle === "off") return;
                 if (SimCursor._idleTimer || SimCursor._idleRaf || SimCursor.active || SimCursor.dragging || SimCursor._attempt || state._hoverState || state._premoveState || state._premovePlaced || state._playMoveInFlight) return;
                 if (document.hidden || isPuzzlePage() || !isSimMouseOn() || !isActiveGameInProgress()) return;
                 if (SimCursor._preAimedFen && SimCursor._preAimedFen === state.lastSentFEN) return;
                 const justMoved = (performance.now() - (SimCursor._lastMoveEndAt || 0)) < 900;
-                const idleScale = settings.mmIdleFreq === "low" ? 1.85 : (settings.mmIdleFreq === "high" ? 0.55 : 1.0);
+                const idleScale = effIdle === "low" ? 1.85 : (effIdle === "high" ? 0.55 : 1.0);
                 const delay = (justMoved ? (280 + Math.random() * 520) : Math.max(420, Math.min(3400, SimCursor._logNorm(1450, 0.45)))) * idleScale;
                 SimCursor._idleTimer = setTimeout(() => {
                     SimCursor._idleTimer = 0;
@@ -929,13 +932,15 @@
                 const sRoot = SimCursor.ensureLayer();
                 const el = state.ui?.simCursor;
                 if (!el || !sRoot) return;
-                if (!Number.isFinite(x) || !Number.isFinite(y) || isPuzzlePage() || !isSimMouseOn() || isSilentOn() || isStreamerHideOverlays() || document.hidden) {
-                    if (isPuzzlePage() || !isSimMouseOn() || isSilentOn() || isStreamerHideOverlays() || document.hidden) el.style.display = "none";
+                const eff = getEffectiveMouseSettings();
+                const hiddenCur = isPuzzlePage() || !isSimMouseOn() || isSilentOn() || isOverlayHidden("studioMouse") || document.hidden;
+                if (!Number.isFinite(x) || !Number.isFinite(y) || hiddenCur) {
+                    if (hiddenCur) el.style.display = "none";
                     if (typeof MouseMods !== "undefined") MouseMods._lastTrailPt = null;
                     return;
                 }
                 if (typeof MouseMods !== "undefined") MouseMods.applyStyle();
-                el.style.display = settings.mmShape === "hidden" ? "none" : "block";
+                el.style.display = eff.mmShape === "hidden" ? "none" : "block";
                 el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
                 const now = performance.now();
                 if (isSimulated) {
@@ -1030,7 +1035,7 @@
         const { state, settings } = require("core/state.js");
         const { hexToRgb } = require("core/colors.js");
         const { CONFIG, isCgSite, isSilentOn, isBoardFlipped, positionSquareEl } = require("core/config.js");
-        const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
+        const { isOverlayHidden } = require("features/cosmetics-streamer.js");
         const getActiveBoardEl = (...args) => require("automation/hover-premove.js").getActiveBoardEl(...args);
 
         // --- 3RD-PARTY STOCKFISH 19 LITE MOVE GRADING ENGINE & BADGE ---
@@ -1139,7 +1144,7 @@
             items: [],
             interval: null,
             show: (sq, meta) => {
-                if (!sq || !meta || !settings.moveGrading || isSilentOn() || isStreamerHideOverlays()) { GradeVisual.clear(); return; }
+                if (!sq || !meta || !settings.moveGrading || isSilentOn() || isOverlayHidden("grades")) { GradeVisual.clear(); return; }
                 GradeVisual.sq = sq;
                 GradeVisual.meta = meta;
                 GradeVisual.items = [{ sq, meta, who: "Any" }];
@@ -1147,7 +1152,7 @@
                 if (!GradeVisual.interval) GradeVisual.interval = setInterval(GradeVisual.draw, 260);
             },
             sync: () => {
-                if (!settings.moveGrading || isSilentOn() || isStreamerHideOverlays()) { GradeVisual.clear(); return; }
+                if (!settings.moveGrading || isSilentOn() || isOverlayHidden("grades")) { GradeVisual.clear(); return; }
                 const disp = settings.gradeDisplay || "both";
                 const u = (disp === "both" || disp === "you") ? state.lastUserGrade : null;
                 const o = (disp === "both" || disp === "opp") ? state.lastOppGrade : null;
@@ -1169,7 +1174,7 @@
             },
             _els: [],
             draw: () => {
-                if (!GradeVisual.items.length || !settings.moveGrading || isSilentOn() || isStreamerHideOverlays()) { GradeVisual.clear(); return; }
+                if (!GradeVisual.items.length || !settings.moveGrading || isSilentOn() || isOverlayHidden("grades")) { GradeVisual.clear(); return; }
                 if (!state.board || !state.board.isConnected) state.board = document.querySelector(CONFIG.BOARD_SEL);
                 if (!state.board) return;
                 const curFlip = String(isBoardFlipped(state.board));
@@ -1310,7 +1315,7 @@
                 }
             },
             draw: () => {
-                if (isSilentOn() || isStreamerHideOverlays()) {
+                if (isSilentOn() || isOverlayHidden("arrows")) {
                     if (PromoVisual._lastSig) PromoVisual.clear();
                     return;
                 }
@@ -1384,7 +1389,7 @@
         const { CONFIG, isSilentOn, isBoardFlipped, positionSquareEl } = require("core/config.js");
         const { saveSetting } = require("core/storage.js");
         const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
-        const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
+        const { isOverlayHidden } = require("features/cosmetics-streamer.js");
         const buildArrowPathD = (...args) => require("visuals/pv-multibest.js").buildArrowPathD(...args);
         const findLeastValuableAttacker = (...args) => require("engines/grader.js").findLeastValuableAttacker(...args);
         const seeCapture = (...args) => require("engines/grader.js").seeCapture(...args);
@@ -1464,7 +1469,7 @@
             interval: null,
             update: (fen) => {
                 const nextFen = fen || state.lastSeenFEN || "";
-                if (isSilentOn() || isStreamerHideOverlays() || !isAnyTacticalOverlayOn() || !nextFen) {
+                if (isSilentOn() || isOverlayHidden("tactical") || !isAnyTacticalOverlayOn() || !nextFen) {
                     if (DefenseVisual.hadEls || DefenseVisual.interval) DefenseVisual.clear();
                     return;
                 }
@@ -1482,7 +1487,7 @@
                 document.querySelectorAll(".board-defense-el").forEach(el => el.remove());
             },
             draw: () => {
-                if (isSilentOn() || isStreamerHideOverlays() || !isAnyTacticalOverlayOn() || !DefenseVisual.fen) {
+                if (isSilentOn() || isOverlayHidden("tactical") || !isAnyTacticalOverlayOn() || !DefenseVisual.fen) {
                     DefenseVisual.clear();
                     return;
                 }
@@ -1752,7 +1757,7 @@
     __BC.define("visuals/pv-multibest.js", function (module, exports, require) {
         const { state, settings } = require("core/state.js");
         const { hexToRgb } = require("core/colors.js");
-        const { CONFIG, isPuzzlePage, isSilentOn, getActiveGame, isBoardFlipped } = require("core/config.js");
+        const { CONFIG, isPuzzlePage, isHumanModeActive, isSilentOn, getActiveGame, isBoardFlipped } = require("core/config.js");
         const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
         const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
         const { OpeningBook } = require("chess/openings-book.js");
@@ -2136,7 +2141,7 @@
         function pickFocusMove(bestMove, mpv, fen) {
             const focus = settings.engineFocus || "balanced";
             const insufMode = Boolean(settings.playInsufficientDraw && (state.searchTrace?.isScramble || (mpv?.[1]?.cpMover ?? 0) <= -150));
-            if (settings.humanMode || (focus === "balanced" && !insufMode)) return mpv?.[1] || { move: bestMove };
+            if (isHumanModeActive() || (focus === "balanced" && !insufMode)) return mpv?.[1] || { move: bestMove };
             const pv1 = mpv?.[1];
             if (!pv1 || !pv1.move) return { move: bestMove };
             if (pv1.type === "mate" && pv1.rawVal > 0 && pv1.rawVal <= 4) return pv1;
@@ -2393,7 +2398,7 @@
 
                 const badgeMode = settings.multiBestBadgeMode || "both";
                 const limit = getMultiBestCount();
-                const snapSig = `${MultiBest.fen}|${badgeMode}|${limit}|${Object.keys(state.gradeSnapshots || {}).length}|${MultiBest.cands.map(c => c?.move || "").join(",")}`;
+                const snapSig = `${MultiBest.fen}|${badgeMode}|${limit}|${state._gradeSnapRev || 0}|${Object.keys(state.gradeSnapshots || {}).length}|${MultiBest.cands.map(c => c?.move || "").join(",")}`;
                 let resolved;
                 if (MultiBest._resolvedCache && MultiBest._resolvedCache.key === snapSig) {
                     resolved = MultiBest._resolvedCache.resolved;
@@ -2558,7 +2563,7 @@
         const { CONFIG, isPuzzlePage, isSilentOn, isBoardFlipped } = require("core/config.js");
         const { getRawBoardFEN, sanitizeFEN, fenToBoard64 } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
-        const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
+        const { isOverlayHidden } = require("features/cosmetics-streamer.js");
         const { PIECE_SVGS } = require("features/game-history.js");
         const { getMultiBestCount, MultiBest } = require("visuals/pv-multibest.js");
         const gmRequest = (...args) => require("engines/cache-download.js").gmRequest(...args);
@@ -2583,7 +2588,7 @@
                 const onMove = (ev) => {
                     if (!ev.isTrusted || ev._sfSim) return;
                     this._lastClientPt = { x: ev.clientX, y: ev.clientY };
-                    if (!settings.showGhostBoard || isSilentOn() || isStreamerHideOverlays() || isPuzzlePage()) {
+                    if (!settings.showGhostBoard || isSilentOn() || isOverlayHidden("ghost") || isPuzzlePage()) {
                         if (this._activeArrow) this.clear();
                         return;
                     }
@@ -2820,7 +2825,7 @@
                 this._hoverRaf = requestAnimationFrame(() => {
                     this._hoverRaf = 0;
                     const pt = this._lastClientPt;
-                    if (!pt || !settings.showGhostBoard || isSilentOn() || isStreamerHideOverlays() || isPuzzlePage()) return;
+                    if (!pt || !settings.showGhostBoard || isSilentOn() || isOverlayHidden("ghost") || isPuzzlePage()) return;
                     this._runHoverCheck(pt.x, pt.y);
                 });
             },
@@ -2856,7 +2861,7 @@
             },
 
             render(arrowObj) {
-                if (!settings.showGhostBoard || isSilentOn() || isStreamerHideOverlays() || isPuzzlePage()) {
+                if (!settings.showGhostBoard || isSilentOn() || isOverlayHidden("ghost") || isPuzzlePage()) {
                     this.clear();
                     return;
                 }
@@ -2953,7 +2958,7 @@
     __BC.define("visuals/eval-bar.js", function (module, exports, require) {
         const { state } = require("core/state.js");
         const { isCgSite, isSilentOn, isEvalBarOn, isBoardFlipped } = require("core/config.js");
-        const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
+        const { isOverlayHidden } = require("features/cosmetics-streamer.js");
         const { t } = require("i18n/index.js");
 
         // --- TOGGLEABLE EVALUATION BAR ---
@@ -3175,7 +3180,7 @@
             },
 
             syncLayout: () => {
-                if (!isEvalBarOn() || isSilentOn() || isStreamerHideOverlays()) { EvalBar.destroy(); return; }
+                if (!isEvalBarOn() || isSilentOn() || isOverlayHidden("evalBar")) { EvalBar.destroy(); return; }
                 EvalBar._lastSyncAt = performance.now();
                 if (!EvalBar._resizeBound) {
                     EvalBar._resizeBound = true;
@@ -3220,7 +3225,7 @@
             },
 
             create: () => {
-                if (!isEvalBarOn() || isSilentOn() || isStreamerHideOverlays()) { EvalBar.destroy(); return; }
+                if (!isEvalBarOn() || isSilentOn() || isOverlayHidden("evalBar")) { EvalBar.destroy(); return; }
                 if (EvalBar.el && EvalBar.el.isConnected && EvalBar.whiteFill) {
                     if ((performance.now() - (EvalBar._lastSyncAt || 0)) >= 1200) EvalBar.syncLayout();
                     return;
@@ -3323,7 +3328,7 @@
             },
 
             update: (evalScore, mate) => {
-                if (!isEvalBarOn() || isSilentOn() || isStreamerHideOverlays()) { EvalBar.destroy(); return; }
+                if (!isEvalBarOn() || isSilentOn() || isOverlayHidden("evalBar")) { EvalBar.destroy(); return; }
                 if (!EvalBar.el || !EvalBar.whiteFill) EvalBar.create();
                 else EvalBar.syncLayout();
                 if (!EvalBar.whiteFill || !EvalBar.scoreAbbr) return;

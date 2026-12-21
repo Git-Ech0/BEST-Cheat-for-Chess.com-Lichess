@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.6.8 — 09-analysis.js
+// BEST Cheat for Chess.com & Lichess v17.7.0 — 09-analysis.js
 // Humanization Gradient, Cloud APIs, Local Analysis & Best-Move Dispatch
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -13,7 +13,7 @@
     __BC.define("analysis/human-gradient.js", function (module, exports, require) {
         const { getEngineById } = require("engines/registry.js");
         const { state, HUMAN_PRESETS, settings } = require("core/state.js");
-        const { isCgSite, isSimMouseOn } = require("core/config.js");
+        const { isCgSite, isSimMouseOn, isHumanModeActive } = require("core/config.js");
         const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
         const { PV } = require("visuals/pv-multibest.js");
         const { seeCapture } = require("engines/grader.js");
@@ -475,7 +475,7 @@
             if (settings.engineMode === "local") {
                 const m = getEngineById(settings.localModelId || "sf19_lite");
                 if (m.format === "onnx") return { floor: 600, ceil: 2600 };
-                if (!settings.humanMode) {
+                if (!isHumanModeActive()) {
                     if (m.hasNNUE) return { floor: 1320, ceil: 3190 };
                     return { floor: 600, ceil: 2800 };
                 }
@@ -639,8 +639,9 @@
             const tcTotalEst = tr?.hasClock ? (myMs + incMs * 25) : 180000;
             const isBulletTc = Boolean(tr?.hasClock && tcTotalEst < 110000);
             const isBlitzTc = Boolean(tr?.hasClock && tcTotalEst >= 110000 && tcTotalEst < 360000);
-            const tcAutoMult = (settings.humanTimingMode !== "custom") ? (isBulletTc ? 0.36 : (isBlitzTc ? 0.78 : 1.0)) : 1.0;
-            const fastScale = (typeof tr?.fastScale === "number" ? tr.fastScale : (tr?.hasClock ? Math.min(1, Math.max(0.22, (myMs + incMs * 16) / 135000)) : 0.75)) * (isBulletTc && settings.humanTimingMode !== "custom" ? 0.55 : 1.0);
+            // paceMs is already scaled to the live time control; avoid double/triple compressing Bullet/Blitz.
+            const tcAutoMult = 1.0;
+            const fastScale = (typeof tr?.fastScale === "number" ? tr.fastScale : (tr?.hasClock ? Math.min(1, Math.max(0.28, (myMs + incMs * 16) / 180000)) : 0.75));
             const geomTension = tr?.boardGeom?.tensionPairs || 0;
 
             const sqXY = (sq) => (sq && sq.length >= 2) ? { f: sq.charCodeAt(0) - 97, r: 8 - parseInt(sq[1], 10) } : null;
@@ -1031,19 +1032,20 @@
                 if (tag === "CALC") tag = "CONTRAST";
             }
 
-            const panicCompress = isScramble ? 0.35 : (1 - 0.48 * panic);
+            const panicCompress = isScramble ? 0.45 : (1 - 0.34 * panic);
             let rawTotal = (T_saccade + (T_recognition + T_calc + T_verify) * tcAutoMult) * narrativeMult * panicCompress;
 
-            // Log-normal jitter applied BEFORE distribution shaper (wider in slower middlegames for organic variety)
+            // Smooth log-normal human jitter without artificial bimodal spikes
             const u1 = Math.max(1e-6, Math.random()), u2 = Math.random();
-            const zMax = (ply <= 6 && tag === "BOOK") ? 0.65 : (isLowCrunch ? 1.15 : 1.90);
-            const z = Math.max(-1.65, Math.min(zMax, Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)));
-            const sigmaJit = (!isOpeningPhase && !isScramble && !isLowCrunch && paceMs >= 4000) ? 0.40 : (isLowCrunch ? 0.22 : 0.28);
+            const zMax = (ply <= 6 && tag === "BOOK") ? 0.75 : (isLowCrunch ? 1.0 : 1.55);
+            const z = Math.max(-1.25, Math.min(zMax, Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)));
+            const sigmaJit = (!isOpeningPhase && !isScramble && !isLowCrunch && paceMs >= 3500) ? 0.32 : (isLowCrunch ? 0.20 : 0.25);
             rawTotal *= Math.exp(z * sigmaJit);
 
+            const normalMinBase = isBulletTc ? 190 : (isBlitzTc ? 340 : 520);
             let minFloorMs = ply === 0
-                ? (!isCgSite() && !isScramble ? (isBulletTc ? 380 + Math.random() * 200 : 620 + Math.random() * 300) : (isBulletTc ? 65 : 110))
-                : (isBulletTc ? 75 : 120);
+                ? (!isCgSite() && !isScramble ? (isBulletTc ? 420 + Math.random() * 220 : 680 + Math.random() * 340) : (isBulletTc ? 220 : 340))
+                : (isLowCrunch ? (isBulletTc ? 140 : 220) : normalMinBase);
             if (!isScramble && !isLowCrunch && !isBulletTc && !affect.flagMode && ply >= 14 && isQuietNonForcing && !chosenFeat.isRecapture && !isSimpleMate2) {
                 const quietScale = (0.45 + 0.55 * fastScale) * (1 - 0.72 * taper);
                 minFloorMs = Math.max(120, ((chosenFeat.isRetreat || chosenFeat.isWeirdRookLift)
@@ -1068,45 +1070,26 @@
                 customMaxMs = Math.min(180, Math.max(customMinMs / 1000, parseFloat(settings.maxDelay) || 0)) * 1000;
             }
 
-            // --- 6) Statistical Distribution Shaper (Range-Band Collapse + Rolling CV Enforcer) ---
+            // --- 6) Gentle anti-metronome variation (avoids jarring erratic whipsaws) ---
             const rec = Array.isArray(state.recentThinkTimes) ? state.recentThinkTimes : [];
-            if (!isCustomTiming && !isBulletTc && rec.length >= 3 && ply >= 12 && !isScramble && !isLowCrunch && !isWinningConvert && !affect.flagMode && tag !== "TANK" && tag !== "TACTIC-START" && tag !== "EUREKA" && tag !== "CONV-CHK" && !bigSurprise && !isSimpleMate2) {
-                const win4 = rec.slice(-3).concat([rawTotal]);
-                const wMin = Math.min(...win4), wMax = Math.max(...win4);
-                const wMean = win4.reduce((a, b) => a + b, 0) / 4;
-                const bandCollapsed = (wMax - wMin) <= Math.max(420, wMean * 0.44);
-
+            if (!isCustomTiming && rec.length >= 5 && ply >= 10 && !isScramble && !isLowCrunch && !isWinningConvert && !affect.flagMode && tag !== "TANK" && tag !== "TACTIC-START" && tag !== "EUREKA" && !bigSurprise && !isSimpleMate2) {
                 const recMean = rec.reduce((a, b) => a + b, 0) / rec.length;
                 const recVar = rec.reduce((a, b) => a + (b - recMean) * (b - recMean), 0) / rec.length;
-                const recCV = recMean > 80 ? (Math.sqrt(recVar) / recMean) : 0;
-                const tooMetronomic = (rec.length >= 5 && recCV < 0.54 && Math.abs(rawTotal - recMean) < recMean * 0.40);
-
-                if (bandCollapsed || tooMetronomic) {
-                    const goFast = !inTacticalSeq && ((!isQuietNonForcing && (state.timingRegime === "FLOW" || Math.random() < 0.52)) ||
-                                   (isQuietNonForcing && wMean > 1300 && Math.random() < 0.44));
-                    if (goFast) {
-                        rawTotal = Math.max(minFloorMs, rawTotal * (0.28 + Math.random() * 0.22));
-                        state.timingRegime = "FLOW";
-                        state.regimeMovesLeft = 2;
-                    } else {
-                        const maxUp = Math.min(13500, Math.max(1200, paceMs * 1.85));
-                        rawTotal = Math.min(maxUp, Math.max(rawTotal * (1.28 + 0.24 * openingRamp + Math.random() * 0.35), wMax + (350 + 400 * openingRamp) + Math.random() * 600));
-                        state.timingRegime = "CAUTIOUS";
-                        state.regimeMovesLeft = 2;
-                    }
+                const recCV = recMean > 100 ? (Math.sqrt(recVar) / recMean) : 0;
+                if (recCV < 0.22 && Math.abs(rawTotal - recMean) < recMean * 0.20) {
+                    const nudge = Math.random() < 0.5 ? (0.76 + Math.random() * 0.10) : (1.14 + Math.random() * 0.14);
+                    rawTotal = Math.max(minFloorMs, rawTotal * nudge);
                 }
             }
 
-            // Gradual opening-to-middlegame ceiling so opening moves never spike artificially
-            if (!isScramble && !isCustomTiming && ply < 22) {
-                const tScale = Math.min(1.2, Math.max(isBulletTc ? 0.16 : 0.32, (paceMs / 7500) * tcAutoMult));
+            // Smooth opening-to-middlegame ceiling scaled cleanly to paceMs
+            if (!isScramble && !isCustomTiming && ply < 20) {
+                const openScale = Math.min(1.0, Math.max(0.28, paceMs / 5200));
                 const openCeilingMs = ply <= 5
-                    ? (1650 + Math.random() * 650) * tScale
+                    ? (1800 + Math.random() * 700) * openScale
                     : (ply <= 11
-                        ? (2600 + (ply - 5) * 380) * tScale
-                        : (ply <= 17
-                            ? (4800 + (ply - 11) * 750) * tScale
-                            : (9500 + (ply - 17) * 1400) * tScale));
+                        ? (3000 + (ply - 5) * 420) * openScale
+                        : (5600 + (ply - 11) * 680) * openScale);
                 rawTotal = Math.min(rawTotal, Math.max(minFloorMs, openCeilingMs));
             }
 
@@ -1119,11 +1102,13 @@
             }
 
             const overhead = Math.max(100, settings.localMoveOverhead || 120);
+            const isLongThinkTag = (tag === "TANK" || tag === "TACTIC-START" || tag === "EUREKA" || tag === "COLLAPSE!" || tag === "SURPRISE!");
+            const normalCap = isBulletTc ? 2800 : (isBlitzTc ? (isLongThinkTag ? 11500 : 6200) : (isLongThinkTag ? 22000 : 10500));
             const safeCapMs = isCustomTiming
                 ? Math.max(60, Math.min(customMaxMs || 180000, myMs * 0.35, myMs - overhead - 200))
                 : (isLowCrunch
-                    ? Math.max(90, Math.min(isBulletTc ? 900 : 1250, myMs * 0.085, myMs - overhead - 200))
-                    : Math.max(110, Math.min(isBulletTc ? 2400 : 14000, myMs * (isBulletTc ? 0.085 : 0.14), myMs - overhead - 250)));
+                    ? Math.max(120, Math.min(isBulletTc ? 950 : 1400, myMs * 0.085, myMs - overhead - 200))
+                    : Math.max(180, Math.min(normalCap, myMs * (isBulletTc ? 0.085 : 0.14), myMs - overhead - 250)));
             const safeRaw = Number.isFinite(rawTotal) ? rawTotal : paceMs;
             const trajFloorNorm = traj ? Math.min(safeCapMs, traj.totalMs) : minFloorMs;
             const targetTotalMs = Math.round(Math.min(safeCapMs, Math.max(minFloorMs, trajFloorNorm, safeRaw)));
@@ -1605,7 +1590,7 @@
     // --- module: analysis/cloud-apis.js ---
     __BC.define("analysis/cloud-apis.js", function (module, exports, require) {
         const { state, HUMAN_PRESETS, settings } = require("core/state.js");
-        const { isPuzzlePage, isSimMouseOn, isSilentOn, getActiveGame } = require("core/config.js");
+        const { isPuzzlePage, isSimMouseOn, isHumanModeActive, isSilentOn, getActiveGame } = require("core/config.js");
         const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
         const { getClockTimesMs } = require("analysis/clocks.js");
@@ -1624,7 +1609,7 @@
         function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
             const isPz = isPuzzlePage();
             const game = getActiveGame();
-            const clocks = (!isPz && (settings.autoTimeMgmt || settings.humanMode)) ? getClockTimesMs(game, fen) : null;
+            const clocks = (!isPz && settings.autoTimeMgmt) ? getClockTimesMs(game, fen) : null;
             state.localStartClocks = clocks;
             state.localEval = null; state.localMate = null; state.localPV = null; state.localDepth = null;
             state.localMultiPV = {};
@@ -1652,7 +1637,7 @@
             let oppDeviated = false;
             let surpriseBase = 0;
 
-            if (!isPz && settings.humanMode && Array.isArray(state.plannedPV) && state.plannedPV.length >= 2 && state.oppLastUCI) {
+            if (isHumanModeActive() && Array.isArray(state.plannedPV) && state.plannedPV.length >= 2 && state.oppLastUCI) {
                 if (state.plannedPV[0].slice(0, 4) === state.oppLastUCI.slice(0, 4)) {
                     onPlannedLine = true;
                     plannedReply = state.plannedPV[1];
@@ -1665,7 +1650,7 @@
                         if (oppGaveCheck) surpriseBase += 0.30;
                     }
                 }
-            } else if (!isPz && settings.humanMode && fPly >= 8 && !oppRecapturedUs && oppGaveCheck) {
+            } else if (isHumanModeActive() && fPly >= 8 && !oppRecapturedUs && oppGaveCheck) {
                 surpriseBase += 0.35;
             }
 
@@ -1696,7 +1681,7 @@
             const { paceMs, taper, fastScale } = computeClockPacing(effectiveMs, myMs, matPhase, scr, Boolean(clocks));
             const scrambleDrop = effectiveMs < 15000 ? Math.round((15000 - effectiveMs) / 3800) : 0;
             const legalLen = typeof game?.getLegalMoves === "function" ? game.getLegalMoves().length : 20;
-            const useHuman = !isPz && settings.humanMode;
+            const useHuman = isHumanModeActive();
             let activeHumanElo = null;
             if (useHuman && settings.autoSkill) {
                 activeHumanElo = computeAutoSkillElo(getLatestEvalForYou(fen));
@@ -1870,7 +1855,7 @@
             let chosenWin = pv1?.winChance ?? null;
             let chosenDepth = pv1?.depth || depth;
 
-            const useHuman = !isPuzzlePage() && settings.humanMode;
+            const useHuman = isHumanModeActive();
             if (useHuman && chosenMove) {
                 const tr = state.searchTrace;
                 if (tr && !tr.tier) {
@@ -2298,7 +2283,7 @@
                     }
                 }
 
-                if (data.type === "bestmove" || (settings.humanMode && rank === 1 && entry.type === "mate" && entry.rawVal === 1 && dNum >= 4)) {
+                if (data.type === "bestmove" || (isHumanModeActive() && rank === 1 && entry.type === "mate" && entry.rawVal === 1 && dNum >= 4)) {
                     gotBestmove = true;
                     finishWS();
                 } else if (dNum >= actualDepth && Object.keys(state.localMultiPV).length >= wantMultiPV && !settleTimer) {
@@ -2537,7 +2522,7 @@
                 pvEntries.forEach((p, idx) => { state.localMultiPV[idx + 1] = p; });
                 state.lastCloudSource = "chess-api.com";
 
-                if ((isPuzzlePage() || !settings.humanMode) && wantMultiPV <= 1) {
+                if (!isHumanModeActive() && wantMultiPV <= 1) {
                     state.isThinking = false;
                     state.lastCandidates = buildCandidatesFromMultiPV(state.localMultiPV, sentFEN);
                     const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
@@ -2623,7 +2608,7 @@
         const { RT } = require("core/runtime.js");
         const { getEngineById } = require("engines/registry.js");
         const { state, HUMAN_PRESETS, settings } = require("core/state.js");
-        const { sfDbg, isPuzzlePage, isAutoRunOn, isSimMouseOn, isSilentOn, getActiveGame } = require("core/config.js");
+        const { sfDbg, isPuzzlePage, isAutoRunOn, isSimMouseOn, isHumanModeActive, isSilentOn, getActiveGame } = require("core/config.js");
         const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
         const { getClockTimesMs, isValidStandardFen } = require("analysis/clocks.js");
@@ -2763,9 +2748,9 @@
             state.isLocalSearching = true;
 
             const isPz = isPuzzlePage();
-            const useHuman = !isPz && settings.humanMode;
+            const useHuman = isHumanModeActive();
             const game = getActiveGame();
-            const clocks = (!isPz && (settings.autoTimeMgmt || useHuman)) ? getClockTimesMs(game, fen) : null;
+            const clocks = (!isPz && settings.autoTimeMgmt) ? getClockTimesMs(game, fen) : null;
             state.localStartClocks = clocks;
 
             const fParts = fen.split(" ");
@@ -2791,7 +2776,7 @@
             const ourKingIdx = b64Now ? b64Now.indexOf(sideToMove === "w" ? "K" : "k") : -1;
             const oppGaveCheck = ourKingIdx >= 0 && isAttackedBy(b64Now, ourKingIdx, sideToMove !== "w");
 
-            if (!isPz && settings.humanMode && Array.isArray(state.plannedPV) && state.plannedPV.length >= 2 && state.oppLastUCI) {
+            if (isHumanModeActive() && Array.isArray(state.plannedPV) && state.plannedPV.length >= 2 && state.oppLastUCI) {
                 if (state.plannedPV[0].slice(0, 4) === state.oppLastUCI.slice(0, 4)) {
                     onPlannedLine = true;
                     plannedReply = state.plannedPV[1];
@@ -2804,7 +2789,7 @@
                         if (oppGaveCheck) surpriseBase += 0.30;
                     }
                 }
-            } else if (!isPz && settings.humanMode && fPly >= 8 && !oppRecapturedUs && oppGaveCheck) {
+            } else if (isHumanModeActive() && fPly >= 8 && !oppRecapturedUs && oppGaveCheck) {
                 surpriseBase += 0.35;
             }
 
@@ -2926,7 +2911,7 @@
                 ? 42
                 : (scr.maxMs <= 0 ? 25 : Math.max(25, Math.min(75, Math.round(scr.minMs * 0.22 + 25))));
             const nonHumanScrCap = 45;
-            const rawHumanCap = onPlannedLine ? Math.min(3200, Math.max(150, paceMs * 0.38)) : Math.min(13500, Math.max(240, paceMs * 1.15));
+            const rawHumanCap = onPlannedLine ? Math.min(2400, Math.max(220, paceMs * 0.45)) : Math.min(8200, Math.max(320, paceMs * 1.05));
             const rawNonHumanCap = Math.min(26000, Math.max(420, effectiveMs * (effectiveMs < 90000 ? 0.034 : 0.055)));
             let routineCapMs = isScramble
                 ? (useHuman ? scrCapMs : nonHumanScrCap)
@@ -3109,53 +3094,79 @@
                     const onnxKey = modelCacheKey + "_onnx";
                     const aliases = isOnnx ? [`${modelCacheKey}.onnx`, "maia3.onnx"] : [];
                     const skipIdbWrite = Boolean(isOnnx && settings.localServerUrl && settings.localServerDirect);
+                    let replied = false;
+                    const replyErr = (errMsg) => {
+                        if (replied || !worker || state.localEngine !== worker) return;
+                        replied = true;
+                        try { worker.postMessage({ type: "gm_fetch_res", id: d.id, ok: false, error: errMsg || "Fetch error" }); } catch (_) {}
+                    };
                     const replyBuf = (buf, status = 200) => {
-                        if (!worker || state.localEngine !== worker) return;
-                        const ab = (buf instanceof Uint8Array)
-                            ? ((buf.byteOffset === 0 && buf.byteLength === buf.buffer.byteLength) ? buf.buffer : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength))
-                            : buf;
-                        worker.postMessage({ type: "gm_fetch_res", id: d.id, ok: true, status, buffer: ab }, [ab]);
+                        if (replied || !worker || state.localEngine !== worker) return;
+                        replied = true;
+                        if (isOnnx) {
+                            state._maiaInitStage = "compiling";
+                            state._lastDlProgressAt = performance.now();
+                            updateProgressUI(Math.max(state._loadingPct || 95, 98), `Compiling ${getActiveModelTitle()}`, "Building ONNX session...");
+                        }
+                        try {
+                            const ab = (buf instanceof Uint8Array)
+                                ? ((buf.byteOffset === 0 && buf.byteLength === buf.buffer.byteLength) ? buf.buffer : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength))
+                                : buf;
+                            worker.postMessage({ type: "gm_fetch_res", id: d.id, ok: true, status, buffer: ab }, [ab]);
+                        } catch (postErr) {
+                            try { worker.postMessage({ type: "gm_fetch_res", id: d.id, ok: false, error: postErr?.message || "Worker transfer failed" }); } catch (_) {}
+                        }
                     };
                     const modelInfo = worker?._maiaModel || m;
                     const fetchRemote = () => {
                         const basePct = Math.max(5, state._loadingPct || 5);
                         const spanPct = Math.max(10, 98 - basePct);
+                        state._maiaInitStage = "downloading";
                         state._lastDlProgressAt = performance.now();
+                        updateProgressUI(basePct, isOnnx ? `Downloading ${getActiveModelTitle()}` : `Loading ${getActiveModelTitle()}`, isOnnx ? "Connecting to model host..." : "Fetching asset...");
                         registerLocalDlHandle(xhrBinary(d.url,
                             (bytes) => {
                                 if (!worker || state.localEngine !== worker) return;
                                 if (!bytes || (isOnnx && !isValidBinaryPayload(bytes, d.url))) {
-                                    worker.postMessage({ type: "gm_fetch_res", id: d.id, ok: false, error: "Invalid ONNX payload" });
+                                    replyErr("Invalid ONNX payload");
                                     return;
                                 }
                                 if (db && isOnnx && !skipIdbWrite) {
                                     try {
                                         invalidateStorageCache();
+                                        state._maiaInitStage = "saving";
+                                        state._lastDlProgressAt = performance.now();
+                                        updateProgressUI(98, `Saving ${getActiveModelTitle()}`, `Writing ${((bytes.byteLength || bytes.length || 0) / 1048576).toFixed(1)} MB to IndexedDB...`);
                                         const tx = db.transaction("engines", "readwrite");
                                         const store = tx.objectStore("engines");
                                         store.put(bytes, onnxKey);
                                         store.put({ exists: true, bytes: bytes.byteLength || bytes.length || 0 }, "meta_v1_" + onnxKey);
                                         tx.oncomplete = () => replyBuf(bytes, 200);
                                         tx.onerror = () => replyBuf(bytes, 200);
+                                        tx.onabort = () => replyBuf(bytes, 200);
                                         return;
                                     } catch (_) {}
                                 }
                                 replyBuf(bytes, 200);
                             },
-                            (err) => {
-                                if (worker && state.localEngine === worker) worker.postMessage({ type: "gm_fetch_res", id: d.id, ok: false, error: err?.message || "Fetch error" });
-                            },
-                            isOnnx ? (pct, txt) => {
-                                if (state.localEngine === worker) {
+                            (err) => replyErr(err?.message || "Fetch error"),
+                            (pct, txt) => {
+                                if (state.localEngine !== worker) return;
+                                if (isOnnx) {
+                                    state._maiaInitStage = "downloading";
                                     const mapped = Math.min(98, Math.max(state._loadingPct || basePct, basePct + Math.round((pct / 100) * spanPct)));
                                     updateProgressUI(mapped, `Downloading ${getActiveModelTitle()}`, txt);
+                                } else {
+                                    state._lastDlProgressAt = performance.now();
                                 }
-                            } : null,
+                            },
                             aliases,
                             { db, cacheKey: isOnnx ? (modelCacheKey + "_onnx_dl") : "", skipIdbWrite, approxBytes: modelInfo?.approxBytes || 0 }
                         ));
                     };
                     if (db && isOnnx) {
+                        state._maiaInitStage = "downloading";
+                        updateProgressUI(Math.max(state._loadingPct || 35, 35), `Loading ${getActiveModelTitle()}`, "Checking model cache...");
                         readCache(db, onnxKey, (_, cached) => {
                             const cBytes = cached ? (cached instanceof Uint8Array ? cached : new Uint8Array(cached)) : null;
                             sfDbg("LOCAL_ONNX_READ", { modelId: modelInfo?.id || m.id, key: onnxKey, bytes: cBytes?.byteLength || 0 });
@@ -3173,18 +3184,28 @@
                     }
                     return;
                 }
+                if (d.type === "phase") {
+                    if (d.stage) state._maiaInitStage = d.stage;
+                    const nextPct = typeof d.pct === "number" ? Math.max(state._loadingPct || 0, d.pct) : (state._loadingPct || 35);
+                    updateProgressUI(nextPct, d.phase || state._loadingPhase || `Loading ${getActiveModelTitle()}`, d.detail || state._loadingDetail || "");
+                    return;
+                }
                 if (d.type === "progress") {
+                    state._lastDlProgressAt = performance.now();
                     if (d.total > 0) {
                         const rawPct = Math.min(98, Math.round((d.loaded / d.total) * 100));
                         const pct = Math.max(state._loadingPct || 0, rawPct);
                         const loadedMB = (d.loaded / 1048576).toFixed(2);
                         const totalMB = (d.total / 1048576).toFixed(2);
                         updateProgressUI(pct, `Loading ${getActiveModelTitle()}`, `${loadedMB}/${totalMB} MB (${pct}%)`);
+                    } else if (d.loaded > 0) {
+                        updateProgressUI(state._loadingPct || 35, `Loading ${getActiveModelTitle()}`, `${(d.loaded / 1048576).toFixed(2)} MB loaded...`);
                     }
                     return;
                 }
                 if (d.type === "ready") {
                     if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
+                    state._maiaInitStage = "";
                     state.engineLoadingInProgress = false;
                     revokeEngineBlobUrls();
                     setEngineStatus("ready", "");
@@ -3227,6 +3248,7 @@
                         : (d.message || "Worker error");
                     handleError("Maia-3 Error", maiaErrMsg);
                     if (!d.reqId) {
+                        state._maiaInitStage = "";
                         if (state.localEngine) {
                             try { state.localEngine.terminate(); } catch (_) {}
                         }
@@ -3285,7 +3307,7 @@
                     const evalWhitePawns = (-Math.log(1 / pWhite - 1) / 0.368208).toFixed(2);
                     const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
 
-                    if (!isPuzzlePage() && settings.humanMode) {
+                    if (isHumanModeActive()) {
                         const tr = state.searchTrace || {};
                         const b64 = tr.b64 || fenToBoard64(state.lastSentFEN);
                         const feat = analyzeMoveFeatures(chosenMove, b64, sideToMove, state.oppLastTo);
@@ -3560,7 +3582,7 @@
                             postToLocal("stop");
                         }
                         const mpv1Now = state.localMultiPV?.[1];
-                        if (!isPuzzlePage() && settings.humanMode && settings.autoTimeMgmt && !tr.stopSent &&
+                        if (isHumanModeActive() && !tr.stopSent &&
                             mpv1Now && mpv1Now.type === "mate" && mpv1Now.rawVal === 1 && dNum >= 4) {
                             tr.stopSent = true;
                             tr.isTank = false;
@@ -3570,7 +3592,7 @@
                         }
 
                         // Live controller: brisk on routine/planned moves, upgrades to a real Tank on turning points
-                        if (!isPuzzlePage() && settings.humanMode && settings.autoTimeMgmt && !tr.stopSent &&
+                        if (isHumanModeActive() && !tr.stopSent &&
                             tr.lastCompletedDepth === dNum && pvIdx >= (tr.expectedMultiPV || 1)) {
                             let streak = 1;
                             const curM = tr.movesByDepth[dNum];
@@ -3789,7 +3811,7 @@
                     let chosenMate = state.localMate;
                     let chosenPV = state.localPV ? state.localPV.split(" ") : null;
 
-                    if (!isPuzzlePage() && settings.humanMode) {
+                    if (isHumanModeActive()) {
                         const decision = computeHumanGradientDecision(bestMove, state.localMultiPV, state.lastSentFEN, state.localStartClocks);
                         chosenMove = decision.move;
                         if (decision.pvObj) {
@@ -3863,11 +3885,11 @@
     __BC.define("analysis/dispatch.js", function (module, exports, require) {
         const { LOCAL_ENGINES, getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, getActiveDepth, isAutoMoveOn, isSimMouseOn, isSilentOn, getActiveGame, isBoardFlipped } = require("core/config.js");
+        const { sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, getActiveDepth, isAutoMoveOn, isSimMouseOn, isHumanModeActive, isSilentOn, isVisibleDomEl, getActiveGame, isBoardFlipped } = require("core/config.js");
         const { _lichessSolStore } = require("hooks/lichess-puzzles.js");
         const { getRawBoardFEN, sanitizeFEN } = require("chess/board-fen.js");
         const { getClockTimesMs } = require("analysis/clocks.js");
-        const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
+        const { isOverlayHidden } = require("features/cosmetics-streamer.js");
         const { SoundMods } = require("features/studio-mods.js");
         const { OpeningBook } = require("chess/openings-book.js");
         const { PlayerOpeningBook } = require("chess/player-openings.js");
@@ -3888,6 +3910,7 @@
         const isStartPosFen = (...args) => require("automation/hover-premove.js").isStartPosFen(...args);
         const isPremoveBlockingTurn = (...args) => require("automation/hover-premove.js").isPremoveBlockingTurn(...args);
         const playMove = (...args) => require("automation/move-executor.js").playMove(...args);
+        const { MoveAudio } = require("features/move-audio.js");
         const triggerTransientAnim = (...args) => require("ui/theme.js").triggerTransientAnim(...args);
         const updateUI = (...args) => require("ui/update-ui.js").updateUI(...args);
         const { t, escapeHtml } = require("i18n/index.js");
@@ -4071,7 +4094,7 @@
                     const incMsBook = clocksBook ? clocksBook.incMs : 0;
                     const scrBook = getScrambleConfig();
                     const isBookScr = Boolean(settings.scrambleMode && clocksBook && myMsBook <= scrBook.threshMs);
-                    if (settings.humanMode) {
+                    if (isHumanModeActive()) {
                         let openWait;
                         if (isBookScr) {
                             openWait = settings.scramblePremoveMode === "fullsend" ? 0 : Math.round(scrBook.minMs + Math.random() * (scrBook.maxMs - scrBook.minMs));
@@ -4163,7 +4186,7 @@
         }
 
         function computeClockPacing(effectiveMs, myMs, matPhase, scr, hasClock) {
-            const approachSpanMs = Math.max(14000, scr.threshMs * 1.8);
+            const approachSpanMs = Math.max(12000, scr.threshMs * 1.5);
             let taper = 0;
             if (hasClock) {
                 if (myMs <= scr.threshMs) taper = 1;
@@ -4172,21 +4195,18 @@
                     taper = u * u * (3 - 2 * u);
                 }
             }
-            const fastScale = hasClock ? Math.min(1, Math.max(0.18, effectiveMs / 135000)) : 0.75;
-            const reserveMs = effectiveMs >= 260000
-                ? Math.min(effectiveMs * 0.40, 175000 + (effectiveMs - 260000) * 0.25)
-                : (myMs < 40000 ? effectiveMs * 0.22 : effectiveMs * 0.30);
-            const baseMidMoves = effectiveMs >= 200000 ? 18 : (effectiveMs >= 90000 ? 23 : 29);
-            const estMidMoves = myMs < 40000
-                ? Math.max(14, Math.round(28 - 8 * Math.min(1, matPhase)))
-                : Math.max(8, Math.round(baseMidMoves * (1 - Math.min(0.68, matPhase) * 0.65)));
-            const reservePace = Math.max(120, (effectiveMs - reserveMs) / estMidMoves);
-            const rawCurvePace = Math.pow(Math.max(1000, effectiveMs) / 1000, 0.72) * (effectiveMs < 90000 ? 40 : 58);
-            const rawPaceMs = Math.min(14500, Math.max(120, rawCurvePace * 0.32 + reservePace * 0.68));
+            const fastScale = hasClock ? Math.min(1, Math.max(0.28, effectiveMs / 180000)) : 0.75;
+            // Calibrated human per-move medians:
+            // ~60s (1+0 bullet) -> ~850ms | ~180s (3+0 blitz) -> ~2100ms | ~300s (5+0) -> ~3100ms | ~600s (10+0) -> ~5200ms
+            const secEff = Math.max(10, effectiveMs / 1000);
+            const smoothPaceMs = Math.min(7800, Math.max(380, Math.pow(secEff, 0.72) * 44));
+            const estMovesLeft = Math.max(18, Math.round(38 - Math.min(0.65, matPhase) * 20));
+            const reservePace = Math.max(300, (effectiveMs * 0.78) / estMovesLeft);
+            const rawPaceMs = Math.min(8200, Math.max(360, smoothPaceMs * 0.58 + reservePace * 0.42));
             const scrMidMs = (scr.minMs + scr.maxMs) * 0.5;
-            let paceMs = Math.max(scr.minMs <= 0 ? 60 : 120, rawPaceMs * (1 - 0.72 * taper) + scrMidMs * (0.72 * taper));
-            if (hasClock && myMs < 35000 && effectiveMs < 50000) {
-                paceMs = Math.min(paceMs, Math.max(scrMidMs + 120, myMs * 0.032));
+            let paceMs = Math.max(scr.minMs <= 0 ? 120 : 200, rawPaceMs * (1 - 0.65 * taper) + scrMidMs * (0.65 * taper));
+            if (hasClock && myMs < 35000 && effectiveMs < 55000) {
+                paceMs = Math.min(paceMs, Math.max(scrMidMs + 180, myMs * 0.042));
             }
             return { paceMs, taper, fastScale };
         }
@@ -4275,7 +4295,7 @@
             const isFreshMoveFlash = Boolean(bestMove && bestMove !== state._lastFlashBestMove);
             if (bestMove) state._lastFlashBestMove = bestMove;
             state.currentBestMove = bestMove;
-            if (isFreshMoveFlash && !isSilentOn() && !isStreamerHideOverlays()) {
+            if (isFreshMoveFlash && !isSilentOn() && !isOverlayHidden("arrows")) {
                 const firstHero = state.shadow?.querySelector("#heroGrid .hero-card");
                 if (firstHero) triggerTransientAnim(firstHero, "sf-move-flash", 540);
             }
@@ -4329,7 +4349,8 @@
             state.lastMoveResult = formatMoveResult(activeTitle, wcHtml, bestMove || "--");
             state.lastLiveResult = formatLiveResult(scoreTxt, statusData, durHtml, pvStr);
 
-            if (!isPz && !settings.humanMode && state.lastSentFEN) {
+            const humanActive = isHumanModeActive();
+            if (!isPz && !humanActive && state.lastSentFEN) {
                 state._lastPlayedAnalyzedFen = state.lastSentFEN;
                 state._lastPlayedAnalyzedMove = bestMove;
                 if (Array.isArray(continuationArr) && continuationArr.length >= 2 && continuationArr[0]?.slice(0, 4) === bestMove?.slice(0, 4)) {
@@ -4340,7 +4361,7 @@
                 const pzMs = computePuzzleMoveDelayMs(bestMove, mateNum);
                 state.moveTargetTime = state.analysisStartTime + pzMs;
                 state.calculatedDelay = (Math.max(0, state.moveTargetTime - performance.now()) / 1000).toFixed(2);
-            } else if (!settings.humanMode) {
+            } else if (!humanActive) {
                 let effDelayMs = state._chosenDelayMs || 0;
                 if (state.searchTrace?.isScramble) {
                     const scrCfg = getScrambleConfig();
@@ -4385,6 +4406,9 @@
                 pumpGraderQueue();
             }
             if (isFinal && !isPuzzlePage() && typeof SoundMods !== "undefined") SoundMods.play("ready");
+            if (isFinal && bestMove && settings.moveAudio && typeof MoveAudio !== "undefined") {
+                MoveAudio.speakBest(bestMove, state.lastSentFEN);
+            }
             if (isAutoMoveOn()) {
                 state.pendingManualMove = false;
                 triggerAutoMove();
@@ -4448,10 +4472,12 @@
 
             const nowUt = performance.now();
             if (!state._domOverCache || (nowUt - state._domOverCache.at) >= 140) {
-                state._domOverCache = {
-                    val: Boolean(document.querySelector('.game-result-component, .game-over-modal-content, .game-over-modal-shell-content, .game-over-modal-shell-container, [class*="game-over-modal"], .daily-game-footer-game-over, .result-wrap')),
-                    at: nowUt
-                };
+                const overEls = document.querySelectorAll('.game-result-component, .game-over-modal-content, .game-over-modal-shell-content, .game-over-modal-shell-container, [class*="game-over-modal"], .daily-game-footer-game-over, .result-wrap');
+                let anyVisibleOver = false;
+                for (const el of overEls) {
+                    if (isVisibleDomEl(el)) { anyVisibleOver = true; break; }
+                }
+                state._domOverCache = { val: anyVisibleOver, at: nowUt };
             }
             if (state._domOverCache.val) return false;
 

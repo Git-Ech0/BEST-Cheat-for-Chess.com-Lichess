@@ -1,10 +1,10 @@
 const { LOCAL_ENGINES, getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
-const { sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, getActiveDepth, isAutoMoveOn, isSimMouseOn, isSilentOn, getActiveGame, isBoardFlipped } = require("../core/config.js");
+const { sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, getActiveDepth, isAutoMoveOn, isSimMouseOn, isHumanModeActive, isSilentOn, isVisibleDomEl, getActiveGame, isBoardFlipped } = require("../core/config.js");
 const { _lichessSolStore } = require("../hooks/lichess-puzzles.js");
 const { getRawBoardFEN, sanitizeFEN } = require("../chess/board-fen.js");
 const { getClockTimesMs } = require("./clocks.js");
-const { isStreamerHideOverlays } = require("../features/cosmetics-streamer.js");
+const { isOverlayHidden } = require("../features/cosmetics-streamer.js");
 const { SoundMods } = require("../features/studio-mods.js");
 const { OpeningBook } = require("../chess/openings-book.js");
 const { PlayerOpeningBook } = require("../chess/player-openings.js");
@@ -25,6 +25,7 @@ const getActiveBoardEl = (...args) => require("../automation/hover-premove.js").
 const isStartPosFen = (...args) => require("../automation/hover-premove.js").isStartPosFen(...args);
 const isPremoveBlockingTurn = (...args) => require("../automation/hover-premove.js").isPremoveBlockingTurn(...args);
 const playMove = (...args) => require("../automation/move-executor.js").playMove(...args);
+const { MoveAudio } = require("../features/move-audio.js");
 const triggerTransientAnim = (...args) => require("../ui/theme.js").triggerTransientAnim(...args);
 const updateUI = (...args) => require("../ui/update-ui.js").updateUI(...args);
 const { t, escapeHtml } = require("../i18n/index.js");
@@ -208,7 +209,7 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
             const incMsBook = clocksBook ? clocksBook.incMs : 0;
             const scrBook = getScrambleConfig();
             const isBookScr = Boolean(settings.scrambleMode && clocksBook && myMsBook <= scrBook.threshMs);
-            if (settings.humanMode) {
+            if (isHumanModeActive()) {
                 let openWait;
                 if (isBookScr) {
                     openWait = settings.scramblePremoveMode === "fullsend" ? 0 : Math.round(scrBook.minMs + Math.random() * (scrBook.maxMs - scrBook.minMs));
@@ -300,7 +301,7 @@ function getScrambleConfig() {
 }
 
 function computeClockPacing(effectiveMs, myMs, matPhase, scr, hasClock) {
-    const approachSpanMs = Math.max(14000, scr.threshMs * 1.8);
+    const approachSpanMs = Math.max(12000, scr.threshMs * 1.5);
     let taper = 0;
     if (hasClock) {
         if (myMs <= scr.threshMs) taper = 1;
@@ -309,21 +310,18 @@ function computeClockPacing(effectiveMs, myMs, matPhase, scr, hasClock) {
             taper = u * u * (3 - 2 * u);
         }
     }
-    const fastScale = hasClock ? Math.min(1, Math.max(0.18, effectiveMs / 135000)) : 0.75;
-    const reserveMs = effectiveMs >= 260000
-        ? Math.min(effectiveMs * 0.40, 175000 + (effectiveMs - 260000) * 0.25)
-        : (myMs < 40000 ? effectiveMs * 0.22 : effectiveMs * 0.30);
-    const baseMidMoves = effectiveMs >= 200000 ? 18 : (effectiveMs >= 90000 ? 23 : 29);
-    const estMidMoves = myMs < 40000
-        ? Math.max(14, Math.round(28 - 8 * Math.min(1, matPhase)))
-        : Math.max(8, Math.round(baseMidMoves * (1 - Math.min(0.68, matPhase) * 0.65)));
-    const reservePace = Math.max(120, (effectiveMs - reserveMs) / estMidMoves);
-    const rawCurvePace = Math.pow(Math.max(1000, effectiveMs) / 1000, 0.72) * (effectiveMs < 90000 ? 40 : 58);
-    const rawPaceMs = Math.min(14500, Math.max(120, rawCurvePace * 0.32 + reservePace * 0.68));
+    const fastScale = hasClock ? Math.min(1, Math.max(0.28, effectiveMs / 180000)) : 0.75;
+    // Calibrated human per-move medians:
+    // ~60s (1+0 bullet) -> ~850ms | ~180s (3+0 blitz) -> ~2100ms | ~300s (5+0) -> ~3100ms | ~600s (10+0) -> ~5200ms
+    const secEff = Math.max(10, effectiveMs / 1000);
+    const smoothPaceMs = Math.min(7800, Math.max(380, Math.pow(secEff, 0.72) * 44));
+    const estMovesLeft = Math.max(18, Math.round(38 - Math.min(0.65, matPhase) * 20));
+    const reservePace = Math.max(300, (effectiveMs * 0.78) / estMovesLeft);
+    const rawPaceMs = Math.min(8200, Math.max(360, smoothPaceMs * 0.58 + reservePace * 0.42));
     const scrMidMs = (scr.minMs + scr.maxMs) * 0.5;
-    let paceMs = Math.max(scr.minMs <= 0 ? 60 : 120, rawPaceMs * (1 - 0.72 * taper) + scrMidMs * (0.72 * taper));
-    if (hasClock && myMs < 35000 && effectiveMs < 50000) {
-        paceMs = Math.min(paceMs, Math.max(scrMidMs + 120, myMs * 0.032));
+    let paceMs = Math.max(scr.minMs <= 0 ? 120 : 200, rawPaceMs * (1 - 0.65 * taper) + scrMidMs * (0.65 * taper));
+    if (hasClock && myMs < 35000 && effectiveMs < 55000) {
+        paceMs = Math.min(paceMs, Math.max(scrMidMs + 180, myMs * 0.042));
     }
     return { paceMs, taper, fastScale };
 }
@@ -412,7 +410,7 @@ function processBestMove(bestMove, evalScore, mate, continuationArr, winChance, 
     const isFreshMoveFlash = Boolean(bestMove && bestMove !== state._lastFlashBestMove);
     if (bestMove) state._lastFlashBestMove = bestMove;
     state.currentBestMove = bestMove;
-    if (isFreshMoveFlash && !isSilentOn() && !isStreamerHideOverlays()) {
+    if (isFreshMoveFlash && !isSilentOn() && !isOverlayHidden("arrows")) {
         const firstHero = state.shadow?.querySelector("#heroGrid .hero-card");
         if (firstHero) triggerTransientAnim(firstHero, "sf-move-flash", 540);
     }
@@ -466,7 +464,8 @@ function processBestMove(bestMove, evalScore, mate, continuationArr, winChance, 
     state.lastMoveResult = formatMoveResult(activeTitle, wcHtml, bestMove || "--");
     state.lastLiveResult = formatLiveResult(scoreTxt, statusData, durHtml, pvStr);
 
-    if (!isPz && !settings.humanMode && state.lastSentFEN) {
+    const humanActive = isHumanModeActive();
+    if (!isPz && !humanActive && state.lastSentFEN) {
         state._lastPlayedAnalyzedFen = state.lastSentFEN;
         state._lastPlayedAnalyzedMove = bestMove;
         if (Array.isArray(continuationArr) && continuationArr.length >= 2 && continuationArr[0]?.slice(0, 4) === bestMove?.slice(0, 4)) {
@@ -477,7 +476,7 @@ function processBestMove(bestMove, evalScore, mate, continuationArr, winChance, 
         const pzMs = computePuzzleMoveDelayMs(bestMove, mateNum);
         state.moveTargetTime = state.analysisStartTime + pzMs;
         state.calculatedDelay = (Math.max(0, state.moveTargetTime - performance.now()) / 1000).toFixed(2);
-    } else if (!settings.humanMode) {
+    } else if (!humanActive) {
         let effDelayMs = state._chosenDelayMs || 0;
         if (state.searchTrace?.isScramble) {
             const scrCfg = getScrambleConfig();
@@ -522,6 +521,9 @@ function processBestMove(bestMove, evalScore, mate, continuationArr, winChance, 
         pumpGraderQueue();
     }
     if (isFinal && !isPuzzlePage() && typeof SoundMods !== "undefined") SoundMods.play("ready");
+    if (isFinal && bestMove && settings.moveAudio && typeof MoveAudio !== "undefined") {
+        MoveAudio.speakBest(bestMove, state.lastSentFEN);
+    }
     if (isAutoMoveOn()) {
         state.pendingManualMove = false;
         triggerAutoMove();
@@ -585,10 +587,12 @@ function isUserTurn(game) {
 
     const nowUt = performance.now();
     if (!state._domOverCache || (nowUt - state._domOverCache.at) >= 140) {
-        state._domOverCache = {
-            val: Boolean(document.querySelector('.game-result-component, .game-over-modal-content, .game-over-modal-shell-content, .game-over-modal-shell-container, [class*="game-over-modal"], .daily-game-footer-game-over, .result-wrap')),
-            at: nowUt
-        };
+        const overEls = document.querySelectorAll('.game-result-component, .game-over-modal-content, .game-over-modal-shell-content, .game-over-modal-shell-container, [class*="game-over-modal"], .daily-game-footer-game-over, .result-wrap');
+        let anyVisibleOver = false;
+        for (const el of overEls) {
+            if (isVisibleDomEl(el)) { anyVisibleOver = true; break; }
+        }
+        state._domOverCache = { val: anyVisibleOver, at: nowUt };
     }
     if (state._domOverCache.val) return false;
 

@@ -1,6 +1,6 @@
 const { state } = require("../core/state.js");
 const { isCgSite, isSilentOn, isEvalBarOn, isBoardFlipped } = require("../core/config.js");
-const { isStreamerHideOverlays } = require("../features/cosmetics-streamer.js");
+const { isOverlayHidden } = require("../features/cosmetics-streamer.js");
 const { t } = require("../i18n/index.js");
 
 // --- TOGGLEABLE EVALUATION BAR ---
@@ -222,7 +222,7 @@ const EvalBar = {
     },
 
     syncLayout: () => {
-        if (!isEvalBarOn() || isSilentOn() || isStreamerHideOverlays()) { EvalBar.destroy(); return; }
+        if (!isEvalBarOn() || isSilentOn() || isOverlayHidden("evalBar")) { EvalBar.destroy(); return; }
         EvalBar._lastSyncAt = performance.now();
         if (!EvalBar._resizeBound) {
             EvalBar._resizeBound = true;
@@ -267,7 +267,7 @@ const EvalBar = {
     },
 
     create: () => {
-        if (!isEvalBarOn() || isSilentOn() || isStreamerHideOverlays()) { EvalBar.destroy(); return; }
+        if (!isEvalBarOn() || isSilentOn() || isOverlayHidden("evalBar")) { EvalBar.destroy(); return; }
         if (EvalBar.el && EvalBar.el.isConnected && EvalBar.whiteFill) {
             if ((performance.now() - (EvalBar._lastSyncAt || 0)) >= 1200) EvalBar.syncLayout();
             return;
@@ -370,7 +370,7 @@ const EvalBar = {
     },
 
     update: (evalScore, mate) => {
-        if (!isEvalBarOn() || isSilentOn() || isStreamerHideOverlays()) { EvalBar.destroy(); return; }
+        if (!isEvalBarOn() || isSilentOn() || isOverlayHidden("evalBar")) { EvalBar.destroy(); return; }
         if (!EvalBar.el || !EvalBar.whiteFill) EvalBar.create();
         else EvalBar.syncLayout();
         if (!EvalBar.whiteFill || !EvalBar.scoreAbbr) return;

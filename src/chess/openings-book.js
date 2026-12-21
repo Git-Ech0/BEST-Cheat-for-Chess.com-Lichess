@@ -1,4 +1,5 @@
 const { state, settings } = require("../core/state.js");
+const { isHumanModeActive } = require("../core/config.js");
 const { ChessMini } = require("./chess-mini.js");
 const openCache = (...args) => require("../engines/cache-download.js").openCache(...args);
 const readCache = (...args) => require("../engines/cache-download.js").readCache(...args);
@@ -38,7 +39,7 @@ const OpeningBook = {
         const moveNum = parseInt(parts[5], 10) || 1;
         const ply = (moveNum - 1) * 2 + (side === "b" ? 1 : 0);
         let maxBookPly = 14;
-        if (settings.humanMode) {
+        if (isHumanModeActive()) {
             const hp = settings.autoSkill
                 ? (eloToHumanPreset(state._activeAutoSkillElo || settings.autoSkillAvg).name)
                 : (settings.humanPreset || "master");
