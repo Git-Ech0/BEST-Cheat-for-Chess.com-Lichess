@@ -7882,8 +7882,10 @@
             if (state.ui?.historyModalOv?.style.display === "flex") require("features/game-history.js").GameHistory.renderHistoryList();
             if (state.ui?.replayModalOv?.style.display === "flex") require("features/game-history.js").GameHistory.renderReplay();
             state._minWidthCache = null;
-            if (state.ui?.panel && !state.ui.panel.classList.contains("minified")) {
-                state.ui.panel.style.minWidth = getPanelMinWidth(settings.panelLayout || "double") + "px";
+            if (typeof state._updateResizeHandleLabels === "function") state._updateResizeHandleLabels();
+            if (state.ui?.panel && !state.ui.panel.classList.contains("minified") && !state._panelResizeActive) {
+                const activeProf = state.ui.panel.dataset?.mode === "puzzle" ? "puzzle" : (settings.panelLayout || "double");
+                state.ui.panel.style.minWidth = getPanelMinWidth(activeProf) + "px";
             }
             updateLocalSettingsUI();
 

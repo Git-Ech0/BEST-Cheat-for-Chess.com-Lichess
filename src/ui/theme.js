@@ -8,6 +8,17 @@ const { getEffectiveLocalModelId } = require("../engines/engine-core.js");
 const { peekModelStorage, inspectModelStorage } = require("../engines/cache-download.js");
 const updateUI = (...args) => require("./update-ui.js").updateUI(...args);
 const { t } = require("../i18n/index.js");
+const {
+    DEFAULT_WIDTH_BY_PROFILE,
+    getViewportRect,
+    getEffectiveLimits,
+    parseStoredDimension,
+    getActivePanelProfile,
+    resolveStoredPanelDimensions,
+    resolveAnchoredRect,
+    applyRectToPanel,
+    clampPanelRectToViewport
+} = require("./panel-resize.js");
 
 function syncColor() {
     const rgb = hslToRgb(state.h, state.s, state.l);
@@ -294,11 +305,20 @@ function applyMenuPosition() {
     const p = state.ui.panel;
     if (!p) return;
     const site = getSiteKey();
-    const vw = window.visualViewport?.width || window.innerWidth;
-    const vh = window.visualViewport?.height || window.innerHeight;
+    const vp = getViewportRect();
+    const vw = vp.width;
+    const vh = vp.height;
     const margin = vw <= 640 ? "8px" : "12px";
     if (!p.classList.contains("sf-startup-anim") && !p.classList.contains("sf-panel-expand") && !p.classList.contains("sf-hud-pop") && !p.classList.contains("sf-preview-pop")) {
         p.style.transform = "none";
+    }
+    if (!p.classList.contains("minified")) {
+        const profile = getActivePanelProfile(p, settings.panelLayout || "double", isPuzzlePage);
+        const menuPos = settings.menuPosition || "top-right";
+        const dims = resolveStoredPanelDimensions(profile, site, vp);
+        const rect = resolveAnchoredRect(dims.width, dims.height, menuPos, site, vp);
+        applyRectToPanel(p, rect, menuPos, vp, false);
+        return;
     }
     p.style.top = ""; p.style.bottom = ""; p.style.left = ""; p.style.right = "";
     if (settings.menuPosition === "custom") {
@@ -513,34 +533,16 @@ function updateLocalSettingsUI(opts = {}) {
 
 const PANEL_LAYOUT_DEFAULTS = {
     single: { w: "326px", h: "auto", minW: 320 },
-    double: { w: "560px", h: "auto", minW: 480 },
-    tabs:   { w: "328px", h: "auto", minW: 320 }
+    double: { w: "560px", h: "auto", minW: 320 },
+    tabs:   { w: "328px", h: "auto", minW: 320 },
+    puzzle: { w: `${DEFAULT_WIDTH_BY_PROFILE.puzzle}px`, h: "auto", minW: 320 }
 };
 
 function getPanelMinWidth(fmt) {
-    const isWide = window.innerWidth > 640 ? 1 : 0;
-    const mode = state.ui?.panel?.dataset?.mode || "game";
-    const key = `${fmt}|${mode}|${settings.language || "en"}|${isWide}|${state._hiddenItemsSeq || 0}`;
-    if (state._minWidthCache && state._minWidthCache.key === key) {
-        return state._minWidthCache.val;
-    }
-    const sz = getLayoutStoredSize(fmt);
-    let minW = sz.minW;
-    if (state.shadow && isWide) {
-        const hdr = state.shadow.getElementById("panelHeader");
-        const hl = hdr?.querySelector(".header-left");
-        const hr = hdr?.querySelector(".header-right");
-        if (hl && hr) {
-            const hlW = hl.getBoundingClientRect().width;
-            const hrW = hr.getBoundingClientRect().width;
-            if (hlW > 0 || hrW > 0) {
-                const need = Math.ceil(hlW + hrW + 29);
-                if (need > minW) minW = need;
-                state._minWidthCache = { key, val: minW };
-            }
-        }
-    }
-    return minW;
+    const limits = getEffectiveLimits();
+    const key = PANEL_LAYOUT_DEFAULTS[fmt] ? fmt : "double";
+    const defMin = getSiteDefaults().panel[key]?.minW || PANEL_LAYOUT_DEFAULTS[key]?.minW || limits.minWidth;
+    return Math.round(Math.min(defMin, limits.maxWidth));
 }
 
 
@@ -556,7 +558,13 @@ function getLayoutStoredSize(fmt) {
     if (w === undefined || w === null || w === "") w = lsGet(`bot_${site}_panelW_${key}`, def.w);
     let h; try { h = GM_getValue(`bot_${site}_panelH_${key}`); } catch(_) {}
     if (h === undefined || h === null || h === "") h = lsGet(`bot_${site}_panelH_${key}`, def.h);
-    return { w: w || def.w, h: h || def.h, minW: def.minW };
+    const parsedW = parseStoredDimension(w);
+    const parsedH = parseStoredDimension(h);
+    return {
+        w: parsedW !== null ? `${parsedW}px` : def.w,
+        h: parsedH !== null ? `${parsedH}px` : def.h,
+        minW: def.minW
+    };
 }
 
 function getReportStoredGeometry() {

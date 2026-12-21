@@ -141,19 +141,8 @@ function bindMainControls(shadow) {
         gmSave(`bot_${sKey}_isMini`, isMiniNow);
         state.ui.panel.classList.remove("sf-startup-anim", "sf-panel-expand", "sf-hud-pop");
         if (!isMiniNow) {
-            if (isPuzzlePage()) {
-                const pzMin = Math.max(320, getPanelMinWidth("single"));
-                state.ui.panel.style.minWidth = pzMin + "px";
-                state.ui.panel.style.width = Math.max(326, pzMin) + "px";
-                state.ui.panel.style.height = "auto";
-            } else {
-                const fmt = settings.panelLayout || "double";
-                const sz = getLayoutStoredSize(fmt);
-                state.ui.panel.style.minWidth = getPanelMinWidth(fmt) + "px";
-                state.ui.panel.style.width = sz.w;
-                state.ui.panel.style.height = sz.h;
-            }
-            applyMenuPosition();
+            if (typeof state._restorePanelDimensions === "function") state._restorePanelDimensions();
+            else applyMenuPosition();
             triggerTransientAnim(state.ui.panel, "sf-panel-expand", 360, true);
         } else {
             triggerTransientAnim(state.ui.panel, "sf-hud-pop", 320, true);
@@ -192,7 +181,8 @@ function bindMainControls(shadow) {
     let hdrOffset = null;
     bindUnifiedDrag(state.ui.header,
         (e, pt) => {
-            if (e.target?.closest?.("button, #minBtn")) return false;
+            if (state._panelResizeActive) return false;
+            if (e.target?.closest?.("button, #minBtn, .sf-panel-resize-handle")) return false;
             if (state.ui.panel.classList.contains("minified")) return false;
             if (settings.menuPosition !== 'custom') { saveSetting("menuPosition", 'custom'); state.ui.selMenuPos.value = 'custom'; }
             hdrOffset = { x: pt.x - state.ui.panel.offsetLeft, y: pt.y - state.ui.panel.offsetTop };
@@ -211,18 +201,13 @@ function bindMainControls(shadow) {
     );
 
     new ResizeObserver((entries) => {
+        if (state._panelResizeActive) return;
         const rect = entries?.[0]?.contentRect;
         const curW = rect ? Math.round(rect.width) : 0;
         const curH = rect ? Math.round(rect.height) : 0;
         if (state._lastPanelObsW === curW && state._lastPanelObsH === curH) return;
         state._lastPanelObsW = curW;
         state._lastPanelObsH = curH;
-        if (!state.ui.panel.classList.contains("minified") && state.ui.panel.dataset.mode !== "puzzle" && window.innerWidth > 640) {
-            const sKey = getSiteKey();
-            const fmt = PANEL_LAYOUT_DEFAULTS[settings.panelLayout] ? settings.panelLayout : "double";
-            if (state.ui.panel.style.width && state.ui.panel.style.width !== "auto") gmSave(`bot_${sKey}_panelW_${fmt}`, state.ui.panel.style.width);
-            if (state.ui.panel.style.height && state.ui.panel.style.height !== "auto") gmSave(`bot_${sKey}_panelH_${fmt}`, state.ui.panel.style.height);
-        }
         scheduleEnforceBounds();
     }).observe(state.ui.panel);
 

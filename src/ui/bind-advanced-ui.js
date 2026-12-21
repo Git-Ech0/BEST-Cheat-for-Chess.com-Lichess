@@ -135,19 +135,18 @@ function bindAdvancedUi(shadow) {
 
 
     const applyPanelLayout = (fmt) => {
-        const layout = PANEL_LAYOUT_DEFAULTS[fmt] ? fmt : "double";
+        const layout = (fmt === "single" || fmt === "double" || fmt === "tabs") ? fmt : "double";
         saveSetting("panelLayout", layout);
         state.ui.panel.dataset.layout = layout;
-        const sz = getLayoutStoredSize(layout);
-        state.ui.panel.style.minWidth = getPanelMinWidth(layout) + "px";
-        if (!state.ui.panel.classList.contains("minified")) {
-            state.ui.panel.style.width = sz.w;
-            state.ui.panel.style.height = sz.h;
-        }
         if (state.ui.segPanelLayout) {
             state.ui.segPanelLayout.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.layout === layout));
         }
-        applyMenuPosition();
+        if (!state.ui.panel.classList.contains("minified")) {
+            if (typeof state._restorePanelDimensions === "function") state._restorePanelDimensions();
+            else applyMenuPosition();
+        } else {
+            applyMenuPosition();
+        }
     };
     if (state.ui.segPanelLayout) {
         state.ui.segPanelLayout.querySelectorAll(".seg-btn").forEach(btn => {

@@ -19,26 +19,29 @@ const { t, escapeHtml } = require("../i18n/index.js");
 function enforceBounds() {
     const vw = window.visualViewport?.width || window.innerWidth;
     const vh = window.visualViewport?.height || window.innerHeight;
-    if (state.ui?.panel && !state.ui.panel.classList.contains("ui-hidden")) {
-        const rect = state.ui.panel.getBoundingClientRect();
+    if (state.ui?.panel && !state.ui.panel.classList.contains("ui-hidden") && !state._panelResizeActive) {
         if (state.ui.panel.classList.contains("minified")) {
+            const rect = state.ui.panel.getBoundingClientRect();
             if (settings.menuPosition === "custom") {
                 if (rect.right > vw + 1) state.ui.panel.style.left = Math.max(0, vw - rect.width) + "px";
                 if (rect.bottom > vh + 1) state.ui.panel.style.top = Math.max(0, vh - rect.height) + "px";
                 if (rect.left < 0) state.ui.panel.style.left = "0px";
                 if (rect.top < 0) state.ui.panel.style.top = "0px";
             }
+        } else if (typeof state._clampPanelToViewport === "function") {
+            state._clampPanelToViewport();
         } else {
-            const minW = vw <= 640 ? 240 : (isPuzzlePage() ? Math.max(320, getPanelMinWidth("single")) : getPanelMinWidth(settings.panelLayout || "double"));
+            const rect = state.ui.panel.getBoundingClientRect();
+            const minW = Math.min(vw - 16, getPanelMinWidth(isPuzzlePage() ? "puzzle" : (settings.panelLayout || "double")));
             if (rect.right > vw + 2) {
                 if (vw <= 640) state.ui.panel.style.left = Math.max(0, vw - rect.width - 8) + "px";
-                else state.ui.panel.style.width = Math.max(minW, Math.floor(vw - rect.left)) + "px";
+                else state.ui.panel.style.width = Math.max(Math.max(1, minW), Math.floor(vw - rect.left)) + "px";
             }
             const isBottomAnchor = (settings.menuPosition === "bottom-left" || settings.menuPosition === "bottom-right");
             if (rect.bottom > vh + 2) {
                 if (vw <= 640) state.ui.panel.style.top = Math.max(0, vh - rect.height - 8) + "px";
                 else if (!isBottomAnchor && state.ui.panel.style.height && state.ui.panel.style.height !== "auto") {
-                    state.ui.panel.style.height = Math.max(200, Math.floor(vh - rect.top)) + "px";
+                    state.ui.panel.style.height = Math.max(Math.min(300, vh - 16), Math.floor(vh - rect.top)) + "px";
                 }
             }
             if (rect.left < 0) state.ui.panel.style.left = "0px";
@@ -282,24 +285,13 @@ function updateUI() {
     const nextModeAttr = isPz ? "puzzle" : "game";
     if (state.ui.panel.dataset.mode !== nextModeAttr) {
         state.ui.panel.dataset.mode = nextModeAttr;
-        if (!state.ui.panel.classList.contains("minified")) {
-            if (isPz) {
-                const pzMin = Math.max(320, getPanelMinWidth("single"));
-                state.ui.panel.style.minWidth = pzMin + "px";
-                state.ui.panel.style.width = Math.max(326, pzMin) + "px";
-                state.ui.panel.style.height = "auto";
-            } else {
-                const fmt = settings.panelLayout || "double";
-                const sz = getLayoutStoredSize(fmt);
-                state.ui.panel.style.minWidth = getPanelMinWidth(fmt) + "px";
-                state.ui.panel.style.width = sz.w;
-                state.ui.panel.style.height = sz.h;
-            }
-            applyMenuPosition();
+        if (!state.ui.panel.classList.contains("minified") && !state._panelResizeActive) {
+            if (typeof state._restorePanelDimensions === "function") state._restorePanelDimensions();
+            else applyMenuPosition();
         }
     }
-    if (!state.ui.panel.classList.contains("minified") && window.innerWidth > 640) {
-        const wantMin = (isPz ? Math.max(320, getPanelMinWidth("single")) : getPanelMinWidth(settings.panelLayout || "double")) + "px";
+    if (!state.ui.panel.classList.contains("minified") && !state._panelResizeActive) {
+        const wantMin = getPanelMinWidth(isPz ? "puzzle" : (settings.panelLayout || "double")) + "px";
         if (state.ui.panel.style.minWidth !== wantMin) state.ui.panel.style.minWidth = wantMin;
     }
     const setDisp = (el, v) => { if (el && el.style.display !== v) el.style.display = v; };

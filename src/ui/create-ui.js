@@ -20,6 +20,7 @@ const { bindAdvancedUi } = require("./bind-advanced-ui");
 const { bindLocalModal } = require("./bind-local-modal");
 const { bindMainControls } = require("./bind-controls");
 const { bindVisualsModal } = require("./bind-visuals-modal");
+const { initPanelResizer } = require("./panel-resize.js");
 
 function createUI() {
 
@@ -46,8 +47,9 @@ function createUI() {
     RT.sfUiRoot = state.shadow;
 
     const shadow = state.shadow;
-    const initLayout = PANEL_LAYOUT_DEFAULTS[settings.panelLayout] ? settings.panelLayout : "double";
-    const initSize = getLayoutStoredSize(initLayout);
+    const initLayout = (settings.panelLayout === "single" || settings.panelLayout === "double" || settings.panelLayout === "tabs") ? settings.panelLayout : "double";
+    const initProfile = isPuzzlePage() ? "puzzle" : initLayout;
+    const initSize = getLayoutStoredSize(initProfile);
     const savedW = initSize.w;
     const savedH = initSize.h;
     const siteKey = getSiteKey();
@@ -130,6 +132,7 @@ function createUI() {
     bindAdvancedUi(shadow);
     bindLocalModal(shadow);
     bindVisualsModal(shadow);
+    initPanelResizer(panel);
 }
 
 Object.assign(exports, { createUI });

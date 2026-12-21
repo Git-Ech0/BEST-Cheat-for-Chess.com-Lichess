@@ -63,9 +63,10 @@
     position: fixed;
     width: {{SAVED_W}};
     height: {{SAVED_H}};
-    min-width: {{MIN_W}}px;
-    max-width: calc(100vw - 24px);
-    max-height: calc(100vh - 24px);
+    min-width: min({{MIN_W}}px, calc(100vw - 16px));
+    max-width: calc(100vw - 16px);
+    min-height: min(300px, calc(100vh - 16px));
+    max-height: calc(100vh - 16px);
     background: var(--bot-bg);
     border: 1px solid var(--bot-b);
     color: var(--bot-t);
@@ -75,13 +76,67 @@
     box-shadow: 0 20px 48px -8px rgba(0,0,0,0.75), 0 0 0 1px rgba(255,255,255,0.06) inset;
     display: flex;
     flex-direction: column;
-    resize: both;
+    resize: none;
     overflow: hidden;
     opacity: {{MENU_OPACITY}};
     border-radius: 14px;
     backdrop-filter: blur(10px);
     contain: layout style;
+    container-type: inline-size;
+    container-name: sf-engine-panel;
 }
+#enginePanel.sf-resizing {
+    user-select: none !important;
+    transition: none !important;
+}
+.sf-panel-resize-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 25;
+}
+#enginePanel.minified .sf-panel-resize-layer {
+    display: none !important;
+}
+.sf-panel-resize-handle {
+    position: absolute;
+    padding: 0;
+    margin: 0;
+    min-height: 0 !important;
+    min-width: 0 !important;
+    height: auto;
+    border: none;
+    border-radius: 0;
+    background: transparent !important;
+    box-shadow: none;
+    pointer-events: auto;
+    touch-action: none;
+    opacity: 0;
+    z-index: 26;
+}
+.sf-panel-resize-handle:hover,
+.sf-panel-resize-handle:focus-visible {
+    opacity: 1;
+    background: rgba(var(--adv-accent-rgb, 88, 166, 255), 0.35) !important;
+    outline: 2px solid var(--adv-accent, #58a6ff);
+    outline-offset: -2px;
+}
+.sf-panel-resize-handle[data-resize="n"]  { top: 0; left: 14px; right: 14px; height: 7px; cursor: ns-resize; }
+.sf-panel-resize-handle[data-resize="s"]  { bottom: 0; left: 14px; right: 14px; height: 7px; cursor: ns-resize; }
+.sf-panel-resize-handle[data-resize="e"]  { right: 0; top: 14px; bottom: 14px; width: 7px; cursor: ew-resize; }
+.sf-panel-resize-handle[data-resize="w"]  { left: 0; top: 14px; bottom: 14px; width: 7px; cursor: ew-resize; }
+.sf-panel-resize-handle[data-resize="ne"] { top: 0; right: 0; width: 14px; height: 14px; cursor: nesw-resize; }
+.sf-panel-resize-handle[data-resize="nw"] { top: 0; left: 0; width: 14px; height: 14px; cursor: nwse-resize; }
+.sf-panel-resize-handle[data-resize="se"] {
+    bottom: 0;
+    right: 0;
+    width: 14px;
+    height: 14px;
+    cursor: nwse-resize;
+    opacity: 0.45;
+    background: linear-gradient(135deg, transparent 52%, rgba(255,255,255,0.35) 52%, rgba(255,255,255,0.35) 62%, transparent 62%, transparent 74%, rgba(255,255,255,0.35) 74%, rgba(255,255,255,0.35) 84%, transparent 84%) !important;
+}
+.sf-panel-resize-handle[data-resize="sw"] { bottom: 0; left: 0; width: 14px; height: 14px; cursor: nesw-resize; }
 
 
 #enginePanel.ui-hidden {
@@ -91,7 +146,7 @@
     --bot-row-h: 22px;
     --bot-gap: 4px;
 }
-#enginePanel[data-compact="true"] #panelHeader { height: 32px; }
+#enginePanel[data-compact="true"] #panelHeader { min-height: 32px; height: auto; }
 #enginePanel[data-compact="true"] #panelContent { padding: 7px 10px; }
 #enginePanel[data-compact="true"] #panelInner { gap: 5px; }
 #enginePanel[data-compact="true"] .hero-card { height: 42px; min-height: 42px; max-height: 42px; padding: 3px 9px; }
@@ -208,16 +263,18 @@
     background: linear-gradient(180deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0.01) 100%);
     border-bottom: 1px solid var(--bot-b);
     color: var(--bot-t);
-    padding: 0 12px;
+    padding: 4px 10px;
     font-weight: 600;
     font-size: 12.5px;
     letter-spacing: 0.03em;
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
-    gap: 5px;
+    gap: 4px 6px;
     cursor: move;
-    height: 38px;
+    min-height: 38px;
+    height: auto;
     flex-shrink: 0;
     user-select: none;
     touch-action: none;
@@ -227,6 +284,8 @@
     align-items: center;
     gap: 6px;
     flex-shrink: 0;
+    min-width: 0;
+    max-width: 100%;
 }
 .ver-badge {
     font-size: 10px;
@@ -246,9 +305,19 @@
 }
 #panelHeader .header-right {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     align-items: center;
-    gap: 5px;
-    flex-shrink: 0;
+    gap: 4px;
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+}
+#enginePanel[data-narrow="true"] #panelHeader .icon-hdr-btn {
+    padding: 0 6px !important;
+    font-size: 10.5px;
+    height: 22px;
+    min-width: 24px;
 }
 .engine-live-dot {
     width: 8px; height: 8px; border-radius: 50%;
@@ -1387,9 +1456,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     padding-top: 0;
 }
 #enginePanel[data-mode="puzzle"][data-layout]:not(.minified) {
-    width: 326px !important;
-    min-width: 320px !important;
-    height: auto !important;
+    min-width: min(320px, calc(100vw - 16px));
+}
+#enginePanel[data-narrow="true"][data-layout="double"] #heroGrid,
+#enginePanel[data-narrow="true"][data-layout="double"] #panelGrid,
+#enginePanel[data-narrow="true"][data-layout="double"] .btn-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
 }
 #enginePanel[data-mode="puzzle"][data-layout] .game-only-ctrl,
 #enginePanel[data-mode="puzzle"][data-layout] #heroGrid,
@@ -1657,8 +1731,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 .slider-group span { font-size: 11px; color: var(--bot-t-sec); min-width: 14px; }
 @media (max-width: 640px) {
     #enginePanel:not(.minified) {
-        width: min(336px, calc(100vw - 16px)) !important;
-        min-width: 240px !important;
         max-width: calc(100vw - 16px) !important;
         max-height: calc(100dvh - 16px) !important;
     }
@@ -1694,6 +1766,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 }
 @media (pointer: coarse), (max-width: 640px) {
     #enginePanel, #tallyPanel { resize: none !important; }
+    .sf-panel-resize-handle[data-resize="n"],
+    .sf-panel-resize-handle[data-resize="s"] { height: 12px; left: 22px; right: 22px; }
+    .sf-panel-resize-handle[data-resize="e"],
+    .sf-panel-resize-handle[data-resize="w"] { width: 12px; top: 22px; bottom: 22px; }
+    .sf-panel-resize-handle[data-resize="ne"],
+    .sf-panel-resize-handle[data-resize="nw"],
+    .sf-panel-resize-handle[data-resize="se"],
+    .sf-panel-resize-handle[data-resize="sw"] { width: 22px; height: 22px; }
     .row, .switch-row { min-height: 34px !important; }
     button { min-height: 32px; }
     .icon-hdr-btn { min-width: 32px; height: 28px; }
@@ -3193,6 +3273,17 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { peekModelStorage, inspectModelStorage } = require("engines/cache-download.js");
         const updateUI = (...args) => require("ui/update-ui.js").updateUI(...args);
         const { t } = require("i18n/index.js");
+        const {
+            DEFAULT_WIDTH_BY_PROFILE,
+            getViewportRect,
+            getEffectiveLimits,
+            parseStoredDimension,
+            getActivePanelProfile,
+            resolveStoredPanelDimensions,
+            resolveAnchoredRect,
+            applyRectToPanel,
+            clampPanelRectToViewport
+        } = require("ui/panel-resize.js");
 
         function syncColor() {
             const rgb = hslToRgb(state.h, state.s, state.l);
@@ -3479,11 +3570,20 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const p = state.ui.panel;
             if (!p) return;
             const site = getSiteKey();
-            const vw = window.visualViewport?.width || window.innerWidth;
-            const vh = window.visualViewport?.height || window.innerHeight;
+            const vp = getViewportRect();
+            const vw = vp.width;
+            const vh = vp.height;
             const margin = vw <= 640 ? "8px" : "12px";
             if (!p.classList.contains("sf-startup-anim") && !p.classList.contains("sf-panel-expand") && !p.classList.contains("sf-hud-pop") && !p.classList.contains("sf-preview-pop")) {
                 p.style.transform = "none";
+            }
+            if (!p.classList.contains("minified")) {
+                const profile = getActivePanelProfile(p, settings.panelLayout || "double", isPuzzlePage);
+                const menuPos = settings.menuPosition || "top-right";
+                const dims = resolveStoredPanelDimensions(profile, site, vp);
+                const rect = resolveAnchoredRect(dims.width, dims.height, menuPos, site, vp);
+                applyRectToPanel(p, rect, menuPos, vp, false);
+                return;
             }
             p.style.top = ""; p.style.bottom = ""; p.style.left = ""; p.style.right = "";
             if (settings.menuPosition === "custom") {
@@ -3698,34 +3798,16 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
         const PANEL_LAYOUT_DEFAULTS = {
             single: { w: "326px", h: "auto", minW: 320 },
-            double: { w: "560px", h: "auto", minW: 480 },
-            tabs:   { w: "328px", h: "auto", minW: 320 }
+            double: { w: "560px", h: "auto", minW: 320 },
+            tabs:   { w: "328px", h: "auto", minW: 320 },
+            puzzle: { w: `${DEFAULT_WIDTH_BY_PROFILE.puzzle}px`, h: "auto", minW: 320 }
         };
 
         function getPanelMinWidth(fmt) {
-            const isWide = window.innerWidth > 640 ? 1 : 0;
-            const mode = state.ui?.panel?.dataset?.mode || "game";
-            const key = `${fmt}|${mode}|${settings.language || "en"}|${isWide}|${state._hiddenItemsSeq || 0}`;
-            if (state._minWidthCache && state._minWidthCache.key === key) {
-                return state._minWidthCache.val;
-            }
-            const sz = getLayoutStoredSize(fmt);
-            let minW = sz.minW;
-            if (state.shadow && isWide) {
-                const hdr = state.shadow.getElementById("panelHeader");
-                const hl = hdr?.querySelector(".header-left");
-                const hr = hdr?.querySelector(".header-right");
-                if (hl && hr) {
-                    const hlW = hl.getBoundingClientRect().width;
-                    const hrW = hr.getBoundingClientRect().width;
-                    if (hlW > 0 || hrW > 0) {
-                        const need = Math.ceil(hlW + hrW + 29);
-                        if (need > minW) minW = need;
-                        state._minWidthCache = { key, val: minW };
-                    }
-                }
-            }
-            return minW;
+            const limits = getEffectiveLimits();
+            const key = PANEL_LAYOUT_DEFAULTS[fmt] ? fmt : "double";
+            const defMin = getSiteDefaults().panel[key]?.minW || PANEL_LAYOUT_DEFAULTS[key]?.minW || limits.minWidth;
+            return Math.round(Math.min(defMin, limits.maxWidth));
         }
 
 
@@ -3741,7 +3823,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (w === undefined || w === null || w === "") w = lsGet(`bot_${site}_panelW_${key}`, def.w);
             let h; try { h = GM_getValue(`bot_${site}_panelH_${key}`); } catch(_) {}
             if (h === undefined || h === null || h === "") h = lsGet(`bot_${site}_panelH_${key}`, def.h);
-            return { w: w || def.w, h: h || def.h, minW: def.minW };
+            const parsedW = parseStoredDimension(w);
+            const parsedH = parseStoredDimension(h);
+            return {
+                w: parsedW !== null ? `${parsedW}px` : def.w,
+                h: parsedH !== null ? `${parsedH}px` : def.h,
+                minW: def.minW
+            };
         }
 
         function getReportStoredGeometry() {
@@ -4067,6 +4155,824 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         }
 
         Object.assign(exports, { collectUiRefs });
+    });
+
+    // --- module: ui/panel-resize.js ---
+    __BC.define("ui/panel-resize.js", function (module, exports, require) {
+        const { state: defaultState, settings: defaultSettings } = require("core/state.js");
+        const { isPuzzlePage: defaultIsPuzzlePage } = require("core/config.js");
+        const { lsGet, getSiteKey: defaultGetSiteKey, gmSave: defaultGmSave } = require("core/storage.js");
+
+        const PANEL_RESIZE_CONFIG = Object.freeze({
+            minWidth: 320,
+            maxWidth: 960,
+            minHeight: 300,
+            maxHeight: 1000,
+            defaultWidth: 438,
+            maxDefaultHeight: 780,
+            defaultHeightViewportRatio: 0.78,
+            viewportMargin: 8,
+            keyboardStep: 12,
+            keyboardShiftStep: 40,
+            narrowLayoutWidth: 480
+        });
+
+        const PANEL_RESIZE_DIRECTIONS = Object.freeze(["n", "ne", "e", "se", "s", "sw", "w", "nw"]);
+
+        const PANEL_RESIZE_FALLBACK_LABELS = Object.freeze({
+            group: "Resize panel",
+            n: "Resize panel from top edge",
+            ne: "Resize panel from top-right corner",
+            e: "Resize panel from right edge",
+            se: "Resize panel from bottom-right corner",
+            s: "Resize panel from bottom edge",
+            sw: "Resize panel from bottom-left corner",
+            w: "Resize panel from left edge",
+            nw: "Resize panel from top-left corner"
+        });
+
+        const DEFAULT_WIDTH_BY_PROFILE = Object.freeze({
+            single: 326,
+            double: 560,
+            tabs: 328,
+            puzzle: PANEL_RESIZE_CONFIG.defaultWidth
+        });
+
+        const DOCKED_POSITIONS = new Set(["top-left", "top-right", "bottom-left", "bottom-right"]);
+        const MAX_ACCEPTED_STORED_PX = 10000;
+
+        function clamp(value, min, max) {
+            if (!Number.isFinite(value)) return min;
+            if (min > max) return min;
+            return Math.max(min, Math.min(max, value));
+        }
+
+        function getViewportRect(vpOverride = null, winObj = null) {
+            if (vpOverride && typeof vpOverride === "object") {
+                const w = Number(vpOverride.width);
+                const h = Number(vpOverride.height);
+                const l = Number(vpOverride.left ?? 0);
+                const t = Number(vpOverride.top ?? 0);
+                if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0 && Number.isFinite(l) && Number.isFinite(t)) {
+                    return { left: l, top: t, width: w, height: h };
+                }
+            }
+            const wObj = winObj || (typeof window !== "undefined" ? window : null);
+            const vv = wObj?.visualViewport || null;
+            const rawW = Number(vv?.width || wObj?.innerWidth || 0);
+            const rawH = Number(vv?.height || wObj?.innerHeight || 0);
+            const rawL = Number(vv?.offsetLeft || 0);
+            const rawT = Number(vv?.offsetTop || 0);
+            return {
+                left: Number.isFinite(rawL) ? rawL : 0,
+                top: Number.isFinite(rawT) ? rawT : 0,
+                width: (Number.isFinite(rawW) && rawW > 0) ? rawW : 1024,
+                height: (Number.isFinite(rawH) && rawH > 0) ? rawH : 768
+            };
+        }
+
+        function getEffectiveLimits(viewport = null, opts = {}) {
+            const vp = getViewportRect(viewport);
+            const cfg = PANEL_RESIZE_CONFIG;
+            const rawMinW = (Number.isFinite(opts.minWidth) && opts.minWidth > 0) ? opts.minWidth : cfg.minWidth;
+            const rawMaxW = (Number.isFinite(opts.maxWidth) && opts.maxWidth > 0) ? opts.maxWidth : cfg.maxWidth;
+            const rawMinH = (Number.isFinite(opts.minHeight) && opts.minHeight > 0) ? opts.minHeight : cfg.minHeight;
+            const rawMaxH = (Number.isFinite(opts.maxHeight) && opts.maxHeight > 0) ? opts.maxHeight : cfg.maxHeight;
+
+            const margin = Math.min(
+                cfg.viewportMargin,
+                Math.max(0, vp.width / 2),
+                Math.max(0, vp.height / 2)
+            );
+            const availableWidth = Math.max(1, vp.width - margin * 2);
+            const availableHeight = Math.max(1, vp.height - margin * 2);
+            const maxWidth = Math.min(rawMaxW, availableWidth);
+            const maxHeight = Math.min(rawMaxH, availableHeight);
+            const minWidth = Math.min(rawMinW, maxWidth);
+            const minHeight = Math.min(rawMinH, maxHeight);
+
+            return {
+                viewport: vp,
+                margin,
+                availableWidth,
+                availableHeight,
+                maxWidth,
+                maxHeight,
+                minWidth,
+                minHeight
+            };
+        }
+
+        function normalizeStartRect(rect) {
+            if (!rect || typeof rect !== "object") return null;
+            const left = Number(rect.left);
+            const top = Number(rect.top);
+            let width = rect.width !== undefined ? Number(rect.width) : (Number(rect.right) - left);
+            let height = rect.height !== undefined ? Number(rect.height) : (Number(rect.bottom) - top);
+            if (!Number.isFinite(left) || !Number.isFinite(top) || !Number.isFinite(width) || !Number.isFinite(height)) {
+                return null;
+            }
+            if (width <= 0 || height <= 0) return null;
+            const right = rect.right !== undefined && Number.isFinite(Number(rect.right)) ? Number(rect.right) : (left + width);
+            const bottom = rect.bottom !== undefined && Number.isFinite(Number(rect.bottom)) ? Number(rect.bottom) : (top + height);
+            width = right - left;
+            height = bottom - top;
+            if (width <= 0 || height <= 0) return null;
+            return { left, top, width, height, right, bottom };
+        }
+
+        function computePanelResizeRect(start, pointerStart, pointerNow, direction, viewport) {
+            if (!PANEL_RESIZE_DIRECTIONS.includes(direction)) return null;
+            const s = normalizeStartRect(start);
+            if (!s) return null;
+            if (!pointerStart || !pointerNow) return null;
+            const psx = Number(pointerStart.x);
+            const psy = Number(pointerStart.y);
+            const pnx = Number(pointerNow.x);
+            const pny = Number(pointerNow.y);
+            if (!Number.isFinite(psx) || !Number.isFinite(psy) || !Number.isFinite(pnx) || !Number.isFinite(pny)) {
+                return null;
+            }
+            const { viewport: vp, margin, maxWidth, maxHeight, minWidth, minHeight } = getEffectiveLimits(viewport);
+
+            const dx = pnx - psx;
+            const dy = pny - psy;
+
+            const west = direction.includes("w");
+            const east = direction.includes("e");
+            const north = direction.includes("n");
+            const south = direction.includes("s");
+
+            const rawLeft = west ? s.left + dx : s.left;
+            const rawRight = east ? s.right + dx : s.right;
+            const rawTop = north ? s.top + dy : s.top;
+            const rawBottom = south ? s.bottom + dy : s.bottom;
+
+            const width = clamp(rawRight - rawLeft, minWidth, maxWidth);
+            const height = clamp(rawBottom - rawTop, minHeight, maxHeight);
+
+            // West handles keep the original right edge fixed; North handles keep the original bottom edge fixed.
+            let left = west ? s.right - width : s.left;
+            let top = north ? s.bottom - height : s.top;
+
+            left = clamp(left, vp.left + margin, vp.left + vp.width - margin - width);
+            top = clamp(top, vp.top + margin, vp.top + vp.height - margin - height);
+
+            return {
+                left,
+                top,
+                width,
+                height,
+                right: left + width,
+                bottom: top + height
+            };
+        }
+
+        function computeKeyboardResizeRect(start, direction, key, shiftKey, viewport) {
+            if (!PANEL_RESIZE_DIRECTIONS.includes(direction)) return null;
+            const west = direction.includes("w");
+            const east = direction.includes("e");
+            const north = direction.includes("n");
+            const south = direction.includes("s");
+            const step = shiftKey ? PANEL_RESIZE_CONFIG.keyboardShiftStep : PANEL_RESIZE_CONFIG.keyboardStep;
+
+            let dx = 0;
+            let dy = 0;
+            if (key === "ArrowLeft" && (west || east)) dx = -step;
+            else if (key === "ArrowRight" && (west || east)) dx = step;
+            else if (key === "ArrowUp" && (north || south)) dy = -step;
+            else if (key === "ArrowDown" && (north || south)) dy = step;
+            else return null;
+
+            return computePanelResizeRect(start, { x: 0, y: 0 }, { x: dx, y: dy }, direction, viewport);
+        }
+
+        function clampPanelRectToViewport(rect, viewport = null, anchor = "top-left") {
+            const { viewport: vp, margin, maxWidth, maxHeight, minWidth, minHeight } = getEffectiveLimits(viewport);
+            const rawW = Number(rect?.width);
+            const rawH = Number(rect?.height);
+            const width = clamp(Number.isFinite(rawW) && rawW > 0 ? rawW : PANEL_RESIZE_CONFIG.defaultWidth, minWidth, maxWidth);
+            const height = clamp(Number.isFinite(rawH) && rawH > 0 ? rawH : getDefaultPanelDimensions("puzzle", vp).height, minHeight, maxHeight);
+
+            const rawLeft = Number(rect?.left);
+            const rawTop = Number(rect?.top);
+            const rawRight = Number(rect?.right);
+            const rawBottom = Number(rect?.bottom);
+
+            let left;
+            if (typeof anchor === "string" && anchor.includes("right") && Number.isFinite(rawRight)) {
+                left = rawRight - width;
+            } else if (Number.isFinite(rawLeft)) {
+                left = rawLeft;
+            } else if (Number.isFinite(rawRight)) {
+                left = rawRight - width;
+            } else {
+                left = vp.left + margin;
+            }
+
+            let top;
+            if (typeof anchor === "string" && anchor.includes("bottom") && Number.isFinite(rawBottom)) {
+                top = rawBottom - height;
+            } else if (Number.isFinite(rawTop)) {
+                top = rawTop;
+            } else if (Number.isFinite(rawBottom)) {
+                top = rawBottom - height;
+            } else {
+                top = vp.top + margin;
+            }
+
+            left = clamp(left, vp.left + margin, vp.left + vp.width - margin - width);
+            top = clamp(top, vp.top + margin, vp.top + vp.height - margin - height);
+
+            return {
+                left,
+                top,
+                width,
+                height,
+                right: left + width,
+                bottom: top + height
+            };
+        }
+
+        function parseStoredDimension(raw) {
+            if (raw === null || raw === undefined || raw === "" || typeof raw === "boolean") return null;
+            if (typeof raw === "number") {
+                if (!Number.isFinite(raw) || raw <= 0 || raw > MAX_ACCEPTED_STORED_PX) return null;
+                return Math.round(raw);
+            }
+            if (typeof raw === "string") {
+                const s = raw.trim();
+                if (!s || s.toLowerCase() === "auto") return null;
+                const m = s.match(/^(\d+(?:\.\d+)?)\s*(?:px)?$/i);
+                if (!m) return null;
+                const n = Number(m[1]);
+                if (!Number.isFinite(n) || n <= 0 || n > MAX_ACCEPTED_STORED_PX) return null;
+                return Math.round(n);
+            }
+            return null;
+        }
+
+        function parseStoredOffset(raw) {
+            if (raw === null || raw === undefined || raw === "" || typeof raw === "boolean") return null;
+            if (typeof raw === "number") {
+                if (!Number.isFinite(raw) || raw < 0 || raw > MAX_ACCEPTED_STORED_PX) return null;
+                return Math.round(raw);
+            }
+            if (typeof raw === "string") {
+                const s = raw.trim();
+                if (!s || s.toLowerCase() === "auto") return null;
+                const m = s.match(/^(\d+(?:\.\d+)?)\s*(?:px)?$/i);
+                if (!m) return null;
+                const n = Number(m[1]);
+                if (!Number.isFinite(n) || n < 0 || n > MAX_ACCEPTED_STORED_PX) return null;
+                return Math.round(n);
+            }
+            return null;
+        }
+
+        function getDefaultPanelDimensions(profile = "puzzle", viewport = null) {
+            const vp = getViewportRect(viewport);
+            const { minWidth, maxWidth, minHeight, maxHeight } = getEffectiveLimits(vp);
+            const rawW = DEFAULT_WIDTH_BY_PROFILE[profile] ?? PANEL_RESIZE_CONFIG.defaultWidth;
+            const rawH = Math.min(
+                PANEL_RESIZE_CONFIG.maxDefaultHeight,
+                Math.round(vp.height * PANEL_RESIZE_CONFIG.defaultHeightViewportRatio)
+            );
+            return {
+                width: clamp(rawW, minWidth, maxWidth),
+                height: clamp(rawH, minHeight, maxHeight)
+            };
+        }
+
+        function defaultReadStorage(key) {
+            let v;
+            try {
+                if (typeof GM_getValue === "function") v = GM_getValue(key);
+            } catch (_) {}
+            if (v === undefined || v === null || v === "") {
+                v = lsGet(key, null);
+            }
+            return (v === undefined || v === null || v === "") ? null : v;
+        }
+
+        function translateLabel(key, fallback, tFn) {
+            if (typeof tFn === "function") {
+                try {
+                    const val = tFn(key);
+                    if (val && val !== key) return val;
+                } catch (_) {}
+            }
+            try {
+                const i18n = require("i18n/index.js");
+                if (typeof i18n?.t === "function") {
+                    const val = i18n.t(key);
+                    if (val && val !== key) return val;
+                }
+            } catch (_) {}
+            return fallback;
+        }
+
+        function getActivePanelProfile(panel, layoutVal, puzzleCheckFn) {
+            if (panel?.dataset?.mode === "puzzle") return "puzzle";
+            if (panel?.dataset?.mode !== "game" && typeof puzzleCheckFn === "function" && puzzleCheckFn()) {
+                return "puzzle";
+            }
+            if (layoutVal === "single" || layoutVal === "double" || layoutVal === "tabs") return layoutVal;
+            return "double";
+        }
+
+        function resolveStoredPanelDimensions(profile, siteKey, viewport, readStorage = defaultReadStorage) {
+            const defaults = getDefaultPanelDimensions(profile, viewport);
+            const { minWidth, maxWidth, minHeight, maxHeight } = getEffectiveLimits(viewport);
+            const storedW = parseStoredDimension(readStorage(`bot_${siteKey}_panelW_${profile}`));
+            const storedH = parseStoredDimension(readStorage(`bot_${siteKey}_panelH_${profile}`));
+            return {
+                width: clamp(storedW !== null ? storedW : defaults.width, minWidth, maxWidth),
+                height: clamp(storedH !== null ? storedH : defaults.height, minHeight, maxHeight),
+                usedStoredW: storedW !== null,
+                usedStoredH: storedH !== null
+            };
+        }
+
+        function resolveAnchoredRect(width, height, menuPosition, siteKey, viewport, readStorage = defaultReadStorage) {
+            const { viewport: vp, margin, maxWidth, maxHeight, minWidth, minHeight } = getEffectiveLimits(viewport);
+            const w = clamp(width, minWidth, maxWidth);
+            const h = clamp(height, minHeight, maxHeight);
+            let left;
+            let top;
+
+            if (menuPosition === "custom") {
+                const px = parseStoredOffset(readStorage(`bot_${siteKey}_pX`));
+                const py = parseStoredOffset(readStorage(`bot_${siteKey}_pY`));
+                left = px !== null ? px : (vp.left + vp.width - margin - w);
+                top = py !== null ? py : (vp.top + margin);
+            } else if (DOCKED_POSITIONS.has(menuPosition)) {
+                const offX = parseStoredOffset(readStorage(`bot_${siteKey}_panelOffsetX_${menuPosition}`));
+                const offY = parseStoredOffset(readStorage(`bot_${siteKey}_panelOffsetY_${menuPosition}`));
+                const defOff = Math.round(margin);
+                const effX = offX !== null ? offX : defOff;
+                const effY = offY !== null ? offY : defOff;
+                left = menuPosition.includes("right") ? ((vp.left + vp.width) - effX - w) : (vp.left + effX);
+                top = menuPosition.includes("bottom") ? ((vp.top + vp.height) - effY - h) : (vp.top + effY);
+            } else {
+                left = (vp.left + vp.width) - margin - w;
+                top = vp.top + margin;
+            }
+
+            return clampPanelRectToViewport({ left, top, width: w, height: h }, vp, DOCKED_POSITIONS.has(menuPosition) ? menuPosition : "top-left");
+        }
+
+        function applyRectToPanel(panel, rect, menuPosition, viewport, useLiveCoords = false) {
+            if (!panel || !rect) return;
+            const { viewport: vp, minWidth, maxWidth, minHeight, maxHeight } = getEffectiveLimits(viewport);
+            const w = Math.round(clamp(rect.width, minWidth, maxWidth));
+            const h = Math.round(clamp(rect.height, minHeight, maxHeight));
+
+            panel.style.width = `${w}px`;
+            panel.style.height = `${h}px`;
+            panel.style.minWidth = `${Math.round(minWidth)}px`;
+            panel.style.maxWidth = `${Math.round(maxWidth)}px`;
+            panel.style.minHeight = `${Math.round(minHeight)}px`;
+            panel.style.maxHeight = `${Math.round(maxHeight)}px`;
+
+            if (useLiveCoords || menuPosition === "custom" || !DOCKED_POSITIONS.has(menuPosition)) {
+                panel.style.left = `${Math.round(rect.left)}px`;
+                panel.style.top = `${Math.round(rect.top)}px`;
+                panel.style.right = "auto";
+                panel.style.bottom = "auto";
+            } else {
+                if (menuPosition.includes("right")) {
+                    panel.style.right = `${Math.max(0, Math.round((vp.left + vp.width) - rect.right))}px`;
+                    panel.style.left = "auto";
+                } else {
+                    panel.style.left = `${Math.max(0, Math.round(rect.left - vp.left))}px`;
+                    panel.style.right = "auto";
+                }
+                if (menuPosition.includes("bottom")) {
+                    panel.style.bottom = `${Math.max(0, Math.round((vp.top + vp.height) - rect.bottom))}px`;
+                    panel.style.top = "auto";
+                } else {
+                    panel.style.top = `${Math.max(0, Math.round(rect.top - vp.top))}px`;
+                    panel.style.bottom = "auto";
+                }
+            }
+            syncPanelNarrowAttr(panel, w);
+        }
+
+        function syncPanelNarrowAttr(panel, widthOverride = null) {
+            if (!panel) return;
+            const w = Number.isFinite(widthOverride) ? widthOverride : parseStoredDimension(panel.style?.width);
+            if (w !== null) {
+                if (w <= PANEL_RESIZE_CONFIG.narrowLayoutWidth) panel.setAttribute("data-narrow", "true");
+                else panel.removeAttribute("data-narrow");
+            }
+        }
+
+        function persistPanelRect(rect, profile, menuPosition, siteKey, viewport, writeStorage = defaultGmSave) {
+            if (!rect) return;
+            const vp = getViewportRect(viewport);
+            const w = Math.round(rect.width);
+            const h = Math.round(rect.height);
+            writeStorage(`bot_${siteKey}_panelW_${profile}`, `${w}px`);
+            writeStorage(`bot_${siteKey}_panelH_${profile}`, `${h}px`);
+
+            if (menuPosition === "custom") {
+                writeStorage(`bot_${siteKey}_pX`, Math.round(rect.left));
+                writeStorage(`bot_${siteKey}_pY`, Math.round(rect.top));
+            } else if (DOCKED_POSITIONS.has(menuPosition)) {
+                const offX = menuPosition.includes("right")
+                    ? Math.max(0, Math.round((vp.left + vp.width) - rect.right))
+                    : Math.max(0, Math.round(rect.left - vp.left));
+                const offY = menuPosition.includes("bottom")
+                    ? Math.max(0, Math.round((vp.top + vp.height) - rect.bottom))
+                    : Math.max(0, Math.round(rect.top - vp.top));
+                writeStorage(`bot_${siteKey}_panelOffsetX_${menuPosition}`, offX);
+                writeStorage(`bot_${siteKey}_panelOffsetY_${menuPosition}`, offY);
+            }
+        }
+
+        function rectsDiffer(a, b) {
+            if (!a || !b) return true;
+            return Math.round(a.left) !== Math.round(b.left) ||
+                Math.round(a.top) !== Math.round(b.top) ||
+                Math.round(a.width) !== Math.round(b.width) ||
+                Math.round(a.height) !== Math.round(b.height);
+        }
+
+        function updateResizeHandleLabels(panel, tFn = null) {
+            if (!panel) return;
+            const layer = panel.querySelector?.(".sf-panel-resize-layer");
+            if (!layer) return;
+            const groupLbl = translateLabel("resizePanelGroup", PANEL_RESIZE_FALLBACK_LABELS.group, tFn);
+            layer.setAttribute("aria-label", groupLbl);
+            const handles = layer.querySelectorAll?.(".sf-panel-resize-handle") || [];
+            for (const handle of handles) {
+                const dir = handle.dataset?.resize;
+                if (!dir || !PANEL_RESIZE_FALLBACK_LABELS[dir]) continue;
+                const lbl = translateLabel(`resizeHandle_${dir}`, PANEL_RESIZE_FALLBACK_LABELS[dir], tFn);
+                handle.setAttribute("aria-label", lbl);
+                handle.title = lbl;
+            }
+        }
+
+        function initPanelResizer(panel, options = {}) {
+            if (!panel) return null;
+            const st = options.state || defaultState;
+            const cfgSettings = options.settings || defaultSettings;
+            const win = options.window || (typeof window !== "undefined" ? window : null);
+            const doc = options.document || (typeof document !== "undefined" ? document : null);
+            const readStorage = options.readStorage || defaultReadStorage;
+            const writeStorage = options.writeStorage || defaultGmSave;
+            const getSiteKeyFn = options.getSiteKey || defaultGetSiteKey;
+            const isPuzzlePageFn = options.isPuzzlePage || defaultIsPuzzlePage;
+            const getMenuPositionFn = options.getMenuPosition || (() => cfgSettings.menuPosition || "top-right");
+            const getLayoutFn = options.getPanelLayout || (() => cfgSettings.panelLayout || "double");
+            const getViewportFn = options.getViewport || (() => getViewportRect(null, win));
+            const tFn = options.t || null;
+            const rafFn = options.requestAnimationFrame || ((cb) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(cb) : setTimeout(() => cb(Date.now()), 16)));
+            const cafFn = options.cancelAnimationFrame || ((id) => (typeof cancelAnimationFrame === "function" ? cancelAnimationFrame(id) : clearTimeout(id)));
+
+            if (typeof st._destroyPanelResizer === "function") {
+                st._destroyPanelResizer();
+            }
+
+            const oldLayer = panel.querySelector?.(".sf-panel-resize-layer");
+            if (oldLayer && typeof oldLayer.remove === "function") oldLayer.remove();
+
+            const layer = doc.createElement("div");
+            layer.className = "sf-panel-resize-layer";
+            layer.setAttribute("role", "group");
+            layer.setAttribute("aria-label", translateLabel("resizePanelGroup", PANEL_RESIZE_FALLBACK_LABELS.group, tFn));
+
+            const handleEntries = [];
+            let activeResize = null;
+            let rafId = 0;
+            let destroyed = false;
+            let narrowObserver = null;
+
+            const getProfile = () => getActivePanelProfile(panel, getLayoutFn(), isPuzzlePageFn);
+
+            const scheduleFrame = () => {
+                if (rafId || !activeResize) return;
+                rafId = rafFn(() => {
+                    rafId = 0;
+                    if (!activeResize || destroyed) return;
+                    const vp = getViewportFn();
+                    const next = computePanelResizeRect(
+                        activeResize.startRect,
+                        activeResize.startPoint,
+                        activeResize.latestPoint,
+                        activeResize.direction,
+                        vp
+                    );
+                    if (next) {
+                        activeResize.lastRect = next;
+                        applyRectToPanel(panel, next, activeResize.menuPosition, vp, true);
+                    }
+                });
+            };
+
+            const detachTransientListeners = () => {
+                if (win) {
+                    win.removeEventListener("pointermove", onPointerMove, true);
+                    win.removeEventListener("pointerup", onPointerUp, true);
+                    win.removeEventListener("pointercancel", onPointerCancel, true);
+                    win.removeEventListener("blur", onWindowBlur, true);
+                    win.removeEventListener("pagehide", onPageHide, true);
+                }
+                if (activeResize?.handle) {
+                    activeResize.handle.removeEventListener("lostpointercapture", onLostCapture);
+                }
+                st._activePanelResizeMove = null;
+                st._activePanelResizeEnd = null;
+                st._activePanelResizeCancel = null;
+            };
+
+            const finishResize = (commit, finalPoint = null) => {
+                if (!activeResize) return;
+                const ctx = activeResize;
+                if (rafId) {
+                    cafFn(rafId);
+                    rafId = 0;
+                }
+                if (finalPoint && Number.isFinite(finalPoint.x) && Number.isFinite(finalPoint.y)) {
+                    ctx.latestPoint = { x: finalPoint.x, y: finalPoint.y };
+                }
+                const vp = getViewportFn();
+                let finalRect = ctx.lastRect || ctx.startRect;
+                if (commit) {
+                    const computed = computePanelResizeRect(ctx.startRect, ctx.startPoint, ctx.latestPoint, ctx.direction, vp);
+                    if (computed) finalRect = computed;
+                }
+                finalRect = clampPanelRectToViewport(finalRect, vp, DOCKED_POSITIONS.has(ctx.menuPosition) ? ctx.menuPosition : "top-left");
+
+                detachTransientListeners();
+                if (ctx.captured && typeof ctx.handle.releasePointerCapture === "function") {
+                    try { ctx.handle.releasePointerCapture(ctx.pointerId); } catch (_) {}
+                }
+                activeResize = null;
+                st._panelResizeActive = false;
+                panel.classList?.remove("sf-resizing");
+
+                applyRectToPanel(panel, finalRect, ctx.menuPosition, vp, false);
+                if (commit || rectsDiffer(ctx.startRect, finalRect)) {
+                    persistPanelRect(finalRect, ctx.profile, ctx.menuPosition, getSiteKeyFn(), vp, writeStorage);
+                }
+            };
+
+            const onPointerMove = (event) => {
+                if (!activeResize || destroyed) return;
+                if (event.pointerId !== undefined && event.pointerId !== activeResize.pointerId) return;
+                const x = Number(event.clientX);
+                const y = Number(event.clientY);
+                if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+                activeResize.latestPoint = { x, y };
+                scheduleFrame();
+            };
+
+            const onPointerUp = (event) => {
+                if (!activeResize || destroyed) return;
+                if (event.pointerId !== undefined && event.pointerId !== activeResize.pointerId) return;
+                const pt = (Number.isFinite(Number(event.clientX)) && Number.isFinite(Number(event.clientY)))
+                    ? { x: Number(event.clientX), y: Number(event.clientY) }
+                    : activeResize.latestPoint;
+                finishResize(true, pt);
+            };
+
+            const onPointerCancel = (event) => {
+                if (!activeResize || destroyed) return;
+                if (event?.pointerId !== undefined && event.pointerId !== activeResize.pointerId) return;
+                finishResize(false);
+            };
+
+            const onLostCapture = (event) => {
+                if (!activeResize || destroyed) return;
+                if (event?.pointerId !== undefined && event.pointerId !== activeResize.pointerId) return;
+                finishResize(false);
+            };
+
+            const onWindowBlur = () => {
+                if (activeResize) finishResize(false);
+            };
+
+            const onPageHide = () => {
+                if (activeResize) finishResize(false);
+            };
+
+            const onPointerDown = (event, direction, handle) => {
+                if (destroyed) return;
+                if (event.isPrimary === false) return;
+                if (event.pointerType === "mouse" && event.button !== 0) return;
+                if (activeResize || st._panelResizeActive) return;
+                if (panel.classList?.contains("minified")) return;
+
+                if (typeof event.preventDefault === "function") event.preventDefault();
+                if (typeof event.stopPropagation === "function") event.stopPropagation();
+
+                const rawRect = panel.getBoundingClientRect();
+                const startRect = normalizeStartRect(rawRect);
+                if (!startRect) return;
+
+                const sx = Number(event.clientX);
+                const sy = Number(event.clientY);
+                if (!Number.isFinite(sx) || !Number.isFinite(sy)) return;
+
+                const pointerId = event.pointerId !== undefined ? event.pointerId : 1;
+                let captured = false;
+                if (typeof handle.setPointerCapture === "function") {
+                    try {
+                        handle.setPointerCapture(pointerId);
+                        captured = true;
+                    } catch (_) {
+                        captured = false;
+                    }
+                }
+
+                st._panelResizeActive = true;
+                panel.classList?.add("sf-resizing");
+                activeResize = {
+                    pointerId,
+                    handle,
+                    direction,
+                    captured,
+                    profile: getProfile(),
+                    menuPosition: getMenuPositionFn(),
+                    startRect,
+                    lastRect: startRect,
+                    startPoint: { x: sx, y: sy },
+                    latestPoint: { x: sx, y: sy }
+                };
+
+                handle.addEventListener("lostpointercapture", onLostCapture);
+                if (win) {
+                    win.addEventListener("pointermove", onPointerMove, true);
+                    win.addEventListener("pointerup", onPointerUp, true);
+                    win.addEventListener("pointercancel", onPointerCancel, true);
+                    win.addEventListener("blur", onWindowBlur, true);
+                    win.addEventListener("pagehide", onPageHide, true);
+                }
+                st._activePanelResizeMove = onPointerMove;
+                st._activePanelResizeEnd = onPointerUp;
+                st._activePanelResizeCancel = onPointerCancel;
+            };
+
+            const onKeyDown = (event, direction) => {
+                if (destroyed || panel.classList?.contains("minified")) return;
+                const vp = getViewportFn();
+                const curRect = normalizeStartRect(panel.getBoundingClientRect());
+                if (!curRect) return;
+                const nextRect = computeKeyboardResizeRect(curRect, direction, event.key, Boolean(event.shiftKey), vp);
+                if (!nextRect) return;
+
+                if (typeof event.preventDefault === "function") event.preventDefault();
+                if (typeof event.stopPropagation === "function") event.stopPropagation();
+
+                const menuPos = getMenuPositionFn();
+                const profile = getProfile();
+                applyRectToPanel(panel, nextRect, menuPos, vp, false);
+                persistPanelRect(nextRect, profile, menuPos, getSiteKeyFn(), vp, writeStorage);
+            };
+
+            for (const direction of PANEL_RESIZE_DIRECTIONS) {
+                const handle = doc.createElement("button");
+                handle.type = "button";
+                handle.className = "sf-panel-resize-handle";
+                handle.dataset.resize = direction;
+                const lbl = translateLabel(`resizeHandle_${direction}`, PANEL_RESIZE_FALLBACK_LABELS[direction], tFn);
+                handle.setAttribute("aria-label", lbl);
+                handle.title = lbl;
+                const pdHandler = (ev) => onPointerDown(ev, direction, handle);
+                const kdHandler = (ev) => onKeyDown(ev, direction);
+                handle.addEventListener("pointerdown", pdHandler);
+                handle.addEventListener("keydown", kdHandler);
+                handleEntries.push({ handle, pdHandler, kdHandler });
+                layer.appendChild(handle);
+            }
+
+            panel.appendChild(layer);
+
+            const restoreDimensions = () => {
+                if (destroyed || panel.classList?.contains("minified")) return null;
+                const vp = getViewportFn();
+                const profile = getProfile();
+                const menuPos = getMenuPositionFn();
+                const siteKey = getSiteKeyFn();
+                const dims = resolveStoredPanelDimensions(profile, siteKey, vp, readStorage);
+                const rect = resolveAnchoredRect(dims.width, dims.height, menuPos, siteKey, vp, readStorage);
+                applyRectToPanel(panel, rect, menuPos, vp, false);
+                return rect;
+            };
+
+            const clampToViewport = () => {
+                if (destroyed || st._panelResizeActive || panel.classList?.contains("minified")) return null;
+                const vp = getViewportFn();
+                const menuPos = getMenuPositionFn();
+                const raw = normalizeStartRect(panel.getBoundingClientRect());
+                if (!raw) return null;
+                const clamped = clampPanelRectToViewport(raw, vp, DOCKED_POSITIONS.has(menuPos) ? menuPos : "top-left");
+                applyRectToPanel(panel, clamped, menuPos, vp, false);
+                return clamped;
+            };
+
+            const onViewportResize = () => {
+                if (!destroyed && !st._panelResizeActive && !panel.classList?.contains("minified")) {
+                    clampToViewport();
+                }
+            };
+
+            if (win) {
+                win.addEventListener("resize", onViewportResize);
+                win.visualViewport?.addEventListener?.("resize", onViewportResize);
+            }
+
+            if (typeof ResizeObserver === "function") {
+                narrowObserver = new ResizeObserver((entries) => {
+                    if (destroyed || panel.classList?.contains("minified")) return;
+                    const w = entries?.[0]?.contentRect?.width;
+                    if (Number.isFinite(w) && w > 0) syncPanelNarrowAttr(panel, w);
+                });
+                try { narrowObserver.observe(panel); } catch (_) {}
+            }
+
+            const updateLabels = () => updateResizeHandleLabels(panel, tFn);
+
+            const destroy = () => {
+                if (destroyed) return;
+                destroyed = true;
+                if (activeResize) finishResize(false);
+                if (rafId) {
+                    cafFn(rafId);
+                    rafId = 0;
+                }
+                detachTransientListeners();
+                st._panelResizeActive = false;
+                panel.classList?.remove("sf-resizing");
+                if (win) {
+                    win.removeEventListener("resize", onViewportResize);
+                    win.visualViewport?.removeEventListener?.("resize", onViewportResize);
+                }
+                if (narrowObserver) {
+                    try { narrowObserver.disconnect(); } catch (_) {}
+                    narrowObserver = null;
+                }
+                for (const entry of handleEntries) {
+                    entry.handle.removeEventListener("pointerdown", entry.pdHandler);
+                    entry.handle.removeEventListener("keydown", entry.kdHandler);
+                    entry.handle.removeEventListener("lostpointercapture", onLostCapture);
+                }
+                handleEntries.length = 0;
+                if (typeof layer.remove === "function") layer.remove();
+                if (st._destroyPanelResizer === destroy) st._destroyPanelResizer = null;
+                if (st._restorePanelDimensions === restoreDimensions) st._restorePanelDimensions = null;
+                if (st._clampPanelToViewport === clampToViewport) st._clampPanelToViewport = null;
+                if (st._updateResizeHandleLabels === updateLabels) st._updateResizeHandleLabels = null;
+            };
+
+            st._destroyPanelResizer = destroy;
+            st._restorePanelDimensions = restoreDimensions;
+            st._clampPanelToViewport = clampToViewport;
+            st._updateResizeHandleLabels = updateLabels;
+
+            if (!panel.classList?.contains("minified")) {
+                restoreDimensions();
+            }
+
+            return {
+                layer,
+                handles: handleEntries.map((e) => e.handle),
+                destroy,
+                restoreDimensions,
+                clampToViewport,
+                updateLabels,
+                getActiveProfile: getProfile
+            };
+        }
+
+        Object.assign(exports, {
+            PANEL_RESIZE_CONFIG,
+            PANEL_RESIZE_DIRECTIONS,
+            PANEL_RESIZE_FALLBACK_LABELS,
+            DEFAULT_WIDTH_BY_PROFILE,
+            DOCKED_POSITIONS,
+            clamp,
+            getViewportRect,
+            getEffectiveLimits,
+            normalizeStartRect,
+            computePanelResizeRect,
+            computeKeyboardResizeRect,
+            clampPanelRectToViewport,
+            parseStoredDimension,
+            parseStoredOffset,
+            getDefaultPanelDimensions,
+            getActivePanelProfile,
+            resolveStoredPanelDimensions,
+            resolveAnchoredRect,
+            applyRectToPanel,
+            syncPanelNarrowAttr,
+            persistPanelRect,
+            updateResizeHandleLabels,
+            initPanelResizer
+        });
     });
 
     // --- module: ui/bind-helpers.js ---
@@ -4911,19 +5817,18 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
 
             const applyPanelLayout = (fmt) => {
-                const layout = PANEL_LAYOUT_DEFAULTS[fmt] ? fmt : "double";
+                const layout = (fmt === "single" || fmt === "double" || fmt === "tabs") ? fmt : "double";
                 saveSetting("panelLayout", layout);
                 state.ui.panel.dataset.layout = layout;
-                const sz = getLayoutStoredSize(layout);
-                state.ui.panel.style.minWidth = getPanelMinWidth(layout) + "px";
-                if (!state.ui.panel.classList.contains("minified")) {
-                    state.ui.panel.style.width = sz.w;
-                    state.ui.panel.style.height = sz.h;
-                }
                 if (state.ui.segPanelLayout) {
                     state.ui.segPanelLayout.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.layout === layout));
                 }
-                applyMenuPosition();
+                if (!state.ui.panel.classList.contains("minified")) {
+                    if (typeof state._restorePanelDimensions === "function") state._restorePanelDimensions();
+                    else applyMenuPosition();
+                } else {
+                    applyMenuPosition();
+                }
             };
             if (state.ui.segPanelLayout) {
                 state.ui.segPanelLayout.querySelectorAll(".seg-btn").forEach(btn => {
@@ -5680,19 +6585,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 gmSave(`bot_${sKey}_isMini`, isMiniNow);
                 state.ui.panel.classList.remove("sf-startup-anim", "sf-panel-expand", "sf-hud-pop");
                 if (!isMiniNow) {
-                    if (isPuzzlePage()) {
-                        const pzMin = Math.max(320, getPanelMinWidth("single"));
-                        state.ui.panel.style.minWidth = pzMin + "px";
-                        state.ui.panel.style.width = Math.max(326, pzMin) + "px";
-                        state.ui.panel.style.height = "auto";
-                    } else {
-                        const fmt = settings.panelLayout || "double";
-                        const sz = getLayoutStoredSize(fmt);
-                        state.ui.panel.style.minWidth = getPanelMinWidth(fmt) + "px";
-                        state.ui.panel.style.width = sz.w;
-                        state.ui.panel.style.height = sz.h;
-                    }
-                    applyMenuPosition();
+                    if (typeof state._restorePanelDimensions === "function") state._restorePanelDimensions();
+                    else applyMenuPosition();
                     triggerTransientAnim(state.ui.panel, "sf-panel-expand", 360, true);
                 } else {
                     triggerTransientAnim(state.ui.panel, "sf-hud-pop", 320, true);
@@ -5731,7 +6625,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             let hdrOffset = null;
             bindUnifiedDrag(state.ui.header,
                 (e, pt) => {
-                    if (e.target?.closest?.("button, #minBtn")) return false;
+                    if (state._panelResizeActive) return false;
+                    if (e.target?.closest?.("button, #minBtn, .sf-panel-resize-handle")) return false;
                     if (state.ui.panel.classList.contains("minified")) return false;
                     if (settings.menuPosition !== 'custom') { saveSetting("menuPosition", 'custom'); state.ui.selMenuPos.value = 'custom'; }
                     hdrOffset = { x: pt.x - state.ui.panel.offsetLeft, y: pt.y - state.ui.panel.offsetTop };
@@ -5750,18 +6645,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             );
 
             new ResizeObserver((entries) => {
+                if (state._panelResizeActive) return;
                 const rect = entries?.[0]?.contentRect;
                 const curW = rect ? Math.round(rect.width) : 0;
                 const curH = rect ? Math.round(rect.height) : 0;
                 if (state._lastPanelObsW === curW && state._lastPanelObsH === curH) return;
                 state._lastPanelObsW = curW;
                 state._lastPanelObsH = curH;
-                if (!state.ui.panel.classList.contains("minified") && state.ui.panel.dataset.mode !== "puzzle" && window.innerWidth > 640) {
-                    const sKey = getSiteKey();
-                    const fmt = PANEL_LAYOUT_DEFAULTS[settings.panelLayout] ? settings.panelLayout : "double";
-                    if (state.ui.panel.style.width && state.ui.panel.style.width !== "auto") gmSave(`bot_${sKey}_panelW_${fmt}`, state.ui.panel.style.width);
-                    if (state.ui.panel.style.height && state.ui.panel.style.height !== "auto") gmSave(`bot_${sKey}_panelH_${fmt}`, state.ui.panel.style.height);
-                }
                 scheduleEnforceBounds();
             }).observe(state.ui.panel);
 
@@ -6367,6 +7257,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { bindLocalModal } = require("ui/bind-local-modal.js");
         const { bindMainControls } = require("ui/bind-controls.js");
         const { bindVisualsModal } = require("ui/bind-visuals-modal.js");
+        const { initPanelResizer } = require("ui/panel-resize.js");
 
         function createUI() {
 
@@ -6393,8 +7284,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             RT.sfUiRoot = state.shadow;
 
             const shadow = state.shadow;
-            const initLayout = PANEL_LAYOUT_DEFAULTS[settings.panelLayout] ? settings.panelLayout : "double";
-            const initSize = getLayoutStoredSize(initLayout);
+            const initLayout = (settings.panelLayout === "single" || settings.panelLayout === "double" || settings.panelLayout === "tabs") ? settings.panelLayout : "double";
+            const initProfile = isPuzzlePage() ? "puzzle" : initLayout;
+            const initSize = getLayoutStoredSize(initProfile);
             const savedW = initSize.w;
             const savedH = initSize.h;
             const siteKey = getSiteKey();
@@ -6477,6 +7369,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             bindAdvancedUi(shadow);
             bindLocalModal(shadow);
             bindVisualsModal(shadow);
+            initPanelResizer(panel);
         }
 
         Object.assign(exports, { createUI });
@@ -6505,26 +7398,29 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         function enforceBounds() {
             const vw = window.visualViewport?.width || window.innerWidth;
             const vh = window.visualViewport?.height || window.innerHeight;
-            if (state.ui?.panel && !state.ui.panel.classList.contains("ui-hidden")) {
-                const rect = state.ui.panel.getBoundingClientRect();
+            if (state.ui?.panel && !state.ui.panel.classList.contains("ui-hidden") && !state._panelResizeActive) {
                 if (state.ui.panel.classList.contains("minified")) {
+                    const rect = state.ui.panel.getBoundingClientRect();
                     if (settings.menuPosition === "custom") {
                         if (rect.right > vw + 1) state.ui.panel.style.left = Math.max(0, vw - rect.width) + "px";
                         if (rect.bottom > vh + 1) state.ui.panel.style.top = Math.max(0, vh - rect.height) + "px";
                         if (rect.left < 0) state.ui.panel.style.left = "0px";
                         if (rect.top < 0) state.ui.panel.style.top = "0px";
                     }
+                } else if (typeof state._clampPanelToViewport === "function") {
+                    state._clampPanelToViewport();
                 } else {
-                    const minW = vw <= 640 ? 240 : (isPuzzlePage() ? Math.max(320, getPanelMinWidth("single")) : getPanelMinWidth(settings.panelLayout || "double"));
+                    const rect = state.ui.panel.getBoundingClientRect();
+                    const minW = Math.min(vw - 16, getPanelMinWidth(isPuzzlePage() ? "puzzle" : (settings.panelLayout || "double")));
                     if (rect.right > vw + 2) {
                         if (vw <= 640) state.ui.panel.style.left = Math.max(0, vw - rect.width - 8) + "px";
-                        else state.ui.panel.style.width = Math.max(minW, Math.floor(vw - rect.left)) + "px";
+                        else state.ui.panel.style.width = Math.max(Math.max(1, minW), Math.floor(vw - rect.left)) + "px";
                     }
                     const isBottomAnchor = (settings.menuPosition === "bottom-left" || settings.menuPosition === "bottom-right");
                     if (rect.bottom > vh + 2) {
                         if (vw <= 640) state.ui.panel.style.top = Math.max(0, vh - rect.height - 8) + "px";
                         else if (!isBottomAnchor && state.ui.panel.style.height && state.ui.panel.style.height !== "auto") {
-                            state.ui.panel.style.height = Math.max(200, Math.floor(vh - rect.top)) + "px";
+                            state.ui.panel.style.height = Math.max(Math.min(300, vh - 16), Math.floor(vh - rect.top)) + "px";
                         }
                     }
                     if (rect.left < 0) state.ui.panel.style.left = "0px";
@@ -6768,24 +7664,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const nextModeAttr = isPz ? "puzzle" : "game";
             if (state.ui.panel.dataset.mode !== nextModeAttr) {
                 state.ui.panel.dataset.mode = nextModeAttr;
-                if (!state.ui.panel.classList.contains("minified")) {
-                    if (isPz) {
-                        const pzMin = Math.max(320, getPanelMinWidth("single"));
-                        state.ui.panel.style.minWidth = pzMin + "px";
-                        state.ui.panel.style.width = Math.max(326, pzMin) + "px";
-                        state.ui.panel.style.height = "auto";
-                    } else {
-                        const fmt = settings.panelLayout || "double";
-                        const sz = getLayoutStoredSize(fmt);
-                        state.ui.panel.style.minWidth = getPanelMinWidth(fmt) + "px";
-                        state.ui.panel.style.width = sz.w;
-                        state.ui.panel.style.height = sz.h;
-                    }
-                    applyMenuPosition();
+                if (!state.ui.panel.classList.contains("minified") && !state._panelResizeActive) {
+                    if (typeof state._restorePanelDimensions === "function") state._restorePanelDimensions();
+                    else applyMenuPosition();
                 }
             }
-            if (!state.ui.panel.classList.contains("minified") && window.innerWidth > 640) {
-                const wantMin = (isPz ? Math.max(320, getPanelMinWidth("single")) : getPanelMinWidth(settings.panelLayout || "double")) + "px";
+            if (!state.ui.panel.classList.contains("minified") && !state._panelResizeActive) {
+                const wantMin = getPanelMinWidth(isPz ? "puzzle" : (settings.panelLayout || "double")) + "px";
                 if (state.ui.panel.style.minWidth !== wantMin) state.ui.panel.style.minWidth = wantMin;
             }
             const setDisp = (el, v) => { if (el && el.style.display !== v) el.style.display = v; };

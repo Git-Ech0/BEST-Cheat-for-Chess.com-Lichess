@@ -3755,10 +3755,14 @@
             gmSave(`bot_${site}_menuPosition`, siteDefs.menuPosition);
             gmSave(`bot_${site}_pX`, "auto");
             gmSave(`bot_${site}_pY`, "0");
-            ["single", "double", "tabs"].forEach(fmt => {
+            ["single", "double", "tabs", "puzzle"].forEach(fmt => {
                 const def = siteDefs.panel[fmt] || require("ui/theme.js").PANEL_LAYOUT_DEFAULTS[fmt];
                 gmSave(`bot_${site}_panelW_${fmt}`, def.w);
                 gmSave(`bot_${site}_panelH_${fmt}`, def.h);
+            });
+            ["top-left", "top-right", "bottom-left", "bottom-right"].forEach(pos => {
+                gmSave(`bot_${site}_panelOffsetX_${pos}`, "");
+                gmSave(`bot_${site}_panelOffsetY_${pos}`, "");
             });
             const tDef = siteDefs.tally;
             gmSave(`bot_${site}_tallyW`, tDef.w);
@@ -3794,6 +3798,7 @@
             if (typeof BoardMods !== "undefined") BoardMods.apply();
             if (typeof MouseMods !== "undefined") MouseMods.applyStyle();
             if (typeof state._applyHiddenPanelItems === "function") state._applyHiddenPanelItems();
+            if (typeof state._destroyPanelResizer === "function") state._destroyPanelResizer();
             if (state._simCursorMount) { state._simCursorMount.remove(); state._simCursorMount = null; state._simCursorShadow = null; }
 
             if (state._shadowMount) { state._shadowMount.remove(); state._shadowMount = null; }

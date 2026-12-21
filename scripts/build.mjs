@@ -136,6 +136,7 @@ export const CHUNKS = [
       "ui/templates/panel-html.js",
       "ui/theme.js",
       "ui/ui-elements.js",
+      "ui/panel-resize.js",
       "ui/bind-helpers.js",
       "ui/bind-local-modal.js",
       "ui/bind-studio.js",

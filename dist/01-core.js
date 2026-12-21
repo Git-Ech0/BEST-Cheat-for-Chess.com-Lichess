@@ -1030,8 +1030,9 @@
                 menuPosition: "top-right",
                 panel: {
                     single: { w: "326px", h: "auto", minW: 320 },
-                    double: { w: "560px", h: "auto", minW: 480 },
-                    tabs:   { w: "328px", h: "auto", minW: 320 }
+                    double: { w: "560px", h: "auto", minW: 320 },
+                    tabs:   { w: "328px", h: "auto", minW: 320 },
+                    puzzle: { w: "438px", h: "auto", minW: 320 }
                 },
                 tally: { w: "276px", h: "auto", minW: 240, minH: 180, x: "auto", y: 64, right: 340 }
             },
@@ -1039,8 +1040,9 @@
                 menuPosition: "top-right",
                 panel: {
                     single: { w: "326px", h: "auto", minW: 320 },
-                    double: { w: "560px", h: "auto", minW: 480 },
-                    tabs:   { w: "328px", h: "auto", minW: 320 }
+                    double: { w: "560px", h: "auto", minW: 320 },
+                    tabs:   { w: "328px", h: "auto", minW: 320 },
+                    puzzle: { w: "438px", h: "auto", minW: 320 }
                 },
                 tally: { w: "276px", h: "auto", minW: 240, minH: 180, x: "auto", y: 64, right: 340 }
             }

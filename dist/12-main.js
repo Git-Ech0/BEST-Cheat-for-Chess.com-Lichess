@@ -1190,6 +1190,18 @@
                 if (!ev.isTrusted || ev._sfSim) return;
                 if (state._shadowMount && ev.target === state._shadowMount) return;
                 if (!isSimMouseOn() || !isLiveGameActive()) return;
+                if (state._panelResizeActive) {
+                    if (ev.type === "pointermove" && typeof state._activePanelResizeMove === "function") {
+                        state._activePanelResizeMove(ev);
+                    } else if (ev.type === "pointerup" && typeof state._activePanelResizeEnd === "function") {
+                        state._activePanelResizeEnd(ev);
+                    } else if (ev.type === "pointercancel" && typeof state._activePanelResizeCancel === "function") {
+                        state._activePanelResizeCancel(ev);
+                    }
+                    if (ev.cancelable && ev.type !== "touchmove") ev.preventDefault();
+                    ev.stopImmediatePropagation();
+                    return;
+                }
                 if (state._uiDragging) {
                     if (ev.type === "mousemove" || ev.type === "touchmove") {
                         if (typeof state._activeDragMove === "function") state._activeDragMove(ev);
