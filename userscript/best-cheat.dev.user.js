@@ -1,5 +1,5 @@
 // ==UserScript==
-// @name          BEST Cheat for Chess.com & Lichess [Latest GitHub / Bugtester]
+// @name          BEST Cheat for Chess.com & Lichess (NEW Stockfish 19, Maia-3 & Humanization)
 // @namespace     http://tampermonkey.net/
 // @version       17.8.3-dev
 // @description   Live loader for bugtesters — always fetches the newest dist/ chunks directly from GitHub main on every refresh (no Greasy Fork locks, commit-SHA pins, or SRI blocks).
@@ -56,6 +56,8 @@
 // @grant         unsafeWindow
 // @resource      stockfish.js https://unpkg.com/stockfish@19.0.1/bin/stockfish-19-lite-single.js
 // @run-at        document-start
+// @downloadURL   https://raw.githubusercontent.com/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess/main/userscript/best-cheat.dev.user.js
+// @updateURL     https://raw.githubusercontent.com/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess/main/userscript/best-cheat.dev.user.js
 // ==/UserScript==
 
 (function () {
