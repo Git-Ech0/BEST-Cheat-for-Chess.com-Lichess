@@ -100,7 +100,6 @@ function collectUiRefs(shadow, panel) {
         inpMoveAudioVol: shadow.getElementById("inpMoveAudioVol"),
         lblMoveAudioVol: shadow.getElementById("lblMoveAudioVol"),
         btnMoveAudioTest: shadow.getElementById("btnMoveAudioTest"),
-        btnStreamerToggleKey: shadow.getElementById("btnStreamerToggleKey"),
         hiTabGeneral: shadow.getElementById("hiTabGeneral"),
         hiTabItems: shadow.getElementById("hiTabItems"),
         hiPaneGeneral: shadow.getElementById("hiPaneGeneral"),

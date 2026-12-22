@@ -185,12 +185,8 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 <input type="checkbox" id="chkEvalBar" ${settings.showEvalBar ? "checked" : ""}>
                 <span class="switch-pill"></span>
             </label>
-            <div class="row" id="rowUiKeybind" data-i18n-title="uiKey">
-                <label data-i18n="toggleUiKey">Toggle UI Key</label>
-                <button id="btnUiKeybind" style="width:90px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.uiKeybind || "Alt+H"}</button>
-            </div>
             <label class="switch-row" id="chkStreamerRow" data-i18n-title="streamer">
-                <span data-i18n="streamerMode">Streamer Mode</span>
+                <span data-i18n="streamerMode">Advanced Visuals</span>
                 <input type="checkbox" id="chkStreamer" ${settings.streamerMode ? "checked" : ""}>
                 <span class="switch-pill"></span>
             </label>
@@ -226,7 +222,11 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     <input type="checkbox" id="chkHideMainUi" ${state.uiVisible ? "" : "checked"}>
                     <span class="switch-pill"></span>
                 </label>
-                <button type="button" id="btnStreamerHideUI" class="btn-action-secondary" style="height:26px; font-size:11px;" data-i18n="streamerHideUiCfg" data-i18n-title="streamerHideUiCfg">Configure Hide UI &amp; Key...</button>
+                <div class="row" id="rowUiKeybind" data-i18n-title="uiKey">
+                    <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="toggleUiKey">Toggle UI Key</label>
+                    <button type="button" id="btnUiKeybind" style="width:104px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.uiKeybind || "Alt+H"}</button>
+                </div>
+                <button type="button" id="btnStreamerHideUI" class="btn-action-secondary" style="height:26px; font-size:11px;" data-i18n="streamerHideUiCfg" data-i18n-title="streamerHideUiCfg">Configure Hide UI...</button>
             </div>
             <label class="switch-row" id="rowMoveAudio" data-i18n-title="moveAudio">
                 <span data-i18n="moveAudioLbl">Move Audio (TTS)</span>
@@ -943,14 +943,10 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
         </div>
         <div class="modal-body" style="gap:8px;">
             <div class="seg-control">
-                <button type="button" id="hiTabGeneral" class="seg-btn active" data-i18n="hiTabGeneral">Hide UI (Streamer)</button>
+                <button type="button" id="hiTabGeneral" class="seg-btn active" data-i18n="hiTabGeneral">Hide UI (Adv Visuals)</button>
                 <button type="button" id="hiTabItems" class="seg-btn" data-i18n="hiTabItems">Panel Items</button>
             </div>
             <div id="hiPaneGeneral" style="display:flex; flex-direction:column; gap:8px;">
-                <div class="row" data-i18n-title="uiKey">
-                    <label data-i18n="toggleUiKey">Toggle UI Key</label>
-                    <button type="button" id="btnStreamerToggleKey" style="width:104px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.uiKeybind || "Alt+H"}</button>
-                </div>
                 <div style="display:flex; gap:6px; flex-wrap:wrap;">
                     <button type="button" id="btnHiHideAll" data-i18n="hiHideAll" class="btn-action-secondary" style="flex:1; height:26px; font-size:11px;">Hide All</button>
                     <button type="button" id="btnHiPanelOnly" data-i18n="hiPanelOnly" class="btn-action-secondary" style="flex:1; height:26px; font-size:11px;">Panel Only</button>
@@ -1289,12 +1285,12 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                         <option value="patron" data-i18n="badgePatron" ${settings.fakeMembership==="patron"?"selected":""}>Lichess Patron</option>
                     </select>
                 </div>
-                <div class="row" id="rowStreamerName">
-                    <label style="white-space:nowrap;">Fake Name (Visual Only)</label>
-                    <input type="text" id="inpStreamerName" maxlength="32" placeholder="Keep real name..." value="${escapeHtml(settings.streamerFakeName || "")}" style="width:146px; flex-shrink:0; font-size:11px; height:26px;">
+                <div class="row" id="rowStreamerName" data-i18n-title="fakeName">
+                    <label style="white-space:nowrap;" data-i18n="fakeName">Fake Name (Visual Only)</label>
+                    <input type="text" id="inpStreamerName" maxlength="32" data-i18n-ph="fakeNamePh" placeholder="Keep real name..." value="${escapeHtml(settings.streamerFakeName || "")}" style="width:146px; flex-shrink:0; font-size:11px; height:26px;">
                 </div>
-                <div class="row" id="rowStreamerCountry">
-                    <label style="white-space:nowrap;">Fake Flag (Visual Only)</label>
+                <div class="row" id="rowStreamerCountry" data-i18n-title="fakeFlag">
+                    <label style="white-space:nowrap;" data-i18n="fakeFlag">Fake Flag (Visual Only)</label>
                     <select id="selStreamerCountry" style="width:146px; flex-shrink:0; font-size:11.5px;">
                         ${STREAMER_COUNTRIES.map(c => `<option value="${escapeHtml(c.code)}" ${(settings.streamerFakeCountry||"off")===c.code?"selected":""}>${escapeHtml(c.label)}</option>`).join("")}
                     </select>

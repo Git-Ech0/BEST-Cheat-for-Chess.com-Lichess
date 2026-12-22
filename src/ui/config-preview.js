@@ -123,7 +123,7 @@ const HIDEABLE_LIST = [
     ["autoTime", "Clock Pacing"], ["openingBook", "Opening Book"], ["openingsBtn", "Openings Button"],
     ["scrambleMode", "Scramble Mode"], ["engineFocus", "Engine Focus"], ["autoSkill", "Auto-Skill"],
     ["evalBar", "Eval Bar"], ["moveAudio", "Move Audio"], ["uiKeybind", "UI Keybind"],
-    ["streamerMode", "Streamer Mode"], ["analyzeBtn", "Analyze Button"], ["localBtn", "Local Engines Btn"]
+    ["streamerMode", "Advanced Visuals"], ["analyzeBtn", "Analyze Button"], ["localBtn", "Local Engines Btn"]
 ];
 
 const STREAMER_TARGET_LIST = [
@@ -683,11 +683,11 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                                 ${swRow("Auto-Skill", "autoSkill", s)}
                                 ${kvRow("Auto-Skill Elo", "autoSkillAvg", `<span>${s.autoSkillMin} – <b>${s.autoSkillAvg}</b> – ${s.autoSkillMax}</span>`)}
                                 ${swRow("Evaluation Bar", "showEvalBar", s)}
-                                ${kvRow("Toggle UI Key", "uiKeybind", `<span class="cpv-kbd">${escapeHtml(s.uiKeybind || "Alt+H")}</span>`)}
-                                ${swRow("Streamer Mode", "streamerMode", s)}
+                                ${swRow("Advanced Visuals", "streamerMode", s)}
                                 ${selRow("Privacy Style", "streamerStyle", s)}
                                 ${selRow("Realistic Mouse", "streamerMousePreset", s)}
                                 ${swRow("Hide Overlays", "streamerHideOverlays", s)}
+                                ${kvRow("Toggle UI Key", "uiKeybind", `<span class="cpv-kbd">${escapeHtml(s.uiKeybind || "Alt+H")}</span>`)}
                                 ${swRow("Move Audio (TTS)", "moveAudio", s)}
                                 ${selRow("Speak Mode", "moveAudioMode", s)}
                                 ${selRow("Audio Style", "moveAudioStyle", s)}
@@ -1044,7 +1044,7 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                         <div class="cpv-grade-grid">${gradesHtml}</div>
                     </div>
                     <div class="cpv-card">
-                        <div class="cpv-section-h">Streamer Panic Hide Targets</div>
+                        <div class="cpv-section-h">Advanced Visuals Hide Targets</div>
                         <div class="cpv-chip-grid">${stTargetsHtml}</div>
                     </div>
                     <div class="cpv-card">

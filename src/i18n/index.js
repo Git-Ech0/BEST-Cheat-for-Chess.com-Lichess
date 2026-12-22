@@ -66,10 +66,6 @@ function applyLanguage() {
     if (btnUK && btnUK.textContent !== t("pressKey")) {
         btnUK.textContent = (!settings.uiKeybind || settings.uiKeybind === "None") ? t("none") : settings.uiKeybind;
     }
-    const btnSTK = sh.getElementById("btnStreamerToggleKey");
-    if (btnSTK && btnSTK.textContent !== t("pressKey")) {
-        btnSTK.textContent = (!settings.uiKeybind || settings.uiKeybind === "None") ? t("none") : settings.uiKeybind;
-    }
     if (state.ui?.langModalOv?.style.display === "flex") renderLangList();
     if (state.ui?.gradeVariantsModalOv?.style.display === "flex" && typeof state._renderGradeVariantsModal === "function") state._renderGradeVariantsModal();
     if (typeof state._updateGradeVariantsBtn === "function") state._updateGradeVariantsBtn();

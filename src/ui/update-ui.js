@@ -293,8 +293,6 @@ function syncAllUI() {
     if (btnMK) btnMK.textContent = (!settings.moveKeybind || settings.moveKeybind === "None") ? t("none") : settings.moveKeybind;
     const btnUK = g("btnUiKeybind");
     if (btnUK) btnUK.textContent = (!settings.uiKeybind || settings.uiKeybind === "None") ? t("none") : settings.uiKeybind;
-    const btnSTK = g("btnStreamerToggleKey");
-    if (btnSTK) btnSTK.textContent = (!settings.uiKeybind || settings.uiKeybind === "None") ? t("none") : settings.uiKeybind;
 
     // Show/hide move keybind row
     const rowMK = g("rowMoveKeybind");

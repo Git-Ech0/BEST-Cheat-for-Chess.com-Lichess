@@ -855,7 +855,6 @@ function bindMainControls(shadow) {
         if (key === "pzMoveKeybind" && state.ui.btnPzMoveKeybind) state.ui.btnPzMoveKeybind.innerText = lbl;
         if (key === "uiKeybind") {
             if (state.ui.btnUiKeybind) state.ui.btnUiKeybind.innerText = lbl;
-            if (state.ui.btnStreamerToggleKey) state.ui.btnStreamerToggleKey.innerText = lbl;
         }
     };
     const bindKeyButton = (btn, key) => {
@@ -890,7 +889,6 @@ function bindMainControls(shadow) {
     bindKeyButton(state.ui.btnMoveKeybind, "moveKeybind");
     bindKeyButton(state.ui.btnPzMoveKeybind, "pzMoveKeybind");
     bindKeyButton(state.ui.btnUiKeybind, "uiKeybind");
-    bindKeyButton(state.ui.btnStreamerToggleKey, "uiKeybind");
 
     if (state.ui.chkPzMove) state.ui.chkPzMove.onchange = (e) => {
         saveSetting("pzAutoMove", e.target.checked);

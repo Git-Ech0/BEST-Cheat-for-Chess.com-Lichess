@@ -84,9 +84,6 @@ function bindAdvancedUi(shadow) {
     };
     const openHideUiModal = (tab = "general") => {
         openModalOv(state.ui.hideItemsModalOv, () => {
-            if (state.ui.btnStreamerToggleKey) {
-                state.ui.btnStreamerToggleKey.textContent = (!settings.uiKeybind || settings.uiKeybind === "None") ? t("none") : settings.uiKeybind;
-            }
             switchHideModalTab(tab);
         });
     };
