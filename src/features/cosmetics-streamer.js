@@ -181,6 +181,10 @@ function applyStreamerMode() {
         }
     ` : "";
     const css = `${hideRules}
+        [data-sf-flag-hidden="1"],
+        [data-sf-hidden="1"] {
+            display: none !important;
+        }
         [data-sf-unblur="1"], .sf-fake-title, .sf-fake-flair, .sf-fake-flag {
             filter: none !important;
             opacity: 1 !important;
@@ -192,11 +196,15 @@ function applyStreamerMode() {
             width: 16px !important;
             height: 12px !important;
             margin: 0 4px !important;
-            border-radius: 1.5px !important;
+            border-radius: 2px !important;
             object-fit: cover !important;
             vertical-align: -1px !important;
             flex-shrink: 0 !important;
             box-shadow: 0 0 0 1px rgba(0,0,0,0.28) !important;
+        }
+        .cc-user-block-component img.sf-fake-flag {
+            margin: 0 !important;
+            vertical-align: middle !important;
         }
     `;
     const target = document.head || document.documentElement;
@@ -226,7 +234,7 @@ function clearStreamerIdentity() {
     document.querySelectorAll(".sf-fake-flag").forEach(el => el.remove());
     document.querySelectorAll("[data-sf-flag-hidden]").forEach(el => {
         delete el.dataset.sfFlagHidden;
-        el.style.display = "";
+        el.style.removeProperty("display");
     });
 }
 
@@ -263,7 +271,7 @@ function applyStreamerIdentity(fakeName, fakeCountry) {
         document.querySelectorAll(".sf-fake-flag").forEach(el => el.remove());
         document.querySelectorAll("[data-sf-flag-hidden]").forEach(el => {
             delete el.dataset.sfFlagHidden;
-            el.style.display = "";
+            el.style.removeProperty("display");
         });
     }
 
@@ -320,7 +328,7 @@ function applyStreamerIdentity(fakeName, fakeCountry) {
             ruser.querySelectorAll(".uflair, img.flag, .country-flag").forEach(el => {
                 if (!el.classList.contains("sf-fake-flag")) {
                     el.dataset.sfFlagHidden = "1";
-                    el.style.display = "none";
+                    el.style.setProperty("display", "none", "important");
                 }
             });
             const a = ruser.querySelector("a.user-link");
@@ -352,7 +360,7 @@ function applyStreamerIdentity(fakeName, fakeCountry) {
             box.querySelectorAll('[data-user-block-part="flag"], .cc-country-flag-component, .country-flags-component').forEach(el => {
                 if (!el.classList.contains("sf-fake-flag")) {
                     el.dataset.sfFlagHidden = "1";
-                    el.style.display = "none";
+                    el.style.setProperty("display", "none", "important");
                     if (!anchor) anchor = el;
                 }
             });
@@ -366,7 +374,7 @@ function clearCosmetics() {
     document.querySelectorAll(".sf-fake-title, .sf-fake-title-space, .sf-fake-flair, #sf-cosmetic-styles").forEach(el => el.remove());
     document.querySelectorAll("[data-sf-hidden]").forEach(el => {
         delete el.dataset.sfHidden;
-        el.style.display = "";
+        el.style.removeProperty("display");
     });
     document.querySelectorAll("[data-sf-patron]").forEach(el => {
         delete el.dataset.sfPatron;
@@ -410,7 +418,7 @@ function applyCosmetics() {
         document.querySelectorAll(".sf-fake-title, .sf-fake-title-space, .sf-fake-flair").forEach(el => el.remove());
         document.querySelectorAll("[data-sf-hidden]").forEach(el => {
             delete el.dataset.sfHidden;
-            el.style.display = "";
+            el.style.removeProperty("display");
         });
         document.querySelectorAll("[data-sf-patron]").forEach(el => {
             delete el.dataset.sfPatron;
@@ -438,7 +446,7 @@ function applyCosmetics() {
             if (title !== "off") {
                 link.querySelectorAll(".utitle:not(.sf-fake-title)").forEach(el => {
                     el.dataset.sfHidden = "1";
-                    el.style.display = "none";
+                    el.style.setProperty("display", "none", "important");
                 });
                 let tEl = link.querySelector(".sf-fake-title");
                 if (!tEl) {
@@ -455,7 +463,7 @@ function applyCosmetics() {
                 link.querySelectorAll(".sf-fake-title, .sf-fake-title-space").forEach(el => el.remove());
                 link.querySelectorAll("[data-sf-hidden]").forEach(el => {
                     delete el.dataset.sfHidden;
-                    el.style.display = "";
+                    el.style.removeProperty("display");
                 });
             }
         }
@@ -492,7 +500,7 @@ function applyCosmetics() {
         if (title !== "off") {
             block.querySelectorAll(".cc-user-title-component:not(.sf-fake-title)").forEach(el => {
                 el.dataset.sfHidden = "1";
-                el.style.display = "none";
+                el.style.setProperty("display", "none", "important");
             });
             let tEl = block.querySelector(".sf-fake-title");
             if (!tEl) {
@@ -506,7 +514,7 @@ function applyCosmetics() {
             block.querySelectorAll(".sf-fake-title").forEach(el => el.remove());
             block.querySelectorAll("[data-sf-hidden]").forEach(el => {
                 delete el.dataset.sfHidden;
-                el.style.display = "";
+                el.style.removeProperty("display");
             });
         }
 

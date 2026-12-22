@@ -1153,6 +1153,11 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 </div>
                 <div id="lblConfigStatus" style="display:none; font-size:10.5px; line-height:1.3;"></div>
             </div>
+
+            <div class="row" style="margin-top:auto;">
+                <label data-i18n="hidePanelItemsLbl">Hide Panel Items</label>
+                <button type="button" id="btnHidePanelItems" class="btn-action-secondary" style="width:150px; height:28px; font-size:11px;">Customize (0 hidden)</button>
+            </div>
             </div>
 
             <div class="modal-col">
@@ -1285,21 +1290,18 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     </select>
                 </div>
                 <div class="row" id="rowStreamerName">
-                    <label>Display Name (Visual Only)</label>
-                    <input type="text" id="inpStreamerName" maxlength="32" placeholder="Keep real name..." value="${escapeHtml(settings.streamerFakeName || "")}" style="width:150px; font-size:11px; height:26px;">
+                    <label style="white-space:nowrap;">Fake Name (Visual Only)</label>
+                    <input type="text" id="inpStreamerName" maxlength="32" placeholder="Keep real name..." value="${escapeHtml(settings.streamerFakeName || "")}" style="width:146px; flex-shrink:0; font-size:11px; height:26px;">
                 </div>
                 <div class="row" id="rowStreamerCountry">
-                    <label>Country Flag (Visual Only)</label>
-                    <select id="selStreamerCountry" style="width:150px; font-size:11.5px;">
+                    <label style="white-space:nowrap;">Fake Flag (Visual Only)</label>
+                    <select id="selStreamerCountry" style="width:146px; flex-shrink:0; font-size:11.5px;">
                         ${STREAMER_COUNTRIES.map(c => `<option value="${escapeHtml(c.code)}" ${(settings.streamerFakeCountry||"off")===c.code?"selected":""}>${escapeHtml(c.label)}</option>`).join("")}
                     </select>
                 </div>
             </div>
 
-            <div style="display:flex; gap:8px; align-items:center;">
-                <button type="button" id="btnHidePanelItems" class="btn-action-secondary" data-i18n-title="hidePanelItemsLbl" title="Hide Panel Items" style="flex:1; width:auto; height:30px; font-size:11px;">Customize (0 hidden)</button>
-                <button id="btnReset" class="btn-action-secondary" data-i18n-title="reset" data-i18n="resetSettings" style="flex:1; width:auto; height:30px; font-size:11px; color:#f85149 !important; border-color:rgba(248,81,73,0.3) !important;">Reset Settings</button>
-            </div>
+            <button id="btnReset" class="btn-action-secondary" data-i18n-title="reset" data-i18n="resetSettings" style="margin-top:auto; color:#f85149 !important; border-color:rgba(248,81,73,0.3) !important;">Reset Settings</button>
             </div>
         </div>
     </div>
