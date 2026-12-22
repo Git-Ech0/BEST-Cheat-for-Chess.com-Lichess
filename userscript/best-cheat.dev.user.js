@@ -109,32 +109,16 @@
         }
     };
 
-    const runChunk = (code) => {
-        const fn = new Function(
-            "GM_getResourceText",
-            "GM_getValue",
-            "GM_setValue",
-            "GM_xmlhttpRequest",
-            "GM_info",
-            "GM",
-            "unsafeWindow",
-            code
-        );
-        fn(
-            typeof GM_getResourceText === "function" ? GM_getResourceText : undefined,
-            typeof GM_getValue === "function" ? GM_getValue : undefined,
-            typeof GM_setValue === "function" ? GM_setValue : undefined,
-            typeof GM_xmlhttpRequest === "function" ? GM_xmlhttpRequest : undefined,
-            typeof GM_info !== "undefined" ? GM_info : undefined,
-            typeof GM !== "undefined" ? GM : undefined,
-            typeof unsafeWindow !== "undefined" ? unsafeWindow : window
-        );
-    };
-
     Promise.all(CHUNKS.map(loadChunk))
         .then((sources) => {
-            for (const code of sources) runChunk(code);
-            const reg = (typeof globalThis !== "undefined" ? globalThis : window).__BEST_CHESS_MODULES__;
+            // Direct eval stays inside Tampermonkey's sandbox (matching @require),
+            // whereas `new Function` escapes to the page realm / unsafeWindow.
+            for (let i = 0; i < sources.length; i++) {
+                eval(`${sources[i]}\n//# sourceURL=bestchess-${CHUNKS[i]}`);
+            }
+            const reg =
+                (typeof globalThis !== "undefined" ? globalThis.__BEST_CHESS_MODULES__ : undefined) ||
+                (typeof window !== "undefined" ? window.__BEST_CHESS_MODULES__ : undefined);
             if (!reg) {
                 console.error("[BestChess LIVE] Module registry missing after loading chunks.");
                 return;
