@@ -782,9 +782,9 @@ test("SimCursor single-color calculation plans stay plain right-click and scale 
   settings.localPerfPreset = "low";
   assert.equal(SimCursor.getPerfProfile().maxMarkings, 0);
   settings.localPerfPreset = "standard";
-  assert.equal(SimCursor.getPerfProfile().maxMarkings, 4);
+  assert.equal(SimCursor.getPerfProfile().maxMarkings, 6);
   settings.localPerfPreset = "high";
-  assert.equal(SimCursor.getPerfProfile().maxMarkings, 8);
+  assert.equal(SimCursor.getPerfProfile().maxMarkings, 12);
 
   const fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
   state.lastSentFEN = fen;
@@ -792,20 +792,49 @@ test("SimCursor single-color calculation plans stay plain right-click and scale 
   state.plannedPV = ["e7e5", "g1f3", "b8c6", "f1b5"];
   const cands = [{ move: "e7e5" }, { move: "c7c5" }, { move: "e7e6" }];
 
+  const seenSigs = new Set();
   for (let i = 0; i < 6; i++) {
     const plan = SimCursor._buildMarkingPlan("e7e5", cands, 4000);
     assert.ok(plan.length >= 2, "our-turn calculation plan should draw multi-step lines");
+    assert.ok(plan.some((s) => s.fromSq === "e7" && s.toSq === "e5"), "our-turn plan must anchor to bestMove e7e5");
+    seenSigs.add(plan.map((s) => `${s.fromSq}>${s.toSq}`).join(","));
     for (const step of plan) {
       assert.equal(step.mods.shiftKey, false, "must stay single-color (no Shift red)");
       assert.equal(step.mods.altKey, false, "must stay single-color (no Alt blue)");
     }
   }
+  assert.ok(seenSigs.size >= 4, "repeated calculation passes should explore varied non-repeating lines");
+
   const oppPlan = SimCursor._buildOppMarkingPlan(fen);
   assert.ok(oppPlan.length >= 2, "opp-turn plan should draw multi-step calculation/doodle");
   for (const step of oppPlan) {
     assert.equal(step.mods.shiftKey, false);
     assert.equal(step.mods.altKey, false);
   }
+});
+
+test("Humanized Mode detects mate-in-1 directly via ChessMini and snaps quickly even without engine mate tag", () => {
+  const sb = createTestSandbox({ pathname: "/game1234" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { isCheckmateMove, computeHumanTiming } = sb.reg.require("analysis/human-gradient.js");
+
+  // Fool's mate position: Black plays Qh4#
+  const mateFen = "rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3";
+  assert.equal(isCheckmateMove("rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2", "d8h4"), true);
+  assert.equal(isCheckmateMove(mateFen, "a2a3"), false);
+
+  settings.humanMode = true;
+  settings.autoTimeMgmt = true;
+  state.analysisStartTime = 1000;
+  const fenPre = "rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2";
+  // Simulate a Maia-3 / mis-signed cloud object that omits type:"mate"
+  const fakeObj = { type: "cp", rawVal: 900, cpMover: 900 };
+  const feat = { isCapture: false, isRecapture: false, givesCheck: true, isFreeCapture: false, capVal: 0, isEndgamePawnPush: false, piece: "q" };
+  const ctx = { wasOurThreatSetup: false, oppCreatedThreat: false, moveSaliency: 0.7, expectationScore: 0.5, suddenReversal: false, forcedCheckTension: false };
+  const tr = { fen: fenPre, ply: 3, legalCount: 25, paceMs: 5200, hasClock: true, matPhase: 0, openingFactor: 0.8, isScramble: false };
+  const ms = computeHumanTiming("d8h4", fakeObj, feat, {}, { sharpness: 0.5, entropy: 0.5, gap12: 200, extRatio: 1.0, cliffType: "FORCED_ONLY" }, {}, {}, ctx, tr, 300000, 0, 0);
+  assert.ok(ms <= 520, `obvious mate-in-1 must snap fast, got ${ms}ms`);
+  assert.match(state.lastTelemetryTag, /^SNAP-M1\*?$/);
 });
 
 test("getCdnMirrorUrls provides multi-edge jsDelivr + unpkg mirrors for ort-wasm-simd-threaded.mjs", () => {

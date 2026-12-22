@@ -4,6 +4,7 @@ const { CONFIG, _pageWin, isCgSite, isPuzzlePage, isSimMouseOn, isSilentOn, getA
 const { fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { readRawClocks } = require("../analysis/clocks.js");
+const seeCapture = (...args) => require("../engines/grader.js").seeCapture(...args);
 const { isOverlayHidden } = require("../features/cosmetics-streamer.js");
 const { MouseMods, getEffectiveMouseSettings } = require("../features/studio-mods.js");
 const { isActiveGameInProgress } = require("./visual-manager.js");
@@ -51,6 +52,10 @@ const SimCursor = {
     _nextMarkAt: 0,
     _nextOppMarkAt: 0,
     _markBranchIdx: 0,
+    _oppBranchIdx: 0,
+    _recentPlanSigs: [],
+    _lastPlanFen: "",
+    _lastPlanPassCount: 0,
     _lastMoveEndAt: 0,
     _lastEvtPt: null,
     _vx: 0,
@@ -99,7 +104,7 @@ const SimCursor = {
                 tremorGain: 1.15,
                 dualTremor: true,
                 signalNoise: 0.45,
-                maxMarkings: 8,
+                maxMarkings: 12,
                 allowCuriosity: true,
                 idleScale: 0.9,
                 trailStepScale: 0.85
@@ -113,7 +118,7 @@ const SimCursor = {
             tremorGain: 1.0,
             dualTremor: true,
             signalNoise: 0.30,
-            maxMarkings: 4,
+            maxMarkings: 6,
             allowCuriosity: true,
             idleScale: 1.0,
             trailStepScale: 1.0
@@ -173,6 +178,10 @@ const SimCursor = {
         SimCursor._nextMarkAt = 0;
         SimCursor._nextOppMarkAt = 0;
         SimCursor._markBranchIdx = 0;
+        SimCursor._oppBranchIdx = 0;
+        SimCursor._recentPlanSigs = [];
+        SimCursor._lastPlanFen = "";
+        SimCursor._lastPlanPassCount = 0;
     },
 
     // Returns the continuous live cursor position; NEVER teleports back to real mouse mid-session.
@@ -649,11 +658,148 @@ const SimCursor = {
         return hits.sort((a, b) => b.val - a.val);
     },
 
-    _mkStep: (fromSq, toSq, fast = false) => ({
+    _pieceAttackers: (b64, sq, byWhite) => {
+        if (!b64 || !sq || sq.length < 2) return [];
+        const tr = 8 - parseInt(sq[1], 10), tf = sq.charCodeAt(0) - 97;
+        if (tr < 0 || tr > 7 || tf < 0 || tf > 7) return [];
+        const pVals = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 10 };
+        const isSide = (ch) => ch !== "." && (byWhite ? ch === ch.toUpperCase() : ch === ch.toLowerCase());
+        const out = [];
+        const addSq = (rr, ff, expectTypes) => {
+            if (rr < 0 || rr > 7 || ff < 0 || ff > 7) return false;
+            const c = b64[rr * 8 + ff];
+            if (c !== ".") {
+                if (isSide(c) && expectTypes.includes(c.toLowerCase())) {
+                    out.push({ sq: SimCursor._sqIdxToName(rr * 8 + ff), val: pVals[c.toLowerCase()] || 1, piece: c.toLowerCase() });
+                }
+                return true;
+            }
+            return false;
+        };
+        const pRow = byWhite ? tr + 1 : tr - 1;
+        addSq(pRow, tf - 1, ["p"]);
+        addSq(pRow, tf + 1, ["p"]);
+        for (const [dr, df] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) addSq(tr + dr, tf + df, ["n"]);
+        for (let dr = -1; dr <= 1; dr++) for (let df = -1; df <= 1; df++) if (dr || df) addSq(tr + dr, tf + df, ["k"]);
+        for (const [dr, df] of [[-1,-1],[-1,1],[1,-1],[1,1]]) {
+            let rr = tr + dr, ff = tf + df;
+            while (rr >= 0 && rr <= 7 && ff >= 0 && ff <= 7) {
+                if (addSq(rr, ff, ["b", "q"])) break;
+                rr += dr; ff += df;
+            }
+        }
+        for (const [dr, df] of [[-1,0],[1,0],[0,-1],[0,1]]) {
+            let rr = tr + dr, ff = tf + df;
+            while (rr >= 0 && rr <= 7 && ff >= 0 && ff <= 7) {
+                if (addSq(rr, ff, ["r", "q"])) break;
+                rr += dr; ff += df;
+            }
+        }
+        return out.sort((a, b) => a.val - b.val);
+    },
+
+    _discoveredTargetsFromMove: (b64Before, b64After, fromSq, enemyIsWhite) => {
+        if (!b64Before || !b64After || !fromSq || fromSq.length < 2) return [];
+        const r0 = 8 - parseInt(fromSq[1], 10), f0 = fromSq.charCodeAt(0) - 97;
+        if (r0 < 0 || r0 > 7 || f0 < 0 || f0 > 7) return [];
+        const isFriendly = (ch) => ch !== "." && (enemyIsWhite ? ch === ch.toLowerCase() : ch === ch.toUpperCase());
+        const isEnemy = (ch) => ch !== "." && (enemyIsWhite ? ch === ch.toUpperCase() : ch === ch.toLowerCase());
+        const pVals = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 10 };
+        const found = [];
+        for (const [dr, df, sliders] of [
+            [-1,-1,["b","q"]], [-1,1,["b","q"]], [1,-1,["b","q"]], [1,1,["b","q"]],
+            [-1,0,["r","q"]], [1,0,["r","q"]], [0,-1,["r","q"]], [0,1,["r","q"]]
+        ]) {
+            let br = r0 - dr, bf = f0 - df, sliderSq = null;
+            while (br >= 0 && br <= 7 && bf >= 0 && bf <= 7) {
+                const c = b64After[br * 8 + bf];
+                if (c !== ".") {
+                    if (isFriendly(c) && sliders.includes(c.toLowerCase())) sliderSq = SimCursor._sqIdxToName(br * 8 + bf);
+                    break;
+                }
+                br -= dr; bf -= df;
+            }
+            if (!sliderSq) continue;
+            let fr = r0 + dr, ff = f0 + df;
+            while (fr >= 0 && fr <= 7 && ff >= 0 && ff <= 7) {
+                const c = b64After[fr * 8 + ff];
+                if (c !== ".") {
+                    if (isEnemy(c)) found.push({ fromSq: sliderSq, toSq: SimCursor._sqIdxToName(fr * 8 + ff), val: pVals[c.toLowerCase()] || 1 });
+                    break;
+                }
+                fr += dr; ff += df;
+            }
+        }
+        return found.sort((a, b) => b.val - a.val);
+    },
+
+    _scoreTacticalMove: (cm, mv, targetSq = null) => {
+        const pVals = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+        const isW = cm.turn === "w";
+        const capCh = cm.b[mv.toIdx];
+        const isEp = mv.piece === "p" && mv.toIdx === cm.ep && capCh === ".";
+        const capV = isEp ? 1 : (capCh !== "." ? (pVals[capCh.toLowerCase()] || 0) : 0);
+        const pcV = pVals[mv.piece] || 0;
+        let sc = 0;
+        if (targetSq && mv.to === targetSq) sc += 42;
+        if (capV > 0) sc += 28 + capV * 5;
+        if (mv.piece === "k" && Math.abs((mv.toIdx % 8) - mv.fromF) === 2) sc += 20;
+        if (["d4","e4","d5","e5"].includes(mv.to)) sc += 11;
+        else if (["c4","f4","c5","f5","c3","f3","c6","f6"].includes(mv.to)) sc += 7;
+        if (mv.piece === "n" || mv.piece === "b") {
+            const backR = isW ? 7 : 0;
+            if (mv.fromR === backR) sc += 9;
+        }
+        if (mv.promotion) sc += 45;
+        try {
+            const simB = cm.applySim(mv);
+            const oppKIdx = simB.indexOf(isW ? "k" : "K");
+            if (oppKIdx >= 0) {
+                const oppK = cm.sqName(oppKIdx);
+                const chks = SimCursor._pieceAttackers(simB, oppK, isW);
+                if (chks.length) {
+                    sc += 34;
+                    const cmNext = new ChessMini(cm.fen());
+                    cmNext.commitMove(mv);
+                    if (cmNext.genLegalMoves().length === 0) sc += 250;
+                }
+            }
+            const loss = seeCapture(simB, mv.toIdx, !isW);
+            const net = capV - loss;
+            if (pcV >= 3 && net <= -2) sc -= (pcV * 14 + 20);
+            else if (capV === 0 && loss >= 1 && pcV >= 1) sc -= (pcV * 9 + 12);
+            const hits = SimCursor._pieceAttackedTargets(simB, mv.to, isW);
+            if (hits.length >= 2) sc += 18;
+            else if (hits.length === 1 && hits[0].val >= 5) sc += 12;
+        } catch (_) {}
+        return sc;
+    },
+
+    _pickBestSaneMoves: (cm, targetSq = null, limit = 4) => {
+        const legals = cm.genLegalMoves();
+        if (!legals.length) return [];
+        const scored = legals.map(m => ({ m, uci: m.from + m.to + (m.promotion || ""), sc: SimCursor._scoreTacticalMove(cm, m, targetSq) }))
+            .sort((a, b) => b.sc - a.sc);
+        const topSc = scored[0].sc;
+        return scored.filter(x => x.sc >= Math.max(-15, topSc - 55)).slice(0, limit);
+    },
+
+    _rememberPlanSig: (sig) => {
+        if (!Array.isArray(SimCursor._recentPlanSigs)) SimCursor._recentPlanSigs = [];
+        SimCursor._recentPlanSigs.push(sig);
+        if (SimCursor._recentPlanSigs.length > 8) SimCursor._recentPlanSigs.shift();
+    },
+
+    _mkStep: (fromSq, toSq, fast = false, branchBreak = false) => ({
         fromSq,
         toSq,
+        branchBreak,
         mods: SimCursor._plainMarkMods(),
-        dwellMs: Math.round(SimCursor._clamp(SimCursor._logNorm(fast ? 52 : 70, 0.28), 34, 120))
+        dwellMs: Math.round(SimCursor._clamp(
+            SimCursor._logNorm(fromSq === toSq ? (fast ? 82 : 108) : (fast ? 96 : 128), 0.26),
+            55,
+            230
+        ))
     }),
 
     _buildMarkingPlan: (bestMove, candidates, remMs) => {
@@ -661,87 +807,217 @@ const SimCursor = {
         if (perf.maxMarkings <= 0 || !bestMove || bestMove.length < 4) return [];
         const plan = [];
         const seen = new Set();
-        const pushUnique = (fromSq, toSq, fast = false) => {
-            if (!fromSq || !toSq || fromSq.length !== 2 || toSq.length !== 2) return;
+        const maxSteps = remMs >= 3800
+            ? perf.maxMarkings
+            : (remMs >= 2400 ? Math.min(perf.maxMarkings, Math.max(4, perf.maxMarkings - 2)) : (remMs >= 1450 ? Math.min(perf.maxMarkings, 4) : 2));
+        const fast = remMs < 2500;
+        const pushUnique = (fromSq, toSq, branchBreak = false) => {
+            if (!fromSq || !toSq || fromSq.length !== 2 || toSq.length !== 2) return false;
             const k = `${fromSq}>${toSq}`;
-            if (seen.has(k) || plan.length >= perf.maxMarkings) return;
+            if (seen.has(k) || plan.length >= maxSteps) return false;
             seen.add(k);
-            plan.push(SimCursor._mkStep(fromSq, toSq, fast));
+            plan.push(SimCursor._mkStep(fromSq, toSq, fast, branchBreak));
+            return true;
         };
 
         const fenNow = state.lastSentFEN || state.lastSeenFEN || "";
         const side = (fenNow.split(" ")[1] || "w");
+        const bmFrom = bestMove.slice(0, 2), bmTo = bestMove.slice(2, 4);
         const cands = Array.isArray(candidates) ? candidates.filter(c => c?.move && c.move.length >= 4) : [];
         const pv = Array.isArray(state.currentPV) ? state.currentPV.filter(m => typeof m === "string" && m.length >= 4) : [];
         const oppSq = (state.oppLastTo && state.oppLastTo.length === 2) ? state.oppLastTo : null;
-        const maxSteps = remMs >= 3000 ? perf.maxMarkings : (remMs >= 1700 ? Math.min(perf.maxMarkings, 5) : (remMs >= 1050 ? Math.min(perf.maxMarkings, 3) : 2));
-        const fast = remMs < 2200;
-        const branchIdx = SimCursor._markBranchIdx = (SimCursor._markBranchIdx || 0) + 1;
 
-        // Rotate calculation styles — ALL single-color (plain right-click, no Shift/Alt).
-        const mode = (branchIdx % 4 === 0 && pv.length < 2) ? 2 : (branchIdx % 4);
-        if (mode === 0 && pv.length >= 2) {
-            // Full chained PV calculation (our move -> opp reply -> follow-up -> counter)
-            const pvCap = Math.min(maxSteps, Math.min(pv.length, 5));
-            for (let i = 0; i < pvCap; i++) pushUnique(pv[i].slice(0, 2), pv[i].slice(2, 4), fast);
-            const endSq = pv[Math.min(pvCap - 1, pv.length - 1)]?.slice(2, 4);
-            if (endSq && plan.length < maxSteps) pushUnique(endSq, endSq, fast);
-        } else if (mode === 1 && cands.length >= 2) {
-            // Compare top candidate ideas and trace each candidate's immediate post-move target
-            const altIdx = Math.min(cands.length - 1, 1 + (branchIdx % Math.max(1, Math.min(3, cands.length - 1))));
-            const chosenCands = [cands[altIdx], cands[0], ...cands.slice(1, 4)].filter(Boolean);
-            for (const c of chosenCands) {
-                if (plan.length >= maxSteps) break;
-                pushUnique(c.move.slice(0, 2), c.move.slice(2, 4), fast);
-                if (fenNow && plan.length < maxSteps) {
+        if (fenNow !== SimCursor._lastPlanFen) {
+            SimCursor._lastPlanFen = fenNow;
+            SimCursor._lastPlanPassCount = 0;
+        }
+        const passNum = SimCursor._lastPlanPassCount++;
+
+        // Always anchor cleanly to bestMove when time is tight so we never draw an irrelevant move right before playing!
+        if (remMs < 1550) {
+            pushUnique(bmFrom, bmTo);
+            if (pv[1] && plan.length < maxSteps) pushUnique(pv[1].slice(0, 2), pv[1].slice(2, 4));
+            if (plan.length < maxSteps) pushUnique(bmTo, bmTo);
+            return plan.slice(0, maxSteps);
+        }
+
+        const buildExchange = (fen, moveUci, outSteps, isBreak = false) => {
+            let cm;
+            try { cm = new ChessMini(fen); } catch (_) { return; }
+            const toSq = moveUci.slice(2, 4);
+            const fromSq = moveUci.slice(0, 2);
+            if (!cm.moveUCI(moveUci)) return;
+            outSteps.push([fromSq, toSq, isBreak]);
+            const nextSide = cm.turn;
+            const oppReplies = SimCursor._pickBestSaneMoves(cm, toSq, 2);
+            if (oppReplies.length) {
+                const r0 = oppReplies[0];
+                outSteps.push([r0.m.from, r0.m.to, false]);
+                try {
+                    const cm2 = new ChessMini(cm.fen());
+                    cm2.commitMove(r0.m);
+                    const ourRecaps = SimCursor._pickBestSaneMoves(cm2, r0.m.to, 2);
+                    if (ourRecaps.length) {
+                        outSteps.push([ourRecaps[0].m.from, ourRecaps[0].m.to, false]);
+                        const cm3 = new ChessMini(cm2.fen());
+                        cm3.commitMove(ourRecaps[0].m);
+                        const hits = SimCursor._pieceAttackedTargets(cm3.b, ourRecaps[0].m.to, nextSide === "w").slice(0, 2);
+                        for (const h of hits) outSteps.push([ourRecaps[0].m.to, h.sq, false]);
+                    }
+                } catch (_) {}
+            }
+        };
+
+        const appendMode = (mode) => {
+            const buf = [];
+            if (mode === "pv_chain") {
+                const srcPv = (pv.length >= 2 && pv[0].slice(0, 4) === bestMove.slice(0, 4)) ? pv : [bestMove, ...pv.filter(m => m.slice(0, 4) !== bestMove.slice(0, 4))];
+                const cap = Math.min(maxSteps, Math.min(srcPv.length, 6));
+                for (let i = 0; i < cap; i++) buf.push([srcPv[i].slice(0, 2), srcPv[i].slice(2, 4), false]);
+                // Extend short PV legally with best tactical follow-up
+                if (fenNow && buf.length < maxSteps - 1) {
                     try {
                         const cm = new ChessMini(fenNow);
-                        if (cm.moveUCI(c.move)) {
-                            const hits = SimCursor._pieceAttackedTargets(cm.b, c.move.slice(2, 4), side !== "w");
-                            if (hits.length) pushUnique(c.move.slice(2, 4), hits[0].sq, fast);
-                            else if (Math.random() < 0.45) pushUnique(c.move.slice(2, 4), c.move.slice(2, 4), fast);
+                        let lastTo = null;
+                        for (let i = 0; i < cap; i++) {
+                            if (!cm.moveUCI(srcPv[i])) break;
+                            lastTo = srcPv[i].slice(2, 4);
+                        }
+                        for (let extra = 0; extra < 2 && buf.length < maxSteps - 1; extra++) {
+                            const bestNext = SimCursor._pickBestSaneMoves(cm, lastTo, 1)[0];
+                            if (!bestNext) break;
+                            buf.push([bestNext.m.from, bestNext.m.to, false]);
+                            lastTo = bestNext.m.to;
+                            cm.commitMove(bestNext.m);
+                        }
+                        if (lastTo) buf.push([lastTo, lastTo, false]);
+                    } catch (_) {}
+                }
+            } else if (mode === "candidate_duel") {
+                // Compare #2/#3 real candidates + opponent refutation, then visibly anchor back to bestMove!
+                const alts = cands.filter(c => c.move.slice(0, 4) !== bestMove.slice(0, 4)).slice(0, 2);
+                for (const alt of alts) {
+                    buildExchange(fenNow, alt.move, buf, buf.length > 0);
+                    if (buf.length >= Math.max(2, maxSteps - 3)) break;
+                }
+                buf.push([bmFrom, bmTo, buf.length > 0]);
+                if (pv[1] && pv[0]?.slice(0, 4) === bestMove.slice(0, 4)) buf.push([pv[1].slice(0, 2), pv[1].slice(2, 4), false]);
+                if (pv[2] && pv[0]?.slice(0, 4) === bestMove.slice(0, 4)) buf.push([pv[2].slice(0, 2), pv[2].slice(2, 4), false]);
+                buf.push([bmTo, bmTo, false]);
+            } else if (mode === "capture_exchange") {
+                buildExchange(fenNow, bestMove, buf, false);
+                if (fenNow) {
+                    try {
+                        const cm = new ChessMini(fenNow);
+                        if (cm.moveUCI(bestMove)) {
+                            const defMe = SimCursor._pieceAttackers(cm.b, bmTo, side === "w").slice(0, 2);
+                            const atkOpp = SimCursor._pieceAttackers(cm.b, bmTo, side !== "w").slice(0, 2);
+                            for (const a of atkOpp) buf.push([a.sq, bmTo, true]);
+                            for (const d of defMe) buf.push([d.sq, bmTo, false]);
                         }
                     } catch (_) {}
                 }
-            }
-        } else if (mode === 2 && fenNow) {
-            // Post-move tactical threat, fork & battery scan via ChessMini
-            const srcMove = (cands[1]?.move && Math.random() < 0.35) ? cands[1].move : bestMove;
-            pushUnique(srcMove.slice(0, 2), srcMove.slice(2, 4), fast);
-            try {
-                const cm = new ChessMini(fenNow);
-                if (cm.moveUCI(srcMove)) {
-                    const targets = SimCursor._pieceAttackedTargets(cm.b, srcMove.slice(2, 4), side !== "w").slice(0, 3);
-                    for (const t of targets) {
-                        if (plan.length >= maxSteps) break;
-                        pushUnique(srcMove.slice(2, 4), t.sq, fast);
+                buf.push([bmTo, bmTo, false]);
+            } else if (mode === "fork_discovered") {
+                buf.push([bmFrom, bmTo, false]);
+                if (fenNow) {
+                    try {
+                        const cm0 = new ChessMini(fenNow);
+                        const bBefore = cm0.b.slice();
+                        if (cm0.moveUCI(bestMove)) {
+                            const direct = SimCursor._pieceAttackedTargets(cm0.b, bmTo, side !== "w").slice(0, 3);
+                            for (const t of direct) buf.push([bmTo, t.sq, false]);
+                            const disc = SimCursor._discoveredTargetsFromMove(bBefore, cm0.b, bmFrom, side !== "w").slice(0, 2);
+                            for (const dt of disc) buf.push([dt.fromSq, dt.toSq, true]);
+                            if (direct.length) buf.push([direct[0].sq, direct[0].sq, false]);
+                        }
+                    } catch (_) {}
+                }
+                if (pv[1] && pv[0]?.slice(0, 4) === bestMove.slice(0, 4)) buf.push([pv[1].slice(0, 2), pv[1].slice(2, 4), true]);
+                buf.push([bmFrom, bmTo, true]);
+            } else if (mode === "opp_threat_answer") {
+                if (oppSq && fenNow) {
+                    buf.push([oppSq, oppSq, false]);
+                    try {
+                        const cm = new ChessMini(fenNow);
+                        const threats = SimCursor._pieceAttackedTargets(cm.b, oppSq, side === "w").slice(0, 2);
+                        for (const th of threats) buf.push([oppSq, th.sq, false]);
+                    } catch (_) {}
+                }
+                buf.push([bmFrom, bmTo, buf.length > 0]);
+                if (pv[1] && pv[0]?.slice(0, 4) === bestMove.slice(0, 4)) buf.push([pv[1].slice(0, 2), pv[1].slice(2, 4), false]);
+                if (pv[2] && pv[0]?.slice(0, 4) === bestMove.slice(0, 4)) buf.push([pv[2].slice(0, 2), pv[2].slice(2, 4), false]);
+                buf.push([bmTo, bmTo, false]);
+            } else if (mode === "defense_escape" && fenNow) {
+                try {
+                    const cm = new ChessMini(fenNow);
+                    const myIsW = side === "w";
+                    const pVals = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 10 };
+                    const threatened = [];
+                    for (let i = 0; i < 64; i++) {
+                        const ch = cm.b[i];
+                        if (ch === "." || ch.toLowerCase() === "p") continue;
+                        if (myIsW ? ch === ch.toUpperCase() : ch === ch.toLowerCase()) {
+                            const sq = SimCursor._sqIdxToName(i);
+                            const atks = SimCursor._pieceAttackers(cm.b, sq, !myIsW);
+                            if (atks.length) threatened.push({ sq, val: pVals[ch.toLowerCase()] || 1, atk: atks[0] });
+                        }
                     }
-                    if (targets.length && plan.length < maxSteps) pushUnique(targets[0].sq, targets[0].sq, fast);
+                    threatened.sort((a, b) => b.val - a.val);
+                    for (const th of threatened.slice(0, 2)) {
+                        buf.push([th.atk.sq, th.sq, buf.length > 0]);
+                        buf.push([th.sq, th.sq, false]);
+                    }
+                } catch (_) {}
+                buf.push([bmFrom, bmTo, buf.length > 0]);
+                if (pv[1] && pv[0]?.slice(0, 4) === bestMove.slice(0, 4)) buf.push([pv[1].slice(0, 2), pv[1].slice(2, 4), false]);
+            } else {
+                // plan_anchor: crisp bestMove -> PV continuation -> destination highlight
+                buf.push([bmFrom, bmTo, false]);
+                for (let i = 1; i < Math.min(pv.length, 4); i++) {
+                    if (pv[0]?.slice(0, 4) === bestMove.slice(0, 4)) buf.push([pv[i].slice(0, 2), pv[i].slice(2, 4), false]);
                 }
-            } catch (_) {}
-            if (oppSq && plan.length < maxSteps) pushUnique(oppSq, oppSq, fast);
-            const fallbackCap = Math.min(maxSteps, 4);
-            if (plan.length < fallbackCap && srcMove === bestMove && pv.length >= 2) {
-                for (let i = 1; i < pv.length && plan.length < fallbackCap && i <= 3; i++) {
-                    pushUnique(pv[i].slice(0, 2), pv[i].slice(2, 4), fast);
-                }
+                buf.push([bmTo, bmTo, false]);
             }
-            if (plan.length < fallbackCap) {
-                for (const c of cands) {
-                    if (plan.length >= fallbackCap) break;
-                    pushUnique(c.move.slice(0, 2), c.move.slice(2, 4), fast);
-                }
-            }
-        } else {
-            // Mixed tactical scan: opp threat -> bestMove -> PV continuation -> alt ideas
-            if (oppSq) pushUnique(oppSq, oppSq, fast);
-            pushUnique(bestMove.slice(0, 2), bestMove.slice(2, 4), fast);
-            if (pv[1] && plan.length < maxSteps) pushUnique(pv[1].slice(0, 2), pv[1].slice(2, 4), fast);
-            if (pv[2] && plan.length < maxSteps) pushUnique(pv[2].slice(0, 2), pv[2].slice(2, 4), fast);
-            if (cands[1]?.move && plan.length < maxSteps) pushUnique(cands[1].move.slice(0, 2), cands[1].move.slice(2, 4), fast);
-            if (cands[2]?.move && plan.length < maxSteps) pushUnique(cands[2].move.slice(0, 2), cands[2].move.slice(2, 4), fast);
-        }
+            return buf;
+        };
 
+        const modes = [];
+        if (pv.length >= 2) modes.push("pv_chain");
+        if (cands.length >= 2) modes.push("candidate_duel");
+        if (fenNow) {
+            modes.push("capture_exchange", "fork_discovered", "defense_escape");
+        }
+        if (oppSq) modes.push("opp_threat_answer");
+        modes.push("plan_anchor");
+
+        const recent = Array.isArray(SimCursor._recentPlanSigs) ? SimCursor._recentPlanSigs : [];
+        let chosenMode = "plan_anchor";
+        let bestBuf = [];
+        const offset = (SimCursor._markBranchIdx = (SimCursor._markBranchIdx || 0) + 1) + passNum;
+        for (let k = 0; k < modes.length; k++) {
+            const mName = modes[(offset + k) % modes.length];
+            const candidateBuf = appendMode(mName);
+            const sig = `me:${fenNow.split(" ")[0]}:${mName}:${candidateBuf.slice(0, 4).map(x => `${x[0]}>${x[1]}`).join(",")}`;
+            if (!recent.includes(sig) && candidateBuf.length >= 2) {
+                chosenMode = mName;
+                bestBuf = candidateBuf;
+                SimCursor._rememberPlanSig(sig);
+                break;
+            }
+            if (candidateBuf.length > bestBuf.length) {
+                chosenMode = mName;
+                bestBuf = candidateBuf;
+            }
+        }
+        for (const [f, t, brk] of bestBuf) pushUnique(f, t, brk);
+        // Ensure we always include bestMove itself in our-turn plan so it aligns with the move being played!
+        if (!seen.has(`${bmFrom}>${bmTo}`) && plan.length >= 1) {
+            if (plan.length < maxSteps) pushUnique(bmFrom, bmTo, true);
+            else plan[plan.length - 1] = SimCursor._mkStep(bmFrom, bmTo, fast, true);
+        }
+        if (plan.length < Math.min(maxSteps, 2) && pv[1]) pushUnique(pv[1].slice(0, 2), pv[1].slice(2, 4), false);
+        if (plan.length < Math.min(maxSteps, 2)) pushUnique(bmTo, bmTo, false);
         return plan.slice(0, maxSteps);
     },
 
@@ -750,134 +1026,165 @@ const SimCursor = {
         if (perf.maxMarkings <= 0 || !cleanFen) return [];
         const plan = [];
         const seen = new Set();
-        const maxSteps = Math.min(perf.maxMarkings, perf.tier === "high" ? (3 + Math.floor(Math.random() * 5)) : (2 + Math.floor(Math.random() * 3)));
-        const pushUnique = (fromSq, toSq) => {
-            if (!fromSq || !toSq || fromSq.length !== 2 || toSq.length !== 2) return;
+        const maxSteps = Math.min(perf.maxMarkings, perf.tier === "high" ? (5 + Math.floor(Math.random() * 6)) : (3 + Math.floor(Math.random() * 4)));
+        const pushUnique = (fromSq, toSq, branchBreak = false) => {
+            if (!fromSq || !toSq || fromSq.length !== 2 || toSq.length !== 2) return false;
             const k = `${fromSq}>${toSq}`;
-            if (seen.has(k) || plan.length >= maxSteps) return;
+            if (seen.has(k) || plan.length >= maxSteps) return false;
             seen.add(k);
-            plan.push(SimCursor._mkStep(fromSq, toSq, true));
+            plan.push(SimCursor._mkStep(fromSq, toSq, true, branchBreak));
+            return true;
         };
-
-        const pv = Array.isArray(state.plannedPV) ? state.plannedPV.filter(m => typeof m === "string" && m.length >= 4) : [];
-        const roll = Math.random();
-
-        // 1) Planned opponent-response calculation line
-        if (pv.length >= 2 && roll < 0.44) {
-            const cap = Math.min(maxSteps, Math.min(pv.length, 4));
-            for (let i = 0; i < cap; i++) pushUnique(pv[i].slice(0, 2), pv[i].slice(2, 4));
-            const lastSq = pv[Math.min(cap - 1, pv.length - 1)]?.slice(2, 4);
-            if (lastSq && plan.length < maxSteps) pushUnique(lastSq, lastSq);
-            return plan;
-        }
 
         let cm;
         try { cm = new ChessMini(cleanFen); } catch (_) { return []; }
         const legals = cm.genLegalMoves();
         if (!legals.length) return [];
 
-        // 2) Speculative opponent threat calculation (if they play X -> I reply Y -> targets from Y)
-        if (roll < 0.70) {
-            const scored = legals.map(m => {
-                let sc = Math.random() * 12;
-                if (state.lastOurTo && m.to === state.lastOurTo) sc += 30;
-                const cap = cm.b[m.toIdx];
-                if (cap && cap !== ".") sc += 20;
-                if (["d4","e4","d5","e5","c4","f4","c5","f5"].includes(m.to)) sc += 8;
-                return { m, sc };
-            }).sort((a, b) => b.sc - a.sc);
-            const pick = scored[Math.floor(Math.random() * Math.min(4, scored.length))];
-            if (pick) {
-                pushUnique(pick.m.from, pick.m.to);
+        const pv = Array.isArray(state.plannedPV) ? state.plannedPV.filter(m => typeof m === "string" && m.length >= 4) : [];
+        const topOppMoves = SimCursor._pickBestSaneMoves(cm, state.lastOurTo || null, 4);
+        const oppModes = [];
+        if (pv.length >= 2) oppModes.push("planned_pv_walk");
+        oppModes.push("opp_top_threat_refutation", "opp_double_compare", "our_weakness_check", "real_piece_route", "position_scan");
+
+        const recent = Array.isArray(SimCursor._recentPlanSigs) ? SimCursor._recentPlanSigs : [];
+        const offset = (SimCursor._oppBranchIdx = (SimCursor._oppBranchIdx || 0) + 1);
+
+        const buildOppMode = (mode) => {
+            const buf = [];
+            if (mode === "planned_pv_walk") {
+                const cap = Math.min(maxSteps, Math.min(pv.length, 5));
+                for (let i = 0; i < cap; i++) buf.push([pv[i].slice(0, 2), pv[i].slice(2, 4), false]);
+                const lastSq = pv[Math.min(cap - 1, pv.length - 1)]?.slice(2, 4);
+                if (lastSq) buf.push([lastSq, lastSq, false]);
+            } else if (mode === "opp_top_threat_refutation" && topOppMoves.length) {
+                const idx = offset % Math.min(topOppMoves.length, 3);
+                const pick = topOppMoves[idx];
+                buf.push([pick.m.from, pick.m.to, false]);
                 try {
                     const cm2 = new ChessMini(cleanFen);
                     cm2.commitMove(pick.m);
-                    const replies = cm2.genLegalMoves();
-                    if (replies.length) {
-                        const rPick = replies
-                            .sort((a, b) => ((b.to === pick.m.to ? 25 : 0) + (cm2.b[b.toIdx] !== "." ? 15 : 0) + Math.random() * 10) - ((a.to === pick.m.to ? 25 : 0) + (cm2.b[a.toIdx] !== "." ? 15 : 0) + Math.random() * 10))[0];
-                        if (rPick) {
-                            pushUnique(rPick.from, rPick.to);
-                            const cm3 = new ChessMini(cm2.fen());
-                            cm3.commitMove(rPick);
-                            const hits = SimCursor._pieceAttackedTargets(cm3.b, rPick.to, cm3.turn === "w").slice(0, 2);
-                            for (const h of hits) pushUnique(rPick.to, h.sq);
+                    const ourAns = SimCursor._pickBestSaneMoves(cm2, pick.m.to, 2);
+                    if (ourAns.length) {
+                        buf.push([ourAns[0].m.from, ourAns[0].m.to, false]);
+                        const cm3 = new ChessMini(cm2.fen());
+                        cm3.commitMove(ourAns[0].m);
+                        const hits = SimCursor._pieceAttackedTargets(cm3.b, ourAns[0].m.to, cm3.turn === "w").slice(0, 2);
+                        for (const h of hits) buf.push([ourAns[0].m.to, h.sq, false]);
+                        const oppNext = SimCursor._pickBestSaneMoves(cm3, ourAns[0].m.to, 1)[0];
+                        if (oppNext) buf.push([oppNext.m.from, oppNext.m.to, true]);
+                    }
+                } catch (_) {}
+            } else if (mode === "opp_double_compare" && topOppMoves.length >= 2) {
+                for (let i = 0; i < Math.min(2, topOppMoves.length); i++) {
+                    const oppM = topOppMoves[i];
+                    buf.push([oppM.m.from, oppM.m.to, i > 0]);
+                    try {
+                        const cm2 = new ChessMini(cleanFen);
+                        cm2.commitMove(oppM.m);
+                        const ourR = SimCursor._pickBestSaneMoves(cm2, oppM.m.to, 1)[0];
+                        if (ourR) buf.push([ourR.m.from, ourR.m.to, false]);
+                    } catch (_) {}
+                }
+                if (state.lastOurTo) buf.push([state.lastOurTo, state.lastOurTo, true]);
+            } else if (mode === "our_weakness_check") {
+                const myIsW = state.playingAs !== 2;
+                const pVals = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 10 };
+                const attackedOurs = [];
+                for (let i = 0; i < 64; i++) {
+                    const ch = cm.b[i];
+                    if (ch === ".") continue;
+                    if (myIsW ? ch === ch.toUpperCase() : ch === ch.toLowerCase()) {
+                        const sq = SimCursor._sqIdxToName(i);
+                        const atks = SimCursor._pieceAttackers(cm.b, sq, !myIsW);
+                        if (atks.length) {
+                            const defs = SimCursor._pieceAttackers(cm.b, sq, myIsW);
+                            attackedOurs.push({ sq, val: pVals[ch.toLowerCase()] || 1, atk: atks[0], def: defs[0] || null, undef: defs.length === 0 });
+                        }
+                    }
+                }
+                attackedOurs.sort((a, b) => (b.undef - a.undef) || (b.val - a.val));
+                for (const a of attackedOurs.slice(0, 3)) {
+                    buf.push([a.atk.sq, a.sq, buf.length > 0]);
+                    if (a.def) buf.push([a.def.sq, a.sq, false]);
+                    else buf.push([a.sq, a.sq, false]);
+                }
+                if (!buf.length && state.lastOurTo) {
+                    const defs = SimCursor._pieceAttackers(cm.b, state.lastOurTo, myIsW);
+                    buf.push([state.lastOurTo, state.lastOurTo, false]);
+                    for (const d of defs.slice(0, 2)) buf.push([d.sq, state.lastOurTo, false]);
+                }
+            } else if (mode === "real_piece_route") {
+                // Real 2-hop maneuver plan for one of our actual active pieces on the board!
+                const myIsW = state.playingAs !== 2;
+                const flipParts = cleanFen.split(" ");
+                flipParts[1] = myIsW ? "w" : "b";
+                try {
+                    const cmMe = new ChessMini(flipParts.join(" "));
+                    const myMoves = cmMe.genLegalMoves().filter(m => m.piece === "n" || m.piece === "b" || m.piece === "r" || m.piece === "q");
+                    if (myMoves.length) {
+                        const center = new Set(["d4","e4","d5","e5","c4","f4","c5","f5","d6","e6","d3","e3"]);
+                        const ranked = myMoves.map(m => {
+                            let sc = center.has(m.to) ? 18 : 0;
+                            const simB = cmMe.applySim(m);
+                            const hits = SimCursor._pieceAttackedTargets(simB, m.to, !myIsW);
+                            sc += hits.length * 10;
+                            const loss = seeCapture(simB, m.toIdx, !myIsW);
+                            if (loss >= 1 && cmMe.b[m.toIdx] === ".") sc -= 30;
+                            return { m, sc };
+                        }).sort((a, b) => b.sc - a.sc);
+                        const startM = ranked[offset % Math.min(3, ranked.length)];
+                        if (startM) {
+                            buf.push([startM.m.from, startM.m.to, false]);
+                            const cmStep = new ChessMini(cmMe.fen());
+                            cmStep.commitMove(startM.m);
+                            const hits = SimCursor._pieceAttackedTargets(cmStep.b, startM.m.to, !myIsW).slice(0, 2);
+                            for (const h of hits) buf.push([startM.m.to, h.sq, false]);
+                            const hop2Moves = cmStep.genLegalMoves().filter(m => m.from === startM.m.to);
+                            if (hop2Moves.length) {
+                                const h2 = hop2Moves.sort((a, b) => SimCursor._scoreTacticalMove(cmStep, b, null) - SimCursor._scoreTacticalMove(cmStep, a, null))[0];
+                                if (h2) buf.push([h2.from, h2.to, false]);
+                            }
                         }
                     }
                 } catch (_) {}
-                if (scored[1] && scored[1].m.to !== pick.m.to) pushUnique(scored[1].m.from, scored[1].m.to);
-                if (plan.length < maxSteps && state.lastOurTo) pushUnique(state.lastOurTo, state.lastOurTo);
-            }
-            return plan;
-        }
-
-        // 3) Pure boredom waiting doodles: square clusters, knight hops, ray sweeps, or piece patrols
-        const bStyle = Math.floor(Math.random() * 4);
-        if (bStyle === 0) {
-            const pool = Math.random() < 0.5
-                ? ["d4", "e4", "d5", "e5", "c4", "f4", "c5", "f5"]
-                : (() => {
-                    const ekChar = state.playingAs === 2 ? "K" : "k";
-                    const ekIdx = cm.b.indexOf(ekChar);
-                    if (ekIdx < 0) return ["d4", "e4", "d5", "e5"];
-                    const er = Math.floor(ekIdx / 8), ef = ekIdx % 8;
-                    const ring = [];
-                    for (let dr = -1; dr <= 1; dr++) for (let df = -1; df <= 1; df++) {
-                        const rr = er + dr, ff = ef + df;
-                        if (rr >= 0 && rr <= 7 && ff >= 0 && ff <= 7) ring.push(SimCursor._sqIdxToName(rr * 8 + ff));
-                    }
-                    return ring;
-                })();
-            for (const sq of pool.slice().sort(() => Math.random() - 0.5)) pushUnique(sq, sq);
-        } else if (bStyle === 1) {
-            const files = "abcdefgh";
-            let f = 2 + Math.floor(Math.random() * 4), r = 3 + Math.floor(Math.random() * 3);
-            for (let i = 0; i < maxSteps; i++) {
-                const jumps = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]
-                    .map(([dr, df]) => [r + dr, f + df])
-                    .filter(([nr, nf]) => nr >= 1 && nr <= 8 && nf >= 0 && nf <= 7);
-                if (!jumps.length) break;
-                const [nr, nf] = jumps[Math.floor(Math.random() * jumps.length)];
-                pushUnique(files[f] + r, files[nf] + nr);
-                r = nr; f = nf;
-            }
-        } else if (bStyle === 2) {
-            // Diagonal or file sweep doodle across key squares
-            const files = "abcdefgh";
-            const diag = Math.random() < 0.5;
-            if (diag) {
-                const startR = Math.random() < 0.5 ? 2 : 1;
-                const len = Math.min(maxSteps, 4);
-                for (let i = 0; i < len; i++) {
-                    const r1 = startR + i, f1 = 1 + i;
-                    const r2 = r1 + 1, f2 = f1 + 1;
-                    if (r2 <= 8 && f2 <= 7) pushUnique(files[f1] + r1, files[f2] + r2);
-                }
             } else {
-                const col = 2 + Math.floor(Math.random() * 4);
-                const rStart = Math.random() < 0.5 ? 2 : 7;
-                const rEnd = rStart === 2 ? 7 : 2;
-                pushUnique(files[col] + rStart, files[col] + rEnd);
-                pushUnique(files[col] + rEnd, files[col] + rEnd);
-            }
-        } else {
-            const myIsW = state.playingAs !== 2;
-            const myPcs = [];
-            for (let i = 0; i < 64; i++) {
-                const ch = cm.b[i];
-                if (ch === "." || ch.toLowerCase() === "p" || ch.toLowerCase() === "k") continue;
-                if (myIsW ? ch === ch.toUpperCase() : ch === ch.toLowerCase()) myPcs.push(SimCursor._sqIdxToName(i));
-            }
-            if (myPcs.length) {
-                const src = myPcs[Math.floor(Math.random() * myPcs.length)];
-                const hits = SimCursor._pieceAttackedTargets(cm.b, src, !myIsW);
-                if (hits.length) {
-                    for (const h of hits.slice(0, maxSteps)) pushUnique(src, h.sq);
-                } else {
-                    for (const sq of myPcs.sort(() => Math.random() - 0.5).slice(0, maxSteps)) pushUnique(sq, sq);
+                // position_scan: highlight real tensioned/contested center squares + enemy king ring / last move
+                const ekChar = state.playingAs === 2 ? "K" : "k";
+                const ekIdx = cm.b.indexOf(ekChar);
+                const keySqs = [];
+                if (state.lastOurTo) keySqs.push(state.lastOurTo);
+                for (const sq of ["d4","e4","d5","e5","c4","f4","c5","f5"]) {
+                    const aW = SimCursor._pieceAttackers(cm.b, sq, true).length;
+                    const aB = SimCursor._pieceAttackers(cm.b, sq, false).length;
+                    if (aW > 0 && aB > 0) keySqs.push(sq);
                 }
+                if (ekIdx >= 0) {
+                    const er = Math.floor(ekIdx / 8), ef = ekIdx % 8;
+                    for (const [dr, df] of [[0,0],[1,0],[-1,0],[0,1],[0,-1]]) {
+                        const rr = er + dr, ff = ef + df;
+                        if (rr >= 0 && rr <= 7 && ff >= 0 && ff <= 7) keySqs.push(SimCursor._sqIdxToName(rr * 8 + ff));
+                    }
+                }
+                const uniq = [...new Set(keySqs)];
+                for (const sq of uniq.slice(0, Math.min(maxSteps, 5))) buf.push([sq, sq, false]);
             }
+            return buf;
+        };
+
+        let bestBuf = [];
+        for (let k = 0; k < oppModes.length; k++) {
+            const mName = oppModes[(offset + k) % oppModes.length];
+            const candBuf = buildOppMode(mName);
+            const sig = `opp:${cleanFen.split(" ")[0]}:${mName}:${candBuf.slice(0, 4).map(x => `${x[0]}>${x[1]}`).join(",")}`;
+            if (!recent.includes(sig) && candBuf.length >= 2) {
+                bestBuf = candBuf;
+                SimCursor._rememberPlanSig(sig);
+                break;
+            }
+            if (candBuf.length > bestBuf.length) bestBuf = candBuf;
         }
+        for (const [f, t, brk] of bestBuf) pushUnique(f, t, brk);
         return plan;
     },
 
@@ -891,7 +1198,6 @@ const SimCursor = {
         SimCursor.cancelIdle();
         SimCursor.cancelCoast();
         const mkGen = (SimCursor._markGen = (SimCursor._markGen || 0) + 1);
-        SimCursor._drawnMarksCount = 0;
 
         if (clearFirst && state._simThinkingMarked) {
             const safeToClearCg = !SimCursor.dragging && !state._hoverState && !state._premoveState;
@@ -899,27 +1205,30 @@ const SimCursor = {
         }
 
         let stepIdx = 0;
+        let prevToSq = "";
         const finishAll = () => {
             if (mkGen === SimCursor._markGen && onDone) {
                 try { onDone(); } catch (_) {}
             }
         };
         const runNextMark = () => {
-            if (mkGen !== SimCursor._markGen || !isSimMouseOn() || !settings.simThinkMarkings || document.hidden) return;
+            if (state._panelResizeActive || mkGen !== SimCursor._markGen || !isSimMouseOn() || !settings.simThinkMarkings || document.hidden) return;
             if (state._hoverState || SimCursor.dragging) return;
             if (!allowDuringOpp && stopAtMs && performance.now() > stopAtMs) { finishAll(); return; }
             if (allowDuringOpp && isUserTurn(getActiveGame())) { finishAll(); return; }
             if (stepIdx >= plan.length) { finishAll(); return; }
 
             const item = plan[stepIdx++];
+            const isBranchSwitch = Boolean(item.branchBreak || (prevToSq && item.fromSq !== prevToSq));
+            prevToSq = item.toSq;
             const curPt = SimCursor.getLivePt(boardEl);
-            const p1 = SimCursor.sqToClientPt(item.fromSq, 0.36, curPt, false, 0.22);
+            const p1 = SimCursor.sqToClientPt(item.fromSq, 0.34, curPt, false, 0.20);
             const isArrow = item.toSq !== item.fromSq;
-            const p2 = isArrow ? SimCursor.sqToClientPt(item.toSq, 0.36, p1, false, 0.22) : p1;
+            const p2 = isArrow ? SimCursor.sqToClientPt(item.toSq, 0.34, p1, false, 0.20) : p1;
             if (!p1 || !p2) { finishAll(); return; }
 
             const dToStart = Math.hypot(p1.x - curPt.x, p1.y - curPt.y);
-            const moveDur = SimCursor._clamp(74 + dToStart * 0.42, 85, 240);
+            const moveDur = SimCursor._clamp(140 + dToStart * 0.68, 155, 430);
             const markObj = { boardEl, fromPt: p1, fromSq: item.fromSq, toSq: item.toSq, isArrow, mods: SimCursor._plainMarkMods(), pressed: false, aborted: false };
             SimCursor._activeMark = markObj;
 
@@ -933,7 +1242,7 @@ const SimCursor = {
             };
 
             dispatchCurvedMouseSteps(curPt, p1, moveDur, hoverToStart, () => {
-                if (mkGen !== SimCursor._markGen || markObj.aborted || !isSimMouseOn() || document.hidden) {
+                if (state._panelResizeActive || mkGen !== SimCursor._markGen || markObj.aborted || !isSimMouseOn() || document.hidden) {
                     if (SimCursor._activeMark === markObj) SimCursor._activeMark = null;
                     return;
                 }
@@ -953,10 +1262,12 @@ const SimCursor = {
                 RT.syntheticRightDrag = true;
                 markObj.pressed = true;
                 state._simThinkingMarked = true;
-                SimCursor._drawnMarksCount++;
+                SimCursor._drawnMarksCount = (SimCursor._drawnMarksCount || 0) + 1;
                 dispatchRightClickEvent(boardEl, "down", p1, markObj.mods, item.fromSq);
 
-                const betweenGap = () => Math.round(SimCursor._clamp(SimCursor._logNorm(135, 0.30), 70, 270));
+                const betweenGap = () => isBranchSwitch
+                    ? Math.round(SimCursor._clamp(SimCursor._logNorm(490, 0.28), 320, 820))
+                    : Math.round(SimCursor._clamp(SimCursor._logNorm(290, 0.26), 190, 480));
                 if (!isArrow) {
                     const slipPt = { x: p1.x + SimCursor._gauss() * 1.1, y: p1.y + 0.3 + Math.random() * 1.0 };
                     SimCursor._markTimer = setTimeout(() => {
@@ -979,7 +1290,7 @@ const SimCursor = {
                 }
 
                 const dragDist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
-                const dragDur = SimCursor._clamp(88 + dragDist * 0.45, 96, 285);
+                const dragDur = SimCursor._clamp(155 + dragDist * 0.72, 175, 490);
                 SimCursor._markTimer = setTimeout(() => {
                     SimCursor._markTimer = 0;
                     if (mkGen !== SimCursor._markGen || markObj.aborted) { SimCursor.abortMarkings(); return; }
@@ -1007,7 +1318,7 @@ const SimCursor = {
                         () => SimCursor.abortMarkings(),
                         { kind: "mark" }
                     );
-                }, Math.round(SimCursor._clamp(SimCursor._logNorm(28, 0.25), 18, 52)));
+                }, Math.round(SimCursor._clamp(SimCursor._logNorm(56, 0.24), 36, 95)));
             }, () => {
                 if (SimCursor._activeMark === markObj) SimCursor._activeMark = null;
                 RT.syntheticRightDrag = false;
@@ -1022,21 +1333,22 @@ const SimCursor = {
     drawThinkMarking: (bestMove, candidates, remMs = 1500) => {
         if (state._panelResizeActive || !settings.simThinkMarkings || !isSimMouseOn() || isPuzzlePage() || document.hidden) return;
         if (SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState) return;
-        if (state.searchTrace?.isScramble || remMs < 650) return;
+        if (state.searchTrace?.isScramble || remMs < 750) return;
         const boardEl = getActiveBoardEl();
         if (!boardEl || !bestMove || bestMove.length < 4) return;
         const plan = SimCursor._buildMarkingPlan(bestMove, candidates, remMs);
         if (!plan.length) return;
 
         const fenNow = state.lastSentFEN || state.lastSeenFEN || "";
-        const isFreshBranch = fenNow === SimCursor._drawnMarksFen;
-        SimCursor._drawnMarksFen = fenNow;
         const perf = SimCursor.getPerfProfile();
-        SimCursor._nextMarkAt = performance.now() + (perf.tier === "high" ? (850 + Math.random() * 850) : (1300 + Math.random() * 1200));
+        const clutterLim = perf.tier === "high" ? 9 : 5;
+        const shouldClear = fenNow === SimCursor._drawnMarksFen && (SimCursor._drawnMarksCount || 0) >= clutterLim;
+        SimCursor._drawnMarksFen = fenNow;
+        SimCursor._nextMarkAt = performance.now() + (perf.tier === "high" ? (1500 + Math.random() * 1300) : (2100 + Math.random() * 1300));
         SimCursor._executeMarkingPlan(boardEl, plan, {
             allowDuringOpp: false,
-            clearFirst: isFreshBranch && Math.random() < 0.72,
-            stopAtMs: (state.moveTargetTime || (performance.now() + remMs)) - 340
+            clearFirst: shouldClear,
+            stopAtMs: (state.moveTargetTime || (performance.now() + remMs)) - 280
         });
     },
 
@@ -1048,23 +1360,24 @@ const SimCursor = {
         const perf = SimCursor.getPerfProfile();
         if (perf.maxMarkings <= 0) return;
 
-        if (state._simThinkingMarked && Math.random() < 0.22) {
+        const clutterLim = perf.tier === "high" ? 10 : 6;
+        if (state._simThinkingMarked && (SimCursor._drawnMarksCount || 0) >= clutterLim && Math.random() < 0.55) {
             const safeClear = !SimCursor.dragging && !state._hoverState && !state._premoveState;
             SimCursor.clearThinkMarkings(boardEl, { skipDomClear: isCgSite() && !safeClear });
-            SimCursor._nextOppMarkAt = performance.now() + (500 + Math.random() * 600);
+            SimCursor._nextOppMarkAt = performance.now() + (950 + Math.random() * 850);
             return;
         }
         const plan = SimCursor._buildOppMarkingPlan(cleanFen);
         if (!plan.length) {
-            SimCursor._nextOppMarkAt = performance.now() + 1100;
+            SimCursor._nextOppMarkAt = performance.now() + 1600;
             return;
         }
-        const gapBase = perf.tier === "high" ? 900 : 1400;
-        const gapSpan = perf.tier === "high" ? 1300 : 1850;
+        const gapBase = perf.tier === "high" ? 1400 : 2000;
+        const gapSpan = perf.tier === "high" ? 1500 : 1800;
         SimCursor._nextOppMarkAt = performance.now() + gapBase + Math.random() * gapSpan;
         SimCursor._executeMarkingPlan(boardEl, plan, {
             allowDuringOpp: true,
-            clearFirst: state._simThinkingMarked && Math.random() < 0.65,
+            clearFirst: state._simThinkingMarked && (SimCursor._drawnMarksCount || 0) >= clutterLim,
             onDone: () => {
                 SimCursor._nextOppMarkAt = performance.now() + gapBase + Math.random() * gapSpan;
             }

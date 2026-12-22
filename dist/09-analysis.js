@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.8.12 — 09-analysis.js
+// BEST Cheat for Chess.com & Lichess v17.8.13 — 09-analysis.js
 // Humanization Gradient, Cloud APIs, Local Analysis & Best-Move Dispatch
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -15,10 +15,24 @@
         const { state, HUMAN_PRESETS, settings } = require("core/state.js");
         const { isCgSite, isSimMouseOn, isHumanModeActive } = require("core/config.js");
         const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
+        const { ChessMini } = require("chess/chess-mini.js");
         const { PV } = require("visuals/pv-multibest.js");
         const { seeCapture } = require("engines/grader.js");
         const estimateCursorTrajectoryMs = (...args) => require("analysis/dispatch.js").estimateCursorTrajectoryMs(...args);
         const getScrambleConfig = (...args) => require("analysis/dispatch.js").getScrambleConfig(...args);
+
+        function isCheckmateMove(fen, uci) {
+            if (!fen || !uci || uci.length < 4) return false;
+            try {
+                const cm = new ChessMini(fen);
+                if (!cm.moveUCI(uci)) return false;
+                const oppK = cm.b.indexOf(cm.turn === "w" ? "K" : "k");
+                if (oppK < 0 || !isAttackedBy(cm.b, oppK, cm.turn !== "w")) return false;
+                return cm.genLegalMoves().length === 0;
+            } catch (_) {
+                return false;
+            }
+        }
 
         function analyzeMoveFeatures(uci, b64, side, oppLastTo) {
             if (!uci || uci.length < 4 || !b64) return { score: 0, isCapture: false, isSacrifice: false, isRetreat: false, givesCheck: false, isRecapture: false, isQuietKing: false };
@@ -628,10 +642,15 @@
             const legalCount = tr?.legalCount ?? 20;
             const paceMs = tr?.paceMs || 520;
             const ply = tr?.ply || 0;
+            if (state._lastTimingGameSeq !== state._gameSessionSeq) {
+                state._lastTimingGameSeq = state._gameSessionSeq;
+                state.flowStreak = 0;
+            }
+            const fenNow = tr?.fen || state.lastSentFEN || "";
             const cpNow = chosenObj?.cpMover ?? 0;
             const prevMoverCp = typeof tr?.prevExpectedMoverCp === "number" ? tr.prevExpectedMoverCp : cpNow;
             const mateVal = (chosenObj && chosenObj.type === "mate") ? chosenObj.rawVal : 0;
-            const isMateIn1 = (mateVal === 1);
+            const isMateIn1 = (mateVal === 1) || (Boolean(fenNow) && isCheckmateMove(fenNow, chosenMove));
             const isSimpleMate2 = (mateVal === 2 && (chosenFeat.givesCheck || tr?.onPlannedLine || ctx.wasOurThreatSetup || ctx.moveSaliency >= 0.48));
             const scr = getScrambleConfig();
             const isScramble = Boolean(settings.scrambleMode && (tr?.isScramble || (tr?.hasClock && myMs <= scr.threshMs)));
@@ -766,56 +785,92 @@
                     tr?.onPlannedLine ||
                     ctx.wasOurThreatSetup ||
                     chosenFeat.givesCheck ||
-                    ctx.moveSaliency >= 0.45 ||
-                    (prevMoverCp >= 180 && !ctx.suddenReversal)
+                    chosenFeat.isRecapture ||
+                    ctx.moveSaliency >= 0.35 ||
+                    prevMoverCp >= 100
                 );
                 let mateMs, mTag;
                 if (obviousM1 && !ctx.suddenReversal) {
-                    mateMs = 170 + Math.random() * 480;
+                    mateMs = 150 + Math.random() * 340;
                     mTag = "SNAP-M1";
                 } else {
-                    const shockFactor = (ctx.suddenReversal ? 1.20 : 1.0) * (1.12 - ctx.moveSaliency * 0.38);
-                    mateMs = Math.min(1850, (520 + Math.random() * 820) * shockFactor * (1 - 0.50 * panic));
+                    const shockFactor = (ctx.suddenReversal ? 1.12 : 1.0) * (1.05 - ctx.moveSaliency * 0.32);
+                    mateMs = Math.min(1050, (340 + Math.random() * 520) * shockFactor * (1 - 0.45 * panic));
                     mTag = "NOTICE-M1";
                 }
-                const overhead = Math.max(100, settings.localMoveOverhead || 120);
-                const safeCap = Math.max(130, Math.min(myMs * 0.24, myMs - overhead - 250));
+                state.flowStreak = (state.flowStreak || 0) + 1;
+                const overhead = Math.max(80, settings.localMoveOverhead || 100);
+                const safeCap = Math.max(130, Math.min(myMs * 0.24, myMs - overhead - 200));
                 return recordAndReturn(Math.round(Math.min(safeCap, Math.max(120, mateMs))), mTag);
             }
 
             const bigSurprise = (affect.bailoutShock && !ctx.wasOurThreatSetup) || ctx.suddenReversal || Boolean(affect.winToLossShock);
             const isQuietNonForcing = !chosenFeat.isCapture && !chosenFeat.isRecapture && !chosenFeat.givesCheck && !isCastlingMove && !chosenFeat.isEndgamePawnPush;
 
-            // --- A) Markov Cognitive Regime Update (FLOW <-> EVAL <-> CAUTIOUS) ---
+            // Instant reflex grab on an undefended hanging rook/queen (unless check or shock reversal)
+            if (!bigSurprise && !tr?.oppGaveCheck && chosenFeat.isFreeCapture && (chosenFeat.capVal || 0) >= 5 && !ctx.oppCreatedThreat) {
+                const snapMs = (isBulletTc ? 170 : (isBlitzTc ? 220 : 280)) + Math.random() * (isBulletTc ? 210 : 320);
+                state.flowStreak = (state.flowStreak || 0) + 1;
+                const overhead = Math.max(80, settings.localMoveOverhead || 100);
+                const safeCap = Math.max(150, Math.min(myMs * 0.20, myMs - overhead - 200));
+                return recordAndReturn(Math.round(Math.min(safeCap, snapMs * (1 - 0.35 * panic))), "SNAP-WIN");
+            }
+
+            // --- A) Momentum-Driven Markov Regime (FLOW bursts <-> EVAL <-> CAUTIOUS) ---
             if (!state.timingRegime) { state.timingRegime = "EVAL"; state.regimeMovesLeft = 2; }
             state.regimeMovesLeft = (state.regimeMovesLeft || 1) - 1;
+            const isMomentumTrigger = Boolean(
+                chosenFeat.isRecapture ||
+                (chosenFeat.givesCheck && cpNow >= 120) ||
+                tr?.onPlannedLine ||
+                (cpNow >= 250 && landscape.sharpness < 0.45) ||
+                (isCastlingMove && !ctx.oppCreatedThreat)
+            );
 
             if (bigSurprise || affect.bigAdvLoss || ctx.oppCreatedThreat || tr?.isTank || ctx.forcedCheckTension) {
                 state.timingRegime = "CAUTIOUS";
-                state.regimeMovesLeft = 2 + Math.floor(Math.random() * 2);
+                state.regimeMovesLeft = 1 + Math.floor(Math.random() * 2);
+                state.flowStreak = 0;
+            } else if (isMomentumTrigger && state.timingRegime !== "FLOW" && Math.random() < (cpNow >= 250 ? 0.72 : 0.56)) {
+                state.timingRegime = "FLOW";
+                state.regimeMovesLeft = 2 + Math.floor(Math.random() * 4);
+                state.flowStreak = Math.min(6, (state.flowStreak || 0) + 1);
             } else if (state.regimeMovesLeft <= 0) {
-                const canFlow = (cpNow >= 280 || tr?.onPlannedLine || ctx.expectationScore >= 0.68 || landscape.sharpness < 0.35);
+                const canFlow = (cpNow >= 200 || tr?.onPlannedLine || ctx.expectationScore >= 0.58 || landscape.sharpness < 0.42);
                 const r = Math.random();
                 if (state.timingRegime === "FLOW") {
-                    state.timingRegime = r < 0.65 ? "EVAL" : "CAUTIOUS";
-                    state.regimeMovesLeft = 2 + Math.floor(Math.random() * 2);
+                    if (canFlow && (state.flowStreak || 0) < 5 && r < 0.42) {
+                        state.regimeMovesLeft = 1 + Math.floor(Math.random() * 2);
+                        state.flowStreak = (state.flowStreak || 0) + 1;
+                    } else {
+                        state.timingRegime = r < 0.78 ? "EVAL" : "CAUTIOUS";
+                        state.regimeMovesLeft = 1 + Math.floor(Math.random() * 2);
+                        state.flowStreak = 0;
+                    }
                 } else if (state.timingRegime === "CAUTIOUS") {
-                    state.timingRegime = (canFlow && r < 0.45) ? "FLOW" : "EVAL";
-                    state.regimeMovesLeft = 2 + Math.floor(Math.random() * 3);
+                    state.timingRegime = (canFlow && r < 0.62) ? "FLOW" : "EVAL";
+                    state.regimeMovesLeft = 2 + Math.floor(Math.random() * 2);
+                    state.flowStreak = state.timingRegime === "FLOW" ? 1 : 0;
                 } else {
-                    if (canFlow && r < 0.48) {
+                    if (canFlow && r < 0.58) {
                         state.timingRegime = "FLOW";
                         state.regimeMovesLeft = 2 + Math.floor(Math.random() * 3);
-                    } else if (landscape.sharpness >= 0.48 && r > 0.72) {
+                        state.flowStreak = 1;
+                    } else if (landscape.sharpness >= 0.45 && r > 0.74) {
                         state.timingRegime = "CAUTIOUS";
-                        state.regimeMovesLeft = 2;
+                        state.regimeMovesLeft = 1 + Math.floor(Math.random() * 2);
+                        state.flowStreak = 0;
                     } else {
                         state.timingRegime = "EVAL";
-                        state.regimeMovesLeft = 2 + Math.floor(Math.random() * 2);
+                        state.regimeMovesLeft = 1 + Math.floor(Math.random() * 2);
+                        state.flowStreak = 0;
                     }
                 }
+            } else if (state.timingRegime === "FLOW") {
+                state.flowStreak = Math.min(6, (state.flowStreak || 0) + 1);
             }
-            const regimeMult = state.timingRegime === "FLOW" ? 0.58 : (state.timingRegime === "CAUTIOUS" ? 1.30 : 1.0);
+            const flowDecay = state.timingRegime === "FLOW" ? Math.max(0.38, 0.52 - Math.min(3, state.flowStreak || 0) * 0.04) : 1.0;
+            const regimeMult = state.timingRegime === "FLOW" ? flowDecay : (state.timingRegime === "CAUTIOUS" ? 1.38 : 0.94);
 
             // --- 1) T_saccade ---
             let T_saccade = (isScramble ? 40 : 75) + (traj ? Math.round(traj.distRatio * (80 + Math.random() * 180)) : 0);
@@ -1035,22 +1090,22 @@
             const panicCompress = isScramble ? 0.45 : (1 - 0.34 * panic);
             let rawTotal = (T_saccade + (T_recognition + T_calc + T_verify) * tcAutoMult) * narrativeMult * panicCompress;
 
-            // Smooth log-normal human jitter without artificial bimodal spikes
+            // Asymmetric momentum-driven human jitter: brisk instinctive snaps punctuated by deliberate pauses
             const u1 = Math.max(1e-6, Math.random()), u2 = Math.random();
-            const zMax = (ply <= 6 && tag === "BOOK") ? 0.75 : (isLowCrunch ? 1.0 : 1.55);
-            const z = Math.max(-1.25, Math.min(zMax, Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)));
-            const sigmaJit = (!isOpeningPhase && !isScramble && !isLowCrunch && paceMs >= 3500) ? 0.32 : (isLowCrunch ? 0.20 : 0.25);
+            const zMax = (ply <= 6 && tag === "BOOK") ? 0.85 : (isLowCrunch ? 1.05 : 1.85);
+            const z = Math.max(-1.50, Math.min(zMax, Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)));
+            const sigmaJit = (!isOpeningPhase && !isScramble && !isLowCrunch && paceMs >= 3200) ? 0.38 : (isLowCrunch ? 0.22 : 0.30);
             rawTotal *= Math.exp(z * sigmaJit);
 
-            const normalMinBase = isBulletTc ? 190 : (isBlitzTc ? 340 : 520);
+            const normalMinBase = isBulletTc ? 150 : (isBlitzTc ? 240 : 360);
             let minFloorMs = ply === 0
-                ? (!isCgSite() && !isScramble ? (isBulletTc ? 420 + Math.random() * 220 : 680 + Math.random() * 340) : (isBulletTc ? 220 : 340))
-                : (isLowCrunch ? (isBulletTc ? 140 : 220) : normalMinBase);
-            if (!isScramble && !isLowCrunch && !isBulletTc && !affect.flagMode && ply >= 14 && isQuietNonForcing && !chosenFeat.isRecapture && !isSimpleMate2) {
-                const quietScale = (0.45 + 0.55 * fastScale) * (1 - 0.72 * taper);
+                ? (!isCgSite() && !isScramble ? (isBulletTc ? 340 + Math.random() * 190 : 540 + Math.random() * 280) : (isBulletTc ? 190 : 280))
+                : (isLowCrunch ? (isBulletTc ? 120 : 180) : normalMinBase);
+            if (!isScramble && !isLowCrunch && !isBulletTc && !affect.flagMode && state.timingRegime !== "FLOW" && ply >= 14 && isQuietNonForcing && !chosenFeat.isRecapture && !isSimpleMate2) {
+                const quietScale = (0.42 + 0.58 * fastScale) * (1 - 0.72 * taper);
                 minFloorMs = Math.max(120, ((chosenFeat.isRetreat || chosenFeat.isWeirdRookLift)
-                    ? (860 + Math.random() * 440)
-                    : (640 + Math.random() * 340)) * quietScale);
+                    ? (540 + Math.random() * 340)
+                    : (420 + Math.random() * 260)) * quietScale);
                 rawTotal = Math.max(rawTotal, minFloorMs);
             } else if (ply === 0) {
                 rawTotal = Math.max(rawTotal, minFloorMs);
@@ -1071,15 +1126,18 @@
                 customMaxMs = Math.min(180, Math.max(customMinMs / 1000, parseFloat(settings.maxDelay) || 0)) * 1000;
             }
 
-            // --- 6) Gentle anti-metronome variation (avoids jarring erratic whipsaws) ---
+            // --- 6) Anti-metronome tempo contrast (creates natural burst/pause cadence) ---
             const rec = Array.isArray(state.recentThinkTimes) ? state.recentThinkTimes : [];
-            if (!isCustomTiming && rec.length >= 5 && ply >= 10 && !isScramble && !isLowCrunch && !isWinningConvert && !affect.flagMode && tag !== "TANK" && tag !== "TACTIC-START" && tag !== "EUREKA" && !bigSurprise && !isSimpleMate2) {
-                const recMean = rec.reduce((a, b) => a + b, 0) / rec.length;
-                const recVar = rec.reduce((a, b) => a + (b - recMean) * (b - recMean), 0) / rec.length;
+            if (!isCustomTiming && rec.length >= 4 && ply >= 8 && !isScramble && !isLowCrunch && !isWinningConvert && !affect.flagMode && tag !== "TANK" && tag !== "TACTIC-START" && tag !== "EUREKA" && !bigSurprise && !isSimpleMate2) {
+                const recent4 = rec.slice(-4);
+                const recMean = recent4.reduce((a, b) => a + b, 0) / recent4.length;
+                const recVar = recent4.reduce((a, b) => a + (b - recMean) * (b - recMean), 0) / recent4.length;
                 const recCV = recMean > 100 ? (Math.sqrt(recVar) / recMean) : 0;
-                if (recCV < 0.22 && Math.abs(rawTotal - recMean) < recMean * 0.20) {
-                    const nudge = Math.random() < 0.5 ? (0.76 + Math.random() * 0.10) : (1.14 + Math.random() * 0.14);
+                if (recCV < 0.28 && Math.abs(rawTotal - recMean) < recMean * 0.24) {
+                    const goFast = state.timingRegime === "FLOW" || Math.random() < 0.56;
+                    const nudge = goFast ? (0.54 + Math.random() * 0.16) : (1.35 + Math.random() * 0.37);
                     rawTotal = Math.max(minFloorMs, rawTotal * nudge);
+                    if (goFast && tag === "CALC") tag = "FLOW-SNAP";
                 }
             }
 
@@ -1242,9 +1300,14 @@
             const isHighTier = (activePresetName === "hikaru" || activePresetName === "gm" || activePresetName === "stealth");
             const isLowTier = (activePresetName === "beginner" || activePresetName === "novice" || activePresetName === "casual" || activePresetName === "intermediate");
             const isHikaru = (activePresetName === "hikaru");
-            const isImmediateMate = pv1 && pv1.type === "mate" && pv1.rawVal > 0 && (
-                pv1.rawVal === 1 ||
-                (pv1.rawVal === 2 && activePresetName !== "beginner" && activePresetName !== "novice")
+            const isImmediateMate = Boolean(
+                pv1 && (
+                    isCheckmateMove(fen, pv1.move) ||
+                    (pv1.type === "mate" && pv1.rawVal > 0 && (
+                        pv1.rawVal === 1 ||
+                        (pv1.rawVal === 2 && activePresetName !== "beginner" && activePresetName !== "novice")
+                    ))
+                )
             );
 
             const sqXY = (sq) => (sq && sq.length >= 2) ? { f: sq.charCodeAt(0) - 97, r: 8 - parseInt(sq[1], 10) } : null;
@@ -1585,7 +1648,8 @@
             computeHumanTiming,
             computeHumanGradientDecision,
             avoidUnnecessaryRepetition,
-            pickMaiaCandidate
+            pickMaiaCandidate,
+            isCheckmateMove
         });
     });
 
@@ -1599,7 +1663,7 @@
         const { getMultiBestCount, buildCandidatesFromMultiPV, pickFocusMove } = require("visuals/pv-multibest.js");
         const { gmRequest } = require("engines/cache-download.js");
         const { triggerFallback } = require("engines/loader.js");
-        const { analyzeBoardGeometry, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, eloToHumanPreset, pickAutoSkillMove, computeHumanGradientDecision, avoidUnnecessaryRepetition } = require("analysis/human-gradient.js");
+        const { analyzeBoardGeometry, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, eloToHumanPreset, pickAutoSkillMove, computeHumanGradientDecision, avoidUnnecessaryRepetition, isCheckmateMove } = require("analysis/human-gradient.js");
         const analyze = (...args) => require("analysis/dispatch.js").analyze(...args);
         const getScrambleConfig = (...args) => require("analysis/dispatch.js").getScrambleConfig(...args);
         const computeClockPacing = (...args) => require("analysis/dispatch.js").computeClockPacing(...args);
@@ -2297,7 +2361,10 @@
                     }
                 }
 
-                if (data.type === "bestmove" || (isHumanModeActive() && rank === 1 && entry.type === "mate" && entry.rawVal === 1 && dNum >= 4)) {
+                if (data.type === "bestmove" || (isHumanModeActive() && rank === 1 && (
+                    (entry.type === "mate" && entry.rawVal === 1 && dNum >= 2) ||
+                    isCheckmateMove(finalFEN, entry.move)
+                ))) {
                     gotBestmove = true;
                     finishWS();
                 } else if (dNum >= actualDepth && Object.keys(state.localMultiPV).length >= wantMultiPV && !settleTimer) {
@@ -2634,7 +2701,7 @@
         const { readCache, deleteCache, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, registerLocalDlHandle, xhrBinary, updateProgressUI } = require("engines/cache-download.js");
         const { initGraderEngine, pumpGraderQueue } = require("engines/grader.js");
         const { loadLocalEngine } = require("engines/loader.js");
-        const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, computeOpponentFingerprint, computePositionLandscape, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, eloToHumanPreset, pickAutoSkillMove, computeHumanTiming, computeHumanGradientDecision, avoidUnnecessaryRepetition, pickMaiaCandidate } = require("analysis/human-gradient.js");
+        const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, computeOpponentFingerprint, computePositionLandscape, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, eloToHumanPreset, pickAutoSkillMove, computeHumanTiming, computeHumanGradientDecision, avoidUnnecessaryRepetition, pickMaiaCandidate, isCheckmateMove } = require("analysis/human-gradient.js");
         const { prepareCloudHumanContext } = require("analysis/cloud-apis.js");
         const getScrambleConfig = (...args) => require("analysis/dispatch.js").getScrambleConfig(...args);
         const computeClockPacing = (...args) => require("analysis/dispatch.js").computeClockPacing(...args);
@@ -3643,8 +3710,10 @@
                             postToLocal("stop");
                         }
                         const mpv1Now = state.localMultiPV?.[1];
-                        if (isHumanModeActive() && !tr.stopSent &&
-                            mpv1Now && mpv1Now.type === "mate" && mpv1Now.rawVal === 1 && dNum >= 4) {
+                        if (isHumanModeActive() && !tr.stopSent && mpv1Now && (
+                            (mpv1Now.type === "mate" && mpv1Now.rawVal === 1 && (dNum >= 2 || isCheckmateMove(tr.fen, mpv1Now.move))) ||
+                            (mpv1Now.move && dNum >= 1 && isCheckmateMove(tr.fen, mpv1Now.move))
+                        )) {
                             tr.stopSent = true;
                             tr.isTank = false;
                             tr.tier = "quick";

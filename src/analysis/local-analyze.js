@@ -13,7 +13,7 @@ const { setEngineStatus, sendEngineInitCommands, revokeEngineBlobUrls, isWasmCsp
 const { readCache, deleteCache, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, registerLocalDlHandle, xhrBinary, updateProgressUI } = require("../engines/cache-download.js");
 const { initGraderEngine, pumpGraderQueue } = require("../engines/grader.js");
 const { loadLocalEngine } = require("../engines/loader.js");
-const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, computeOpponentFingerprint, computePositionLandscape, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, eloToHumanPreset, pickAutoSkillMove, computeHumanTiming, computeHumanGradientDecision, avoidUnnecessaryRepetition, pickMaiaCandidate } = require("./human-gradient.js");
+const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, computeOpponentFingerprint, computePositionLandscape, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, eloToHumanPreset, pickAutoSkillMove, computeHumanTiming, computeHumanGradientDecision, avoidUnnecessaryRepetition, pickMaiaCandidate, isCheckmateMove } = require("./human-gradient.js");
 const { prepareCloudHumanContext } = require("./cloud-apis.js");
 const getScrambleConfig = (...args) => require("./dispatch.js").getScrambleConfig(...args);
 const computeClockPacing = (...args) => require("./dispatch.js").computeClockPacing(...args);
@@ -1022,8 +1022,10 @@ function handleLocalMessage(e) {
                     postToLocal("stop");
                 }
                 const mpv1Now = state.localMultiPV?.[1];
-                if (isHumanModeActive() && !tr.stopSent &&
-                    mpv1Now && mpv1Now.type === "mate" && mpv1Now.rawVal === 1 && dNum >= 4) {
+                if (isHumanModeActive() && !tr.stopSent && mpv1Now && (
+                    (mpv1Now.type === "mate" && mpv1Now.rawVal === 1 && (dNum >= 2 || isCheckmateMove(tr.fen, mpv1Now.move))) ||
+                    (mpv1Now.move && dNum >= 1 && isCheckmateMove(tr.fen, mpv1Now.move))
+                )) {
                     tr.stopSent = true;
                     tr.isTank = false;
                     tr.tier = "quick";

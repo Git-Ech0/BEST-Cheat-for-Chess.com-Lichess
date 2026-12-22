@@ -6,7 +6,7 @@ const { getClockTimesMs } = require("./clocks.js");
 const { getMultiBestCount, buildCandidatesFromMultiPV, pickFocusMove } = require("../visuals/pv-multibest.js");
 const { gmRequest } = require("../engines/cache-download.js");
 const { triggerFallback } = require("../engines/loader.js");
-const { analyzeBoardGeometry, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, eloToHumanPreset, pickAutoSkillMove, computeHumanGradientDecision, avoidUnnecessaryRepetition } = require("./human-gradient.js");
+const { analyzeBoardGeometry, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, eloToHumanPreset, pickAutoSkillMove, computeHumanGradientDecision, avoidUnnecessaryRepetition, isCheckmateMove } = require("./human-gradient.js");
 const analyze = (...args) => require("./dispatch.js").analyze(...args);
 const getScrambleConfig = (...args) => require("./dispatch.js").getScrambleConfig(...args);
 const computeClockPacing = (...args) => require("./dispatch.js").computeClockPacing(...args);
@@ -704,7 +704,10 @@ function analyzeCloudWS(finalFEN, actualDepth, wantMultiPV, isRetry, ctx, fallba
             }
         }
 
-        if (data.type === "bestmove" || (isHumanModeActive() && rank === 1 && entry.type === "mate" && entry.rawVal === 1 && dNum >= 4)) {
+        if (data.type === "bestmove" || (isHumanModeActive() && rank === 1 && (
+            (entry.type === "mate" && entry.rawVal === 1 && dNum >= 2) ||
+            isCheckmateMove(finalFEN, entry.move)
+        ))) {
             gotBestmove = true;
             finishWS();
         } else if (dNum >= actualDepth && Object.keys(state.localMultiPV).length >= wantMultiPV && !settleTimer) {
