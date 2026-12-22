@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.8.14 — 09-analysis.js
+// BEST Cheat for Chess.com & Lichess v17.9.0 — 09-analysis.js
 // Humanization Gradient, Cloud APIs, Local Analysis & Best-Move Dispatch
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -542,16 +542,100 @@
             return getLatestEvalForYou(fen);
         }
 
-        function getAutoSkillRange() {
+        function getAutoSkillFatigueInfo(overrides = {}) {
+            const enabled = overrides.enabled !== undefined ? Boolean(overrides.enabled) : Boolean(settings.autoSkillFatigue);
+            if (!enabled) {
+                return { active: false, gamesPlayed: 0, lossStreak: 0, dropElo: 0, maxCap: 0 };
+            }
+
             const { floor, ceil } = getAutoSkillBounds();
-            const minE = Math.min(ceil, Math.max(floor, parseInt(settings.autoSkillMin, 10) || 1000));
-            const maxE = Math.min(ceil, Math.max(minE, parseInt(settings.autoSkillMax, 10) || Math.min(ceil, 2400)));
-            const avgE = Math.min(maxE, Math.max(minE, parseInt(settings.autoSkillAvg, 10) || 1600));
-            return { floor, ceil, minE, maxE, avgE };
+            const baseMin = Math.min(ceil, Math.max(floor, parseInt(settings.autoSkillMin, 10) || 1000));
+            const baseMax = Math.min(ceil, Math.max(baseMin, parseInt(settings.autoSkillMax, 10) || Math.min(ceil, 2400)));
+            const baseAvg = Math.min(baseMax, Math.max(baseMin, parseInt(settings.autoSkillAvg, 10) || 1600));
+
+            let gamesPlayed = 0;
+            let lossStreak = 0;
+            if (Number.isFinite(overrides.gamesPlayed)) {
+                gamesPlayed = Math.max(0, Math.floor(overrides.gamesPlayed));
+                lossStreak = Number.isFinite(overrides.lossStreak) ? Math.max(0, Math.floor(overrides.lossStreak)) : 0;
+            } else {
+                let hist = [];
+                if (Array.isArray(overrides.history)) {
+                    hist = overrides.history;
+                } else {
+                    try {
+                        const gh = require("features/game-history.js").GameHistory;
+                        if (Array.isArray(gh?._cachedList)) hist = gh._cachedList;
+                    } catch (_) {}
+                }
+                const nowMs = Number.isFinite(overrides.nowMs) ? overrides.nowMs : Date.now();
+                const startOfDay = new Date(nowMs);
+                startOfDay.setHours(0, 0, 0, 0);
+                const dayMs = startOfDay.getTime();
+                const todayDone = hist
+                    .filter((g) => g && g.userOutcome && g.userOutcome !== "unfinished" && ((g.endedAt || g.startedAt || 0) >= dayMs))
+                    .slice()
+                    .sort((a, b) => (a.endedAt || a.startedAt || 0) - (b.endedAt || b.startedAt || 0));
+
+                // Reset fatigue session counter after a genuine >= 25-minute rest break.
+                const BREAK_RESET_MS = 25 * 60 * 1000;
+                let sessionGames = [];
+                for (let i = 0; i < todayDone.length; i++) {
+                    const g = todayDone[i];
+                    if (sessionGames.length > 0) {
+                        const prev = sessionGames[sessionGames.length - 1];
+                        const prevEnd = prev.endedAt || prev.startedAt || 0;
+                        const curStart = g.startedAt || g.endedAt || 0;
+                        if (prevEnd > 0 && curStart > prevEnd && (curStart - prevEnd) >= BREAK_RESET_MS) {
+                            sessionGames = [];
+                        }
+                    }
+                    sessionGames.push(g);
+                }
+                if (sessionGames.length > 0) {
+                    const lastEnd = sessionGames[sessionGames.length - 1].endedAt || sessionGames[sessionGames.length - 1].startedAt || 0;
+                    if (lastEnd > 0 && (nowMs - lastEnd) >= BREAK_RESET_MS) {
+                        sessionGames = [];
+                    }
+                }
+                gamesPlayed = Math.max(sessionGames.length, Math.max(0, parseInt(state.autoQueuePlayedCount, 10) || 0));
+                if (Number.isFinite(overrides.lossStreak)) {
+                    lossStreak = Math.max(0, Math.floor(overrides.lossStreak));
+                } else {
+                    for (let i = sessionGames.length - 1; i >= 0 && sessionGames[i].userOutcome === "loss"; i--) {
+                        lossStreak++;
+                    }
+                }
+            }
+
+            // Smooth saturating decline after a 2-game warmup so long sessions gently lose Elo.
+            const maxCap = Math.min(550, Math.round(Math.max(220, baseAvg * 0.28)));
+            const excessGames = Math.max(0, gamesPlayed - 2);
+            const baseDrop = excessGames > 0 ? maxCap * (1 - Math.exp(-excessGames / 14)) : 0;
+            const tiltBump = lossStreak >= 2 ? Math.min(72, (lossStreak - 1) * 18) : 0;
+            const dropElo = Math.round(Math.min(maxCap, baseDrop + tiltBump));
+            return { active: true, gamesPlayed, lossStreak, dropElo, maxCap };
+        }
+
+        function getAutoSkillRange(opts = {}) {
+            const { floor, ceil } = getAutoSkillBounds();
+            const baseMin = Math.min(ceil, Math.max(floor, parseInt(settings.autoSkillMin, 10) || 1000));
+            const baseMax = Math.min(ceil, Math.max(baseMin, parseInt(settings.autoSkillMax, 10) || Math.min(ceil, 2400)));
+            const baseAvg = Math.min(baseMax, Math.max(baseMin, parseInt(settings.autoSkillAvg, 10) || 1600));
+            if (opts && opts.includeFatigue && settings.autoSkillFatigue) {
+                const f = getAutoSkillFatigueInfo(opts);
+                if (f.dropElo > 0) {
+                    const minE = Math.max(floor, baseMin - f.dropElo);
+                    const maxE = Math.max(minE, Math.max(floor, baseMax - f.dropElo));
+                    const avgE = Math.min(maxE, Math.max(minE, baseAvg - f.dropElo));
+                    return { floor, ceil, minE, maxE, avgE, baseMin, baseMax, baseAvg, fatigueDrop: f.dropElo, fatigueGames: f.gamesPlayed };
+                }
+            }
+            return { floor, ceil, minE: baseMin, maxE: baseMax, avgE: baseAvg, baseMin, baseMax, baseAvg, fatigueDrop: 0, fatigueGames: 0 };
         }
 
         function computeAutoSkillElo(evalForYou = 0) {
-            const { minE, maxE, avgE } = getAutoSkillRange();
+            const { minE, maxE, avgE } = getAutoSkillRange({ includeFatigue: true });
             // A collapsed range is a fixed setting, not a division-by-zero case.
             if (minE === maxE) return minE;
 
@@ -634,6 +718,19 @@
                 if (r <= 0) return scored[i].x;
             }
             return pv1;
+        }
+
+        function computeWhiteFirstMoveDelayMs(clocks, isScramble = false, randFn = Math.random) {
+            if (isScramble) return Math.round(180 + randFn() * 240);
+            const tcEst = clocks ? (clocks.wMs + (clocks.incMs || 0) * 25) : 360000;
+            const isBullet = clocks && tcEst < 110000;
+            const isBlitz = clocks && tcEst >= 110000 && tcEst < 360000;
+            const medianMs = isBullet ? 1350 : (isBlitz ? 2050 : 2650);
+            const minMs = isBullet ? 750 : (isBlitz ? 1150 : 1450);
+            const maxMs = isBullet ? 2550 : (isBlitz ? 3600 : 4800);
+            const u1 = Math.max(1e-6, randFn()), u2 = randFn();
+            const z = Math.max(-1.4, Math.min(1.8, Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)));
+            return Math.round(Math.min(maxMs, Math.max(minMs, medianMs * Math.exp(z * 0.32))));
         }
 
         function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landscape, affect, oppProfile, ctx, tr, myMs, incMs, panic) {
@@ -778,6 +875,13 @@
 
             if (legalCount <= 1) {
                 return recordAndReturn(Math.round(125 + Math.random() * 175), "ONLY-MOVE");
+            }
+
+            // White's very first move waits a natural random moment so it never fires before the game finishes starting.
+            const sideForStart = tr?.side || (fenNow ? (fenNow.split(" ")[1] || "w") : "w");
+            if (ply === 0 && sideForStart === "w" && !isScramble) {
+                const startClks = tr?.hasClock ? { wMs: myMs, incMs } : null;
+                return recordAndReturn(computeWhiteFirstMoveDelayMs(startClks, false), "START-WAIT");
             }
 
             if (isMateIn1) {
@@ -1118,8 +1222,8 @@
                 minFloorMs = Math.min(minFloorMs, Math.max(80, scr.minMs));
             }
 
-            // When Auto Time is OFF, Humanized Mode respects the single Delay Window (minDelay–maxDelay) directly.
-            const isCustomTiming = !settings.autoTimeMgmt;
+            // When Human Timing is OFF, fall back to the manual Delay Window (minDelay–maxDelay).
+            const isCustomTiming = !settings.humanMode;
             let customMinMs = 0, customMaxMs = 0;
             if (isCustomTiming) {
                 customMinMs = Math.min(180, Math.max(0, parseFloat(settings.minDelay) || 0)) * 1000;
@@ -1639,6 +1743,7 @@
             computePositionLandscape,
             computeAestheticSuspicion,
             getAutoSkillBounds,
+            getAutoSkillFatigueInfo,
             getAutoSkillRange,
             getLatestEvalForYou,
             getEvalForYouFromPV,
@@ -1649,7 +1754,8 @@
             computeHumanGradientDecision,
             avoidUnnecessaryRepetition,
             pickMaiaCandidate,
-            isCheckmateMove
+            isCheckmateMove,
+            computeWhiteFirstMoveDelayMs
         });
     });
 
@@ -1675,7 +1781,7 @@
         function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
             const isPz = isPuzzlePage();
             const game = getActiveGame();
-            const clocks = (!isPz && settings.autoTimeMgmt) ? getClockTimesMs(game, fen) : null;
+            const clocks = (!isPz && settings.humanMode) ? getClockTimesMs(game, fen) : null;
             state.localStartClocks = clocks;
             state.localEval = null; state.localMate = null; state.localPV = null; state.localDepth = null;
             state.localMultiPV = {};
@@ -1769,11 +1875,11 @@
                 const rawCloudD = onPlannedLine
                     ? Math.round(10 + 2 * matPhase + Math.max(0, depthAdj - 1) + Math.min(4, midTimeBoost) - scrambleDrop)
                     : Math.round(12 - 2.0 * openingFactor + 3 * Math.pow(matPhase, 1.2) + midTimeBoost - scrambleDrop + depthAdj);
-                const taperedCloudD = (settings.autoTimeMgmt && clocks)
+                const taperedCloudD = (settings.humanMode && clocks)
                     ? Math.round(rawCloudD * (1 - taper) + scrCapD * taper)
                     : rawCloudD;
                 actualDepth = Math.max(Math.min(4, effCloudCap), Math.min(effCloudCap, taperedCloudD));
-            } else if (!isPz && settings.autoTimeMgmt && clocks) {
+            } else if (!isPz && settings.humanMode && clocks) {
                 const rawMaxD = Math.round(14 + timeDepthBonus - 2 * scrambleDrop + 2 * matPhase);
                 const taperedMaxD = Math.round(rawMaxD * (1 - taper * 0.65) + scrCapD * (taper * 0.65));
                 actualDepth = Math.max(Math.min(8, maxApiDepth), Math.min(maxApiDepth, taperedMaxD));
@@ -1797,7 +1903,7 @@
                 ? Math.max(mbWant, humanScrPV)
                 : ((!useHuman && !needFocusMulti) || isFastBookOrForced
                     ? 1
-                    : (!useHuman ? nonHumanPV : Math.max(mbWant, !settings.autoTimeMgmt ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV)))));
+                    : (!useHuman ? nonHumanPV : Math.max(mbWant, !settings.humanMode ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV)))));
             const wantMultiPV = midCrunch ? Math.min(rawWantPV, Math.max(mbWant, 2)) : rawWantPV;
 
             const finalMultiPV = Math.min(wantMultiPV, Math.max(1, legalLen));
@@ -1922,10 +2028,12 @@
             let chosenDepth = pv1?.depth || depth;
 
             const useHuman = isHumanModeActive();
-            const useHumanTiming = !isPuzzlePage() && Boolean(settings.autoTimeMgmt);
+            const useHumanTiming = !isPuzzlePage() && Boolean(settings.humanMode);
             const applyHumanTiming = (ms) => {
                 const simLeadMs = (isSimMouseOn() && !document.hidden) ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
-                state.moveTargetTime = state.analysisStartTime + Math.max(0, ms - simLeadMs);
+                const isWhiteStart = state.searchTrace?.ply === 0 && state.searchTrace?.side === "w" && !state.searchTrace?.isScramble;
+                const minPostLead = isWhiteStart ? 650 : 0;
+                state.moveTargetTime = state.analysisStartTime + Math.max(minPostLead, ms - simLeadMs);
                 state.calculatedDelay = (Math.max(0, ms) / 1000).toFixed(2);
             };
             if (useHuman && chosenMove) {
@@ -2603,7 +2711,7 @@
                 pvEntries.forEach((p, idx) => { state.localMultiPV[idx + 1] = p; });
                 state.lastCloudSource = "chess-api.com";
 
-                if (!isHumanModeActive() && !settings.autoTimeMgmt && wantMultiPV <= 1) {
+                if (!isHumanModeActive() && wantMultiPV <= 1) {
                     state.isThinking = false;
                     state.lastCandidates = buildCandidatesFromMultiPV(state.localMultiPV, sentFEN);
                     const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
@@ -2853,7 +2961,7 @@
             const isPz = isPuzzlePage();
             const useHuman = isHumanModeActive();
             const game = getActiveGame();
-            const clocks = (!isPz && settings.autoTimeMgmt) ? getClockTimesMs(game, fen) : null;
+            const clocks = (!isPz && settings.humanMode) ? getClockTimesMs(game, fen) : null;
             state.localStartClocks = clocks;
 
             const fParts = fen.split(" ");
@@ -2981,7 +3089,7 @@
                 : `position fen ${fen}`;
             const goDeepCmd = isScramble
                 ? `go depth ${Math.min(actualDepth, scrCapD)}`
-                : ((!isPz && settings.autoTimeMgmt && clocks)
+                : ((!isPz && settings.humanMode && clocks)
                     ? (useHuman && humanCeiling <= 13
                         ? `go depth ${tankMaxD}`
                         : `go wtime ${clocks.wMs} btime ${clocks.bMs} winc ${clocks.incMs} binc ${clocks.incMs}`)
@@ -3005,7 +3113,7 @@
                 ? Math.max(mbWant, humanScrPV)
                 : ((!useHuman && !needFocusMulti) || isFastBookOrForced
                     ? 1
-                    : (!useHuman ? nonHumanPV : Math.max(mbWant, !settings.autoTimeMgmt ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV)))));
+                    : (!useHuman ? nonHumanPV : Math.max(mbWant, !settings.humanMode ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV)))));
             const wantMultiPV = midCrunch ? Math.min(rawWantPV, Math.max(mbWant, 2)) : rawWantPV;
 
             const finalMultiPV = Math.min(wantMultiPV, Math.max(1, legalLen));
@@ -3175,7 +3283,7 @@
                     }
                 }
             }
-            const armMs = (!isPz && ((settings.autoTimeMgmt && clocks) || isScramble)) ? routineCapMs : 0;
+            const armMs = (!isPz && ((settings.humanMode && clocks) || isScramble)) ? routineCapMs : 0;
             cmds.push(posCmd, goFinalCmd);
             state.lastLiveResult = formatLiveResult("...", { text: "Analyzing...", color: "#58a6ff" }, "", "Calculating...");
             updateUI();
@@ -3916,7 +4024,7 @@
                         state._lastMultiPV = wantMPV;
                     }
                     state.localMultiPV = {};
-                    if (settings.autoTimeMgmt && state.localStartClocks && tr.armStopTimer && tr.routineCapMs) {
+                    if (settings.humanMode && state.localStartClocks && tr.armStopTimer && tr.routineCapMs) {
                         tr.armStopTimer(tr.routineCapMs);
                     }
                     cmds2.push(tr.posCmd, tr.goDeepCmd);
@@ -3941,10 +4049,12 @@
                     let chosenMate = state.localMate;
                     let chosenPV = state.localPV ? state.localPV.split(" ") : null;
 
-                    const useHumanTiming = !isPuzzlePage() && Boolean(settings.autoTimeMgmt);
+                    const useHumanTiming = !isPuzzlePage() && Boolean(settings.humanMode);
                     const applyHumanTiming = (ms) => {
                         const simLeadMs = (isSimMouseOn() && !document.hidden) ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
-                        state.moveTargetTime = state.analysisStartTime + Math.max(0, ms - simLeadMs);
+                        const isWhiteStart = state.searchTrace?.ply === 0 && state.searchTrace?.side === "w" && !state.searchTrace?.isScramble;
+                        const minPostLead = isWhiteStart ? 650 : 0;
+                        state.moveTargetTime = state.analysisStartTime + Math.max(minPostLead, ms - simLeadMs);
                         state.calculatedDelay = (Math.max(0, ms) / 1000).toFixed(2);
                     };
                     if (isHumanModeActive()) {
@@ -4038,6 +4148,7 @@
         const { EvalBar, getEvalStatusData } = require("visuals/eval-bar.js");
         const { getEffectiveLocalModelId } = require("engines/engine-core.js");
         const { computeGap12WinPct, pumpGraderQueue, recordGradeSnapshot } = require("engines/grader.js");
+        const { computeWhiteFirstMoveDelayMs } = require("analysis/human-gradient.js");
         const { analyzeCloud } = require("analysis/cloud-apis.js");
         const { analyzeLocal } = require("analysis/local-analyze.js");
         const getPuzzleSolutionObj = (...args) => require("puzzles/solution-reader.js").getPuzzleSolutionObj(...args);
@@ -4207,12 +4318,28 @@
                 return;
             }
 
+            const fPartsDisp = finalFEN.split(" ");
+            const sideDisp = fPartsDisp[1] || "w";
+            const plyDisp = ((parseInt(fPartsDisp[5], 10) || 1) - 1) * 2 + (sideDisp === "b" ? 1 : 0);
+            const isWhiteMove1 = sideDisp === "w" && plyDisp === 0;
+
             const trapHit = isPz ? null : getTrapBookMove(finalFEN);
             if (trapHit) {
                 state.isThinking = false;
                 if (settings.engineMode !== "local") state.lastCloudSource = "__trap__";
-                state.lastCandidates = [{ move: trapHit.uci, evalWhite: 0, mate: null, cpMover: 0, rank: 0, side: (finalFEN.split(" ")[1] || "w"), evalPending: true }];
-                processBestMove(trapHit.uci, "0.00", null, [trapHit.uci], null, "0.01", trapHit.name, true);
+                state.lastCandidates = [{ move: trapHit.uci, evalWhite: 0, mate: null, cpMover: 0, rank: 0, side: sideDisp, evalPending: true }];
+                if (settings.humanMode && isWhiteMove1) {
+                    const trapClks = getClockTimesMs(getActiveGame(), finalFEN);
+                    const trapWait = computeWhiteFirstMoveDelayMs(trapClks, false);
+                    const simLead = (isSimMouseOn() && !document.hidden) ? estimateCursorTrajectoryMs(trapHit.uci, false).totalMs : 0;
+                    state._chosenDelayMs = Math.max(650, trapWait - simLead);
+                    state.moveTargetTime = performance.now() + state._chosenDelayMs;
+                    state.lastTelemetryTag = "START-WAIT";
+                    processBestMove(trapHit.uci, "0.00", null, [trapHit.uci], null, "0.01", trapHit.name, true);
+                    state.calculatedDelay = (trapWait / 1000).toFixed(2);
+                } else {
+                    processBestMove(trapHit.uci, "0.00", null, [trapHit.uci], null, "0.01", trapHit.name, true);
+                }
                 updateUI();
                 return;
             }
@@ -4224,7 +4351,7 @@
                 if (bookHit && bookHit.uci) {
                     state.isThinking = false;
                     if (settings.engineMode !== "local") state.lastCloudSource = bookHit.sourceKey || "__book__";
-                    const sideToMove = (finalFEN.split(" ")[1] || "w");
+                    const sideToMove = sideDisp;
                     state.lastCandidates = [{ move: bookHit.uci, evalWhite: 0, mate: null, cpMover: 0, rank: 0, side: sideToMove, evalPending: true }];
                     state.lastOurTo = bookHit.uci.slice(2, 4);
                     const clocksBook = getClockTimesMs(getActiveGame(), finalFEN);
@@ -4232,11 +4359,14 @@
                     const incMsBook = clocksBook ? clocksBook.incMs : 0;
                     const scrBook = getScrambleConfig();
                     const isBookScr = Boolean(settings.scrambleMode && clocksBook && myMsBook <= scrBook.threshMs);
-                    if (settings.autoTimeMgmt) {
+                    if (settings.humanMode) {
                         let openWait;
                         if (isBookScr) {
                             openWait = settings.scramblePremoveMode === "fullsend" ? 0 : Math.round(scrBook.minMs + Math.random() * (scrBook.maxMs - scrBook.minMs));
                             state.lastTelemetryTag = settings.scramblePremoveMode === "fullsend" ? "FULL-SEND" : "SCRAMBLE";
+                        } else if (isWhiteMove1) {
+                            openWait = computeWhiteFirstMoveDelayMs(clocksBook, false);
+                            state.lastTelemetryTag = "START-WAIT";
                         } else {
                             const effMs = myMsBook + incMsBook * 16;
                             const tcScale = clocksBook ? Math.min(2.2, Math.max(0.75, Math.sqrt(effMs / 180000))) : 1.0;
@@ -4246,8 +4376,10 @@
                         const bookTraj = (isSimMouseOn() && !document.hidden && !isBookScr) ? estimateCursorTrajectoryMs(bookHit.uci, false) : null;
                         const simLeadMs = bookTraj ? bookTraj.totalMs : 0;
                         const distAdj = bookTraj ? Math.round(bookTraj.distRatio * 220) : 0;
-                        openWait = isBookScr ? openWait : Math.max(simLeadMs, openWait + Math.round(distAdj * 0.4));
-                        const effBookDelay = Math.max(0, openWait - simLeadMs);
+                        openWait = isBookScr ? openWait : Math.max(simLeadMs, openWait + (isWhiteMove1 ? 0 : Math.round(distAdj * 0.4)));
+                        const effBookDelay = isWhiteMove1 && !isBookScr
+                            ? Math.max(650, openWait - simLeadMs)
+                            : Math.max(0, openWait - simLeadMs);
                         state._chosenDelayMs = effBookDelay;
                         state.moveTargetTime = performance.now() + effBookDelay;
                         processBestMove(bookHit.uci, "0.00", null, [bookHit.uci], null, "0.00", bookHit.label, true);
@@ -4490,7 +4622,7 @@
             state.lastMoveResult = formatMoveResult(activeTitle, wcHtml, bestMove || "--");
             state.lastLiveResult = formatLiveResult(scoreTxt, statusData, durHtml, pvStr);
 
-            const humanTimingActive = !isPz && Boolean(settings.autoTimeMgmt);
+            const humanTimingActive = !isPz && Boolean(settings.humanMode);
             if (!isPz && !isHumanModeActive() && state.lastSentFEN) {
                 state._lastPlayedAnalyzedFen = state.lastSentFEN;
                 state._lastPlayedAnalyzedMove = bestMove;

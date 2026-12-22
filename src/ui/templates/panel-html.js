@@ -89,32 +89,28 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
 
         <div id="panelGrid">
         <div class="panel-col col-engine">
-        <!-- Engine Mode & Depth Section -->
+        <!-- Engine & Analysis Section -->
         <div class="sect" style="border-top:none; padding-top:0;">
             <div class="sect-title game-only-ctrl" data-i18n="engineMode">Engine Mode</div>
+            <div class="seg-control game-only-ctrl" data-i18n-title="mode">
+                <button id="segCloud" class="seg-btn ${settings.engineMode!=='local'?'active':''}" data-i18n="cloud">Cloud</button>
+                <button id="segLocal" class="seg-btn ${settings.engineMode==='local'?'active':''}" data-i18n="local">Local</button>
+            </div>
             <label class="switch-row game-only-ctrl" id="rowAutoFallback" data-i18n-title="autoSwitch">
                 <span data-i18n="autoSwitch">Auto-Switch</span>
                 <input type="checkbox" id="chkAutoFallback" ${settings.autoFallback ? "checked" : ""}>
                 <span class="switch-pill"></span>
             </label>
-            <div class="seg-control game-only-ctrl" data-i18n-title="mode">
-                <button id="segCloud" class="seg-btn ${settings.engineMode!=='local'?'active':''}" data-i18n="cloud">Cloud</button>
-                <button id="segLocal" class="seg-btn ${settings.engineMode==='local'?'active':''}" data-i18n="local">Local</button>
-            </div>
+            <label class="switch-row game-only-ctrl" data-i18n-title="autoRun">
+                <span data-i18n="autoAnalyze">Auto-Analyze</span>
+                <input type="checkbox" id="chkRun" ${settings.autoRun ? "checked" : ""}>
+                <span class="switch-pill"></span>
+            </label>
             <div class="row game-only-ctrl" id="rowDepth" data-i18n-title="depth">
                 <label><span data-i18n="searchDepth">Search Depth</span> <span style="color:var(--bot-t-sec); font-size:11px;">(max <span id="lblMaxDepth">25</span>)</span></label>
                 <input type="number" id="inpDepth" min="1" max="25" value="${settings.depth}">
             </div>
             <div id="lblDepthNote" class="game-only-ctrl" style="display:none; font-size:10.5px; color:#d29922; text-align:right;"></div>
-            <label class="switch-row game-only-ctrl" id="rowOpeningBook" data-i18n-title="openingBook">
-                <span data-i18n="openingBook">Opening Book (Varied)</span>
-                <input type="checkbox" id="chkOpeningBook" ${settings.openingBook ? "checked" : ""}>
-                <span class="switch-pill"></span>
-            </label>
-            <div class="row game-only-ctrl" id="rowOpeningsBtn" data-i18n-title="openingsBtn">
-                <label data-i18n="openingsLbl">Openings</label>
-                <button type="button" id="btnOpenings" class="btn-action-secondary" style="width:146px; height:26px; font-size:11px; padding:0 8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">All On (86)</button>
-            </div>
 
             <div class="game-only-ctrl" id="wrapGameEngineExtras" style="display:flex; flex-direction:column; gap:var(--bot-gap, 7px);">
             <div class="row" id="rowFocus" data-i18n-title="focus">
@@ -139,11 +135,6 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 <div class="row"><label style="font-size:11px;" data-i18n="simplify">Simplify / Trades</label><div class="slider-group"><input type="range" id="inpFocusSim" min="0" max="100" step="5" value="${settings.focusSimplify}"><span id="lblFocusSim" style="width:28px; text-align:right; font-family:monospace;">${settings.focusSimplify}</span></div></div>
                 <div class="row"><label style="font-size:11px;" data-i18n="maxRisk">Max Risk (cp)</label><div class="slider-group"><input type="range" id="inpFocusTol" min="10" max="100" step="5" value="${settings.focusTolerance}"><span id="lblFocusTol" style="width:28px; text-align:right; font-family:monospace;">${settings.focusTolerance}</span></div></div>
             </div>
-            <label class="switch-row" id="rowPlayInsufDraw" data-i18n-title="playInsufficientDraw">
-                <span data-i18n="playInsufDrawLbl">Insuff. Material Draw Aim</span>
-                <input type="checkbox" id="chkPlayInsufDraw" ${settings.playInsufficientDraw ? "checked" : ""}>
-                <span class="switch-pill"></span>
-            </label>
             <label class="switch-row" id="rowAutoSkill" data-i18n-title="autoSkill">
                 <span style="display:inline-flex; align-items:center; gap:6px; min-width:0; white-space:nowrap; overflow:hidden;">
                     <span data-i18n="autoSkill">Auto-Skill</span>
@@ -178,56 +169,73 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                         <span class="dual-dot-lbl" id="lblAutoSkillDotMax">${settings.autoSkillMax}</span>
                     </div>
                 </div>
+                <label class="switch-row" id="rowAutoSkillFatigue" data-i18n-title="autoSkillFatigue">
+                    <span style="color:var(--bot-t-sec); font-size:11px;" data-i18n="autoSkillFatigue">Fatigue</span>
+                    <input type="checkbox" id="chkAutoSkillFatigue" ${settings.autoSkillFatigue ? "checked" : ""}>
+                    <span class="switch-pill"></span>
+                </label>
+                <div id="lblAutoSkillFatigue" style="display:${settings.autoSkillFatigue ? "block" : "none"}; font-size:10px; color:#d29922; font-family:monospace; text-align:right;"></div>
             </div>
+            <label class="switch-row" id="rowOpeningBook" data-i18n-title="openingBook">
+                <span data-i18n="openingBook">Opening Book (Varied)</span>
+                <input type="checkbox" id="chkOpeningBook" ${settings.openingBook ? "checked" : ""}>
+                <span class="switch-pill"></span>
+            </label>
+            <div class="row" id="rowOpeningsBtn" data-i18n-title="openingsBtn">
+                <label data-i18n="openingsLbl">Openings</label>
+                <button type="button" id="btnOpenings" class="btn-action-secondary" style="width:146px; height:26px; font-size:11px; padding:0 8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">All On (86)</button>
+            </div>
+            <label class="switch-row" id="rowPlayInsufDraw" data-i18n-title="playInsufficientDraw">
+                <span data-i18n="playInsufDrawLbl">Insuff. Material Draw Aim</span>
+                <input type="checkbox" id="chkPlayInsufDraw" ${settings.playInsufficientDraw ? "checked" : ""}>
+                <span class="switch-pill"></span>
+            </label>
+            </div>
+
+            <label class="switch-row game-only-ctrl" data-i18n-title="grade">
+                <span data-i18n="moveGrading">Move Grading</span>
+                <input type="checkbox" id="chkGrade" ${settings.moveGrading ? "checked" : ""}>
+                <span class="switch-pill"></span>
+            </label>
+            <div class="row game-only-ctrl" id="rowGradeDepth" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeDepth">
+                <label style="color:var(--bot-t-sec); font-size:11.5px;"><span data-i18n="gradingDepth">Grading Depth</span> <span style="font-size:10.5px;">(10–20)</span></label>
+                <input type="number" id="inpGradeDepth" min="10" max="20" value="${settings.gradeDepth || 15}">
+            </div>
+            <div class="row game-only-ctrl" id="rowGradeOrder" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeOrder">
+                <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeOrder">Grading Order</label>
+                <select id="selGradeOrder" style="width:142px; font-size:11.5px;">
+                    <option value="silent" data-i18n="orderSilent" ${settings.gradeOrder==="silent"?"selected":""}>Silent (Idle)</option>
+                    <option value="afterEval" data-i18n="orderAfterEval" ${settings.gradeOrder==="afterEval"?"selected":""}>After Position</option>
+                    <option value="priority" data-i18n="orderPriority" ${settings.gradeOrder==="priority"?"selected":""}>Priority (Instant)</option>
+                </select>
+            </div>
+            <div class="row game-only-ctrl" id="rowGradeDisplay" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeDisplay">
+                <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeDisplay">Grade Display</label>
+                <select id="selGradeDisplay" style="width:142px; font-size:11.5px;">
+                    <option value="both" data-i18n="dispBoth" ${settings.gradeDisplay==="both"?"selected":""}>Both (You &amp; Opp)</option>
+                    <option value="you" data-i18n="dispYou" ${settings.gradeDisplay==="you"?"selected":""}>You Only</option>
+                    <option value="opp" data-i18n="dispOpp" ${settings.gradeDisplay==="opp"?"selected":""}>Opponent Only</option>
+                </select>
+            </div>
+            <div class="row game-only-ctrl" id="rowGradeEngine" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeEngine">
+                <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeEngineLbl">Grading Engine</label>
+                <select id="selGradeEngine" style="width:142px; font-size:11.5px;">
+                    <option value="sf19_lite" ${settings.gradeEngine!=="sf19_full"?"selected":""}>SF19 Lite (1.8 MB)</option>
+                    <option value="sf19_full" ${settings.gradeEngine==="sf19_full"?"selected":""}>SF19 Full (94.6 MB)</option>
+                </select>
+            </div>
+            <div class="row game-only-ctrl" id="rowGradeVariants" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeVariants">
+                <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeVariantsLbl">Grade Variants</label>
+                <button type="button" id="btnGradeVariants" class="btn-action-secondary" style="width:142px; height:26px; font-size:11px; padding:0 8px;">Standard</button>
             </div>
             <label class="switch-row game-only-ctrl" id="chkEvalBarRow" data-i18n-title="evalBar">
                 <span data-i18n="evalBar">Evaluation Bar</span>
                 <input type="checkbox" id="chkEvalBar" ${settings.showEvalBar ? "checked" : ""}>
                 <span class="switch-pill"></span>
             </label>
-            <label class="switch-row" id="chkStreamerRow" data-i18n-title="streamer">
-                <span data-i18n="streamerMode">Advanced Visuals</span>
-                <input type="checkbox" id="chkStreamer" ${settings.streamerMode ? "checked" : ""}>
-                <span class="switch-pill"></span>
-            </label>
-            <div id="rowStreamerOpts" style="display:${settings.streamerMode ? "flex" : "none"}; flex-direction:column; gap:5px; padding:7px 9px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
-                <div class="row game-only-ctrl" id="rowStreamerStyle" data-i18n-title="streamerStyle">
-                    <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="streamerStyle">Privacy Style</label>
-                    <select id="selStreamerStyle" style="width:128px; font-size:11.5px;">
-                        <option value="off" data-i18n="optOff" ${settings.streamerStyle==="off"?"selected":""}>Off</option>
-                        <option value="blur" data-i18n="streamerBlur" ${(!settings.streamerStyle||settings.streamerStyle==="blur")?"selected":""}>Blur</option>
-                        <option value="hide" data-i18n="streamerHide" ${settings.streamerStyle==="hide"?"selected":""}>Hide</option>
-                    </select>
-                </div>
-                <div class="row game-only-ctrl" id="rowStreamerMouse" data-i18n-title="streamerMouse">
-                    <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="streamerMouseLbl">Realistic Mouse</label>
-                    <select id="selStreamerMouse" style="width:128px; font-size:11.5px;">
-                        <option value="custom" data-i18n="stMouseCustom" ${(settings.streamerMousePreset||"custom")==="custom"?"selected":""}>Custom</option>
-                        <option value="win11" ${settings.streamerMousePreset==="win11"?"selected":""}>Windows 11</option>
-                        <option value="win_dark" ${settings.streamerMousePreset==="win_dark"?"selected":""}>Windows Dark</option>
-                        <option value="macos" ${settings.streamerMousePreset==="macos"?"selected":""}>macOS Pointer</option>
-                        <option value="macos_light" ${settings.streamerMousePreset==="macos_light"?"selected":""}>macOS Light</option>
-                        <option value="linux_adwaita" ${settings.streamerMousePreset==="linux_adwaita"?"selected":""}>Linux (Adwaita)</option>
-                        <option value="chromeos" ${settings.streamerMousePreset==="chromeos"?"selected":""}>ChromeOS</option>
-                        <option value="stealth_sys" ${settings.streamerMousePreset==="stealth_sys"?"selected":""}>System Invisible</option>
-                    </select>
-                </div>
-                <label class="switch-row" data-i18n-title="streamerOverlays">
-                    <span style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="streamerOverlays">Hide Overlays</span>
-                    <input type="checkbox" id="chkStreamerOverlays" ${settings.streamerHideOverlays ? "checked" : ""}>
-                    <span class="switch-pill"></span>
-                </label>
-                <label class="switch-row" data-i18n-title="hideMainUi">
-                    <span style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="hideMainUiLbl">Hide Main UI</span>
-                    <input type="checkbox" id="chkHideMainUi" ${state.uiVisible ? "" : "checked"}>
-                    <span class="switch-pill"></span>
-                </label>
-                <div class="row" id="rowUiKeybind" data-i18n-title="uiKey">
-                    <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="toggleUiKey">Toggle UI Key</label>
-                    <button type="button" id="btnUiKeybind" style="width:104px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.uiKeybind || "Alt+H"}</button>
-                </div>
-                <button type="button" id="btnStreamerHideUI" class="btn-action-secondary" style="height:26px; font-size:11px;" data-i18n="streamerHideUiCfg" data-i18n-title="streamerHideUiCfg">Configure Hide UI...</button>
-            </div>
+        </div>
+
+        <div class="sect" id="sectSharedAudio">
             <label class="switch-row" id="rowMoveAudio" data-i18n-title="moveAudio">
                 <span data-i18n="moveAudioLbl">Move Audio (TTS)</span>
                 <input type="checkbox" id="chkMoveAudio" ${settings.moveAudio ? "checked" : ""}>
@@ -336,56 +344,19 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
             </div>
             <div id="pzPaceDisplay" style="font-size:11px; color:#58a6ff; font-family:monospace; text-align:right;">${t("pzPaceReady")}</div>
         </div>
-        <!-- Features -->
+        <!-- Automation & Timing -->
         <div class="sect game-only-ctrl" id="sectGameFeatures">
             <div class="sect-title" data-i18n="features">Features</div>
             <div class="toggle-list">
-                <label class="switch-row" data-i18n-title="autoRun">
-                    <span data-i18n="autoAnalyze">Auto-Analyze</span>
-                    <input type="checkbox" id="chkRun" ${settings.autoRun ? "checked" : ""}>
-                    <span class="switch-pill"></span>
-                </label>
-                <label class="switch-row" data-i18n-title="grade">
-                    <span data-i18n="moveGrading">Move Grading</span>
-                    <input type="checkbox" id="chkGrade" ${settings.moveGrading ? "checked" : ""}>
-                    <span class="switch-pill"></span>
-                </label>
-                <div class="row" id="rowGradeDepth" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeDepth">
-                    <label style="color:var(--bot-t-sec); font-size:11.5px;"><span data-i18n="gradingDepth">Grading Depth</span> <span style="font-size:10.5px;">(10–20)</span></label>
-                    <input type="number" id="inpGradeDepth" min="10" max="20" value="${settings.gradeDepth || 15}">
-                </div>
-                <div class="row" id="rowGradeOrder" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeOrder">
-                    <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeOrder">Grading Order</label>
-                    <select id="selGradeOrder" style="width:142px; font-size:11.5px;">
-                        <option value="silent" data-i18n="orderSilent" ${settings.gradeOrder==="silent"?"selected":""}>Silent (Idle)</option>
-                        <option value="afterEval" data-i18n="orderAfterEval" ${settings.gradeOrder==="afterEval"?"selected":""}>After Position</option>
-                        <option value="priority" data-i18n="orderPriority" ${settings.gradeOrder==="priority"?"selected":""}>Priority (Instant)</option>
-                    </select>
-                </div>
-                <div class="row" id="rowGradeDisplay" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeDisplay">
-                    <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeDisplay">Grade Display</label>
-                    <select id="selGradeDisplay" style="width:142px; font-size:11.5px;">
-                        <option value="both" data-i18n="dispBoth" ${settings.gradeDisplay==="both"?"selected":""}>Both (You &amp; Opp)</option>
-                        <option value="you" data-i18n="dispYou" ${settings.gradeDisplay==="you"?"selected":""}>You Only</option>
-                        <option value="opp" data-i18n="dispOpp" ${settings.gradeDisplay==="opp"?"selected":""}>Opponent Only</option>
-                    </select>
-                </div>
-                <div class="row" id="rowGradeEngine" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeEngine">
-                    <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeEngineLbl">Grading Engine</label>
-                    <select id="selGradeEngine" style="width:142px; font-size:11.5px;">
-                        <option value="sf19_lite" ${settings.gradeEngine!=="sf19_full"?"selected":""}>SF19 Lite (1.8 MB)</option>
-                        <option value="sf19_full" ${settings.gradeEngine==="sf19_full"?"selected":""}>SF19 Full (94.6 MB)</option>
-                    </select>
-                </div>
-                <div class="row" id="rowGradeVariants" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeVariants">
-                    <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeVariantsLbl">Grade Variants</label>
-                    <button type="button" id="btnGradeVariants" class="btn-action-secondary" style="width:142px; height:26px; font-size:11px; padding:0 8px;">Standard</button>
-                </div>
                 <label class="switch-row" data-i18n-title="autoMove">
                     <span data-i18n="autoMove">Auto-Move</span>
                     <input type="checkbox" id="chkMove" ${settings.autoMove ? "checked" : ""}>
                     <span class="switch-pill"></span>
                 </label>
+                <div class="row" id="rowMoveKeybind" style="display:${settings.autoMove ? 'none' : 'flex'};" data-i18n-title="moveKey">
+                    <label data-i18n="manualMoveKey">Manual Move Key</label>
+                    <button id="btnMoveKeybind" style="width:90px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.moveKeybind || "None"}</button>
+                </div>
                 <label class="switch-row" id="rowSimulateMouse" style="display:${settings.autoMove ? "flex" : "none"};" data-i18n-title="simulateMouse">
                     <span data-i18n="simulateMouse">Simulate Mouse</span>
                     <input type="checkbox" id="chkSimulateMouse" ${settings.simulateMouse ? "checked" : ""}>
@@ -418,6 +389,39 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     <input type="checkbox" id="chkHover" ${settings.autoHover ? "checked" : ""}>
                     <span class="switch-pill"></span>
                 </label>
+                <div id="rowHumanSubWrap" class="human-sub-wrap game-only-ctrl" style="display:flex;">
+                    <label class="switch-row" data-i18n-title="humanMode">
+                        <span data-i18n="humanMode">Human Timing</span>
+                        <input type="checkbox" id="chkHumanMode" ${settings.humanMode ? "checked" : ""}>
+                        <span class="switch-pill"></span>
+                    </label>
+                    <div class="row" id="rowHumanPreset" style="display:${settings.humanMode ? "flex" : "none"};" data-i18n-title="humanPreset">
+                        <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="humanProfile">Human Profile</label>
+                        <select id="selHumanPreset" style="width:142px; font-size:11.5px;">
+                            <option value="beginner" ${settings.humanPreset==="beginner"?"selected":""}>Beginner (~600)</option>
+                            <option value="novice" ${settings.humanPreset==="novice"?"selected":""}>Novice (~950)</option>
+                            <option value="casual" ${settings.humanPreset==="casual"?"selected":""}>Casual (~1250)</option>
+                            <option value="intermediate" ${settings.humanPreset==="intermediate"?"selected":""}>Intermediate (~1500)</option>
+                            <option value="club" ${settings.humanPreset==="club"?"selected":""}>Club (~1750)</option>
+                            <option value="expert" ${settings.humanPreset==="expert"?"selected":""}>Expert (~2050)</option>
+                            <option value="master" ${settings.humanPreset==="master"?"selected":""}>Master (~2350)</option>
+                            <option value="tal" ${settings.humanPreset==="tal"?"selected":""}>Tal (Sac Attack)</option>
+                            <option value="hikaru" ${settings.humanPreset==="hikaru"?"selected":""}>Hikaru (Blitz GM)</option>
+                            <option value="gm" ${settings.humanPreset==="gm"?"selected":""}>GM (~2650)</option>
+                            <option value="stealth" ${settings.humanPreset==="stealth"?"selected":""}>Stealth (Max Win)</option>
+                        </select>
+                    </div>
+                    <div id="lblHumanNote" style="display:none; font-size:10.5px; color:#58a6ff; text-align:right;"></div>
+                </div>
+                <div id="clockDisplay" class="game-only-ctrl" style="display:none; font-size:11px; color:#58a6ff; font-family:monospace; font-variant-numeric:tabular-nums; text-align:right; height:16px; line-height:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${t("clockDetecting")}</div>
+                <div class="row" id="rowDelayWindow" style="display:${!settings.humanMode ? "flex" : "none"};" data-i18n-title="delayWindow">
+                    <label data-i18n="delayWindow">Delay Window (s)</label>
+                    <div style="display:flex; align-items:center; gap:6px;">
+                        <input type="number" id="inpMin" style="width:52px;" min="0" max="180" value="${settings.minDelay}" step="0.1">
+                        <span style="color:var(--bot-t-sec); font-size:11px;">–</span>
+                        <input type="number" id="inpMax" style="width:52px;" min="0" max="180" value="${settings.maxDelay}" step="0.1">
+                    </div>
+                </div>
                 <label class="switch-row" id="rowScrambleMode" data-i18n-title="scrambleMode">
                     <span data-i18n="scrambleMode">Scramble Mode</span>
                     <input type="checkbox" id="chkScrambleMode" ${settings.scrambleMode ? "checked" : ""}>
@@ -505,50 +509,54 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     <input type="checkbox" id="chkAutoDraw" ${settings.autoDrawEnabled ? "checked" : ""}>
                     <span class="switch-pill"></span>
                 </label>
-                <div class="row" id="rowMoveKeybind" style="display:${settings.autoMove ? 'none' : 'flex'};" data-i18n-title="moveKey">
-                    <label data-i18n="manualMoveKey">Manual Move Key</label>
-                    <button id="btnMoveKeybind" style="width:90px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.moveKeybind || "None"}</button>
-                </div>
-                <div id="rowHumanSubWrap" class="human-sub-wrap game-only-ctrl" style="display:flex;">
-                    <label class="switch-row" data-i18n-title="humanMode">
-                        <span data-i18n="humanMode">Human Timing</span>
-                        <input type="checkbox" id="chkHumanMode" ${settings.humanMode ? "checked" : ""}>
-                        <span class="switch-pill"></span>
-                    </label>
-                    <div class="row" id="rowHumanPreset" style="display:${settings.humanMode ? "flex" : "none"};" data-i18n-title="humanPreset">
-                        <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="humanProfile">Human Profile</label>
-                        <select id="selHumanPreset" style="width:142px; font-size:11.5px;">
-                            <option value="beginner" ${settings.humanPreset==="beginner"?"selected":""}>Beginner (~600)</option>
-                            <option value="novice" ${settings.humanPreset==="novice"?"selected":""}>Novice (~950)</option>
-                            <option value="casual" ${settings.humanPreset==="casual"?"selected":""}>Casual (~1250)</option>
-                            <option value="intermediate" ${settings.humanPreset==="intermediate"?"selected":""}>Intermediate (~1500)</option>
-                            <option value="club" ${settings.humanPreset==="club"?"selected":""}>Club (~1750)</option>
-                            <option value="expert" ${settings.humanPreset==="expert"?"selected":""}>Expert (~2050)</option>
-                            <option value="master" ${settings.humanPreset==="master"?"selected":""}>Master (~2350)</option>
-                            <option value="tal" ${settings.humanPreset==="tal"?"selected":""}>Tal (Sac Attack)</option>
-                            <option value="hikaru" ${settings.humanPreset==="hikaru"?"selected":""}>Hikaru (Blitz GM)</option>
-                            <option value="gm" ${settings.humanPreset==="gm"?"selected":""}>GM (~2650)</option>
-                            <option value="stealth" ${settings.humanPreset==="stealth"?"selected":""}>Stealth (Max Win)</option>
-                        </select>
-                    </div>
-                    <div id="lblHumanNote" style="display:none; font-size:10.5px; color:#58a6ff; text-align:right;"></div>
-                </div>
-                <label class="switch-row game-only-ctrl" id="rowAutoTime" data-i18n-title="autoTime">
-                    <span data-i18n="autoTime">Clock Pacing</span>
-                    <input type="checkbox" id="chkAutoTime" ${settings.autoTimeMgmt ? "checked" : ""}>
-                    <span class="switch-pill"></span>
-                </label>
-                <div id="clockDisplay" class="game-only-ctrl" style="display:none; font-size:11px; color:#58a6ff; font-family:monospace; font-variant-numeric:tabular-nums; text-align:right; height:16px; line-height:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${t("clockDetecting")}</div>
-                <div class="row" id="rowDelayWindow" style="display:${!settings.autoTimeMgmt ? "flex" : "none"};" data-i18n-title="delayWindow">
-                    <label data-i18n="delayWindow">Delay Window (s)</label>
-                    <div style="display:flex; align-items:center; gap:6px;">
-                        <input type="number" id="inpMin" style="width:52px;" min="0" max="180" value="${settings.minDelay}" step="0.1">
-                        <span style="color:var(--bot-t-sec); font-size:11px;">–</span>
-                        <input type="number" id="inpMax" style="width:52px;" min="0" max="180" value="${settings.maxDelay}" step="0.1">
-                    </div>
-                </div>
             </div>
             <div id="delayDisplay" style="font-size:11px; color:#58a6ff; font-family:monospace; text-align:right;">${t("nextDelayNA")}</div>
+        </div>
+
+        <div class="sect" id="sectSharedVisuals">
+            <label class="switch-row" id="chkStreamerRow" data-i18n-title="streamer">
+                <span data-i18n="streamerMode">Advanced Visuals</span>
+                <input type="checkbox" id="chkStreamer" ${settings.streamerMode ? "checked" : ""}>
+                <span class="switch-pill"></span>
+            </label>
+            <div id="rowStreamerOpts" style="display:${settings.streamerMode ? "flex" : "none"}; flex-direction:column; gap:5px; padding:7px 9px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                <div class="row game-only-ctrl" id="rowStreamerStyle" data-i18n-title="streamerStyle">
+                    <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="streamerStyle">Privacy Style</label>
+                    <select id="selStreamerStyle" style="width:128px; font-size:11.5px;">
+                        <option value="off" data-i18n="optOff" ${settings.streamerStyle==="off"?"selected":""}>Off</option>
+                        <option value="blur" data-i18n="streamerBlur" ${(!settings.streamerStyle||settings.streamerStyle==="blur")?"selected":""}>Blur</option>
+                        <option value="hide" data-i18n="streamerHide" ${settings.streamerStyle==="hide"?"selected":""}>Hide</option>
+                    </select>
+                </div>
+                <div class="row game-only-ctrl" id="rowStreamerMouse" data-i18n-title="streamerMouse">
+                    <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="streamerMouseLbl">Realistic Mouse</label>
+                    <select id="selStreamerMouse" style="width:128px; font-size:11.5px;">
+                        <option value="custom" data-i18n="stMouseCustom" ${(settings.streamerMousePreset||"custom")==="custom"?"selected":""}>Custom</option>
+                        <option value="win11" ${settings.streamerMousePreset==="win11"?"selected":""}>Windows 11</option>
+                        <option value="win_dark" ${settings.streamerMousePreset==="win_dark"?"selected":""}>Windows Dark</option>
+                        <option value="macos" ${settings.streamerMousePreset==="macos"?"selected":""}>macOS Pointer</option>
+                        <option value="macos_light" ${settings.streamerMousePreset==="macos_light"?"selected":""}>macOS Light</option>
+                        <option value="linux_adwaita" ${settings.streamerMousePreset==="linux_adwaita"?"selected":""}>Linux (Adwaita)</option>
+                        <option value="chromeos" ${settings.streamerMousePreset==="chromeos"?"selected":""}>ChromeOS</option>
+                        <option value="stealth_sys" ${settings.streamerMousePreset==="stealth_sys"?"selected":""}>System Invisible</option>
+                    </select>
+                </div>
+                <label class="switch-row" data-i18n-title="streamerOverlays">
+                    <span style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="streamerOverlays">Hide Overlays</span>
+                    <input type="checkbox" id="chkStreamerOverlays" ${settings.streamerHideOverlays ? "checked" : ""}>
+                    <span class="switch-pill"></span>
+                </label>
+                <label class="switch-row" data-i18n-title="hideMainUi">
+                    <span style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="hideMainUiLbl">Hide Main UI</span>
+                    <input type="checkbox" id="chkHideMainUi" ${state.uiVisible ? "" : "checked"}>
+                    <span class="switch-pill"></span>
+                </label>
+                <div class="row" id="rowUiKeybind" data-i18n-title="uiKey">
+                    <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="toggleUiKey">Toggle UI Key</label>
+                    <button type="button" id="btnUiKeybind" style="width:104px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.uiKeybind || "Alt+H"}</button>
+                </div>
+                <button type="button" id="btnStreamerHideUI" class="btn-action-secondary" style="height:26px; font-size:11px;" data-i18n="streamerHideUiCfg" data-i18n-title="streamerHideUiCfg">Configure Hide UI...</button>
+            </div>
         </div>
 
         </div>

@@ -824,7 +824,6 @@ test("Humanized Mode detects mate-in-1 directly via ChessMini and snaps quickly 
   assert.equal(isCheckmateMove(mateFen, "a2a3"), false);
 
   settings.humanMode = true;
-  settings.autoTimeMgmt = true;
   state.analysisStartTime = 1000;
   const fenPre = "rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2";
   // Simulate a Maia-3 / mis-signed cloud object that omits type:"mate"
@@ -899,4 +898,127 @@ test("getCdnMirrorUrls provides multi-edge jsDelivr + unpkg mirrors for ort-wasm
   assert.ok(mirrors.some((u) => u.includes("fastly.jsdelivr.net/npm/onnxruntime-web@1.22.0")));
   assert.ok(mirrors.some((u) => u.includes("gcore.jsdelivr.net/npm/onnxruntime-web@1.22.0")));
   assert.ok(mirrors.some((u) => u.includes("unpkg.com/onnxruntime-web@1.22.0")));
+});
+
+test("Human Timing waits randomly on White move 1 only and removes standalone Clock Pacing toggle from panel HTML", () => {
+  const sb = createTestSandbox({ pathname: "/game7777" });
+  const { state, settings, DEFAULT_SETTINGS } = sb.reg.require("core/state.js");
+  const { computeHumanTiming, computeWhiteFirstMoveDelayMs } = sb.reg.require("analysis/human-gradient.js");
+  const { buildPanelHtml } = sb.reg.require("ui/templates/panel-html.js");
+
+  assert.equal("autoTimeMgmt" in DEFAULT_SETTINGS, false, "autoTimeMgmt must be removed from DEFAULT_SETTINGS");
+
+  const seq = (arr) => { let i = 0; return () => arr[i++ % arr.length]; };
+  const dMin = computeWhiteFirstMoveDelayMs({ wMs: 180000, incMs: 0 }, false, seq([0.01, 0.5]));
+  const dMax = computeWhiteFirstMoveDelayMs({ wMs: 180000, incMs: 0 }, false, seq([0.01, 0.0]));
+  assert.ok(dMin >= 1150 && dMax <= 3600 && dMax > dMin, `expected varied blitz start wait, got ${dMin}..${dMax}`);
+
+  settings.humanMode = true;
+  state.analysisStartTime = 1000;
+  const feat = { isCapture: false, isRecapture: false, givesCheck: false, isFreeCapture: false, capVal: 0, isEndgamePawnPush: false, piece: "p" };
+  const ctx = { wasOurThreatSetup: false, oppCreatedThreat: false, moveSaliency: 0.4, expectationScore: 0.5, suddenReversal: false, forcedCheckTension: false };
+  const land = { sharpness: 0.2, entropy: 0.5, gap12: 10, extRatio: 1.0, cliffType: "NORMAL" };
+
+  const wStartMs = computeHumanTiming("e2e4", { type: "cp", rawVal: 30, cpMover: 30 }, feat, {}, land, {}, {}, ctx, { fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", ply: 0, side: "w", legalCount: 20, paceMs: 3200, hasClock: true, matPhase: 0, openingFactor: 1, isScramble: false }, 180000, 0, 0);
+  assert.match(state.lastTelemetryTag, /^START-WAIT\*?$/);
+  assert.ok(wStartMs >= 1150 && wStartMs <= 3600, `White move 1 should wait cleanly, got ${wStartMs}ms`);
+
+  computeHumanTiming("e7e5", { type: "cp", rawVal: -30, cpMover: -30 }, feat, {}, land, {}, {}, ctx, { fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1", ply: 1, side: "b", legalCount: 20, paceMs: 3200, hasClock: true, matPhase: 0, openingFactor: 1, isScramble: false }, 180000, 0, 0);
+  assert.doesNotMatch(state.lastTelemetryTag, /^START-WAIT\*?$/, "Black move 1 must not trigger White START-WAIT");
+
+  settings.humanMode = false;
+  const html = buildPanelHtml({
+    STOCKFISH_ICON: "<svg></svg>",
+    initLayout: "double",
+    savedW: "560px",
+    savedH: "auto",
+    initSize: { w: "560px", h: "auto", minW: 500 },
+    reportGeom: { x: "auto", y: 64, w: "276px", h: "auto", minW: 240, minH: 180, right: 340 },
+    isMini: false
+  });
+  assert.ok(!html.includes("chkAutoTime") && !html.includes("rowAutoTime"), "Clock Pacing toggle must be removed");
+  assert.ok(html.includes('id="rowDelayWindow" style="display:flex;"'), "Delay Window shows when Human Timing is off");
+  assert.ok(html.includes('id="sectSharedAudio"') && html.includes('id="sectSharedVisuals"'), "shared Audio & Visuals sections stay outside game-only wrapper");
+  assert.ok(html.indexOf('id="sectSharedAudio"') < html.indexOf('class="panel-col col-features"'));
+  assert.ok(html.indexOf('id="sectSharedVisuals"') > html.indexOf('id="sectGameFeatures"'));
+});
+
+test("SimCursor keeps generating calculation plans under tight bullet time windows", () => {
+  const sb = createTestSandbox({ pathname: "/game7777" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { SimCursor } = sb.reg.require("visuals/sim-cursor.js");
+  settings.localPerfPreset = "standard";
+  state.lastSentFEN = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+  state.currentPV = ["e7e5", "g1f3", "b8c6"];
+  const tightPlan = SimCursor._buildMarkingPlan("e7e5", [{ move: "e7e5" }], 400);
+  assert.ok(tightPlan.length >= 2, `tight bullet plan must still draw calculation steps, got ${tightPlan.length}`);
+  assert.ok(tightPlan.some((s) => s.fromSq === "e7" && s.toSq === "e5"));
+});
+
+test("Auto-Skill Fatigue gradually lowers effective Min/Avg/Max over games, recovers after breaks, and preserves saved values", () => {
+  const sb = createTestSandbox({ pathname: "/game7777" });
+  const { settings } = sb.reg.require("core/state.js");
+  const { getAutoSkillFatigueInfo, getAutoSkillRange, computeAutoSkillElo } = sb.reg.require("analysis/human-gradient.js");
+
+  settings.engineMode = "local";
+  settings.localModelId = "maia3_5m";
+  settings.autoSkill = true;
+  settings.autoSkillMin = 1000;
+  settings.autoSkillAvg = 1600;
+  settings.autoSkillMax = 2400;
+
+  // Off by default -> zero drop
+  settings.autoSkillFatigue = false;
+  assert.equal(getAutoSkillFatigueInfo().dropElo, 0);
+  assert.equal(computeAutoSkillElo(0), 1600);
+
+  // On -> 2-game warmup has zero drop, then monotonically decreases
+  settings.autoSkillFatigue = true;
+  const f2 = getAutoSkillFatigueInfo({ gamesPlayed: 2, lossStreak: 0 });
+  const f5 = getAutoSkillFatigueInfo({ gamesPlayed: 5, lossStreak: 0 });
+  const f12 = getAutoSkillFatigueInfo({ gamesPlayed: 12, lossStreak: 0 });
+  const f12Tilt = getAutoSkillFatigueInfo({ gamesPlayed: 12, lossStreak: 4 });
+  assert.equal(f2.dropElo, 0);
+  assert.ok(f5.dropElo > 0 && f12.dropElo > f5.dropElo, `expected monotonic fatigue drop: ${f2.dropElo} < ${f5.dropElo} < ${f12.dropElo}`);
+  assert.ok(f12Tilt.dropElo > f12.dropElo, "loss streak should mildly increase fatigue drop");
+
+  // Floor clamp + non-destructive saved settings
+  settings.autoSkillMin = 650;
+  settings.autoSkillAvg = 700;
+  settings.autoSkillMax = 800;
+  const lowRange = getAutoSkillRange({ includeFatigue: true, gamesPlayed: 25, lossStreak: 0 });
+  assert.equal(lowRange.minE, 600, "fatigued Elo must clamp to engine floor");
+  assert.equal(settings.autoSkillMin, 650, "saved baseline autoSkillMin must remain untouched");
+  assert.equal(settings.autoSkillAvg, 700, "saved baseline autoSkillAvg must remain untouched");
+
+  // History-based break recovery: 30-min gap resets session count
+  settings.autoSkillMin = 1000;
+  settings.autoSkillAvg = 1600;
+  settings.autoSkillMax = 2400;
+  const t0 = Date.now();
+  const dayStart = new Date(t0);
+  dayStart.setHours(0, 0, 0, 0);
+  const clampToday = (ts) => Math.max(dayStart.getTime() + 1000, ts);
+  const history = [
+    { userOutcome: "win", startedAt: t0 - 90 * 60000, endedAt: t0 - 80 * 60000 },
+    { userOutcome: "loss", startedAt: t0 - 79 * 60000, endedAt: t0 - 70 * 60000 },
+    { userOutcome: "loss", startedAt: t0 - 69 * 60000, endedAt: t0 - 60 * 60000 },
+    // 35-minute rest break before latest game
+    { userOutcome: "win", startedAt: t0 - 25 * 60000, endedAt: t0 - 15 * 60000 },
+    { userOutcome: "win", startedAt: t0 - 14 * 60000, endedAt: t0 - 4 * 60000 }
+  ];
+  const afterBreak = getAutoSkillFatigueInfo({ history, nowMs: t0 });
+  assert.equal(afterBreak.gamesPlayed, 2, "35-min break should reset session game counter");
+  assert.equal(afterBreak.dropElo, 0);
+
+  // Continuous 6-game session ending 5 minutes ago triggers real Elo drop in computeAutoSkillElo
+  const continuous = Array.from({ length: 6 }, (_, i) => ({
+    userOutcome: "win",
+    startedAt: clampToday(t0 - (40 - i * 6) * 60000),
+    endedAt: clampToday(t0 - (35 - i * 6) * 60000)
+  }));
+  const { GameHistory } = sb.reg.require("features/game-history.js");
+  GameHistory._cachedList = continuous;
+  const effAvg = computeAutoSkillElo(0);
+  assert.ok(effAvg < 1600, `expected fatigued computeAutoSkillElo(0) < 1600, got ${effAvg}`);
 });

@@ -529,16 +529,100 @@ function getEvalForYouFromPV(pvObj, fen) {
     return getLatestEvalForYou(fen);
 }
 
-function getAutoSkillRange() {
+function getAutoSkillFatigueInfo(overrides = {}) {
+    const enabled = overrides.enabled !== undefined ? Boolean(overrides.enabled) : Boolean(settings.autoSkillFatigue);
+    if (!enabled) {
+        return { active: false, gamesPlayed: 0, lossStreak: 0, dropElo: 0, maxCap: 0 };
+    }
+
     const { floor, ceil } = getAutoSkillBounds();
-    const minE = Math.min(ceil, Math.max(floor, parseInt(settings.autoSkillMin, 10) || 1000));
-    const maxE = Math.min(ceil, Math.max(minE, parseInt(settings.autoSkillMax, 10) || Math.min(ceil, 2400)));
-    const avgE = Math.min(maxE, Math.max(minE, parseInt(settings.autoSkillAvg, 10) || 1600));
-    return { floor, ceil, minE, maxE, avgE };
+    const baseMin = Math.min(ceil, Math.max(floor, parseInt(settings.autoSkillMin, 10) || 1000));
+    const baseMax = Math.min(ceil, Math.max(baseMin, parseInt(settings.autoSkillMax, 10) || Math.min(ceil, 2400)));
+    const baseAvg = Math.min(baseMax, Math.max(baseMin, parseInt(settings.autoSkillAvg, 10) || 1600));
+
+    let gamesPlayed = 0;
+    let lossStreak = 0;
+    if (Number.isFinite(overrides.gamesPlayed)) {
+        gamesPlayed = Math.max(0, Math.floor(overrides.gamesPlayed));
+        lossStreak = Number.isFinite(overrides.lossStreak) ? Math.max(0, Math.floor(overrides.lossStreak)) : 0;
+    } else {
+        let hist = [];
+        if (Array.isArray(overrides.history)) {
+            hist = overrides.history;
+        } else {
+            try {
+                const gh = require("../features/game-history.js").GameHistory;
+                if (Array.isArray(gh?._cachedList)) hist = gh._cachedList;
+            } catch (_) {}
+        }
+        const nowMs = Number.isFinite(overrides.nowMs) ? overrides.nowMs : Date.now();
+        const startOfDay = new Date(nowMs);
+        startOfDay.setHours(0, 0, 0, 0);
+        const dayMs = startOfDay.getTime();
+        const todayDone = hist
+            .filter((g) => g && g.userOutcome && g.userOutcome !== "unfinished" && ((g.endedAt || g.startedAt || 0) >= dayMs))
+            .slice()
+            .sort((a, b) => (a.endedAt || a.startedAt || 0) - (b.endedAt || b.startedAt || 0));
+
+        // Reset fatigue session counter after a genuine >= 25-minute rest break.
+        const BREAK_RESET_MS = 25 * 60 * 1000;
+        let sessionGames = [];
+        for (let i = 0; i < todayDone.length; i++) {
+            const g = todayDone[i];
+            if (sessionGames.length > 0) {
+                const prev = sessionGames[sessionGames.length - 1];
+                const prevEnd = prev.endedAt || prev.startedAt || 0;
+                const curStart = g.startedAt || g.endedAt || 0;
+                if (prevEnd > 0 && curStart > prevEnd && (curStart - prevEnd) >= BREAK_RESET_MS) {
+                    sessionGames = [];
+                }
+            }
+            sessionGames.push(g);
+        }
+        if (sessionGames.length > 0) {
+            const lastEnd = sessionGames[sessionGames.length - 1].endedAt || sessionGames[sessionGames.length - 1].startedAt || 0;
+            if (lastEnd > 0 && (nowMs - lastEnd) >= BREAK_RESET_MS) {
+                sessionGames = [];
+            }
+        }
+        gamesPlayed = Math.max(sessionGames.length, Math.max(0, parseInt(state.autoQueuePlayedCount, 10) || 0));
+        if (Number.isFinite(overrides.lossStreak)) {
+            lossStreak = Math.max(0, Math.floor(overrides.lossStreak));
+        } else {
+            for (let i = sessionGames.length - 1; i >= 0 && sessionGames[i].userOutcome === "loss"; i--) {
+                lossStreak++;
+            }
+        }
+    }
+
+    // Smooth saturating decline after a 2-game warmup so long sessions gently lose Elo.
+    const maxCap = Math.min(550, Math.round(Math.max(220, baseAvg * 0.28)));
+    const excessGames = Math.max(0, gamesPlayed - 2);
+    const baseDrop = excessGames > 0 ? maxCap * (1 - Math.exp(-excessGames / 14)) : 0;
+    const tiltBump = lossStreak >= 2 ? Math.min(72, (lossStreak - 1) * 18) : 0;
+    const dropElo = Math.round(Math.min(maxCap, baseDrop + tiltBump));
+    return { active: true, gamesPlayed, lossStreak, dropElo, maxCap };
+}
+
+function getAutoSkillRange(opts = {}) {
+    const { floor, ceil } = getAutoSkillBounds();
+    const baseMin = Math.min(ceil, Math.max(floor, parseInt(settings.autoSkillMin, 10) || 1000));
+    const baseMax = Math.min(ceil, Math.max(baseMin, parseInt(settings.autoSkillMax, 10) || Math.min(ceil, 2400)));
+    const baseAvg = Math.min(baseMax, Math.max(baseMin, parseInt(settings.autoSkillAvg, 10) || 1600));
+    if (opts && opts.includeFatigue && settings.autoSkillFatigue) {
+        const f = getAutoSkillFatigueInfo(opts);
+        if (f.dropElo > 0) {
+            const minE = Math.max(floor, baseMin - f.dropElo);
+            const maxE = Math.max(minE, Math.max(floor, baseMax - f.dropElo));
+            const avgE = Math.min(maxE, Math.max(minE, baseAvg - f.dropElo));
+            return { floor, ceil, minE, maxE, avgE, baseMin, baseMax, baseAvg, fatigueDrop: f.dropElo, fatigueGames: f.gamesPlayed };
+        }
+    }
+    return { floor, ceil, minE: baseMin, maxE: baseMax, avgE: baseAvg, baseMin, baseMax, baseAvg, fatigueDrop: 0, fatigueGames: 0 };
 }
 
 function computeAutoSkillElo(evalForYou = 0) {
-    const { minE, maxE, avgE } = getAutoSkillRange();
+    const { minE, maxE, avgE } = getAutoSkillRange({ includeFatigue: true });
     // A collapsed range is a fixed setting, not a division-by-zero case.
     if (minE === maxE) return minE;
 
@@ -621,6 +705,19 @@ function pickAutoSkillMove(bestMove, mpv, fen, targetElo) {
         if (r <= 0) return scored[i].x;
     }
     return pv1;
+}
+
+function computeWhiteFirstMoveDelayMs(clocks, isScramble = false, randFn = Math.random) {
+    if (isScramble) return Math.round(180 + randFn() * 240);
+    const tcEst = clocks ? (clocks.wMs + (clocks.incMs || 0) * 25) : 360000;
+    const isBullet = clocks && tcEst < 110000;
+    const isBlitz = clocks && tcEst >= 110000 && tcEst < 360000;
+    const medianMs = isBullet ? 1350 : (isBlitz ? 2050 : 2650);
+    const minMs = isBullet ? 750 : (isBlitz ? 1150 : 1450);
+    const maxMs = isBullet ? 2550 : (isBlitz ? 3600 : 4800);
+    const u1 = Math.max(1e-6, randFn()), u2 = randFn();
+    const z = Math.max(-1.4, Math.min(1.8, Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)));
+    return Math.round(Math.min(maxMs, Math.max(minMs, medianMs * Math.exp(z * 0.32))));
 }
 
 function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landscape, affect, oppProfile, ctx, tr, myMs, incMs, panic) {
@@ -765,6 +862,13 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
 
     if (legalCount <= 1) {
         return recordAndReturn(Math.round(125 + Math.random() * 175), "ONLY-MOVE");
+    }
+
+    // White's very first move waits a natural random moment so it never fires before the game finishes starting.
+    const sideForStart = tr?.side || (fenNow ? (fenNow.split(" ")[1] || "w") : "w");
+    if (ply === 0 && sideForStart === "w" && !isScramble) {
+        const startClks = tr?.hasClock ? { wMs: myMs, incMs } : null;
+        return recordAndReturn(computeWhiteFirstMoveDelayMs(startClks, false), "START-WAIT");
     }
 
     if (isMateIn1) {
@@ -1105,8 +1209,8 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
         minFloorMs = Math.min(minFloorMs, Math.max(80, scr.minMs));
     }
 
-    // When Auto Time is OFF, Humanized Mode respects the single Delay Window (minDelay–maxDelay) directly.
-    const isCustomTiming = !settings.autoTimeMgmt;
+    // When Human Timing is OFF, fall back to the manual Delay Window (minDelay–maxDelay).
+    const isCustomTiming = !settings.humanMode;
     let customMinMs = 0, customMaxMs = 0;
     if (isCustomTiming) {
         customMinMs = Math.min(180, Math.max(0, parseFloat(settings.minDelay) || 0)) * 1000;
@@ -1626,6 +1730,7 @@ Object.assign(exports, {
     computePositionLandscape,
     computeAestheticSuspicion,
     getAutoSkillBounds,
+    getAutoSkillFatigueInfo,
     getAutoSkillRange,
     getLatestEvalForYou,
     getEvalForYouFromPV,
@@ -1636,5 +1741,6 @@ Object.assign(exports, {
     computeHumanGradientDecision,
     avoidUnnecessaryRepetition,
     pickMaiaCandidate,
-    isCheckmateMove
+    isCheckmateMove,
+    computeWhiteFirstMoveDelayMs
 });

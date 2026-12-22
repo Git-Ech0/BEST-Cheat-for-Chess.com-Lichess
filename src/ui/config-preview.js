@@ -67,18 +67,18 @@ const fmtValHtml = (v) => {
 
 const TAB_KEYS = {
     main: new Set([
-        "engineMode", "depth", "autoTimeMgmt", "autoFallback", "humanMode", "humanPreset", "humanTimingMode",
+        "engineMode", "depth", "autoFallback", "humanMode", "humanPreset", "humanTimingMode",
         "openingBook", "scrambleMode", "scrambleThresholdSec", "scrambleMinDelay", "scrambleMaxDelay",
         "scramblePremoveMode", "moveKeybind", "uiKeybind", "panelLayout", "compactMode", "streamerMousePreset",
         "moveAudio", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume",
-        "autoQueue", "autoQueueDelay", "autoQueueMinDelay", "autoQueueMaxDelay", "autoQueueMaxGames",
+        "autoQueue", "autoQueueHumanDelay", "autoQueueDelay", "autoQueueMinDelay", "autoQueueMaxDelay", "autoQueueMaxGames",
         "autoRematch", "autoRematchMode", "autoRematchDelay", "maxThinkingTime", "searchMoves", "autoRun",
         "streamerMode", "streamerStyle", "streamerHideOverlays", "uiHidden", "saveGameHistory",
         "moveGrading", "gradeDepth", "gradeOrder", "gradeDisplay", "gradeEngine",
         "autoMove", "autoPremove", "premoveScrambleOnly", "autoHover", "autoAbortLowGames", "autoAbortMinGames",
         "autoDrawEnabled", "playInsufficientDraw", "showEvalBar", "simulateMouse", "simThinkMarkings", "simCuriosity",
         "engineFocus", "focusAttack", "focusSafety", "focusSimplify", "focusTolerance",
-        "autoSkill", "autoSkillMin", "autoSkillAvg", "autoSkillMax", "minDelay", "maxDelay", "language",
+        "autoSkill", "autoSkillFatigue", "autoSkillMin", "autoSkillAvg", "autoSkillMax", "minDelay", "maxDelay", "language",
         "hiddenPanelItems"
     ]),
     visuals: new Set([
@@ -120,7 +120,7 @@ const HIDEABLE_LIST = [
     ["hdrMusic", "Music Button"], ["hdrLang", "Language Button"], ["hdrDiscord", "Discord Button"],
     ["bestMoveCard", "Best Move Card"], ["liveEvalCard", "Live Eval Card"], ["sessionBar", "Session Bar"],
     ["gradeBanner", "Grade Banner"], ["delayLabel", "Delay Label"], ["autoFallback", "Auto-Switch"],
-    ["autoTime", "Clock Pacing"], ["openingBook", "Opening Book"], ["openingsBtn", "Openings Button"],
+    ["openingBook", "Opening Book"], ["openingsBtn", "Openings Button"],
     ["scrambleMode", "Scramble Mode"], ["engineFocus", "Engine Focus"], ["autoSkill", "Auto-Skill"],
     ["evalBar", "Eval Bar"], ["moveAudio", "Move Audio"], ["uiKeybind", "UI Keybind"],
     ["streamerMode", "Advanced Visuals"], ["analyzeBtn", "Analyze Button"], ["localBtn", "Local Engines Btn"]
@@ -669,25 +669,27 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                         <div class="cpv-mp-cols">
                             <div class="cpv-mp-col">
                                 <div class="cpv-section-h">Engine Mode</div>
-                                ${swRow("Auto-Switch", "autoFallback", s)}
                                 ${selRow("Engine Mode", "engineMode", s)}
+                                ${swRow("Auto-Switch", "autoFallback", s)}
+                                ${swRow("Auto-Analyze", "autoRun", s)}
                                 ${numRow("Search Depth", "depth", s)}
-                                ${swRow("Opening Book", "openingBook", s)}
-                                ${kvRow("Openings", "openingToggles", `<span>${opOnCount.w}W / ${opOnCount.b}B</span>`)}
                                 ${selRow("Engine Focus", "engineFocus", s)}
                                 ${rngRow("Focus Attack", "focusAttack", s, 0, 100)}
                                 ${rngRow("Focus Safety", "focusSafety", s, 0, 100)}
                                 ${rngRow("Focus Simplify", "focusSimplify", s, 0, 100)}
                                 ${rngRow("Max Risk (cp)", "focusTolerance", s, 10, 100)}
-                                ${swRow("Insuff. Draw Aim", "playInsufficientDraw", s)}
                                 ${swRow("Auto-Skill", "autoSkill", s)}
+                                ${swRow("Fatigue", "autoSkillFatigue", s)}
                                 ${kvRow("Auto-Skill Elo", "autoSkillAvg", `<span>${s.autoSkillMin} – <b>${s.autoSkillAvg}</b> – ${s.autoSkillMax}</span>`)}
+                                ${swRow("Opening Book", "openingBook", s)}
+                                ${kvRow("Openings", "openingToggles", `<span>${opOnCount.w}W / ${opOnCount.b}B</span>`)}
+                                ${swRow("Insuff. Draw Aim", "playInsufficientDraw", s)}
+                                ${swRow("Move Grading", "moveGrading", s)}
+                                ${numRow("Grading Depth", "gradeDepth", s)}
+                                ${selRow("Grading Order", "gradeOrder", s)}
+                                ${selRow("Grade Display", "gradeDisplay", s)}
+                                ${selRow("Grading Engine", "gradeEngine", s)}
                                 ${swRow("Evaluation Bar", "showEvalBar", s)}
-                                ${swRow("Advanced Visuals", "streamerMode", s)}
-                                ${selRow("Privacy Style", "streamerStyle", s)}
-                                ${selRow("Realistic Mouse", "streamerMousePreset", s)}
-                                ${swRow("Hide Overlays", "streamerHideOverlays", s)}
-                                ${kvRow("Toggle UI Key", "uiKeybind", `<span class="cpv-kbd">${escapeHtml(s.uiKeybind || "Alt+H")}</span>`)}
                                 ${swRow("Move Audio (TTS)", "moveAudio", s)}
                                 ${selRow("Speak Mode", "moveAudioMode", s)}
                                 ${selRow("Audio Style", "moveAudioStyle", s)}
@@ -696,24 +698,23 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                             </div>
                             <div class="cpv-mp-col">
                                 <div class="cpv-section-h">Features</div>
-                                ${swRow("Auto-Analyze", "autoRun", s)}
-                                ${swRow("Move Grading", "moveGrading", s)}
-                                ${numRow("Grading Depth", "gradeDepth", s)}
-                                ${selRow("Grading Order", "gradeOrder", s)}
-                                ${selRow("Grade Display", "gradeDisplay", s)}
-                                ${selRow("Grading Engine", "gradeEngine", s)}
                                 ${swRow("Auto-Move", "autoMove", s)}
+                                ${kvRow("Manual Move Key", "moveKeybind", `<span class="cpv-kbd">${escapeHtml(s.moveKeybind || "None")}</span>`)}
                                 ${swRow("Simulate Mouse", "simulateMouse", s)}
                                 ${swRow("Thinking Markings", "simThinkMarkings", s)}
                                 ${swRow("Profile Curiosity", "simCuriosity", s)}
                                 ${swRow("Premove", "autoPremove", s)}
                                 ${swRow("Premove Scramble Only", "premoveScrambleOnly", s)}
                                 ${swRow("Piece Hovering", "autoHover", s)}
+                                ${swRow("Human Timing", "humanMode", s)}
+                                ${selRow("Human Profile", "humanPreset", s)}
+                                ${kvRow("Delay Window", "minDelay", `<span>${s.minDelay}s – ${s.maxDelay}s</span>`)}
                                 ${swRow("Scramble Mode", "scrambleMode", s)}
                                 ${numRow("Scramble Below (s)", "scrambleThresholdSec", s, "s")}
                                 ${kvRow("Scramble Speed", "scrambleMinDelay", `<span>${s.scrambleMinDelay}s – ${s.scrambleMaxDelay}s</span>`)}
                                 ${selRow("Scramble Premove", "scramblePremoveMode", s)}
                                 ${swRow("Auto-Queue", "autoQueue", s)}
+                                ${swRow("Human Delay", "autoQueueHumanDelay", s)}
                                 ${kvRow("Queue Delay", "autoQueueMinDelay", `<span>${s.autoQueueMinDelay}s – ${s.autoQueueMaxDelay}s</span>`)}
                                 ${numRow("Stop After (games)", "autoQueueMaxGames", s)}
                                 ${swRow("Auto-Rematch", "autoRematch", s)}
@@ -722,11 +723,11 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                                 ${swRow("Auto-Abort Low Games", "autoAbortLowGames", s)}
                                 ${numRow("Min Games Threshold", "autoAbortMinGames", s)}
                                 ${swRow("Auto-Draw (Unwinnable)", "autoDrawEnabled", s)}
-                                ${kvRow("Manual Move Key", "moveKeybind", `<span class="cpv-kbd">${escapeHtml(s.moveKeybind || "None")}</span>`)}
-                                ${swRow("Human Timing", "humanMode", s)}
-                                ${selRow("Human Profile", "humanPreset", s)}
-                                ${swRow("Clock Pacing", "autoTimeMgmt", s)}
-                                ${kvRow("Delay Window", "minDelay", `<span>${s.minDelay}s – ${s.maxDelay}s</span>`)}
+                                ${swRow("Advanced Visuals", "streamerMode", s)}
+                                ${selRow("Privacy Style", "streamerStyle", s)}
+                                ${selRow("Realistic Mouse", "streamerMousePreset", s)}
+                                ${swRow("Hide Overlays", "streamerHideOverlays", s)}
+                                ${kvRow("Toggle UI Key", "uiKeybind", `<span class="cpv-kbd">${escapeHtml(s.uiKeybind || "Alt+H")}</span>`)}
                             </div>
                         </div>
                         <div class="cpv-mp-actions">

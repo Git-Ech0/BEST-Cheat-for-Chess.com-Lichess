@@ -134,7 +134,7 @@ function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, tim
         try { state.currentCloudRequest.abort(); } catch (_) {}
         state.currentCloudRequest = null;
     }
-    if (settings.autoTimeMgmt) getClockTimesMs(game, clean);
+    if (settings.humanMode) getClockTimesMs(game, clean);
     if (state.isBrowsingHistory) {
         Visuals.removeByType('bestmove');
         Visuals.removeByType('analysis');

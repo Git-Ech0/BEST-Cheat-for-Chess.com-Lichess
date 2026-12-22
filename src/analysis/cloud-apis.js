@@ -18,7 +18,7 @@ const { t } = require("../i18n/index.js");
 function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
     const isPz = isPuzzlePage();
     const game = getActiveGame();
-    const clocks = (!isPz && settings.autoTimeMgmt) ? getClockTimesMs(game, fen) : null;
+    const clocks = (!isPz && settings.humanMode) ? getClockTimesMs(game, fen) : null;
     state.localStartClocks = clocks;
     state.localEval = null; state.localMate = null; state.localPV = null; state.localDepth = null;
     state.localMultiPV = {};
@@ -112,11 +112,11 @@ function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
         const rawCloudD = onPlannedLine
             ? Math.round(10 + 2 * matPhase + Math.max(0, depthAdj - 1) + Math.min(4, midTimeBoost) - scrambleDrop)
             : Math.round(12 - 2.0 * openingFactor + 3 * Math.pow(matPhase, 1.2) + midTimeBoost - scrambleDrop + depthAdj);
-        const taperedCloudD = (settings.autoTimeMgmt && clocks)
+        const taperedCloudD = (settings.humanMode && clocks)
             ? Math.round(rawCloudD * (1 - taper) + scrCapD * taper)
             : rawCloudD;
         actualDepth = Math.max(Math.min(4, effCloudCap), Math.min(effCloudCap, taperedCloudD));
-    } else if (!isPz && settings.autoTimeMgmt && clocks) {
+    } else if (!isPz && settings.humanMode && clocks) {
         const rawMaxD = Math.round(14 + timeDepthBonus - 2 * scrambleDrop + 2 * matPhase);
         const taperedMaxD = Math.round(rawMaxD * (1 - taper * 0.65) + scrCapD * (taper * 0.65));
         actualDepth = Math.max(Math.min(8, maxApiDepth), Math.min(maxApiDepth, taperedMaxD));
@@ -140,7 +140,7 @@ function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
         ? Math.max(mbWant, humanScrPV)
         : ((!useHuman && !needFocusMulti) || isFastBookOrForced
             ? 1
-            : (!useHuman ? nonHumanPV : Math.max(mbWant, !settings.autoTimeMgmt ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV)))));
+            : (!useHuman ? nonHumanPV : Math.max(mbWant, !settings.humanMode ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV)))));
     const wantMultiPV = midCrunch ? Math.min(rawWantPV, Math.max(mbWant, 2)) : rawWantPV;
 
     const finalMultiPV = Math.min(wantMultiPV, Math.max(1, legalLen));
@@ -265,10 +265,12 @@ function finalizeCloudHumanMove(fallbackObj, sentFEN, depth, duration) {
     let chosenDepth = pv1?.depth || depth;
 
     const useHuman = isHumanModeActive();
-    const useHumanTiming = !isPuzzlePage() && Boolean(settings.autoTimeMgmt);
+    const useHumanTiming = !isPuzzlePage() && Boolean(settings.humanMode);
     const applyHumanTiming = (ms) => {
         const simLeadMs = (isSimMouseOn() && !document.hidden) ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
-        state.moveTargetTime = state.analysisStartTime + Math.max(0, ms - simLeadMs);
+        const isWhiteStart = state.searchTrace?.ply === 0 && state.searchTrace?.side === "w" && !state.searchTrace?.isScramble;
+        const minPostLead = isWhiteStart ? 650 : 0;
+        state.moveTargetTime = state.analysisStartTime + Math.max(minPostLead, ms - simLeadMs);
         state.calculatedDelay = (Math.max(0, ms) / 1000).toFixed(2);
     };
     if (useHuman && chosenMove) {
@@ -946,7 +948,7 @@ function handleCloudResponse(response, sentFEN, depth, isRetry, wantMultiPV = 1,
         pvEntries.forEach((p, idx) => { state.localMultiPV[idx + 1] = p; });
         state.lastCloudSource = "chess-api.com";
 
-        if (!isHumanModeActive() && !settings.autoTimeMgmt && wantMultiPV <= 1) {
+        if (!isHumanModeActive() && wantMultiPV <= 1) {
             state.isThinking = false;
             state.lastCandidates = buildCandidatesFromMultiPV(state.localMultiPV, sentFEN);
             const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);

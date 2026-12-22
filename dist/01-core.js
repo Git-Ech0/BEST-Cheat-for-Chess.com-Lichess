@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.8.14 — 01-core.js
+// BEST Cheat for Chess.com & Lichess v17.9.0 — 01-core.js
 // Core Runtime, Engine Registry, State, Settings & Storage
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -474,7 +474,6 @@
         const DEFAULT_SETTINGS = {
             engineMode: "cloud",
             depth: 18,
-            autoTimeMgmt: true,
             autoFallback: true,
             humanMode: false,
             humanPreset: "master",
@@ -583,6 +582,7 @@
             focusSimplify: 50,
             focusTolerance: 35,
             autoSkill: false,
+            autoSkillFatigue: false,
             autoSkillMin: 1000,
             autoSkillAvg: 1600,
             autoSkillMax: 2400,

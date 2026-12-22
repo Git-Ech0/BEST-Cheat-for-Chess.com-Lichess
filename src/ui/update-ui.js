@@ -9,7 +9,7 @@ const { isUiTargetHidden, isOverlayHidden } = require("../features/cosmetics-str
 const { OpeningRepertoire } = require("../chess/openings-repertoire.js");
 const { getTargetGradeDepth, GRADE_META, CUSTOM_GRADE_DEFS, isCustomGradeOn, getCustomGradeCount, gradeBadgeInnerHtml } = require("../visuals/grade-promo-visuals.js");
 const { resetGradeTally, getTallyAccText } = require("../visuals/pv-multibest.js");
-const { getLatestEvalForYou } = require("../analysis/human-gradient.js");
+const { getLatestEvalForYou, getAutoSkillFatigueInfo, getAutoSkillRange, computeAutoSkillElo } = require("../analysis/human-gradient.js");
 const { getActiveModelTitle, formatMoveResult, formatLiveResult } = require("../analysis/dispatch.js");
 const { getChessComTempPuzzleSolution } = require("../puzzles/solution-reader.js");
 const { updateAutoQueueProgressUI } = require("../automation/auto-queue.js");
@@ -94,7 +94,6 @@ function syncAllUI() {
 
     // Main panel inputs
     setVal("inpDepth",     settings.depth);
-    setChk("chkAutoTime",     settings.autoTimeMgmt);
     setChk("chkAutoFallback", settings.autoFallback);
     setChk("chkRun",       settings.autoRun);
     setChk("chkStreamer",  settings.streamerMode);
@@ -178,6 +177,7 @@ function syncAllUI() {
     setVal("inpFocusTol",  settings.focusTolerance ?? 35);
     if (g("lblFocusTol")) g("lblFocusTol").textContent = settings.focusTolerance ?? 35;
     setChk("chkAutoSkill", settings.autoSkill);
+    setChk("chkAutoSkillFatigue", settings.autoSkillFatigue);
     if (g("rowAutoSkillOpts")) g("rowAutoSkillOpts").style.display = settings.autoSkill ? "flex" : "none";
     if (typeof state._renderAutoSkillSlider === "function") state._renderAutoSkillSlider(true);
     setChk("chkPV",        settings.showPVArrows);
@@ -211,7 +211,7 @@ function syncAllUI() {
     setVal("inpLocalServerUrl", settings.localServerUrl || "");
     setChk("chkLocalServerDirect", settings.localServerDirect !== false);
     updateAutoQueueProgressUI();
-    if (g("rowDelayWindow")) g("rowDelayWindow").style.display = !settings.autoTimeMgmt ? "flex" : "none";
+    if (g("rowDelayWindow")) g("rowDelayWindow").style.display = !settings.humanMode ? "flex" : "none";
     setVal("inpMin",       settings.minDelay);
     setVal("inpMax",       settings.maxDelay);
     setChk("chkPzMove",    settings.pzAutoMove);
@@ -360,7 +360,6 @@ function updateUI() {
         setDisp(state.ui.rowPremoveScrOnly, settings.autoPremove ? "flex" : "none");
         setDisp(state.ui.rowAutoAbortGames, settings.autoAbortLowGames ? "flex" : "none");
         setOp(state.ui.rowHover, isSimMouseOn() ? "1" : "0.45");
-        setDisp(state.ui.rowAutoTime, "flex");
         setDisp(state.ui.rowHumanSubWrap, "flex");
         setDisp(state.ui.rowOpeningBook, "flex");
         if (state.ui.rowHumanPreset) {
@@ -377,7 +376,7 @@ function updateUI() {
             }
         }
         setDisp(state.ui.rowScrambleOpts, settings.scrambleMode ? "flex" : "none");
-        setDisp(state.ui.rowDelayWindow, !settings.autoTimeMgmt ? "flex" : "none");
+        setDisp(state.ui.rowDelayWindow, !settings.humanMode ? "flex" : "none");
         if (state.ui.rowFocus) {
             let reason = "";
             if (humanActive) reason = t("focusOffHuman");
@@ -403,12 +402,25 @@ function updateUI() {
             const drvTxt = t(drvKey);
             if (state.ui.lblAutoSkillMode.textContent !== drvTxt) state.ui.lblAutoSkillMode.textContent = drvTxt;
         }
+        const fatInfo = (settings.autoSkill && settings.autoSkillFatigue) ? getAutoSkillFatigueInfo() : null;
+        if (state.ui.lblAutoSkillFatigue) {
+            const showFat = Boolean(settings.autoSkill && settings.autoSkillFatigue);
+            setDisp(state.ui.lblAutoSkillFatigue, showFat ? "block" : "none");
+            if (showFat && fatInfo) {
+                const effR = getAutoSkillRange({ includeFatigue: true });
+                const fTxt = fatInfo.dropElo > 0
+                    ? `${effR.minE}–${effR.avgE}–${effR.maxE} (-${fatInfo.dropElo} · ${fatInfo.gamesPlayed}g)`
+                    : `${t("fatigueFresh")} (${fatInfo.gamesPlayed}/2g)`;
+                if (state.ui.lblAutoSkillFatigue.textContent !== fTxt) state.ui.lblAutoSkillFatigue.textContent = fTxt;
+            }
+        }
         if (state.ui.lblAutoSkillLive) {
             setDisp(state.ui.lblAutoSkillLive, settings.autoSkill ? "inline" : "none");
             if (settings.autoSkill) {
                 const ev = (typeof state._activeAutoSkillEval === "number") ? state._activeAutoSkillEval : getLatestEvalForYou(state.lastSeenFEN);
-                const elo = state._activeAutoSkillElo || settings.autoSkillAvg;
-                const nextTxt = `${elo} (${ev > 0 ? "+" : ""}${ev.toFixed(1)})`;
+                const elo = settings.autoSkillFatigue ? computeAutoSkillElo(ev) : (state._activeAutoSkillElo || settings.autoSkillAvg);
+                const dropSuffix = (fatInfo && fatInfo.dropElo > 0) ? ` -${fatInfo.dropElo}` : "";
+                const nextTxt = `${elo}${dropSuffix} (${ev > 0 ? "+" : ""}${ev.toFixed(1)})`;
                 if (state.ui.lblAutoSkillLive.textContent !== nextTxt) state.ui.lblAutoSkillLive.textContent = nextTxt;
             }
         }
@@ -485,7 +497,7 @@ function updateUI() {
         }
     }
     if (!isMinifiedPanel && state.ui.clockDisplay) {
-        const showClk = Boolean(!isPz && settings.autoTimeMgmt);
+        const showClk = Boolean(!isPz && settings.humanMode);
         setDisp(state.ui.clockDisplay, showClk ? "block" : "none");
         const nowClk = performance.now();
         if (showClk && (!state._lastClockUiTick || nowClk - state._lastClockUiTick >= 300)) {
@@ -613,7 +625,7 @@ function updateUI() {
     if (state.ui.delayDisplay) {
         const min = Math.max(0, parseFloat(settings.minDelay) || 0);
         const max = Math.max(min, parseFloat(settings.maxDelay) || 0);
-        const humanTimingActive = Boolean(settings.autoTimeMgmt);
+        const humanTimingActive = Boolean(settings.humanMode);
         const tagTxt = state.lastTelemetryTag ? ` [${state.lastTelemetryTag}]` : "";
         const txt = humanTimingActive
             ? `${t("humanPaceLbl")} ${state.calculatedDelay || "0.0"}s${tagTxt}`

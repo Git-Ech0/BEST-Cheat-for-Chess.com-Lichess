@@ -15,6 +15,7 @@ const { PV, MultiBest } = require("../visuals/pv-multibest.js");
 const { EvalBar, getEvalStatusData } = require("../visuals/eval-bar.js");
 const { getEffectiveLocalModelId } = require("../engines/engine-core.js");
 const { computeGap12WinPct, pumpGraderQueue, recordGradeSnapshot } = require("../engines/grader.js");
+const { computeWhiteFirstMoveDelayMs } = require("./human-gradient.js");
 const { analyzeCloud } = require("./cloud-apis.js");
 const { analyzeLocal } = require("./local-analyze.js");
 const getPuzzleSolutionObj = (...args) => require("../puzzles/solution-reader.js").getPuzzleSolutionObj(...args);
@@ -184,12 +185,28 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
         return;
     }
 
+    const fPartsDisp = finalFEN.split(" ");
+    const sideDisp = fPartsDisp[1] || "w";
+    const plyDisp = ((parseInt(fPartsDisp[5], 10) || 1) - 1) * 2 + (sideDisp === "b" ? 1 : 0);
+    const isWhiteMove1 = sideDisp === "w" && plyDisp === 0;
+
     const trapHit = isPz ? null : getTrapBookMove(finalFEN);
     if (trapHit) {
         state.isThinking = false;
         if (settings.engineMode !== "local") state.lastCloudSource = "__trap__";
-        state.lastCandidates = [{ move: trapHit.uci, evalWhite: 0, mate: null, cpMover: 0, rank: 0, side: (finalFEN.split(" ")[1] || "w"), evalPending: true }];
-        processBestMove(trapHit.uci, "0.00", null, [trapHit.uci], null, "0.01", trapHit.name, true);
+        state.lastCandidates = [{ move: trapHit.uci, evalWhite: 0, mate: null, cpMover: 0, rank: 0, side: sideDisp, evalPending: true }];
+        if (settings.humanMode && isWhiteMove1) {
+            const trapClks = getClockTimesMs(getActiveGame(), finalFEN);
+            const trapWait = computeWhiteFirstMoveDelayMs(trapClks, false);
+            const simLead = (isSimMouseOn() && !document.hidden) ? estimateCursorTrajectoryMs(trapHit.uci, false).totalMs : 0;
+            state._chosenDelayMs = Math.max(650, trapWait - simLead);
+            state.moveTargetTime = performance.now() + state._chosenDelayMs;
+            state.lastTelemetryTag = "START-WAIT";
+            processBestMove(trapHit.uci, "0.00", null, [trapHit.uci], null, "0.01", trapHit.name, true);
+            state.calculatedDelay = (trapWait / 1000).toFixed(2);
+        } else {
+            processBestMove(trapHit.uci, "0.00", null, [trapHit.uci], null, "0.01", trapHit.name, true);
+        }
         updateUI();
         return;
     }
@@ -201,7 +218,7 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
         if (bookHit && bookHit.uci) {
             state.isThinking = false;
             if (settings.engineMode !== "local") state.lastCloudSource = bookHit.sourceKey || "__book__";
-            const sideToMove = (finalFEN.split(" ")[1] || "w");
+            const sideToMove = sideDisp;
             state.lastCandidates = [{ move: bookHit.uci, evalWhite: 0, mate: null, cpMover: 0, rank: 0, side: sideToMove, evalPending: true }];
             state.lastOurTo = bookHit.uci.slice(2, 4);
             const clocksBook = getClockTimesMs(getActiveGame(), finalFEN);
@@ -209,11 +226,14 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
             const incMsBook = clocksBook ? clocksBook.incMs : 0;
             const scrBook = getScrambleConfig();
             const isBookScr = Boolean(settings.scrambleMode && clocksBook && myMsBook <= scrBook.threshMs);
-            if (settings.autoTimeMgmt) {
+            if (settings.humanMode) {
                 let openWait;
                 if (isBookScr) {
                     openWait = settings.scramblePremoveMode === "fullsend" ? 0 : Math.round(scrBook.minMs + Math.random() * (scrBook.maxMs - scrBook.minMs));
                     state.lastTelemetryTag = settings.scramblePremoveMode === "fullsend" ? "FULL-SEND" : "SCRAMBLE";
+                } else if (isWhiteMove1) {
+                    openWait = computeWhiteFirstMoveDelayMs(clocksBook, false);
+                    state.lastTelemetryTag = "START-WAIT";
                 } else {
                     const effMs = myMsBook + incMsBook * 16;
                     const tcScale = clocksBook ? Math.min(2.2, Math.max(0.75, Math.sqrt(effMs / 180000))) : 1.0;
@@ -223,8 +243,10 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
                 const bookTraj = (isSimMouseOn() && !document.hidden && !isBookScr) ? estimateCursorTrajectoryMs(bookHit.uci, false) : null;
                 const simLeadMs = bookTraj ? bookTraj.totalMs : 0;
                 const distAdj = bookTraj ? Math.round(bookTraj.distRatio * 220) : 0;
-                openWait = isBookScr ? openWait : Math.max(simLeadMs, openWait + Math.round(distAdj * 0.4));
-                const effBookDelay = Math.max(0, openWait - simLeadMs);
+                openWait = isBookScr ? openWait : Math.max(simLeadMs, openWait + (isWhiteMove1 ? 0 : Math.round(distAdj * 0.4)));
+                const effBookDelay = isWhiteMove1 && !isBookScr
+                    ? Math.max(650, openWait - simLeadMs)
+                    : Math.max(0, openWait - simLeadMs);
                 state._chosenDelayMs = effBookDelay;
                 state.moveTargetTime = performance.now() + effBookDelay;
                 processBestMove(bookHit.uci, "0.00", null, [bookHit.uci], null, "0.00", bookHit.label, true);
@@ -467,7 +489,7 @@ function processBestMove(bestMove, evalScore, mate, continuationArr, winChance, 
     state.lastMoveResult = formatMoveResult(activeTitle, wcHtml, bestMove || "--");
     state.lastLiveResult = formatLiveResult(scoreTxt, statusData, durHtml, pvStr);
 
-    const humanTimingActive = !isPz && Boolean(settings.autoTimeMgmt);
+    const humanTimingActive = !isPz && Boolean(settings.humanMode);
     if (!isPz && !isHumanModeActive() && state.lastSentFEN) {
         state._lastPlayedAnalyzedFen = state.lastSentFEN;
         state._lastPlayedAnalyzedMove = bestMove;

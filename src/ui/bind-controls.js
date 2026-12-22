@@ -642,6 +642,20 @@ function bindMainControls(shadow) {
             updateUI();
         };
     }
+    if (state.ui.chkAutoSkillFatigue) {
+        state.ui.chkAutoSkillFatigue.onchange = (e) => {
+            const on = Boolean(e.target.checked);
+            saveSetting("autoSkillFatigue", on);
+            state._activeAutoSkillElo = null;
+            if (on && typeof GameHistory !== "undefined" && typeof GameHistory.loadTodayOnly === "function") {
+                GameHistory.loadTodayOnly(() => {
+                    state._activeAutoSkillElo = null;
+                    updateUI();
+                });
+            }
+            updateUI();
+        };
+    }
     if (state.ui.inpAutoSkillAvg) {
         state.ui.inpAutoSkillAvg.onchange = (e) => {
             const raw = parseInt(e.target.value, 10);

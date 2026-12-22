@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.8.14 — 03-i18n.js
+// BEST Cheat for Chess.com & Lichess v17.9.0 — 03-i18n.js
 // Localization Dictionaries (11 Languages) & Translation Helpers
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -160,6 +160,8 @@
           "simplify": "Simplify / Trades",
           "maxRisk": "Max Risk (cp)",
           "autoSkill": "Auto-Skill",
+          "autoSkillFatigue": "Fatigue",
+          "fatigueFresh": "Fresh",
           "autoSkillAvg": "Average",
           "autoSkillRange": "Range",
           "puzzleControls": "Puzzle Controls",
@@ -696,6 +698,7 @@
             "depth": "Maximum half-moves ahead the engine searches (higher = stronger, slower).",
             "focus": "Steers candidate move selection toward tactics, safety, or endgame trades within a small risk tolerance.",
             "autoSkill": "Dynamically curves engine Elo between Min (+7 for you) and Max (-7 for opp) shaped around Average (at 0.0).",
+            "autoSkillFatigue": "Gradually lowers your effective Auto-Skill Min/Avg/Max Elo over consecutive games (plus a mild tilt bump on loss streaks), resetting after a 25+ minute break. Saved baseline values are preserved.",
             "barelyBeat": "Tracks opponent pace in Puzzle Battle/Racer, predicts their final score, and adapts your solve speed to win by 1–2 points.",
             "pzSpeed": "Sets static solve speed (or minimum speed baseline when Barely Beat is active). First move is slowest; follow-up moves play mildly faster.",
             "pzStopRating": "Automatically stops solving on Lichess /training once your puzzle rating reaches or exceeds the target.",
@@ -722,7 +725,7 @@
             "scrambleMode": "Automatically switches to rapid Scramble speed & premoves when your clock drops below Scramble Below (works with or without Humanized Mode).",
             "humanTiming": "Auto adapts thinking times to Bullet/Blitz/Rapid clocks; Custom unlocks Delay Window to add extra custom delay on top of Humanized Mode.",
             "scrambleSpeed": "Delay range in seconds (0.0–3.0s) used during Scramble; caps search depth to <= 6 for fast moves.",
-            "humanMode": "Applies realistic human move selection and pacing from your Human Profile (moved to Features, pairs with Clock Pacing).",
+            "humanMode": "Applies realistic human move selection, integrated live clock pacing (Bullet/Blitz/Rapid/low clock), and a natural random White move-1 start delay from your Human Profile.",
             "humanPreset": "Selects target human skill level and pacing profile.",
             "autoQueue": "Automatically clicks New Opponent, New Game, or Back to Tournament when a match finishes.",
             "autoQueueDelay": "Random delay range in seconds (0.5–180s) picked after each game before starting the next game.",
@@ -4016,6 +4019,8 @@
           "simplify": "Упрощение / Размены",
           "maxRisk": "Макс. риск (cp)",
           "autoSkill": "Авто-сила",
+          "autoSkillFatigue": "Усталость",
+          "fatigueFresh": "Свежий",
           "autoSkillAvg": "Среднее",
           "autoSkillRange": "Диапазон",
           "puzzleControls": "Задачи",
@@ -4582,6 +4587,7 @@
             "depth": "Глубина расчёта при выкл. Авто-времени.",
             "focus": "Выбирает атакующие, надёжные или эндшпильные ходы.",
             "autoSkill": "Динамически меняет Эло движка от Мин (+7 в вашу пользу) до Макс (-7) вокруг Среднего (при 0.0).",
+            "autoSkillFatigue": "Плавно снижает эффективные значения Мин/Сред/Макс Авто-силы по мере роста числа партий (и чуть сильнее на серии поражений), сбрасываясь после паузы 25+ минут.",
             "barelyBeat": "Отслеживает темп соперника в Battle/Racer, прогнозирует его счёт и подстраивает вашу скорость для победы с отрывом 1–2 очка.",
             "pzSpeed": "Базовая скорость решения (или минимальный порог при активном «Опережать чуть-чуть»).",
             "pzStopRating": "Автоматически останавливает решение на Lichess /training по достижении целевого рейтинга.",
@@ -7911,6 +7917,8 @@
           "simplify": "Đổi quân",
           "maxRisk": "Rủi ro tối đa (cp)",
           "autoSkill": "Tự điều chỉnh Elo",
+          "autoSkillFatigue": "Mệt mỏi",
+          "fatigueFresh": "Tỉnh táo",
           "autoSkillAvg": "Trung bình",
           "autoSkillRange": "Biên độ",
           "puzzleControls": "Điều khiển Giải thế",
@@ -8450,6 +8458,7 @@
             "depth": "Độ sâu khi tắt Tự chỉnh giờ.",
             "focus": "Điều hướng phong cách nước đi.",
             "autoSkill": "Tự chỉnh Elo động theo thế cờ.",
+            "autoSkillFatigue": "Giảm dần Elo Min/TB/Max hiệu dụng qua nhiều ván liên tiếp (kèm trừ nhẹ khi thua chuỗi) và tự hồi sau khi nghỉ 25+ phút.",
             "barelyBeat": "Canh nhịp đối thủ để thắng sát nút 1–2 điểm.",
             "pzSpeed": "Tốc độ giải thế cơ bản.",
             "pzStopRating": "Dừng giải khi đạt Elo mục tiêu.",

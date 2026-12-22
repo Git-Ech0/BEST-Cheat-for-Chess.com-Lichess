@@ -589,7 +589,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     display: inline-flex; align-items: center; justify-content: center; gap: 4px;
 }
 .icon-hdr-btn svg { width: 14px; height: 14px; display: block; }
-.col-features > .sect { border-top: none !important; padding-top: 0 !important; }
+.col-features > #sectGameFeatures { border-top: none !important; padding-top: 0 !important; }
 #modal.modal-two-col { width: min(680px, 95vw); }
 #modal.modal-two-col .modal-body {
     display: grid;
@@ -1618,7 +1618,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 #enginePanel[data-layout="tabs"][data-tab="features"] .col-engine {
     display: none !important;
 }
-#enginePanel[data-layout="tabs"] .col-features > .sect {
+#enginePanel[data-layout="tabs"] .col-features > #sectGameFeatures {
     border-top: none;
     padding-top: 0;
 }

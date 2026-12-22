@@ -107,7 +107,6 @@ const HUMAN_PRESETS = {
 const DEFAULT_SETTINGS = {
     engineMode: "cloud",
     depth: 18,
-    autoTimeMgmt: true,
     autoFallback: true,
     humanMode: false,
     humanPreset: "master",
@@ -216,6 +215,7 @@ const DEFAULT_SETTINGS = {
     focusSimplify: 50,
     focusTolerance: 35,
     autoSkill: false,
+    autoSkillFatigue: false,
     autoSkillMin: 1000,
     autoSkillAvg: 1600,
     autoSkillMax: 2400,

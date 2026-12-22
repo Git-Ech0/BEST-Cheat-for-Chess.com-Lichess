@@ -33,8 +33,7 @@ function checkPerfPresetDeviation(changedKey) {
             settings.pieceDefenseDisplay !== "off" ||
             settings.autoPremove ||
             settings.simThinkMarkings ||
-            settings.simCuriosity ||
-            !settings.autoTimeMgmt
+            settings.simCuriosity
         );
     } else if (cur === "standard") {
         deviated = Boolean(
@@ -45,8 +44,7 @@ function checkPerfPresetDeviation(changedKey) {
             settings.gradeOrder !== "silent" ||
             settings.showMultiBest ||
             settings.showPVArrows ||
-            settings.pieceDefenseDisplay !== "off" ||
-            !settings.autoTimeMgmt
+            settings.pieceDefenseDisplay !== "off"
         );
     } else if (cur === "high") {
         if (changedKey === "localHashMB" && m.hasHash && settings.localHashMB !== Math.max(64, defHash)) deviated = true;
@@ -192,7 +190,6 @@ function bindLocalModal(shadow) {
             saveSetting("autoPremove", false);
             saveSetting("simThinkMarkings", false);
             saveSetting("simCuriosity", false);
-            saveSetting("autoTimeMgmt", true);
             SimCursor.abortMarkings();
             SimCursor.clearThinkMarkings();
             cancelOppTurnPrecompute();
@@ -220,7 +217,6 @@ function bindLocalModal(shadow) {
             saveSetting("showThreatArrows", false);
             saveSetting("showPinOverlays", false);
             saveSetting("pieceDefenseDisplay", "off");
-            saveSetting("autoTimeMgmt", true);
             if (state._hoverState && state._hoverState.oppFen) {
                 try {
                     if (new ChessMini(state._hoverState.oppFen).genLegalMoves().length !== 1) cancelHoverMove();

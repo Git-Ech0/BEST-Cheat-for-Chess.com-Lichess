@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.8.14 — 10-puzzles-automation.js
+// BEST Cheat for Chess.com & Lichess v17.9.0 — 10-puzzles-automation.js
 // Puzzle Solvers, Hover/Premove, Opp-Turn Precompute, Move Execution & Auto-Queue
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -4684,7 +4684,7 @@
                 try { state.currentCloudRequest.abort(); } catch (_) {}
                 state.currentCloudRequest = null;
             }
-            if (settings.autoTimeMgmt) getClockTimesMs(game, clean);
+            if (settings.humanMode) getClockTimesMs(game, clean);
             if (state.isBrowsingHistory) {
                 Visuals.removeByType('bestmove');
                 Visuals.removeByType('analysis');

@@ -824,8 +824,14 @@ function mainLoop() {
                 } else if (!isTurn) {
                     state._lowClockSoundPlayed = false;
                 }
-                if (SimCursor._activeMark && (document.hidden || !isSimMouseOn() || !isTurn || state.isBrowsingHistory || nowMs >= (state.moveTargetTime || 0) - 240)) {
-                    SimCursor.abortMarkings();
+                if (SimCursor._activeMark) {
+                    const mkObj = SimCursor._activeMark;
+                    const readyToPlayNow = Boolean(isTurn && state.currentBestMove && nowMs >= (state.moveTargetTime || 0) - 140);
+                    const ourMarkExpired = Boolean(!mkObj.allowDuringOpp && (!isTurn || readyToPlayNow));
+                    const oppMarkCutByMove = Boolean(mkObj.allowDuringOpp && (state._playMoveInFlight || readyToPlayNow));
+                    if (document.hidden || !isSimMouseOn() || !settings.simThinkMarkings || state.isBrowsingHistory || state._panelResizeActive || ourMarkExpired || oppMarkCutByMove) {
+                        SimCursor.abortMarkings();
+                    }
                 }
                 if (!isTurn || nowMs >= (state._premoveGraceUntil || 0)) {
                     state._premoveGraceUntil = 0;
@@ -841,8 +847,8 @@ function mainLoop() {
                     clean.split(" ")[0] === state.lastSentFEN.split(" ")[0]
                 ) {
                     const remPre = (state.moveTargetTime || 0) - nowMs;
-                    const wantRepeatMark = settings.simThinkMarkings && remPre > 1600 && nowMs >= (SimCursor._nextMarkAt || 0);
-                    if (settings.simThinkMarkings && remPre > 650 && (state._markedThinkFen !== state.lastSentFEN || wantRepeatMark)) {
+                    const wantRepeatMark = settings.simThinkMarkings && remPre > 650 && nowMs >= (SimCursor._nextMarkAt || 0);
+                    if (settings.simThinkMarkings && remPre > 260 && (state._markedThinkFen !== state.lastSentFEN || wantRepeatMark)) {
                         state._markedThinkFen = state.lastSentFEN;
                         SimCursor.drawThinkMarking(state.currentBestMove, state.lastCandidates, remPre);
                     } else if (remPre >= 950 && !SimCursor._activeMark && SimCursor._attemptFen !== state.lastSentFEN) {
@@ -852,6 +858,13 @@ function mainLoop() {
                         SimCursor._preAimedFen = state.lastSentFEN;
                         SimCursor.preAim(state.currentBestMove, state.lastCandidates, remPre, state.lastSentFEN);
                     }
+                } else if (
+                    isTurn && state.isThinking && !state.isBrowsingHistory && isLiveGameActive() && isSimMouseOn() && !document.hidden &&
+                    !state._uiDragging && !state._panelResizeActive && !state._hoverState && !state._premoveState &&
+                    !SimCursor.active && !SimCursor.dragging && !SimCursor._attempt && !SimCursor._activeMark &&
+                    settings.simThinkMarkings && nowMs >= (SimCursor._nextOppMarkAt || 0)
+                ) {
+                    SimCursor.drawOppThinkMarking(clean);
                 }
                 if (
                     !isTurn && !state.isBrowsingHistory && isLiveGameActive() && isSimMouseOn() && !document.hidden && !state._uiDragging && !state._panelResizeActive &&

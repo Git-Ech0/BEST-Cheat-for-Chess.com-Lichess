@@ -165,7 +165,7 @@ function analyzeLocal(fen, depth) {
     const isPz = isPuzzlePage();
     const useHuman = isHumanModeActive();
     const game = getActiveGame();
-    const clocks = (!isPz && settings.autoTimeMgmt) ? getClockTimesMs(game, fen) : null;
+    const clocks = (!isPz && settings.humanMode) ? getClockTimesMs(game, fen) : null;
     state.localStartClocks = clocks;
 
     const fParts = fen.split(" ");
@@ -293,7 +293,7 @@ function analyzeLocal(fen, depth) {
         : `position fen ${fen}`;
     const goDeepCmd = isScramble
         ? `go depth ${Math.min(actualDepth, scrCapD)}`
-        : ((!isPz && settings.autoTimeMgmt && clocks)
+        : ((!isPz && settings.humanMode && clocks)
             ? (useHuman && humanCeiling <= 13
                 ? `go depth ${tankMaxD}`
                 : `go wtime ${clocks.wMs} btime ${clocks.bMs} winc ${clocks.incMs} binc ${clocks.incMs}`)
@@ -317,7 +317,7 @@ function analyzeLocal(fen, depth) {
         ? Math.max(mbWant, humanScrPV)
         : ((!useHuman && !needFocusMulti) || isFastBookOrForced
             ? 1
-            : (!useHuman ? nonHumanPV : Math.max(mbWant, !settings.autoTimeMgmt ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV)))));
+            : (!useHuman ? nonHumanPV : Math.max(mbWant, !settings.humanMode ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV)))));
     const wantMultiPV = midCrunch ? Math.min(rawWantPV, Math.max(mbWant, 2)) : rawWantPV;
 
     const finalMultiPV = Math.min(wantMultiPV, Math.max(1, legalLen));
@@ -487,7 +487,7 @@ function analyzeLocal(fen, depth) {
             }
         }
     }
-    const armMs = (!isPz && ((settings.autoTimeMgmt && clocks) || isScramble)) ? routineCapMs : 0;
+    const armMs = (!isPz && ((settings.humanMode && clocks) || isScramble)) ? routineCapMs : 0;
     cmds.push(posCmd, goFinalCmd);
     state.lastLiveResult = formatLiveResult("...", { text: "Analyzing...", color: "#58a6ff" }, "", "Calculating...");
     updateUI();
@@ -1228,7 +1228,7 @@ function handleLocalMessage(e) {
                 state._lastMultiPV = wantMPV;
             }
             state.localMultiPV = {};
-            if (settings.autoTimeMgmt && state.localStartClocks && tr.armStopTimer && tr.routineCapMs) {
+            if (settings.humanMode && state.localStartClocks && tr.armStopTimer && tr.routineCapMs) {
                 tr.armStopTimer(tr.routineCapMs);
             }
             cmds2.push(tr.posCmd, tr.goDeepCmd);
@@ -1253,10 +1253,12 @@ function handleLocalMessage(e) {
             let chosenMate = state.localMate;
             let chosenPV = state.localPV ? state.localPV.split(" ") : null;
 
-            const useHumanTiming = !isPuzzlePage() && Boolean(settings.autoTimeMgmt);
+            const useHumanTiming = !isPuzzlePage() && Boolean(settings.humanMode);
             const applyHumanTiming = (ms) => {
                 const simLeadMs = (isSimMouseOn() && !document.hidden) ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
-                state.moveTargetTime = state.analysisStartTime + Math.max(0, ms - simLeadMs);
+                const isWhiteStart = state.searchTrace?.ply === 0 && state.searchTrace?.side === "w" && !state.searchTrace?.isScramble;
+                const minPostLead = isWhiteStart ? 650 : 0;
+                state.moveTargetTime = state.analysisStartTime + Math.max(minPostLead, ms - simLeadMs);
                 state.calculatedDelay = (Math.max(0, ms) / 1000).toFixed(2);
             };
             if (isHumanModeActive()) {
