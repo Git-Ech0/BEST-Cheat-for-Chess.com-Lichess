@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.7.4 — 09-analysis.js
+// BEST Cheat for Chess.com & Lichess v17.7.5 — 09-analysis.js
 // Humanization Gradient, Cloud APIs, Local Analysis & Best-Move Dispatch
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -1063,7 +1063,8 @@
                 minFloorMs = Math.min(minFloorMs, Math.max(80, scr.minMs));
             }
 
-            const isCustomTiming = settings.humanTimingMode === "custom";
+            // When Auto Time is OFF, Humanized Mode respects the single Delay Window (minDelay–maxDelay) directly.
+            const isCustomTiming = !settings.autoTimeMgmt;
             let customMinMs = 0, customMaxMs = 0;
             if (isCustomTiming) {
                 customMinMs = Math.min(180, Math.max(0, parseFloat(settings.minDelay) || 0)) * 1000;
@@ -1116,7 +1117,8 @@
             return recordAndReturn(targetTotalMs, tag);
         }
 
-        function computeHumanGradientDecision(bestMove, mpv, fen, clocks) {
+        function computeHumanGradientDecision(bestMove, mpv, fen, clocks, opts = {}) {
+            const pickMove = opts?.pickMove !== false;
             const parts = (fen || "").split(" ");
             const side = parts[1] || "w";
             const tr = state.searchTrace || {};
@@ -1357,7 +1359,7 @@
                 return (seeCapture(nb, trIdx * 8 + tf, side !== "w") - (feat.capVal || 0)) >= 6;
             };
 
-            if (pv1 && pv2 && legalCount > 2 && !isImmediateMate && myMs > 3500) {
+            if (pickMove && pv1 && pv2 && legalCount > 2 && !isImmediateMate && myMs > 3500) {
                 const cp = pv1.cpMover;
                 let pickedCritMiss = false;
 
@@ -1856,12 +1858,18 @@
             let chosenDepth = pv1?.depth || depth;
 
             const useHuman = isHumanModeActive();
+            const useHumanTiming = !isPuzzlePage() && Boolean(settings.autoTimeMgmt);
+            const applyHumanTiming = (ms) => {
+                const simLeadMs = (isSimMouseOn() && !document.hidden) ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
+                state.moveTargetTime = state.analysisStartTime + Math.max(0, ms - simLeadMs);
+                state.calculatedDelay = (Math.max(0, ms) / 1000).toFixed(2);
+            };
             if (useHuman && chosenMove) {
                 const tr = state.searchTrace;
                 if (tr && !tr.tier) {
                     tr.tier = tr.onPlannedLine ? "settled_early" : (tr.flipCount > 0 ? "volatile" : "deliberate");
                 }
-                const decision = computeHumanGradientDecision(chosenMove, mpv, sentFEN, state.localStartClocks);
+                const decision = computeHumanGradientDecision(chosenMove, mpv, sentFEN, state.localStartClocks, { pickMove: true });
                 chosenMove = decision.move;
                 if (decision.pvObj) {
                     chosenMate = decision.pvObj.type === "mate" ? decision.pvObj.whiteVal : null;
@@ -1871,9 +1879,7 @@
                     else if (decision.pvObj.pv) chosenPV = decision.pvObj.pv.split(" ");
                     chosenDepth = decision.pvObj.depth || chosenDepth;
                 }
-                const simLeadMs = (isSimMouseOn() && !document.hidden) ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
-                state.moveTargetTime = state.analysisStartTime + Math.max(0, decision.targetTotalMs - simLeadMs);
-                state.calculatedDelay = (Math.max(0, decision.targetTotalMs) / 1000).toFixed(2);
+                if (useHumanTiming) applyHumanTiming(decision.targetTotalMs);
             } else if (!isPuzzlePage() && !useHuman && chosenMove) {
                 let picked = null;
                 if (settings.autoSkill) {
@@ -1894,6 +1900,14 @@
                     chosenWin = picked.winChance ?? chosenWin;
                     if (picked.continuationArr?.length) chosenPV = picked.continuationArr;
                     else if (picked.pv) chosenPV = picked.pv.split(" ");
+                }
+                if (useHumanTiming) {
+                    const tr = state.searchTrace;
+                    if (tr && !tr.tier) {
+                        tr.tier = tr.onPlannedLine ? "settled_early" : (tr.flipCount > 0 ? "volatile" : "deliberate");
+                    }
+                    const timingDecision = computeHumanGradientDecision(chosenMove, mpv, sentFEN, state.localStartClocks, { pickMove: false });
+                    applyHumanTiming(timingDecision.targetTotalMs);
                 }
             }
             state.lastCandidates = buildCandidatesFromMultiPV(mpv, sentFEN, chosenMove);
@@ -2522,7 +2536,7 @@
                 pvEntries.forEach((p, idx) => { state.localMultiPV[idx + 1] = p; });
                 state.lastCloudSource = "chess-api.com";
 
-                if (!isHumanModeActive() && wantMultiPV <= 1) {
+                if (!isHumanModeActive() && !settings.autoTimeMgmt && wantMultiPV <= 1) {
                     state.isThinking = false;
                     state.lastCandidates = buildCandidatesFromMultiPV(state.localMultiPV, sentFEN);
                     const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
@@ -3830,17 +3844,21 @@
                     let chosenMate = state.localMate;
                     let chosenPV = state.localPV ? state.localPV.split(" ") : null;
 
+                    const useHumanTiming = !isPuzzlePage() && Boolean(settings.autoTimeMgmt);
+                    const applyHumanTiming = (ms) => {
+                        const simLeadMs = (isSimMouseOn() && !document.hidden) ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
+                        state.moveTargetTime = state.analysisStartTime + Math.max(0, ms - simLeadMs);
+                        state.calculatedDelay = (Math.max(0, ms) / 1000).toFixed(2);
+                    };
                     if (isHumanModeActive()) {
-                        const decision = computeHumanGradientDecision(bestMove, state.localMultiPV, state.lastSentFEN, state.localStartClocks);
+                        const decision = computeHumanGradientDecision(bestMove, state.localMultiPV, state.lastSentFEN, state.localStartClocks, { pickMove: true });
                         chosenMove = decision.move;
                         if (decision.pvObj) {
                             chosenMate = decision.pvObj.type === "mate" ? decision.pvObj.whiteVal : null;
                             chosenEval = decision.pvObj.type === "mate" ? null : (decision.pvObj.whiteVal / 100).toFixed(2);
                             if (decision.pvObj.pv) chosenPV = decision.pvObj.pv.split(" ");
                         }
-                        const simLeadMs = (isSimMouseOn() && !document.hidden) ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
-                        state.moveTargetTime = state.analysisStartTime + Math.max(0, decision.targetTotalMs - simLeadMs);
-                        state.calculatedDelay = (Math.max(0, decision.targetTotalMs) / 1000).toFixed(2);
+                        if (useHumanTiming) applyHumanTiming(decision.targetTotalMs);
                     } else if (!isPuzzlePage()) {
                         let picked = null;
                         if (settings.autoSkill) {
@@ -3863,6 +3881,10 @@
                             chosenMate = picked.type === "mate" ? picked.whiteVal : null;
                             chosenEval = picked.type === "mate" ? null : (picked.whiteVal / 100).toFixed(2);
                             if (picked.pv) chosenPV = picked.pv.split(" ");
+                        }
+                        if (useHumanTiming) {
+                            const timingDecision = computeHumanGradientDecision(chosenMove, state.localMultiPV, state.lastSentFEN, state.localStartClocks, { pickMove: false });
+                            applyHumanTiming(timingDecision.targetTotalMs);
                         }
                     }
                     if (state.lastSentFEN) {
@@ -4113,7 +4135,7 @@
                     const incMsBook = clocksBook ? clocksBook.incMs : 0;
                     const scrBook = getScrambleConfig();
                     const isBookScr = Boolean(settings.scrambleMode && clocksBook && myMsBook <= scrBook.threshMs);
-                    if (isHumanModeActive()) {
+                    if (settings.autoTimeMgmt) {
                         let openWait;
                         if (isBookScr) {
                             openWait = settings.scramblePremoveMode === "fullsend" ? 0 : Math.round(scrBook.minMs + Math.random() * (scrBook.maxMs - scrBook.minMs));
@@ -4128,7 +4150,9 @@
                         const simLeadMs = bookTraj ? bookTraj.totalMs : 0;
                         const distAdj = bookTraj ? Math.round(bookTraj.distRatio * 220) : 0;
                         openWait = isBookScr ? openWait : Math.max(simLeadMs, openWait + Math.round(distAdj * 0.4));
-                        state._chosenDelayMs = Math.max(0, openWait - simLeadMs);
+                        const effBookDelay = Math.max(0, openWait - simLeadMs);
+                        state._chosenDelayMs = effBookDelay;
+                        state.moveTargetTime = performance.now() + effBookDelay;
                         processBestMove(bookHit.uci, "0.00", null, [bookHit.uci], null, "0.00", bookHit.label, true);
                         state.calculatedDelay = (openWait / 1000).toFixed(2);
                     } else {
@@ -4137,6 +4161,8 @@
                             state.lastTelemetryTag = settings.scramblePremoveMode === "fullsend" ? "FULL-SEND" : "SCRAMBLE";
                         }
                         processBestMove(bookHit.uci, "0.00", null, [bookHit.uci], null, "0.00", bookHit.label, true);
+                        state.moveTargetTime = performance.now() + (state._chosenDelayMs || 0);
+                        state.calculatedDelay = ((state._chosenDelayMs || 0) / 1000).toFixed(2);
                     }
                     updateUI();
                     return;
@@ -4368,8 +4394,8 @@
             state.lastMoveResult = formatMoveResult(activeTitle, wcHtml, bestMove || "--");
             state.lastLiveResult = formatLiveResult(scoreTxt, statusData, durHtml, pvStr);
 
-            const humanActive = isHumanModeActive();
-            if (!isPz && !humanActive && state.lastSentFEN) {
+            const humanTimingActive = !isPz && Boolean(settings.autoTimeMgmt);
+            if (!isPz && !isHumanModeActive() && state.lastSentFEN) {
                 state._lastPlayedAnalyzedFen = state.lastSentFEN;
                 state._lastPlayedAnalyzedMove = bestMove;
                 if (Array.isArray(continuationArr) && continuationArr.length >= 2 && continuationArr[0]?.slice(0, 4) === bestMove?.slice(0, 4)) {
@@ -4380,7 +4406,7 @@
                 const pzMs = computePuzzleMoveDelayMs(bestMove, mateNum);
                 state.moveTargetTime = state.analysisStartTime + pzMs;
                 state.calculatedDelay = (Math.max(0, state.moveTargetTime - performance.now()) / 1000).toFixed(2);
-            } else if (!humanActive) {
+            } else if (!humanTimingActive) {
                 let effDelayMs = state._chosenDelayMs || 0;
                 if (state.searchTrace?.isScramble) {
                     const scrCfg = getScrambleConfig();

@@ -209,7 +209,7 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
             const incMsBook = clocksBook ? clocksBook.incMs : 0;
             const scrBook = getScrambleConfig();
             const isBookScr = Boolean(settings.scrambleMode && clocksBook && myMsBook <= scrBook.threshMs);
-            if (isHumanModeActive()) {
+            if (settings.autoTimeMgmt) {
                 let openWait;
                 if (isBookScr) {
                     openWait = settings.scramblePremoveMode === "fullsend" ? 0 : Math.round(scrBook.minMs + Math.random() * (scrBook.maxMs - scrBook.minMs));
@@ -224,7 +224,9 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
                 const simLeadMs = bookTraj ? bookTraj.totalMs : 0;
                 const distAdj = bookTraj ? Math.round(bookTraj.distRatio * 220) : 0;
                 openWait = isBookScr ? openWait : Math.max(simLeadMs, openWait + Math.round(distAdj * 0.4));
-                state._chosenDelayMs = Math.max(0, openWait - simLeadMs);
+                const effBookDelay = Math.max(0, openWait - simLeadMs);
+                state._chosenDelayMs = effBookDelay;
+                state.moveTargetTime = performance.now() + effBookDelay;
                 processBestMove(bookHit.uci, "0.00", null, [bookHit.uci], null, "0.00", bookHit.label, true);
                 state.calculatedDelay = (openWait / 1000).toFixed(2);
             } else {
@@ -233,6 +235,8 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
                     state.lastTelemetryTag = settings.scramblePremoveMode === "fullsend" ? "FULL-SEND" : "SCRAMBLE";
                 }
                 processBestMove(bookHit.uci, "0.00", null, [bookHit.uci], null, "0.00", bookHit.label, true);
+                state.moveTargetTime = performance.now() + (state._chosenDelayMs || 0);
+                state.calculatedDelay = ((state._chosenDelayMs || 0) / 1000).toFixed(2);
             }
             updateUI();
             return;
@@ -464,8 +468,8 @@ function processBestMove(bestMove, evalScore, mate, continuationArr, winChance, 
     state.lastMoveResult = formatMoveResult(activeTitle, wcHtml, bestMove || "--");
     state.lastLiveResult = formatLiveResult(scoreTxt, statusData, durHtml, pvStr);
 
-    const humanActive = isHumanModeActive();
-    if (!isPz && !humanActive && state.lastSentFEN) {
+    const humanTimingActive = !isPz && Boolean(settings.autoTimeMgmt);
+    if (!isPz && !isHumanModeActive() && state.lastSentFEN) {
         state._lastPlayedAnalyzedFen = state.lastSentFEN;
         state._lastPlayedAnalyzedMove = bestMove;
         if (Array.isArray(continuationArr) && continuationArr.length >= 2 && continuationArr[0]?.slice(0, 4) === bestMove?.slice(0, 4)) {
@@ -476,7 +480,7 @@ function processBestMove(bestMove, evalScore, mate, continuationArr, winChance, 
         const pzMs = computePuzzleMoveDelayMs(bestMove, mateNum);
         state.moveTargetTime = state.analysisStartTime + pzMs;
         state.calculatedDelay = (Math.max(0, state.moveTargetTime - performance.now()) / 1000).toFixed(2);
-    } else if (!humanActive) {
+    } else if (!humanTimingActive) {
         let effDelayMs = state._chosenDelayMs || 0;
         if (state.searchTrace?.isScramble) {
             const scrCfg = getScrambleConfig();

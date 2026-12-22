@@ -477,3 +477,62 @@ test("styles.css removes native panel resize, puzzle locks, and enforces fixed m
   assert.doesNotMatch(pzBlock, /width:\s*326px\s*!important/);
   assert.doesNotMatch(pzBlock, /height:\s*auto\s*!important/);
 });
+
+test("bottom-right docked panels stay pinned in live left/top coords during s/n drags and viewport clamp/restore", () => {
+  let vp = { width: 1280, height: 800 };
+  const sb = createResizeSandbox({ vw: vp.width, vh: vp.height });
+  const { settings } = sb.reg.require("core/state.js");
+  const pr = sb.reg.require("ui/panel-resize.js");
+
+  settings.menuPosition = "bottom-right";
+  sb.gmStore.set("bot_cc_panelOffsetX_bottom-right", 8);
+  sb.gmStore.set("bot_cc_panelOffsetY_bottom-right", 8);
+  sb.gmStore.set("bot_cc_panelW_double", "560px");
+
+  const panel = sb.makeEl("DIV");
+  panel.dataset.mode = "game";
+  const resizer = pr.initPanelResizer(panel, {
+    getViewport: () => ({ left: 0, top: 0, width: vp.width, height: vp.height }),
+    getPanelLayout: () => "double"
+  });
+
+  // Dragging bottom edge down from mid-screen pins left/top immediately and keeps bottom:auto on release.
+  panel._rect = { left: 600, top: 180, width: 560, height: 500, right: 1160, bottom: 680 };
+  const sHandle = resizer.handles.find((h) => h.dataset.resize === "s");
+  sHandle.emit("pointerdown", { isPrimary: true, pointerType: "mouse", button: 0, pointerId: 10, clientX: 800, clientY: 680, preventDefault() {}, stopPropagation() {} });
+  assert.equal(panel.style.left, "600px");
+  assert.equal(panel.style.top, "180px");
+  assert.equal(panel.style.right, "auto");
+  assert.equal(panel.style.bottom, "auto");
+  sb.emitWin("pointermove", { pointerId: 10, pointerType: "mouse", buttons: 1, clientX: 800, clientY: 900 });
+  sb.emitWin("pointerup", { pointerId: 10, clientX: 800, clientY: 900 });
+  assert.equal(panel.style.top, "180px");
+  assert.equal(panel.style.bottom, "auto");
+  assert.equal(panel.style.height, "612px");
+
+  // Dragging top edge down keeps bottom pinned numerically while CSS bottom stays auto.
+  panel._rect = { left: 600, top: 180, width: 560, height: 612, right: 1160, bottom: 792 };
+  const nHandle = resizer.handles.find((h) => h.dataset.resize === "n");
+  nHandle.emit("pointerdown", { isPrimary: true, pointerType: "mouse", button: 0, pointerId: 11, clientX: 800, clientY: 180, preventDefault() {}, stopPropagation() {} });
+  sb.emitWin("pointermove", { pointerId: 11, pointerType: "mouse", buttons: 1, clientX: 800, clientY: 280 });
+  sb.emitWin("pointerup", { pointerId: 11, clientX: 800, clientY: 280 });
+  assert.equal(panel.style.top, "280px");
+  assert.equal(panel.style.bottom, "auto");
+  assert.equal(panel.style.height, "512px");
+
+  // Viewport shrink + widen restores saved width at live left/top instead of jumping to bottom:8px.
+  vp = { width: 420, height: 800 };
+  panel._rect = { left: 600, top: 200, width: 560, height: 420, right: 1160, bottom: 620 };
+  resizer.clampToViewport();
+  assert.equal(panel.style.top, "200px");
+  assert.equal(panel.style.bottom, "auto");
+
+  vp = { width: 1280, height: 800 };
+  panel._rect = { left: 8, top: 200, width: 404, height: 420, right: 412, bottom: 620 };
+  resizer.clampToViewport();
+  assert.equal(panel.style.width, "560px");
+  assert.equal(panel.style.top, "200px");
+  assert.equal(panel.style.bottom, "auto");
+
+  resizer.destroy();
+});

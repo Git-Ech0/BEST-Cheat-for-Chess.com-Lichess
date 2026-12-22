@@ -142,7 +142,7 @@ function getActiveDepth() { return isPuzzlePage() ? Math.max(18, parseInt(settin
 function isAutoRunOn() { return isPuzzlePage() ? true : Boolean(settings.autoRun); }
 function isAutoMoveOn() { return isPuzzlePage() ? Boolean(settings.pzAutoMove) : Boolean(settings.autoMove); }
 function isSimMouseOn() { return !isPuzzlePage() && isAutoMoveOn() && Boolean(settings.simulateMouse); }
-function isHumanModeActive() { return !isPuzzlePage() && Boolean(settings.autoTimeMgmt && settings.humanMode); }
+function isHumanModeActive() { return !isPuzzlePage() && Boolean(settings.humanMode); }
 function isSilentOn() { return Boolean(settings.streamerMode && settings.streamerHideOverlays); }
 function isEvalBarOn() { return isPuzzlePage() ? false : Boolean(settings.showEvalBar); }
 function getMoveKeybind() { return isPuzzlePage() ? (settings.pzMoveKeybind || "None") : (settings.moveKeybind || "None"); }

@@ -1223,17 +1223,21 @@ function handleLocalMessage(e) {
             let chosenMate = state.localMate;
             let chosenPV = state.localPV ? state.localPV.split(" ") : null;
 
+            const useHumanTiming = !isPuzzlePage() && Boolean(settings.autoTimeMgmt);
+            const applyHumanTiming = (ms) => {
+                const simLeadMs = (isSimMouseOn() && !document.hidden) ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
+                state.moveTargetTime = state.analysisStartTime + Math.max(0, ms - simLeadMs);
+                state.calculatedDelay = (Math.max(0, ms) / 1000).toFixed(2);
+            };
             if (isHumanModeActive()) {
-                const decision = computeHumanGradientDecision(bestMove, state.localMultiPV, state.lastSentFEN, state.localStartClocks);
+                const decision = computeHumanGradientDecision(bestMove, state.localMultiPV, state.lastSentFEN, state.localStartClocks, { pickMove: true });
                 chosenMove = decision.move;
                 if (decision.pvObj) {
                     chosenMate = decision.pvObj.type === "mate" ? decision.pvObj.whiteVal : null;
                     chosenEval = decision.pvObj.type === "mate" ? null : (decision.pvObj.whiteVal / 100).toFixed(2);
                     if (decision.pvObj.pv) chosenPV = decision.pvObj.pv.split(" ");
                 }
-                const simLeadMs = (isSimMouseOn() && !document.hidden) ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
-                state.moveTargetTime = state.analysisStartTime + Math.max(0, decision.targetTotalMs - simLeadMs);
-                state.calculatedDelay = (Math.max(0, decision.targetTotalMs) / 1000).toFixed(2);
+                if (useHumanTiming) applyHumanTiming(decision.targetTotalMs);
             } else if (!isPuzzlePage()) {
                 let picked = null;
                 if (settings.autoSkill) {
@@ -1256,6 +1260,10 @@ function handleLocalMessage(e) {
                     chosenMate = picked.type === "mate" ? picked.whiteVal : null;
                     chosenEval = picked.type === "mate" ? null : (picked.whiteVal / 100).toFixed(2);
                     if (picked.pv) chosenPV = picked.pv.split(" ");
+                }
+                if (useHumanTiming) {
+                    const timingDecision = computeHumanGradientDecision(chosenMove, state.localMultiPV, state.lastSentFEN, state.localStartClocks, { pickMove: false });
+                    applyHumanTiming(timingDecision.targetTotalMs);
                 }
             }
             if (state.lastSentFEN) {

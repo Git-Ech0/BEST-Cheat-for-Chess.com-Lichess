@@ -645,8 +645,9 @@ function initPanelResizer(panel, options = {}) {
         if (shouldCommit) {
             const computed = computePanelResizeRect(ctx.startRect, ctx.startPoint, ctx.latestPoint, ctx.direction, vp, limitOpts);
             if (computed) finalRect = computed;
+        } else {
+            finalRect = clampPanelRectToViewport(finalRect, vp, "top-left", limitOpts);
         }
-        finalRect = clampPanelRectToViewport(finalRect, vp, DOCKED_POSITIONS.has(ctx.menuPosition) ? ctx.menuPosition : "top-left", limitOpts);
 
         detachTransientListeners();
         if (ctx.captured && typeof ctx.handle.releasePointerCapture === "function") {
@@ -792,6 +793,12 @@ function initPanelResizer(panel, options = {}) {
         const initLimitOpts = resolveLimitOpts(initVp, initProfile);
         const initDims = resolveStoredPanelDimensions(initProfile, getSiteKeyFn(), initVp, readStorage, initLimitOpts);
         const wasAutoHeight = !initDims.usedStoredH && panel.dataset?.heightMode !== "fixed";
+        // Pin live left/top coordinates immediately so docked right/bottom CSS can never shift on drag start.
+        panel.style.left = `${Math.round(startRect.left)}px`;
+        panel.style.top = `${Math.round(startRect.top)}px`;
+        panel.style.right = "auto";
+        panel.style.bottom = "auto";
+        wasClampedByViewport = false;
         st._panelResizeActive = true;
         panel.classList?.add("sf-resizing");
         activeResize = {
@@ -927,20 +934,18 @@ function initPanelResizer(panel, options = {}) {
         const siteKey = getSiteKeyFn();
         const dims = committedDimensionsByProfile.get(profile) || resolveStoredPanelDimensions(profile, siteKey, vp, readStorage, limitOpts);
         const autoHeight = !dims.usedStoredH && panel.dataset?.heightMode !== "fixed";
-        const useLive = Boolean(raw && !wasClampedByViewport);
-        const clamped = useLive
-            ? clampPanelRectToViewport(raw, vp, DOCKED_POSITIONS.has(menuPos) ? menuPos : "top-left", limitOpts)
-            : resolveAnchoredRect(
-                dims.width,
-                dims.usedStoredH ? dims.height : (panel.offsetHeight > 0 ? panel.offsetHeight : (raw?.height || dims.height)),
-                menuPos,
-                siteKey,
-                vp,
-                readStorage,
-                limitOpts
-            );
+        const targetRect = (raw && !wasClampedByViewport)
+            ? raw
+            : {
+                left: raw ? raw.left : vp.left + margin,
+                top: raw ? raw.top : vp.top + margin,
+                width: dims.width,
+                height: dims.usedStoredH ? dims.height : (panel.offsetHeight > 0 ? panel.offsetHeight : (raw?.height || dims.height))
+            };
+        const clamped = clampPanelRectToViewport(targetRect, vp, "top-left", limitOpts);
         wasClampedByViewport = Math.round(dims.width) > Math.round(clamped.width) || (vp.width <= 640 && vp.height > vp.width && autoHeight);
-        applyRectToPanel(panel, clamped, menuPos, vp, useLive, { autoHeight, limitOpts });
+        // Always stay in live left/top coordinates so viewport checks never teleport the panel to a docked edge.
+        applyRectToPanel(panel, clamped, menuPos, vp, true, { autoHeight, limitOpts });
         st._lastPanelObsW = Math.round(clamped.width);
         st._lastPanelObsH = Math.round(clamped.height);
         return clamped;

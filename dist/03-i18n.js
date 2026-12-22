@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.7.4 — 03-i18n.js
+// BEST Cheat for Chess.com & Lichess v17.7.5 — 03-i18n.js
 // Localization Dictionaries (11 Languages) & Translation Helpers
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -132,7 +132,7 @@
           "cloud": "Cloud",
           "online": "Online",
           "local": "Local",
-          "autoTime": "Auto Time (Clock)",
+          "autoTime": "Human Timing",
           "searchDepth": "Search Depth",
           "engineFocus": "Engine Focus",
           "focusBalanced": "Balanced (#1 Best)",
@@ -687,8 +687,8 @@
             "minBtn": "Collapse the panel into a compact floating HUD bar.",
             "autoSwitch": "Automatically switch to Local mode if all Cloud APIs fail or rate-limit.",
             "mode": "Cloud rotates between remote Stockfish APIs + 7-piece tablebase; Local runs Stockfish/Maia directly in your browser.",
-            "autoTime": "Automatically adjusts search time and depth based on your remaining clock time.",
-            "depth": "How many half-moves ahead the engine calculates when Auto Time is off (higher = stronger, slower).",
+            "autoTime": "Uses realistic clock-aware thinking times (Bullet/Blitz/Rapid/low clock) and manages engine search time automatically. Off = uses Delay Window (0–0 = instant).",
+            "depth": "Maximum half-moves ahead the engine searches (higher = stronger, slower).",
             "focus": "Steers candidate move selection toward tactics, safety, or endgame trades within a small risk tolerance.",
             "autoSkill": "Dynamically curves engine Elo between Min (+7 for you) and Max (-7 for opp) shaped around Average (at 0.0).",
             "barelyBeat": "Tracks opponent pace in Puzzle Battle/Racer, predicts their final score, and adapts your solve speed to win by 1–2 points.",
@@ -717,7 +717,7 @@
             "scrambleMode": "Automatically switches to rapid Scramble speed & premoves when your clock drops below Scramble Below (works with or without Humanized Mode).",
             "humanTiming": "Auto adapts thinking times to Bullet/Blitz/Rapid clocks; Custom unlocks Delay Window to add extra custom delay on top of Humanized Mode.",
             "scrambleSpeed": "Delay range in seconds (0.0–3.0s) used during Scramble; caps search depth to <= 6 for fast moves.",
-            "humanMode": "Picks realistic human-like candidate moves and natural thinking delays (Local/Cloud).",
+            "humanMode": "Picks realistic human-like moves based on your Human Profile (independent of Human Timing).",
             "humanPreset": "Selects target human skill level and pacing profile.",
             "autoQueue": "Automatically clicks New Opponent, New Game, or Back to Tournament when a match finishes.",
             "autoQueueDelay": "Random delay range in seconds (0.5–180s) picked after each game before starting the next game.",

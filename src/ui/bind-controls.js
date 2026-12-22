@@ -276,7 +276,7 @@ function bindMainControls(shadow) {
         const docEl = document.documentElement;
         const vw = docEl?.clientWidth || window.innerWidth;
         const vh = docEl?.clientHeight || window.innerHeight;
-        if (r.left < 6 || r.top < 6 || r.right > vw - 6 || r.bottom > vh - 6) {
+        if (r.left < 4 || r.top < 4 || r.right > vw - 4 || r.bottom > vh - 4) {
             scheduleEnforceBounds();
         }
     });
@@ -475,14 +475,6 @@ function bindMainControls(shadow) {
     bind(state.ui.chkHumanMode, "humanMode", "chk");
     bind(state.ui.selHumanPreset, "humanPreset", "val");
     bind(state.ui.chkScrambleMode, "scrambleMode", "chk");
-    shadow.querySelectorAll("#segHumanTiming .seg-btn").forEach(btn => {
-        btn.onclick = () => {
-            const tm = btn.dataset.htime === "custom" ? "custom" : "auto";
-            saveSetting("humanTimingMode", tm);
-            shadow.querySelectorAll("#segHumanTiming .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.htime === tm));
-            updateUI();
-        };
-    });
     if (state.ui.inpScrambleSec) {
         state.ui.inpScrambleSec.addEventListener("change", (e) => {
             const v = Math.min(60, Math.max(1, Math.round(parseFloat(e.target.value) || 13)));
@@ -762,8 +754,6 @@ function bindMainControls(shadow) {
     const syncDelayInputs = () => {
         if (state.ui.inpMin) state.ui.inpMin.value = settings.minDelay;
         if (state.ui.inpMax) state.ui.inpMax.value = settings.maxDelay;
-        if (state.ui.inpHumanMinDelay) state.ui.inpHumanMinDelay.value = settings.minDelay;
-        if (state.ui.inpHumanMaxDelay) state.ui.inpHumanMaxDelay.value = settings.maxDelay;
         updateCalculatedDelay();
     };
     const bindDelayMin = (el) => {
@@ -799,8 +789,6 @@ function bindMainControls(shadow) {
     };
     bindDelayMin(state.ui.inpMin);
     bindDelayMax(state.ui.inpMax);
-    bindDelayMin(state.ui.inpHumanMinDelay);
-    bindDelayMax(state.ui.inpHumanMaxDelay);
     updateCalculatedDelay();
 
     state.ui.chkMove.addEventListener("change", (e) => {

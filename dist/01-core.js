@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.7.4 — 01-core.js
+// BEST Cheat for Chess.com & Lichess v17.7.5 — 01-core.js
 // Core Runtime, Engine Registry, State, Settings & Storage
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -932,7 +932,7 @@
         function isAutoRunOn() { return isPuzzlePage() ? true : Boolean(settings.autoRun); }
         function isAutoMoveOn() { return isPuzzlePage() ? Boolean(settings.pzAutoMove) : Boolean(settings.autoMove); }
         function isSimMouseOn() { return !isPuzzlePage() && isAutoMoveOn() && Boolean(settings.simulateMouse); }
-        function isHumanModeActive() { return !isPuzzlePage() && Boolean(settings.autoTimeMgmt && settings.humanMode); }
+        function isHumanModeActive() { return !isPuzzlePage() && Boolean(settings.humanMode); }
         function isSilentOn() { return Boolean(settings.streamerMode && settings.streamerHideOverlays); }
         function isEvalBarOn() { return isPuzzlePage() ? false : Boolean(settings.showEvalBar); }
         function getMoveKeybind() { return isPuzzlePage() ? (settings.pzMoveKeybind || "None") : (settings.moveKeybind || "None"); }

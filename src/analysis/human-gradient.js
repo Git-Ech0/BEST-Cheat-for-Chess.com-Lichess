@@ -1050,7 +1050,8 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
         minFloorMs = Math.min(minFloorMs, Math.max(80, scr.minMs));
     }
 
-    const isCustomTiming = settings.humanTimingMode === "custom";
+    // When Auto Time is OFF, Humanized Mode respects the single Delay Window (minDelay–maxDelay) directly.
+    const isCustomTiming = !settings.autoTimeMgmt;
     let customMinMs = 0, customMaxMs = 0;
     if (isCustomTiming) {
         customMinMs = Math.min(180, Math.max(0, parseFloat(settings.minDelay) || 0)) * 1000;
@@ -1103,7 +1104,8 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
     return recordAndReturn(targetTotalMs, tag);
 }
 
-function computeHumanGradientDecision(bestMove, mpv, fen, clocks) {
+function computeHumanGradientDecision(bestMove, mpv, fen, clocks, opts = {}) {
+    const pickMove = opts?.pickMove !== false;
     const parts = (fen || "").split(" ");
     const side = parts[1] || "w";
     const tr = state.searchTrace || {};
@@ -1344,7 +1346,7 @@ function computeHumanGradientDecision(bestMove, mpv, fen, clocks) {
         return (seeCapture(nb, trIdx * 8 + tf, side !== "w") - (feat.capVal || 0)) >= 6;
     };
 
-    if (pv1 && pv2 && legalCount > 2 && !isImmediateMate && myMs > 3500) {
+    if (pickMove && pv1 && pv2 && legalCount > 2 && !isImmediateMate && myMs > 3500) {
         const cp = pv1.cpMover;
         let pickedCritMiss = false;
 

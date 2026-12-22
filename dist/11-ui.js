@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.7.4 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v17.7.5 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -2007,13 +2007,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         <button id="segCloud" class="seg-btn ${settings.engineMode!=='local'?'active':''}" data-i18n="cloud">Cloud</button>
                         <button id="segLocal" class="seg-btn ${settings.engineMode==='local'?'active':''}" data-i18n="local">Local</button>
                     </div>
-                    <label class="switch-row game-only-ctrl" id="rowAutoTime" data-i18n-title="autoTime">
-                        <span data-i18n="autoTime">Auto Time (Clock)</span>
-                        <input type="checkbox" id="chkAutoTime" ${settings.autoTimeMgmt ? "checked" : ""}>
-                        <span class="switch-pill"></span>
-                    </label>
-                    <div id="clockDisplay" class="game-only-ctrl" style="display:none; font-size:11px; color:#58a6ff; font-family:monospace; font-variant-numeric:tabular-nums; text-align:right; height:16px; line-height:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${t("clockDetecting")}</div>
-                    <div id="rowHumanSubWrap" class="human-sub-wrap game-only-ctrl" style="display:${settings.autoTimeMgmt ? "flex" : "none"};">
+                    <div class="row game-only-ctrl" id="rowDepth" data-i18n-title="depth">
+                        <label><span data-i18n="searchDepth">Search Depth</span> <span style="color:var(--bot-t-sec); font-size:11px;">(max <span id="lblMaxDepth">25</span>)</span></label>
+                        <input type="number" id="inpDepth" min="1" max="25" value="${settings.depth}">
+                    </div>
+                    <div id="rowHumanSubWrap" class="human-sub-wrap game-only-ctrl" style="display:flex;">
                         <label class="switch-row" data-i18n-title="humanMode">
                             <span data-i18n="humanMode">Humanized Mode</span>
                             <input type="checkbox" id="chkHumanMode" ${settings.humanMode ? "checked" : ""}>
@@ -2036,25 +2034,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             </select>
                         </div>
                         <div id="lblHumanNote" style="display:none; font-size:10.5px; color:#58a6ff; text-align:right;"></div>
-                        <div class="row" id="rowHumanTiming" style="display:${settings.humanMode ? "flex" : "none"};" data-i18n-title="humanTiming">
-                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="humanTimingLbl">Timing Mode</label>
-                            <div class="seg-control seg-compact" id="segHumanTiming" style="width:144px;">
-                                <button type="button" class="seg-btn ${(settings.humanTimingMode||"auto")!=="custom"?"active":""}" data-htime="auto" data-i18n="htAuto" style="font-size:10px;">Auto</button>
-                                <button type="button" class="seg-btn ${settings.humanTimingMode==="custom"?"active":""}" data-htime="custom" data-i18n="htCustom" style="font-size:10px;">Custom</button>
-                            </div>
-                        </div>
-                        <div class="row" id="rowHumanCustomDelay" style="display:${(settings.humanMode && settings.humanTimingMode === "custom") ? "flex" : "none"};" data-i18n-title="delayWindow">
-                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="delayWindow">Delay Window (s)</label>
-                            <div style="display:flex; align-items:center; gap:6px;">
-                                <input type="number" id="inpHumanMinDelay" style="width:52px;" min="0" max="180" value="${settings.minDelay}" step="0.1">
-                                <span style="color:var(--bot-t-sec); font-size:11px;">–</span>
-                                <input type="number" id="inpHumanMaxDelay" style="width:52px;" min="0" max="180" value="${settings.maxDelay}" step="0.1">
-                            </div>
-                        </div>
-                    </div>
-                    <div class="row game-only-ctrl" id="rowDepth" data-i18n-title="depth">
-                        <label><span data-i18n="searchDepth">Search Depth</span> <span style="color:var(--bot-t-sec); font-size:11px;">(max <span id="lblMaxDepth">25</span>)</span></label>
-                        <input type="number" id="inpDepth" min="1" max="25" value="${settings.depth}">
                     </div>
                     <div id="lblDepthNote" class="game-only-ctrl" style="display:none; font-size:10.5px; color:#d29922; text-align:right;"></div>
                     <label class="switch-row game-only-ctrl" id="rowOpeningBook" data-i18n-title="openingBook">
@@ -2448,7 +2427,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <label data-i18n="manualMoveKey">Manual Move Key</label>
                             <button id="btnMoveKeybind" style="width:90px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.moveKeybind || "None"}</button>
                         </div>
-                        <div class="row" id="rowDelayWindow" style="display:${!(settings.autoTimeMgmt && settings.humanMode) ? "flex" : "none"};" data-i18n-title="delayWindow">
+                        <label class="switch-row game-only-ctrl" id="rowAutoTime" data-i18n-title="autoTime">
+                            <span data-i18n="autoTime">Human Timing</span>
+                            <input type="checkbox" id="chkAutoTime" ${settings.autoTimeMgmt ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <div id="clockDisplay" class="game-only-ctrl" style="display:none; font-size:11px; color:#58a6ff; font-family:monospace; font-variant-numeric:tabular-nums; text-align:right; height:16px; line-height:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${t("clockDetecting")}</div>
+                        <div class="row" id="rowDelayWindow" style="display:${!settings.autoTimeMgmt ? "flex" : "none"};" data-i18n-title="delayWindow">
                             <label data-i18n="delayWindow">Delay Window (s)</label>
                             <div style="display:flex; align-items:center; gap:6px;">
                                 <input type="number" id="inpMin" style="width:52px;" min="0" max="180" value="${settings.minDelay}" step="0.1">
@@ -4275,10 +4260,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 rowHumanPreset: shadow.getElementById("rowHumanPreset"),
                 selHumanPreset: shadow.getElementById("selHumanPreset"),
                 lblHumanNote: shadow.getElementById("lblHumanNote"),
-                rowHumanTiming: shadow.getElementById("rowHumanTiming"),
-                rowHumanCustomDelay: shadow.getElementById("rowHumanCustomDelay"),
-                inpHumanMinDelay: shadow.getElementById("inpHumanMinDelay"),
-                inpHumanMaxDelay: shadow.getElementById("inpHumanMaxDelay"),
                 chkScrambleMode: shadow.getElementById("chkScrambleMode"),
                 rowScrambleOpts: shadow.getElementById("rowScrambleOpts"),
                 inpScrambleSec: shadow.getElementById("inpScrambleSec"),
@@ -5053,8 +5034,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (shouldCommit) {
                     const computed = computePanelResizeRect(ctx.startRect, ctx.startPoint, ctx.latestPoint, ctx.direction, vp, limitOpts);
                     if (computed) finalRect = computed;
+                } else {
+                    finalRect = clampPanelRectToViewport(finalRect, vp, "top-left", limitOpts);
                 }
-                finalRect = clampPanelRectToViewport(finalRect, vp, DOCKED_POSITIONS.has(ctx.menuPosition) ? ctx.menuPosition : "top-left", limitOpts);
 
                 detachTransientListeners();
                 if (ctx.captured && typeof ctx.handle.releasePointerCapture === "function") {
@@ -5200,6 +5182,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 const initLimitOpts = resolveLimitOpts(initVp, initProfile);
                 const initDims = resolveStoredPanelDimensions(initProfile, getSiteKeyFn(), initVp, readStorage, initLimitOpts);
                 const wasAutoHeight = !initDims.usedStoredH && panel.dataset?.heightMode !== "fixed";
+                // Pin live left/top coordinates immediately so docked right/bottom CSS can never shift on drag start.
+                panel.style.left = `${Math.round(startRect.left)}px`;
+                panel.style.top = `${Math.round(startRect.top)}px`;
+                panel.style.right = "auto";
+                panel.style.bottom = "auto";
+                wasClampedByViewport = false;
                 st._panelResizeActive = true;
                 panel.classList?.add("sf-resizing");
                 activeResize = {
@@ -5335,20 +5323,18 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 const siteKey = getSiteKeyFn();
                 const dims = committedDimensionsByProfile.get(profile) || resolveStoredPanelDimensions(profile, siteKey, vp, readStorage, limitOpts);
                 const autoHeight = !dims.usedStoredH && panel.dataset?.heightMode !== "fixed";
-                const useLive = Boolean(raw && !wasClampedByViewport);
-                const clamped = useLive
-                    ? clampPanelRectToViewport(raw, vp, DOCKED_POSITIONS.has(menuPos) ? menuPos : "top-left", limitOpts)
-                    : resolveAnchoredRect(
-                        dims.width,
-                        dims.usedStoredH ? dims.height : (panel.offsetHeight > 0 ? panel.offsetHeight : (raw?.height || dims.height)),
-                        menuPos,
-                        siteKey,
-                        vp,
-                        readStorage,
-                        limitOpts
-                    );
+                const targetRect = (raw && !wasClampedByViewport)
+                    ? raw
+                    : {
+                        left: raw ? raw.left : vp.left + margin,
+                        top: raw ? raw.top : vp.top + margin,
+                        width: dims.width,
+                        height: dims.usedStoredH ? dims.height : (panel.offsetHeight > 0 ? panel.offsetHeight : (raw?.height || dims.height))
+                    };
+                const clamped = clampPanelRectToViewport(targetRect, vp, "top-left", limitOpts);
                 wasClampedByViewport = Math.round(dims.width) > Math.round(clamped.width) || (vp.width <= 640 && vp.height > vp.width && autoHeight);
-                applyRectToPanel(panel, clamped, menuPos, vp, useLive, { autoHeight, limitOpts });
+                // Always stay in live left/top coordinates so viewport checks never teleport the panel to a docked edge.
+                applyRectToPanel(panel, clamped, menuPos, vp, true, { autoHeight, limitOpts });
                 st._lastPanelObsW = Math.round(clamped.width);
                 st._lastPanelObsH = Math.round(clamped.height);
                 return clamped;
@@ -6152,7 +6138,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 { id: "gradeBanner",  k: "hpGradeBanner",  sel: "#gradeBanner" },
                 { id: "delayLabel",   k: "hpDelayLabel",   sel: "#delayDisplay" },
                 { id: "autoFallback", k: "autoSwitch",     sel: "#rowAutoFallback" },
-                { id: "autoTime",     k: "autoTime",       sel: "#rowAutoTime, #clockDisplay, #rowHumanSubWrap" },
+                { id: "autoTime",     k: "autoTime",       sel: "#rowAutoTime, #clockDisplay" },
                 { id: "openingBook",  k: "openingBook",    sel: "#rowOpeningBook" },
                 { id: "openingsBtn",  k: "openingsLbl",    sel: "#rowOpeningsBtn" },
 
@@ -7251,7 +7237,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 const docEl = document.documentElement;
                 const vw = docEl?.clientWidth || window.innerWidth;
                 const vh = docEl?.clientHeight || window.innerHeight;
-                if (r.left < 6 || r.top < 6 || r.right > vw - 6 || r.bottom > vh - 6) {
+                if (r.left < 4 || r.top < 4 || r.right > vw - 4 || r.bottom > vh - 4) {
                     scheduleEnforceBounds();
                 }
             });
@@ -7450,14 +7436,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             bind(state.ui.chkHumanMode, "humanMode", "chk");
             bind(state.ui.selHumanPreset, "humanPreset", "val");
             bind(state.ui.chkScrambleMode, "scrambleMode", "chk");
-            shadow.querySelectorAll("#segHumanTiming .seg-btn").forEach(btn => {
-                btn.onclick = () => {
-                    const tm = btn.dataset.htime === "custom" ? "custom" : "auto";
-                    saveSetting("humanTimingMode", tm);
-                    shadow.querySelectorAll("#segHumanTiming .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.htime === tm));
-                    updateUI();
-                };
-            });
             if (state.ui.inpScrambleSec) {
                 state.ui.inpScrambleSec.addEventListener("change", (e) => {
                     const v = Math.min(60, Math.max(1, Math.round(parseFloat(e.target.value) || 13)));
@@ -7737,8 +7715,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const syncDelayInputs = () => {
                 if (state.ui.inpMin) state.ui.inpMin.value = settings.minDelay;
                 if (state.ui.inpMax) state.ui.inpMax.value = settings.maxDelay;
-                if (state.ui.inpHumanMinDelay) state.ui.inpHumanMinDelay.value = settings.minDelay;
-                if (state.ui.inpHumanMaxDelay) state.ui.inpHumanMaxDelay.value = settings.maxDelay;
                 updateCalculatedDelay();
             };
             const bindDelayMin = (el) => {
@@ -7774,8 +7750,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             };
             bindDelayMin(state.ui.inpMin);
             bindDelayMax(state.ui.inpMax);
-            bindDelayMin(state.ui.inpHumanMinDelay);
-            bindDelayMax(state.ui.inpHumanMaxDelay);
             updateCalculatedDelay();
 
             state.ui.chkMove.addEventListener("change", (e) => {
@@ -8073,8 +8047,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const vvScale = Number(vv?.scale);
             const isPinchZoomed = Number.isFinite(vvScale) && Math.abs(vvScale - 1) > 0.05;
             const docEl = typeof document !== "undefined" ? document.documentElement : null;
-            const vw = isPinchZoomed ? (docEl?.clientWidth || window.innerWidth) : (vv?.width || docEl?.clientWidth || window.innerWidth);
-            const vh = isPinchZoomed ? (docEl?.clientHeight || window.innerHeight) : (vv?.height || docEl?.clientHeight || window.innerHeight);
+            const layoutW = Number(docEl?.clientWidth || window.innerWidth || 0);
+            const layoutH = Number(docEl?.clientHeight || window.innerHeight || 0);
+            const vw = (isPinchZoomed || layoutW > 0) ? layoutW : (vv?.width || layoutW);
+            const vh = (isPinchZoomed || layoutH > 0) ? layoutH : (vv?.height || layoutH);
             const margin = Math.min(8, Math.max(0, Math.min(vw, vh) / 2));
             const panel = state.ui?.panel;
             const isPanelAnim = Boolean(panel && ["sf-startup-anim", "sf-panel-expand", "sf-hud-pop", "sf-preview-pop"].some((c) => panel.classList.contains(c)));
@@ -8153,7 +8129,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setChk("chkStreamerOverlays", settings.streamerHideOverlays);
             setChk("chkHideMainUi", !state.uiVisible);
             if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = settings.streamerMode ? "flex" : "none";
-            if (g("rowHumanSubWrap")) g("rowHumanSubWrap").style.display = settings.autoTimeMgmt ? "flex" : "none";
+            if (g("rowHumanSubWrap")) g("rowHumanSubWrap").style.display = "flex";
             setChk("chkMoveAudio", settings.moveAudio);
             if (g("rowMoveAudioOpts")) g("rowMoveAudioOpts").style.display = settings.moveAudio ? "flex" : "none";
             setVal("selMoveAudioMode", settings.moveAudioMode || "best");
@@ -8210,7 +8186,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setChk("chkHover",         settings.autoHover);
             setChk("chkHumanMode", settings.humanMode);
             setVal("selHumanPreset", settings.humanPreset || "master");
-            state.shadow.querySelectorAll("#segHumanTiming .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.htime === (settings.humanTimingMode || "auto")));
             setChk("chkScrambleMode", settings.scrambleMode);
             setVal("inpScrambleSec", settings.scrambleThresholdSec ?? 13);
             setVal("inpScrambleMin", settings.scrambleMinDelay ?? 0.2);
@@ -8259,12 +8234,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setVal("inpLocalServerUrl", settings.localServerUrl || "");
             setChk("chkLocalServerDirect", settings.localServerDirect !== false);
             updateAutoQueueProgressUI();
-            if (g("rowHumanCustomDelay")) g("rowHumanCustomDelay").style.display = (settings.autoTimeMgmt && settings.humanMode && settings.humanTimingMode === "custom") ? "flex" : "none";
-            if (g("rowDelayWindow")) g("rowDelayWindow").style.display = !(settings.autoTimeMgmt && settings.humanMode) ? "flex" : "none";
+            if (g("rowDelayWindow")) g("rowDelayWindow").style.display = !settings.autoTimeMgmt ? "flex" : "none";
             setVal("inpMin",       settings.minDelay);
             setVal("inpMax",       settings.maxDelay);
-            setVal("inpHumanMinDelay", settings.minDelay);
-            setVal("inpHumanMaxDelay", settings.maxDelay);
             setChk("chkPzMove",    settings.pzAutoMove);
             setChk("chkPzBarelyBeat", settings.pzBarelyBeat);
             setChk("chkPzStopRating", settings.pzStopRatingEnabled);
@@ -8395,8 +8367,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (state.ui.lblMaxDepth && state.ui.lblMaxDepth.textContent !== String(dispMaxD)) state.ui.lblMaxDepth.textContent = dispMaxD;
             if (state.ui.inpDepth) {
                 if (String(state.ui.inpDepth.max) !== String(maxD)) state.ui.inpDepth.max = maxD;
-                const usingClock = Boolean(settings.autoTimeMgmt);
-                const showManualDepth = Boolean(!isPz && !usingClock && !isMaiaLocal);
+                const showManualDepth = Boolean(!isPz && !isMaiaLocal);
                 if (state.ui.rowDepth) {
                     setDisp(state.ui.rowDepth, showManualDepth ? "flex" : "none");
                     setOp(state.ui.rowDepth, "1");
@@ -8412,7 +8383,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setDisp(state.ui.rowAutoAbortGames, settings.autoAbortLowGames ? "flex" : "none");
                 setOp(state.ui.rowHover, isSimMouseOn() ? "1" : "0.45");
                 setDisp(state.ui.rowAutoTime, "flex");
-                setDisp(state.ui.rowHumanSubWrap, settings.autoTimeMgmt ? "flex" : "none");
+                setDisp(state.ui.rowHumanSubWrap, "flex");
                 setDisp(state.ui.rowOpeningBook, "flex");
                 if (state.ui.rowHumanPreset) {
                     const hControlled = Boolean(humanActive && settings.autoSkill);
@@ -8427,10 +8398,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         }
                     }
                 }
-                setDisp(state.ui.rowHumanTiming, settings.humanMode ? "flex" : "none");
-                setDisp(state.ui.rowHumanCustomDelay, (humanActive && settings.humanTimingMode === "custom") ? "flex" : "none");
                 setDisp(state.ui.rowScrambleOpts, settings.scrambleMode ? "flex" : "none");
-                setDisp(state.ui.rowDelayWindow, !humanActive ? "flex" : "none");
+                setDisp(state.ui.rowDelayWindow, !settings.autoTimeMgmt ? "flex" : "none");
                 if (state.ui.rowFocus) {
                     let reason = "";
                     if (humanActive) reason = t("focusOffHuman");
@@ -8656,9 +8625,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (state.ui.delayDisplay) {
                 const min = Math.max(0, parseFloat(settings.minDelay) || 0);
                 const max = Math.max(min, parseFloat(settings.maxDelay) || 0);
-                const isHumanActive = isHumanModeActive();
+                const humanTimingActive = Boolean(settings.autoTimeMgmt);
                 const tagTxt = state.lastTelemetryTag ? ` [${state.lastTelemetryTag}]` : "";
-                const txt = isHumanActive
+                const txt = humanTimingActive
                     ? `${t("humanPaceLbl")} ${state.calculatedDelay || "0.0"}s${tagTxt}`
                     : (((min === 0 && max === 0) ? t("delayInstant") : `${t("nextDelayLbl")} ${state.calculatedDelay}s`) + tagTxt);
                 if (state.ui.delayDisplay.textContent !== txt) state.ui.delayDisplay.textContent = txt;

@@ -21,8 +21,10 @@ function enforceBounds() {
     const vvScale = Number(vv?.scale);
     const isPinchZoomed = Number.isFinite(vvScale) && Math.abs(vvScale - 1) > 0.05;
     const docEl = typeof document !== "undefined" ? document.documentElement : null;
-    const vw = isPinchZoomed ? (docEl?.clientWidth || window.innerWidth) : (vv?.width || docEl?.clientWidth || window.innerWidth);
-    const vh = isPinchZoomed ? (docEl?.clientHeight || window.innerHeight) : (vv?.height || docEl?.clientHeight || window.innerHeight);
+    const layoutW = Number(docEl?.clientWidth || window.innerWidth || 0);
+    const layoutH = Number(docEl?.clientHeight || window.innerHeight || 0);
+    const vw = (isPinchZoomed || layoutW > 0) ? layoutW : (vv?.width || layoutW);
+    const vh = (isPinchZoomed || layoutH > 0) ? layoutH : (vv?.height || layoutH);
     const margin = Math.min(8, Math.max(0, Math.min(vw, vh) / 2));
     const panel = state.ui?.panel;
     const isPanelAnim = Boolean(panel && ["sf-startup-anim", "sf-panel-expand", "sf-hud-pop", "sf-preview-pop"].some((c) => panel.classList.contains(c)));
@@ -101,7 +103,7 @@ function syncAllUI() {
     setChk("chkStreamerOverlays", settings.streamerHideOverlays);
     setChk("chkHideMainUi", !state.uiVisible);
     if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = settings.streamerMode ? "flex" : "none";
-    if (g("rowHumanSubWrap")) g("rowHumanSubWrap").style.display = settings.autoTimeMgmt ? "flex" : "none";
+    if (g("rowHumanSubWrap")) g("rowHumanSubWrap").style.display = "flex";
     setChk("chkMoveAudio", settings.moveAudio);
     if (g("rowMoveAudioOpts")) g("rowMoveAudioOpts").style.display = settings.moveAudio ? "flex" : "none";
     setVal("selMoveAudioMode", settings.moveAudioMode || "best");
@@ -158,7 +160,6 @@ function syncAllUI() {
     setChk("chkHover",         settings.autoHover);
     setChk("chkHumanMode", settings.humanMode);
     setVal("selHumanPreset", settings.humanPreset || "master");
-    state.shadow.querySelectorAll("#segHumanTiming .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.htime === (settings.humanTimingMode || "auto")));
     setChk("chkScrambleMode", settings.scrambleMode);
     setVal("inpScrambleSec", settings.scrambleThresholdSec ?? 13);
     setVal("inpScrambleMin", settings.scrambleMinDelay ?? 0.2);
@@ -207,12 +208,9 @@ function syncAllUI() {
     setVal("inpLocalServerUrl", settings.localServerUrl || "");
     setChk("chkLocalServerDirect", settings.localServerDirect !== false);
     updateAutoQueueProgressUI();
-    if (g("rowHumanCustomDelay")) g("rowHumanCustomDelay").style.display = (settings.autoTimeMgmt && settings.humanMode && settings.humanTimingMode === "custom") ? "flex" : "none";
-    if (g("rowDelayWindow")) g("rowDelayWindow").style.display = !(settings.autoTimeMgmt && settings.humanMode) ? "flex" : "none";
+    if (g("rowDelayWindow")) g("rowDelayWindow").style.display = !settings.autoTimeMgmt ? "flex" : "none";
     setVal("inpMin",       settings.minDelay);
     setVal("inpMax",       settings.maxDelay);
-    setVal("inpHumanMinDelay", settings.minDelay);
-    setVal("inpHumanMaxDelay", settings.maxDelay);
     setChk("chkPzMove",    settings.pzAutoMove);
     setChk("chkPzBarelyBeat", settings.pzBarelyBeat);
     setChk("chkPzStopRating", settings.pzStopRatingEnabled);
@@ -343,8 +341,7 @@ function updateUI() {
     if (state.ui.lblMaxDepth && state.ui.lblMaxDepth.textContent !== String(dispMaxD)) state.ui.lblMaxDepth.textContent = dispMaxD;
     if (state.ui.inpDepth) {
         if (String(state.ui.inpDepth.max) !== String(maxD)) state.ui.inpDepth.max = maxD;
-        const usingClock = Boolean(settings.autoTimeMgmt);
-        const showManualDepth = Boolean(!isPz && !usingClock && !isMaiaLocal);
+        const showManualDepth = Boolean(!isPz && !isMaiaLocal);
         if (state.ui.rowDepth) {
             setDisp(state.ui.rowDepth, showManualDepth ? "flex" : "none");
             setOp(state.ui.rowDepth, "1");
@@ -360,7 +357,7 @@ function updateUI() {
         setDisp(state.ui.rowAutoAbortGames, settings.autoAbortLowGames ? "flex" : "none");
         setOp(state.ui.rowHover, isSimMouseOn() ? "1" : "0.45");
         setDisp(state.ui.rowAutoTime, "flex");
-        setDisp(state.ui.rowHumanSubWrap, settings.autoTimeMgmt ? "flex" : "none");
+        setDisp(state.ui.rowHumanSubWrap, "flex");
         setDisp(state.ui.rowOpeningBook, "flex");
         if (state.ui.rowHumanPreset) {
             const hControlled = Boolean(humanActive && settings.autoSkill);
@@ -375,10 +372,8 @@ function updateUI() {
                 }
             }
         }
-        setDisp(state.ui.rowHumanTiming, settings.humanMode ? "flex" : "none");
-        setDisp(state.ui.rowHumanCustomDelay, (humanActive && settings.humanTimingMode === "custom") ? "flex" : "none");
         setDisp(state.ui.rowScrambleOpts, settings.scrambleMode ? "flex" : "none");
-        setDisp(state.ui.rowDelayWindow, !humanActive ? "flex" : "none");
+        setDisp(state.ui.rowDelayWindow, !settings.autoTimeMgmt ? "flex" : "none");
         if (state.ui.rowFocus) {
             let reason = "";
             if (humanActive) reason = t("focusOffHuman");
@@ -604,9 +599,9 @@ function updateUI() {
     if (state.ui.delayDisplay) {
         const min = Math.max(0, parseFloat(settings.minDelay) || 0);
         const max = Math.max(min, parseFloat(settings.maxDelay) || 0);
-        const isHumanActive = isHumanModeActive();
+        const humanTimingActive = Boolean(settings.autoTimeMgmt);
         const tagTxt = state.lastTelemetryTag ? ` [${state.lastTelemetryTag}]` : "";
-        const txt = isHumanActive
+        const txt = humanTimingActive
             ? `${t("humanPaceLbl")} ${state.calculatedDelay || "0.0"}s${tagTxt}`
             : (((min === 0 && max === 0) ? t("delayInstant") : `${t("nextDelayLbl")} ${state.calculatedDelay}s`) + tagTxt);
         if (state.ui.delayDisplay.textContent !== txt) state.ui.delayDisplay.textContent = txt;

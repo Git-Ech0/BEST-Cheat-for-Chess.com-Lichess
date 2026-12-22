@@ -265,12 +265,18 @@ function finalizeCloudHumanMove(fallbackObj, sentFEN, depth, duration) {
     let chosenDepth = pv1?.depth || depth;
 
     const useHuman = isHumanModeActive();
+    const useHumanTiming = !isPuzzlePage() && Boolean(settings.autoTimeMgmt);
+    const applyHumanTiming = (ms) => {
+        const simLeadMs = (isSimMouseOn() && !document.hidden) ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
+        state.moveTargetTime = state.analysisStartTime + Math.max(0, ms - simLeadMs);
+        state.calculatedDelay = (Math.max(0, ms) / 1000).toFixed(2);
+    };
     if (useHuman && chosenMove) {
         const tr = state.searchTrace;
         if (tr && !tr.tier) {
             tr.tier = tr.onPlannedLine ? "settled_early" : (tr.flipCount > 0 ? "volatile" : "deliberate");
         }
-        const decision = computeHumanGradientDecision(chosenMove, mpv, sentFEN, state.localStartClocks);
+        const decision = computeHumanGradientDecision(chosenMove, mpv, sentFEN, state.localStartClocks, { pickMove: true });
         chosenMove = decision.move;
         if (decision.pvObj) {
             chosenMate = decision.pvObj.type === "mate" ? decision.pvObj.whiteVal : null;
@@ -280,9 +286,7 @@ function finalizeCloudHumanMove(fallbackObj, sentFEN, depth, duration) {
             else if (decision.pvObj.pv) chosenPV = decision.pvObj.pv.split(" ");
             chosenDepth = decision.pvObj.depth || chosenDepth;
         }
-        const simLeadMs = (isSimMouseOn() && !document.hidden) ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
-        state.moveTargetTime = state.analysisStartTime + Math.max(0, decision.targetTotalMs - simLeadMs);
-        state.calculatedDelay = (Math.max(0, decision.targetTotalMs) / 1000).toFixed(2);
+        if (useHumanTiming) applyHumanTiming(decision.targetTotalMs);
     } else if (!isPuzzlePage() && !useHuman && chosenMove) {
         let picked = null;
         if (settings.autoSkill) {
@@ -303,6 +307,14 @@ function finalizeCloudHumanMove(fallbackObj, sentFEN, depth, duration) {
             chosenWin = picked.winChance ?? chosenWin;
             if (picked.continuationArr?.length) chosenPV = picked.continuationArr;
             else if (picked.pv) chosenPV = picked.pv.split(" ");
+        }
+        if (useHumanTiming) {
+            const tr = state.searchTrace;
+            if (tr && !tr.tier) {
+                tr.tier = tr.onPlannedLine ? "settled_early" : (tr.flipCount > 0 ? "volatile" : "deliberate");
+            }
+            const timingDecision = computeHumanGradientDecision(chosenMove, mpv, sentFEN, state.localStartClocks, { pickMove: false });
+            applyHumanTiming(timingDecision.targetTotalMs);
         }
     }
     state.lastCandidates = buildCandidatesFromMultiPV(mpv, sentFEN, chosenMove);
@@ -931,7 +943,7 @@ function handleCloudResponse(response, sentFEN, depth, isRetry, wantMultiPV = 1,
         pvEntries.forEach((p, idx) => { state.localMultiPV[idx + 1] = p; });
         state.lastCloudSource = "chess-api.com";
 
-        if (!isHumanModeActive() && wantMultiPV <= 1) {
+        if (!isHumanModeActive() && !settings.autoTimeMgmt && wantMultiPV <= 1) {
             state.isThinking = false;
             state.lastCandidates = buildCandidatesFromMultiPV(state.localMultiPV, sentFEN);
             const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);

@@ -100,13 +100,11 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 <button id="segCloud" class="seg-btn ${settings.engineMode!=='local'?'active':''}" data-i18n="cloud">Cloud</button>
                 <button id="segLocal" class="seg-btn ${settings.engineMode==='local'?'active':''}" data-i18n="local">Local</button>
             </div>
-            <label class="switch-row game-only-ctrl" id="rowAutoTime" data-i18n-title="autoTime">
-                <span data-i18n="autoTime">Auto Time (Clock)</span>
-                <input type="checkbox" id="chkAutoTime" ${settings.autoTimeMgmt ? "checked" : ""}>
-                <span class="switch-pill"></span>
-            </label>
-            <div id="clockDisplay" class="game-only-ctrl" style="display:none; font-size:11px; color:#58a6ff; font-family:monospace; font-variant-numeric:tabular-nums; text-align:right; height:16px; line-height:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${t("clockDetecting")}</div>
-            <div id="rowHumanSubWrap" class="human-sub-wrap game-only-ctrl" style="display:${settings.autoTimeMgmt ? "flex" : "none"};">
+            <div class="row game-only-ctrl" id="rowDepth" data-i18n-title="depth">
+                <label><span data-i18n="searchDepth">Search Depth</span> <span style="color:var(--bot-t-sec); font-size:11px;">(max <span id="lblMaxDepth">25</span>)</span></label>
+                <input type="number" id="inpDepth" min="1" max="25" value="${settings.depth}">
+            </div>
+            <div id="rowHumanSubWrap" class="human-sub-wrap game-only-ctrl" style="display:flex;">
                 <label class="switch-row" data-i18n-title="humanMode">
                     <span data-i18n="humanMode">Humanized Mode</span>
                     <input type="checkbox" id="chkHumanMode" ${settings.humanMode ? "checked" : ""}>
@@ -129,25 +127,6 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     </select>
                 </div>
                 <div id="lblHumanNote" style="display:none; font-size:10.5px; color:#58a6ff; text-align:right;"></div>
-                <div class="row" id="rowHumanTiming" style="display:${settings.humanMode ? "flex" : "none"};" data-i18n-title="humanTiming">
-                    <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="humanTimingLbl">Timing Mode</label>
-                    <div class="seg-control seg-compact" id="segHumanTiming" style="width:144px;">
-                        <button type="button" class="seg-btn ${(settings.humanTimingMode||"auto")!=="custom"?"active":""}" data-htime="auto" data-i18n="htAuto" style="font-size:10px;">Auto</button>
-                        <button type="button" class="seg-btn ${settings.humanTimingMode==="custom"?"active":""}" data-htime="custom" data-i18n="htCustom" style="font-size:10px;">Custom</button>
-                    </div>
-                </div>
-                <div class="row" id="rowHumanCustomDelay" style="display:${(settings.humanMode && settings.humanTimingMode === "custom") ? "flex" : "none"};" data-i18n-title="delayWindow">
-                    <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="delayWindow">Delay Window (s)</label>
-                    <div style="display:flex; align-items:center; gap:6px;">
-                        <input type="number" id="inpHumanMinDelay" style="width:52px;" min="0" max="180" value="${settings.minDelay}" step="0.1">
-                        <span style="color:var(--bot-t-sec); font-size:11px;">–</span>
-                        <input type="number" id="inpHumanMaxDelay" style="width:52px;" min="0" max="180" value="${settings.maxDelay}" step="0.1">
-                    </div>
-                </div>
-            </div>
-            <div class="row game-only-ctrl" id="rowDepth" data-i18n-title="depth">
-                <label><span data-i18n="searchDepth">Search Depth</span> <span style="color:var(--bot-t-sec); font-size:11px;">(max <span id="lblMaxDepth">25</span>)</span></label>
-                <input type="number" id="inpDepth" min="1" max="25" value="${settings.depth}">
             </div>
             <div id="lblDepthNote" class="game-only-ctrl" style="display:none; font-size:10.5px; color:#d29922; text-align:right;"></div>
             <label class="switch-row game-only-ctrl" id="rowOpeningBook" data-i18n-title="openingBook">
@@ -541,7 +520,13 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     <label data-i18n="manualMoveKey">Manual Move Key</label>
                     <button id="btnMoveKeybind" style="width:90px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.moveKeybind || "None"}</button>
                 </div>
-                <div class="row" id="rowDelayWindow" style="display:${!(settings.autoTimeMgmt && settings.humanMode) ? "flex" : "none"};" data-i18n-title="delayWindow">
+                <label class="switch-row game-only-ctrl" id="rowAutoTime" data-i18n-title="autoTime">
+                    <span data-i18n="autoTime">Human Timing</span>
+                    <input type="checkbox" id="chkAutoTime" ${settings.autoTimeMgmt ? "checked" : ""}>
+                    <span class="switch-pill"></span>
+                </label>
+                <div id="clockDisplay" class="game-only-ctrl" style="display:none; font-size:11px; color:#58a6ff; font-family:monospace; font-variant-numeric:tabular-nums; text-align:right; height:16px; line-height:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${t("clockDetecting")}</div>
+                <div class="row" id="rowDelayWindow" style="display:${!settings.autoTimeMgmt ? "flex" : "none"};" data-i18n-title="delayWindow">
                     <label data-i18n="delayWindow">Delay Window (s)</label>
                     <div style="display:flex; align-items:center; gap:6px;">
                         <input type="number" id="inpMin" style="width:52px;" min="0" max="180" value="${settings.minDelay}" step="0.1">
