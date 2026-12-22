@@ -75,7 +75,11 @@ for (const chunk of CHUNKS) {
 }
 
 fs.writeFileSync(userScriptPath, userScript, "utf8");
-execFileSync("node", ["--test", "tests/build-and-userscript.test.js"], { cwd: REPO_ROOT, stdio: "inherit" });
+execFileSync("node", ["--test", "tests/build-and-userscript.test.js"], {
+  cwd: REPO_ROOT,
+  stdio: "inherit",
+  env: { ...process.env, VERIFY_DIST_SRI: "1" }
+});
 execFileSync("git", ["add", "userscript"], { cwd: REPO_ROOT, stdio: "inherit" });
 execFileSync("git", ["commit", "-m", `release: ${tagName}`], { cwd: REPO_ROOT, stdio: "inherit" });
 execFileSync("git", ["tag", "-a", tagName, "-m", `Release ${tagName}`], { cwd: REPO_ROOT, stdio: "inherit" });

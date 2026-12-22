@@ -219,11 +219,14 @@
                             scheduleBgRaf(id, cb);
                             return id;
                         }
-                        const id = origRAF((ts) => {
+                        let id = 0;
+                        let done = false;
+                        id = origRAF((ts) => {
+                            done = true;
                             fgRafs.delete(id);
                             cb(ts);
                         });
-                        fgRafs.set(id, cb);
+                        if (!done) fgRafs.set(id, cb);
                         return id;
                     };
                     if (origCAF) {

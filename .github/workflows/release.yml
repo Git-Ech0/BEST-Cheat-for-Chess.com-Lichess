@@ -18,6 +18,8 @@ jobs:
       - name: Verify dist/ matches src/
         run: npm run build:check
       - name: Run full test suite
+        env:
+          VERIFY_DIST_SRI: "1"
         run: npm test
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
