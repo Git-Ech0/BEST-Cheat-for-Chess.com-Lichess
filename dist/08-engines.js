@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.7.3 — 08-engines.js
+// BEST Cheat for Chess.com & Lichess v17.7.4 — 08-engines.js
 // WASM/ASM Engine Core, IndexedDB Downloader, Maia-3 ONNX Runtime & SF19 Grader
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================

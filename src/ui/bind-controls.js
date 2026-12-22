@@ -253,9 +253,9 @@ function bindMainControls(shadow) {
     if (typeof state._destroyPanelControlsRo === "function") state._destroyPanelControlsRo();
     const panelControlsRo = new ResizeObserver((entries) => {
         if (state._panelResizeActive || state._uiDragging) return;
-        if (state._lastPanelResizeEndAt && (performance.now() - state._lastPanelResizeEndAt) < 400) return;
+        if (state._lastPanelResizeEndAt && (performance.now() - state._lastPanelResizeEndAt) < 600) return;
         const p = state.ui?.panel;
-        if (!p || ["sf-startup-anim", "sf-panel-expand", "sf-hud-pop", "sf-preview-pop"].some((c) => p.classList.contains(c))) return;
+        if (!p || p.classList.contains("minified") || ["sf-startup-anim", "sf-panel-expand", "sf-hud-pop", "sf-preview-pop"].some((c) => p.classList.contains(c))) return;
         const entry = entries?.[0];
         const bb = entry?.borderBoxSize;
         const box = Array.isArray(bb) ? bb[0] : bb;
@@ -271,7 +271,14 @@ function bindMainControls(shadow) {
         ) return;
         state._lastPanelObsW = curW;
         state._lastPanelObsH = curH;
-        scheduleEnforceBounds();
+        // Only trigger bounds correction if an edge genuinely protrudes outside the viewport.
+        const r = p.getBoundingClientRect();
+        const docEl = document.documentElement;
+        const vw = docEl?.clientWidth || window.innerWidth;
+        const vh = docEl?.clientHeight || window.innerHeight;
+        if (r.left < 6 || r.top < 6 || r.right > vw - 6 || r.bottom > vh - 6) {
+            scheduleEnforceBounds();
+        }
     });
     panelControlsRo.observe(state.ui.panel);
     state._destroyPanelControlsRo = () => {

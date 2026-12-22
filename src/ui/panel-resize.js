@@ -16,18 +16,14 @@ const PANEL_RESIZE_CONFIG = Object.freeze({
     narrowLayoutWidth: 480
 });
 
-const PANEL_RESIZE_DIRECTIONS = Object.freeze(["n", "ne", "e", "se", "s", "sw", "w", "nw"]);
+const PANEL_RESIZE_DIRECTIONS = Object.freeze(["n", "e", "s", "w"]);
 
 const PANEL_RESIZE_FALLBACK_LABELS = Object.freeze({
     group: "Resize panel",
     n: "Resize panel from top edge",
-    ne: "Resize panel from top-right corner",
     e: "Resize panel from right edge",
-    se: "Resize panel from bottom-right corner",
     s: "Resize panel from bottom edge",
-    sw: "Resize panel from bottom-left corner",
-    w: "Resize panel from left edge",
-    nw: "Resize panel from top-left corner"
+    w: "Resize panel from left edge"
 });
 
 const DEFAULT_WIDTH_BY_PROFILE = Object.freeze({
@@ -155,25 +151,33 @@ function computePanelResizeRect(start, pointerStart, pointerNow, direction, view
     const dx = pnx - psx;
     const dy = pny - psy;
 
-    const west = direction.includes("w");
-    const east = direction.includes("e");
-    const north = direction.includes("n");
-    const south = direction.includes("s");
+    // Strictly single-axis side resizing: opposite edge and orthogonal axis never move.
+    let left = Math.round(s.left);
+    let top = Math.round(s.top);
+    let width = Math.round(s.width);
+    let height = Math.round(s.height);
 
-    const rawLeft = west ? s.left + dx : s.left;
-    const rawRight = east ? s.right + dx : s.right;
-    const rawTop = north ? s.top + dy : s.top;
-    const rawBottom = south ? s.bottom + dy : s.bottom;
-
-    const width = Math.round(clamp(rawRight - rawLeft, minWidth, maxWidth));
-    const height = Math.round(clamp(rawBottom - rawTop, minHeight, maxHeight));
-
-    // West handles keep the original right edge fixed; North handles keep the original bottom edge fixed.
-    let left = west ? s.right - width : s.left;
-    let top = north ? s.bottom - height : s.top;
-
-    left = Math.round(clamp(left, vp.left + margin, vp.left + vp.width - margin - width));
-    top = Math.round(clamp(top, vp.top + margin, vp.top + vp.height - margin - height));
+    if (direction === "e") {
+        const rightMin = s.left + minWidth;
+        const rightMax = Math.max(rightMin, Math.min(s.left + maxWidth, vp.left + vp.width - margin));
+        const nextRight = Math.round(clamp(s.right + dx, rightMin, rightMax));
+        width = nextRight - left;
+    } else if (direction === "w") {
+        const leftMax = s.right - minWidth;
+        const leftMin = Math.min(leftMax, Math.max(vp.left + margin, s.right - maxWidth));
+        left = Math.round(clamp(s.left + dx, leftMin, leftMax));
+        width = Math.round(s.right) - left;
+    } else if (direction === "s") {
+        const botMin = s.top + minHeight;
+        const botMax = Math.max(botMin, Math.min(s.top + maxHeight, vp.top + vp.height - margin));
+        const nextBot = Math.round(clamp(s.bottom + dy, botMin, botMax));
+        height = nextBot - top;
+    } else if (direction === "n") {
+        const topMax = s.bottom - minHeight;
+        const topMin = Math.min(topMax, Math.max(vp.top + margin, s.bottom - maxHeight));
+        top = Math.round(clamp(s.top + dy, topMin, topMax));
+        height = Math.round(s.bottom) - top;
+    }
 
     return {
         left,
@@ -435,7 +439,8 @@ function applyRectToPanel(panel, rect, menuPosition, viewport, useLiveCoords = f
             panel.style.bottom = "auto";
         }
     }
-    syncPanelNarrowAttr(panel, w);
+    // Never toggle data-narrow mid-drag so rows/layout cannot reflow under the user's cursor.
+    if (!opts?.skipNarrowSync) syncPanelNarrowAttr(panel, w);
 }
 
 function readBorderBoxSize(entry, el) {
@@ -550,9 +555,9 @@ function initPanelResizer(panel, options = {}) {
     // storage reads never flick the panel back to an old size.
     const expandedDimensionsByProfile = new Map();
     const committedDimensionsByProfile = new Map();
-    let lastAppliedVp = null;
     let lastResizeCommitAt = 0;
     let lastPointerMoveAt = 0;
+    let wasClampedByViewport = false;
 
     const captureExpandedDimensions = () => {
         if (destroyed || panel.classList?.contains("minified")) return null;
@@ -600,7 +605,7 @@ function initPanelResizer(panel, options = {}) {
             if (next) {
                 activeResize.lastRect = next;
                 const keepAutoH = !activeResize.changedH && activeResize.wasAutoHeight;
-                applyRectToPanel(panel, next, activeResize.menuPosition, vp, true, { autoHeight: keepAutoH, keepHeightMode: true, limitOpts });
+                applyRectToPanel(panel, next, activeResize.menuPosition, vp, true, { autoHeight: keepAutoH, keepHeightMode: true, skipNarrowSync: true, limitOpts });
             }
         });
     };
@@ -648,6 +653,7 @@ function initPanelResizer(panel, options = {}) {
             try { ctx.handle.releasePointerCapture(ctx.pointerId); } catch (_) {}
         }
         activeResize = null;
+        lastPointerMoveAt = 0;
         st._panelResizeActive = false;
         lastResizeCommitAt = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
         st._lastPanelResizeEndAt = lastResizeCommitAt;
@@ -655,8 +661,9 @@ function initPanelResizer(panel, options = {}) {
 
         const keepAutoH = ctx.wasAutoHeight && !(shouldCommit && ctx.changedH);
         if (ctx.hasMoved || !commit) {
-            applyRectToPanel(panel, finalRect, ctx.menuPosition, vp, false, { autoHeight: keepAutoH, limitOpts });
-            lastAppliedVp = { width: Math.round(vp.width), height: Math.round(vp.height) };
+            // Stay in live left/top px coordinates on release so right/bottom re-anchoring can never shift a pixel.
+            applyRectToPanel(panel, finalRect, ctx.menuPosition, vp, true, { autoHeight: keepAutoH, limitOpts });
+            if (shouldCommit) wasClampedByViewport = false;
             st._lastPanelObsW = Math.round(finalRect.width);
             st._lastPanelObsH = Math.round(finalRect.height);
         }
@@ -845,8 +852,10 @@ function initPanelResizer(panel, options = {}) {
             usedStoredW: true,
             usedStoredH: !keepAutoH
         });
-        applyRectToPanel(panel, nextRect, menuPos, vp, false, { autoHeight: keepAutoH, limitOpts });
-        lastAppliedVp = { width: Math.round(vp.width), height: Math.round(vp.height) };
+        wasClampedByViewport = false;
+        applyRectToPanel(panel, nextRect, menuPos, vp, true, { autoHeight: keepAutoH, limitOpts });
+        st._lastPanelObsW = Math.round(nextRect.width);
+        st._lastPanelObsH = Math.round(nextRect.height);
         persistPanelRect(nextRect, profile, menuPos, getSiteKeyFn(), vp, writeStorage, {
             saveW: true,
             saveH: !keepAutoH
@@ -889,7 +898,9 @@ function initPanelResizer(panel, options = {}) {
             : dims.height;
         const rect = resolveAnchoredRect(dims.width, effectiveH, menuPos, siteKey, vp, readStorage, limitOpts);
         applyRectToPanel(panel, rect, menuPos, vp, false, { autoHeight, limitOpts });
-        lastAppliedVp = { width: Math.round(vp.width), height: Math.round(vp.height) };
+        wasClampedByViewport = false;
+        st._lastPanelObsW = Math.round(rect.width);
+        st._lastPanelObsH = Math.round(rect.height);
         if (expandedSnapshot) expandedDimensionsByProfile.delete(profile);
         return rect;
     };
@@ -897,44 +908,43 @@ function initPanelResizer(panel, options = {}) {
     const clampToViewport = () => {
         if (destroyed || st._panelResizeActive || st._uiDragging || panel.classList?.contains("minified") || hasTransientAnim(panel)) return null;
         const nowTs = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+        if (lastResizeCommitAt && (nowTs - lastResizeCommitAt) < 400) return null;
         const vp = getViewportFn();
-        const vpChanged = !lastAppliedVp || lastAppliedVp.width !== Math.round(vp.width) || lastAppliedVp.height !== Math.round(vp.height);
-        if (!vpChanged && lastResizeCommitAt && (nowTs - lastResizeCommitAt) < 400) return null;
         const raw = normalizeStartRect(panel.getBoundingClientRect());
-        const margin = getEffectiveLimits(vp).margin;
-        const overflows = raw && (
+        const profile = getProfile();
+        const limitOpts = resolveLimitOpts(vp, profile);
+        const limits = getEffectiveLimits(vp, limitOpts);
+        const margin = limits.margin;
+        const overflows = !raw || (
             raw.left < vp.left + margin - 2 ||
             raw.top < vp.top + margin - 2 ||
             raw.right > vp.left + vp.width - margin + 2 ||
             raw.bottom > vp.top + vp.height - margin + 2
         );
-        // Never rewrite live styles when ResizeObserver bounces and the panel already fits inside the viewport.
-        if (!vpChanged && raw && !overflows) return raw;
-        const profile = getProfile();
-        const limitOpts = resolveLimitOpts(vp, profile);
+        // Never move or resize a panel that already fits inside the viewport, unless restoring after a real shrink.
+        if (!overflows && !wasClampedByViewport) return raw;
         const menuPos = getMenuPositionFn();
         const siteKey = getSiteKeyFn();
         const dims = committedDimensionsByProfile.get(profile) || resolveStoredPanelDimensions(profile, siteKey, vp, readStorage, limitOpts);
         const autoHeight = !dims.usedStoredH && panel.dataset?.heightMode !== "fixed";
-        const desiredH = dims.usedStoredH
-            ? dims.height
-            : (panel.offsetHeight > 0 ? panel.offsetHeight : (raw?.height || dims.height));
-        const clamped = resolveAnchoredRect(dims.width, desiredH, menuPos, siteKey, vp, readStorage, limitOpts);
-        applyRectToPanel(panel, clamped, menuPos, vp, false, { autoHeight, limitOpts });
-        lastAppliedVp = { width: Math.round(vp.width), height: Math.round(vp.height) };
+        const useLive = Boolean(raw && !wasClampedByViewport);
+        const clamped = useLive
+            ? clampPanelRectToViewport(raw, vp, DOCKED_POSITIONS.has(menuPos) ? menuPos : "top-left", limitOpts)
+            : resolveAnchoredRect(
+                dims.width,
+                dims.usedStoredH ? dims.height : (panel.offsetHeight > 0 ? panel.offsetHeight : (raw?.height || dims.height)),
+                menuPos,
+                siteKey,
+                vp,
+                readStorage,
+                limitOpts
+            );
+        wasClampedByViewport = Math.round(dims.width) > Math.round(clamped.width) || (vp.width <= 640 && vp.height > vp.width && autoHeight);
+        applyRectToPanel(panel, clamped, menuPos, vp, useLive, { autoHeight, limitOpts });
+        st._lastPanelObsW = Math.round(clamped.width);
+        st._lastPanelObsH = Math.round(clamped.height);
         return clamped;
     };
-
-    const onViewportResize = () => {
-        if (!destroyed && !st._panelResizeActive && !panel.classList?.contains("minified")) {
-            clampToViewport();
-        }
-    };
-
-    if (win) {
-        win.addEventListener("resize", onViewportResize);
-        win.visualViewport?.addEventListener?.("resize", onViewportResize);
-    }
 
     if (typeof ResizeObserver === "function") {
         narrowObserver = new ResizeObserver((entries) => {
@@ -958,10 +968,6 @@ function initPanelResizer(panel, options = {}) {
         detachTransientListeners();
         st._panelResizeActive = false;
         panel.classList?.remove("sf-resizing");
-        if (win) {
-            win.removeEventListener("resize", onViewportResize);
-            win.visualViewport?.removeEventListener?.("resize", onViewportResize);
-        }
         if (narrowObserver) {
             try { narrowObserver.disconnect(); } catch (_) {}
             narrowObserver = null;

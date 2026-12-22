@@ -158,7 +158,7 @@ function createResizeSandbox({ vw = 1280, vh = 800, pathname = "/puzzles/rated" 
   };
 }
 
-test("computePanelResizeRect anchors opposite edges across all 8 directions and clamps min/max", () => {
+test("computePanelResizeRect anchors opposite edges across all 4 sides, rejects corners, and clamps without shifting opposite edges", () => {
   const sb = createResizeSandbox();
   const pr = sb.reg.require("ui/panel-resize.js");
   const vp = { left: 0, top: 0, width: 1280, height: 800 };
@@ -178,11 +178,13 @@ test("computePanelResizeRect anchors opposite edges across all 8 directions and 
   assert.equal(north.top, 100);
   assert.equal(north.height, 470);
 
-  const nw = pr.computePanelResizeRect(start, { x: 400, y: 150 }, { x: 350, y: 90 }, "nw", vp);
-  assert.equal(nw.right, 840);
-  assert.equal(nw.bottom, 570);
-  assert.equal(nw.width, 490);
-  assert.equal(nw.height, 480);
+  const south = pr.computePanelResizeRect(start, { x: 600, y: 570 }, { x: 600, y: 650 }, "s", vp);
+  assert.equal(south.top, 150);
+  assert.equal(south.height, 500);
+
+  // Corner handles are intentionally disabled.
+  assert.equal(pr.computePanelResizeRect(start, { x: 400, y: 150 }, { x: 350, y: 90 }, "nw", vp), null);
+  assert.equal(pr.computePanelResizeRect(start, { x: 840, y: 570 }, { x: 900, y: 650 }, "se", vp), null);
 
   // Min clamping preserves right/bottom anchor on west/north handles
   const shrinkW = pr.computePanelResizeRect(start, { x: 400, y: 300 }, { x: 820, y: 300 }, "w", vp);
@@ -193,12 +195,16 @@ test("computePanelResizeRect anchors opposite edges across all 8 directions and 
   assert.equal(shrinkN.height, 300);
   assert.equal(shrinkN.bottom, 570);
 
-  // Max clamping caps at 960x1000 / viewport bounds and shifts left/top to stay within margins
-  const growSE = pr.computePanelResizeRect(start, { x: 840, y: 570 }, { x: 2000, y: 2000 }, "se", vp);
-  assert.equal(growSE.width, 960);
-  assert.equal(growSE.left, 312);
-  assert.equal(growSE.height, 784);
-  assert.equal(growSE.top, 8);
+  // Max clamping keeps opposite edge strictly fixed within viewport bounds
+  const growE = pr.computePanelResizeRect(start, { x: 840, y: 300 }, { x: 2000, y: 300 }, "e", vp);
+  assert.equal(growE.left, 400);
+  assert.equal(growE.right, 1272);
+  assert.equal(growE.width, 872);
+
+  const growS = pr.computePanelResizeRect(start, { x: 600, y: 570 }, { x: 600, y: 2000 }, "s", vp);
+  assert.equal(growS.top, 150);
+  assert.equal(growS.bottom, 792);
+  assert.equal(growS.height, 642);
 });
 
 test("computeKeyboardResizeRect handles Arrow keys and Shift step multiplier", () => {
@@ -234,7 +240,7 @@ test("parseStoredDimension rejects invalid values and resolveStoredPanelDimensio
   assert.equal(dims.height, 264);
 });
 
-test("initPanelResizer wires 8 handles, pointer drag/commit/cancel, keyboard, narrow attr, and cleanup", () => {
+test("initPanelResizer wires 4 side handles, pointer drag/commit/cancel, keyboard, narrow attr, and cleanup", () => {
   const sb = createResizeSandbox({ vw: 1280, vh: 800 });
   const { state, settings } = sb.reg.require("core/state.js");
   const pr = sb.reg.require("ui/panel-resize.js");
@@ -244,7 +250,7 @@ test("initPanelResizer wires 8 handles, pointer drag/commit/cancel, keyboard, na
   panel.dataset.mode = "puzzle";
   const resizer = pr.initPanelResizer(panel);
 
-  assert.equal(resizer.handles.length, 8);
+  assert.equal(resizer.handles.length, 4);
   assert.equal(panel.getAttribute("data-narrow"), "true"); // default puzzle width 438 <= 480
 
   const wHandle = resizer.handles.find((h) => h.dataset.resize === "w");
@@ -258,11 +264,12 @@ test("initPanelResizer wires 8 handles, pointer drag/commit/cancel, keyboard, na
 
   sb.emitWin("pointermove", { pointerId: 7, clientX: 684, clientY: 200 });
   assert.equal(panel.style.width, "588px");
-  assert.equal(panel.getAttribute("data-narrow"), null);
+  assert.equal(panel.getAttribute("data-narrow"), "true");
 
   sb.emitWin("pointerup", { pointerId: 7, clientX: 684, clientY: 200 });
   assert.equal(state._panelResizeActive, false);
   assert.equal(panel.classList.contains("sf-resizing"), false);
+  assert.equal(panel.getAttribute("data-narrow"), null);
   assert.equal(sb.gmStore.get("bot_cc_panelW_puzzle"), "588px");
 
   // Cancel resets active state and removes listeners
@@ -351,6 +358,7 @@ test("clampToViewport skips during scale animations, restores desired width, and
 
   // Shrink viewport to mobile portrait -> clamps width & caps auto maxHeight at 62%
   vp = { width: 390, height: 844 };
+  panel._rect = { left: 712, top: 8, width: 560, height: 500, right: 1272, bottom: 508 };
   resizer.clampToViewport();
   assert.equal(panel.style.width, "374px");
   assert.equal(panel.style.height, "auto");
