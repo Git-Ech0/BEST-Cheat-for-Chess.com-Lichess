@@ -557,13 +557,14 @@ function mainLoop() {
 
                 const currParts = clean.split(" ");
                 const currPly = ((parseInt(currParts[5], 10) || 1) - 1) * 2 + (currParts[1] === "b" ? 1 : 0);
+                const liveViewFlag = typeof game?.isViewingLive === "function" ? game.isViewingLive() : null;
                 const isNewCcGame = Boolean(
                     !state.lastSeenFEN ||
                     !state.ccTimeline.length ||
                     ccExitedGameOver ||
                     ccBoardSwapped ||
                     (isStartFen && foundIdx === -1 && state.ccTimeline.length > 1 && ccInfo.domBrowsing !== true) ||
-                    (isStartFen && foundIdx === 0 && state.ccTimeline.length > 1 && domMoveCount === 0 && ccInfo.domBrowsing !== true) ||
+                    (isStartFen && foundIdx === 0 && state.ccTimeline.length > 1 && domMoveCount === 0 && currPly <= 1 && ccInfo.domBrowsing !== true) ||
                     (currPly <= 1 && state.ccTimeline.length > 3 && domMoveCount <= 1 && ccInfo.domBrowsing !== true)
                 );
 
@@ -606,8 +607,19 @@ function mainLoop() {
                     const prevParts = prevFen.split(" ");
                     const prevPly = ((parseInt(prevParts[5], 10) || 1) - 1) * 2 + (prevParts[1] === "b" ? 1 : 0);
                     const myChar = (state.playingAs === 2) ? "b" : "w";
+                    // A live threefold/twofold repetition matches an earlier board+turn in ccTimeline
+                    // even though the game moved forward. Never treat it as history browsing or truncate history.
+                    const isForwardLiveRepeat = Boolean(
+                        ccInfo.domBrowsing !== true &&
+                        liveViewFlag !== false &&
+                        (
+                            currPly > prevPly ||
+                            (liveViewFlag === true && currPly === prevPly) ||
+                            (domMoveCount > state.ccTimeline.length && currPly >= prevPly)
+                        )
+                    );
 
-                    if (foundIdx !== -1) {
+                    if (foundIdx !== -1 && !isForwardLiveRepeat) {
                         state.ccActiveIdx = foundIdx;
                         if (ccInfo.domBrowsing === false) {
                             state.ccTimeline = state.ccTimeline.slice(0, foundIdx + 1);
@@ -648,7 +660,7 @@ function mainLoop() {
                     }
                     const entry = state.ccActiveIdx >= 1 ? state.ccTimeline[state.ccActiveIdx] : null;
                     finishFenTransition(prevFen, clean, mvInfo, !state.isBrowsingHistory, game, nowMs, entry);
-                } else if (ccInfo.domBrowsing === false && state.isBrowsingHistory) {
+                } else if ((ccInfo.domBrowsing === false || (ccInfo.domBrowsing === null && liveViewFlag === true && state.ccActiveIdx >= state.ccTimeline.length - 1)) && state.isBrowsingHistory) {
                     state.isBrowsingHistory = false;
                 } else if (ccInfo.domBrowsing === true && !state.isBrowsingHistory) {
                     state.isBrowsingHistory = true;

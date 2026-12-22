@@ -712,3 +712,64 @@ test("Maia gm_fetch replies even when IndexedDB aborts write and tracks phase up
     assert.equal(state._maiaInitStage, "compiling");
   });
 });
+
+test("Chess.com live twofold/almost-threefold repetition stays live instead of flipping isBrowsingHistory", () => {
+  const sb = createTestSandbox({ pathname: "/game/live/123456" });
+  sb.ctx.location.hostname = "www.chess.com";
+  sb.ctx.location.href = "https://www.chess.com/game/live/123456";
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { mainLoop } = sb.reg.require("main/tick-loop.js");
+  const { isUserTurn } = sb.reg.require("analysis/dispatch.js");
+
+  const boardEl = sb.makeEl("WC-CHESS-BOARD");
+  let currentFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+  let liveViewing = true;
+  const mockGame = {
+    getFEN: () => currentFen,
+    getTurn: () => (currentFen.split(" ")[1] === "b" ? 2 : 1),
+    getPlayingAs: () => 1,
+    isPlaying: () => true,
+    isViewingLive: () => liveViewing,
+    isGameOver: () => false,
+    getLegalMoves: () => []
+  };
+  boardEl.game = mockGame;
+  sb.document.querySelector = (sel) => (sel.includes("chess-board") ? boardEl : null);
+
+  settings.autoRun = false;
+  settings.autoMove = false;
+  settings.moveGrading = false;
+  settings.openingBook = false;
+  state.lastPagePath = "/game/live/123456";
+
+  const fens = [
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq - 1 1",
+    "r1bqkbnr/pppppppp/2n5/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 2 2",
+    "r1bqkbnr/pppppppp/2n5/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 3 2",
+    // First repetition of startpos (ply 4)
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 4 3",
+    // Advance toward threefold (ply 5-8)
+    "rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq - 5 3",
+    "r1bqkbnr/pppppppp/2n5/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 6 4",
+    "r1bqkbnr/pppppppp/2n5/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 7 4",
+    // Almost threefold repetition (2nd repeat of startpos, ply 8)
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 8 5"
+  ];
+
+  for (let i = 0; i < fens.length; i++) {
+    currentFen = fens[i];
+    mainLoop();
+    assert.equal(state.isBrowsingHistory, false, `must stay live at ply ${i}`);
+    assert.equal(state.ccTimeline.length, i + 1, `ccTimeline must append without truncating at ply ${i}`);
+    assert.equal(state.ccActiveIdx, i, `ccActiveIdx must track live ply ${i}`);
+  }
+  assert.equal(isUserTurn(mockGame), true, "auto-move turn check must stay enabled at almost-threefold");
+  assert.equal(state.posVisitCounts["rnbqkbnrpppppppp................................PPPPPPPPRNBQKBNR|w"], 3);
+
+  // Genuine backward history navigation must still set isBrowsingHistory = true
+  liveViewing = false;
+  currentFen = fens[7];
+  mainLoop();
+  assert.equal(state.isBrowsingHistory, true, "genuine backward navigation must still flag browsing history");
+});
