@@ -549,3 +549,72 @@ test("bottom-right docked panels stay pinned in live left/top coords during s/n 
 
   resizer.destroy();
 });
+
+test("synthetic SimCursor events, non-primary releases, and unrelated buttons=0 re-entries never snap or end resizing", () => {
+  const sb = createResizeSandbox({ vw: 1280, vh: 800 });
+  const { RT } = sb.reg.require("core/runtime.js");
+  const { state, settings } = sb.reg.require("core/state.js");
+  const pr = sb.reg.require("ui/panel-resize.js");
+
+  settings.menuPosition = "top-right";
+  const panel = sb.makeEl("DIV");
+  panel.dataset.mode = "game";
+  const resizer = pr.initPanelResizer(panel, { getPanelLayout: () => "double" });
+
+  // All window listeners registered by panel-resize must be tagged _sfOwn so synthetic-trust never proxies them.
+  for (const ev of ["pointerdown", "keydown"]) {
+    assert.ok(ev, "handle events checked via behavior");
+  }
+  const wHandle = resizer.handles.find((h) => h.dataset.resize === "w");
+  const sHandle = resizer.handles.find((h) => h.dataset.resize === "s");
+  panel._rect = { left: 712, top: 8, width: 560, height: 500, right: 1272, bottom: 508 };
+
+  wHandle.emit("pointerdown", { isPrimary: true, pointerType: "mouse", button: 0, pointerId: 1, clientX: 712, clientY: 220, preventDefault() {}, stopPropagation() {} });
+  assert.equal(state._panelResizeActive, true);
+  for (const evName of ["pointermove", "pointerup", "pointercancel", "mousemove", "mouseup", "blur", "pagehide"]) {
+    const fns = sb.winListeners.get(evName) || [];
+    assert.ok(fns.length > 0 && fns.every((fn) => fn._sfOwn === true), `${evName} listeners must be tagged _sfOwn`);
+  }
+
+  // Grow west to 920px wide.
+  sb.emitWin("pointermove", { isTrusted: true, pointerId: 1, pointerType: "mouse", buttons: 1, clientX: 352, clientY: 220 });
+  assert.equal(panel.style.width, "920px");
+
+  // Bombard with synthetic SimCursor events at a random smaller chessboard coordinate.
+  sb.emitWin("pointermove", { _sfSim: true, pointerId: 1, pointerType: "mouse", buttons: 0, clientX: 640, clientY: 300 });
+  sb.emitWin("mousemove", { _sfSim: true, buttons: 0, clientX: 640, clientY: 300 });
+  sb.emitWin("pointermove", { isTrusted: false, pointerId: 1, pointerType: "mouse", buttons: 0, clientX: 640, clientY: 300 });
+  sb.emitWin("pointerup", { _sfSim: true, pointerId: 1, button: 0, clientX: 640, clientY: 300 });
+  sb.emitWin("mouseup", { _sfSim: true, button: 2, clientX: 640, clientY: 300 });
+  sb.emitWin("pointercancel", { _sfSim: true, pointerId: 1 });
+  RT.syntheticActive = true;
+  sb.emitWin("pointerup", { isTrusted: true, pointerId: 1, button: 0, clientX: 640, clientY: 300 });
+  RT.syntheticActive = false;
+  // Real right-click release while dragging must also be ignored.
+  sb.emitWin("pointerup", { isTrusted: true, pointerId: 1, button: 2, clientX: 640, clientY: 300 });
+  sb.emitWin("mouseup", { isTrusted: true, button: 2, clientX: 640, clientY: 300 });
+
+  assert.equal(state._panelResizeActive, true, "synthetic/non-left events must never terminate active resize");
+  assert.equal(panel.style.width, "920px", "panel width must not snap to synthetic coordinates");
+
+  // Real pointermove with buttons === 0 at a different re-entry coordinate commits the last dragged width (920px).
+  sb.emitWin("pointermove", { isTrusted: true, pointerId: 1, pointerType: "mouse", buttons: 0, clientX: 680, clientY: 220 });
+  assert.equal(state._panelResizeActive, false);
+  assert.equal(panel.style.width, "920px");
+  assert.equal(sb.gmStore.get("bot_cc_panelW_double"), "920px");
+
+  // Verify south resize is equally immune to synthetic board mouseup/mousemove.
+  panel._rect = { left: 352, top: 8, width: 920, height: 500, right: 1272, bottom: 508 };
+  sHandle.emit("pointerdown", { isPrimary: true, pointerType: "mouse", button: 0, pointerId: 1, clientX: 600, clientY: 508, preventDefault() {}, stopPropagation() {} });
+  sb.emitWin("pointermove", { isTrusted: true, pointerId: 1, pointerType: "mouse", buttons: 1, clientX: 600, clientY: 750 });
+  assert.equal(panel.style.height, "742px");
+  sb.emitWin("mousemove", { _sfSim: true, buttons: 0, clientX: 400, clientY: 320 });
+  sb.emitWin("pointerup", { _sfSim: true, pointerId: 1, button: 0, clientX: 400, clientY: 320 });
+  assert.equal(state._panelResizeActive, true);
+  assert.equal(panel.style.height, "742px");
+  sb.emitWin("pointerup", { isTrusted: true, pointerId: 1, button: 0, clientX: 600, clientY: 750 });
+  assert.equal(panel.style.height, "742px");
+  assert.equal(sb.gmStore.get("bot_cc_panelH_double"), "742px");
+
+  resizer.destroy();
+});

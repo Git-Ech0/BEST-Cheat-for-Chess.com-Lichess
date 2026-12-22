@@ -723,7 +723,7 @@ function mainLoop() {
                 if (state._hoverState && (!nowInGame || !isSimMouseOn() || state.isBrowsingHistory)) {
                     cancelHoverMove();
                 }
-                if (nowInGame && isSimMouseOn() && !document.hidden && !state._uiDragging) SimCursor.ensureIdle();
+                if (nowInGame && isSimMouseOn() && !document.hidden && !state._uiDragging && !state._panelResizeActive) SimCursor.ensureIdle();
                 if (state._hoverState && (
                     document.hidden ||
                     (state._hoverState.phase === "moving" && (nowMs - (state._hoverState.startedAt || nowMs)) > 2400) ||
@@ -834,7 +834,7 @@ function mainLoop() {
                     SimCursor.abortAttempt();
                 }
                 if (
-                    isSimMouseOn() && !document.hidden && !state._uiDragging &&
+                    isSimMouseOn() && !document.hidden && !state._uiDragging && !state._panelResizeActive &&
                     isTurn && !state.isBrowsingHistory && !state.isThinking && !state._hoverState &&
                     !SimCursor.active && !SimCursor.dragging && !SimCursor._attempt && !SimCursor._activeMark &&
                     state.currentBestMove && state.lastSentFEN &&
@@ -854,7 +854,7 @@ function mainLoop() {
                     }
                 }
                 if (
-                    !isTurn && !state.isBrowsingHistory && isLiveGameActive() && isSimMouseOn() && !document.hidden && !state._uiDragging &&
+                    !isTurn && !state.isBrowsingHistory && isLiveGameActive() && isSimMouseOn() && !document.hidden && !state._uiDragging && !state._panelResizeActive &&
                     !state._hoverState && !state._premoveState && !SimCursor.active && !SimCursor.dragging && !SimCursor._attempt && !SimCursor._activeMark
                 ) {
                     if (settings.simThinkMarkings && nowMs >= (SimCursor._nextOppMarkAt || 0)) {

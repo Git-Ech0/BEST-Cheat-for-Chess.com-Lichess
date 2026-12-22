@@ -1,6 +1,11 @@
+const { RT } = require("../core/runtime.js");
 const { state: defaultState, settings: defaultSettings } = require("../core/state.js");
 const { isPuzzlePage: defaultIsPuzzlePage } = require("../core/config.js");
 const { lsGet, getSiteKey: defaultGetSiteKey, gmSave: defaultGmSave } = require("../core/storage.js");
+
+function isSyntheticResizeEvent(ev) {
+    return Boolean(!ev || ev._sfSim || ev.isTrusted === false || RT.syntheticActive);
+}
 
 const PANEL_RESIZE_CONFIG = Object.freeze({
     minWidth: 320,
@@ -684,13 +689,13 @@ function initPanelResizer(panel, options = {}) {
     };
 
     const onPointerMove = (event) => {
-        if (!activeResize || destroyed) return;
+        if (!activeResize || destroyed || isSyntheticResizeEvent(event)) return;
         if (event.pointerId !== undefined && event.pointerId !== activeResize.pointerId) return;
         const x = Number(event.clientX);
         const y = Number(event.clientY);
         if (!Number.isFinite(x) || !Number.isFinite(y)) return;
         if (event.pointerType === "mouse" && event.buttons === 0) {
-            finishResize(true, { x, y });
+            finishResize(true);
             return;
         }
         lastPointerMoveAt = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
@@ -700,16 +705,17 @@ function initPanelResizer(panel, options = {}) {
         activeResize.latestPoint = { x, y };
         scheduleFrame();
     };
+    onPointerMove._sfOwn = true;
 
     const onMouseMoveFallback = (event) => {
-        if (!activeResize || destroyed) return;
+        if (!activeResize || destroyed || isSyntheticResizeEvent(event)) return;
         const nowTs = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
         if (lastPointerMoveAt && (nowTs - lastPointerMoveAt) < 28) return;
         const x = Number(event.clientX);
         const y = Number(event.clientY);
         if (!Number.isFinite(x) || !Number.isFinite(y)) return;
         if (event.buttons === 0) {
-            finishResize(true, { x, y });
+            finishResize(true);
             return;
         }
         if (Math.abs(x - activeResize.startPoint.x) >= 1 || Math.abs(y - activeResize.startPoint.y) >= 1) {
@@ -718,53 +724,68 @@ function initPanelResizer(panel, options = {}) {
         activeResize.latestPoint = { x, y };
         scheduleFrame();
     };
+    onMouseMoveFallback._sfOwn = true;
 
     const onPointerUp = (event) => {
-        if (!activeResize || destroyed) return;
+        if (!activeResize || destroyed || isSyntheticResizeEvent(event)) return;
+        if (event.button !== undefined && event.button !== 0) return;
         if (event.pointerId !== undefined && event.pointerId !== activeResize.pointerId) return;
         const pt = (Number.isFinite(Number(event.clientX)) && Number.isFinite(Number(event.clientY)))
             ? { x: Number(event.clientX), y: Number(event.clientY) }
             : activeResize.latestPoint;
         finishResize(true, pt);
     };
+    onPointerUp._sfOwn = true;
 
     const onMouseUpFallback = (event) => {
-        if (!activeResize || destroyed) return;
+        if (!activeResize || destroyed || isSyntheticResizeEvent(event)) return;
+        if (event.button !== undefined && event.button !== 0) return;
         const pt = (Number.isFinite(Number(event.clientX)) && Number.isFinite(Number(event.clientY)))
             ? { x: Number(event.clientX), y: Number(event.clientY) }
             : activeResize.latestPoint;
         finishResize(true, pt);
     };
+    onMouseUpFallback._sfOwn = true;
 
     const onPointerCancel = (event) => {
-        if (!activeResize || destroyed) return;
+        if (!activeResize || destroyed || isSyntheticResizeEvent(event)) return;
         if (event?.pointerId !== undefined && event.pointerId !== activeResize.pointerId) return;
         finishResize(false);
     };
+    onPointerCancel._sfOwn = true;
 
     const onLostCapture = (event) => {
-        if (!activeResize || destroyed) return;
+        if (!activeResize || destroyed || isSyntheticResizeEvent(event)) return;
         if (event?.pointerId !== undefined && event.pointerId !== activeResize.pointerId) return;
         // Keep the active drag alive via window-level capture listeners so transient
         // capture loss around pointerup or shadow boundaries never snaps the panel back.
         activeResize.captured = false;
     };
+    onLostCapture._sfOwn = true;
 
     const onWindowBlur = () => {
         // Commit progress on focus loss (e.g., ads/iframes stealing focus) instead of snapping back.
         if (activeResize) finishResize(true);
     };
+    onWindowBlur._sfOwn = true;
 
     const onPageHide = () => {
         if (activeResize) finishResize(false);
     };
+    onPageHide._sfOwn = true;
 
     const onPointerDown = (event, direction, handle) => {
-        if (destroyed) return;
+        if (destroyed || isSyntheticResizeEvent(event)) return;
         if (event.isPrimary === false) return;
         if (event.pointerType === "mouse" && event.button !== 0) return;
         if (activeResize || st._panelResizeActive) return;
         if (panel.classList?.contains("minified")) return;
+        try {
+            const { SimCursor } = require("../visuals/sim-cursor.js");
+            SimCursor.cancelIdle?.();
+            SimCursor.cancelCoast?.();
+            if (SimCursor._activeMark) SimCursor.abortMarkings?.();
+        } catch (_) {}
 
         if (typeof event.preventDefault === "function") event.preventDefault();
         if (typeof event.stopPropagation === "function") event.stopPropagation();
@@ -882,6 +903,8 @@ function initPanelResizer(panel, options = {}) {
         handle.title = lbl;
         const pdHandler = (ev) => onPointerDown(ev, direction, handle);
         const kdHandler = (ev) => onKeyDown(ev, direction);
+        pdHandler._sfOwn = true;
+        kdHandler._sfOwn = true;
         handle.addEventListener("pointerdown", pdHandler);
         handle.addEventListener("keydown", kdHandler);
         handleEntries.push({ handle, pdHandler, kdHandler });

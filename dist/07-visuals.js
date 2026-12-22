@@ -641,7 +641,7 @@
             },
 
             emitGentleBoardMove: (x, y) => {
-                if (state._uiDragging || !isSimMouseOn()) return;
+                if (state._uiDragging || state._panelResizeActive || !isSimMouseOn()) return;
                 const now = performance.now();
                 const perf = SimCursor.getPerfProfile();
                 const minGap = perf.tier === "low" ? 55 : (perf.tier === "high" ? 26 : 36);
@@ -721,7 +721,7 @@
 
             preAim: (bestMove, candidates, remMs, fen) => {
                 SimCursor.cancelIdle();
-                if (!isSimMouseOn() || isPuzzlePage() || document.hidden || SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState) return;
+                if (state._panelResizeActive || !isSimMouseOn() || isPuzzlePage() || document.hidden || SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState) return;
                 const boardEl = getActiveBoardEl();
                 if (!boardEl) return;
                 const rect = boardEl.getBoundingClientRect();
@@ -1267,7 +1267,7 @@
             },
 
             drawThinkMarking: (bestMove, candidates, remMs = 1500) => {
-                if (!settings.simThinkMarkings || !isSimMouseOn() || isPuzzlePage() || document.hidden) return;
+                if (state._panelResizeActive || !settings.simThinkMarkings || !isSimMouseOn() || isPuzzlePage() || document.hidden) return;
                 if (SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState) return;
                 if (state.searchTrace?.isScramble || remMs < 650) return;
                 const boardEl = getActiveBoardEl();
@@ -1288,7 +1288,7 @@
             },
 
             drawOppThinkMarking: (cleanFen) => {
-                if (!settings.simThinkMarkings || !isSimMouseOn() || isPuzzlePage() || document.hidden) return;
+                if (state._panelResizeActive || !settings.simThinkMarkings || !isSimMouseOn() || isPuzzlePage() || document.hidden) return;
                 if (SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState || state._premoveState) return;
                 const boardEl = getActiveBoardEl();
                 if (!boardEl || !cleanFen) return;
@@ -1320,7 +1320,7 @@
 
             runCuriosityHover: () => {
                 const perf = SimCursor.getPerfProfile();
-                if (!perf.allowCuriosity || !settings.simCuriosity || !isSimMouseOn() || isPuzzlePage() || document.hidden) return;
+                if (state._panelResizeActive || !perf.allowCuriosity || !settings.simCuriosity || !isSimMouseOn() || isPuzzlePage() || document.hidden) return;
                 if (SimCursor.active || SimCursor.dragging || SimCursor._activeMark || state._hoverState) return;
                 const now = performance.now();
                 if (state._lastCuriosityAt && (now - state._lastCuriosityAt) < 42000) return;
@@ -1376,7 +1376,7 @@
 
             startAttemptMove: (bestMove, candidates, pvArr, remMs, fen) => {
                 SimCursor.cancelIdle();
-                if (!isSimMouseOn() || isPuzzlePage() || document.hidden || SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState) return;
+                if (state._panelResizeActive || !isSimMouseOn() || isPuzzlePage() || document.hidden || SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState) return;
                 const tr = state.searchTrace || {};
                 if (tr.isScramble || remMs < 950) return;
                 const boardEl = getActiveBoardEl();
@@ -1557,7 +1557,7 @@
             ensureIdle: () => {
                 const effIdle = getEffectiveMouseSettings().mmIdleFreq || "normal";
                 if (effIdle === "off") return;
-                if (SimCursor._idleTimer || SimCursor._idleRaf || SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState || state._premoveState || state._playMoveInFlight) return;
+                if (state._panelResizeActive || state._uiDragging || SimCursor._idleTimer || SimCursor._idleRaf || SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState || state._premoveState || state._playMoveInFlight) return;
                 if (document.hidden || isPuzzlePage() || !isSimMouseOn() || !isActiveGameInProgress()) return;
                 if (SimCursor._preAimedFen && SimCursor._preAimedFen === state.lastSentFEN) return;
                 const perf = SimCursor.getPerfProfile();
@@ -1566,7 +1566,7 @@
                 const delay = (justMoved ? (280 + Math.random() * 520) : SimCursor._clamp(SimCursor._logNorm(1400, 0.45), 420, 3400)) * idleScale;
                 SimCursor._idleTimer = setTimeout(() => {
                     SimCursor._idleTimer = 0;
-                    if (SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState || document.hidden || isPuzzlePage() || !isSimMouseOn() || !isActiveGameInProgress()) return;
+                    if (state._panelResizeActive || state._uiDragging || SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState || document.hidden || isPuzzlePage() || !isSimMouseOn() || !isActiveGameInProgress()) return;
                     if (SimCursor._preAimedFen && SimCursor._preAimedFen === state.lastSentFEN) return;
                     const cur = SimCursor.getLivePt();
                     SimCursor.move(cur.x, cur.y, false);
@@ -1586,7 +1586,7 @@
                     let t0 = null, prevTs = null;
 
                     const step = (now) => {
-                        if (SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState || document.hidden || isPuzzlePage() || !isSimMouseOn() || !isActiveGameInProgress()) {
+                        if (state._panelResizeActive || state._uiDragging || SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState || document.hidden || isPuzzlePage() || !isSimMouseOn() || !isActiveGameInProgress()) {
                             SimCursor._idleRaf = 0;
                             return;
                         }
@@ -1653,7 +1653,7 @@
                 SimCursor._lastMoveEndAt = performance.now();
                 SimCursor._sessionMoveCount = (SimCursor._sessionMoveCount || 0) + 1;
                 SimCursor._preAimedFen = "";
-                if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y) || document.hidden || isPuzzlePage() || !isSimMouseOn()) return;
+                if (state._panelResizeActive || !pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y) || document.hidden || isPuzzlePage() || !isSimMouseOn()) return;
                 const len = Math.hypot(dirX || 0, dirY || 0) || 1;
                 const ux = (dirX || 0) / len, uy = (dirY || 0) / len;
                 const px = -uy, py = ux;
@@ -1664,7 +1664,7 @@
                 const dur = 75 + Math.random() * 95;
                 let t0 = null, prevTs = null;
                 const step = (ts) => {
-                    if (SimCursor.active || SimCursor._activeMark || state._hoverState || isPuzzlePage() || !isSimMouseOn()) { SimCursor._coastRaf = 0; return; }
+                    if (state._panelResizeActive || SimCursor.active || SimCursor._activeMark || state._hoverState || isPuzzlePage() || !isSimMouseOn()) { SimCursor._coastRaf = 0; return; }
                     const now = Number.isFinite(ts) ? ts : performance.now();
                     if (t0 === null) { t0 = now; prevTs = now; }
                     const dt = Math.max(1, now - prevTs);
