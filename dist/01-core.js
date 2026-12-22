@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.10.0 — 01-core.js
+// BEST Cheat for Chess.com & Lichess v17.10.1 — 01-core.js
 // Core Runtime, Engine Registry, State, Settings & Storage
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -851,10 +851,90 @@
             return raw.replace(/^\/[a-z]{2}(?:-[a-z]{2})?(?=\/|$)/, "") || "/";
         }
 
+        function isSafariOrWebKit() {
+            try {
+                const ua = navigator.userAgent || "";
+                if (/iPhone|iPad|iPod/i.test(ua)) return true;
+                if (/Safari/i.test(ua) && !/Chrome|Chromium|CriOS|Edg|EdgiOS|OPR|Firefox|FxiOS|Brave/i.test(ua)) return true;
+            } catch (_) {}
+            return false;
+        }
+
+        function isXraySandbox() {
+            try {
+                return typeof exportFunction === "function" && typeof window !== "undefined" && _pageWin !== window;
+            } catch (_) {
+                return false;
+            }
+        }
+
+        function exportPageFn(fn, targetScope = _pageWin) {
+            if (typeof fn !== "function") return fn;
+            if (isXraySandbox()) {
+                try {
+                    return exportFunction(fn, targetScope);
+                } catch (_) {
+                    return null;
+                }
+            }
+            return fn;
+        }
+
+        function assignPageFn(targetScope, prop, fn) {
+            if (!targetScope || !prop || typeof fn !== "function") return false;
+            if (isXraySandbox()) {
+                try {
+                    exportFunction(fn, targetScope, { defineAs: prop });
+                    return true;
+                } catch (_) {
+                    return false;
+                }
+            }
+            try {
+                targetScope[prop] = fn;
+                return true;
+            } catch (_) {
+                return false;
+            }
+        }
+
+        function wrapPageCtor(OrigCtor, onConstruct) {
+            if (typeof OrigCtor !== "function") return null;
+            const PageProxy = _pageWin.Proxy || (typeof Proxy === "function" ? Proxy : null);
+            if (typeof PageProxy !== "function") return null;
+            const rawConstruct = function (target, args) {
+                const a0 = args ? args[0] : undefined;
+                const a1 = args ? args[1] : undefined;
+                const hasP = Boolean(args && args.length > 1 && a1 !== undefined);
+                const instance = hasP ? new target(a0, a1) : new target(a0);
+                try {
+                    if (typeof onConstruct === "function") onConstruct(instance, a0);
+                } catch (_) {}
+                return instance;
+            };
+            try {
+                if (isXraySandbox()) {
+                    if (typeof cloneInto === "function") {
+                        const cloned = cloneInto({}, _pageWin);
+                        exportFunction(rawConstruct, cloned, { defineAs: "construct" });
+                        return new PageProxy(OrigCtor, cloned);
+                    }
+                    const expConstruct = exportPageFn(rawConstruct, _pageWin);
+                    if (!expConstruct) return null;
+                    return new PageProxy(OrigCtor, { construct: expConstruct });
+                }
+                return new PageProxy(OrigCtor, { construct: rawConstruct });
+            } catch (_) {
+                return null;
+            }
+        }
+
         function isMobileDevice() {
             try {
                 const ua = navigator.userAgent || "";
                 if (/Android|iPhone|iPad|iPod|Mobile|Kiwi/i.test(ua)) return true;
+                // iPadOS Safari defaults to a desktop Macintosh UA string.
+                if (/Macintosh/i.test(ua) && Number(navigator.maxTouchPoints) > 1) return true;
                 if (window.matchMedia?.("(pointer: coarse)")?.matches && window.innerWidth <= 900) return true;
             } catch (_) {}
             return false;
@@ -1004,6 +1084,11 @@
             getScriptVersion,
             isCgSite,
             getNormalizedPath,
+            isSafariOrWebKit,
+            isXraySandbox,
+            exportPageFn,
+            assignPageFn,
+            wrapPageCtor,
             isMobileDevice,
             isMobileOrLowRam,
             isPuzzlePage,

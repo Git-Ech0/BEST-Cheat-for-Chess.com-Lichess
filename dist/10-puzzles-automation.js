@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.10.0 — 10-puzzles-automation.js
+// BEST Cheat for Chess.com & Lichess v17.10.1 — 10-puzzles-automation.js
 // Puzzle Solvers, Hover/Premove, Opp-Turn Precompute, Move Execution & Auto-Queue
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -12,7 +12,7 @@
     // --- module: puzzles/solution-reader.js ---
     __BC.define("puzzles/solution-reader.js", function (module, exports, require) {
         const { RT } = require("core/runtime.js");
-        const { _pageWin, sfDbg, isCgSite, isPuzzlePage } = require("core/config.js");
+        const { _pageWin, assignPageFn, sfDbg, isCgSite, isPuzzlePage } = require("core/config.js");
         const { _hookedCcWs, _wrappedFns } = require("hooks/ws-capture.js");
         const { _lichessSolStore } = require("hooks/lichess-puzzles.js");
         const { isAttackedBy } = require("chess/board-fen.js");
@@ -257,19 +257,21 @@
         function hookCcWsInstance(ws) {
             if (!ws || _hookedCcWs.has(ws)) return;
             _hookedCcWs.add(ws);
-            ws.addEventListener("message", (ev) => {
-                if (typeof ev.data !== "string" || !ev.data || ev.data.length > CC_MAX_PUZZLE_PAYLOAD_BYTES) return;
-                if (ev.data.includes("H4sI")) tryDecodeCcGzipPayload(ev.data);
-                if (!CC_PUZZLE_JSON_HINT_RE.test(ev.data)) return;
-                if (ev.data.includes("{")) {
-                    const idx = ev.data.indexOf("{");
-                    const aIdx = ev.data.indexOf("[");
-                    const startIdx = (aIdx >= 0 && aIdx < idx) ? aIdx : idx;
-                    if (startIdx >= 0) {
-                        try { ingestChessComPuzzlePayload(JSON.parse(ev.data.slice(startIdx))); } catch (_) {}
-                    }
-                }
-            });
+            try {
+                ws.addEventListener("message", (ev) => {
+                    try {
+                        if (!ev || typeof ev.data !== "string" || !ev.data || ev.data.length > CC_MAX_PUZZLE_PAYLOAD_BYTES) return;
+                        if (ev.data.includes("H4sI")) tryDecodeCcGzipPayload(ev.data);
+                        if (!CC_PUZZLE_JSON_HINT_RE.test(ev.data)) return;
+                        if (ev.data.includes("{")) {
+                            const idx = ev.data.indexOf("{");
+                            const aIdx = ev.data.indexOf("[");
+                            const startIdx = (aIdx >= 0 && aIdx < idx) ? aIdx : idx;
+                            if (startIdx >= 0) ingestChessComPuzzlePayload(JSON.parse(ev.data.slice(startIdx)));
+                        }
+                    } catch (_) {}
+                });
+            } catch (_) {}
         }
 
         function installChessComPuzzleHooks() {
@@ -278,36 +280,39 @@
                 const OrigFetch = _pageWin.fetch;
                 if (OrigFetch && !_wrappedFns.has(OrigFetch)) {
                     _wrappedFns.add(OrigFetch);
-                    const wrappedFetch = function (input) {
-                        const url = typeof input === "string" ? input : (input?.url || "");
-                        const p = OrigFetch.apply(_pageWin, arguments);
-                        if (!url || CC_OWN_ENGINE_URL_RE.test(url)) return p;
-                        const isPzUrl = CC_PUZZLE_URL_RE.test(url);
-                        const isGqlUrl = !isPzUrl && isPuzzlePage() && CC_PUZZLE_GQL_RE.test(url);
-                        if (isPzUrl || isGqlUrl) {
-                            if (isPzUrl) _tempSolCache.inflightCount++;
-                            const release = () => {
-                                if (isPzUrl) _tempSolCache.inflightCount = Math.max(0, _tempSolCache.inflightCount - 1);
-                            };
-                            p.then((res) => {
-                                try {
-                                    if (!res || !res.ok || typeof res.clone !== "function") { release(); return; }
-                                    const ct = res.headers?.get?.("content-type") || "";
-                                    if (ct && !/json|text\/plain/i.test(ct)) { release(); return; }
-                                    const cl = parseInt(res.headers?.get?.("content-length") || "0", 10) || 0;
-                                    if (cl > CC_MAX_PUZZLE_PAYLOAD_BYTES) { release(); return; }
-                                    return res.clone().text().then((txt) => {
-                                        parseChessComPuzzleText(txt, url);
-                                    }).catch(() => {}).finally(release);
-                                } catch (_) {
-                                    release();
-                                }
-                            }).catch(release);
-                        }
+                    const wrappedFetch = function (...args) {
+                        const input = args[0];
+                        const p = OrigFetch.call(this || _pageWin, ...args);
+                        try {
+                            const url = typeof input === "string" ? input : (input?.url || "");
+                            if (!url || CC_OWN_ENGINE_URL_RE.test(url)) return p;
+                            const isPzUrl = CC_PUZZLE_URL_RE.test(url);
+                            const isGqlUrl = !isPzUrl && isPuzzlePage() && CC_PUZZLE_GQL_RE.test(url);
+                            if (isPzUrl || isGqlUrl) {
+                                if (isPzUrl) _tempSolCache.inflightCount++;
+                                const release = () => {
+                                    if (isPzUrl) _tempSolCache.inflightCount = Math.max(0, _tempSolCache.inflightCount - 1);
+                                };
+                                p.then((res) => {
+                                    try {
+                                        if (!res || !res.ok || typeof res.clone !== "function") { release(); return; }
+                                        const ct = res.headers?.get?.("content-type") || "";
+                                        if (ct && !/json|text\/plain/i.test(ct)) { release(); return; }
+                                        const cl = parseInt(res.headers?.get?.("content-length") || "0", 10) || 0;
+                                        if (cl > CC_MAX_PUZZLE_PAYLOAD_BYTES) { release(); return; }
+                                        return res.clone().text().then((txt) => {
+                                            parseChessComPuzzleText(txt, url);
+                                        }).catch(() => {}).finally(release);
+                                    } catch (_) {
+                                        release();
+                                    }
+                                }).catch(release);
+                            }
+                        } catch (_) {}
                         return p;
                     };
                     _wrappedFns.add(wrappedFetch);
-                    _pageWin.fetch = wrappedFetch;
+                    assignPageFn(_pageWin, "fetch", wrappedFetch);
                 }
                 const XHRProto = _pageWin.XMLHttpRequest?.prototype;
                 if (XHRProto && !_wrappedFns.has(XHRProto)) {
@@ -316,45 +321,51 @@
                     const ccXhrActive = new WeakMap();
                     const origOpen = XHRProto.open;
                     const origSend = XHRProto.send;
-                    XHRProto.open = function (method, url) {
-                        ccXhrUrls.set(this, String(url || ""));
-                        return origOpen.apply(this, arguments);
-                    };
-                    XHRProto.send = function () {
-                        const u = ccXhrUrls.get(this);
-                        if (u && !CC_OWN_ENGINE_URL_RE.test(u) && !ccXhrActive.get(this)) {
-                            const isPzUrl = CC_PUZZLE_URL_RE.test(u);
-                            const isGqlUrl = !isPzUrl && isPuzzlePage() && CC_PUZZLE_GQL_RE.test(u);
-                            if (isPzUrl || isGqlUrl) {
-                                ccXhrActive.set(this, true);
-                                if (isPzUrl) _tempSolCache.inflightCount++;
-                                let settled = false;
-                                const done = () => {
-                                    if (settled) return;
-                                    settled = true;
-                                    ccXhrActive.delete(this);
-                                    if (isPzUrl) _tempSolCache.inflightCount = Math.max(0, _tempSolCache.inflightCount - 1);
-                                };
-                                this.addEventListener("load", () => {
-                                    try {
-                                        if (this.status >= 200 && this.status < 300 && (this.responseType === "" || this.responseType === "text" || this.responseType === undefined)) {
-                                            const ct = typeof this.getResponseHeader === "function" ? (this.getResponseHeader("content-type") || "") : "";
-                                            if (!ct || /json|text\/plain/i.test(ct)) {
-                                                const txt = typeof this.responseText === "string" ? this.responseText : "";
-                                                parseChessComPuzzleText(txt, u);
-                                            }
-                                        }
-                                    } catch (_) {}
-                                    done();
-                                }, { once: true });
-                                this.addEventListener("error", done, { once: true });
-                                this.addEventListener("abort", done, { once: true });
-                                this.addEventListener("timeout", done, { once: true });
-                                this.addEventListener("loadend", done, { once: true });
-                            }
-                        }
-                        return origSend.apply(this, arguments);
-                    };
+                    if (typeof origOpen === "function") {
+                        assignPageFn(XHRProto, "open", function (...args) {
+                            try { ccXhrUrls.set(this, String(args[1] || "")); } catch (_) {}
+                            return origOpen.call(this, ...args);
+                        });
+                    }
+                    if (typeof origSend === "function") {
+                        assignPageFn(XHRProto, "send", function (...args) {
+                            try {
+                                const u = ccXhrUrls.get(this);
+                                if (u && !CC_OWN_ENGINE_URL_RE.test(u) && !ccXhrActive.get(this)) {
+                                    const isPzUrl = CC_PUZZLE_URL_RE.test(u);
+                                    const isGqlUrl = !isPzUrl && isPuzzlePage() && CC_PUZZLE_GQL_RE.test(u);
+                                    if (isPzUrl || isGqlUrl) {
+                                        ccXhrActive.set(this, true);
+                                        if (isPzUrl) _tempSolCache.inflightCount++;
+                                        let settled = false;
+                                        const done = () => {
+                                            if (settled) return;
+                                            settled = true;
+                                            ccXhrActive.delete(this);
+                                            if (isPzUrl) _tempSolCache.inflightCount = Math.max(0, _tempSolCache.inflightCount - 1);
+                                        };
+                                        this.addEventListener("load", () => {
+                                            try {
+                                                if (this.status >= 200 && this.status < 300 && (this.responseType === "" || this.responseType === "text" || this.responseType === undefined)) {
+                                                    const ct = typeof this.getResponseHeader === "function" ? (this.getResponseHeader("content-type") || "") : "";
+                                                    if (!ct || /json|text\/plain/i.test(ct)) {
+                                                        const txt = typeof this.responseText === "string" ? this.responseText : "";
+                                                        parseChessComPuzzleText(txt, u);
+                                                    }
+                                                }
+                                            } catch (_) {}
+                                            done();
+                                        }, { once: true });
+                                        this.addEventListener("error", done, { once: true });
+                                        this.addEventListener("abort", done, { once: true });
+                                        this.addEventListener("timeout", done, { once: true });
+                                        this.addEventListener("loadend", done, { once: true });
+                                    }
+                                }
+                            } catch (_) {}
+                            return origSend.call(this, ...args);
+                        });
+                    }
                 }
             } catch (_) {}
         }
@@ -1118,23 +1129,19 @@
             if (!uci || uci.length <= 4) return;
             const pMap = { q: "queen", r: "rook", b: "bishop", n: "knight" };
             const role = pMap[uci[4].toLowerCase()] || "queen";
-            const ME = _pageWin.MouseEvent || MouseEvent;
             let tries = 0;
             const pollPromo = () => {
                 const choice = document.querySelector(`#promotion-choice piece.${role}, .promotion-choice piece.${role}`);
                 if (choice) {
                     const cr = choice.getBoundingClientRect();
                     const cx = cr.left + cr.width / 2, cy = cr.top + cr.height / 2;
-                    const mk = (tp, b) => {
-                        const ev = new ME(tp, { bubbles: true, cancelable: true, composed: true, view: _pageWin, clientX: cx, clientY: cy, button: 0, buttons: b });
-                        ev._sfSim = true;
-                        return ev;
-                    };
+                    const mk = (tp, b) => SimCursor.createMouseEvent(tp, { bubbles: true, cancelable: true, composed: true, view: _pageWin, clientX: cx, clientY: cy, button: 0, buttons: b });
                     RT.syntheticActive = true;
                     try {
-                        choice.dispatchEvent(mk("mousedown", 1));
-                        choice.dispatchEvent(mk("mouseup", 0));
-                        choice.dispatchEvent(mk("click", 0));
+                        const md = mk("mousedown", 1), mu = mk("mouseup", 0), ck = mk("click", 0);
+                        if (md) choice.dispatchEvent(md);
+                        if (mu) choice.dispatchEvent(mu);
+                        if (ck) choice.dispatchEvent(ck);
                     } finally { RT.syntheticActive = false; }
                     return;
                 }
@@ -1157,8 +1164,6 @@
         function watchCcPromoChoice(uci) {
             if (isCgSite()) return;
             const promoChar = (uci && uci.length > 4) ? uci[4].toLowerCase() : (PromoVisual.getRecommendedPromoChar() || "q");
-            const ME = _pageWin.MouseEvent || MouseEvent;
-            const PE = _pageWin.PointerEvent || PointerEvent;
             let tries = 0;
             let clickedOnce = false;
             const clickTarget = (target) => {
@@ -1168,25 +1173,16 @@
                 const init0 = { bubbles: true, cancelable: true, composed: true, view: _pageWin, clientX: cx, clientY: cy, button: 0, buttons: 0 };
                 const init1 = { ...init0, buttons: 1 };
                 try {
-                    if (typeof PE === "function") {
-                        const pd = new PE("pointerdown", { ...init1, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 });
-                        pd._sfSim = true;
-                        target.dispatchEvent(pd);
-                    }
-                    const md = new ME("mousedown", init1);
-                    md._sfSim = true;
-                    target.dispatchEvent(md);
-                    if (typeof PE === "function") {
-                        const pu = new PE("pointerup", { ...init0, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
-                        pu._sfSim = true;
-                        target.dispatchEvent(pu);
-                    }
-                    const mu = new ME("mouseup", init0);
-                    mu._sfSim = true;
-                    target.dispatchEvent(mu);
-                    const ck = new ME("click", init0);
-                    ck._sfSim = true;
-                    target.dispatchEvent(ck);
+                    const pd = SimCursor.createPointerEvent("pointerdown", { ...init1, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 });
+                    if (pd) target.dispatchEvent(pd);
+                    const md = SimCursor.createMouseEvent("mousedown", init1);
+                    if (md) target.dispatchEvent(md);
+                    const pu = SimCursor.createPointerEvent("pointerup", { ...init0, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
+                    if (pu) target.dispatchEvent(pu);
+                    const mu = SimCursor.createMouseEvent("mouseup", init0);
+                    if (mu) target.dispatchEvent(mu);
+                    const ck = SimCursor.createMouseEvent("click", init0);
+                    if (ck) target.dispatchEvent(ck);
                 } catch (_) {}
                 return true;
             };
@@ -1242,8 +1238,6 @@
 
         function dispatchRightClickEvent(boardEl, phase, pt, mods = {}, sqHint = "") {
             if (!boardEl || !pt) return;
-            const ME = _pageWin.MouseEvent || MouseEvent;
-            const PE = _pageWin.PointerEvent || PointerEvent;
             const isDown = phase === "down";
             const isMove = phase === "move";
             const btns = (isDown || isMove) ? 2 : 0;
@@ -1254,28 +1248,22 @@
                 if (isCgSite()) {
                     const target = isDown ? boardEl : (_pageWin.document || document);
                     const evName = isDown ? "mousedown" : (isMove ? "mousemove" : "mouseup");
-                    const ev = new ME(evName, SimCursor.makeMouseInit(pt.x, pt.y, btns, true, extra));
-                    ev._sfSim = true;
-                    target.dispatchEvent(ev);
+                    const ev = SimCursor.createMouseEvent(evName, SimCursor.makeMouseInit(pt.x, pt.y, btns, true, extra));
+                    if (ev) target.dispatchEvent(ev);
                     if (phase === "up") {
                         // Suppress any late right-click menu on the board
-                        const ctxEv = new ME("contextmenu", SimCursor.makeMouseInit(pt.x, pt.y, 0, true, extra));
-                        ctxEv._sfSim = true;
-                        boardEl.dispatchEvent(ctxEv);
+                        const ctxEv = SimCursor.createMouseEvent("contextmenu", SimCursor.makeMouseInit(pt.x, pt.y, 0, true, extra));
+                        if (ctxEv) boardEl.dispatchEvent(ctxEv);
                     }
                 } else {
                     const target = findCcHitTarget(boardEl, pt, sqHint);
                     const init = SimCursor.makeMouseInit(pt.x, pt.y, btns, true, extra);
-                    if (typeof PE === "function") {
-                        const pName = isDown ? "pointerdown" : (isMove ? "pointermove" : "pointerup");
-                        const pe = new PE(pName, { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
-                        pe._sfSim = true;
-                        target.dispatchEvent(pe);
-                    }
+                    const pName = isDown ? "pointerdown" : (isMove ? "pointermove" : "pointerup");
+                    const pe = SimCursor.createPointerEvent(pName, { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
+                    if (pe) target.dispatchEvent(pe);
                     const mName = isDown ? "mousedown" : (isMove ? "mousemove" : "mouseup");
-                    const me = new ME(mName, init);
-                    me._sfSim = true;
-                    target.dispatchEvent(me);
+                    const me = SimCursor.createMouseEvent(mName, init);
+                    if (me) target.dispatchEvent(me);
                 }
             } catch (_) {} finally {
                 RT.syntheticActive = false;
@@ -1284,11 +1272,9 @@
         }
 
         function dispatchBoardHoverPress(boardEl, pt, fromSq = "", ptrOnly = false) {
-            const ME = _pageWin.MouseEvent || MouseEvent;
-            const PE = _pageWin.PointerEvent || PointerEvent;
             if (isCgSite()) {
-                const ev = new ME("mousedown", { bubbles: false, cancelable: true, composed: false, view: _pageWin, clientX: pt.x, clientY: pt.y, button: 0, buttons: 1 });
-                ev._sfSim = true;
+                const ev = SimCursor.createMouseEvent("mousedown", { bubbles: false, cancelable: true, composed: false, view: _pageWin, clientX: pt.x, clientY: pt.y, button: 0, buttons: 1 });
+                if (!ev) return;
                 RT.syntheticActive = true;
                 try { boardEl.dispatchEvent(ev); } finally { RT.syntheticActive = false; }
                 return;
@@ -1297,25 +1283,19 @@
             RT.syntheticActive = true;
             try {
                 const init = { ...SimCursor.makeMouseInit(pt.x, pt.y, 1, true), button: 0, buttons: 1 };
-                if (typeof PE === "function") {
-                    const pe = new PE("pointerdown", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 });
-                    pe._sfSim = true;
-                    target.dispatchEvent(pe);
-                }
-                if (!ptrOnly || typeof PE !== "function") {
-                    const me = new ME("mousedown", init);
-                    me._sfSim = true;
-                    target.dispatchEvent(me);
+                const pe = SimCursor.createPointerEvent("pointerdown", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 });
+                if (pe) target.dispatchEvent(pe);
+                if (!ptrOnly || !pe) {
+                    const me = SimCursor.createMouseEvent("mousedown", init);
+                    if (me) target.dispatchEvent(me);
                 }
             } catch (_) {} finally { RT.syntheticActive = false; }
         }
 
         function dispatchBoardHoverMove(boardEl, pt, btns = 1, ptrOnly = false) {
-            const ME = _pageWin.MouseEvent || MouseEvent;
-            const PE = _pageWin.PointerEvent || PointerEvent;
             if (isCgSite()) {
-                const ev = new ME("mousemove", { bubbles: false, cancelable: true, composed: false, view: _pageWin, clientX: pt.x, clientY: pt.y, button: 0, buttons: btns });
-                ev._sfSim = true;
+                const ev = SimCursor.createMouseEvent("mousemove", { bubbles: false, cancelable: true, composed: false, view: _pageWin, clientX: pt.x, clientY: pt.y, button: 0, buttons: btns });
+                if (!ev) return;
                 if (btns === 1 && Array.isArray(_cgDocMoves) && _cgDocMoves.length) {
                     const pageDoc = _pageWin.document || document;
                     RT.syntheticActive = true;
@@ -1330,32 +1310,27 @@
             try {
                 const tgt = findCcHitTarget(boardEl, pt, "");
                 const init = { ...SimCursor.makeMouseInit(pt.x, pt.y, btns, true), button: 0, buttons: btns };
-                if (typeof PE === "function") {
-                    const pe = new PE("pointermove", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
-                    pe._sfSim = true;
-                    tgt.dispatchEvent(pe);
-                }
-                if (!ptrOnly || typeof PE !== "function") {
-                    const me = new ME("mousemove", init);
-                    me._sfSim = true;
-                    tgt.dispatchEvent(me);
+                const pe = SimCursor.createPointerEvent("pointermove", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
+                if (pe) tgt.dispatchEvent(pe);
+                if (!ptrOnly || !pe) {
+                    const me = SimCursor.createMouseEvent("mousemove", init);
+                    if (me) tgt.dispatchEvent(me);
                 }
             } catch (_) {} finally { RT.syntheticActive = false; }
         }
 
         function dispatchBoardHoverRelease(boardEl, pt, uci = null, emitClick = false, sqHint = "", ptrOnly = false) {
-            const ME = _pageWin.MouseEvent || MouseEvent;
-            const PE = _pageWin.PointerEvent || PointerEvent;
             if (isCgSite()) {
-                const ev = new ME("mouseup", { bubbles: false, cancelable: true, composed: false, view: _pageWin, clientX: pt.x, clientY: pt.y, button: 0, buttons: 0 });
-                ev._sfSim = true;
-                if (Array.isArray(_cgDocUps) && _cgDocUps.length) {
-                    const pageDoc = _pageWin.document || document;
-                    RT.syntheticActive = true;
-                    try { for (const fn of _cgDocUps.slice()) { try { fn.call(pageDoc, ev); } catch (_) {} } } finally { RT.syntheticActive = false; }
-                } else {
-                    RT.syntheticActive = true;
-                    try { (_pageWin.document || document).dispatchEvent(ev); } finally { RT.syntheticActive = false; }
+                const ev = SimCursor.createMouseEvent("mouseup", { bubbles: false, cancelable: true, composed: false, view: _pageWin, clientX: pt.x, clientY: pt.y, button: 0, buttons: 0 });
+                if (ev) {
+                    if (Array.isArray(_cgDocUps) && _cgDocUps.length) {
+                        const pageDoc = _pageWin.document || document;
+                        RT.syntheticActive = true;
+                        try { for (const fn of _cgDocUps.slice()) { try { fn.call(pageDoc, ev); } catch (_) {} } } finally { RT.syntheticActive = false; }
+                    } else {
+                        RT.syntheticActive = true;
+                        try { (_pageWin.document || document).dispatchEvent(ev); } finally { RT.syntheticActive = false; }
+                    }
                 }
                 if (uci) watchCgPromoChoice(uci);
                 return;
@@ -1364,19 +1339,14 @@
             try {
                 const tgt = findCcHitTarget(boardEl, pt, sqHint);
                 const init = { ...SimCursor.makeMouseInit(pt.x, pt.y, 0, true), button: 0, buttons: 0 };
-                if (typeof PE === "function") {
-                    const pe = new PE("pointerup", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
-                    pe._sfSim = true;
-                    tgt.dispatchEvent(pe);
-                }
-                if (!ptrOnly || typeof PE !== "function") {
-                    const me = new ME("mouseup", init);
-                    me._sfSim = true;
-                    tgt.dispatchEvent(me);
+                const pe = SimCursor.createPointerEvent("pointerup", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
+                if (pe) tgt.dispatchEvent(pe);
+                if (!ptrOnly || !pe) {
+                    const me = SimCursor.createMouseEvent("mouseup", init);
+                    if (me) tgt.dispatchEvent(me);
                     if (emitClick) {
-                        const ck = new ME("click", init);
-                        ck._sfSim = true;
-                        tgt.dispatchEvent(ck);
+                        const ck = SimCursor.createMouseEvent("click", init);
+                        if (ck) tgt.dispatchEvent(ck);
                     }
                 }
             } catch (_) {} finally { RT.syntheticActive = false; }
@@ -3056,29 +3026,23 @@
             const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
             const beforeSnap = getRawBoardFEN();
             const startGen = state._pzSearchGen;
-            const ME = _pageWin.MouseEvent || MouseEvent;
             const pageDoc = _pageWin.document || document;
 
-            const PE = _pageWin.PointerEvent || PointerEvent;
             const fireTrusted = (target, evObj) => {
+                if (!target || !evObj) return;
                 RT.syntheticActive = true;
                 try { target.dispatchEvent(evObj); } finally { RT.syntheticActive = false; }
             };
 
-            const mkMouse = (type, x, y, btns, bubble = true) => {
-                const ev = new ME(type, SimCursor.makeMouseInit(x, y, btns, bubble));
-                ev._sfSim = true;
-                return ev;
-            };
+            const mkMouse = (type, x, y, btns, bubble = true) =>
+                SimCursor.createMouseEvent(type, SimCursor.makeMouseInit(x, y, btns, bubble));
+
+            const mkPtr = (type, x, y, btns, bubble = true) =>
+                SimCursor.createPointerEvent(type, { ...SimCursor.makeMouseInit(x, y, btns, bubble), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
 
             const firePtrAndMouse = (target, mType, pType, x, y, btns, bubble = true) => {
-                if (typeof PE === "function") {
-                    try {
-                        const pe = new PE(pType, { ...SimCursor.makeMouseInit(x, y, btns, bubble), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
-                        pe._sfSim = true;
-                        fireTrusted(target, pe);
-                    } catch (_) {}
-                }
+                const pe = mkPtr(pType, x, y, btns, bubble);
+                if (pe) fireTrusted(target, pe);
                 fireTrusted(target, mkMouse(mType, x, y, btns, bubble));
             };
 
@@ -3088,6 +3052,7 @@
             };
 
             const dispatchCgDoc = (list, evObj) => {
+                if (!evObj) return false;
                 if (Array.isArray(list) && list.length) {
                     RT.syntheticActive = true;
                     try {
@@ -3290,21 +3255,21 @@
                 if (isSelVisible()) {
                     firePtrAndMouse(boardEl, "mousedown", "pointerdown", a.x, a.y, 1, true);
                     fireCgUp(a.x, a.y);
-                    if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointerup", { ...SimCursor.makeMouseInit(a.x, a.y, 0, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 })); } catch (_) {}
+                    fireTrusted(pageDoc, mkPtr("pointerup", a.x, a.y, 0, true));
                     if (!isSelVisible()) {
                         firePtrAndMouse(boardEl, "mousedown", "pointerdown", a.x, a.y, 1, true);
                         fireCgUp(a.x, a.y);
-                        if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointerup", { ...SimCursor.makeMouseInit(a.x, a.y, 0, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 })); } catch (_) {}
+                        fireTrusted(pageDoc, mkPtr("pointerup", a.x, a.y, 0, true));
                     }
                 } else {
                     firePtrAndMouse(boardEl, "mousedown", "pointerdown", a.x, a.y, 1, true);
                     fireCgUp(a.x, a.y);
-                    if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointerup", { ...SimCursor.makeMouseInit(a.x, a.y, 0, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 })); } catch (_) {}
+                    fireTrusted(pageDoc, mkPtr("pointerup", a.x, a.y, 0, true));
                     if (isMobileDevice() && !isSelVisible()) fireCgTouchTap(a.x, a.y);
                 }
                 firePtrAndMouse(boardEl, "mousedown", "pointerdown", b.x, b.y, 1, true);
                 fireCgUp(b.x, b.y);
-                if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointerup", { ...SimCursor.makeMouseInit(b.x, b.y, 0, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 })); } catch (_) {}
+                fireTrusted(pageDoc, mkPtr("pointerup", b.x, b.y, 0, true));
                 if (isMobileDevice() && isSelVisible()) fireCgTouchTap(b.x, b.y);
             };
 
@@ -3314,12 +3279,12 @@
                 firePtrAndMouse(boardEl, "mousedown", "pointerdown", a.x, a.y, 1, true);
                 setTimeout(() => {
                     fireCgMove(mid.x, mid.y);
-                    if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointermove", { ...SimCursor.makeMouseInit(mid.x, mid.y, 1, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 })); } catch (_) {}
+                    fireTrusted(pageDoc, mkPtr("pointermove", mid.x, mid.y, 1, true));
                     fireCgMove(b.x, b.y);
-                    if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointermove", { ...SimCursor.makeMouseInit(b.x, b.y, 1, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 })); } catch (_) {}
+                    fireTrusted(pageDoc, mkPtr("pointermove", b.x, b.y, 1, true));
                     setTimeout(() => {
                         fireCgUp(b.x, b.y);
-                        if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointerup", { ...SimCursor.makeMouseInit(b.x, b.y, 0, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 })); } catch (_) {}
+                        fireTrusted(pageDoc, mkPtr("pointerup", b.x, b.y, 0, true));
                     }, 12);
                 }, 12);
             };
@@ -3526,19 +3491,13 @@
                             const dwellMs = Math.round((isScr ? (4 + Math.random() * 5) : Math.min(72, Math.max(15, SimCursor._logNorm(29, 0.38)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
                             const relMs = isScr ? Math.round(3 + Math.random() * 4) : Math.round(Math.min(62, Math.max(12, SimCursor._logNorm(24, 0.40))));
                             const useClickClick = !isScr && dragDist > sqW * 1.2 && Math.random() < 0.24;
-                            const ME = _pageWin.MouseEvent || MouseEvent;
-                            const PE = _pageWin.PointerEvent || PointerEvent;
                             const fireMove = (target, x, y, btns = 0) => {
                                 try {
                                     const init = SimCursor.makeMouseInit(x, y, btns, true);
-                                    if (typeof PE === "function") {
-                                        const pe = new PE("pointermove", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
-                                        pe._sfSim = true;
-                                        target.dispatchEvent(pe);
-                                    }
-                                    const me = new ME("mousemove", init);
-                                    me._sfSim = true;
-                                    target.dispatchEvent(me);
+                                    const pe = SimCursor.createPointerEvent("pointermove", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
+                                    if (pe) target.dispatchEvent(pe);
+                                    const me = SimCursor.createMouseEvent("mousemove", init);
+                                    if (me) target.dispatchEvent(me);
                                 } catch (_) {}
                             };
                             let ccMoveDone = false;

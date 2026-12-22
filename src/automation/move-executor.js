@@ -53,29 +53,23 @@ function playCgDomClickMove(move, curved = false, onFinished = null) {
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     const beforeSnap = getRawBoardFEN();
     const startGen = state._pzSearchGen;
-    const ME = _pageWin.MouseEvent || MouseEvent;
     const pageDoc = _pageWin.document || document;
 
-    const PE = _pageWin.PointerEvent || PointerEvent;
     const fireTrusted = (target, evObj) => {
+        if (!target || !evObj) return;
         RT.syntheticActive = true;
         try { target.dispatchEvent(evObj); } finally { RT.syntheticActive = false; }
     };
 
-    const mkMouse = (type, x, y, btns, bubble = true) => {
-        const ev = new ME(type, SimCursor.makeMouseInit(x, y, btns, bubble));
-        ev._sfSim = true;
-        return ev;
-    };
+    const mkMouse = (type, x, y, btns, bubble = true) =>
+        SimCursor.createMouseEvent(type, SimCursor.makeMouseInit(x, y, btns, bubble));
+
+    const mkPtr = (type, x, y, btns, bubble = true) =>
+        SimCursor.createPointerEvent(type, { ...SimCursor.makeMouseInit(x, y, btns, bubble), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
 
     const firePtrAndMouse = (target, mType, pType, x, y, btns, bubble = true) => {
-        if (typeof PE === "function") {
-            try {
-                const pe = new PE(pType, { ...SimCursor.makeMouseInit(x, y, btns, bubble), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
-                pe._sfSim = true;
-                fireTrusted(target, pe);
-            } catch (_) {}
-        }
+        const pe = mkPtr(pType, x, y, btns, bubble);
+        if (pe) fireTrusted(target, pe);
         fireTrusted(target, mkMouse(mType, x, y, btns, bubble));
     };
 
@@ -85,6 +79,7 @@ function playCgDomClickMove(move, curved = false, onFinished = null) {
     };
 
     const dispatchCgDoc = (list, evObj) => {
+        if (!evObj) return false;
         if (Array.isArray(list) && list.length) {
             RT.syntheticActive = true;
             try {
@@ -287,21 +282,21 @@ function playCgDomClickMove(move, curved = false, onFinished = null) {
         if (isSelVisible()) {
             firePtrAndMouse(boardEl, "mousedown", "pointerdown", a.x, a.y, 1, true);
             fireCgUp(a.x, a.y);
-            if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointerup", { ...SimCursor.makeMouseInit(a.x, a.y, 0, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 })); } catch (_) {}
+            fireTrusted(pageDoc, mkPtr("pointerup", a.x, a.y, 0, true));
             if (!isSelVisible()) {
                 firePtrAndMouse(boardEl, "mousedown", "pointerdown", a.x, a.y, 1, true);
                 fireCgUp(a.x, a.y);
-                if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointerup", { ...SimCursor.makeMouseInit(a.x, a.y, 0, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 })); } catch (_) {}
+                fireTrusted(pageDoc, mkPtr("pointerup", a.x, a.y, 0, true));
             }
         } else {
             firePtrAndMouse(boardEl, "mousedown", "pointerdown", a.x, a.y, 1, true);
             fireCgUp(a.x, a.y);
-            if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointerup", { ...SimCursor.makeMouseInit(a.x, a.y, 0, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 })); } catch (_) {}
+            fireTrusted(pageDoc, mkPtr("pointerup", a.x, a.y, 0, true));
             if (isMobileDevice() && !isSelVisible()) fireCgTouchTap(a.x, a.y);
         }
         firePtrAndMouse(boardEl, "mousedown", "pointerdown", b.x, b.y, 1, true);
         fireCgUp(b.x, b.y);
-        if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointerup", { ...SimCursor.makeMouseInit(b.x, b.y, 0, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 })); } catch (_) {}
+        fireTrusted(pageDoc, mkPtr("pointerup", b.x, b.y, 0, true));
         if (isMobileDevice() && isSelVisible()) fireCgTouchTap(b.x, b.y);
     };
 
@@ -311,12 +306,12 @@ function playCgDomClickMove(move, curved = false, onFinished = null) {
         firePtrAndMouse(boardEl, "mousedown", "pointerdown", a.x, a.y, 1, true);
         setTimeout(() => {
             fireCgMove(mid.x, mid.y);
-            if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointermove", { ...SimCursor.makeMouseInit(mid.x, mid.y, 1, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 })); } catch (_) {}
+            fireTrusted(pageDoc, mkPtr("pointermove", mid.x, mid.y, 1, true));
             fireCgMove(b.x, b.y);
-            if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointermove", { ...SimCursor.makeMouseInit(b.x, b.y, 1, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 })); } catch (_) {}
+            fireTrusted(pageDoc, mkPtr("pointermove", b.x, b.y, 1, true));
             setTimeout(() => {
                 fireCgUp(b.x, b.y);
-                if (typeof PE === "function") try { fireTrusted(pageDoc, new PE("pointerup", { ...SimCursor.makeMouseInit(b.x, b.y, 0, true), pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 })); } catch (_) {}
+                fireTrusted(pageDoc, mkPtr("pointerup", b.x, b.y, 0, true));
             }, 12);
         }, 12);
     };
@@ -523,19 +518,13 @@ function playMove(move, isManual = false) {
                     const dwellMs = Math.round((isScr ? (4 + Math.random() * 5) : Math.min(72, Math.max(15, SimCursor._logNorm(29, 0.38)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
                     const relMs = isScr ? Math.round(3 + Math.random() * 4) : Math.round(Math.min(62, Math.max(12, SimCursor._logNorm(24, 0.40))));
                     const useClickClick = !isScr && dragDist > sqW * 1.2 && Math.random() < 0.24;
-                    const ME = _pageWin.MouseEvent || MouseEvent;
-                    const PE = _pageWin.PointerEvent || PointerEvent;
                     const fireMove = (target, x, y, btns = 0) => {
                         try {
                             const init = SimCursor.makeMouseInit(x, y, btns, true);
-                            if (typeof PE === "function") {
-                                const pe = new PE("pointermove", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
-                                pe._sfSim = true;
-                                target.dispatchEvent(pe);
-                            }
-                            const me = new ME("mousemove", init);
-                            me._sfSim = true;
-                            target.dispatchEvent(me);
+                            const pe = SimCursor.createPointerEvent("pointermove", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
+                            if (pe) target.dispatchEvent(pe);
+                            const me = SimCursor.createMouseEvent("mousemove", init);
+                            if (me) target.dispatchEvent(me);
                         } catch (_) {}
                     };
                     let ccMoveDone = false;

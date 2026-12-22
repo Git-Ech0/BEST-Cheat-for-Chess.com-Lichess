@@ -1,5 +1,5 @@
 const { RT } = require("../core/runtime.js");
-const { _pageWin, sfDbg, isCgSite, isPuzzlePage } = require("../core/config.js");
+const { _pageWin, assignPageFn, sfDbg, isCgSite, isPuzzlePage } = require("../core/config.js");
 const { _hookedCcWs, _wrappedFns } = require("../hooks/ws-capture.js");
 const { _lichessSolStore } = require("../hooks/lichess-puzzles.js");
 const { isAttackedBy } = require("../chess/board-fen.js");
@@ -244,19 +244,21 @@ function tryDecodeCcGzipPayload(str) {
 function hookCcWsInstance(ws) {
     if (!ws || _hookedCcWs.has(ws)) return;
     _hookedCcWs.add(ws);
-    ws.addEventListener("message", (ev) => {
-        if (typeof ev.data !== "string" || !ev.data || ev.data.length > CC_MAX_PUZZLE_PAYLOAD_BYTES) return;
-        if (ev.data.includes("H4sI")) tryDecodeCcGzipPayload(ev.data);
-        if (!CC_PUZZLE_JSON_HINT_RE.test(ev.data)) return;
-        if (ev.data.includes("{")) {
-            const idx = ev.data.indexOf("{");
-            const aIdx = ev.data.indexOf("[");
-            const startIdx = (aIdx >= 0 && aIdx < idx) ? aIdx : idx;
-            if (startIdx >= 0) {
-                try { ingestChessComPuzzlePayload(JSON.parse(ev.data.slice(startIdx))); } catch (_) {}
-            }
-        }
-    });
+    try {
+        ws.addEventListener("message", (ev) => {
+            try {
+                if (!ev || typeof ev.data !== "string" || !ev.data || ev.data.length > CC_MAX_PUZZLE_PAYLOAD_BYTES) return;
+                if (ev.data.includes("H4sI")) tryDecodeCcGzipPayload(ev.data);
+                if (!CC_PUZZLE_JSON_HINT_RE.test(ev.data)) return;
+                if (ev.data.includes("{")) {
+                    const idx = ev.data.indexOf("{");
+                    const aIdx = ev.data.indexOf("[");
+                    const startIdx = (aIdx >= 0 && aIdx < idx) ? aIdx : idx;
+                    if (startIdx >= 0) ingestChessComPuzzlePayload(JSON.parse(ev.data.slice(startIdx)));
+                }
+            } catch (_) {}
+        });
+    } catch (_) {}
 }
 
 function installChessComPuzzleHooks() {
@@ -265,36 +267,39 @@ function installChessComPuzzleHooks() {
         const OrigFetch = _pageWin.fetch;
         if (OrigFetch && !_wrappedFns.has(OrigFetch)) {
             _wrappedFns.add(OrigFetch);
-            const wrappedFetch = function (input) {
-                const url = typeof input === "string" ? input : (input?.url || "");
-                const p = OrigFetch.apply(_pageWin, arguments);
-                if (!url || CC_OWN_ENGINE_URL_RE.test(url)) return p;
-                const isPzUrl = CC_PUZZLE_URL_RE.test(url);
-                const isGqlUrl = !isPzUrl && isPuzzlePage() && CC_PUZZLE_GQL_RE.test(url);
-                if (isPzUrl || isGqlUrl) {
-                    if (isPzUrl) _tempSolCache.inflightCount++;
-                    const release = () => {
-                        if (isPzUrl) _tempSolCache.inflightCount = Math.max(0, _tempSolCache.inflightCount - 1);
-                    };
-                    p.then((res) => {
-                        try {
-                            if (!res || !res.ok || typeof res.clone !== "function") { release(); return; }
-                            const ct = res.headers?.get?.("content-type") || "";
-                            if (ct && !/json|text\/plain/i.test(ct)) { release(); return; }
-                            const cl = parseInt(res.headers?.get?.("content-length") || "0", 10) || 0;
-                            if (cl > CC_MAX_PUZZLE_PAYLOAD_BYTES) { release(); return; }
-                            return res.clone().text().then((txt) => {
-                                parseChessComPuzzleText(txt, url);
-                            }).catch(() => {}).finally(release);
-                        } catch (_) {
-                            release();
-                        }
-                    }).catch(release);
-                }
+            const wrappedFetch = function (...args) {
+                const input = args[0];
+                const p = OrigFetch.call(this || _pageWin, ...args);
+                try {
+                    const url = typeof input === "string" ? input : (input?.url || "");
+                    if (!url || CC_OWN_ENGINE_URL_RE.test(url)) return p;
+                    const isPzUrl = CC_PUZZLE_URL_RE.test(url);
+                    const isGqlUrl = !isPzUrl && isPuzzlePage() && CC_PUZZLE_GQL_RE.test(url);
+                    if (isPzUrl || isGqlUrl) {
+                        if (isPzUrl) _tempSolCache.inflightCount++;
+                        const release = () => {
+                            if (isPzUrl) _tempSolCache.inflightCount = Math.max(0, _tempSolCache.inflightCount - 1);
+                        };
+                        p.then((res) => {
+                            try {
+                                if (!res || !res.ok || typeof res.clone !== "function") { release(); return; }
+                                const ct = res.headers?.get?.("content-type") || "";
+                                if (ct && !/json|text\/plain/i.test(ct)) { release(); return; }
+                                const cl = parseInt(res.headers?.get?.("content-length") || "0", 10) || 0;
+                                if (cl > CC_MAX_PUZZLE_PAYLOAD_BYTES) { release(); return; }
+                                return res.clone().text().then((txt) => {
+                                    parseChessComPuzzleText(txt, url);
+                                }).catch(() => {}).finally(release);
+                            } catch (_) {
+                                release();
+                            }
+                        }).catch(release);
+                    }
+                } catch (_) {}
                 return p;
             };
             _wrappedFns.add(wrappedFetch);
-            _pageWin.fetch = wrappedFetch;
+            assignPageFn(_pageWin, "fetch", wrappedFetch);
         }
         const XHRProto = _pageWin.XMLHttpRequest?.prototype;
         if (XHRProto && !_wrappedFns.has(XHRProto)) {
@@ -303,45 +308,51 @@ function installChessComPuzzleHooks() {
             const ccXhrActive = new WeakMap();
             const origOpen = XHRProto.open;
             const origSend = XHRProto.send;
-            XHRProto.open = function (method, url) {
-                ccXhrUrls.set(this, String(url || ""));
-                return origOpen.apply(this, arguments);
-            };
-            XHRProto.send = function () {
-                const u = ccXhrUrls.get(this);
-                if (u && !CC_OWN_ENGINE_URL_RE.test(u) && !ccXhrActive.get(this)) {
-                    const isPzUrl = CC_PUZZLE_URL_RE.test(u);
-                    const isGqlUrl = !isPzUrl && isPuzzlePage() && CC_PUZZLE_GQL_RE.test(u);
-                    if (isPzUrl || isGqlUrl) {
-                        ccXhrActive.set(this, true);
-                        if (isPzUrl) _tempSolCache.inflightCount++;
-                        let settled = false;
-                        const done = () => {
-                            if (settled) return;
-                            settled = true;
-                            ccXhrActive.delete(this);
-                            if (isPzUrl) _tempSolCache.inflightCount = Math.max(0, _tempSolCache.inflightCount - 1);
-                        };
-                        this.addEventListener("load", () => {
-                            try {
-                                if (this.status >= 200 && this.status < 300 && (this.responseType === "" || this.responseType === "text" || this.responseType === undefined)) {
-                                    const ct = typeof this.getResponseHeader === "function" ? (this.getResponseHeader("content-type") || "") : "";
-                                    if (!ct || /json|text\/plain/i.test(ct)) {
-                                        const txt = typeof this.responseText === "string" ? this.responseText : "";
-                                        parseChessComPuzzleText(txt, u);
-                                    }
-                                }
-                            } catch (_) {}
-                            done();
-                        }, { once: true });
-                        this.addEventListener("error", done, { once: true });
-                        this.addEventListener("abort", done, { once: true });
-                        this.addEventListener("timeout", done, { once: true });
-                        this.addEventListener("loadend", done, { once: true });
-                    }
-                }
-                return origSend.apply(this, arguments);
-            };
+            if (typeof origOpen === "function") {
+                assignPageFn(XHRProto, "open", function (...args) {
+                    try { ccXhrUrls.set(this, String(args[1] || "")); } catch (_) {}
+                    return origOpen.call(this, ...args);
+                });
+            }
+            if (typeof origSend === "function") {
+                assignPageFn(XHRProto, "send", function (...args) {
+                    try {
+                        const u = ccXhrUrls.get(this);
+                        if (u && !CC_OWN_ENGINE_URL_RE.test(u) && !ccXhrActive.get(this)) {
+                            const isPzUrl = CC_PUZZLE_URL_RE.test(u);
+                            const isGqlUrl = !isPzUrl && isPuzzlePage() && CC_PUZZLE_GQL_RE.test(u);
+                            if (isPzUrl || isGqlUrl) {
+                                ccXhrActive.set(this, true);
+                                if (isPzUrl) _tempSolCache.inflightCount++;
+                                let settled = false;
+                                const done = () => {
+                                    if (settled) return;
+                                    settled = true;
+                                    ccXhrActive.delete(this);
+                                    if (isPzUrl) _tempSolCache.inflightCount = Math.max(0, _tempSolCache.inflightCount - 1);
+                                };
+                                this.addEventListener("load", () => {
+                                    try {
+                                        if (this.status >= 200 && this.status < 300 && (this.responseType === "" || this.responseType === "text" || this.responseType === undefined)) {
+                                            const ct = typeof this.getResponseHeader === "function" ? (this.getResponseHeader("content-type") || "") : "";
+                                            if (!ct || /json|text\/plain/i.test(ct)) {
+                                                const txt = typeof this.responseText === "string" ? this.responseText : "";
+                                                parseChessComPuzzleText(txt, u);
+                                            }
+                                        }
+                                    } catch (_) {}
+                                    done();
+                                }, { once: true });
+                                this.addEventListener("error", done, { once: true });
+                                this.addEventListener("abort", done, { once: true });
+                                this.addEventListener("timeout", done, { once: true });
+                                this.addEventListener("loadend", done, { once: true });
+                            }
+                        }
+                    } catch (_) {}
+                    return origSend.call(this, ...args);
+                });
+            }
         }
     } catch (_) {}
 }

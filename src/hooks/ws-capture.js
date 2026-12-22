@@ -1,5 +1,5 @@
 const { RT } = require("../core/runtime.js");
-const { _pageWin } = require("../core/config.js");
+const { _pageWin, assignPageFn, wrapPageCtor } = require("../core/config.js");
 const _lichessSolStore = RT.lichessSolStore;
 
 // --- WEBSOCKET CAPTURE FOR LIVE CHESSGROUND GAMES ---
@@ -62,16 +62,19 @@ function hookWsInstance(ws) {
             }
         }
     };
-    ws.addEventListener("message", (ev) => {
-        if (typeof ev.data !== "string" || !ev.data.startsWith("{")) return;
-        let msg;
-        try { msg = JSON.parse(ev.data); } catch (_) { return; }
-        if (msg.t === "b" && Array.isArray(msg.d)) {
-            for (const sub of msg.d) handleOne(sub);
-        } else {
-            handleOne(msg);
-        }
-    });
+    try {
+        ws.addEventListener("message", (ev) => {
+            try {
+                if (!ev || typeof ev.data !== "string" || !ev.data.startsWith("{")) return;
+                const msg = JSON.parse(ev.data);
+                if (msg.t === "b" && Array.isArray(msg.d)) {
+                    for (const sub of msg.d) handleOne(sub);
+                } else {
+                    handleOne(msg);
+                }
+            } catch (_) {}
+        });
+    } catch (_) {}
 }
 
 const _NativePresenceWS = (typeof WebSocket !== "undefined") ? WebSocket : _pageWin.WebSocket;
@@ -81,8 +84,7 @@ function installWsHooks() {
         const OrigWS = _pageWin.WebSocket;
         if (OrigWS && !_wsWrapped) {
             _wsWrapped = true;
-            const WrappedWS = function (url, protocols) {
-                const ws = protocols !== undefined ? new OrigWS(url, protocols) : new OrigWS(url);
+            const WrappedWS = wrapPageCtor(OrigWS, (ws, url) => {
                 const uStr = String(url || "");
                 if (!uStr.includes("chess-api.com") && !uStr.includes("stockfish.online") && !uStr.includes("workers.dev")) {
                     const isLichess = location.hostname.includes("lichess.org");
@@ -102,46 +104,48 @@ function installWsHooks() {
                         if (typeof RT.hookCcWsInstance === "function") RT.hookCcWsInstance(ws);
                     }
                 }
-                return ws;
-            };
-            WrappedWS.prototype = OrigWS.prototype;
-            Object.setPrototypeOf(WrappedWS, OrigWS);
-            _pageWin.WebSocket = WrappedWS;
+            });
+            if (WrappedWS) {
+                try { _pageWin.WebSocket = WrappedWS; } catch (_) {}
+            }
         }
-        const proto = _pageWin.WebSocket?.prototype || (typeof WebSocket !== "undefined" ? WebSocket.prototype : null);
+        const proto = OrigWS?.prototype || _pageWin.WebSocket?.prototype || (typeof WebSocket !== "undefined" ? WebSocket.prototype : null);
         if (proto && !_sendHooked) {
             _sendHooked = true;
             const origSend = proto.send;
-            proto.send = function (data) {
-                const url = String(this.url || "");
-                if (!url.includes("chess-api.com") && !url.includes("stockfish.online") && !url.includes("workers.dev")) {
-                    const isLichess = location.hostname.includes("lichess.org");
-                    if (isLichess && (url.includes("/play/") || url.includes("/game/"))) {
-                        if (_wsState.liveWs !== this && this.readyState === 1) {
-                            _wsState.liveWs = this;
-                            _wsState.liveUrl = url;
-                            _wsState.ack = 0;
-                            _wsState.lastMovesByPly = {};
-                            _wsState.lastFensByPly = {};
-                            _wsState.liveClock = null;
-                            _wsState.ended = false;
-                        }
-                        hookWsInstance(this);
-                        if (typeof data === "string" && data.startsWith("{")) {
-                            try {
-                                const j = JSON.parse(data);
-                                if (j.t === "move" && j.d) {
-                                    if (typeof j.d.a === "number") _wsState.ack = Math.max(_wsState.ack, j.d.a);
-                                    if (typeof j.d.u === "string") _wsState.lastClientMove = { uci: j.d.u, at: performance.now(), ws: this };
+            if (typeof origSend === "function") {
+                assignPageFn(proto, "send", function (...args) {
+                    const data = args[0];
+                    try {
+                        const url = String(this?.url || "");
+                        if (!url.includes("chess-api.com") && !url.includes("stockfish.online") && !url.includes("workers.dev")) {
+                            const isLichess = location.hostname.includes("lichess.org");
+                            if (isLichess && (url.includes("/play/") || url.includes("/game/"))) {
+                                if (_wsState.liveWs !== this && this.readyState === 1) {
+                                    _wsState.liveWs = this;
+                                    _wsState.liveUrl = url;
+                                    _wsState.ack = 0;
+                                    _wsState.lastMovesByPly = {};
+                                    _wsState.lastFensByPly = {};
+                                    _wsState.liveClock = null;
+                                    _wsState.ended = false;
                                 }
-                            } catch (_) {}
+                                hookWsInstance(this);
+                                if (typeof data === "string" && data.startsWith("{")) {
+                                    const j = JSON.parse(data);
+                                    if (j.t === "move" && j.d) {
+                                        if (typeof j.d.a === "number") _wsState.ack = Math.max(_wsState.ack, j.d.a);
+                                        if (typeof j.d.u === "string") _wsState.lastClientMove = { uci: j.d.u, at: performance.now(), ws: this };
+                                    }
+                                }
+                            } else if (!isLichess) {
+                                if (typeof RT.hookCcWsInstance === "function") RT.hookCcWsInstance(this);
+                            }
                         }
-                    } else if (!isLichess) {
-                        if (typeof RT.hookCcWsInstance === "function") RT.hookCcWsInstance(this);
-                    }
-                }
-                return origSend.apply(this, arguments);
-            };
+                    } catch (_) {}
+                    return origSend.call(this, ...args);
+                });
+            }
         }
     } catch (_) {}
 }

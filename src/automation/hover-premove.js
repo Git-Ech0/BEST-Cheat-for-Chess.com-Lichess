@@ -277,23 +277,19 @@ function watchCgPromoChoice(uci) {
     if (!uci || uci.length <= 4) return;
     const pMap = { q: "queen", r: "rook", b: "bishop", n: "knight" };
     const role = pMap[uci[4].toLowerCase()] || "queen";
-    const ME = _pageWin.MouseEvent || MouseEvent;
     let tries = 0;
     const pollPromo = () => {
         const choice = document.querySelector(`#promotion-choice piece.${role}, .promotion-choice piece.${role}`);
         if (choice) {
             const cr = choice.getBoundingClientRect();
             const cx = cr.left + cr.width / 2, cy = cr.top + cr.height / 2;
-            const mk = (tp, b) => {
-                const ev = new ME(tp, { bubbles: true, cancelable: true, composed: true, view: _pageWin, clientX: cx, clientY: cy, button: 0, buttons: b });
-                ev._sfSim = true;
-                return ev;
-            };
+            const mk = (tp, b) => SimCursor.createMouseEvent(tp, { bubbles: true, cancelable: true, composed: true, view: _pageWin, clientX: cx, clientY: cy, button: 0, buttons: b });
             RT.syntheticActive = true;
             try {
-                choice.dispatchEvent(mk("mousedown", 1));
-                choice.dispatchEvent(mk("mouseup", 0));
-                choice.dispatchEvent(mk("click", 0));
+                const md = mk("mousedown", 1), mu = mk("mouseup", 0), ck = mk("click", 0);
+                if (md) choice.dispatchEvent(md);
+                if (mu) choice.dispatchEvent(mu);
+                if (ck) choice.dispatchEvent(ck);
             } finally { RT.syntheticActive = false; }
             return;
         }
@@ -316,8 +312,6 @@ function dismissStaleCcPromo() {
 function watchCcPromoChoice(uci) {
     if (isCgSite()) return;
     const promoChar = (uci && uci.length > 4) ? uci[4].toLowerCase() : (PromoVisual.getRecommendedPromoChar() || "q");
-    const ME = _pageWin.MouseEvent || MouseEvent;
-    const PE = _pageWin.PointerEvent || PointerEvent;
     let tries = 0;
     let clickedOnce = false;
     const clickTarget = (target) => {
@@ -327,25 +321,16 @@ function watchCcPromoChoice(uci) {
         const init0 = { bubbles: true, cancelable: true, composed: true, view: _pageWin, clientX: cx, clientY: cy, button: 0, buttons: 0 };
         const init1 = { ...init0, buttons: 1 };
         try {
-            if (typeof PE === "function") {
-                const pd = new PE("pointerdown", { ...init1, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 });
-                pd._sfSim = true;
-                target.dispatchEvent(pd);
-            }
-            const md = new ME("mousedown", init1);
-            md._sfSim = true;
-            target.dispatchEvent(md);
-            if (typeof PE === "function") {
-                const pu = new PE("pointerup", { ...init0, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
-                pu._sfSim = true;
-                target.dispatchEvent(pu);
-            }
-            const mu = new ME("mouseup", init0);
-            mu._sfSim = true;
-            target.dispatchEvent(mu);
-            const ck = new ME("click", init0);
-            ck._sfSim = true;
-            target.dispatchEvent(ck);
+            const pd = SimCursor.createPointerEvent("pointerdown", { ...init1, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 });
+            if (pd) target.dispatchEvent(pd);
+            const md = SimCursor.createMouseEvent("mousedown", init1);
+            if (md) target.dispatchEvent(md);
+            const pu = SimCursor.createPointerEvent("pointerup", { ...init0, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
+            if (pu) target.dispatchEvent(pu);
+            const mu = SimCursor.createMouseEvent("mouseup", init0);
+            if (mu) target.dispatchEvent(mu);
+            const ck = SimCursor.createMouseEvent("click", init0);
+            if (ck) target.dispatchEvent(ck);
         } catch (_) {}
         return true;
     };
@@ -401,8 +386,6 @@ function findCcHitTarget(boardEl, pt, sq = "") {
 
 function dispatchRightClickEvent(boardEl, phase, pt, mods = {}, sqHint = "") {
     if (!boardEl || !pt) return;
-    const ME = _pageWin.MouseEvent || MouseEvent;
-    const PE = _pageWin.PointerEvent || PointerEvent;
     const isDown = phase === "down";
     const isMove = phase === "move";
     const btns = (isDown || isMove) ? 2 : 0;
@@ -413,28 +396,22 @@ function dispatchRightClickEvent(boardEl, phase, pt, mods = {}, sqHint = "") {
         if (isCgSite()) {
             const target = isDown ? boardEl : (_pageWin.document || document);
             const evName = isDown ? "mousedown" : (isMove ? "mousemove" : "mouseup");
-            const ev = new ME(evName, SimCursor.makeMouseInit(pt.x, pt.y, btns, true, extra));
-            ev._sfSim = true;
-            target.dispatchEvent(ev);
+            const ev = SimCursor.createMouseEvent(evName, SimCursor.makeMouseInit(pt.x, pt.y, btns, true, extra));
+            if (ev) target.dispatchEvent(ev);
             if (phase === "up") {
                 // Suppress any late right-click menu on the board
-                const ctxEv = new ME("contextmenu", SimCursor.makeMouseInit(pt.x, pt.y, 0, true, extra));
-                ctxEv._sfSim = true;
-                boardEl.dispatchEvent(ctxEv);
+                const ctxEv = SimCursor.createMouseEvent("contextmenu", SimCursor.makeMouseInit(pt.x, pt.y, 0, true, extra));
+                if (ctxEv) boardEl.dispatchEvent(ctxEv);
             }
         } else {
             const target = findCcHitTarget(boardEl, pt, sqHint);
             const init = SimCursor.makeMouseInit(pt.x, pt.y, btns, true, extra);
-            if (typeof PE === "function") {
-                const pName = isDown ? "pointerdown" : (isMove ? "pointermove" : "pointerup");
-                const pe = new PE(pName, { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
-                pe._sfSim = true;
-                target.dispatchEvent(pe);
-            }
+            const pName = isDown ? "pointerdown" : (isMove ? "pointermove" : "pointerup");
+            const pe = SimCursor.createPointerEvent(pName, { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
+            if (pe) target.dispatchEvent(pe);
             const mName = isDown ? "mousedown" : (isMove ? "mousemove" : "mouseup");
-            const me = new ME(mName, init);
-            me._sfSim = true;
-            target.dispatchEvent(me);
+            const me = SimCursor.createMouseEvent(mName, init);
+            if (me) target.dispatchEvent(me);
         }
     } catch (_) {} finally {
         RT.syntheticActive = false;
@@ -443,11 +420,9 @@ function dispatchRightClickEvent(boardEl, phase, pt, mods = {}, sqHint = "") {
 }
 
 function dispatchBoardHoverPress(boardEl, pt, fromSq = "", ptrOnly = false) {
-    const ME = _pageWin.MouseEvent || MouseEvent;
-    const PE = _pageWin.PointerEvent || PointerEvent;
     if (isCgSite()) {
-        const ev = new ME("mousedown", { bubbles: false, cancelable: true, composed: false, view: _pageWin, clientX: pt.x, clientY: pt.y, button: 0, buttons: 1 });
-        ev._sfSim = true;
+        const ev = SimCursor.createMouseEvent("mousedown", { bubbles: false, cancelable: true, composed: false, view: _pageWin, clientX: pt.x, clientY: pt.y, button: 0, buttons: 1 });
+        if (!ev) return;
         RT.syntheticActive = true;
         try { boardEl.dispatchEvent(ev); } finally { RT.syntheticActive = false; }
         return;
@@ -456,25 +431,19 @@ function dispatchBoardHoverPress(boardEl, pt, fromSq = "", ptrOnly = false) {
     RT.syntheticActive = true;
     try {
         const init = { ...SimCursor.makeMouseInit(pt.x, pt.y, 1, true), button: 0, buttons: 1 };
-        if (typeof PE === "function") {
-            const pe = new PE("pointerdown", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 });
-            pe._sfSim = true;
-            target.dispatchEvent(pe);
-        }
-        if (!ptrOnly || typeof PE !== "function") {
-            const me = new ME("mousedown", init);
-            me._sfSim = true;
-            target.dispatchEvent(me);
+        const pe = SimCursor.createPointerEvent("pointerdown", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 });
+        if (pe) target.dispatchEvent(pe);
+        if (!ptrOnly || !pe) {
+            const me = SimCursor.createMouseEvent("mousedown", init);
+            if (me) target.dispatchEvent(me);
         }
     } catch (_) {} finally { RT.syntheticActive = false; }
 }
 
 function dispatchBoardHoverMove(boardEl, pt, btns = 1, ptrOnly = false) {
-    const ME = _pageWin.MouseEvent || MouseEvent;
-    const PE = _pageWin.PointerEvent || PointerEvent;
     if (isCgSite()) {
-        const ev = new ME("mousemove", { bubbles: false, cancelable: true, composed: false, view: _pageWin, clientX: pt.x, clientY: pt.y, button: 0, buttons: btns });
-        ev._sfSim = true;
+        const ev = SimCursor.createMouseEvent("mousemove", { bubbles: false, cancelable: true, composed: false, view: _pageWin, clientX: pt.x, clientY: pt.y, button: 0, buttons: btns });
+        if (!ev) return;
         if (btns === 1 && Array.isArray(_cgDocMoves) && _cgDocMoves.length) {
             const pageDoc = _pageWin.document || document;
             RT.syntheticActive = true;
@@ -489,32 +458,27 @@ function dispatchBoardHoverMove(boardEl, pt, btns = 1, ptrOnly = false) {
     try {
         const tgt = findCcHitTarget(boardEl, pt, "");
         const init = { ...SimCursor.makeMouseInit(pt.x, pt.y, btns, true), button: 0, buttons: btns };
-        if (typeof PE === "function") {
-            const pe = new PE("pointermove", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
-            pe._sfSim = true;
-            tgt.dispatchEvent(pe);
-        }
-        if (!ptrOnly || typeof PE !== "function") {
-            const me = new ME("mousemove", init);
-            me._sfSim = true;
-            tgt.dispatchEvent(me);
+        const pe = SimCursor.createPointerEvent("pointermove", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
+        if (pe) tgt.dispatchEvent(pe);
+        if (!ptrOnly || !pe) {
+            const me = SimCursor.createMouseEvent("mousemove", init);
+            if (me) tgt.dispatchEvent(me);
         }
     } catch (_) {} finally { RT.syntheticActive = false; }
 }
 
 function dispatchBoardHoverRelease(boardEl, pt, uci = null, emitClick = false, sqHint = "", ptrOnly = false) {
-    const ME = _pageWin.MouseEvent || MouseEvent;
-    const PE = _pageWin.PointerEvent || PointerEvent;
     if (isCgSite()) {
-        const ev = new ME("mouseup", { bubbles: false, cancelable: true, composed: false, view: _pageWin, clientX: pt.x, clientY: pt.y, button: 0, buttons: 0 });
-        ev._sfSim = true;
-        if (Array.isArray(_cgDocUps) && _cgDocUps.length) {
-            const pageDoc = _pageWin.document || document;
-            RT.syntheticActive = true;
-            try { for (const fn of _cgDocUps.slice()) { try { fn.call(pageDoc, ev); } catch (_) {} } } finally { RT.syntheticActive = false; }
-        } else {
-            RT.syntheticActive = true;
-            try { (_pageWin.document || document).dispatchEvent(ev); } finally { RT.syntheticActive = false; }
+        const ev = SimCursor.createMouseEvent("mouseup", { bubbles: false, cancelable: true, composed: false, view: _pageWin, clientX: pt.x, clientY: pt.y, button: 0, buttons: 0 });
+        if (ev) {
+            if (Array.isArray(_cgDocUps) && _cgDocUps.length) {
+                const pageDoc = _pageWin.document || document;
+                RT.syntheticActive = true;
+                try { for (const fn of _cgDocUps.slice()) { try { fn.call(pageDoc, ev); } catch (_) {} } } finally { RT.syntheticActive = false; }
+            } else {
+                RT.syntheticActive = true;
+                try { (_pageWin.document || document).dispatchEvent(ev); } finally { RT.syntheticActive = false; }
+            }
         }
         if (uci) watchCgPromoChoice(uci);
         return;
@@ -523,19 +487,14 @@ function dispatchBoardHoverRelease(boardEl, pt, uci = null, emitClick = false, s
     try {
         const tgt = findCcHitTarget(boardEl, pt, sqHint);
         const init = { ...SimCursor.makeMouseInit(pt.x, pt.y, 0, true), button: 0, buttons: 0 };
-        if (typeof PE === "function") {
-            const pe = new PE("pointerup", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
-            pe._sfSim = true;
-            tgt.dispatchEvent(pe);
-        }
-        if (!ptrOnly || typeof PE !== "function") {
-            const me = new ME("mouseup", init);
-            me._sfSim = true;
-            tgt.dispatchEvent(me);
+        const pe = SimCursor.createPointerEvent("pointerup", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
+        if (pe) tgt.dispatchEvent(pe);
+        if (!ptrOnly || !pe) {
+            const me = SimCursor.createMouseEvent("mouseup", init);
+            if (me) tgt.dispatchEvent(me);
             if (emitClick) {
-                const ck = new ME("click", init);
-                ck._sfSim = true;
-                tgt.dispatchEvent(ck);
+                const ck = SimCursor.createMouseEvent("click", init);
+                if (ck) tgt.dispatchEvent(ck);
             }
         }
     } catch (_) {} finally { RT.syntheticActive = false; }

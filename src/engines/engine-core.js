@@ -1,7 +1,7 @@
 const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("./registry.js");
 const { state, settings } = require("../core/state.js");
-const { sfDbg, isMobileDevice, isHumanModeActive, getActiveDepth } = require("../core/config.js");
+const { sfDbg, isSafariOrWebKit, isMobileDevice, isHumanModeActive, getActiveDepth } = require("../core/config.js");
 const { getRawBoardFEN, sanitizeFEN } = require("../chess/board-fen.js");
 const openCache = (...args) => require("./cache-download.js").openCache(...args);
 const deleteCache = (...args) => require("./cache-download.js").deleteCache(...args);
@@ -103,15 +103,40 @@ function _xhrBlobResp(blobUrl) {
         } catch (err) { reject(err); }
     });
 }
+var _origXhrOpen = (typeof XMLHttpRequest === "function" && XMLHttpRequest.prototype) ? XMLHttpRequest.prototype.open : null;
+if (_origXhrOpen) {
+    XMLHttpRequest.prototype.open = function(method, url) {
+        try {
+            var uStrX = (typeof url === "string") ? url : String(url || "");
+            var baseX = uStrX.split(/[?#]/)[0];
+            if (baseX.slice(-5) === ".wasm" || (uStrX && uStrX.indexOf("://") === -1 && uStrX.indexOf("blob:") !== 0 && uStrX.indexOf("data:") !== 0)) {
+                var nextArgs = Array.prototype.slice.call(arguments);
+                nextArgs[1] = _wasmBlobUrl;
+                return _origXhrOpen.apply(this, nextArgs);
+            }
+        } catch (_) {}
+        return _origXhrOpen.apply(this, arguments);
+    };
+}
+function _fetchWasmWithFallback(targetUrl, opts) {
+    if (!_origFetch) return _xhrBlobResp(targetUrl);
+    return _origFetch(targetUrl, opts).then(function(r) {
+        var ct = (r && r.headers && r.headers.get) ? String(r.headers.get("content-type") || "").toLowerCase() : "";
+        if (!r || !r.ok || ct.indexOf("wasm") === -1) return _xhrBlobResp(targetUrl);
+        return r;
+    }).catch(function() {
+        return _xhrBlobResp(targetUrl);
+    });
+}
 self.fetch = function(url, opts) {
 var uStr = (typeof url === "string") ? url : (url && url.url ? url.url : "");
 var basePath = uStr.split(/[?#]/)[0];
 var isWasmBlobTarget = (basePath.slice(-5) === ".wasm" || uStr.indexOf("://") === -1);
 if (uStr.indexOf("blob:") === 0) {
-    return _origFetch ? _origFetch.apply(self, arguments).catch(function() { return _xhrBlobResp(uStr); }) : _xhrBlobResp(uStr);
+    return _fetchWasmWithFallback(uStr, opts);
 }
 if (isWasmBlobTarget) {
-    return _origFetch ? _origFetch(_wasmBlobUrl, opts).catch(function() { return _xhrBlobResp(_wasmBlobUrl); }) : _xhrBlobResp(_wasmBlobUrl);
+    return _fetchWasmWithFallback(_wasmBlobUrl, opts);
 }
 if (_origFetch) {
     return _origFetch.apply(self, arguments);
@@ -142,7 +167,9 @@ self.postMessage("worker_err:Unhandled Rejection: " + _fmtWorkerErr(ev));
     const workerBlobUrl = URL.createObjectURL(workerBlob);
     state._engineBlobUrls = [wasmBlobUrl, workerBlobUrl];
     sfDbg("LOCAL_WORKER_SPAWN", { format: "wasm", wasmBytes: wasmBytes.byteLength || wasmBytes.length || 0 });
-    return new Worker(workerBlobUrl + "#" + encodeURIComponent(wasmBlobUrl));
+    // WebKit/Safari 404s blob: URLs carrying a #fragment identifier.
+    const workerSrc = isSafariOrWebKit() ? workerBlobUrl : (workerBlobUrl + "#" + encodeURIComponent(wasmBlobUrl));
+    return new Worker(workerSrc);
 }
 
 function isWasmCspError(msg) {
@@ -232,7 +259,7 @@ function recoverLocalEngineCrash(errDetail) {
     }
     state._loadedModelId = "";
     state.engineLoadingInProgress = false;
-    const mobileWasmFail = Boolean(isMobileDevice() && /WebAssembly|wasm|CompileError|Load failed|fetch unavailable|Worker script error/i.test(String(errDetail || "")));
+    const mobileWasmFail = Boolean((isMobileDevice() || isSafariOrWebKit()) && /WebAssembly|wasm|CompileError|Load failed|fetch unavailable|Worker script error/i.test(String(errDetail || "")));
     if (isWasmCspError(errDetail) || mobileWasmFail) {
         state._wasmBlockedByCsp = true;
         const curM = getEngineById(settings.localModelId || "sf19_lite");

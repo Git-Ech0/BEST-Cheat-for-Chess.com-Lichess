@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.10.0 — 07-visuals.js
+// BEST Cheat for Chess.com & Lichess v17.10.1 — 07-visuals.js
 // Visual Overlays, Simulated Cursor, Tactical Pins, Ghost Board, PV & Eval Bar
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -481,6 +481,45 @@
                 };
             },
 
+            _constructSimEvent: (ctors, type, init) => {
+                const uniq = [];
+                for (const c of ctors) if (typeof c === "function" && !uniq.includes(c)) uniq.push(c);
+                if (!uniq.length) return null;
+                const safeInit = (init && typeof init === "object") ? init : {};
+                for (const Ctor of uniq) {
+                    try {
+                        const ev = new Ctor(type, safeInit);
+                        try { ev._sfSim = true; } catch (_) {}
+                        return ev;
+                    } catch (_) {}
+                }
+                // Safari/WebKit rejects cross-realm `view` on synthetic MouseEvent/PointerEvent.
+                const stripped = { ...safeInit };
+                delete stripped.view;
+                delete stripped.movementX;
+                delete stripped.movementY;
+                for (const Ctor of uniq) {
+                    try {
+                        const ev = new Ctor(type, stripped);
+                        try { ev._sfSim = true; } catch (_) {}
+                        return ev;
+                    } catch (_) {}
+                }
+                return null;
+            },
+
+            createMouseEvent: (type, init = {}) => SimCursor._constructSimEvent(
+                [_pageWin.MouseEvent, (typeof MouseEvent === "function" ? MouseEvent : null)],
+                type,
+                init
+            ),
+
+            createPointerEvent: (type, init = {}) => SimCursor._constructSimEvent(
+                [_pageWin.PointerEvent, (typeof PointerEvent === "function" ? PointerEvent : null)],
+                type,
+                init
+            ),
+
             cancelCoast: () => {
                 if (SimCursor._coastRaf) {
                     cancelAnimationFrame(SimCursor._coastRaf);
@@ -659,17 +698,13 @@
                 const boardEl = getActiveBoardEl();
                 if (!boardEl) return;
                 try {
-                    const ME = _pageWin.MouseEvent || MouseEvent;
-                    const PE = _pageWin.PointerEvent || PointerEvent;
                     const init = SimCursor.makeMouseInit(x, y, 0, true);
-                    if (typeof PE === "function" && !isCgSite()) {
-                        const pe = new PE("pointermove", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
-                        pe._sfSim = true;
-                        boardEl.dispatchEvent(pe);
+                    if (!isCgSite()) {
+                        const pe = SimCursor.createPointerEvent("pointermove", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
+                        if (pe) boardEl.dispatchEvent(pe);
                     }
-                    const ev = new ME("mousemove", init);
-                    ev._sfSim = true;
-                    boardEl.dispatchEvent(ev);
+                    const ev = SimCursor.createMouseEvent("mousemove", init);
+                    if (ev) boardEl.dispatchEvent(ev);
                 } catch (_) {}
             },
 
@@ -752,17 +787,13 @@
 
                 const fireHover = (x, y) => {
                     try {
-                        const ME = _pageWin.MouseEvent || MouseEvent;
-                        const PE = _pageWin.PointerEvent || PointerEvent;
                         const init = SimCursor.makeMouseInit(x, y, 0, true);
-                        if (typeof PE === "function" && !isCgSite()) {
-                            const pe = new PE("pointermove", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
-                            pe._sfSim = true;
-                            boardEl.dispatchEvent(pe);
+                        if (!isCgSite()) {
+                            const pe = SimCursor.createPointerEvent("pointermove", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
+                            if (pe) boardEl.dispatchEvent(pe);
                         }
-                        const ev = new ME("mousemove", init);
-                        ev._sfSim = true;
-                        boardEl.dispatchEvent(ev);
+                        const ev = SimCursor.createMouseEvent("mousemove", init);
+                        if (ev) boardEl.dispatchEvent(ev);
                     } catch (_) {}
                 };
 
@@ -1510,10 +1541,8 @@
 
                     const hoverToStart = (x, y) => {
                         try {
-                            const ME = _pageWin.MouseEvent || MouseEvent;
-                            const ev = new ME("mousemove", SimCursor.makeMouseInit(x, y, 0, true));
-                            ev._sfSim = true;
-                            boardEl.dispatchEvent(ev);
+                            const ev = SimCursor.createMouseEvent("mousemove", SimCursor.makeMouseInit(x, y, 0, true));
+                            if (ev) boardEl.dispatchEvent(ev);
                         } catch (_) {}
                     };
 
@@ -1692,18 +1721,15 @@
                 state._lastCuriosityAt = now;
                 const cur = SimCursor.getLivePt();
                 const tgt = { x: r.left + r.width * (0.28 + Math.random() * 0.44), y: r.top + r.height * 0.5 };
-                const ME = _pageWin.MouseEvent || MouseEvent;
                 const dist = Math.hypot(tgt.x - cur.x, tgt.y - cur.y);
                 const dur = SimCursor._clamp(190 + dist * 0.55, 220, 560);
                 dispatchCurvedMouseSteps(cur, tgt, dur, (x, y) => {
-                    const ev = new ME("mousemove", SimCursor.makeMouseInit(x, y, 0, true));
-                    ev._sfSim = true;
-                    el.dispatchEvent(ev);
+                    const ev = SimCursor.createMouseEvent("mousemove", SimCursor.makeMouseInit(x, y, 0, true));
+                    if (ev) el.dispatchEvent(ev);
                 }, () => {
                     try {
-                        const over = new ME("mouseover", SimCursor.makeMouseInit(tgt.x, tgt.y, 0, true));
-                        over._sfSim = true;
-                        el.dispatchEvent(over);
+                        const over = SimCursor.createMouseEvent("mouseover", SimCursor.makeMouseInit(tgt.x, tgt.y, 0, true));
+                        if (over) el.dispatchEvent(over);
                     } catch (_) {}
                     // Smoothly return toward idle board zone after a brief glance
                     setTimeout(() => {
@@ -1779,17 +1805,13 @@
                 const attGen = (SimCursor._attemptGen = (SimCursor._attemptGen || 0) + 1);
                 const fireHover = (x, y) => {
                     try {
-                        const ME = _pageWin.MouseEvent || MouseEvent;
-                        const PE = _pageWin.PointerEvent || PointerEvent;
                         const init = SimCursor.makeMouseInit(x, y, 0, true);
-                        if (typeof PE === "function" && !isCgSite()) {
-                            const pe = new PE("pointermove", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
-                            pe._sfSim = true;
-                            boardEl.dispatchEvent(pe);
+                        if (!isCgSite()) {
+                            const pe = SimCursor.createPointerEvent("pointermove", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
+                            if (pe) boardEl.dispatchEvent(pe);
                         }
-                        const ev = new ME("mousemove", init);
-                        ev._sfSim = true;
-                        boardEl.dispatchEvent(ev);
+                        const ev = SimCursor.createMouseEvent("mousemove", init);
+                        if (ev) boardEl.dispatchEvent(ev);
                     } catch (_) {}
                 };
 

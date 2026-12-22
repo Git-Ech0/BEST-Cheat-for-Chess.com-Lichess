@@ -1,5 +1,5 @@
 const { RT } = require("../core/runtime.js");
-const { _pageWin } = require("../core/config.js");
+const { _pageWin, assignPageFn } = require("../core/config.js");
 const { _wrappedFns } = require("./ws-capture.js");
 
 const _lichessSolStore = RT.lichessSolStore;
@@ -62,25 +62,28 @@ function installLichessPuzzleHooks() {
         const OrigFetch = _pageWin.fetch;
         if (OrigFetch && !_wrappedFns.has(OrigFetch)) {
             _wrappedFns.add(OrigFetch);
-            const wrappedFetch = function (input) {
-                const url = typeof input === "string" ? input : (input?.url || String(input || ""));
-                const p = OrigFetch.apply(_pageWin, arguments);
-                if (/\/(training|streak|storm|racer|puzzle|api\/puzzle)(\/|$|\?)/i.test(url)) {
-                    _lichessSolStore.inflightCount++;
-                    p.then((res) => {
-                        try {
-                            if (res && res.ok && typeof res.clone === "function") {
-                                return res.clone().json().then(pushPayload).catch(() => {});
-                            }
-                        } catch (_) {}
-                    }).catch(() => {}).finally(() => {
-                        _lichessSolStore.inflightCount = Math.max(0, _lichessSolStore.inflightCount - 1);
-                    });
-                }
+            const wrappedFetch = function (...args) {
+                const input = args[0];
+                const p = OrigFetch.call(this || _pageWin, ...args);
+                try {
+                    const url = typeof input === "string" ? input : (input?.url || String(input || ""));
+                    if (/\/(training|streak|storm|racer|puzzle|api\/puzzle)(\/|$|\?)/i.test(url)) {
+                        _lichessSolStore.inflightCount++;
+                        p.then((res) => {
+                            try {
+                                if (res && res.ok && typeof res.clone === "function") {
+                                    return res.clone().json().then(pushPayload).catch(() => {});
+                                }
+                            } catch (_) {}
+                        }).catch(() => {}).finally(() => {
+                            _lichessSolStore.inflightCount = Math.max(0, _lichessSolStore.inflightCount - 1);
+                        });
+                    }
+                } catch (_) {}
                 return p;
             };
             _wrappedFns.add(wrappedFetch);
-            _pageWin.fetch = wrappedFetch;
+            assignPageFn(_pageWin, "fetch", wrappedFetch);
         }
 
         const XHRProto = _pageWin.XMLHttpRequest?.prototype;
@@ -90,38 +93,44 @@ function installLichessPuzzleHooks() {
             const xhrActive = new WeakMap();
             const origOpen = XHRProto.open;
             const origSend = XHRProto.send;
-            XHRProto.open = function (method, url) {
-                xhrUrls.set(this, String(url || ""));
-                return origOpen.apply(this, arguments);
-            };
-            XHRProto.send = function () {
-                const u = xhrUrls.get(this);
-                if (u && /\/(training|streak|storm|racer|puzzle|api\/puzzle)(\/|$|\?)/i.test(u) && !xhrActive.get(this)) {
-                    xhrActive.set(this, true);
-                    _lichessSolStore.inflightCount++;
-                    let settled = false;
-                    const done = () => {
-                        if (settled) return;
-                        settled = true;
-                        xhrActive.delete(this);
-                        _lichessSolStore.inflightCount = Math.max(0, _lichessSolStore.inflightCount - 1);
-                    };
-                    const onLoad = () => {
-                        try {
-                            if (this.status >= 200 && this.status < 300 && typeof this.responseText === "string" && this.responseText.trim().startsWith("{")) {
-                                pushPayload(JSON.parse(this.responseText));
-                            }
-                        } catch (_) {}
-                        done();
-                    };
-                    this.addEventListener("load", onLoad, { once: true });
-                    this.addEventListener("error", done, { once: true });
-                    this.addEventListener("abort", done, { once: true });
-                    this.addEventListener("timeout", done, { once: true });
-                    this.addEventListener("loadend", done, { once: true });
-                }
-                return origSend.apply(this, arguments);
-            };
+            if (typeof origOpen === "function") {
+                assignPageFn(XHRProto, "open", function (...args) {
+                    try { xhrUrls.set(this, String(args[1] || "")); } catch (_) {}
+                    return origOpen.call(this, ...args);
+                });
+            }
+            if (typeof origSend === "function") {
+                assignPageFn(XHRProto, "send", function (...args) {
+                    try {
+                        const u = xhrUrls.get(this);
+                        if (u && /\/(training|streak|storm|racer|puzzle|api\/puzzle)(\/|$|\?)/i.test(u) && !xhrActive.get(this)) {
+                            xhrActive.set(this, true);
+                            _lichessSolStore.inflightCount++;
+                            let settled = false;
+                            const done = () => {
+                                if (settled) return;
+                                settled = true;
+                                xhrActive.delete(this);
+                                _lichessSolStore.inflightCount = Math.max(0, _lichessSolStore.inflightCount - 1);
+                            };
+                            const onLoad = () => {
+                                try {
+                                    if (this.status >= 200 && this.status < 300 && typeof this.responseText === "string" && this.responseText.trim().startsWith("{")) {
+                                        pushPayload(JSON.parse(this.responseText));
+                                    }
+                                } catch (_) {}
+                                done();
+                            };
+                            this.addEventListener("load", onLoad, { once: true });
+                            this.addEventListener("error", done, { once: true });
+                            this.addEventListener("abort", done, { once: true });
+                            this.addEventListener("timeout", done, { once: true });
+                            this.addEventListener("loadend", done, { once: true });
+                        }
+                    } catch (_) {}
+                    return origSend.call(this, ...args);
+                });
+            }
         }
     } catch (_) {}
 }

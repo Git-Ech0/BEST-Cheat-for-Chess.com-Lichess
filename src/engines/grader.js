@@ -1,6 +1,6 @@
 const { getEngineById } = require("./registry.js");
 const { state, settings } = require("../core/state.js");
-const { isCgSite, getNormalizedPath, isMobileDevice, isPuzzlePage, isSilentOn, getActiveGame } = require("../core/config.js");
+const { isCgSite, getNormalizedPath, isSafariOrWebKit, isMobileDevice, isPuzzlePage, isSilentOn, getActiveGame } = require("../core/config.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { _cgCache } = require("../chess/chessground-adapter.js");
@@ -228,20 +228,63 @@ self.postMessage("worker_err:" + _fmtWorkerErr(ev));
             const patchCode = `
 var _wasmBlobUrl = "${wasmBlobUrl}";
 var _origFetch = typeof self.fetch === "function" ? self.fetch : null;
-self.fetch = function(url, opts) {
-if (_origFetch) {
-    var uStr = (typeof url === "string") ? url : (url && url.url ? url.url : "");
-    if (uStr.indexOf("blob:") === 0) return _origFetch.apply(self, arguments);
-    var basePath = uStr.split(/[?#]/)[0];
-    if (basePath.slice(-5) === ".wasm" || uStr.indexOf("://") === -1) return _origFetch(_wasmBlobUrl, opts);
-    return _origFetch.apply(self, arguments);
+function _xhrBlobResp(blobUrl) {
+    return new Promise(function(resolve, reject) {
+        try {
+            var x = new XMLHttpRequest();
+            x.open("GET", blobUrl, true);
+            x.responseType = "arraybuffer";
+            x.onload = function() {
+                if ((x.status === 200 || x.status === 0) && x.response) {
+                    resolve(new Response(x.response, { status: 200, headers: { "Content-Type": "application/wasm" } }));
+                } else {
+                    reject(new Error("Blob WASM HTTP " + x.status));
+                }
+            };
+            x.onerror = function() { reject(new Error("Blob WASM XHR failed")); };
+            x.send();
+        } catch (err) { reject(err); }
+    });
 }
+var _origXhrOpen = (typeof XMLHttpRequest === "function" && XMLHttpRequest.prototype) ? XMLHttpRequest.prototype.open : null;
+if (_origXhrOpen) {
+    XMLHttpRequest.prototype.open = function(method, url) {
+        try {
+            var uStrX = (typeof url === "string") ? url : String(url || "");
+            var baseX = uStrX.split(/[?#]/)[0];
+            if (baseX.slice(-5) === ".wasm" || (uStrX && uStrX.indexOf("://") === -1 && uStrX.indexOf("blob:") !== 0 && uStrX.indexOf("data:") !== 0)) {
+                var nextArgs = Array.prototype.slice.call(arguments);
+                nextArgs[1] = _wasmBlobUrl;
+                return _origXhrOpen.apply(this, nextArgs);
+            }
+        } catch (_) {}
+        return _origXhrOpen.apply(this, arguments);
+    };
+}
+function _fetchWasmWithFallback(targetUrl, opts) {
+    if (!_origFetch) return _xhrBlobResp(targetUrl);
+    return _origFetch(targetUrl, opts).then(function(r) {
+        var ct = (r && r.headers && r.headers.get) ? String(r.headers.get("content-type") || "").toLowerCase() : "";
+        if (!r || !r.ok || ct.indexOf("wasm") === -1) return _xhrBlobResp(targetUrl);
+        return r;
+    }).catch(function() {
+        return _xhrBlobResp(targetUrl);
+    });
+}
+self.fetch = function(url, opts) {
+var uStr = (typeof url === "string") ? url : (url && url.url ? url.url : "");
+var basePath = uStr.split(/[?#]/)[0];
+var isWasmBlobTarget = (basePath.slice(-5) === ".wasm" || uStr.indexOf("://") === -1);
+if (uStr.indexOf("blob:") === 0) return _fetchWasmWithFallback(uStr, opts);
+if (isWasmBlobTarget) return _fetchWasmWithFallback(_wasmBlobUrl, opts);
+if (_origFetch) return _origFetch.apply(self, arguments);
 return Promise.reject(new Error("fetch unavailable"));
 };
 ${errHook}`;
             const workerBlobUrl = URL.createObjectURL(new Blob([patchCode + "\n" + jsCode], { type: "application/javascript" }));
             state.graderBlobUrls = [wasmBlobUrl, workerBlobUrl];
-            const w = new Worker(workerBlobUrl + "#" + encodeURIComponent(wasmBlobUrl));
+            const workerSrc = isSafariOrWebKit() ? workerBlobUrl : (workerBlobUrl + "#" + encodeURIComponent(wasmBlobUrl));
+            const w = new Worker(workerSrc);
             w.onmessage = handleGraderMessage;
             w.onerror = (err) => {
                 clearGraderInitTimer();

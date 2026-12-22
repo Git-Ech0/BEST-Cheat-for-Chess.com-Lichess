@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.10.0 — 08-engines.js
+// BEST Cheat for Chess.com & Lichess v17.10.1 — 08-engines.js
 // WASM/ASM Engine Core, IndexedDB Downloader, Maia-3 ONNX Runtime & SF19 Grader
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -14,7 +14,7 @@
         const { RT } = require("core/runtime.js");
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { sfDbg, isMobileDevice, isHumanModeActive, getActiveDepth } = require("core/config.js");
+        const { sfDbg, isSafariOrWebKit, isMobileDevice, isHumanModeActive, getActiveDepth } = require("core/config.js");
         const { getRawBoardFEN, sanitizeFEN } = require("chess/board-fen.js");
         const openCache = (...args) => require("engines/cache-download.js").openCache(...args);
         const deleteCache = (...args) => require("engines/cache-download.js").deleteCache(...args);
@@ -116,15 +116,40 @@
                 } catch (err) { reject(err); }
             });
         }
+        var _origXhrOpen = (typeof XMLHttpRequest === "function" && XMLHttpRequest.prototype) ? XMLHttpRequest.prototype.open : null;
+        if (_origXhrOpen) {
+            XMLHttpRequest.prototype.open = function(method, url) {
+                try {
+                    var uStrX = (typeof url === "string") ? url : String(url || "");
+                    var baseX = uStrX.split(/[?#]/)[0];
+                    if (baseX.slice(-5) === ".wasm" || (uStrX && uStrX.indexOf("://") === -1 && uStrX.indexOf("blob:") !== 0 && uStrX.indexOf("data:") !== 0)) {
+                        var nextArgs = Array.prototype.slice.call(arguments);
+                        nextArgs[1] = _wasmBlobUrl;
+                        return _origXhrOpen.apply(this, nextArgs);
+                    }
+                } catch (_) {}
+                return _origXhrOpen.apply(this, arguments);
+            };
+        }
+        function _fetchWasmWithFallback(targetUrl, opts) {
+            if (!_origFetch) return _xhrBlobResp(targetUrl);
+            return _origFetch(targetUrl, opts).then(function(r) {
+                var ct = (r && r.headers && r.headers.get) ? String(r.headers.get("content-type") || "").toLowerCase() : "";
+                if (!r || !r.ok || ct.indexOf("wasm") === -1) return _xhrBlobResp(targetUrl);
+                return r;
+            }).catch(function() {
+                return _xhrBlobResp(targetUrl);
+            });
+        }
         self.fetch = function(url, opts) {
         var uStr = (typeof url === "string") ? url : (url && url.url ? url.url : "");
         var basePath = uStr.split(/[?#]/)[0];
         var isWasmBlobTarget = (basePath.slice(-5) === ".wasm" || uStr.indexOf("://") === -1);
         if (uStr.indexOf("blob:") === 0) {
-            return _origFetch ? _origFetch.apply(self, arguments).catch(function() { return _xhrBlobResp(uStr); }) : _xhrBlobResp(uStr);
+            return _fetchWasmWithFallback(uStr, opts);
         }
         if (isWasmBlobTarget) {
-            return _origFetch ? _origFetch(_wasmBlobUrl, opts).catch(function() { return _xhrBlobResp(_wasmBlobUrl); }) : _xhrBlobResp(_wasmBlobUrl);
+            return _fetchWasmWithFallback(_wasmBlobUrl, opts);
         }
         if (_origFetch) {
             return _origFetch.apply(self, arguments);
@@ -155,7 +180,9 @@
             const workerBlobUrl = URL.createObjectURL(workerBlob);
             state._engineBlobUrls = [wasmBlobUrl, workerBlobUrl];
             sfDbg("LOCAL_WORKER_SPAWN", { format: "wasm", wasmBytes: wasmBytes.byteLength || wasmBytes.length || 0 });
-            return new Worker(workerBlobUrl + "#" + encodeURIComponent(wasmBlobUrl));
+            // WebKit/Safari 404s blob: URLs carrying a #fragment identifier.
+            const workerSrc = isSafariOrWebKit() ? workerBlobUrl : (workerBlobUrl + "#" + encodeURIComponent(wasmBlobUrl));
+            return new Worker(workerSrc);
         }
 
         function isWasmCspError(msg) {
@@ -245,7 +272,7 @@
             }
             state._loadedModelId = "";
             state.engineLoadingInProgress = false;
-            const mobileWasmFail = Boolean(isMobileDevice() && /WebAssembly|wasm|CompileError|Load failed|fetch unavailable|Worker script error/i.test(String(errDetail || "")));
+            const mobileWasmFail = Boolean((isMobileDevice() || isSafariOrWebKit()) && /WebAssembly|wasm|CompileError|Load failed|fetch unavailable|Worker script error/i.test(String(errDetail || "")));
             if (isWasmCspError(errDetail) || mobileWasmFail) {
                 state._wasmBlockedByCsp = true;
                 const curM = getEngineById(settings.localModelId || "sf19_lite");
@@ -410,6 +437,10 @@
                 }
             };
             try {
+                if (typeof indexedDB === "undefined" || !indexedDB?.open) {
+                    flush(new Error("IndexedDB unavailable"), null);
+                    return;
+                }
                 const dbReq = indexedDB.open("sfEngineCache", 4);
                 dbReq.onupgradeneeded = (e) => {
                     const db = e.target.result;
@@ -471,12 +502,20 @@
             invalidateStorageCache();
             try {
                 const tx = db.transaction("engines", "readwrite");
+                tx.onerror = () => {
+                    try { console.warn("[BestChess] IndexedDB write failed for", key, tx.error?.name || tx.error || ""); } catch (_) {}
+                };
+                tx.onabort = () => {
+                    try { console.warn("[BestChess] IndexedDB write aborted for", key, tx.error?.name || tx.error || ""); } catch (_) {}
+                };
                 const store = tx.objectStore("engines");
                 store.put(data, key);
                 if (isMetaTrackedKey(key)) {
                     store.put(buildCacheMeta(key, data), CACHE_META_PREFIX + key);
                 }
-            } catch (e) {}
+            } catch (e) {
+                try { console.warn("[BestChess] IndexedDB write error for", key, e?.message || e); } catch (_) {}
+            }
         }
 
         function deleteCache(db, key, cb) {
@@ -2478,7 +2517,28 @@
             }));
         }
         if (url.startsWith("blob:") || url.startsWith("data:")) {
-            return _origFetch(input, init);
+            const _xhrFallback = () => new Promise((resolve, reject) => {
+                try {
+                    const x = new XMLHttpRequest();
+                    x.open("GET", url, true);
+                    x.responseType = "arraybuffer";
+                    x.onload = () => {
+                        if ((x.status === 200 || x.status === 0) && x.response) {
+                            resolve(new Response(x.response, { status: 200, headers: { "Content-Type": url.includes(".wasm") ? "application/wasm" : "application/octet-stream" } }));
+                        } else reject(new Error("Blob fetch HTTP " + x.status));
+                    };
+                    x.onerror = () => reject(new Error("Blob XHR failed"));
+                    x.send();
+                } catch (err) { reject(err); }
+            });
+            return _origFetch(input, init).then((r) => {
+                if (!r || !r.ok) return _xhrFallback();
+                if (url.includes(".wasm")) {
+                    const ct = String(r.headers?.get?.("content-type") || "").toLowerCase();
+                    if (!ct.includes("wasm")) return _xhrFallback();
+                }
+                return r;
+            }).catch(_xhrFallback);
         }
         return new Promise((resolve, reject) => {
             const id = ++_gmSeq;
@@ -2773,7 +2833,7 @@
     __BC.define("engines/grader.js", function (module, exports, require) {
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { isCgSite, getNormalizedPath, isMobileDevice, isPuzzlePage, isSilentOn, getActiveGame } = require("core/config.js");
+        const { isCgSite, getNormalizedPath, isSafariOrWebKit, isMobileDevice, isPuzzlePage, isSilentOn, getActiveGame } = require("core/config.js");
         const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
         const { _cgCache } = require("chess/chessground-adapter.js");
@@ -3001,20 +3061,63 @@
                     const patchCode = `
         var _wasmBlobUrl = "${wasmBlobUrl}";
         var _origFetch = typeof self.fetch === "function" ? self.fetch : null;
-        self.fetch = function(url, opts) {
-        if (_origFetch) {
-            var uStr = (typeof url === "string") ? url : (url && url.url ? url.url : "");
-            if (uStr.indexOf("blob:") === 0) return _origFetch.apply(self, arguments);
-            var basePath = uStr.split(/[?#]/)[0];
-            if (basePath.slice(-5) === ".wasm" || uStr.indexOf("://") === -1) return _origFetch(_wasmBlobUrl, opts);
-            return _origFetch.apply(self, arguments);
+        function _xhrBlobResp(blobUrl) {
+            return new Promise(function(resolve, reject) {
+                try {
+                    var x = new XMLHttpRequest();
+                    x.open("GET", blobUrl, true);
+                    x.responseType = "arraybuffer";
+                    x.onload = function() {
+                        if ((x.status === 200 || x.status === 0) && x.response) {
+                            resolve(new Response(x.response, { status: 200, headers: { "Content-Type": "application/wasm" } }));
+                        } else {
+                            reject(new Error("Blob WASM HTTP " + x.status));
+                        }
+                    };
+                    x.onerror = function() { reject(new Error("Blob WASM XHR failed")); };
+                    x.send();
+                } catch (err) { reject(err); }
+            });
         }
+        var _origXhrOpen = (typeof XMLHttpRequest === "function" && XMLHttpRequest.prototype) ? XMLHttpRequest.prototype.open : null;
+        if (_origXhrOpen) {
+            XMLHttpRequest.prototype.open = function(method, url) {
+                try {
+                    var uStrX = (typeof url === "string") ? url : String(url || "");
+                    var baseX = uStrX.split(/[?#]/)[0];
+                    if (baseX.slice(-5) === ".wasm" || (uStrX && uStrX.indexOf("://") === -1 && uStrX.indexOf("blob:") !== 0 && uStrX.indexOf("data:") !== 0)) {
+                        var nextArgs = Array.prototype.slice.call(arguments);
+                        nextArgs[1] = _wasmBlobUrl;
+                        return _origXhrOpen.apply(this, nextArgs);
+                    }
+                } catch (_) {}
+                return _origXhrOpen.apply(this, arguments);
+            };
+        }
+        function _fetchWasmWithFallback(targetUrl, opts) {
+            if (!_origFetch) return _xhrBlobResp(targetUrl);
+            return _origFetch(targetUrl, opts).then(function(r) {
+                var ct = (r && r.headers && r.headers.get) ? String(r.headers.get("content-type") || "").toLowerCase() : "";
+                if (!r || !r.ok || ct.indexOf("wasm") === -1) return _xhrBlobResp(targetUrl);
+                return r;
+            }).catch(function() {
+                return _xhrBlobResp(targetUrl);
+            });
+        }
+        self.fetch = function(url, opts) {
+        var uStr = (typeof url === "string") ? url : (url && url.url ? url.url : "");
+        var basePath = uStr.split(/[?#]/)[0];
+        var isWasmBlobTarget = (basePath.slice(-5) === ".wasm" || uStr.indexOf("://") === -1);
+        if (uStr.indexOf("blob:") === 0) return _fetchWasmWithFallback(uStr, opts);
+        if (isWasmBlobTarget) return _fetchWasmWithFallback(_wasmBlobUrl, opts);
+        if (_origFetch) return _origFetch.apply(self, arguments);
         return Promise.reject(new Error("fetch unavailable"));
         };
         ${errHook}`;
                     const workerBlobUrl = URL.createObjectURL(new Blob([patchCode + "\n" + jsCode], { type: "application/javascript" }));
                     state.graderBlobUrls = [wasmBlobUrl, workerBlobUrl];
-                    const w = new Worker(workerBlobUrl + "#" + encodeURIComponent(wasmBlobUrl));
+                    const workerSrc = isSafariOrWebKit() ? workerBlobUrl : (workerBlobUrl + "#" + encodeURIComponent(wasmBlobUrl));
+                    const w = new Worker(workerSrc);
                     w.onmessage = handleGraderMessage;
                     w.onerror = (err) => {
                         clearGraderInitTimer();

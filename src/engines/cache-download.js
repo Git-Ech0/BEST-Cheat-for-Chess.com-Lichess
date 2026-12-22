@@ -67,6 +67,10 @@ function openCache(cb) {
         }
     };
     try {
+        if (typeof indexedDB === "undefined" || !indexedDB?.open) {
+            flush(new Error("IndexedDB unavailable"), null);
+            return;
+        }
         const dbReq = indexedDB.open("sfEngineCache", 4);
         dbReq.onupgradeneeded = (e) => {
             const db = e.target.result;
@@ -128,12 +132,20 @@ function writeCache(db, key, data) {
     invalidateStorageCache();
     try {
         const tx = db.transaction("engines", "readwrite");
+        tx.onerror = () => {
+            try { console.warn("[BestChess] IndexedDB write failed for", key, tx.error?.name || tx.error || ""); } catch (_) {}
+        };
+        tx.onabort = () => {
+            try { console.warn("[BestChess] IndexedDB write aborted for", key, tx.error?.name || tx.error || ""); } catch (_) {}
+        };
         const store = tx.objectStore("engines");
         store.put(data, key);
         if (isMetaTrackedKey(key)) {
             store.put(buildCacheMeta(key, data), CACHE_META_PREFIX + key);
         }
-    } catch (e) {}
+    } catch (e) {
+        try { console.warn("[BestChess] IndexedDB write error for", key, e?.message || e); } catch (_) {}
+    }
 }
 
 function deleteCache(db, key, cb) {

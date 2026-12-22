@@ -1,5 +1,5 @@
 const { RT } = require("../core/runtime.js");
-const { _pageWin } = require("../core/config.js");
+const { _pageWin, isXraySandbox, exportPageFn, assignPageFn } = require("../core/config.js");
 const { _cgDocMoves, _cgDocUps, _cgDocTouchMoves, _cgDocTouchEnds } = require("./ws-capture.js");
 
 let _rafShimmed = false;
@@ -34,33 +34,41 @@ function installSyntheticTrustHook() {
                     try { entry.cb(ts); } catch (_) {}
                 }
             };
-            _pageWin.requestAnimationFrame = function (cb) {
-                if (typeof cb !== "function") return origRAF(cb);
-                if (document.hidden) {
-                    const id = ++seqId;
-                    scheduleBgRaf(id, cb);
-                    return id;
-                }
-                let id = 0;
-                let done = false;
-                id = origRAF((ts) => {
-                    done = true;
-                    fgRafs.delete(id);
-                    cb(ts);
-                });
-                if (!done) fgRafs.set(id, cb);
-                return id;
-            };
-            if (origCAF) {
-                _pageWin.cancelAnimationFrame = function (id) {
-                    if (bgTimers.has(id)) {
-                        clearTimeout(bgTimers.get(id).tid);
-                        bgTimers.delete(id);
-                        return;
+            const xray = isXraySandbox();
+            assignPageFn(_pageWin, "requestAnimationFrame", function (cb) {
+                try {
+                    if (typeof cb !== "function") return origRAF(cb);
+                    if (document.hidden) {
+                        const id = ++seqId;
+                        scheduleBgRaf(id, cb);
+                        return id;
                     }
-                    fgRafs.delete(id);
+                    if (xray) return origRAF(cb);
+                    let id = 0;
+                    let done = false;
+                    id = origRAF((ts) => {
+                        done = true;
+                        fgRafs.delete(id);
+                        cb(ts);
+                    });
+                    if (!done) fgRafs.set(id, cb);
+                    return id;
+                } catch (_) {
+                    return origRAF(cb);
+                }
+            });
+            if (origCAF) {
+                assignPageFn(_pageWin, "cancelAnimationFrame", function (id) {
+                    try {
+                        if (bgTimers.has(id)) {
+                            clearTimeout(bgTimers.get(id).tid);
+                            bgTimers.delete(id);
+                            return;
+                        }
+                        fgRafs.delete(id);
+                    } catch (_) {}
                     return origCAF(id);
-                };
+                });
             }
             document.addEventListener("visibilitychange", () => {
                 if (document.hidden && fgRafs.size) {
@@ -79,16 +87,16 @@ function installSyntheticTrustHook() {
             const origSetCap = elProto.setPointerCapture;
             const origRelCap = elProto.releasePointerCapture;
             if (typeof origSetCap === "function") {
-                elProto.setPointerCapture = function (pid) {
+                assignPageFn(elProto, "setPointerCapture", function (pid) {
                     if (RT.syntheticActive) { try { return origSetCap.call(this, pid); } catch (_) { return; } }
                     return origSetCap.call(this, pid);
-                };
+                });
             }
             if (typeof origRelCap === "function") {
-                elProto.releasePointerCapture = function (pid) {
+                assignPageFn(elProto, "releasePointerCapture", function (pid) {
                     if (RT.syntheticActive) { try { return origRelCap.call(this, pid); } catch (_) { return; } }
                     return origRelCap.call(this, pid);
-                };
+                });
             }
         }
         const proto = _pageWin.EventTarget?.prototype;
@@ -111,56 +119,92 @@ function installSyntheticTrustHook() {
             const i = arr.indexOf(fn);
             if (i !== -1) arr.splice(i, 1);
         };
-        proto.addEventListener = function (type, listener, options) {
-            const isFn = typeof listener === "function";
-            const isObj = Boolean(listener && typeof listener.handleEvent === "function");
-            const isOwnUi = isOwnUiTarget(this, listener);
-            if ((isFn || isObj) && ptrTypes.has(type) && !isOwnUi) {
-                if (isLichessHost && !RT.syntheticRightDrag && this?.tagName === "CG-BOARD" && (type === "mousedown" || type === "touchstart" || type === "pointerdown")) {
-                    cgBindUntil = performance.now() + 80;
+        const xray = isXraySandbox();
+        const makeEventProxy = (ev) => {
+            const getter = function (t, p) {
+                if (p === "isTrusted") return true;
+                const v = Reflect.get(t, p, t);
+                return typeof v === "function" ? v.bind(t) : v;
+            };
+            if (xray) {
+                if (typeof cloneInto === "function" && typeof exportFunction === "function") {
+                    const handler = cloneInto({}, _pageWin);
+                    exportFunction(getter, handler, { defineAs: "get" });
+                    return new PageProxy(ev, handler);
                 }
-                const isOnce = Boolean(options && typeof options === "object" && options.once);
-                let wrapped = isOnce ? null : wrapMap.get(listener);
-                if (!wrapped) {
-                    wrapped = function (ev) {
-                        if (isOnce) dropCgDocListener(type, wrapped);
-                        const invoke = (arg) => isFn ? listener.call(this, arg) : listener.handleEvent(arg);
-                        if (RT.syntheticActive && ev && !ev.isTrusted) {
-                            try {
-                                const prox = new PageProxy(ev, {
-                                    get(t, p) {
-                                        if (p === "isTrusted") return true;
-                                        const v = Reflect.get(t, p, t);
-                                        return typeof v === "function" ? v.bind(t) : v;
-                                    }
-                                });
-                                return invoke(prox);
-                            } catch (_) {
-                                return invoke(ev);
+                return ev;
+            }
+            return new PageProxy(ev, { get: getter });
+        };
+        assignPageFn(proto, "addEventListener", function (...args) {
+            const type = args[0];
+            const listener = args[1];
+            const options = args[2];
+            try {
+                const isFn = typeof listener === "function";
+                const isObj = Boolean(listener && typeof listener.handleEvent === "function");
+                const isOwnUi = isOwnUiTarget(this, listener);
+                if ((isFn || isObj) && ptrTypes.has(type) && !isOwnUi) {
+                    if (isLichessHost && !RT.syntheticRightDrag && this?.tagName === "CG-BOARD" && (type === "mousedown" || type === "touchstart" || type === "pointerdown")) {
+                        cgBindUntil = performance.now() + 80;
+                    }
+                    const isOnce = Boolean(options && typeof options === "object" && options.once);
+                    let wrapped = isOnce ? null : wrapMap.get(listener);
+                    if (!wrapped) {
+                        const rawWrapped = function (ev) {
+                            if (isOnce) dropCgDocListener(type, wrapped);
+                            const invoke = (arg) => isFn ? listener.call(this, arg) : listener.handleEvent(arg);
+                            if (RT.syntheticActive && ev && !ev.isTrusted) {
+                                try {
+                                    return invoke(makeEventProxy(ev));
+                                } catch (_) {
+                                    return invoke(ev);
+                                }
                             }
+                            return invoke(ev);
+                        };
+                        if (xray) {
+                            const expWrap = exportPageFn(rawWrapped, _pageWin);
+                            if (!expWrap) return origAdd.call(this, ...args);
+                            wrapped = expWrap;
+                        } else {
+                            wrapped = rawWrapped;
                         }
-                        return invoke(ev);
-                    };
-                    if (!isOnce) wrapMap.set(listener, wrapped);
+                        if (!isOnce) wrapMap.set(listener, wrapped);
+                    }
+                    if ((this === _pageWin.document || this === document) && !RT.syntheticRightDrag && performance.now() <= cgBindUntil) {
+                        if (type === "mousemove" && !_cgDocMoves.includes(wrapped)) _cgDocMoves.push(wrapped);
+                        if (type === "mouseup" && !_cgDocUps.includes(wrapped)) _cgDocUps.push(wrapped);
+                        if (type === "touchmove" && !_cgDocTouchMoves.includes(wrapped)) _cgDocTouchMoves.push(wrapped);
+                        if (type === "touchend" && !_cgDocTouchEnds.includes(wrapped)) _cgDocTouchEnds.push(wrapped);
+                    }
+                    try {
+                        const nextArgs = args.slice();
+                        nextArgs[1] = wrapped;
+                        return origAdd.call(this, ...nextArgs);
+                    } catch (_) {
+                        return origAdd.call(this, ...args);
+                    }
                 }
-                if ((this === _pageWin.document || this === document) && !RT.syntheticRightDrag && performance.now() <= cgBindUntil) {
-                    if (type === "mousemove" && !_cgDocMoves.includes(wrapped)) _cgDocMoves.push(wrapped);
-                    if (type === "mouseup" && !_cgDocUps.includes(wrapped)) _cgDocUps.push(wrapped);
-                    if (type === "touchmove" && !_cgDocTouchMoves.includes(wrapped)) _cgDocTouchMoves.push(wrapped);
-                    if (type === "touchend" && !_cgDocTouchEnds.includes(wrapped)) _cgDocTouchEnds.push(wrapped);
+            } catch (_) {}
+            return origAdd.call(this, ...args);
+        });
+        assignPageFn(proto, "removeEventListener", function (...args) {
+            const type = args[0];
+            const listener = args[1];
+            try {
+                const isOwnUi = isOwnUiTarget(this, listener);
+                const wrapped = (!isOwnUi && listener && (typeof listener === "function" || typeof listener === "object")) ? (wrapMap.get(listener) || listener) : listener;
+                if (this === _pageWin.document || this === document) {
+                    dropCgDocListener(type, wrapped);
                 }
-                return origAdd.call(this, type, wrapped, options);
+                const nextArgs = args.slice();
+                nextArgs[1] = wrapped;
+                return origRem.call(this, ...nextArgs);
+            } catch (_) {
+                return origRem.call(this, ...args);
             }
-            return origAdd.call(this, type, listener, options);
-        };
-        proto.removeEventListener = function (type, listener, options) {
-            const isOwnUi = isOwnUiTarget(this, listener);
-            const wrapped = (!isOwnUi && listener && (typeof listener === "function" || typeof listener === "object")) ? (wrapMap.get(listener) || listener) : listener;
-            if (this === _pageWin.document || this === document) {
-                dropCgDocListener(type, wrapped);
-            }
-            return origRem.call(this, type, wrapped, options);
-        };
+        });
     } catch (_) {}
 }
 

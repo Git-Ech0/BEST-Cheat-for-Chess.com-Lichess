@@ -568,7 +568,28 @@ if ((url === "__ort_wasm_bin__" || (url.includes("ort-wasm") && url.endsWith(".w
     }));
 }
 if (url.startsWith("blob:") || url.startsWith("data:")) {
-    return _origFetch(input, init);
+    const _xhrFallback = () => new Promise((resolve, reject) => {
+        try {
+            const x = new XMLHttpRequest();
+            x.open("GET", url, true);
+            x.responseType = "arraybuffer";
+            x.onload = () => {
+                if ((x.status === 200 || x.status === 0) && x.response) {
+                    resolve(new Response(x.response, { status: 200, headers: { "Content-Type": url.includes(".wasm") ? "application/wasm" : "application/octet-stream" } }));
+                } else reject(new Error("Blob fetch HTTP " + x.status));
+            };
+            x.onerror = () => reject(new Error("Blob XHR failed"));
+            x.send();
+        } catch (err) { reject(err); }
+    });
+    return _origFetch(input, init).then((r) => {
+        if (!r || !r.ok) return _xhrFallback();
+        if (url.includes(".wasm")) {
+            const ct = String(r.headers?.get?.("content-type") || "").toLowerCase();
+            if (!ct.includes("wasm")) return _xhrFallback();
+        }
+        return r;
+    }).catch(_xhrFallback);
 }
 return new Promise((resolve, reject) => {
     const id = ++_gmSeq;

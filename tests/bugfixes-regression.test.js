@@ -1068,3 +1068,103 @@ test("Collapsible subpanels hide option cards without turning features off and m
   syncMobileUnhideSpot();
   assert.equal(spotEl.classList.contains("is-armed"), false);
 });
+
+test("Firefox XrayWrapper sandbox uses exportFunction/cloneInto for WebSocket, RAF, EventTarget, fetch, and XHR hooks", () => {
+  const sb = createTestSandbox({ pathname: "/" });
+  const exported = [];
+  const clonedObjs = [];
+  function PageWS(url) { this.url = url; this.readyState = 1; this.listeners = []; }
+  PageWS.OPEN = 1;
+  PageWS.prototype.addEventListener = function (t, fn) { this.listeners.push([t, fn]); };
+  PageWS.prototype.send = function (d) { this.sent = d; };
+  function PageEventTarget() {}
+  PageEventTarget.prototype.addEventListener = function (t, fn, opts) { return [t, fn, opts]; };
+  PageEventTarget.prototype.removeEventListener = function (t, fn, opts) { return [t, fn, opts]; };
+  const pageWin = {
+    WebSocket: PageWS,
+    Proxy: Proxy,
+    document: sb.document,
+    fetch: () => Promise.resolve({ ok: true, clone: () => ({ json: () => Promise.resolve({}) }) }),
+    XMLHttpRequest: function () {},
+    requestAnimationFrame: (cb) => { cb(16); return 1; },
+    cancelAnimationFrame: () => {},
+    EventTarget: PageEventTarget,
+    Element: { prototype: { setPointerCapture: () => {}, releasePointerCapture: () => {} } }
+  };
+  pageWin.XMLHttpRequest.prototype = { open: function (m, u) { return [m, u]; }, send: function () { return "ok"; }, addEventListener: () => {} };
+
+  if (!sb.ctx.MutationObserver) {
+    sb.ctx.MutationObserver = class { observe() {} disconnect() {} };
+  }
+  if (!sb.document.documentElement) sb.document.documentElement = sb.makeEl("HTML");
+  sb.ctx.unsafeWindow = pageWin;
+  sb.ctx.exportFunction = (fn, target, opts) => {
+    const wrapped = function () { return fn.apply(this, arguments); };
+    wrapped._exported = true;
+    exported.push({ target, defineAs: opts?.defineAs || null });
+    if (opts?.defineAs && target) target[opts.defineAs] = wrapped;
+    return wrapped;
+  };
+  sb.ctx.cloneInto = (obj) => {
+    const copy = { ...obj };
+    clonedObjs.push(copy);
+    return copy;
+  };
+  if (sb.reg.cache) {
+    delete sb.reg.cache["core/config.js"];
+    delete sb.reg.cache["hooks/ws-capture.js"];
+    delete sb.reg.cache["hooks/synthetic-trust.js"];
+    delete sb.reg.cache["hooks/lichess-puzzles.js"];
+  }
+
+  const { isXraySandbox } = sb.reg.require("core/config.js");
+  assert.equal(isXraySandbox(), true);
+  sb.reg.require("hooks/ws-capture.js").installWsHooks();
+  sb.reg.require("hooks/synthetic-trust.js").installSyntheticTrustHook();
+  sb.reg.require("hooks/lichess-puzzles.js").installLichessPuzzleHooks();
+
+  assert.ok(clonedObjs.length >= 1, "WebSocket Proxy handler must be cloned into page realm");
+  assert.equal(exported.some((e) => e.defineAs === "construct"), true, "WebSocket construct trap must be exported");
+  assert.equal(exported.some((e) => e.defineAs === "send" && e.target === PageWS.prototype), true);
+  assert.equal(exported.some((e) => e.defineAs === "addEventListener" && e.target === PageEventTarget.prototype), true);
+  assert.equal(exported.some((e) => e.defineAs === "requestAnimationFrame" && e.target === pageWin), true);
+  assert.equal(exported.some((e) => e.defineAs === "fetch" && e.target === pageWin), true);
+
+  const sock = new pageWin.WebSocket("wss://socket0.lichess.org/lobby/socket/v5");
+  assert.equal(sock instanceof PageWS, true, "wrapped WebSocket must preserve instanceof");
+  assert.equal(pageWin.WebSocket.OPEN, 1, "wrapped WebSocket must preserve static constants");
+  sock.send("ping");
+  assert.equal(sock.sent, "ping");
+});
+
+test("Safari/WebKit omits blob Worker #fragment, detects iPadOS desktop UA, and retries synthetic MouseEvent without view", () => {
+  const sb = createTestSandbox({ pathname: "/game1234" });
+  const prevNav = sb.ctx.navigator;
+  sb.ctx.navigator = { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15", maxTouchPoints: 5 };
+  const { isSafariOrWebKit, isMobileDevice } = sb.reg.require("core/config.js");
+  assert.equal(isSafariOrWebKit(), true);
+  assert.equal(isMobileDevice(), true, "iPadOS desktop UA with maxTouchPoints > 1 must be detected as mobile");
+
+  const spawnedUrls = [];
+  sb.ctx.Blob = class Blob { constructor(parts, opts) { this.parts = parts; this.opts = opts; } };
+  sb.ctx.URL = { createObjectURL: () => "blob:https://lichess.org/fake-worker", revokeObjectURL: () => {} };
+  sb.ctx.Worker = class Worker { constructor(url) { spawnedUrls.push(url); } terminate() {} postMessage() {} };
+  const { buildWasmPatchedEngine } = sb.reg.require("engines/engine-core.js");
+  buildWasmPatchedEngine("/* sf */", new Uint8Array([0x00, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
+  assert.equal(spawnedUrls[0].includes("#"), false, "Safari blob Worker URL must not append #fragment");
+
+  const { SimCursor } = sb.reg.require("visuals/sim-cursor.js");
+  let seenInits = [];
+  sb.ctx.MouseEvent = class MockME {
+    constructor(type, init) {
+      seenInits.push(init);
+      if ("view" in init) throw new TypeError("view must be an instance of Window");
+      this.type = type;
+    }
+  };
+  sb.ctx.unsafeWindow = { MouseEvent: sb.ctx.MouseEvent };
+  const ev = SimCursor.createMouseEvent("mousedown", { bubbles: true, view: {}, clientX: 10, clientY: 20, movementX: 1, movementY: 2 });
+  assert.ok(ev && ev._sfSim === true, "createMouseEvent must recover when Safari rejects cross-realm view");
+  assert.equal("view" in seenInits[1], false);
+  sb.ctx.navigator = prevNav;
+});

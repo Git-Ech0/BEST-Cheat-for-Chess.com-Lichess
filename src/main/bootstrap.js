@@ -45,7 +45,8 @@ function boot() {
         );
         const tickUrl = URL.createObjectURL(tickBlob);
         const tickWorker = new Worker(tickUrl);
-        try { URL.revokeObjectURL(tickUrl); } catch (_) {}
+        // Delay revocation so Safari/WebKit does not abort loading the Worker blob URL.
+        setTimeout(() => { try { URL.revokeObjectURL(tickUrl); } catch (_) {} }, 5000);
         tickWorker.onmessage = () => {
             if (document.hidden) {
                 if (RT.flushBgRafsFn) RT.flushBgRafsFn();
