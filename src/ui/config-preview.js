@@ -73,7 +73,7 @@ const TAB_KEYS = {
         "moveAudio", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume",
         "autoQueue", "autoQueueDelay", "autoQueueMinDelay", "autoQueueMaxDelay", "autoQueueMaxGames",
         "autoRematch", "autoRematchMode", "autoRematchDelay", "maxThinkingTime", "searchMoves", "autoRun",
-        "streamerMode", "streamerStyle", "streamerHideOverlays", "streamerFakeName", "streamerFakeCountry", "uiHidden", "saveGameHistory",
+        "streamerMode", "streamerStyle", "streamerHideOverlays", "uiHidden", "saveGameHistory",
         "moveGrading", "gradeDepth", "gradeOrder", "gradeDisplay", "gradeEngine",
         "autoMove", "autoPremove", "premoveScrambleOnly", "autoHover", "autoAbortLowGames", "autoAbortMinGames",
         "autoDrawEnabled", "playInsufficientDraw", "showEvalBar", "simulateMouse", "simThinkMarkings", "simCuriosity",
@@ -89,7 +89,7 @@ const TAB_KEYS = {
         "showDefenseBoxes", "showThreatArrows", "showPinOverlays", "pinScope", "pieceDefenseSide",
         "showEvalBar", "panelLayout", "compactMode", "panicHideOverlays", "uiPreset", "menuAnimationLevel",
         "menuPosition", "menuOpacity", "themeBg", "themeText", "themeBorder", "themePrimary",
-        "fakeTitle", "fakeMembership"
+        "fakeTitle", "fakeMembership", "streamerFakeName", "streamerFakeCountry"
     ]),
     studio: new Set(
         Object.keys(DEFAULT_SETTINGS).filter((k) => /^(pm|bm|mm|sm)[A-Z]/.test(k))
@@ -687,8 +687,6 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                                 ${swRow("Streamer Mode", "streamerMode", s)}
                                 ${selRow("Privacy Style", "streamerStyle", s)}
                                 ${selRow("Realistic Mouse", "streamerMousePreset", s)}
-                                ${kvRow("Display Name", "streamerFakeName", `<span>${escapeHtml(s.streamerFakeName || "(real)")}</span>`)}
-                                ${selRow("Country Flag", "streamerFakeCountry", s)}
                                 ${swRow("Hide Overlays", "streamerHideOverlays", s)}
                                 ${swRow("Move Audio (TTS)", "moveAudio", s)}
                                 ${selRow("Speak Mode", "moveAudioMode", s)}
@@ -789,6 +787,8 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                         ${rngRow("Glass Opacity", "menuOpacity", s, 0.2, 1)}
                         ${selRow("Fake Title", "fakeTitle", s)}
                         ${selRow("Fake Badge", "fakeMembership", s)}
+                        ${kvRow("Display Name", "streamerFakeName", `<span>${escapeHtml(s.streamerFakeName || "(real)")}</span>`)}
+                        ${selRow("Country Flag", "streamerFakeCountry", s)}
                     </div>
                 </div>
             </div>

@@ -216,16 +216,6 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                         <option value="stealth_sys" ${settings.streamerMousePreset==="stealth_sys"?"selected":""}>System Invisible</option>
                     </select>
                 </div>
-                <div class="row game-only-ctrl" id="rowStreamerName">
-                    <label style="color:var(--bot-t-sec); font-size:11.5px;">Display Name</label>
-                    <input type="text" id="inpStreamerName" maxlength="32" placeholder="Keep real name..." value="${escapeHtml(settings.streamerFakeName || "")}" style="width:128px; font-size:11px; height:24px;">
-                </div>
-                <div class="row game-only-ctrl" id="rowStreamerCountry">
-                    <label style="color:var(--bot-t-sec); font-size:11.5px;">Country Flag</label>
-                    <select id="selStreamerCountry" style="width:128px; font-size:11.5px;">
-                        ${STREAMER_COUNTRIES.map(c => `<option value="${escapeHtml(c.code)}" ${(settings.streamerFakeCountry||"off")===c.code?"selected":""}>${escapeHtml(c.label)}</option>`).join("")}
-                    </select>
-                </div>
                 <label class="switch-row" data-i18n-title="streamerOverlays">
                     <span style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="streamerOverlays">Hide Overlays</span>
                     <input type="checkbox" id="chkStreamerOverlays" ${settings.streamerHideOverlays ? "checked" : ""}>
@@ -1294,13 +1284,22 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                         <option value="patron" data-i18n="badgePatron" ${settings.fakeMembership==="patron"?"selected":""}>Lichess Patron</option>
                     </select>
                 </div>
+                <div class="row" id="rowStreamerName">
+                    <label>Display Name (Visual Only)</label>
+                    <input type="text" id="inpStreamerName" maxlength="32" placeholder="Keep real name..." value="${escapeHtml(settings.streamerFakeName || "")}" style="width:150px; font-size:11px; height:26px;">
+                </div>
+                <div class="row" id="rowStreamerCountry">
+                    <label>Country Flag (Visual Only)</label>
+                    <select id="selStreamerCountry" style="width:150px; font-size:11.5px;">
+                        ${STREAMER_COUNTRIES.map(c => `<option value="${escapeHtml(c.code)}" ${(settings.streamerFakeCountry||"off")===c.code?"selected":""}>${escapeHtml(c.label)}</option>`).join("")}
+                    </select>
+                </div>
             </div>
 
-            <div class="row">
-                <label data-i18n="hidePanelItemsLbl">Hide Panel Items</label>
-                <button type="button" id="btnHidePanelItems" class="btn-action-secondary" style="width:150px; height:28px; font-size:11px;">Customize (0 hidden)</button>
+            <div style="display:flex; gap:8px; align-items:center;">
+                <button type="button" id="btnHidePanelItems" class="btn-action-secondary" data-i18n-title="hidePanelItemsLbl" title="Hide Panel Items" style="flex:1; width:auto; height:30px; font-size:11px;">Customize (0 hidden)</button>
+                <button id="btnReset" class="btn-action-secondary" data-i18n-title="reset" data-i18n="resetSettings" style="flex:1; width:auto; height:30px; font-size:11px; color:#f85149 !important; border-color:rgba(248,81,73,0.3) !important;">Reset Settings</button>
             </div>
-            <button id="btnReset" class="btn-action-secondary" data-i18n-title="reset" data-i18n="resetSettings" style="color:#f85149 !important; border-color:rgba(248,81,73,0.3) !important;">Reset Settings</button>
             </div>
         </div>
     </div>

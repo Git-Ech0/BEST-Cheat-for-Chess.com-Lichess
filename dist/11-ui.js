@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.8.5 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v17.8.6 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -2255,16 +2255,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                 <option value="stealth_sys" ${settings.streamerMousePreset==="stealth_sys"?"selected":""}>System Invisible</option>
                             </select>
                         </div>
-                        <div class="row game-only-ctrl" id="rowStreamerName">
-                            <label style="color:var(--bot-t-sec); font-size:11.5px;">Display Name</label>
-                            <input type="text" id="inpStreamerName" maxlength="32" placeholder="Keep real name..." value="${escapeHtml(settings.streamerFakeName || "")}" style="width:128px; font-size:11px; height:24px;">
-                        </div>
-                        <div class="row game-only-ctrl" id="rowStreamerCountry">
-                            <label style="color:var(--bot-t-sec); font-size:11.5px;">Country Flag</label>
-                            <select id="selStreamerCountry" style="width:128px; font-size:11.5px;">
-                                ${STREAMER_COUNTRIES.map(c => `<option value="${escapeHtml(c.code)}" ${(settings.streamerFakeCountry||"off")===c.code?"selected":""}>${escapeHtml(c.label)}</option>`).join("")}
-                            </select>
-                        </div>
                         <label class="switch-row" data-i18n-title="streamerOverlays">
                             <span style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="streamerOverlays">Hide Overlays</span>
                             <input type="checkbox" id="chkStreamerOverlays" ${settings.streamerHideOverlays ? "checked" : ""}>
@@ -3333,13 +3323,22 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                 <option value="patron" data-i18n="badgePatron" ${settings.fakeMembership==="patron"?"selected":""}>Lichess Patron</option>
                             </select>
                         </div>
+                        <div class="row" id="rowStreamerName">
+                            <label>Display Name (Visual Only)</label>
+                            <input type="text" id="inpStreamerName" maxlength="32" placeholder="Keep real name..." value="${escapeHtml(settings.streamerFakeName || "")}" style="width:150px; font-size:11px; height:26px;">
+                        </div>
+                        <div class="row" id="rowStreamerCountry">
+                            <label>Country Flag (Visual Only)</label>
+                            <select id="selStreamerCountry" style="width:150px; font-size:11.5px;">
+                                ${STREAMER_COUNTRIES.map(c => `<option value="${escapeHtml(c.code)}" ${(settings.streamerFakeCountry||"off")===c.code?"selected":""}>${escapeHtml(c.label)}</option>`).join("")}
+                            </select>
+                        </div>
                     </div>
 
-                    <div class="row">
-                        <label data-i18n="hidePanelItemsLbl">Hide Panel Items</label>
-                        <button type="button" id="btnHidePanelItems" class="btn-action-secondary" style="width:150px; height:28px; font-size:11px;">Customize (0 hidden)</button>
+                    <div style="display:flex; gap:8px; align-items:center;">
+                        <button type="button" id="btnHidePanelItems" class="btn-action-secondary" data-i18n-title="hidePanelItemsLbl" title="Hide Panel Items" style="flex:1; width:auto; height:30px; font-size:11px;">Customize (0 hidden)</button>
+                        <button id="btnReset" class="btn-action-secondary" data-i18n-title="reset" data-i18n="resetSettings" style="flex:1; width:auto; height:30px; font-size:11px; color:#f85149 !important; border-color:rgba(248,81,73,0.3) !important;">Reset Settings</button>
                     </div>
-                    <button id="btnReset" class="btn-action-secondary" data-i18n-title="reset" data-i18n="resetSettings" style="color:#f85149 !important; border-color:rgba(248,81,73,0.3) !important;">Reset Settings</button>
                     </div>
                 </div>
             </div>
@@ -4369,8 +4368,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 rowStreamerStyle: shadow.getElementById("rowStreamerStyle"),
                 selStreamerStyle: shadow.getElementById("selStreamerStyle"),
                 selStreamerMouse: shadow.getElementById("selStreamerMouse"),
-                inpStreamerName: shadow.getElementById("inpStreamerName"),
-                selStreamerCountry: shadow.getElementById("selStreamerCountry"),
                 chkStreamerOverlays: shadow.getElementById("chkStreamerOverlays"),
                 chkHideMainUi: shadow.getElementById("chkHideMainUi"),
                 btnStreamerHideUI: shadow.getElementById("btnStreamerHideUI"),
@@ -4548,6 +4545,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 selFakeTitle: shadow.getElementById("selFakeTitle"),
                 rowFakeBadge: shadow.getElementById("rowFakeBadge"),
                 selFakeBadge: shadow.getElementById("selFakeBadge"),
+                rowFakeName: shadow.getElementById("rowStreamerName"),
+                inpStreamerName: shadow.getElementById("inpStreamerName"),
+                rowFakeCountry: shadow.getElementById("rowStreamerCountry"),
+                selStreamerCountry: shadow.getElementById("selStreamerCountry"),
                 inpMenuOp: shadow.getElementById("inpMenuOp"),
                 lblMenuOp: shadow.getElementById("lblMenuOp"),
                 selMenuPos: shadow.getElementById("selMenuPos")
@@ -6747,7 +6748,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 "moveAudio", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume",
                 "autoQueue", "autoQueueDelay", "autoQueueMinDelay", "autoQueueMaxDelay", "autoQueueMaxGames",
                 "autoRematch", "autoRematchMode", "autoRematchDelay", "maxThinkingTime", "searchMoves", "autoRun",
-                "streamerMode", "streamerStyle", "streamerHideOverlays", "streamerFakeName", "streamerFakeCountry", "uiHidden", "saveGameHistory",
+                "streamerMode", "streamerStyle", "streamerHideOverlays", "uiHidden", "saveGameHistory",
                 "moveGrading", "gradeDepth", "gradeOrder", "gradeDisplay", "gradeEngine",
                 "autoMove", "autoPremove", "premoveScrambleOnly", "autoHover", "autoAbortLowGames", "autoAbortMinGames",
                 "autoDrawEnabled", "playInsufficientDraw", "showEvalBar", "simulateMouse", "simThinkMarkings", "simCuriosity",
@@ -6763,7 +6764,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 "showDefenseBoxes", "showThreatArrows", "showPinOverlays", "pinScope", "pieceDefenseSide",
                 "showEvalBar", "panelLayout", "compactMode", "panicHideOverlays", "uiPreset", "menuAnimationLevel",
                 "menuPosition", "menuOpacity", "themeBg", "themeText", "themeBorder", "themePrimary",
-                "fakeTitle", "fakeMembership"
+                "fakeTitle", "fakeMembership", "streamerFakeName", "streamerFakeCountry"
             ]),
             studio: new Set(
                 Object.keys(DEFAULT_SETTINGS).filter((k) => /^(pm|bm|mm|sm)[A-Z]/.test(k))
@@ -7361,8 +7362,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                         ${swRow("Streamer Mode", "streamerMode", s)}
                                         ${selRow("Privacy Style", "streamerStyle", s)}
                                         ${selRow("Realistic Mouse", "streamerMousePreset", s)}
-                                        ${kvRow("Display Name", "streamerFakeName", `<span>${escapeHtml(s.streamerFakeName || "(real)")}</span>`)}
-                                        ${selRow("Country Flag", "streamerFakeCountry", s)}
                                         ${swRow("Hide Overlays", "streamerHideOverlays", s)}
                                         ${swRow("Move Audio (TTS)", "moveAudio", s)}
                                         ${selRow("Speak Mode", "moveAudioMode", s)}
@@ -7463,6 +7462,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                 ${rngRow("Glass Opacity", "menuOpacity", s, 0.2, 1)}
                                 ${selRow("Fake Title", "fakeTitle", s)}
                                 ${selRow("Fake Badge", "fakeMembership", s)}
+                                ${kvRow("Display Name", "streamerFakeName", `<span>${escapeHtml(s.streamerFakeName || "(real)")}</span>`)}
+                                ${selRow("Country Flag", "streamerFakeCountry", s)}
                             </div>
                         </div>
                     </div>
@@ -9977,6 +9978,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setDisp(state.ui.rowMultiBestMode, (!isPz && settings.showMultiBest) ? "flex" : "none");
             setDisp(state.ui.rowFakeTitle, isPz ? "none" : "flex");
             setDisp(state.ui.rowFakeBadge, isPz ? "none" : "flex");
+            setDisp(state.ui.rowFakeName, isPz ? "none" : "flex");
+            setDisp(state.ui.rowFakeCountry, isPz ? "none" : "flex");
             const isMaiaLocal = (settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx");
             let maxD = 18;
             if (settings.engineMode === "local") maxD = getEngineById(settings.localModelId || "sf19_lite").maxDepth;

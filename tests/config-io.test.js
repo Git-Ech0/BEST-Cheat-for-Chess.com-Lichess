@@ -21,7 +21,7 @@ const {
   applyImportedConfig
 } = require("../src/core/storage.js");
 const { drawOutline } = require("../src/visuals/pv-multibest.js");
-const { buildFlagSvg } = require("../src/features/cosmetics-streamer.js");
+const { getFlagCdnUrl } = require("../src/features/cosmetics-streamer.js");
 
 test("exportConfigPayload captures settings, openingToggles, openingPlayerStats, all models, and cc/cg siteLayout", () => {
   settings.depth = 21;
@@ -177,7 +177,7 @@ test("drawOutline avoids Chess.com square-* transform collision and positions ex
   assert.match(appended[1].style.cssText, /left:50%; top:50%;/);
 });
 
-test("streamerFakeName and streamerFakeCountry sanitize cleanly and buildFlagSvg renders inline SVGs", () => {
+test("streamerFakeName and streamerFakeCountry sanitize cleanly and getFlagCdnUrl maps to official flag-icons SVGs", () => {
   const parsed = parseImportedConfig(JSON.stringify({
     streamerMode: true,
     streamerFakeName: "  AnonymousGM_123456789012345678901234567890  ",
@@ -186,7 +186,7 @@ test("streamerFakeName and streamerFakeCountry sanitize cleanly and buildFlagSvg
   assert.equal(parsed.ok, true);
   assert.equal(parsed.settings.streamerFakeName.length, 32);
   assert.equal(parsed.settings.streamerFakeCountry, "NO");
-  assert.match(buildFlagSvg("NO"), /^<svg viewBox="0 0 24 16"/);
-  assert.match(buildFlagSvg("INT"), /^<svg viewBox="0 0 24 16"/);
-  assert.match(buildFlagSvg("ZZ"), /^<svg viewBox="0 0 24 16"/);
+  assert.equal(getFlagCdnUrl("NO"), "https://cdn.jsdelivr.net/npm/flag-icons@7.6.0/flags/4x3/no.svg");
+  assert.equal(getFlagCdnUrl("INT"), "https://cdn.jsdelivr.net/npm/flag-icons@7.6.0/flags/4x3/un.svg");
+  assert.equal(getFlagCdnUrl("invalid"), "");
 });

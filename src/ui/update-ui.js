@@ -335,6 +335,8 @@ function updateUI() {
     setDisp(state.ui.rowMultiBestMode, (!isPz && settings.showMultiBest) ? "flex" : "none");
     setDisp(state.ui.rowFakeTitle, isPz ? "none" : "flex");
     setDisp(state.ui.rowFakeBadge, isPz ? "none" : "flex");
+    setDisp(state.ui.rowFakeName, isPz ? "none" : "flex");
+    setDisp(state.ui.rowFakeCountry, isPz ? "none" : "flex");
     const isMaiaLocal = (settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx");
     let maxD = 18;
     if (settings.engineMode === "local") maxD = getEngineById(settings.localModelId || "sf19_lite").maxDepth;

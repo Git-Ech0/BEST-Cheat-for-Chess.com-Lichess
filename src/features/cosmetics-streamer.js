@@ -43,59 +43,52 @@ const STREAMER_COUNTRIES = [
     { code: "ZA", label: "South Africa" }
 ];
 
-const STRIPE_FLAGS = {
-    DE: ["h", "#111111", "#dd0000", "#ffce00"],
-    NL: ["h", "#ae1c28", "#ffffff", "#21468b"],
-    RU: ["h", "#ffffff", "#0039a6", "#d52b1e"],
-    AT: ["h", "#ed2939", "#ffffff", "#ed2939"],
-    FR: ["v", "#002395", "#ffffff", "#ed2939"],
-    IT: ["v", "#009246", "#ffffff", "#ce2b37"],
-    BE: ["v", "#111111", "#fae042", "#ed2939"],
-    IE: ["v", "#169b62", "#ffffff", "#ff883e"],
-    MX: ["v", "#006847", "#ffffff", "#ce1126"],
-    ES: ["h4", "#aa151b", "#f1bf00", "#aa151b"],
-    AR: ["h", "#74acdf", "#ffffff", "#74acdf"],
-    IN: ["h", "#ff9933", "#ffffff", "#138808"],
-    EG: ["h", "#ce1126", "#ffffff", "#111111"],
-    UA: ["h2", "#005bbb", "#ffd500"],
-    PL: ["h2", "#ffffff", "#dc143c"],
-    ID: ["h2", "#ce1126", "#ffffff"],
-    PT: ["v2", "#006600", "#ff0000"],
-    CA: ["v3", "#ff0000", "#ffffff", "#ff0000"]
-};
+const _flagDataUriCache = new Map();
+const _flagFetchInflight = new Set();
 
-function buildFlagSvg(rawCode) {
+function getFlagCdnUrl(rawCode) {
+    const up = String(rawCode || "").trim().toUpperCase();
+    const iso = up === "INT" ? "un" : up.toLowerCase();
+    return /^[a-z]{2}$/.test(iso)
+        ? `https://cdn.jsdelivr.net/npm/flag-icons@7.6.0/flags/4x3/${iso}.svg`
+        : "";
+}
+
+function loadFlagDataUri(rawCode, onReady) {
     const code = String(rawCode || "").trim().toUpperCase();
-    const wrap = (inner) => `<svg viewBox="0 0 24 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${inner}</svg>`;
-    if (STRIPE_FLAGS[code]) {
-        const spec = STRIPE_FLAGS[code];
-        if (spec[0] === "h") return wrap(`<rect width="24" height="5.4" fill="${spec[1]}"/><rect y="5.3" width="24" height="5.4" fill="${spec[2]}"/><rect y="10.6" width="24" height="5.4" fill="${spec[3]}"/>`);
-        if (spec[0] === "h4") return wrap(`<rect width="24" height="4" fill="${spec[1]}"/><rect y="4" width="24" height="8" fill="${spec[2]}"/><rect y="12" width="24" height="4" fill="${spec[3]}"/>`);
-        if (spec[0] === "h2") return wrap(`<rect width="24" height="8" fill="${spec[1]}"/><rect y="8" width="24" height="8" fill="${spec[2]}"/>`);
-        if (spec[0] === "v") return wrap(`<rect width="8" height="16" fill="${spec[1]}"/><rect x="8" width="8" height="16" fill="${spec[2]}"/><rect x="16" width="8" height="16" fill="${spec[3]}"/>`);
-        if (spec[0] === "v2") return wrap(`<rect width="9.6" height="16" fill="${spec[1]}"/><rect x="9.6" width="14.4" height="16" fill="${spec[2]}"/>`);
-        if (spec[0] === "v3") return wrap(`<rect width="6" height="16" fill="${spec[1]}"/><rect x="6" width="12" height="16" fill="${spec[2]}"/><rect x="18" width="6" height="16" fill="${spec[3]}"/><circle cx="12" cy="8" r="2.6" fill="${spec[1]}"/>`);
+    if (_flagDataUriCache.has(code)) {
+        if (onReady) onReady(_flagDataUriCache.get(code));
+        return _flagDataUriCache.get(code);
     }
-    if (code === "US") return wrap(`<rect width="24" height="16" fill="#fff"/><path d="M0 0h24v1.23H0zm0 2.46h24v1.23H0zm0 2.46h24v1.23H0zm0 2.46h24v1.23H0zm0 2.46h24v1.23H0zm0 2.46h24v1.23H0zm0 2.46h24V16H0z" fill="#b22234"/><rect width="10.5" height="8.6" fill="#3c3b6e"/>`);
-    if (code === "GB") return wrap(`<rect width="24" height="16" fill="#012169"/><path d="M0 0l24 16M24 0L0 16" stroke="#fff" stroke-width="3.2"/><path d="M0 0l24 16M24 0L0 16" stroke="#c8102e" stroke-width="1.6"/><path d="M12 0v16M0 8h24" stroke="#fff" stroke-width="4.4"/><path d="M12 0v16M0 8h24" stroke="#c8102e" stroke-width="2.6"/>`);
-    if (code === "JP") return wrap(`<rect width="24" height="16" fill="#fff"/><circle cx="12" cy="8" r="4.6" fill="#bc002d"/>`);
-    if (code === "KR") return wrap(`<rect width="24" height="16" fill="#fff"/><circle cx="12" cy="8" r="4.2" fill="#cd2e3a"/><path d="M7.8 8a4.2 4.2 0 0 0 8.4 0z" fill="#0047a0"/>`);
-    if (code === "CH") return wrap(`<rect width="24" height="16" fill="#da291c"/><rect x="10.2" y="3" width="3.6" height="10" fill="#fff"/><rect x="7" y="6.2" width="10" height="3.6" fill="#fff"/>`);
-    if (code === "SE") return wrap(`<rect width="24" height="16" fill="#006aa7"/><rect x="7" width="3" height="16" fill="#fecc00"/><rect y="6.5" width="24" height="3" fill="#fecc00"/>`);
-    if (code === "NO") return wrap(`<rect width="24" height="16" fill="#ba0c2f"/><rect x="6.5" width="4" height="16" fill="#fff"/><rect y="6" width="24" height="4" fill="#fff"/><rect x="7.5" width="2" height="16" fill="#00205b"/><rect y="7" width="24" height="2" fill="#00205b"/>`);
-    if (code === "DK") return wrap(`<rect width="24" height="16" fill="#c8102e"/><rect x="7" width="3" height="16" fill="#fff"/><rect y="6.5" width="24" height="3" fill="#fff"/>`);
-    if (code === "FI") return wrap(`<rect width="24" height="16" fill="#fff"/><rect x="7" width="3.6" height="16" fill="#003580"/><rect y="6.2" width="24" height="3.6" fill="#003580"/>`);
-    if (code === "BR") return wrap(`<rect width="24" height="16" fill="#009c3b"/><polygon points="12,2 21,8 12,14 3,8" fill="#ffdf00"/><circle cx="12" cy="8" r="3.4" fill="#002776"/>`);
-    if (code === "CN") return wrap(`<rect width="24" height="16" fill="#de2910"/><circle cx="5.2" cy="4.8" r="2.2" fill="#ffde00"/>`);
-    if (code === "VN") return wrap(`<rect width="24" height="16" fill="#da251d"/><polygon points="12,3.4 13.4,7.4 17.6,7.4 14.2,9.8 15.5,13.6 12,11.2 8.5,13.6 9.8,9.8 6.4,7.4 10.6,7.4" fill="#ffff00"/>`);
-    if (code === "TR") return wrap(`<rect width="24" height="16" fill="#e30a17"/><circle cx="10" cy="8" r="4" fill="#fff"/><circle cx="11.2" cy="8" r="3.2" fill="#e30a17"/><circle cx="14.7" cy="8" r="1.2" fill="#fff"/>`);
-    if (code === "SA") return wrap(`<rect width="24" height="16" fill="#006c35"/><rect x="6" y="6.4" width="12" height="1.5" rx="0.7" fill="#fff"/><rect x="7" y="9.8" width="10" height="1.1" rx="0.5" fill="#fff"/>`);
-    if (code === "IL") return wrap(`<rect width="24" height="16" fill="#fff"/><rect y="1.8" width="24" height="2" fill="#0038b8"/><rect y="12.2" width="24" height="2" fill="#0038b8"/><polygon points="12,4.8 15,10.2 9,10.2" fill="none" stroke="#0038b8" stroke-width="1"/>`);
-    if (code === "AU" || code === "NZ") return wrap(`<rect width="24" height="16" fill="#00008b"/><rect width="10" height="8" fill="#012169"/><path d="M0 0l10 8M10 0L0 8" stroke="#fff" stroke-width="1.3"/><path d="M5 0v8M0 4h10" stroke="#c8102e" stroke-width="1.6"/><circle cx="17.5" cy="5.5" r="1.1" fill="${code === "NZ" ? "#cc142b" : "#fff"}"/><circle cx="19" cy="11" r="1.2" fill="${code === "NZ" ? "#cc142b" : "#fff"}"/><circle cx="15.5" cy="11.5" r="0.9" fill="${code === "NZ" ? "#cc142b" : "#fff"}"/>`);
-    if (code === "ZA") return wrap(`<rect width="24" height="8" fill="#e03c31"/><rect y="8" width="24" height="8" fill="#001489"/><path d="M0 0l9 8-9 8V0z" fill="#111"/><path d="M0 0l10 8H24M0 16l10-8" stroke="#007749" stroke-width="3" fill="none"/>`);
-    if (code === "PH") return wrap(`<rect width="24" height="8" fill="#0038a8"/><rect y="8" width="24" height="8" fill="#ce1126"/><polygon points="0,0 10.5,8 0,16" fill="#fff"/><circle cx="3.8" cy="8" r="1.8" fill="#fcd116"/>`);
-    if (code === "INT") return wrap(`<rect width="24" height="16" fill="#1f6feb"/><circle cx="12" cy="8" r="5" fill="none" stroke="#fff" stroke-width="1.2"/><ellipse cx="12" cy="8" rx="2.3" ry="5" fill="none" stroke="#fff" stroke-width="1"/><line x1="7" y1="8" x2="17" y2="8" stroke="#fff" stroke-width="1"/>`);
-    return wrap(`<rect width="24" height="16" fill="#334155"/><text x="12" y="11" text-anchor="middle" fill="#f8fafc" font-size="8" font-family="ui-monospace,monospace" font-weight="800">${code.replace(/[^A-Z0-9]/g, "").slice(0, 3) || "??"}</text>`);
+    const url = getFlagCdnUrl(code);
+    if (!url || _flagFetchInflight.has(code)) return "";
+    _flagFetchInflight.add(code);
+    const finish = (svgText) => {
+        _flagFetchInflight.delete(code);
+        if (!svgText || !/<svg\b/i.test(svgText)) return;
+        const dataUri = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgText)}`;
+        _flagDataUriCache.set(code, dataUri);
+        if (onReady) onReady(dataUri);
+    };
+    if (typeof GM_xmlhttpRequest === "function") {
+        try {
+            GM_xmlhttpRequest({
+                method: "GET",
+                url,
+                timeout: 8000,
+                onload: (r) => finish(r.status >= 200 && r.status < 300 ? r.responseText : ""),
+                onerror: () => _flagFetchInflight.delete(code),
+                ontimeout: () => _flagFetchInflight.delete(code)
+            });
+            return "";
+        } catch (_) {}
+    }
+    if (typeof fetch === "function") {
+        fetch(url).then((r) => (r.ok ? r.text() : "")).then(finish).catch(() => _flagFetchInflight.delete(code));
+    } else {
+        _flagFetchInflight.delete(code);
+    }
+    return "";
 }
 
 function isUiTargetHidden(targetKey) {
@@ -118,10 +111,16 @@ function isOverlayHidden(kind) {
 function applyStreamerMode() {
     const id = "sf-streamer-styles";
     const stylePref = settings.streamerStyle || "blur";
-    const hideActive = !isPuzzlePage() && Boolean(settings.streamerMode) && stylePref !== "off";
-    const hasFakeId = !isPuzzlePage() && Boolean(settings.streamerMode) && (String(settings.streamerFakeName || "").trim() || (settings.streamerFakeCountry && settings.streamerFakeCountry !== "off"));
-    const active = hideActive || hasFakeId;
-    const key = `${hideActive ? stylePref : "off"}|${hasFakeId ? 1 : 0}`;
+    const isPz = isPuzzlePage();
+    const hideActive = !isPz && Boolean(settings.streamerMode) && stylePref !== "off";
+    const hasFakeCos = !isPz && Boolean(
+        String(settings.streamerFakeName || "").trim() ||
+        (settings.streamerFakeCountry && settings.streamerFakeCountry !== "off") ||
+        (settings.fakeTitle && settings.fakeTitle !== "off") ||
+        (settings.fakeMembership && settings.fakeMembership !== "off")
+    );
+    const active = hideActive || hasFakeCos;
+    const key = `${hideActive ? stylePref : "off"}|${hasFakeCos ? 1 : 0}`;
     if (state._lastStreamerKey === key && (key === "off|0" || document.getElementById(id))) return;
     state._lastStreamerKey = key;
     const existing = document.getElementById(id);
@@ -139,9 +138,9 @@ function applyStreamerMode() {
         #board-layout-player-top [data-user-block-part="rating"],
         #board-layout-player-bottom [data-user-block-part="rating"],
         #board-layout-player-top [data-user-block-part="flag"],
-        #board-layout-player-bottom [data-user-block-part="flag"]:not([data-sf-unblur="1"]),
+        #board-layout-player-bottom [data-user-block-part="flag"]:not([data-sf-unblur="1"]):not(.sf-fake-flag),
         #board-layout-player-top [data-user-block-part="title"],
-        #board-layout-player-bottom [data-user-block-part="title"],
+        #board-layout-player-bottom [data-user-block-part="title"]:not(.sf-fake-title),
         #board-layout-player-top .player-row-avatar,
         #board-layout-player-bottom .player-row-avatar,
         #board-layout-player-top .cc-avatar-component,
@@ -150,8 +149,8 @@ function applyStreamerMode() {
         .cc-user-username-component:not([data-sf-unblur="1"]),
         .cc-user-rating-white,
         .cc-user-rating-black,
-        .cc-country-flag-component:not([data-sf-unblur="1"]),
-        .cc-user-title-component,
+        .cc-country-flag-component:not([data-sf-unblur="1"]):not(.sf-fake-flag),
+        .cc-user-title-component:not(.sf-fake-title),
         .user-tagline-component .user-username-component:not([data-sf-unblur="1"]),
         .user-tagline-rating,
         .user-rating,
@@ -170,11 +169,11 @@ function applyStreamerMode() {
         .round__app .ruser-top a,
         .round__app .ruser-bottom a:not([data-sf-unblur="1"]),
         .round__app .ruser rating,
-        .round__app .ruser .utitle,
-        .round__app .ruser .uflair,
+        .round__app .ruser .utitle:not(.sf-fake-title),
+        .round__app .ruser .uflair:not(.sf-fake-flair):not(.sf-fake-flag),
         .game__meta__players .user-link:not([data-sf-unblur="1"]),
         .game__meta__players rating,
-        .game__meta__players .uflair,
+        .game__meta__players .uflair:not(.sf-fake-flair):not(.sf-fake-flag),
         #user_tag:not([data-sf-unblur="1"]),
         .crosstable .user-link:not([data-sf-unblur="1"]),
         .mchat__messages .user-link {
@@ -182,26 +181,23 @@ function applyStreamerMode() {
         }
     ` : "";
     const css = `${hideRules}
-        [data-sf-unblur="1"] {
+        [data-sf-unblur="1"], .sf-fake-title, .sf-fake-flair, .sf-fake-flag {
             filter: none !important;
             opacity: 1 !important;
             visibility: visible !important;
             user-select: auto !important;
         }
-        .sf-fake-flag {
-            display: inline-flex !important;
-            align-items: center !important;
-            justify-content: center !important;
-            width: 18px !important;
+        img.sf-fake-flag {
+            display: inline-block !important;
+            width: 16px !important;
             height: 12px !important;
             margin: 0 4px !important;
-            border-radius: 2px !important;
-            overflow: hidden !important;
-            vertical-align: middle !important;
+            border-radius: 1.5px !important;
+            object-fit: cover !important;
+            vertical-align: -1px !important;
             flex-shrink: 0 !important;
-            box-shadow: 0 0 0 1px rgba(255,255,255,0.22) !important;
+            box-shadow: 0 0 0 1px rgba(0,0,0,0.28) !important;
         }
-        .sf-fake-flag svg { width: 100% !important; height: 100% !important; display: block !important; }
     `;
     const target = document.head || document.documentElement;
     if (!target) return;
@@ -273,21 +269,31 @@ function applyStreamerIdentity(fakeName, fakeCountry) {
 
     const mountFakeFlagAfter = (anchorEl, parentEl) => {
         if (!parentEl || !wantFlag) return;
-        let fl = parentEl.querySelector(".sf-fake-flag");
+        let fl = parentEl.querySelector("img.sf-fake-flag");
         if (!fl) {
-            fl = document.createElement("span");
+            fl = document.createElement("img");
             fl.className = "sf-fake-flag";
             fl.dataset.sfUnblur = "1";
+            fl.width = 16;
+            fl.height = 12;
             if (anchorEl && anchorEl.parentElement === parentEl) {
                 anchorEl.insertAdjacentElement("afterend", fl);
             } else {
                 parentEl.appendChild(fl);
             }
         }
-        if (fl.dataset.code !== fakeCountry) {
+        const label = (STREAMER_COUNTRIES.find(c => c.code === fakeCountry)?.label) || fakeCountry;
+        fl.alt = label;
+        fl.title = label;
+        if (fl.dataset.code !== fakeCountry || !fl.getAttribute("src")) {
             fl.dataset.code = fakeCountry;
-            fl.title = (STREAMER_COUNTRIES.find(c => c.code === fakeCountry)?.label) || fakeCountry;
-            fl.innerHTML = buildFlagSvg(fakeCountry);
+            const cachedUri = loadFlagDataUri(fakeCountry, (uri) => {
+                document.querySelectorAll(`img.sf-fake-flag[data-code="${fakeCountry}"]`).forEach((img) => {
+                    if (img.getAttribute("src") !== uri) img.setAttribute("src", uri);
+                });
+            });
+            const nextSrc = cachedUri || getFlagCdnUrl(fakeCountry);
+            if (nextSrc && fl.getAttribute("src") !== nextSrc) fl.setAttribute("src", nextSrc);
         }
     };
 
@@ -372,10 +378,10 @@ function clearCosmetics() {
 
 function applyCosmetics() {
     const isPz = isPuzzlePage();
-    const title = (settings.streamerMode || isPz) ? "off" : (settings.fakeTitle || "off");
-    const badge = (settings.streamerMode || isPz) ? "off" : (settings.fakeMembership || "off");
-    const fakeName = (settings.streamerMode && !isPz) ? String(settings.streamerFakeName || "").trim() : "";
-    const fakeCountry = (settings.streamerMode && !isPz) ? String(settings.streamerFakeCountry || "off").trim() : "off";
+    const title = isPz ? "off" : (settings.fakeTitle || "off");
+    const badge = isPz ? "off" : (settings.fakeMembership || "off");
+    const fakeName = isPz ? "" : String(settings.streamerFakeName || "").trim();
+    const fakeCountry = isPz ? "off" : String(settings.streamerFakeCountry || "off").trim();
     const wantId = Boolean(fakeName || (fakeCountry && fakeCountry !== "off"));
 
     if (title === "off" && badge === "off" && !wantId) {
@@ -386,7 +392,7 @@ function applyCosmetics() {
         state._lastCosmeticKey = "";
         return;
     }
-    const cKey = `${title}|${badge}|${fakeName}|${fakeCountry}|${settings.streamerMode ? 1 : 0}`;
+    const cKey = `${title}|${badge}|${fakeName}|${fakeCountry}`;
     const now = performance.now();
     if (state._lastCosmeticKey === cKey && state._lastCosmeticsAt && (now - state._lastCosmeticsAt) < 600) return;
 
@@ -528,7 +534,8 @@ function applyCosmetics() {
 
 Object.assign(exports, {
     STREAMER_COUNTRIES,
-    buildFlagSvg,
+    getFlagCdnUrl,
+    loadFlagDataUri,
     isUiTargetHidden,
     isStreamerHideOverlays,
     isOverlayHidden,

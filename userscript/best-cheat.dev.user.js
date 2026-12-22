@@ -1,22 +1,12 @@
 // ==UserScript==
 // @name          BEST Cheat for Chess.com & Lichess (NEW Stockfish 19, Maia-3 & Humanization)
 // @namespace     http://tampermonkey.net/
-// @version       17.8.5-dev
+// @version       17.8.6-dev
 // @description   Live loader for bugtesters — always fetches the newest dist/ chunks directly from GitHub main on every refresh (no Greasy Fork locks, commit-SHA pins, or SRI blocks).
 // @author        Ech0
 // @copyright     2026, Ech0
 // @license       All Rights Reserved
-// @match         https://www.chess.com/play
-// @match         https://www.chess.com/play/*
-// @match         https://www.chess.com/game/*
-// @match         https://www.chess.com/analysis
-// @match         https://www.chess.com/analysis/*
-// @match         https://www.chess.com/puzzles
-// @match         https://www.chess.com/puzzles/*
-// @match         https://www.chess.com/daily-chess-puzzle
-// @match         https://www.chess.com/daily-chess-puzzle/*
-// @match         https://www.chess.com/daily
-// @match         https://www.chess.com/daily/*
+// @match         https://www.chess.com/*
 // @match         https://lichess.org/*
 // @connect       chess-api.com
 // @connect       stockfish.online
