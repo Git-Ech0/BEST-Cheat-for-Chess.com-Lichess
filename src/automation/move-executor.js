@@ -427,10 +427,10 @@ function playMove(move, isManual = false) {
                 } catch (_) {
                     if (!isPremoveBlockingTurn()) playCgDomClickMove(uci, false);
                 }
-            } else if (attempt < 6) {
+            } else if (!document.hidden && attempt < 6) {
                 setTimeout(() => sendViaWs(attempt + 1), 80);
             } else if (!isPremoveBlockingTurn()) {
-                sfDbg("WS_UNAVAILABLE_FALLBACK_CLICK", { uci, hasWs: Boolean(_wsState.liveWs), readyState: _wsState.liveWs?.readyState });
+                sfDbg("WS_UNAVAILABLE_FALLBACK_CLICK", { uci, hidden: Boolean(document.hidden), hasWs: Boolean(_wsState.liveWs), readyState: _wsState.liveWs?.readyState });
                 playCgDomClickMove(uci, false);
             }
         };

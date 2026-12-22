@@ -126,6 +126,14 @@ function dispatchCurvedMouseSteps(startPt, endPt, totalMs, onMovePt, onDone, onA
             if (onAbort) try { onAbort(); } catch (_) {}
             return;
         }
+        if (document.hidden) {
+            const fx = Math.round(endPt.x * 2) / 2;
+            const fy = Math.round(endPt.y * 2) / 2;
+            state._simMouse = { x: fx, y: fy, at: performance.now() };
+            SimCursor.active = false;
+            if (onDone) try { onDone(); } catch (_) {}
+            return;
+        }
         const now = Number.isFinite(ts) ? ts : performance.now();
         if (tStart === null) { tStart = now; prevTs = now; }
         const dt = Math.max(1, Math.min(50, now - prevTs));

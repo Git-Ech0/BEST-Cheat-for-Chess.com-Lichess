@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.8.2 — 02-hooks.js
+// BEST Cheat for Chess.com & Lichess v17.8.3 — 02-hooks.js
 // Synchronous Document-Start WebSocket, RAF/Trust & Lichess Puzzle Hooks
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -186,9 +186,9 @@
         function installSyntheticTrustHook() {
             try {
                 const isLichessHost = location.hostname.includes("lichess.org");
-                const origRAF = isLichessHost ? _pageWin.requestAnimationFrame?.bind(_pageWin) : null;
-                const origCAF = isLichessHost ? _pageWin.cancelAnimationFrame?.bind(_pageWin) : null;
-                if (isLichessHost && origRAF && !_rafShimmed) {
+                const origRAF = _pageWin.requestAnimationFrame?.bind(_pageWin) || null;
+                const origCAF = _pageWin.cancelAnimationFrame?.bind(_pageWin) || null;
+                if (origRAF && !_rafShimmed) {
                     _rafShimmed = true;
                     const bgTimers = new Map();
                     const fgRafs = new Map();

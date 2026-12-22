@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.8.2 — 10-puzzles-automation.js
+// BEST Cheat for Chess.com & Lichess v17.8.3 — 10-puzzles-automation.js
 // Puzzle Solvers, Hover/Premove, Opp-Turn Precompute, Move Execution & Auto-Queue
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -965,6 +965,14 @@
                 if (myGen !== SimCursor._moveGen || !isSimMouseOn() || isPuzzlePage()) {
                     SimCursor.active = false;
                     if (onAbort) try { onAbort(); } catch (_) {}
+                    return;
+                }
+                if (document.hidden) {
+                    const fx = Math.round(endPt.x * 2) / 2;
+                    const fy = Math.round(endPt.y * 2) / 2;
+                    state._simMouse = { x: fx, y: fy, at: performance.now() };
+                    SimCursor.active = false;
+                    if (onDone) try { onDone(); } catch (_) {}
                     return;
                 }
                 const now = Number.isFinite(ts) ? ts : performance.now();
@@ -2530,7 +2538,7 @@
             const pmMyMs = pmClocks ? (pmMyTurn === "w" ? pmClocks.wMs : pmClocks.bMs) : 60000;
             const scrPm = getScrambleConfig();
             const isScrPm = Boolean(settings.scrambleMode && pmClocks && pmMyMs <= scrPm.threshMs);
-            const canPremoveRun = Boolean(settings.autoPremove && isAutoMoveOn() && (!settings.premoveScrambleOnly || isScrPm));
+            const canPremoveRun = Boolean(!document.hidden && settings.autoPremove && isAutoMoveOn() && (!settings.premoveScrambleOnly || isScrPm));
             const canHoverRun = Boolean(!document.hidden && settings.autoHover && isSimMouseOn() && !state._premovePlaced && pliesSinceHover >= (oppLegals.length <= 2 ? 2 : 4));
             if (!canPremoveRun && !canHoverRun) return;
             const pmMatCount = (curOppParts[0] || "").replace(/[^qrbnpQRBNP]/g, "").length;
@@ -3422,10 +3430,10 @@
                         } catch (_) {
                             if (!isPremoveBlockingTurn()) playCgDomClickMove(uci, false);
                         }
-                    } else if (attempt < 6) {
+                    } else if (!document.hidden && attempt < 6) {
                         setTimeout(() => sendViaWs(attempt + 1), 80);
                     } else if (!isPremoveBlockingTurn()) {
-                        sfDbg("WS_UNAVAILABLE_FALLBACK_CLICK", { uci, hasWs: Boolean(_wsState.liveWs), readyState: _wsState.liveWs?.readyState });
+                        sfDbg("WS_UNAVAILABLE_FALLBACK_CLICK", { uci, hidden: Boolean(document.hidden), hasWs: Boolean(_wsState.liveWs), readyState: _wsState.liveWs?.readyState });
                         playCgDomClickMove(uci, false);
                     }
                 };

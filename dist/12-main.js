@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.8.2 — 12-main.js
+// BEST Cheat for Chess.com & Lichess v17.8.3 — 12-main.js
 // Main Tick Loop, Input Capture, Live Presence & Bootstrap Entrypoint
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -737,15 +737,19 @@
                         }
                         if (state._premoveState && (document.hidden || (nowMs - (state._premoveState.startedAt || nowMs)) > 2000)) {
                             cancelOppTurnPrecompute();
+                            if (document.hidden) state._precomputeScheduledFen = "";
+                        }
+                        if (state._premovePending && (document.hidden && (nowMs - (state._premovePending.at || 0)) > 1200)) {
+                            state._premovePending = null;
                         }
                         if (SimCursor._attempt && (document.hidden || (nowMs - (SimCursor._attempt.startedAt || nowMs)) > 2600)) {
                             SimCursor.abortAttempt();
                         }
-                        if (SimCursor.active && SimCursor._activeSince && (nowMs - SimCursor._activeSince) > 3500) {
+                        if (SimCursor.active && (document.hidden || (SimCursor._activeSince && (nowMs - SimCursor._activeSince) > 3500))) {
                             SimCursor.active = false;
                             SimCursor.setDragging(false);
                         }
-                        if (state._playMoveInFlight && (nowMs - state._playMoveInFlight) > 2200) {
+                        if (state._playMoveInFlight && (nowMs - state._playMoveInFlight) > (document.hidden ? 450 : 2200)) {
                             state._playMoveInFlight = 0;
                             state.lastSanitizedBoardFEN = "";
                         }
@@ -927,8 +931,11 @@
                                 sanBoard: (state.lastSanitizedBoardFEN || "").split(" ")[0]
                             }));
                         }
+                        if (isTurn && state._premovePending) {
+                            state._premovePending = null;
+                        }
                         if (
-                            !isTurn && !state.isBrowsingHistory && isLiveGameActive() && isAutoMoveOn() && settings.autoPremove &&
+                            !document.hidden && !isTurn && !state.isBrowsingHistory && isLiveGameActive() && isAutoMoveOn() && settings.autoPremove &&
                             !isStartPosFen(clean) && !state._premovePlaced && !state._premovePending && !state._premoveState &&
                             state._pmAttemptedOppFen !== clean && state._precomputeScheduledFen !== clean && !hasActivePremove(getActiveBoardEl())
                         ) {
@@ -950,7 +957,10 @@
                         const boardReadyForPlay = (needAnalyzeNow || needPlayNow) ? checkBoardReady() : false;
                         if (needAnalyzeNow && boardReadyForPlay) analyze(settings.depth);
                         if (needPlayNow && boardReadyForPlay) {
-
+                            if (state._autoMoveTimerId) {
+                                clearTimeout(state._autoMoveTimerId);
+                                state._autoMoveTimerId = null;
+                            }
                             const prevBest = state.currentBestMove;
                             playMove(prevBest);
                             if (state.currentBestMove === prevBest && !state._playMoveInFlight) {
@@ -1520,7 +1530,21 @@
                     }
                 };
                 const syncTickWorker = () => {
+                    const nowVis = performance.now();
+                    if (state._playMoveInFlight && (nowVis - state._playMoveInFlight) > (document.hidden ? 450 : 600)) {
+                        state._playMoveInFlight = 0;
+                    }
+                    if (state._premovePending && (nowVis - (state._premovePending.at || 0)) > 1200) {
+                        state._premovePending = null;
+                    }
+                    if (state._hoverDropScheduled && state._hoverDropScheduledAt && (nowVis - state._hoverDropScheduledAt) > 800) {
+                        state._hoverDropScheduled = false;
+                        state._hoverDropScheduledAt = 0;
+                    }
                     try { tickWorker.postMessage(Boolean(document.hidden)); } catch (_) {}
+                    if (!document.hidden) {
+                        try { mainLoop(); } catch (_) {}
+                    }
                 };
                 document.addEventListener("visibilitychange", syncTickWorker);
                 syncTickWorker();

@@ -53,7 +53,21 @@ function boot() {
             }
         };
         const syncTickWorker = () => {
+            const nowVis = performance.now();
+            if (state._playMoveInFlight && (nowVis - state._playMoveInFlight) > (document.hidden ? 450 : 600)) {
+                state._playMoveInFlight = 0;
+            }
+            if (state._premovePending && (nowVis - (state._premovePending.at || 0)) > 1200) {
+                state._premovePending = null;
+            }
+            if (state._hoverDropScheduled && state._hoverDropScheduledAt && (nowVis - state._hoverDropScheduledAt) > 800) {
+                state._hoverDropScheduled = false;
+                state._hoverDropScheduledAt = 0;
+            }
             try { tickWorker.postMessage(Boolean(document.hidden)); } catch (_) {}
+            if (!document.hidden) {
+                try { mainLoop(); } catch (_) {}
+            }
         };
         document.addEventListener("visibilitychange", syncTickWorker);
         syncTickWorker();
