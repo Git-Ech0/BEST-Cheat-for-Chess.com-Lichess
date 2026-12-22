@@ -44,7 +44,252 @@ function isAutoQueueBtnReady(el) {
     return r.width > 0 && r.height > 0;
 }
 
-function getAutoQueueDelayMs() {
+function aqLogNorm(medianMs, sigma = 0.28, randFn = Math.random) {
+    const u1 = Math.max(1e-6, randFn());
+    const u2 = randFn();
+    const z = Math.max(-1.8, Math.min(2.1, Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)));
+    return medianMs * Math.exp(z * sigma);
+}
+
+function fmtQueueDelayShort(ms) {
+    const sec = Math.max(0, ms / 1000);
+    if (sec >= 60) {
+        const m = Math.floor(sec / 60);
+        const s = Math.round(sec % 60);
+        return s > 0 ? `${m}m ${s}s` : `${m}m`;
+    }
+    return `${sec.toFixed(1)}s`;
+}
+
+function parseTcTotalSec(tcStr) {
+    if (!tcStr || typeof tcStr !== "string") return null;
+    const m = tcStr.match(/(\d+(?:\.\d+)?)\s*\+\s*(\d+(?:\.\d+)?)/);
+    if (!m) {
+        const single = tcStr.match(/(\d+)\s*(?:min|m)\b/i);
+        return single ? parseInt(single[1], 10) * 60 : null;
+    }
+    const base = parseFloat(m[1]);
+    const inc = parseFloat(m[2]);
+    if (!Number.isFinite(base) || !Number.isFinite(inc)) return null;
+    // Lichess/Chess.com headers can be minutes+sec (3+2) or seconds+sec (180+2).
+    const baseSec = base >= 15 && base % 1 === 0 && base >= 60 ? base : base * 60;
+    return baseSec + inc * 40;
+}
+
+function gatherRecentQueueContext(overrides = {}) {
+    const rec = overrides.record !== undefined ? overrides.record : (state.activeGameRecord || null);
+    const cached = Array.isArray(overrides.history)
+        ? overrides.history
+        : (typeof GameHistory !== "undefined" && Array.isArray(GameHistory._cachedList) ? GameHistory._cachedList : []);
+    const startOfDay = new Date();
+    startOfDay.setHours(0, 0, 0, 0);
+    const dayMs = startOfDay.getTime();
+    const recent = cached
+        .filter((g) => g && g.userOutcome && g.userOutcome !== "unfinished" && ((g.endedAt || g.startedAt || 0) >= dayMs))
+        .slice()
+        .sort((a, b) => (a.endedAt || a.startedAt || 0) - (b.endedAt || b.startedAt || 0));
+
+    let outcome = overrides.outcome || rec?.userOutcome || null;
+    if (!outcome || outcome === "unfinished") {
+        const lastHist = recent[recent.length - 1];
+        if (lastHist && ((Date.now() - (lastHist.endedAt || lastHist.startedAt || 0)) < 120000)) {
+            outcome = lastHist.userOutcome;
+        }
+    }
+    if (!outcome || outcome === "unfinished") outcome = "unknown";
+
+    // Build chronological outcome stream ensuring current game outcome is counted once.
+    const outcomes = recent.map((g) => g.userOutcome);
+    if (outcome !== "unknown" && (!recent.length || (rec && recent[recent.length - 1].id !== rec.id))) {
+        outcomes.push(outcome);
+    }
+
+    let winStreak = 0, lossStreak = 0, drawStreak = 0;
+    if (Number.isFinite(overrides.winStreak)) {
+        winStreak = Math.max(0, overrides.winStreak);
+    } else {
+        for (let i = outcomes.length - 1; i >= 0 && outcomes[i] === "win"; i--) winStreak++;
+    }
+    if (Number.isFinite(overrides.lossStreak)) {
+        lossStreak = Math.max(0, overrides.lossStreak);
+    } else {
+        for (let i = outcomes.length - 1; i >= 0 && outcomes[i] === "loss"; i--) lossStreak++;
+    }
+    if (Number.isFinite(overrides.drawStreak)) {
+        drawStreak = Math.max(0, overrides.drawStreak);
+    } else {
+        for (let i = outcomes.length - 1; i >= 0 && outcomes[i] === "draw"; i--) drawStreak++;
+    }
+
+    const moves = Array.isArray(rec?.moves) ? rec.moves : [];
+    const plies = Number.isFinite(overrides.plies)
+        ? overrides.plies
+        : (moves.length || state.ccTimeline?.length || 0);
+    const durationSec = Number.isFinite(overrides.durationSec)
+        ? overrides.durationSec
+        : (rec?.startedAt && rec?.endedAt ? Math.max(0, (rec.endedAt - rec.startedAt) / 1000) : 0);
+    const termination = String(overrides.termination ?? rec?.termination ?? "").toLowerCase();
+    const ratingDelta = (overrides.ratingDelta !== undefined)
+        ? overrides.ratingDelta
+        : (typeof rec?.ratingDelta === "number" ? rec.ratingDelta : null);
+    const tcTotalSec = Number.isFinite(overrides.tcTotalSec)
+        ? overrides.tcTotalSec
+        : parseTcTotalSec(rec?.timeControl || "");
+    const lastClockMs = Number.isFinite(overrides.lastClockMs)
+        ? overrides.lastClockMs
+        : (() => {
+            const clk = state._lastValidClocks;
+            if (!clk) return null;
+            return state.playingAs === 2 ? clk.bMs : clk.wMs;
+        })();
+    const thrownGame = overrides.thrownGame !== undefined
+        ? Boolean(overrides.thrownGame)
+        : Boolean(
+            outcome === "loss" && (
+                (state.sustainedWinPeakCp || 0) >= 180 ||
+                (plies >= 12 && (plies - (state.lastAdvantageLossShockPly ?? -99)) <= 18)
+            )
+        );
+    const gamesToday = Number.isFinite(overrides.gamesToday)
+        ? overrides.gamesToday
+        : Math.max(outcomes.length, state.autoQueuePlayedCount || 0);
+    const isPzBattle = overrides.isPuzzle !== undefined ? Boolean(overrides.isPuzzle) : isPuzzlePage();
+
+    return {
+        outcome,
+        winStreak,
+        lossStreak,
+        drawStreak,
+        plies,
+        durationSec,
+        termination,
+        ratingDelta,
+        tcTotalSec,
+        lastClockMs,
+        thrownGame,
+        gamesToday,
+        isPzBattle
+    };
+}
+
+function computeHumanQueueDelay(ctxInput = {}, randFn = Math.random) {
+    const ctx = gatherRecentQueueContext(ctxInput);
+    const tcSec = ctx.tcTotalSec;
+    const tcScale = ctx.isPzBattle
+        ? 0.58
+        : (tcSec === null ? 1.0 : (tcSec <= 110 ? 0.62 : (tcSec <= 380 ? 1.0 : 1.45)));
+    const isShortGame = ctx.plies > 0 && ctx.plies <= 10;
+    const isLongGrind = ctx.plies >= 74 || ctx.durationSec >= 300;
+    const wasScramble = ctx.lastClockMs !== null && ctx.lastClockMs <= 14000;
+    const wasFlagged = /time|flag/.test(ctx.termination);
+    const bigUpset = ctx.outcome === "win" && ctx.ratingDelta !== null && ctx.ratingDelta >= 12;
+    const bigDrop = ctx.outcome === "loss" && ctx.ratingDelta !== null && ctx.ratingDelta <= -12;
+    const gamesSinceBreak = Math.max(0, ctx.gamesToday - (state._aqLastBreakGameIdx || 0));
+    const fatigueScore = Math.min(1, Math.max(0, (ctx.gamesToday - 5) * 0.055));
+    const fatigueMult = 1 + fatigueScore * 0.42;
+
+    let medianMs = 5200;
+    let tag = "NEXT";
+    let tiltScore = 0;
+
+    if (ctx.isPzBattle) {
+        if (ctx.lossStreak >= 3) { medianMs = 19000; tag = "TILT-BREAK"; tiltScore = 0.8; }
+        else if (ctx.lossStreak === 2) { medianMs = 9500; tag = "TILT-RESET"; tiltScore = 0.5; }
+        else if (ctx.outcome === "loss") { medianMs = 5200; tag = "LOSS-COOL"; tiltScore = 0.25; }
+        else if (ctx.winStreak >= 2) { medianMs = 2600; tag = "HOT-STREAK"; }
+        else { medianMs = 3400; tag = "NEXT"; }
+    } else if (isShortGame || /abort/.test(ctx.termination)) {
+        medianMs = 2400;
+        tag = "INSTANT-RE";
+    } else if (ctx.lossStreak >= 4) {
+        medianMs = 165000 + Math.min(90000, (ctx.lossStreak - 4) * 32000);
+        tag = "DEEP-RESET";
+        tiltScore = 1.0;
+    } else if (ctx.lossStreak === 3) {
+        medianMs = ctx.thrownGame ? 115000 : 88000;
+        tag = "TILT-BREAK";
+        tiltScore = 0.82;
+    } else if (ctx.lossStreak === 2) {
+        // Real players occasionally mash New Game once in frustration before cooling down.
+        if (randFn() < 0.14 && !ctx.thrownGame) {
+            medianMs = 2300;
+            tag = "TILT-RAGE";
+            tiltScore = 0.65;
+        } else {
+            medianMs = ctx.thrownGame ? 46000 : 34000;
+            tag = "TILT-RESET";
+            tiltScore = 0.58;
+        }
+    } else if (ctx.outcome === "loss") {
+        tiltScore = ctx.thrownGame ? 0.45 : (wasFlagged || bigDrop ? 0.34 : 0.22);
+        if (ctx.thrownGame) {
+            medianMs = 29000;
+            tag = "THROW-STING";
+        } else if (isLongGrind || wasFlagged || wasScramble || bigDrop) {
+            medianMs = 19500;
+            tag = "TOUGH-LOSS";
+        } else {
+            medianMs = 12500;
+            tag = "LOSS-COOL";
+        }
+    } else if (ctx.outcome === "draw") {
+        medianMs = (isLongGrind || wasScramble) ? 16500 : (ctx.drawStreak >= 2 ? 12000 : 7800);
+        tag = isLongGrind ? "EXHALE" : "DRAW-PAUSE";
+    } else if (ctx.winStreak >= 3) {
+        medianMs = (isLongGrind || bigUpset) ? 6800 : 3100;
+        tag = "HOT-STREAK";
+    } else if (ctx.winStreak === 2) {
+        medianMs = (isLongGrind || bigUpset) ? 8400 : 3900;
+        tag = "MOMENTUM";
+    } else if (ctx.outcome === "win") {
+        if (isLongGrind || wasScramble || bigUpset) {
+            medianMs = 13500;
+            tag = "EXHALE";
+        } else {
+            medianMs = 5600;
+            tag = "WIN-NEXT";
+        }
+    }
+
+    let rawMs = aqLogNorm(medianMs, tag === "TILT-RAGE" ? 0.22 : 0.34, randFn) * tcScale * fatigueMult;
+
+    // Occasional post-game review glance (skip on instant aborts, rage requeue, or puzzle battles)
+    const isLongBreakTag = tag === "DEEP-RESET" || tag === "TILT-BREAK" || tag === "TILT-RESET" || tag === "STRETCH-BRK";
+    if (!ctx.isPzBattle && !isShortGame && !isLongBreakTag && tag !== "TILT-RAGE" && ctx.plies >= 28 && randFn() < 0.18) {
+        rawMs += aqLogNorm(14500, 0.32, randFn) * Math.min(1.3, tcScale);
+        tag = "REVIEW-GLANCE";
+    }
+
+    // Natural session stretch / hydration break every ~7-11 games (jittered threshold)
+    if (!state._aqNextBreakAt) {
+        state._aqNextBreakAt = 7 + Math.floor(randFn() * 5);
+    }
+    if (!ctx.isPzBattle && !isLongBreakTag && gamesSinceBreak >= state._aqNextBreakAt && ctx.outcome !== "unknown") {
+        rawMs = Math.max(rawMs, aqLogNorm(76000, 0.30, randFn) * Math.min(1.25, Math.max(0.75, tcScale)));
+        tag = "STRETCH-BRK";
+        if (ctxInput.commitBreak !== false) {
+            state._aqLastBreakGameIdx = ctx.gamesToday;
+            state._aqNextBreakAt = 7 + Math.floor(randFn() * 5);
+        }
+    }
+
+    const minMs = ctx.isPzBattle ? 1500 : 1200;
+    const maxMs = ctx.isPzBattle ? 45000 : 300000;
+    const delayMs = Math.round(Math.min(maxMs, Math.max(minMs, rawMs)));
+    return { delayMs, tag, tiltScore, fatigueScore, formatted: fmtQueueDelayShort(delayMs) };
+}
+
+function getAutoQueueDelayMs(gameKey = "") {
+    if (settings.autoQueueHumanDelay) {
+        if (gameKey && state._lastAqHumanKey === gameKey && state._lastAqHumanPlan?.delayMs) {
+            return state._lastAqHumanPlan.delayMs;
+        }
+        const plan = computeHumanQueueDelay({ commitBreak: true });
+        state._lastAqHumanKey = gameKey || "";
+        state._lastAqHumanPlan = plan;
+        updateAutoQueueProgressUI();
+        return plan.delayMs;
+    }
     const rawMin = parseFloat(settings.autoQueueMinDelay);
     const rawMax = parseFloat(settings.autoQueueMaxDelay);
     const def = Math.max(0.5, parseFloat(settings.autoQueueDelay) || 2);
@@ -69,6 +314,15 @@ function updateAutoQueueProgressUI() {
     const el2 = sh.getElementById("lblPzQueueProgress");
     if (el1) el1.textContent = txt;
     if (el2) el2.textContent = txt;
+    const hOn = Boolean(settings.autoQueueHumanDelay);
+    const plan = state._lastAqHumanPlan;
+    const hTxt = plan?.formatted ? `Next: ${plan.formatted} [${plan.tag}]` : tt("aqHumanReady", "Adaptive delay active");
+    for (const id of ["lblQueueHumanStatus", "lblPzQueueHumanStatus"]) {
+        const el = sh.getElementById(id);
+        if (!el) continue;
+        el.style.display = hOn ? "block" : "none";
+        if (hOn && el.textContent !== hTxt) el.textContent = hTxt;
+    }
 }
 
 function stopAutoQueueLimitReached() {
@@ -140,8 +394,6 @@ function checkAutoQueue() {
         }
     };
 
-    const qDelayMs = getAutoQueueDelayMs();
-
     if (isLiveHost) {
         if (isPz) {
             if (state.queueTimeout) return;
@@ -153,6 +405,7 @@ function checkAutoQueue() {
                 .find(el => isAutoQueueBtnReady(el) && (/continue|next|play again|new racer|new race|new run|rematch|retry|again|weiter|suivant|siguiente|próximo|далее|дальше|ещё|еще|再来|下一|devam|sonraki|التالي/i.test(el.textContent) || (stormEnded && (el.classList.contains("puz-side__control__reload") || el.matches('a[href^="/storm"]'))) || el.matches('.racer__post a.button, .racer--post a.button, a[href^="/racer"]')) && !/skip|hint|solution/i.test(el.textContent));
             const sig = `${location.pathname}|${state.lastSeenFEN}`;
             if (state._lastAutoQueuedSig === sig || !findCgPzBtn()) return;
+            const qDelayMs = getAutoQueueDelayMs(sig);
             state.queueTimeout = setTimeout(() => {
                 state.queueTimeout = null;
                 if (!settings.autoQueue || !isMultiplayerMode()) return;
@@ -169,7 +422,10 @@ function checkAutoQueue() {
 
         const pathKey = location.pathname;
         const rmDelayMs = Math.min(60, Math.max(0.3, parseFloat(settings.autoRematchDelay) || 1.5)) * 1000;
-        const effQDelayMs = settings.autoRematch ? Math.max(qDelayMs, rmDelayMs + 800) : qDelayMs;
+        const effQDelayMs = (() => {
+            const d = getAutoQueueDelayMs(pathKey);
+            return settings.autoRematch ? Math.max(d, rmDelayMs + 800) : d;
+        })();
         if (settings.autoRematch && state._lastAutoQueuedPath !== pathKey) {
             const rmMode = settings.autoRematchMode || "accept";
             const findCgRematchBtn = () => Array.from(document.querySelectorAll(".rcontrols .follow-up button.rematch, .rcontrols button.rematch")).find(el => isAutoQueueBtnReady(el) && !el.classList.contains("disabled"));
@@ -266,6 +522,7 @@ function checkAutoQueue() {
             });
         const sig = `${location.pathname}|${state.lastSeenFEN}`;
         if (state._lastAutoQueuedSig === sig || !findCcPzBtn()) return;
+        const qDelayMs = getAutoQueueDelayMs(sig);
         state.queueTimeout = setTimeout(() => {
             state.queueTimeout = null;
             if (!settings.autoQueue || !isMultiplayerMode()) return;
@@ -289,7 +546,10 @@ function checkAutoQueue() {
     const gameKey = `${location.pathname}|${state._gameSessionSeq || 0}|${state.lastSeenFEN || ""}`;
     const ccScopeKey = `${location.pathname}|${state._gameSessionSeq || 0}`;
     const rmDelayMsCc = Math.min(60, Math.max(0.3, parseFloat(settings.autoRematchDelay) || 1.5)) * 1000;
-    const effCcQDelayMs = settings.autoRematch ? Math.max(qDelayMs, rmDelayMsCc + 800) : qDelayMs;
+    const effCcQDelayMs = (() => {
+        const d = getAutoQueueDelayMs(gameKey);
+        return settings.autoRematch ? Math.max(d, rmDelayMsCc + 800) : d;
+    })();
 
     if (settings.autoRematch && state._autoQueuedGameKey !== gameKey) {
         const rmMode = settings.autoRematchMode || "accept";
@@ -468,6 +728,10 @@ function resetSettings() {
     state.lastSentFEN = "";
     state.lastSanitizedBoardFEN = "";
     state.autoQueuePlayedCount = 0;
+    state._lastAqHumanKey = "";
+    state._lastAqHumanPlan = null;
+    state._aqLastBreakGameIdx = 0;
+    state._aqNextBreakAt = 0;
     gmSave("bot_autoQueuePlayedCount", 0);
     gmSave("bot_pendingRematchPath", "");
     cancelOppTurnPrecompute();
@@ -613,6 +877,7 @@ function resetSettings() {
 
 Object.assign(exports, {
     isAutoQueueBtnReady,
+    computeHumanQueueDelay,
     getAutoQueueDelayMs,
     setAutoQueuePlayedCount,
     updateAutoQueueProgressUI,

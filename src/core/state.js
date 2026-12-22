@@ -152,6 +152,7 @@ const DEFAULT_SETTINGS = {
     autoQueueMinDelay: 2,
     autoQueueMaxDelay: 5,
     autoQueueMaxGames: 0,
+    autoQueueHumanDelay: false,
     autoRematch: false,
     autoRematchMode: "accept",
     autoRematchDelay: 1.5,

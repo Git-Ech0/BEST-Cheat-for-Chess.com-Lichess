@@ -199,6 +199,7 @@ function syncAllUI() {
     setVal("inpArrowOp",   settings.arrowOpacity || 0.85);
     if (g("lblArrowOp")) g("lblArrowOp").textContent = Math.round((settings.arrowOpacity || 0.85) * 100) + "%";
     setChk("chkQueue",     settings.autoQueue);
+    setChk("chkQueueHumanDelay", settings.autoQueueHumanDelay);
     setVal("inpQueueMin", settings.autoQueueMinDelay ?? settings.autoQueueDelay ?? 2);
     setVal("inpQueueMax", settings.autoQueueMaxDelay ?? settings.autoQueueDelay ?? 5);
     setVal("inpQueueMaxGames", settings.autoQueueMaxGames ?? 0);
@@ -220,6 +221,7 @@ function syncAllUI() {
     if (g("rowPzStopRating")) g("rowPzStopRating").style.display = isLichessTrainingPage() ? "flex" : "none";
     if (g("rowPzStopRatingVal")) g("rowPzStopRatingVal").style.display = (isLichessTrainingPage() && settings.pzStopRatingEnabled) ? "flex" : "none";
     setChk("chkPzQueue",   settings.autoQueue);
+    setChk("chkPzQueueHumanDelay", settings.autoQueueHumanDelay);
     setVal("inpPzQueueMin", settings.autoQueueMinDelay ?? settings.autoQueueDelay ?? 2);
     setVal("inpPzQueueMax", settings.autoQueueMaxDelay ?? settings.autoQueueDelay ?? 5);
     setVal("inpPzQueueMaxGames", settings.autoQueueMaxGames ?? 0);
@@ -419,11 +421,17 @@ function updateUI() {
         setDisp(state.ui.rowStreamerStyle, "flex");
         setDisp(state.ui.rowMoveAudioOpts, settings.moveAudio ? "flex" : "none");
         const mpMode = isMultiplayerMode();
+        const hQueue = Boolean(settings.autoQueueHumanDelay);
         const qRow = state.ui.chkQueue?.closest?.(".switch-row");
         setDisp(qRow, mpMode ? "flex" : "none");
         setDisp(state.ui.rowQueueDelay, (mpMode && settings.autoQueue) ? "flex" : "none");
+        setOp(state.ui.rowQueueDelayRange, hQueue ? "0.45" : "1");
+        setDis(state.ui.inpQueueMin, hQueue);
+        setDis(state.ui.inpQueueMax, hQueue);
+        setDisp(state.ui.lblQueueHumanStatus, (mpMode && settings.autoQueue && hQueue) ? "block" : "none");
     } else {
         const mpPz = isMultiplayerPuzzlePage();
+        const hQueuePz = Boolean(settings.autoQueueHumanDelay);
         const isTr = isLichessTrainingPage();
         const stopHit = isPzStopRatingReached();
         setDisp(state.ui.rowPzBarelyBeat, mpPz ? "flex" : "none");
@@ -431,6 +439,10 @@ function updateUI() {
         setDisp(state.ui.rowPzStopRatingVal, (isTr && settings.pzStopRatingEnabled) ? "flex" : "none");
         setDisp(state.ui.rowPzQueue, mpPz ? "flex" : "none");
         setDisp(state.ui.rowPzQueueDelay, (mpPz && settings.autoQueue) ? "flex" : "none");
+        setOp(state.ui.rowPzQueueDelayRange, hQueuePz ? "0.45" : "1");
+        setDis(state.ui.inpPzQueueMin, hQueuePz);
+        setDis(state.ui.inpPzQueueMax, hQueuePz);
+        setDisp(state.ui.lblPzQueueHumanStatus, (mpPz && settings.autoQueue && hQueuePz) ? "block" : "none");
         setDisp(state.ui.rowPzMoveKeybind, settings.pzAutoMove ? "none" : "flex");
         setDisp(state.ui.rowStreamerOpts, settings.streamerMode ? "flex" : "none");
         setDisp(state.ui.rowStreamerStyle, "none");

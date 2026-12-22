@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.8.13 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v17.8.14 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -2346,7 +2346,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <span class="switch-pill"></span>
                         </label>
                         <div id="rowPzQueueDelay" style="display:${(isMultiplayerPuzzlePage() && settings.autoQueue) ? "flex" : "none"}; flex-direction:column; gap:5px; padding:6px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
-                            <div class="row" data-i18n-title="autoQueueDelay">
+                            <label class="switch-row" data-i18n-title="queueHumanDelay">
+                                <span style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="queueHumanDelay">Human Delay</span>
+                                <input type="checkbox" id="chkPzQueueHumanDelay" ${settings.autoQueueHumanDelay ? "checked" : ""}>
+                                <span class="switch-pill"></span>
+                            </label>
+                            <div id="lblPzQueueHumanStatus" style="display:${settings.autoQueueHumanDelay ? "block" : "none"}; font-size:10px; color:#58a6ff; font-family:monospace; text-align:right;"></div>
+                            <div class="row" id="rowPzQueueDelayRange" data-i18n-title="autoQueueDelay">
                                 <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="queueDelay">Queue Delay (s)</label>
                                 <div style="display:flex; align-items:center; gap:5px;">
                                     <input type="number" id="inpPzQueueMin" style="width:48px;" min="0.5" max="180" step="0.5" value="${settings.autoQueueMinDelay ?? settings.autoQueueDelay ?? 2}">
@@ -2483,7 +2489,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <span class="switch-pill"></span>
                         </label>
                         <div id="rowQueueDelay" style="display:${settings.autoQueue ? "flex" : "none"}; flex-direction:column; gap:5px; padding:6px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
-                            <div class="row" data-i18n-title="autoQueueDelay">
+                            <label class="switch-row" data-i18n-title="queueHumanDelay">
+                                <span style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="queueHumanDelay">Human Delay</span>
+                                <input type="checkbox" id="chkQueueHumanDelay" ${settings.autoQueueHumanDelay ? "checked" : ""}>
+                                <span class="switch-pill"></span>
+                            </label>
+                            <div id="lblQueueHumanStatus" style="display:${settings.autoQueueHumanDelay ? "block" : "none"}; font-size:10px; color:#58a6ff; font-family:monospace; text-align:right;"></div>
+                            <div class="row" id="rowQueueDelayRange" data-i18n-title="autoQueueDelay">
                                 <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="queueDelay">Queue Delay (s)</label>
                                 <div style="display:flex; align-items:center; gap:5px;">
                                     <input type="number" id="inpQueueMin" style="width:48px;" min="0.5" max="180" step="0.5" value="${settings.autoQueueMinDelay ?? settings.autoQueueDelay ?? 2}">
@@ -4452,6 +4464,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 lblArrowOp: shadow.getElementById("lblArrowOp"),
                 chkQueue: shadow.getElementById("chkQueue"),
                 rowQueueDelay: shadow.getElementById("rowQueueDelay"),
+                chkQueueHumanDelay: shadow.getElementById("chkQueueHumanDelay"),
+                rowQueueDelayRange: shadow.getElementById("rowQueueDelayRange"),
+                lblQueueHumanStatus: shadow.getElementById("lblQueueHumanStatus"),
                 inpQueueMin: shadow.getElementById("inpQueueMin"),
                 inpQueueMax: shadow.getElementById("inpQueueMax"),
                 inpQueueMaxGames: shadow.getElementById("inpQueueMaxGames"),
@@ -4480,6 +4495,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 rowPzQueue: shadow.getElementById("rowPzQueue"),
                 chkPzQueue: shadow.getElementById("chkPzQueue"),
                 rowPzQueueDelay: shadow.getElementById("rowPzQueueDelay"),
+                chkPzQueueHumanDelay: shadow.getElementById("chkPzQueueHumanDelay"),
+                rowPzQueueDelayRange: shadow.getElementById("rowPzQueueDelayRange"),
+                lblPzQueueHumanStatus: shadow.getElementById("lblPzQueueHumanStatus"),
                 inpPzQueueMin: shadow.getElementById("inpPzQueueMin"),
                 inpPzQueueMax: shadow.getElementById("inpPzQueueMax"),
                 inpPzQueueMaxGames: shadow.getElementById("inpPzQueueMaxGames"),
@@ -9318,6 +9336,23 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     if (v > 0 && (state.autoQueuePlayedCount || 0) >= v && settings.autoQueue) stopAutoQueueLimitReached();
                 });
             };
+            const bindQueueHumanDelay = (el) => {
+                if (!el) return;
+                el.addEventListener("change", (e) => {
+                    const on = Boolean(e.target.checked);
+                    saveSetting("autoQueueHumanDelay", on);
+                    state._lastAqHumanKey = "";
+                    state._lastAqHumanPlan = null;
+                    if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
+                    if (state.ui.chkQueueHumanDelay) state.ui.chkQueueHumanDelay.checked = on;
+                    if (state.ui.chkPzQueueHumanDelay) state.ui.chkPzQueueHumanDelay.checked = on;
+                    updateAutoQueueProgressUI();
+                    updateUI();
+                    if (settings.autoQueue) checkAutoQueue();
+                });
+            };
+            bindQueueHumanDelay(state.ui.chkQueueHumanDelay);
+            bindQueueHumanDelay(state.ui.chkPzQueueHumanDelay);
             bindQueueMin(state.ui.inpQueueMin);
             bindQueueMax(state.ui.inpQueueMax);
             bindQueueMaxGames(state.ui.inpQueueMaxGames);
@@ -9857,6 +9892,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setVal("inpArrowOp",   settings.arrowOpacity || 0.85);
             if (g("lblArrowOp")) g("lblArrowOp").textContent = Math.round((settings.arrowOpacity || 0.85) * 100) + "%";
             setChk("chkQueue",     settings.autoQueue);
+            setChk("chkQueueHumanDelay", settings.autoQueueHumanDelay);
             setVal("inpQueueMin", settings.autoQueueMinDelay ?? settings.autoQueueDelay ?? 2);
             setVal("inpQueueMax", settings.autoQueueMaxDelay ?? settings.autoQueueDelay ?? 5);
             setVal("inpQueueMaxGames", settings.autoQueueMaxGames ?? 0);
@@ -9878,6 +9914,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (g("rowPzStopRating")) g("rowPzStopRating").style.display = isLichessTrainingPage() ? "flex" : "none";
             if (g("rowPzStopRatingVal")) g("rowPzStopRatingVal").style.display = (isLichessTrainingPage() && settings.pzStopRatingEnabled) ? "flex" : "none";
             setChk("chkPzQueue",   settings.autoQueue);
+            setChk("chkPzQueueHumanDelay", settings.autoQueueHumanDelay);
             setVal("inpPzQueueMin", settings.autoQueueMinDelay ?? settings.autoQueueDelay ?? 2);
             setVal("inpPzQueueMax", settings.autoQueueMaxDelay ?? settings.autoQueueDelay ?? 5);
             setVal("inpPzQueueMaxGames", settings.autoQueueMaxGames ?? 0);
@@ -10077,11 +10114,17 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setDisp(state.ui.rowStreamerStyle, "flex");
                 setDisp(state.ui.rowMoveAudioOpts, settings.moveAudio ? "flex" : "none");
                 const mpMode = isMultiplayerMode();
+                const hQueue = Boolean(settings.autoQueueHumanDelay);
                 const qRow = state.ui.chkQueue?.closest?.(".switch-row");
                 setDisp(qRow, mpMode ? "flex" : "none");
                 setDisp(state.ui.rowQueueDelay, (mpMode && settings.autoQueue) ? "flex" : "none");
+                setOp(state.ui.rowQueueDelayRange, hQueue ? "0.45" : "1");
+                setDis(state.ui.inpQueueMin, hQueue);
+                setDis(state.ui.inpQueueMax, hQueue);
+                setDisp(state.ui.lblQueueHumanStatus, (mpMode && settings.autoQueue && hQueue) ? "block" : "none");
             } else {
                 const mpPz = isMultiplayerPuzzlePage();
+                const hQueuePz = Boolean(settings.autoQueueHumanDelay);
                 const isTr = isLichessTrainingPage();
                 const stopHit = isPzStopRatingReached();
                 setDisp(state.ui.rowPzBarelyBeat, mpPz ? "flex" : "none");
@@ -10089,6 +10132,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setDisp(state.ui.rowPzStopRatingVal, (isTr && settings.pzStopRatingEnabled) ? "flex" : "none");
                 setDisp(state.ui.rowPzQueue, mpPz ? "flex" : "none");
                 setDisp(state.ui.rowPzQueueDelay, (mpPz && settings.autoQueue) ? "flex" : "none");
+                setOp(state.ui.rowPzQueueDelayRange, hQueuePz ? "0.45" : "1");
+                setDis(state.ui.inpPzQueueMin, hQueuePz);
+                setDis(state.ui.inpPzQueueMax, hQueuePz);
+                setDisp(state.ui.lblPzQueueHumanStatus, (mpPz && settings.autoQueue && hQueuePz) ? "block" : "none");
                 setDisp(state.ui.rowPzMoveKeybind, settings.pzAutoMove ? "none" : "flex");
                 setDisp(state.ui.rowStreamerOpts, settings.streamerMode ? "flex" : "none");
                 setDisp(state.ui.rowStreamerStyle, "none");

@@ -307,7 +307,13 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     <span class="switch-pill"></span>
                 </label>
                 <div id="rowPzQueueDelay" style="display:${(isMultiplayerPuzzlePage() && settings.autoQueue) ? "flex" : "none"}; flex-direction:column; gap:5px; padding:6px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
-                    <div class="row" data-i18n-title="autoQueueDelay">
+                    <label class="switch-row" data-i18n-title="queueHumanDelay">
+                        <span style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="queueHumanDelay">Human Delay</span>
+                        <input type="checkbox" id="chkPzQueueHumanDelay" ${settings.autoQueueHumanDelay ? "checked" : ""}>
+                        <span class="switch-pill"></span>
+                    </label>
+                    <div id="lblPzQueueHumanStatus" style="display:${settings.autoQueueHumanDelay ? "block" : "none"}; font-size:10px; color:#58a6ff; font-family:monospace; text-align:right;"></div>
+                    <div class="row" id="rowPzQueueDelayRange" data-i18n-title="autoQueueDelay">
                         <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="queueDelay">Queue Delay (s)</label>
                         <div style="display:flex; align-items:center; gap:5px;">
                             <input type="number" id="inpPzQueueMin" style="width:48px;" min="0.5" max="180" step="0.5" value="${settings.autoQueueMinDelay ?? settings.autoQueueDelay ?? 2}">
@@ -444,7 +450,13 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     <span class="switch-pill"></span>
                 </label>
                 <div id="rowQueueDelay" style="display:${settings.autoQueue ? "flex" : "none"}; flex-direction:column; gap:5px; padding:6px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
-                    <div class="row" data-i18n-title="autoQueueDelay">
+                    <label class="switch-row" data-i18n-title="queueHumanDelay">
+                        <span style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="queueHumanDelay">Human Delay</span>
+                        <input type="checkbox" id="chkQueueHumanDelay" ${settings.autoQueueHumanDelay ? "checked" : ""}>
+                        <span class="switch-pill"></span>
+                    </label>
+                    <div id="lblQueueHumanStatus" style="display:${settings.autoQueueHumanDelay ? "block" : "none"}; font-size:10px; color:#58a6ff; font-family:monospace; text-align:right;"></div>
+                    <div class="row" id="rowQueueDelayRange" data-i18n-title="autoQueueDelay">
                         <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="queueDelay">Queue Delay (s)</label>
                         <div style="display:flex; align-items:center; gap:5px;">
                             <input type="number" id="inpQueueMin" style="width:48px;" min="0.5" max="180" step="0.5" value="${settings.autoQueueMinDelay ?? settings.autoQueueDelay ?? 2}">

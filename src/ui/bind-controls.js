@@ -763,6 +763,23 @@ function bindMainControls(shadow) {
             if (v > 0 && (state.autoQueuePlayedCount || 0) >= v && settings.autoQueue) stopAutoQueueLimitReached();
         });
     };
+    const bindQueueHumanDelay = (el) => {
+        if (!el) return;
+        el.addEventListener("change", (e) => {
+            const on = Boolean(e.target.checked);
+            saveSetting("autoQueueHumanDelay", on);
+            state._lastAqHumanKey = "";
+            state._lastAqHumanPlan = null;
+            if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
+            if (state.ui.chkQueueHumanDelay) state.ui.chkQueueHumanDelay.checked = on;
+            if (state.ui.chkPzQueueHumanDelay) state.ui.chkPzQueueHumanDelay.checked = on;
+            updateAutoQueueProgressUI();
+            updateUI();
+            if (settings.autoQueue) checkAutoQueue();
+        });
+    };
+    bindQueueHumanDelay(state.ui.chkQueueHumanDelay);
+    bindQueueHumanDelay(state.ui.chkPzQueueHumanDelay);
     bindQueueMin(state.ui.inpQueueMin);
     bindQueueMax(state.ui.inpQueueMax);
     bindQueueMaxGames(state.ui.inpQueueMaxGames);

@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.8.13 — 01-core.js
+// BEST Cheat for Chess.com & Lichess v17.8.14 — 01-core.js
 // Core Runtime, Engine Registry, State, Settings & Storage
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -519,6 +519,7 @@
             autoQueueMinDelay: 2,
             autoQueueMaxDelay: 5,
             autoQueueMaxGames: 0,
+            autoQueueHumanDelay: false,
             autoRematch: false,
             autoRematchMode: "accept",
             autoRematchDelay: 1.5,

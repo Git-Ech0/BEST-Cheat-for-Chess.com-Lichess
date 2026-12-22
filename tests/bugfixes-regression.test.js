@@ -837,6 +837,60 @@ test("Humanized Mode detects mate-in-1 directly via ChessMini and snaps quickly 
   assert.match(state.lastTelemetryTag, /^SNAP-M1\*?$/);
 });
 
+test("Auto-Queue Human Delay adapts to momentum, tough/thrown losses, tilt breaks, time control, and overrides static delay", () => {
+  const sb = createTestSandbox({ pathname: "/game9001" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const aq = sb.reg.require("automation/auto-queue.js");
+  const fixedRand = () => 0.5;
+
+  // Static delay respected when Human Delay is off.
+  settings.autoQueueHumanDelay = false;
+  settings.autoQueueMinDelay = 3;
+  settings.autoQueueMaxDelay = 3;
+  assert.equal(aq.getAutoQueueDelayMs("g1"), 3000);
+
+  // Hot win streak queues briskly.
+  const hot = aq.computeHumanQueueDelay({ outcome: "win", winStreak: 3, lossStreak: 0, plies: 32, tcTotalSec: 180, gamesToday: 3, isPuzzle: false }, fixedRand);
+  assert.equal(hot.tag, "HOT-STREAK");
+  assert.ok(hot.delayMs >= 1500 && hot.delayMs <= 6000, `expected brisk hot-streak delay, got ${hot.delayMs}ms`);
+
+  // Tough/thrown loss pauses noticeably longer than a normal win.
+  const normalWin = aq.computeHumanQueueDelay({ outcome: "win", winStreak: 1, lossStreak: 0, plies: 34, tcTotalSec: 180, gamesToday: 2, isPuzzle: false }, fixedRand);
+  const thrownLoss = aq.computeHumanQueueDelay({ outcome: "loss", winStreak: 0, lossStreak: 1, thrownGame: true, plies: 48, tcTotalSec: 180, gamesToday: 2, isPuzzle: false }, fixedRand);
+  assert.equal(thrownLoss.tag, "THROW-STING");
+  assert.ok(thrownLoss.delayMs > normalWin.delayMs * 3, `thrown loss (${thrownLoss.delayMs}ms) must far exceed normal win (${normalWin.delayMs}ms)`);
+
+  // Escalating tilt breaks across consecutive losses.
+  const tilt2 = aq.computeHumanQueueDelay({ outcome: "loss", lossStreak: 2, winStreak: 0, plies: 40, tcTotalSec: 180, gamesToday: 4, isPuzzle: false }, fixedRand);
+  const tilt3 = aq.computeHumanQueueDelay({ outcome: "loss", lossStreak: 3, winStreak: 0, plies: 40, tcTotalSec: 180, gamesToday: 5, isPuzzle: false }, fixedRand);
+  const tilt4 = aq.computeHumanQueueDelay({ outcome: "loss", lossStreak: 4, winStreak: 0, plies: 40, tcTotalSec: 180, gamesToday: 6, isPuzzle: false }, fixedRand);
+  assert.equal(tilt2.tag, "TILT-RESET");
+  assert.equal(tilt3.tag, "TILT-BREAK");
+  assert.equal(tilt4.tag, "DEEP-RESET");
+  assert.ok(tilt2.delayMs < tilt3.delayMs && tilt3.delayMs < tilt4.delayMs, "tilt breaks must escalate");
+
+  // Time-control scaling: bullet < blitz < rapid.
+  const bulletWin = aq.computeHumanQueueDelay({ outcome: "win", winStreak: 1, plies: 30, tcTotalSec: 60, gamesToday: 2, isPuzzle: false }, fixedRand);
+  const rapidWin = aq.computeHumanQueueDelay({ outcome: "win", winStreak: 1, plies: 30, tcTotalSec: 600, gamesToday: 2, isPuzzle: false }, fixedRand);
+  assert.ok(bulletWin.delayMs < normalWin.delayMs && normalWin.delayMs < rapidWin.delayMs);
+
+  // Stretch break kicks in after long session streaks.
+  state._aqLastBreakGameIdx = 0;
+  state._aqNextBreakAt = 8;
+  const stretch = aq.computeHumanQueueDelay({ outcome: "win", winStreak: 1, plies: 36, tcTotalSec: 180, gamesToday: 9, isPuzzle: false, commitBreak: true }, fixedRand);
+  assert.equal(stretch.tag, "STRETCH-BRK");
+  assert.ok(stretch.delayMs >= 40000);
+
+  // Human Delay overrides static min/max and memoizes per game key.
+  settings.autoQueueHumanDelay = true;
+  settings.autoQueueMinDelay = 1;
+  settings.autoQueueMaxDelay = 1;
+  const d1 = aq.getAutoQueueDelayMs("game-memo-1");
+  const d2 = aq.getAutoQueueDelayMs("game-memo-1");
+  assert.equal(d1, d2, "same finished game key must reuse memoized human delay");
+  assert.ok(d1 >= 1200 && d1 <= 300000);
+});
+
 test("getCdnMirrorUrls provides multi-edge jsDelivr + unpkg mirrors for ort-wasm-simd-threaded.mjs", () => {
   const sb = createTestSandbox();
   const { getCdnMirrorUrls } = sb.reg.require("engines/cache-download.js");
