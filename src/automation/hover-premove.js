@@ -673,6 +673,7 @@ function cancelHoverMove(opts = {}) {
         if (hs.phase === "cancelling") return;
         clearHoverTimers(hs);
         hs.phase = "cancelling";
+        hs.cancelStartedAt = performance.now();
         const lastPt = SimCursor.getLivePt(boardEl);
         const returnPt = isFromSqStillOurs(fromSq)
             ? {

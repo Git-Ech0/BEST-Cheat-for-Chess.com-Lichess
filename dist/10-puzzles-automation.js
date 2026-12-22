@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.8.0 — 10-puzzles-automation.js
+// BEST Cheat for Chess.com & Lichess v17.8.1 — 10-puzzles-automation.js
 // Puzzle Solvers, Hover/Premove, Opp-Turn Precompute, Move Execution & Auto-Queue
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -1514,6 +1514,7 @@
                 if (hs.phase === "cancelling") return;
                 clearHoverTimers(hs);
                 hs.phase = "cancelling";
+                hs.cancelStartedAt = performance.now();
                 const lastPt = SimCursor.getLivePt(boardEl);
                 const returnPt = isFromSqStillOurs(fromSq)
                     ? {
@@ -4512,14 +4513,21 @@
             document.querySelectorAll("wc-simple-move-list, chess-move-list, .move-list").forEach(el => {
                 if (el?.shadowRoot) roots.push(el.shadowRoot);
             });
-            const fwdRe = /next|forward|last|end|siguiente|adelante|suivant|dernier|weiter|vor|próximo|вперед|вперёд|конец|下一|最后|sonraki|ileri|التالي/i;
+            // Word-boundary regex and move-list-scoped button query prevent unrelated buttons (e.g. chat "Send" or "Add Friend") from falsely tripping isBrowsingHistory.
+            const fwdRe = /\b(next|forward|last|end|siguiente|adelante|suivant|dernier|weiter|vor|próximo|вперед|вперёд|конец|下一|最后|sonraki|ileri|التالي)\b/i;
+            const isMoveNavBtn = (b) => Boolean(
+                b?.dataset?.cy === "move-list-forward" ||
+                b?.dataset?.cy === "move-list-last" ||
+                b?.closest?.("wc-simple-move-list, chess-move-list, .move-list, .move-list-buttons-component, .move-list-buttons, .live-game-buttons-component, .game-controls-controller-component")
+            );
             for (const root of roots) {
                 const nodes = root.querySelectorAll(".move-list [data-ply], .node, [data-node], .vertical-move-list .node, .move-text-component, [data-whole-move-number]");
                 if (nodes.length > count) count = nodes.length;
-                const btns = root.querySelectorAll('[data-cy="move-list-forward"], [data-cy="move-list-last"], .move-list-buttons-component button, .move-list-buttons button, button[aria-label]');
+                const btns = root.querySelectorAll('[data-cy="move-list-forward"], [data-cy="move-list-last"], .move-list-buttons-component button, .move-list-buttons button, .live-game-buttons-component button[aria-label], .game-controls-controller-component button[aria-label], button[aria-label]');
                 for (const b of btns) {
+                    if (root === document && !isMoveNavBtn(b)) continue;
                     const meta = `${b.dataset?.cy || ""} ${b.getAttribute("aria-label") || ""} ${b.title || ""}`;
-                    if (fwdRe.test(meta) && !/auto|flip|review|analy/i.test(meta)) {
+                    if (fwdRe.test(meta) && !/auto|flip|review|analy|send|friend|puzzle|lesson|game|offer|abort|resign|draw|rematch|new|chat|share|close/i.test(meta)) {
                         const isDis = Boolean(b.disabled || b.classList.contains("disabled") || b.getAttribute("aria-disabled") === "true");
                         if (!isDis) domBrowsing = true;
                         else if (domBrowsing === null) domBrowsing = false;

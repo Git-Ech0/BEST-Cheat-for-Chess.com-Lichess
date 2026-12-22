@@ -708,8 +708,14 @@ function mainLoop() {
                     cancelHoverMove();
                 }
                 if (nowInGame && isSimMouseOn() && !document.hidden && !state._uiDragging) SimCursor.ensureIdle();
-                if (state._hoverState && (document.hidden || (state._hoverState.phase === "moving" && (nowMs - (state._hoverState.startedAt || nowMs)) > 2400) || (nowMs - (state._hoverState.startedAt || nowMs)) > 12000)) {
-                    cancelHoverMove();
+                if (state._hoverState && (
+                    document.hidden ||
+                    (state._hoverState.phase === "moving" && (nowMs - (state._hoverState.startedAt || nowMs)) > 2400) ||
+                    (state._hoverState.phase === "cancelling" && (nowMs - (state._hoverState.cancelStartedAt || state._hoverState.startedAt || nowMs)) > 1500) ||
+                    (state._hoverState.phase === "verifying" && (nowMs - (state._hoverState.verifyStartedAt || state._hoverState.startedAt || nowMs)) > 6000) ||
+                    (nowMs - (state._hoverState.startedAt || nowMs)) > 12000
+                )) {
+                    cancelHoverMove({ smooth: false });
                 }
                 if (state._hoverDropScheduled && state._hoverDropScheduledAt && (nowMs - state._hoverDropScheduledAt) > 900) {
                     state._hoverDropScheduled = false;
@@ -835,6 +841,7 @@ function mainLoop() {
                         acceptHoverMove(hs, clean);
                     } else if (hs.phase !== "verifying") {
                         hs.phase = "verifying";
+                        hs.verifyStartedAt = nowMs;
                         hs.readyToDrop = false;
                     } else if (!state.isThinking && state.currentBestMove && state.lastSentFEN && state.lastSentFEN.split(" ")[0] === boardKey) {
                         if (state.currentBestMove.slice(0, 4) === hs.move.slice(0, 4)) {

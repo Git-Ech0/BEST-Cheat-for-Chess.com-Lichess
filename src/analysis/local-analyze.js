@@ -150,6 +150,12 @@ function analyzeLocal(fen, depth) {
     const effMaxD = settings.localPerfPreset === "low" ? Math.min(15, m.maxDepth) : m.maxDepth;
     let actualDepth = Math.min(depth, effMaxD);
 
+    // Clear any lingering opp-turn precompute job so it can NEVER swallow the foreground bestmove.
+    if (state._precomputeLocalJob) {
+        const staleJob = state._precomputeLocalJob;
+        state._precomputeLocalJob = null;
+        if (staleJob.resolve) try { staleJob.resolve(null); } catch (_) {}
+    }
     const wasSearching = Boolean(state.isLocalSearching);
     const searchToken = (state._localSearchSeq = (state._localSearchSeq || 0) + 1);
     const cmds = [];
@@ -438,13 +444,24 @@ function analyzeLocal(fen, depth) {
                 state._pendingFenceToken = searchToken;
                 state._pendingFenceAt = performance.now();
                 state._fenceReadyPending = (state._fenceReadyPending || 0) + 1;
-                state._pendingLocalDispatch = { cmds, armMs: 0, fen, gen: state._activeSearchGen };
-                postToLocal("stop");
-                postToLocal("isready");
+                state._pendingLocalDispatch = { cmds, armMs: 4000, fen, gen: state._activeSearchGen };
+                if (!postToLocal("stop") || !postToLocal("isready")) {
+                    state._pendingFenceToken = 0;
+                    state._pendingLocalDispatch = null;
+                    state.isLocalSearching = false;
+                    state.isThinking = false;
+                    state.lastSanitizedBoardFEN = "";
+                }
             } else {
                 state._pendingFenceToken = 0;
                 state._pendingFenceAt = 0;
-                cmds.forEach((cmd) => postToLocal(cmd));
+                armStopTimer(4000);
+                if (!cmds.every((cmd) => postToLocal(cmd))) {
+                    if (state._searchCapTimer) { clearTimeout(state._searchCapTimer); state._searchCapTimer = null; state._searchCapDeadline = 0; }
+                    state.isLocalSearching = false;
+                    state.isThinking = false;
+                    state.lastSanitizedBoardFEN = "";
+                }
             }
             return;
         }
@@ -478,13 +495,23 @@ function analyzeLocal(fen, depth) {
         state._pendingFenceAt = performance.now();
         state._fenceReadyPending = (state._fenceReadyPending || 0) + 1;
         state._pendingLocalDispatch = { cmds, armMs, fen, gen: state._activeSearchGen };
-        postToLocal("stop");
-        postToLocal("isready");
+        if (!postToLocal("stop") || !postToLocal("isready")) {
+            state._pendingFenceToken = 0;
+            state._pendingLocalDispatch = null;
+            state.isLocalSearching = false;
+            state.isThinking = false;
+            state.lastSanitizedBoardFEN = "";
+        }
     } else {
         state._pendingFenceToken = 0;
         state._pendingFenceAt = 0;
         if (armMs > 0) armStopTimer(armMs);
-        cmds.forEach((cmd) => postToLocal(cmd));
+        if (!cmds.every((cmd) => postToLocal(cmd))) {
+            if (state._searchCapTimer) { clearTimeout(state._searchCapTimer); state._searchCapTimer = null; state._searchCapDeadline = 0; }
+            state.isLocalSearching = false;
+            state.isThinking = false;
+            state.lastSanitizedBoardFEN = "";
+        }
     }
 }
 
