@@ -4,9 +4,9 @@ const { lsGet, getSiteKey: defaultGetSiteKey, gmSave: defaultGmSave } = require(
 
 const PANEL_RESIZE_CONFIG = Object.freeze({
     minWidth: 320,
-    maxWidth: 960,
+    maxWidth: Infinity,
     minHeight: 300,
-    maxHeight: 1000,
+    maxHeight: Infinity,
     defaultWidth: 438,
     maxDefaultHeight: 780,
     defaultHeightViewportRatio: 0.78,
@@ -212,7 +212,8 @@ function getProfileLimitOpts(viewport = null, profile = null) {
     const effVp = getViewportRect(viewport);
     const isDesktop = effVp.width > 640;
     return {
-        minWidth: !isDesktop ? PANEL_RESIZE_CONFIG.minWidth : (profile === "double" ? 460 : 390),
+        // Keep desktop double-column min width above narrowLayoutWidth (480) so it never collapses into one column.
+        minWidth: !isDesktop ? PANEL_RESIZE_CONFIG.minWidth : (profile === "double" ? 500 : 390),
         minHeight: (isDesktop && effVp.height >= 540) ? 360 : PANEL_RESIZE_CONFIG.minHeight
     };
 }

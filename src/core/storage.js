@@ -52,7 +52,7 @@ const SITE_UI_DEFAULTS = {
         menuPosition: "top-right",
         panel: {
             single: { w: "390px", h: "auto", minW: 390 },
-            double: { w: "560px", h: "auto", minW: 460 },
+            double: { w: "560px", h: "auto", minW: 500 },
             tabs:   { w: "390px", h: "auto", minW: 390 },
             puzzle: { w: "438px", h: "auto", minW: 390 }
         },
@@ -62,7 +62,7 @@ const SITE_UI_DEFAULTS = {
         menuPosition: "top-right",
         panel: {
             single: { w: "390px", h: "auto", minW: 390 },
-            double: { w: "560px", h: "auto", minW: 460 },
+            double: { w: "560px", h: "auto", minW: 500 },
             tabs:   { w: "390px", h: "auto", minW: 390 },
             puzzle: { w: "438px", h: "auto", minW: 390 }
         },

@@ -545,7 +545,7 @@ function updateLocalSettingsUI(opts = {}) {
 
 const PANEL_LAYOUT_DEFAULTS = {
     single: { w: "390px", h: "auto", minW: 390 },
-    double: { w: "560px", h: "auto", minW: 460 },
+    double: { w: "560px", h: "auto", minW: 500 },
     tabs:   { w: "390px", h: "auto", minW: 390 },
     puzzle: { w: `${DEFAULT_WIDTH_BY_PROFILE.puzzle}px`, h: "auto", minW: 390 }
 };

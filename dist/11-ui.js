@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.7.6 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v17.7.7 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -1498,13 +1498,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 }
 #enginePanel[data-mode="puzzle"][data-layout]:not(.minified) {
     min-width: min(320px, calc(100vw - 16px));
-}
-#enginePanel[data-narrow="true"][data-layout="double"] #heroGrid,
-#enginePanel[data-narrow="true"][data-layout="double"] #panelGrid,
-#enginePanel[data-narrow="true"][data-layout="double"] .btn-stack {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
 }
 #enginePanel[data-narrow="true"] .row {
     flex-wrap: wrap;
@@ -3994,7 +3987,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
         const PANEL_LAYOUT_DEFAULTS = {
             single: { w: "390px", h: "auto", minW: 390 },
-            double: { w: "560px", h: "auto", minW: 460 },
+            double: { w: "560px", h: "auto", minW: 500 },
             tabs:   { w: "390px", h: "auto", minW: 390 },
             puzzle: { w: `${DEFAULT_WIDTH_BY_PROFILE.puzzle}px`, h: "auto", minW: 390 }
         };
@@ -4393,9 +4386,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
         const PANEL_RESIZE_CONFIG = Object.freeze({
             minWidth: 320,
-            maxWidth: 960,
+            maxWidth: Infinity,
             minHeight: 300,
-            maxHeight: 1000,
+            maxHeight: Infinity,
             defaultWidth: 438,
             maxDefaultHeight: 780,
             defaultHeightViewportRatio: 0.78,
@@ -4601,7 +4594,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const effVp = getViewportRect(viewport);
             const isDesktop = effVp.width > 640;
             return {
-                minWidth: !isDesktop ? PANEL_RESIZE_CONFIG.minWidth : (profile === "double" ? 460 : 390),
+                // Keep desktop double-column min width above narrowLayoutWidth (480) so it never collapses into one column.
+                minWidth: !isDesktop ? PANEL_RESIZE_CONFIG.minWidth : (profile === "double" ? 500 : 390),
                 minHeight: (isDesktop && effVp.height >= 540) ? 360 : PANEL_RESIZE_CONFIG.minHeight
             };
         }

@@ -205,6 +205,17 @@ test("computePanelResizeRect anchors opposite edges across all 4 sides, rejects 
   assert.equal(growS.top, 150);
   assert.equal(growS.bottom, 792);
   assert.equal(growS.height, 642);
+
+  // Max limits expand cleanly to the full viewport (minus margin) on large displays.
+  const largeVp = { left: 0, top: 0, width: 2560, height: 1440 };
+  const limits = pr.getEffectiveLimits(largeVp);
+  assert.equal(limits.maxWidth, 2544);
+  assert.equal(limits.maxHeight, 1424);
+
+  // Desktop double-column min width stays above narrowLayoutWidth (480) so it never collapses.
+  const doubleLimits = pr.getProfileLimitOpts(largeVp, "double");
+  assert.equal(doubleLimits.minWidth, 500);
+  assert.ok(doubleLimits.minWidth > pr.PANEL_RESIZE_CONFIG.narrowLayoutWidth);
 });
 
 test("computeKeyboardResizeRect handles Arrow keys and Shift step multiplier", () => {

@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.7.6 — 01-core.js
+// BEST Cheat for Chess.com & Lichess v17.7.7 — 01-core.js
 // Core Runtime, Engine Registry, State, Settings & Storage
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -1081,7 +1081,7 @@
                 menuPosition: "top-right",
                 panel: {
                     single: { w: "390px", h: "auto", minW: 390 },
-                    double: { w: "560px", h: "auto", minW: 460 },
+                    double: { w: "560px", h: "auto", minW: 500 },
                     tabs:   { w: "390px", h: "auto", minW: 390 },
                     puzzle: { w: "438px", h: "auto", minW: 390 }
                 },
@@ -1091,7 +1091,7 @@
                 menuPosition: "top-right",
                 panel: {
                     single: { w: "390px", h: "auto", minW: 390 },
-                    double: { w: "560px", h: "auto", minW: 460 },
+                    double: { w: "560px", h: "auto", minW: 500 },
                     tabs:   { w: "390px", h: "auto", minW: 390 },
                     puzzle: { w: "438px", h: "auto", minW: 390 }
                 },

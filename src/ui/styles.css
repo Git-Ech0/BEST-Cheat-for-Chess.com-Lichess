@@ -1486,13 +1486,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 #enginePanel[data-mode="puzzle"][data-layout]:not(.minified) {
     min-width: min(320px, calc(100vw - 16px));
 }
-#enginePanel[data-narrow="true"][data-layout="double"] #heroGrid,
-#enginePanel[data-narrow="true"][data-layout="double"] #panelGrid,
-#enginePanel[data-narrow="true"][data-layout="double"] .btn-stack {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
 #enginePanel[data-narrow="true"] .row {
     flex-wrap: wrap;
     gap: 4px 8px;
