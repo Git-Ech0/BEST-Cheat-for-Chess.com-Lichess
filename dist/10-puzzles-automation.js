@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.7.5 — 10-puzzles-automation.js
+// BEST Cheat for Chess.com & Lichess v17.7.6 — 10-puzzles-automation.js
 // Puzzle Solvers, Hover/Premove, Opp-Turn Precompute, Move Execution & Auto-Queue
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -4205,11 +4205,29 @@
             const minGames = Math.max(1, parseInt(settings.autoAbortMinGames, 10) || 150);
             const minAgeMs = 14 * 86400000;
             let abortIssued = false;
+            const canAbortNow = () => (
+                settings.autoAbortLowGames === true && !isPuzzlePage() && isMultiplayerMode() &&
+                isLiveGameActive() && !state.isBrowsingHistory && state._abortCheckedGameKey === gKey &&
+                `${location.pathname}|${state._gameSessionSeq || 0}` === gKey &&
+                isOpeningFen(state.lastSeenFEN) && state.lastSeenFEN === cleanFen
+            );
+            const isBtnReady = (b) => Boolean(
+                b && !b.disabled &&
+                b.getAttribute?.("data-disabled") !== "true" &&
+                b.getAttribute?.("aria-disabled") !== "true" &&
+                b.getAttribute?.("data-loading") !== "true"
+            );
+            const isAbortText = (b) => /\babort\b/i.test(`${b?.textContent || ""} ${b?.getAttribute?.("aria-label") || ""}`);
+            const findCcConfirmAbortBtn = (excludeBtn = null) => {
+                const nodes = document.querySelectorAll('button[data-variant="danger"], [class*="cc-button-danger"], [role="dialog"] button, [class*="modal"] button');
+                return Array.from(nodes).find((b) => {
+                    if (b === excludeBtn || !isBtnReady(b)) return false;
+                    const txt = (b.textContent || "").trim();
+                    return /^abort$/i.test(txt) || (b.getAttribute?.("data-variant") === "danger" && isAbortText(b));
+                }) || null;
+            };
             const doAbort = () => {
-                if (abortIssued || settings.autoAbortLowGames !== true || isPuzzlePage() || !isMultiplayerMode() ||
-                    !isLiveGameActive() || state.isBrowsingHistory || state._abortCheckedGameKey !== gKey ||
-                    `${location.pathname}|${state._gameSessionSeq || 0}` !== gKey ||
-                    !isOpeningFen(state.lastSeenFEN) || state.lastSeenFEN !== cleanFen) return;
+                if (abortIssued || !canAbortNow()) return;
                 abortIssued = true;
                 if (isCgSite()) {
                     const btn = document.querySelector(".rcontrols button.abort");
@@ -4218,10 +4236,24 @@
                         try { _wsState.liveWs.send(JSON.stringify({ t: "abort" })); } catch (_) {}
                     }
                 } else {
+                    const confirmAlreadyOpen = findCcConfirmAbortBtn();
+                    if (confirmAlreadyOpen) { confirmAlreadyOpen.click(); return; }
                     const btn = document.querySelector('[data-cy="abort-button"], button[aria-label*="Abort" i], .abort-button-component') ||
-                        Array.from(document.querySelectorAll(".live-game-buttons-component button, .game-controls-controller-component button, .board-layout-sidebar button")).find(b => /\babort\b/i.test(`${b.textContent || ""} ${b.getAttribute("aria-label") || ""}`));
-                    if (btn && !btn.disabled) btn.click();
-                    else if (typeof game?.abort === "function") try { game.abort(); } catch (_) {}
+                        Array.from(document.querySelectorAll(".live-game-buttons-component button, .game-controls-controller-component button, .board-layout-sidebar button")).find(isAbortText);
+                    if (isBtnReady(btn)) {
+                        btn.click();
+                        // Chess.com shows a confirmation modal with a danger "Abort" button after the initial click.
+                        let tries = 0;
+                        const clickConfirm = () => {
+                            if (!canAbortNow()) return;
+                            const confirmBtn = findCcConfirmAbortBtn(btn);
+                            if (confirmBtn) { confirmBtn.click(); return; }
+                            if (++tries < 12) setTimeout(clickConfirm, 150);
+                        };
+                        setTimeout(clickConfirm, 150);
+                    } else if (typeof game?.abort === "function") {
+                        try { game.abort(); } catch (_) {}
+                    }
                 }
             };
             if (isCgSite()) {

@@ -45,3 +45,46 @@ test("missing and malformed account records do not trigger aborts", () => {
         assert.equal(h.aborts, 0);
     }
 });
+test("Chess.com auto-abort clicks the danger Abort confirmation button with guards intact", () => {
+    const settings = { autoAbortLowGames: true };
+    const state = { _gameSessionSeq: 1, lastSeenFEN: START, playingAs: 1 };
+    const location = { pathname: "/game/live/1" };
+    const requests = [];
+    const timers = [];
+    let initialClicks = 0;
+    let confirmClicks = 0;
+    let confirmVisible = false;
+    const initBtn = {
+        disabled: false,
+        textContent: "Abort",
+        getAttribute(k) { return k === "aria-label" ? "Abort" : null; },
+        click() { initialClicks++; confirmVisible = true; }
+    };
+    const confirmBtn = {
+        disabled: false,
+        textContent: "Abort",
+        getAttribute(k) { return ({ "data-variant": "danger", "data-disabled": "false", "data-loading": "false" })[k] ?? null; },
+        click() { confirmClicks++; }
+    };
+    const document = {
+        querySelector(selector) {
+            if (selector.includes("username")) return { textContent: "example" };
+            if (selector.includes("abort-button")) return initBtn;
+            return null;
+        },
+        querySelectorAll(selector) {
+            if (confirmVisible && selector.includes('data-variant="danger"')) return [confirmBtn];
+            return [];
+        }
+    };
+    const check = new Function("settings", "state", "location", "document", "gmRequest", "isPuzzlePage", "isMultiplayerMode", "isLiveGameActive", "isCgSite", "_wsState", "setTimeout", checkSrc + "\nreturn checkAutoAbortLowGames;")(
+        settings, state, location, document, o => requests.push(o), () => false, () => true, () => true, () => false, {}, (fn) => timers.push(fn)
+    );
+    check({}, START);
+    requests[0].onload({ status: 200, responseText: JSON.stringify({ chess_rapid: { record: { win: 1, loss: 0, draw: 0 } } }) });
+    assert.equal(initialClicks, 1);
+    assert.equal(confirmClicks, 0);
+    assert.equal(timers.length, 1);
+    timers.shift()();
+    assert.equal(confirmClicks, 1);
+});

@@ -520,6 +520,8 @@ test("bottom-right docked panels stay pinned in live left/top coords during s/n 
   assert.equal(panel.style.bottom, "auto");
   assert.equal(panel.style.height, "512px");
 
+  // Advance past the 400ms post-resize clamp cooldown before simulating viewport shrink/widen.
+  sb.ctx.performance.now = () => 2000;
   // Viewport shrink + widen restores saved width at live left/top instead of jumping to bottom:8px.
   vp = { width: 420, height: 800 };
   panel._rect = { left: 600, top: 200, width: 560, height: 420, right: 1160, bottom: 620 };
