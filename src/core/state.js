@@ -350,12 +350,14 @@ const DEFAULT_SETTINGS = {
     musicLoop: false,
     musicShuffle: true,
     hiddenPanelItems: {},
+    collapsedSubpanels: {},
 };
 const settings = {
     ...DEFAULT_SETTINGS,
     openingToggles: { ...DEFAULT_SETTINGS.openingToggles },
     customGrades: { ...DEFAULT_SETTINGS.customGrades },
     hiddenPanelItems: { ...DEFAULT_SETTINGS.hiddenPanelItems },
+    collapsedSubpanels: { ...DEFAULT_SETTINGS.collapsedSubpanels },
     streamerHideTargets: { ...DEFAULT_SETTINGS.streamerHideTargets }
 };
 

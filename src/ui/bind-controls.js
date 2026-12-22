@@ -300,6 +300,25 @@ function bindMainControls(shadow) {
             applyCosmetics();
         };
     }
+    if (state.ui.mobileUnhideSpot) {
+        let lastSpotTapAt = 0;
+        const onSpotTap = (e) => {
+            if (state.uiVisible) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const now = Date.now();
+            if (lastSpotTapAt && (now - lastSpotTapAt) <= 550) {
+                lastSpotTapAt = 0;
+                state.uiVisible = true;
+                saveSetting("uiHidden", false);
+                if (typeof state._applyUiVisibility === "function") state._applyUiVisibility();
+            } else {
+                lastSpotTapAt = now;
+            }
+        };
+        onSpotTap._sfOwn = true;
+        state.ui.mobileUnhideSpot.addEventListener("click", onSpotTap, false);
+    }
     if (state.ui.chkStreamer) {
         state.ui.chkStreamer.onchange = (e) => {
             saveSetting("streamerMode", e.target.checked);
@@ -308,6 +327,9 @@ function bindMainControls(shadow) {
             applyCosmetics();
             MouseMods.applyStyle();
             if (typeof state._refreshOverlayVis === "function") state._refreshOverlayVis();
+            if (e.target.checked && typeof state._flashMobileUnhideSpot === "function") {
+                state._flashMobileUnhideSpot(state.uiVisible ? "preview" : "armed");
+            }
             updateUI();
         };
     }
@@ -415,6 +437,19 @@ function bindMainControls(shadow) {
             if (e.target.checked) OpeningBook.ensureLoaded();
         });
     }
+    shadow.querySelectorAll(".sub-fold-btn[data-fold]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const key = btn.dataset.fold;
+            if (!key) return;
+            const cur = Boolean(settings.collapsedSubpanels?.[key]);
+            const next = { ...(settings.collapsedSubpanels || {}), [key]: !cur };
+            saveSetting("collapsedSubpanels", next);
+            updateUI();
+        });
+    });
+
     bind(state.ui.chkMove, "autoMove", "chk");
     bind(state.ui.chkSimulateMouse, "simulateMouse", "chk");
     bind(state.ui.chkSimMarkings, "simThinkMarkings", "chk");

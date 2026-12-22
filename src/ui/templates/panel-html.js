@@ -33,6 +33,8 @@ function renderStyles({ settings, savedW, savedH, initSize, reportGeom }) {
 
 function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, reportGeom, isMini }) {
     const style = renderStyles({ settings, savedW, savedH, initSize, reportGeom });
+    const folded = (k) => Boolean(settings.collapsedSubpanels?.[k]);
+    const foldBtn = (k, show) => `<button type="button" class="sub-fold-btn" data-fold="${k}" data-i18n-title="toggleSubpanel" aria-expanded="${folded(k) ? "false" : "true"}" title="${t("tt.toggleSubpanel") || "Collapse / expand options"}" style="display:${show ? "inline-flex" : "none"};">▾</button>`;
     return `
 <style>${style}</style>
 <div id="enginePanel" data-layout="${initLayout}" data-compact="${settings.compactMode ? "true" : "false"}" data-tab="${state.activeMainTab || "engine"}" data-mode="${isPuzzlePage() ? "puzzle" : "game"}" class="${isMini ? "minified" : ""}${(!state.uiVisible && settings.streamerHideTargets?.panel !== false) ? " ui-hidden" : ""}">
@@ -114,7 +116,7 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
 
             <div class="game-only-ctrl" id="wrapGameEngineExtras" style="display:flex; flex-direction:column; gap:var(--bot-gap, 7px);">
             <div class="row" id="rowFocus" data-i18n-title="focus">
-                <label data-i18n="engineFocus">Engine Focus</label>
+                <label class="switch-lbl-wrap">${foldBtn("focus", settings.engineFocus === "custom")}<span data-i18n="engineFocus">Engine Focus</span></label>
                 <select id="selFocus" style="width:146px; font-size:11.5px;">
                     <option value="balanced" data-i18n="focusBalanced" ${settings.engineFocus==="balanced"?"selected":""}>Balanced (#1 Best)</option>
                     <option value="aggressive" data-i18n="focusAggressive" ${settings.engineFocus==="aggressive"?"selected":""}>Aggressive (Tactics)</option>
@@ -129,21 +131,22 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 </select>
             </div>
             <div id="lblFocusNote" style="display:none; font-size:10.5px; color:#d29922; text-align:right;"></div>
-            <div id="rowFocusCustom" style="display:${settings.engineFocus==="custom"?"flex":"none"}; flex-direction:column; gap:5px; padding:7px 9px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+            <div id="rowFocusCustom" style="display:${(settings.engineFocus==="custom" && !folded("focus"))?"flex":"none"}; flex-direction:column; gap:5px; padding:7px 9px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
                 <div class="row"><label style="font-size:11px;" data-i18n="atkTactics">Attack / Tactics</label><div class="slider-group"><input type="range" id="inpFocusAtk" min="0" max="100" step="5" value="${settings.focusAttack}"><span id="lblFocusAtk" style="width:28px; text-align:right; font-family:monospace;">${settings.focusAttack}</span></div></div>
                 <div class="row"><label style="font-size:11px;" data-i18n="kingSafety">King Safety</label><div class="slider-group"><input type="range" id="inpFocusSaf" min="0" max="100" step="5" value="${settings.focusSafety}"><span id="lblFocusSaf" style="width:28px; text-align:right; font-family:monospace;">${settings.focusSafety}</span></div></div>
                 <div class="row"><label style="font-size:11px;" data-i18n="simplify">Simplify / Trades</label><div class="slider-group"><input type="range" id="inpFocusSim" min="0" max="100" step="5" value="${settings.focusSimplify}"><span id="lblFocusSim" style="width:28px; text-align:right; font-family:monospace;">${settings.focusSimplify}</span></div></div>
                 <div class="row"><label style="font-size:11px;" data-i18n="maxRisk">Max Risk (cp)</label><div class="slider-group"><input type="range" id="inpFocusTol" min="10" max="100" step="5" value="${settings.focusTolerance}"><span id="lblFocusTol" style="width:28px; text-align:right; font-family:monospace;">${settings.focusTolerance}</span></div></div>
             </div>
             <label class="switch-row" id="rowAutoSkill" data-i18n-title="autoSkill">
-                <span style="display:inline-flex; align-items:center; gap:6px; min-width:0; white-space:nowrap; overflow:hidden;">
+                <span style="display:inline-flex; align-items:center; gap:5px; min-width:0; white-space:nowrap; overflow:hidden;">
+                    ${foldBtn("autoSkill", settings.autoSkill)}
                     <span data-i18n="autoSkill">Auto-Skill</span>
                     <span id="lblAutoSkillLive" style="display:${settings.autoSkill ? "inline" : "none"}; font-size:10px; line-height:1; font-family:monospace; color:#58a6ff; font-weight:700; white-space:nowrap;">${settings.autoSkillAvg}</span>
                 </span>
                 <input type="checkbox" id="chkAutoSkill" ${settings.autoSkill ? "checked" : ""}>
                 <span class="switch-pill"></span>
             </label>
-            <div id="rowAutoSkillOpts" style="display:${settings.autoSkill ? "flex" : "none"}; flex-direction:column; gap:4px; padding:5px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+            <div id="rowAutoSkillOpts" style="display:${(settings.autoSkill && !folded("autoSkill")) ? "flex" : "none"}; flex-direction:column; gap:4px; padding:5px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
                 <div id="lblAutoSkillMode" style="font-size:10.5px; color:#58a6ff; font-weight:600;"></div>
                 <div class="autoskill-nums-row">
                     <div style="display:flex; align-items:center; gap:4px;">
@@ -192,41 +195,43 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
             </label>
             </div>
 
-            <label class="switch-row game-only-ctrl" data-i18n-title="grade">
-                <span data-i18n="moveGrading">Move Grading</span>
+            <label class="switch-row game-only-ctrl" id="rowGrade" data-i18n-title="grade">
+                <span class="switch-lbl-wrap">${foldBtn("grading", settings.moveGrading)}<span data-i18n="moveGrading">Move Grading</span></span>
                 <input type="checkbox" id="chkGrade" ${settings.moveGrading ? "checked" : ""}>
                 <span class="switch-pill"></span>
             </label>
-            <div class="row game-only-ctrl" id="rowGradeDepth" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeDepth">
-                <label style="color:var(--bot-t-sec); font-size:11.5px;"><span data-i18n="gradingDepth">Grading Depth</span> <span style="font-size:10.5px;">(10–20)</span></label>
-                <input type="number" id="inpGradeDepth" min="10" max="20" value="${settings.gradeDepth || 15}">
-            </div>
-            <div class="row game-only-ctrl" id="rowGradeOrder" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeOrder">
-                <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeOrder">Grading Order</label>
-                <select id="selGradeOrder" style="width:142px; font-size:11.5px;">
-                    <option value="silent" data-i18n="orderSilent" ${settings.gradeOrder==="silent"?"selected":""}>Silent (Idle)</option>
-                    <option value="afterEval" data-i18n="orderAfterEval" ${settings.gradeOrder==="afterEval"?"selected":""}>After Position</option>
-                    <option value="priority" data-i18n="orderPriority" ${settings.gradeOrder==="priority"?"selected":""}>Priority (Instant)</option>
-                </select>
-            </div>
-            <div class="row game-only-ctrl" id="rowGradeDisplay" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeDisplay">
-                <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeDisplay">Grade Display</label>
-                <select id="selGradeDisplay" style="width:142px; font-size:11.5px;">
-                    <option value="both" data-i18n="dispBoth" ${settings.gradeDisplay==="both"?"selected":""}>Both (You &amp; Opp)</option>
-                    <option value="you" data-i18n="dispYou" ${settings.gradeDisplay==="you"?"selected":""}>You Only</option>
-                    <option value="opp" data-i18n="dispOpp" ${settings.gradeDisplay==="opp"?"selected":""}>Opponent Only</option>
-                </select>
-            </div>
-            <div class="row game-only-ctrl" id="rowGradeEngine" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeEngine">
-                <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeEngineLbl">Grading Engine</label>
-                <select id="selGradeEngine" style="width:142px; font-size:11.5px;">
-                    <option value="sf19_lite" ${settings.gradeEngine!=="sf19_full"?"selected":""}>SF19 Lite (1.8 MB)</option>
-                    <option value="sf19_full" ${settings.gradeEngine==="sf19_full"?"selected":""}>SF19 Full (94.6 MB)</option>
-                </select>
-            </div>
-            <div class="row game-only-ctrl" id="rowGradeVariants" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeVariants">
-                <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeVariantsLbl">Grade Variants</label>
-                <button type="button" id="btnGradeVariants" class="btn-action-secondary" style="width:142px; height:26px; font-size:11px; padding:0 8px;">Standard</button>
+            <div id="rowGradeOpts" class="sub-panel-card game-only-ctrl" style="display:${(settings.moveGrading && !folded("grading")) ? "flex" : "none"};">
+                <div class="row" id="rowGradeDepth" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeDepth">
+                    <label style="color:var(--bot-t-sec); font-size:11.5px;"><span data-i18n="gradingDepth">Grading Depth</span> <span style="font-size:10.5px;">(10–20)</span></label>
+                    <input type="number" id="inpGradeDepth" min="10" max="20" value="${settings.gradeDepth || 15}">
+                </div>
+                <div class="row" id="rowGradeOrder" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeOrder">
+                    <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeOrder">Grading Order</label>
+                    <select id="selGradeOrder" style="width:142px; font-size:11.5px;">
+                        <option value="silent" data-i18n="orderSilent" ${settings.gradeOrder==="silent"?"selected":""}>Silent (Idle)</option>
+                        <option value="afterEval" data-i18n="orderAfterEval" ${settings.gradeOrder==="afterEval"?"selected":""}>After Position</option>
+                        <option value="priority" data-i18n="orderPriority" ${settings.gradeOrder==="priority"?"selected":""}>Priority (Instant)</option>
+                    </select>
+                </div>
+                <div class="row" id="rowGradeDisplay" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeDisplay">
+                    <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeDisplay">Grade Display</label>
+                    <select id="selGradeDisplay" style="width:142px; font-size:11.5px;">
+                        <option value="both" data-i18n="dispBoth" ${settings.gradeDisplay==="both"?"selected":""}>Both (You &amp; Opp)</option>
+                        <option value="you" data-i18n="dispYou" ${settings.gradeDisplay==="you"?"selected":""}>You Only</option>
+                        <option value="opp" data-i18n="dispOpp" ${settings.gradeDisplay==="opp"?"selected":""}>Opponent Only</option>
+                    </select>
+                </div>
+                <div class="row" id="rowGradeEngine" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeEngine">
+                    <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeEngineLbl">Grading Engine</label>
+                    <select id="selGradeEngine" style="width:142px; font-size:11.5px;">
+                        <option value="sf19_lite" ${settings.gradeEngine!=="sf19_full"?"selected":""}>SF19 Lite (1.8 MB)</option>
+                        <option value="sf19_full" ${settings.gradeEngine==="sf19_full"?"selected":""}>SF19 Full (94.6 MB)</option>
+                    </select>
+                </div>
+                <div class="row" id="rowGradeVariants" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeVariants">
+                    <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeVariantsLbl">Grade Variants</label>
+                    <button type="button" id="btnGradeVariants" class="btn-action-secondary" style="width:142px; height:26px; font-size:11px; padding:0 8px;">Standard</button>
+                </div>
             </div>
             <label class="switch-row game-only-ctrl" id="chkEvalBarRow" data-i18n-title="evalBar">
                 <span data-i18n="evalBar">Evaluation Bar</span>
@@ -237,11 +242,11 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
 
         <div class="sect" id="sectSharedAudio">
             <label class="switch-row" id="rowMoveAudio" data-i18n-title="moveAudio">
-                <span data-i18n="moveAudioLbl">Move Audio (TTS)</span>
+                <span class="switch-lbl-wrap">${foldBtn("moveAudio", settings.moveAudio)}<span data-i18n="moveAudioLbl">Move Audio (TTS)</span></span>
                 <input type="checkbox" id="chkMoveAudio" ${settings.moveAudio ? "checked" : ""}>
                 <span class="switch-pill"></span>
             </label>
-            <div id="rowMoveAudioOpts" style="display:${settings.moveAudio ? "flex" : "none"}; flex-direction:column; gap:5px; padding:7px 9px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+            <div id="rowMoveAudioOpts" style="display:${(settings.moveAudio && !folded("moveAudio")) ? "flex" : "none"}; flex-direction:column; gap:5px; padding:7px 9px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
                 <div class="row">
                     <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="moveAudioModeLbl">Speak</label>
                     <select id="selMoveAudioMode" style="width:128px; font-size:11.5px;">
@@ -310,11 +315,11 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     <input type="number" id="inpPzStopRating" min="400" max="5000" step="10" value="${settings.pzStopRating ?? 3999}" style="width:64px;">
                 </div>
                 <label class="switch-row" id="rowPzQueue" style="display:${isMultiplayerPuzzlePage() ? "flex" : "none"};" data-i18n-title="autoQueue">
-                    <span data-i18n="autoQueue">Auto-Queue</span>
+                    <span class="switch-lbl-wrap">${foldBtn("queue", settings.autoQueue)}<span data-i18n="autoQueue">Auto-Queue</span></span>
                     <input type="checkbox" id="chkPzQueue" ${settings.autoQueue ? "checked" : ""}>
                     <span class="switch-pill"></span>
                 </label>
-                <div id="rowPzQueueDelay" style="display:${(isMultiplayerPuzzlePage() && settings.autoQueue) ? "flex" : "none"}; flex-direction:column; gap:5px; padding:6px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                <div id="rowPzQueueDelay" style="display:${(isMultiplayerPuzzlePage() && settings.autoQueue && !folded("queue")) ? "flex" : "none"}; flex-direction:column; gap:5px; padding:6px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
                     <label class="switch-row" data-i18n-title="queueHumanDelay">
                         <span style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="queueHumanDelay">Human Delay</span>
                         <input type="checkbox" id="chkPzQueueHumanDelay" ${settings.autoQueueHumanDelay ? "checked" : ""}>
@@ -358,11 +363,11 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     <button id="btnMoveKeybind" style="width:90px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.moveKeybind || "None"}</button>
                 </div>
                 <label class="switch-row" id="rowSimulateMouse" style="display:${settings.autoMove ? "flex" : "none"};" data-i18n-title="simulateMouse">
-                    <span data-i18n="simulateMouse">Simulate Mouse</span>
+                    <span class="switch-lbl-wrap">${foldBtn("simMouse", settings.autoMove && settings.simulateMouse)}<span data-i18n="simulateMouse">Simulate Mouse</span></span>
                     <input type="checkbox" id="chkSimulateMouse" ${settings.simulateMouse ? "checked" : ""}>
                     <span class="switch-pill"></span>
                 </label>
-                <div id="rowSimMouseOpts" style="display:${(settings.autoMove && settings.simulateMouse) ? "flex" : "none"}; flex-direction:column; gap:4px; padding:5px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                <div id="rowSimMouseOpts" style="display:${(settings.autoMove && settings.simulateMouse && !folded("simMouse")) ? "flex" : "none"}; flex-direction:column; gap:4px; padding:5px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
                     <label class="switch-row" data-i18n-title="simThinkMarkings">
                         <span style="color:var(--bot-t-sec); font-size:11px;" data-i18n="simThinkMarkingsLbl">Thinking Arrows/Highlights</span>
                         <input type="checkbox" id="chkSimMarkings" ${settings.simThinkMarkings ? "checked" : ""}>
@@ -391,11 +396,11 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 </label>
                 <div id="rowHumanSubWrap" class="human-sub-wrap game-only-ctrl" style="display:flex;">
                     <label class="switch-row" data-i18n-title="humanMode">
-                        <span data-i18n="humanMode">Human Timing</span>
+                        <span class="switch-lbl-wrap">${foldBtn("human", settings.humanMode)}<span data-i18n="humanMode">Human Timing</span></span>
                         <input type="checkbox" id="chkHumanMode" ${settings.humanMode ? "checked" : ""}>
                         <span class="switch-pill"></span>
                     </label>
-                    <div class="row" id="rowHumanPreset" style="display:${settings.humanMode ? "flex" : "none"};" data-i18n-title="humanPreset">
+                    <div class="row" id="rowHumanPreset" style="display:${(settings.humanMode && !folded("human")) ? "flex" : "none"};" data-i18n-title="humanPreset">
                         <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="humanProfile">Human Profile</label>
                         <select id="selHumanPreset" style="width:142px; font-size:11.5px;">
                             <option value="beginner" ${settings.humanPreset==="beginner"?"selected":""}>Beginner (~600)</option>
@@ -423,11 +428,11 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     </div>
                 </div>
                 <label class="switch-row" id="rowScrambleMode" data-i18n-title="scrambleMode">
-                    <span data-i18n="scrambleMode">Scramble Mode</span>
+                    <span class="switch-lbl-wrap">${foldBtn("scramble", settings.scrambleMode)}<span data-i18n="scrambleMode">Scramble Mode</span></span>
                     <input type="checkbox" id="chkScrambleMode" ${settings.scrambleMode ? "checked" : ""}>
                     <span class="switch-pill"></span>
                 </label>
-                <div id="rowScrambleOpts" style="display:${settings.scrambleMode ? "flex" : "none"}; flex-direction:column; gap:5px; padding:6px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                <div id="rowScrambleOpts" style="display:${(settings.scrambleMode && !folded("scramble")) ? "flex" : "none"}; flex-direction:column; gap:5px; padding:6px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
                     <div class="row" data-i18n-title="scrambleThresh">
                         <label style="color:var(--bot-t-sec); font-size:11.5px;"><span data-i18n="scrambleBelow">Scramble Below (s)</span> <span style="font-size:10px;">(1–60)</span></label>
                         <input type="number" id="inpScrambleSec" min="1" max="60" step="1" value="${settings.scrambleThresholdSec ?? 13}">
@@ -449,11 +454,11 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     </div>
                 </div>
                 <label class="switch-row" data-i18n-title="autoQueue">
-                    <span data-i18n="autoQueue">Auto-Queue</span>
+                    <span class="switch-lbl-wrap">${foldBtn("queue", settings.autoQueue)}<span data-i18n="autoQueue">Auto-Queue</span></span>
                     <input type="checkbox" id="chkQueue" ${settings.autoQueue ? "checked" : ""}>
                     <span class="switch-pill"></span>
                 </label>
-                <div id="rowQueueDelay" style="display:${settings.autoQueue ? "flex" : "none"}; flex-direction:column; gap:5px; padding:6px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                <div id="rowQueueDelay" style="display:${(settings.autoQueue && !folded("queue")) ? "flex" : "none"}; flex-direction:column; gap:5px; padding:6px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
                     <label class="switch-row" data-i18n-title="queueHumanDelay">
                         <span style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="queueHumanDelay">Human Delay</span>
                         <input type="checkbox" id="chkQueueHumanDelay" ${settings.autoQueueHumanDelay ? "checked" : ""}>
@@ -515,11 +520,11 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
 
         <div class="sect" id="sectSharedVisuals">
             <label class="switch-row" id="chkStreamerRow" data-i18n-title="streamer">
-                <span data-i18n="streamerMode">Advanced Visuals</span>
+                <span class="switch-lbl-wrap">${foldBtn("streamer", settings.streamerMode)}<span data-i18n="streamerMode">Advanced Visuals</span></span>
                 <input type="checkbox" id="chkStreamer" ${settings.streamerMode ? "checked" : ""}>
                 <span class="switch-pill"></span>
             </label>
-            <div id="rowStreamerOpts" style="display:${settings.streamerMode ? "flex" : "none"}; flex-direction:column; gap:5px; padding:7px 9px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+            <div id="rowStreamerOpts" style="display:${(settings.streamerMode && !folded("streamer")) ? "flex" : "none"}; flex-direction:column; gap:5px; padding:7px 9px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
                 <div class="row game-only-ctrl" id="rowStreamerStyle" data-i18n-title="streamerStyle">
                     <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="streamerStyle">Privacy Style</label>
                     <select id="selStreamerStyle" style="width:128px; font-size:11.5px;">
@@ -570,6 +575,9 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
         </div>
     </div>
 </div>
+
+<!-- Invisible Mobile Streamer-Mode Unhide Hotspot (double-tap top-right corner) -->
+<button type="button" id="mobileUnhideSpot" tabindex="-1" data-i18n="mobileUnhideHint" data-i18n-title="mobileUnhideSpot" aria-label="Double-tap to show UI">2× Tap Unhide</button>
 
 <!-- Separate Report Panel -->
 <div id="tallyPanel">

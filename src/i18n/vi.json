@@ -638,6 +638,7 @@
   "hiHideAll": "Ẩn tất cả",
   "hiPanelOnly": "Chỉ ẩn bảng",
   "hiToggleNow": "Ẩn/Hiện ngay",
+  "mobileUnhideHint": "Chạm 2× để hiện",
   "htPanel": "Bảng chính",
   "htTally": "Bảng báo cáo",
   "htEvalBar": "Thanh đánh giá",
@@ -691,7 +692,7 @@
     "openingBook": "Đi khai cuộc theo sách ECO đa dạng.",
     "scrambleThresh": "Bật tốc độ cạn giờ khi đồng hồ dưới số giây này.",
     "scrambleSpeed": "Khoảng trễ (s) khi cạn giờ.",
-    "humanMode": "Áp dụng cách chọn nước và canh giờ giống người thật theo Hồ sơ Người (đã chuyển sang Tính năng, đi cùng Nhịp đồng hồ).",
+    "humanMode": "Áp dụng cách chọn nước giống người, tự chỉnh nhịp theo đồng hồ thực (Bullet/Blitz/Rapid/cạn giờ) và trễ ngẫu nhiên nước đầu của Trắng.",
     "humanPreset": "Chọn trình độ người giả lập.",
     "autoQueue": "Tự tìm trận mới sau khi hết ván.",
     "autoQueueDelay": "Độ trễ ngẫu nhiên trước khi tìm trận mới.",
@@ -770,6 +771,8 @@
     "streamerMouse": "Chọn mẫu con trỏ hệ điều hành thực tế (Windows, macOS, Linux, ChromeOS) hoặc giữ Tùy chỉnh.",
     "hideMainUi": "Ẩn hoặc hiện ngay các mục giao diện đã cấu hình trong Hiển thị nâng cao (mặc định Alt+H).",
     "streamerHideUiCfg": "Mở hộp thoại 2 tab để chọn các mục sẽ ẩn.",
-    "moveAudio": "Đọc to ký hiệu nước đi bằng giọng đọc tích hợp sẵn của trình duyệt (không cần cài đặt)."
+    "moveAudio": "Đọc to ký hiệu nước đi bằng giọng đọc tích hợp sẵn của trình duyệt (không cần cài đặt).",
+    "toggleSubpanel": "Thu gọn hoặc mở rộng tùy chọn của tính năng này mà không tắt nó.",
+    "mobileUnhideSpot": "Vùng ẩn ở góc trên bên phải cho di động. Chạm đúp để hiện lại giao diện đã ẩn."
   }
 }

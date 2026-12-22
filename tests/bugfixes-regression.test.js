@@ -1022,3 +1022,49 @@ test("Auto-Skill Fatigue gradually lowers effective Min/Avg/Max over games, reco
   const effAvg = computeAutoSkillElo(0);
   assert.ok(effAvg < 1600, `expected fatigued computeAutoSkillElo(0) < 1600, got ${effAvg}`);
 });
+
+test("Collapsible subpanels hide option cards without turning features off and mobile streamer unhide hotspot sits outside #enginePanel", () => {
+  const sb = createTestSandbox({ pathname: "/game7777" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { buildPanelHtml } = sb.reg.require("ui/templates/panel-html.js");
+  const { syncMobileUnhideSpot } = sb.reg.require("main/input-capture.js");
+
+  settings.autoSkill = true;
+  settings.moveGrading = true;
+  settings.autoQueue = true;
+  settings.streamerMode = true;
+  settings.collapsedSubpanels = { autoSkill: true, grading: true };
+
+  const html = buildPanelHtml({
+    STOCKFISH_ICON: "<svg></svg>",
+    initLayout: "double",
+    savedW: "560px",
+    savedH: "auto",
+    initSize: { w: "560px", h: "auto", minW: 500 },
+    reportGeom: { x: "auto", y: 64, w: "276px", h: "auto", minW: 240, minH: 180, right: 340 },
+    isMini: false
+  });
+  assert.ok(html.includes('data-fold="autoSkill"') && html.includes('data-fold="grading"'), "fold chevrons must render");
+  assert.match(html, /id="rowAutoSkillOpts"[^>]*display:none;/, "folded Auto-Skill subpanel must start collapsed");
+  assert.match(html, /id="rowGradeOpts"[^>]*display:none;/, "folded Move Grading subpanel must start collapsed");
+  assert.equal(settings.autoSkill, true, "collapsing must not turn off Auto-Skill");
+  assert.equal(settings.moveGrading, true, "collapsing must not turn off Move Grading");
+
+  const spotIdx = html.indexOf('id="mobileUnhideSpot"');
+  const tallyIdx = html.indexOf('id="tallyPanel"');
+  assert.ok(spotIdx > 0 && spotIdx < tallyIdx, "mobileUnhideSpot must sit outside #enginePanel as a sibling before #tallyPanel");
+
+  // Simulate narrow/mobile viewport hide -> hotspot arms and flashes; restore -> disarms.
+  sb.ctx.innerWidth = 390;
+  const spotEl = sb.makeEl("BUTTON");
+  spotEl.id = "mobileUnhideSpot";
+  state.ui = { mobileUnhideSpot: spotEl };
+  state.uiVisible = false;
+  syncMobileUnhideSpot({ flashIfHidden: true });
+  assert.equal(spotEl.classList.contains("is-armed"), true);
+  assert.equal(spotEl.classList.contains("is-flash"), true);
+
+  state.uiVisible = true;
+  syncMobileUnhideSpot();
+  assert.equal(spotEl.classList.contains("is-armed"), false);
+});

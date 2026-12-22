@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.9.0 — 03-i18n.js
+// BEST Cheat for Chess.com & Lichess v17.10.0 — 03-i18n.js
 // Localization Dictionaries (11 Languages) & Translation Helpers
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -670,6 +670,7 @@
           "hiHideAll": "Hide All",
           "hiPanelOnly": "Panel Only",
           "hiToggleNow": "Toggle Now",
+          "mobileUnhideHint": "2× Tap Unhide",
           "htPanel": "Main Panel",
           "htTally": "Report Panel",
           "htEvalBar": "Eval Bar",
@@ -802,7 +803,9 @@
             "streamerMouse": "Choose a realistic OS pointer preset (Windows, macOS, Linux, ChromeOS) or keep Custom.",
             "hideMainUi": "Immediately hide or show the UI targets configured in Advanced Visuals (default Alt+H).",
             "streamerHideUiCfg": "Open the 2-tab Hide UI modal to choose which elements hide.",
-            "moveAudio": "Speaks move notation aloud using your browser's built-in text-to-speech engine (zero setup)."
+            "moveAudio": "Speaks move notation aloud using your browser's built-in text-to-speech engine (zero setup).",
+            "toggleSubpanel": "Collapse or expand this feature's options without turning it off.",
+            "mobileUnhideSpot": "Invisible mobile hotspot in the top-right corner. Double-tap it to restore the hidden UI."
           }
         };
     });
@@ -927,6 +930,8 @@
           "simplify": "Simplificar / Cambios",
           "maxRisk": "Riesgo Máx (cp)",
           "autoSkill": "Auto-Nivel",
+          "autoSkillFatigue": "Fatiga",
+          "fatigueFresh": "Fresco",
           "autoSkillAvg": "Promedio",
           "autoSkillRange": "Rango",
           "puzzleControls": "Controles de Problemas",
@@ -1385,6 +1390,8 @@
           "pcQueen": "Dama",
           "pcKing": "Rey",
           "queueMaxGames": "Parar tras (partidas)",
+          "queueHumanDelay": "Retraso Humano",
+          "aqHumanReady": "Retraso adaptativo activo",
           "autoRematch": "Auto-Revancha",
           "rematchMode": "Revancha",
           "rmAccept": "Aceptar",
@@ -1445,6 +1452,7 @@
           "hiHideAll": "Ocultar Todo",
           "hiPanelOnly": "Solo Panel",
           "hiToggleNow": "Alternar Ahora",
+          "mobileUnhideHint": "2× Toque Mostrar",
           "htPanel": "Panel Principal",
           "htTally": "Panel Informe",
           "htEvalBar": "Barra Eval",
@@ -1473,6 +1481,7 @@
             "depth": "Jugadas por adelantado que calcula el motor sin Tiempo Auto.",
             "focus": "Orienta las jugadas candidatas hacia táctica, seguridad o finales.",
             "autoSkill": "Ajusta dinámicamente el Elo del motor entre Mín (+7 para ti) y Máx (-7 para ti) centrado en el Promedio (en 0.0).",
+            "autoSkillFatigue": "Reduce gradualmente los valores efectivos Mín/Prom/Máx de Auto-Nivel tras varias partidas seguidas (con un leve extra en rachas de derrotas) y se reinicia tras una pausa de 25+ minutos.",
             "barelyBeat": "Sigue el ritmo del rival en Batalla/Racer, estima su puntuación final y adapta tu velocidad para ganar por 1–2 puntos.",
             "pzSpeed": "Velocidad base de resolución (o mínima con Ganar por Poco).",
             "pzStopRating": "Detiene la resolución en Lichess /training al alcanzar el rating objetivo.",
@@ -1499,11 +1508,12 @@
             "scrambleMode": "Activa velocidad rápida y premoves cuando tu reloj baja del umbral (con o sin Modo Humano).",
             "humanTiming": "Auto adapta el ritmo a Bala/Blitz/Rápida; Personal. muestra la ventana de retraso para sumar tiempo extra.",
             "scrambleSpeed": "Rango de retraso en segundos (0.0–3.0s) durante apuro de tiempo; limita profundidad a <= 6.",
-            "humanMode": "Aplica selección de jugadas y ritmo humano realistas según tu Perfil Humano (junto a Ritmo de Reloj en Funciones).",
+            "humanMode": "Aplica selección de jugadas humana, ritmo integrado según el reloj en vivo (Bala/Blitz/Rápida) y una espera aleatoria en la primera jugada de Blancas.",
             "humanPreset": "Selecciona el nivel y ritmo humano objetivo.",
             "autoQueue": "Busca nueva partida automáticamente al terminar la actual.",
             "autoQueueDelay": "Rango de espera aleatorio en segundos (0.5–180s) tras finalizar antes de iniciar otra partida.",
             "queueMaxGames": "Desactiva Auto-Cola automáticamente tras jugar este número de partidas (0 = ilimitado).",
+            "queueHumanDelay": "Sustituye el retraso aleatorio por pausas humanas adaptativas según resultado, duración, apuro de reloj, impulso, tilt y descansos.",
             "autoRematch": "Durante la espera de Auto-Cola, acepta o solicita revancha automáticamente.",
             "rematchMode": "Aceptar ofertas de revancha, Pedir revancha o Ambos.",
             "rematchDelay": "Segundos de espera tras terminar antes de aceptar o pedir revancha.",
@@ -1564,7 +1574,7 @@
             "close": "Cerrar",
             "openingsBtn": "Abre el selector de aperturas y libro del jugador para activar/desactivar aperturas y emular frecuencias.",
             "playInsufficientDraw": "Busca capturar piezas restantes para forzar tablas por material insuficiente al ir perdiendo o con poco tiempo.",
-            "simThinkMarkings": "Simula suavemente flechas curvas y casillas con clic derecho al pensar (Shift=amenaza roja, Alt=línea azul). Vinculado al preset de rendimiento (Bajo=off, Estándar=1, Alto=hasta 3).",
+            "simThinkMarkings": "Simula suavemente flechas curvas y casillas de un solo color con clic derecho para variantes, amenazas y cálculos en el turno rival. Vinculado al perfil de rendimiento (Bajo=off, Estándar=hasta 6, Alto=hasta 12).",
             "simCuriosity": "Mueve ocasionalmente el cursor simulado hacia el usuario o perfil del rival.",
             "premoveScrambleOnly": "Envía premoves automáticos solo cuando tu reloj baja del umbral de apuro.",
             "autoAbortLowGames": "Aborta automáticamente en la jugada 1 contra cuentas nuevas o por debajo del mínimo de partidas.",
@@ -1575,7 +1585,9 @@
             "streamerMouse": "Elige un puntero realista de SO (Windows, macOS, Linux, ChromeOS) o mantén Personalizado.",
             "hideMainUi": "Oculta o muestra al instante los elementos configurados en Visuales Avanzados (por defecto Alt+H).",
             "streamerHideUiCfg": "Abre el diálogo de 2 pestañas para elegir qué elementos ocultar.",
-            "moveAudio": "Lee la notación de jugadas en voz alta usando el sintetizador de voz integrado del navegador."
+            "moveAudio": "Lee la notación de jugadas en voz alta usando el sintetizador de voz integrado del navegador.",
+            "toggleSubpanel": "Contraer o expandir las opciones de esta función sin desactivarla.",
+            "mobileUnhideSpot": "Zona táctil invisible en la esquina superior derecha para móviles. Toca dos veces para restaurar la UI oculta."
           }
         };
     });
@@ -1700,6 +1712,8 @@
           "simplify": "Simplifier",
           "maxRisk": "Risque Max (cp)",
           "autoSkill": "Auto-Niveau",
+          "autoSkillFatigue": "Fatigue",
+          "fatigueFresh": "Frais",
           "autoSkillAvg": "Moyenne",
           "autoSkillRange": "Plage",
           "puzzleControls": "Contrôles Problèmes",
@@ -2158,6 +2172,8 @@
           "pcQueen": "Dame",
           "pcKing": "Roi",
           "queueMaxGames": "Arrêter après (parties)",
+          "queueHumanDelay": "Délai Humain",
+          "aqHumanReady": "Délai adaptatif actif",
           "autoRematch": "Auto-Revanche",
           "rematchMode": "Revanche",
           "rmAccept": "Accepter",
@@ -2218,6 +2234,7 @@
           "hiHideAll": "Tout Masquer",
           "hiPanelOnly": "Panneau Seul",
           "hiToggleNow": "Basculer",
+          "mobileUnhideHint": "2× Toucher Afficher",
           "htPanel": "Panneau Principal",
           "htTally": "Panneau Rapport",
           "htEvalBar": "Barre d'Éval",
@@ -2246,6 +2263,7 @@
             "depth": "Profondeur de calcul sans Temps Auto.",
             "focus": "Oriente les coups candidats selon le style choisi.",
             "autoSkill": "Ajuste dynamiquement l'Elo du moteur entre Min (+7 pour vous) et Max (-7 pour l'adversaire) autour de la Moyenne (à 0.0).",
+            "autoSkillFatigue": "Diminue progressivement les valeurs effectives Min/Moy/Max d'Auto-Niveau au fil des parties (avec un léger bonus lors des séries de défaites), et récupère après 25+ min de pause.",
             "barelyBeat": "Suit le rythme adverse en Puzzle Battle/Racer, estime son score final et adapte votre vitesse pour gagner de 1 à 2 points.",
             "pzSpeed": "Définit la vitesse de résolution (ou le seuil minimal quand Battre de Justesse est activé).",
             "pzStopRating": "Arrête automatiquement la résolution sur Lichess /training dès que votre classement atteint la cible.",
@@ -2270,11 +2288,12 @@
             "openingBook": "Joue des coups théoriques variés de la base ECO dans l'ouverture avant de passer au moteur.",
             "scrambleThresh": "Active la vitesse de sprint lorsque votre pendule passe sous ce nombre de secondes (1–60s).",
             "scrambleSpeed": "Plage de délai en secondes (0.0–3.0s) en sprint ; limite la profondeur de recherche à <= 6.",
-            "humanMode": "Applique un choix de coups et un rythme humains selon votre Profil Humain (avec Rythme Pendule dans Fonctionnalités).",
+            "humanMode": "Applique un choix de coups humain, un rythme intégré selon la pendule en direct (Bullet/Blitz/Rapide) et un délai aléatoire au 1er coup des Blancs.",
             "humanPreset": "Niveau humain visé.",
             "autoQueue": "Relance une partie automatiquement après la fin.",
             "autoQueueDelay": "Plage d'attente aléatoire (0.5–180s) avant la partie suivante.",
             "queueMaxGames": "Désactive la File Auto après ce nombre de parties (0 = illimité).",
+            "queueHumanDelay": "Remplace l'attente aléatoire par des pauses humaines adaptatives selon le résultat, la durée, la pendule, l'élan, le tilt et les pauses.",
             "autoRematch": "Accepte ou demande une revanche pendant le délai de File Auto.",
             "rematchMode": "Accepter les offres, Demander une revanche ou Les deux.",
             "rematchDelay": "Secondes avant d'accepter ou de demander une revanche.",
@@ -2337,7 +2356,7 @@
             "humanTiming": "Auto adapte les temps au Bullet/Blitz/Rapide ; Perso débloque le délai pour ajouter du temps au Mode Humain.",
             "openingsBtn": "Ouvre le sélecteur d'ouvertures et le livre du joueur pour activer/désactiver les ouvertures et imiter les fréquences.",
             "playInsufficientDraw": "Cherche à capturer les pièces restantes pour une nulle par matériel insuffisant en position perdante ou manque de temps.",
-            "simThinkMarkings": "Simule de façon fluide des flèches courbes et cases clic-droit pendant la réflexion (Shift=menace rouge, Alt=ligne bleue). Lié au préréglage de performance (Bas=off, Standard=1, Élevé=jusqu'à 3).",
+            "simThinkMarkings": "Simule de façon fluide des flèches courbes et cases monochromes clic-droit pour variantes, menaces et calculs adverses. Lié au profil de performance (Bas=off, Standard=jusqu'à 6, Élevé=jusqu'à 12).",
             "simCuriosity": "Déplace parfois le curseur simulé vers le pseudo ou la fiche profil de l'adversaire.",
             "premoveScrambleOnly": "N'envoie des prémoves automatiques que lorsque votre pendule passe sous le seuil de Sprint.",
             "autoAbortLowGames": "Annule automatiquement au 1er coup contre les nouveaux comptes ou ceux sous le seuil minimum de parties.",
@@ -2348,7 +2367,9 @@
             "streamerMouse": "Choisissez un pointeur système réaliste (Windows, macOS, Linux, ChromeOS) ou gardez Personnalisé.",
             "hideMainUi": "Masque ou affiche immédiatement les cibles configurées en Visuels Avancés (Alt+H par défaut).",
             "streamerHideUiCfg": "Ouvre la fenêtre à 2 onglets pour choisir les éléments à masquer.",
-            "moveAudio": "Lit la notation des coups à voix haute via la synthèse vocale intégrée du navigateur."
+            "moveAudio": "Lit la notation des coups à voix haute via la synthèse vocale intégrée du navigateur.",
+            "toggleSubpanel": "Réduire ou déplier les options de cette fonctionnalité sans la désactiver.",
+            "mobileUnhideSpot": "Zone tactile invisible en haut à droite sur mobile. Touchez deux fois pour réafficher l'interface masquée."
           }
         };
     });
@@ -2473,6 +2494,8 @@
           "simplify": "Abtauschen",
           "maxRisk": "Max Risiko (cp)",
           "autoSkill": "Auto-Stärke",
+          "autoSkillFatigue": "Ermüdung",
+          "fatigueFresh": "Frisch",
           "autoSkillAvg": "Durchschnitt",
           "autoSkillRange": "Bereich",
           "puzzleControls": "Aufgaben-Steuerung",
@@ -2931,6 +2954,8 @@
           "pcQueen": "Dame",
           "pcKing": "König",
           "queueMaxGames": "Stopp nach (Partien)",
+          "queueHumanDelay": "Menschliche Pause",
+          "aqHumanReady": "Adaptive Pause aktiv",
           "autoRematch": "Auto-Revanche",
           "rematchMode": "Revanche",
           "rmAccept": "Annehmen",
@@ -2991,6 +3016,7 @@
           "hiHideAll": "Alles ausblenden",
           "hiPanelOnly": "Nur Panel",
           "hiToggleNow": "Jetzt umschalten",
+          "mobileUnhideHint": "2× Tippen Zeigen",
           "htPanel": "Hauptpanel",
           "htTally": "Bericht-Panel",
           "htEvalBar": "Eval-Balken",
@@ -3019,6 +3045,7 @@
             "depth": "Berechnungstiefe ohne Auto-Zeit.",
             "focus": "Lenkt Züge nach Taktik, Sicherheit oder Endspiel.",
             "autoSkill": "Passt die Engine-Elo dynamisch zwischen Min (+7 für dich) und Max (-7 für dich) um den Durchschnitt (bei 0.0) an.",
+            "autoSkillFatigue": "Senkt die effektiven Min/Ø/Max-Werte der Auto-Stärke über aufeinanderfolgende Partien hinweg sanft ab (mit leichtem Tilt-Abzug bei Niederlagenserien) und erholt sich nach 25+ Min. Pause.",
             "barelyBeat": "Verfolgt das Gegnertempo in Battle/Racer, schätzt sein Endergebnis und passt dein Tempo an, um knapp mit 1–2 Punkten zu gewinnen.",
             "pzSpeed": "Legt das Basis-Tempo fest (oder die Mindestgeschwindigkeit bei Knapp Schlagen).",
             "pzStopRating": "Stoppt das Lösen auf Lichess /training automatisch, sobald deine Wertung das Ziel erreicht.",
@@ -3043,11 +3070,12 @@
             "openingBook": "Spielt abwechslungsreiche ECO-Eröffnungstheorie, bevor die Engine übernimmt.",
             "scrambleThresh": "Aktiviert Zeitnot-Tempo, sobald deine Restzeit diesen Wert (1–60s) unterschreitet.",
             "scrambleSpeed": "Verzögerungsbereich in Sekunden (0.0–3.0s) bei Zeitnot; begrenzt Suchtiefe auf <= 6.",
-            "humanMode": "Wendet realistische menschliche Zugwahl und Taktung nach deinem Profil an (kombiniert mit Uhr-Taktung unter Funktionen).",
+            "humanMode": "Wendet realistische menschliche Zugwahl, integrierte Live-Uhr-Taktung (Bullet/Blitz/Rapid) und eine zufällige Startverzögerung für Weiß im 1. Zug an.",
             "humanPreset": "Menschliche Spielstärke wählen.",
             "autoQueue": "Startet nach Spielende automatisch ein neues Spiel.",
             "autoQueueDelay": "Zufällige Wartezeit (0.5–180s) vor dem nächsten Spiel.",
             "queueMaxGames": "Beendet Auto-Suche nach dieser Anzahl Partien (0 = unbegrenzt).",
+            "queueHumanDelay": "Ersetzt die zufällige Wartepause durch adaptive menschliche Pausen je nach Ergebnis, Partielänge, Zeitnot, Serie, Tilt und Dehn-Pausen.",
             "autoRematch": "Nimmt Revanchen während der Wartezeit automatisch an oder fragt an.",
             "rematchMode": "Annehmen, Anfragen oder Beides.",
             "rematchDelay": "Sekunden vor Annahme oder Anfrage einer Revanche.",
@@ -3110,7 +3138,7 @@
             "humanTiming": "Auto passt Bedenkzeiten an Bullet/Blitz/Rapid an; Eigen entsperrt die Verzögerung für zusätzliche Zeit im Human-Modus.",
             "openingsBtn": "Öffnet die Eröffnungsauswahl und das Spielerbuch, um Weiß/Schwarz-Eröffnungen umzuschalten und Spielerhäufigkeiten nachzuahmen.",
             "playInsufficientDraw": "Zielt bei Verlust oder Zeitnot darauf ab, verbleibende Steine für ein Remis durch unzureichendes Material zu schlagen.",
-            "simThinkMarkings": "Simuliert fließende Rechtsklick-Pfeile und Feldmarkierungen beim Nachdenken (Shift=Rot, Alt=Blau). Gekoppelt an das Leistungsprofil (Niedrig=aus, Standard=1, Hoch=bis zu 3).",
+            "simThinkMarkings": "Simuliert einfarbige Rechtsklick-Pfeile und Feldmarkierungen für Varianten, Drohungen und Gegnerzug-Berechnungen. Gekoppelt an das Leistungsprofil (Niedrig=aus, Standard=bis zu 6, Hoch=bis zu 12).",
             "simCuriosity": "Bewegt den simulierten Cursor gelegentlich auf den Namen oder die Profilkarte des Gegners.",
             "premoveScrambleOnly": "Sendet automatische Premoves nur, wenn deine Uhr unter die Zeitnot-Schwelle fällt.",
             "autoAbortLowGames": "Bricht Partien im ersten Zug automatisch gegen neue Konten oder Konten unter der Mindestanzahl an Partien ab.",
@@ -3121,7 +3149,9 @@
             "streamerMouse": "Wähle ein realistisches Betriebssystem-Zeigerprofil (Windows, macOS, Linux, ChromeOS) oder behalte Eigen.",
             "hideMainUi": "Blendet die in Erweiterte Optik konfigurierten UI-Ziele sofort ein oder aus (Standard Alt+H).",
             "streamerHideUiCfg": "Öffnet das 2-Tab-Fenster zum Auswählen ausgeblendeter Elemente.",
-            "moveAudio": "Liest Zugnotation über die integrierte Sprachausgabe deines Browsers vor (ohne Einrichtung)."
+            "moveAudio": "Liest Zugnotation über die integrierte Sprachausgabe deines Browsers vor (ohne Einrichtung).",
+            "toggleSubpanel": "Optionen dieser Funktion ein- oder ausklappen, ohne sie auszuschalten.",
+            "mobileUnhideSpot": "Unsichtbare Touch-Fläche oben rechts für Mobilgeräte. Doppeltippen, um die versteckte UI wieder anzuzeigen."
           }
         };
     });
@@ -3246,6 +3276,8 @@
           "simplify": "Simplificar",
           "maxRisk": "Risco Máx (cp)",
           "autoSkill": "Auto-Nível",
+          "autoSkillFatigue": "Fadiga",
+          "fatigueFresh": "Descansado",
           "autoSkillAvg": "Média",
           "autoSkillRange": "Faixa",
           "puzzleControls": "Controles de Problemas",
@@ -3704,6 +3736,8 @@
           "pcQueen": "Dama",
           "pcKing": "Rei",
           "queueMaxGames": "Parar após (jogos)",
+          "queueHumanDelay": "Atraso Humano",
+          "aqHumanReady": "Atraso adaptativo ativo",
           "autoRematch": "Auto-Revanche",
           "rematchMode": "Revanche",
           "rmAccept": "Aceitar",
@@ -3764,6 +3798,7 @@
           "hiHideAll": "Ocultar Tudo",
           "hiPanelOnly": "Só Painel",
           "hiToggleNow": "Alternar Agora",
+          "mobileUnhideHint": "2× Toque Mostrar",
           "htPanel": "Painel Principal",
           "htTally": "Painel Relatório",
           "htEvalBar": "Barra Eval",
@@ -3792,6 +3827,7 @@
             "depth": "Profundidade fixa sem Tempo Auto.",
             "focus": "Direciona o estilo de jogo dentro do risco.",
             "autoSkill": "Ajusta dinamicamente o Elo do motor entre Mín (+7 para você) e Máx (-7 para o rival) centrado na Média (em 0.0).",
+            "autoSkillFatigue": "Reduz gradualmente o Elo Mín/Méd/Máx efetivo do Auto-Nível após várias partidas seguidas (com leve bônus em sequências de derrotas) e recupera após pausa de 25+ min.",
             "barelyBeat": "Acompanha o ritmo do rival no Battle/Racer, estima o placar final dele e ajusta sua velocidade para vencer por 1–2 pontos.",
             "pzSpeed": "Define a velocidade fixa (ou mínima quando Vencer por Pouco está ativo). O 1º lance é mais lento.",
             "pzStopRating": "Para de resolver automaticamente no Lichess /training ao atingir ou superar o rating alvo.",
@@ -3816,11 +3852,12 @@
             "openingBook": "Joga lances variados de teoria ECO na abertura antes de passar para o motor.",
             "scrambleThresh": "Ativa a velocidade de aperto quando seu relógio cai abaixo desses segundos (1–60s).",
             "scrambleSpeed": "Faixa de atraso em segundos (0.0–3.0s) no aperto de tempo; limita profundidade a <= 6.",
-            "humanMode": "Aplica lances e ritmo humanos realistas do seu Perfil Humano (junto ao Ritmo do Relógio em Recursos).",
+            "humanMode": "Aplica lances humanos, ritmo integrado ao relógio ao vivo (Bullet/Blitz/Rápida) e espera aleatória no 1º lance das Brancas.",
             "humanPreset": "Nível humano alvo.",
             "autoQueue": "Inicia nova partida ao terminar.",
             "autoQueueDelay": "Espera aleatória (0.5–180s) antes de iniciar outra partida.",
             "queueMaxGames": "Desativa Auto-Fila após esse número de partidas (0 = ilimitado).",
+            "queueHumanDelay": "Substitui o atraso aleatório por pausas humanas adaptativas com base no resultado, duração, aperto de tempo, embalo, tilt e pausas.",
             "autoRematch": "Aceita ou pede revanche automaticamente durante a espera.",
             "rematchMode": "Aceitar ofertas, Pedir revanche ou Ambos.",
             "rematchDelay": "Segundos antes de aceitar ou pedir revanche.",
@@ -3883,7 +3920,7 @@
             "humanTiming": "Auto adapta os tempos a Bullet/Blitz/Rápida; Pers. libera a janela de atraso para somar tempo extra.",
             "openingsBtn": "Abre o seletor de aberturas e livro do jogador para alternar aberturas e emular frequências.",
             "playInsufficientDraw": "Busca capturar peças restantes para empatar por material insuficiente em posição perdida ou sem tempo.",
-            "simThinkMarkings": "Simula suavemente setas curvas e destaques com botão direito ao pensar (Shift=ameaça vermelha, Alt=linha azul). Vinculado ao preset de desempenho (Baixo=off, Padrão=1, Alto=até 3).",
+            "simThinkMarkings": "Simula suavemente setas curvas e destaques de cor única com botão direito para linhas, ameaças e cálculos. Vinculado ao perfil de desempenho (Baixo=off, Padrão=até 6, Alto=até 12).",
             "simCuriosity": "Move ocasionalmente o cursor simulado até o nome ou cartão de perfil do oponente.",
             "premoveScrambleOnly": "Envia pré-lances automáticos apenas quando o relógio cai abaixo do limite de Aperto.",
             "autoAbortLowGames": "Aborta automaticamente no lance 1 contra contas novas ou abaixo do mínimo de partidas.",
@@ -3894,7 +3931,9 @@
             "streamerMouse": "Escolha um ponteiro realista de SO (Windows, macOS, Linux, ChromeOS) ou mantenha Personalizado.",
             "hideMainUi": "Oculta ou exibe imediatamente os alvos configurados em Visuais Avançados (padrão Alt+H).",
             "streamerHideUiCfg": "Abre a janela de 2 abas para escolher quais elementos ocultar.",
-            "moveAudio": "Lê a notação dos lances em voz alta usando a síntese de voz integrada do navegador."
+            "moveAudio": "Lê a notação dos lances em voz alta usando a síntese de voz integrada do navegador.",
+            "toggleSubpanel": "Recolher ou expandir as opções deste recurso sem desativá-lo.",
+            "mobileUnhideSpot": "Área invisível no canto superior direito para celular. Toque duas vezes para restaurar a UI oculta."
           }
         };
     });
@@ -4559,6 +4598,7 @@
           "hiHideAll": "Скрыть всё",
           "hiPanelOnly": "Только панель",
           "hiToggleNow": "Переключить сейчас",
+          "mobileUnhideHint": "2× тап показать",
           "htPanel": "Главная панель",
           "htTally": "Панель отчёта",
           "htEvalBar": "Шкала оценки",
@@ -4612,7 +4652,7 @@
             "openingBook": "Играет разнообразную теорию дебютов ECO в начале партии до перехода на движок.",
             "scrambleThresh": "Включает темп цейтнота, когда на часах остаётся меньше указанных секунд (1–60с).",
             "scrambleSpeed": "Диапазон задержки в секундах (0.0–3.0с) в цейтноте; ограничивает глубину <= 6.",
-            "humanMode": "Применяет реалистичный выбор ходов и тайминг по выбранному профилю (вместе с Темпом по часам во вкладке Функции).",
+            "humanMode": "Применяет реалистичный выбор ходов, встроенный темп по живым часам (Пуля/Блиц/Рапид/цейтнот) и случайную паузу перед 1-м ходом белых.",
             "humanPreset": "Целевой уровень игры человека.",
             "autoQueue": "Автоматически ищет новую игру после окончания.",
             "autoQueueDelay": "Случайная пауза (0.5–180с) перед поиском новой игры.",
@@ -4691,7 +4731,9 @@
             "streamerMouse": "Выберите реалистичный системный курсор (Windows, macOS, Linux, ChromeOS) или оставьте «Свой».",
             "hideMainUi": "Немедленно скрывает или показывает выбранные элементы интерфейса (по умолчанию Alt+H).",
             "streamerHideUiCfg": "Открывает окно с 2 вкладками для выбора скрываемых элементов.",
-            "moveAudio": "Произносит нотацию ходов вслух через встроенный синтезатор речи браузера (без настройки)."
+            "moveAudio": "Произносит нотацию ходов вслух через встроенный синтезатор речи браузера (без настройки).",
+            "toggleSubpanel": "Свернуть или развернуть настройки этой функции без её отключения.",
+            "mobileUnhideSpot": "Невидимая зона в правом верхнем углу для мобильных устройств. Дважды нажмите, чтобы вернуть скрытый интерфейс."
           }
         };
     });
@@ -4816,6 +4858,8 @@
           "simplify": "简化兑子",
           "maxRisk": "最大风险 (cp)",
           "autoSkill": "自动棋力",
+          "autoSkillFatigue": "疲劳",
+          "fatigueFresh": "精力充沛",
           "autoSkillAvg": "均值",
           "autoSkillRange": "范围",
           "puzzleControls": "战术题控制",
@@ -5274,6 +5318,8 @@
           "pcQueen": "后",
           "pcKing": "王",
           "queueMaxGames": "局数上限后停止",
+          "queueHumanDelay": "拟人延迟",
+          "aqHumanReady": "自适应延迟已启用",
           "autoRematch": "自动再战",
           "rematchMode": "再战模式",
           "rmAccept": "接受",
@@ -5334,6 +5380,7 @@
           "hiHideAll": "全部隐藏",
           "hiPanelOnly": "仅隐藏面板",
           "hiToggleNow": "立即切换",
+          "mobileUnhideHint": "双击显示",
           "htPanel": "主面板",
           "htTally": "报告面板",
           "htEvalBar": "评估条",
@@ -5362,6 +5409,7 @@
             "depth": "关闭自动计时后的固定搜索深度。",
             "focus": "在风险容忍度内偏向进攻、防守或残局。",
             "autoSkill": "根据当前评估在最低（+7 优势）与最高（-7 劣势）间动态调节棋力，均势 0.0 对应平均值。",
+            "autoSkillFatigue": "随着连续对局增加逐步降低自动棋力有效 Min/均值/Max Elo（连败时略微加重），休息 25 分钟以上后自动恢复。",
             "barelyBeat": "在 Puzzle Battle / Racer 中跟踪对手解题速度，预估其最终得分并动态调整速度以 1–2 分微弱优势取胜。",
             "pzSpeed": "设置固定解题速度（开启微弱领先时作为最低速度下限），首步思考略慢。",
             "pzStopRating": "在 Lichess /training 达到或超过目标等级分时自动停止解题。",
@@ -5386,11 +5434,12 @@
             "openingBook": "在开局阶段走多样化的 ECO 开局库理论着法，之后切换回引擎。",
             "scrambleThresh": "当剩余时间低于该秒数 (1–60s) 时启用读秒加速。",
             "scrambleSpeed": "读秒阶段的延迟范围 (0.0–3.0s)，并将深度限制在 <= 6。",
-            "humanMode": "根据拟人配置模拟真实人类的选招与思考节奏（已移至功能页，与时钟节奏配合）。",
+            "humanMode": "根据拟人配置模拟真实人类选招、内置实时时钟节奏（超快/闪电/快棋）以及白方首步随机起手等待。",
             "humanPreset": "选择拟人水平预设。",
             "autoQueue": "对局结束后自动开始下一局。",
             "autoQueueDelay": "对局结束后随机等待 0.5–180 秒再开始下一局。",
             "queueMaxGames": "达到设定局数后自动关闭自动匹配（0 = 无限）。",
+            "queueHumanDelay": "根据胜负结果、对局时长、时间压力、连胜势头、连败倾斜及休息间隔，用拟人自适应停顿覆盖随机匹配延迟。",
             "autoRematch": "在等待期间自动接受或发起再战。",
             "rematchMode": "接受再战邀请、主动发起再战或两者皆可。",
             "rematchDelay": "对局结束后接受或发起再战前的等待秒数。",
@@ -5453,7 +5502,7 @@
             "humanTiming": "自动模式适配超快/闪电/快棋；自定义解锁延迟范围以在拟人模式上叠加额外等待。",
             "openingsBtn": "打开开局选择器与玩家开局库，开关白/黑开局并模仿特定棋手的开局频率。",
             "playInsufficientDraw": "在劣势或时间紧张时尝试吃光剩余兵和子，争取子力不足和棋。",
-            "simThinkMarkings": "思考时平滑模拟右键弧线箭头与方格高亮（Shift=红威胁，Alt=蓝支线）。随性能预设联动（低=关，标准=1，高=最多3）。",
+            "simThinkMarkings": "思考时平滑模拟单色右键弧线箭头与方格高亮，用于变例、威胁与对手回合计算。随性能预设联动（低=关，标准=最多6，高=最多12）。",
             "simCuriosity": "偶尔将模拟光标移至对手用户名或资料卡片上悬停。",
             "premoveScrambleOnly": "仅在剩余时间低于读秒阈值时自动发送预走棋。",
             "autoAbortLowGames": "首步自动取消对阵新账号或对局数低于阈值的多人对局。",
@@ -5464,7 +5513,9 @@
             "streamerMouse": "选择拟真的系统指针预设（Windows、macOS、Linux、ChromeOS）或保持自定义。",
             "hideMainUi": "立即隐藏或显示高级视觉中配置的界面目标（默认 Alt+H）。",
             "streamerHideUiCfg": "打开双标签隐藏界面窗口，选择隐藏项目。",
-            "moveAudio": "使用浏览器内置语音合成引擎朗读着法记号（无需额外配置）。"
+            "moveAudio": "使用浏览器内置语音合成引擎朗读着法记号（无需额外配置）。",
+            "toggleSubpanel": "在不关闭此功能的情况下折叠或展开其选项。",
+            "mobileUnhideSpot": "移动端右上角隐形触控区，双击即可恢复已隐藏的界面。"
           }
         };
     });
@@ -5589,6 +5640,8 @@
           "simplify": "सरल करें",
           "maxRisk": "अधिकतम जोखिम (cp)",
           "autoSkill": "ऑटो-स्किल",
+          "autoSkillFatigue": "थकान",
+          "fatigueFresh": "ताज़ा",
           "autoSkillAvg": "औसत",
           "autoSkillRange": "सीमा",
           "puzzleControls": "पज़ल नियंत्रण",
@@ -6047,6 +6100,8 @@
           "pcQueen": "वज़ीर",
           "pcKing": "राजा",
           "queueMaxGames": "इतने खेल बाद रोकें",
+          "queueHumanDelay": "ह्यूमन देरी",
+          "aqHumanReady": "अनुकूली देरी सक्रिय",
           "autoRematch": "ऑटो-रीमैच",
           "rematchMode": "रीमैच",
           "rmAccept": "स्वीकार",
@@ -6107,6 +6162,7 @@
           "hiHideAll": "सब छिपाएं",
           "hiPanelOnly": "केवल पैनल",
           "hiToggleNow": "अभी टॉगल करें",
+          "mobileUnhideHint": "2× टैप दिखाएं",
           "htPanel": "मुख्य पैनल",
           "htTally": "रिपोर्ट पैनल",
           "htEvalBar": "मूल्यांकन बार",
@@ -6135,6 +6191,7 @@
             "depth": "ऑटो टाइम बंद होने पर गहराई।",
             "focus": "खेल की शैली चुनें।",
             "autoSkill": "न्यूनतम (+7 बढ़त) और अधिकतम (-7) के बीच औसत (0.0 पर) के आसपास इंजन एलो को गतिशील रूप से समायोजित करता है।",
+            "autoSkillFatigue": "लगातार कई खेलों के दौरान ऑटो-स्किल के प्रभावी Min/औसत/Max एलो को धीरे-धीरे कम करता है (हार की लकीर पर हल्की अतिरिक्त गिरावट सहित), और 25+ मिनट के ब्रेक पर रीसेट होता है।",
             "barelyBeat": "Battle/Racer में प्रतिद्वंद्वी की गति ट्रैक करता है, उनके अंतिम स्कोर का अनुमान लगाता है और 1–2 अंकों से जीतने के लिए गति बदलता है।",
             "pzSpeed": "स्थिर हल करने की गति सेट करता है (या मामूली अंतर से जीतें चालू होने पर न्यूनतम गति)।",
             "pzStopRating": "Lichess /training पर लक्ष्य रेटिंग तक पहुँचते ही स्वचालित रूप से हल करना बंद कर देता है।",
@@ -6159,11 +6216,12 @@
             "openingBook": "इंजन पर स्विच करने से पहले ओपनिंग में विविध ECO ओपनिंग थ्योरी चालें खेलता है।",
             "scrambleThresh": "जब आपकी शेष घड़ी इतने सेकंड (1–60s) से कम हो जाती है तो स्क्रैम्बल गति सक्रिय होती है।",
             "scrambleSpeed": "स्क्रैम्बल के दौरान देरी सीमा (0.0–3.0s); तेज़ चालों के लिए गहराई <= 6 तक सीमित।",
-            "humanMode": "आपकी ह्यूमन प्रोफ़ाइल के अनुसार यथार्थवादी चाल और टाइमिंग लागू करता है (फ़ीचर्स टैब में घड़ी की गति के साथ)।",
+            "humanMode": "आपकी ह्यूमन प्रोफ़ाइल के अनुसार यथार्थवादी चाल, लाइव घड़ी पेसिंग (Bullet/Blitz/Rapid) और सफ़ेद की पहली चाल पर यादृच्छिक प्रतीक्षा लागू करता है।",
             "humanPreset": "मानव कौशल स्तर चुनें।",
             "autoQueue": "खेल समाप्त होने पर नया खेल शुरू करे।",
             "autoQueueDelay": "अगले खेल से पहले यादृच्छिक प्रतीक्षा सीमा (0.5–180 से.)।",
             "queueMaxGames": "इतने खेल पूरे होने पर ऑटो-क्यू अपने आप बंद कर देता है (0 = असीमित)।",
+            "queueHumanDelay": "खेल के परिणाम, लंबाई, समय के दबाव, जीत की लय, हार के टिल्ट और छोटे ब्रेक के अनुसार अनुकूली मानवीय प्रतीक्षा लागू करता है।",
             "autoRematch": "ऑटो-क्यू देरी के दौरान रीमैच स्वीकार या अनुरोध करता है।",
             "rematchMode": "आया रीमैच स्वीकार करें, खुद मांगें या दोनों।",
             "rematchDelay": "रीमैच स्वीकारने या मांगने से पहले सेकंड।",
@@ -6226,7 +6284,7 @@
             "humanTiming": "ऑटो समय को Bullet/Blitz/Rapid के अनुसार समायोजित करता है; कस्टम अतिरिक्त देरी के लिए देरी सीमा खोलता है।",
             "openingsBtn": "सफ़ेद/काले ओपनिंग बदलने और खिलाड़ी की आवृत्ति की नकल के लिए ओपनिंग चयनकर्ता खोलता है।",
             "playInsufficientDraw": "हारते समय या कम समय में अपर्याप्त सामग्री से ड्रॉ के लिए बचे हुए मोहरों को मारने का लक्ष्य रखता है।",
-            "simThinkMarkings": "सोचते समय घुमावदार राइट-क्लिक तीर व वर्ग हाइलाइट को स्मूद तरीके से सिमुलेट करता है (Shift=लाल, Alt=नीला)। प्रदर्शन प्रीसेट से जुड़ा है (कम=बंद, मानक=1, उच्च=3 तक)।",
+            "simThinkMarkings": "विचार करते समय एक-रंग के घुमावदार राइट-क्लिक तीर व वर्ग हाइलाइट को स्मूद सिमुलेट करता है। प्रदर्शन प्रीसेट से जुड़ा है (कम=बंद, मानक=6 तक, उच्च=12 तक)।",
             "simCuriosity": "कभी-कभी सिमुलेट कर्सर को प्रतिद्वंद्वी के नाम या प्रोफ़ाइल कार्ड पर ले जाता है।",
             "premoveScrambleOnly": "केवल तभी स्वतः प्रीमूव भेजता है जब घड़ी स्क्रैम्बल सीमा से नीचे गिरती है।",
             "autoAbortLowGames": "नए खातों या न्यूनतम गेम से कम खातों के विरुद्ध पहली चाल पर गेम स्वतः अबॉर्ट करता है।",
@@ -6237,7 +6295,9 @@
             "streamerMouse": "यथार्थवादी OS पॉइंटर प्रीसेट चुनें (Windows, macOS, Linux, ChromeOS) या कस्टम रखें।",
             "hideMainUi": "एडवांस विज़ुअल में कॉन्फ़िगर किए गए UI लक्ष्यों को तुरंत छिपाता या दिखाता है (डिफ़ॉल्ट Alt+H)।",
             "streamerHideUiCfg": "छिपाने वाले तत्व चुनने के लिए 2-टैब विंडो खोलता है।",
-            "moveAudio": "ब्राउज़र के इनबिल्ट टेक्स्ट-टू-स्पीच इंजन से चाल नोटेशन बोलकर सुनाता है (बिना सेटअप)।"
+            "moveAudio": "ब्राउज़र के इनबिल्ट टेक्स्ट-टू-स्पीच इंजन से चाल नोटेशन बोलकर सुनाता है (बिना सेटअप)।",
+            "toggleSubpanel": "इस फ़ीचर को बंद किए बिना इसके विकल्पों को छोटा या बड़ा करें।",
+            "mobileUnhideSpot": "मोबाइल के लिए ऊपर दाईं ओर अदृश्य टच क्षेत्र। छिपा हुआ UI वापस लाने के लिए दो बार टैप करें।"
           }
         };
     });
@@ -6362,6 +6422,8 @@
           "simplify": "تبسيط وتكسير",
           "maxRisk": "أقصى مخاطرة",
           "autoSkill": "مهارة تلقائية",
+          "autoSkillFatigue": "الإرهاق",
+          "fatigueFresh": "نشيط",
           "autoSkillAvg": "المتوسط",
           "autoSkillRange": "النطاق",
           "puzzleControls": "تحكم الألغاز",
@@ -6820,6 +6882,8 @@
           "pcQueen": "وزير",
           "pcKing": "ملك",
           "queueMaxGames": "توقف بعد (مباريات)",
+          "queueHumanDelay": "تأخير بشري",
+          "aqHumanReady": "التأخير التكيفي نشط",
           "autoRematch": "إعادة تلقائية",
           "rematchMode": "الإعادة",
           "rmAccept": "قبول",
@@ -6880,6 +6944,7 @@
           "hiHideAll": "إخفاء الكل",
           "hiPanelOnly": "اللوحة فقط",
           "hiToggleNow": "تبديل الآن",
+          "mobileUnhideHint": "نقر×2 للإظهار",
           "htPanel": "اللوحة الرئيسية",
           "htTally": "لوحة التقرير",
           "htEvalBar": "شريط التقييم",
@@ -6908,6 +6973,7 @@
             "depth": "عمق الحساب عند إيقاف الوقت التلقائي.",
             "focus": "يوجه اختيار النقلة نحو الهجوم أو الأمان.",
             "autoSkill": "يضبط تقييم المحرك ديناميكياً بين الأدنى (+7 لصالحك) والأقصى (-7) حول المتوسط (عند 0.0).",
+            "autoSkillFatigue": "يخفض تدريجياً قيم الأدنى/المتوسط/الأقصى الفعّالة للمهارة التلقائية عبر المباريات المتتالية (مع زيادة طفيفة عند سلسلة خسائر) ويُعاد ضبطها بعد راحة 25+ دقيقة.",
             "barelyBeat": "يتتبع سرعة الخصم في Battle/Racer، ويتوقع نتيجته النهائية، ويكيّف سرعتك للفوز بفارق 1–2 نقطة.",
             "pzSpeed": "يحدد سرعة الحل الثابتة (أو الحد الأدنى عند تفعيل الفوز بفارق بسيط).",
             "pzStopRating": "يوقف الحل تلقائياً في Lichess /training بمجرد وصول تقييمك للهدف.",
@@ -6932,11 +6998,12 @@
             "openingBook": "يلعب نقلات افتتاحية متنوعة من نظرية ECO قبل الانتقال إلى المحرك.",
             "scrambleThresh": "يفعّل سرعة الاستعجال عندما ينخفض وقتك تحت هذا العدد من الثواني (1–60ث).",
             "scrambleSpeed": "نطاق التأخير بالثواني (0.0–3.0ث) عند الاستعجال ويحد العمق إلى <= 6.",
-            "humanMode": "يطبق اختيار نقلات وتوقيت بشري واقعي حسب الملف البشري (مع إيقاع الساعة في تبويب الميزات).",
+            "humanMode": "يطبق اختيار نقلات بشري واقعي وإيقاعاً مدمجاً حسب الساعة الحية وتأخيراً عشوائياً للنقلة الأولى للأبيض.",
             "humanPreset": "اختيار مستوى المحاكاة البشرية.",
             "autoQueue": "يبدأ مباراة جديدة تلقائياً بعد الانتهاء.",
             "autoQueueDelay": "نطاق انتظار عشوائي (0.5–180 ث) قبل المباراة التالية.",
             "queueMaxGames": "يوقف الطابور التلقائي بعد لعب هذا العدد (0 = بلا حد).",
+            "queueHumanDelay": "يستبدل تأخير الطابور العشوائي بوقفات بشرية تكيفية حسب النتيجة وطول المباراة وضغط الوقت والزخم وسلاسل الخسارة والاستراحات.",
             "autoRematch": "يقبل أو يطلب إعادة المباراة تلقائياً أثناء فترة الانتظار.",
             "rematchMode": "قبول الإعادة أو طلبها أو كلاهما.",
             "rematchDelay": "الثواني قبل قبول أو طلب إعادة المباراة.",
@@ -6999,7 +7066,7 @@
             "humanTiming": "تلقائي يكيّف وقت التفكير مع Bullet/Blitz/Rapid؛ مخصص يفتح نافذة التأخير لإضافة وقت إضافي فوق الوضع البشري.",
             "openingsBtn": "يفتح منتقي الافتتاحيات وكتاب اللاعب لتفعيل أو إيقاف افتتاحيات الأبيض/الأسود ومحاكاة نسب اختيار لاعب معين.",
             "playInsufficientDraw": "يسعى لالتقاط البيادق والقطع المتبقية لتحقيق تعادل بنقص القطع عند التأخر أو ضيق الوقت.",
-            "simThinkMarkings": "يحاكي بسلاسة أسهم منحنية وتحديد مربعات بالزر الأيمن أثناء التفكير (Shift=أحمر، Alt=أزرق). مرتبط بإعداد الأداء (منخفض=إيقاف، قياسي=1، عالي=حتى 3).",
+            "simThinkMarkings": "يحاكي بسلاسة أسهماً منحنية وتحديد مربعات بلون واحد بالزر الأيمن لحساب الخطوط والتهديدات وتفكير الخصم. مرتبط بإعداد الأداء (منخفض=إيقاف، قياسي=حتى 6، عالي=حتى 12).",
             "simCuriosity": "يحرك المؤشر أحياناً للوقوف فوق اسم أو بطاقة ملف الخصم.",
             "premoveScrambleOnly": "يرسل النقلات المسبقة التلقائية فقط عندما ينخفض الوقت تحت عتبة الاستعجال.",
             "autoAbortLowGames": "يلغي المباريات الجماعية تلقائياً في النقلة الأولى ضد الحسابات الجديدة أو الأقل من الحد الأدنى.",
@@ -7010,7 +7077,9 @@
             "streamerMouse": "اختر قالب مؤشر نظام واقعي (Windows، macOS، Linux، ChromeOS) أو أبقِه مخصصاً.",
             "hideMainUi": "يخفي أو يظهر فوراً عناصر الواجهة المضبوطة في المرئيات المتقدمة (الافتراضي Alt+H).",
             "streamerHideUiCfg": "يفتح نافذة إخفاء الواجهة من تبويبين لاختيار العناصر المخفية.",
-            "moveAudio": "ينطق تدوين النقلات بصوت مسموع عبر محرك تحويل النص إلى كلام المدمج في المتصفح (دون إعداد)."
+            "moveAudio": "ينطق تدوين النقلات بصوت مسموع عبر محرك تحويل النص إلى كلام المدمج في المتصفح (دون إعداد).",
+            "toggleSubpanel": "طي أو توسيع خيارات هذه الميزة دون إيقافها.",
+            "mobileUnhideSpot": "منطقة لمس مخفية في الزاوية العلوية اليمنى للهواتف. انقر نقراً مزدوجاً لإظهار الواجهة المخفية."
           }
         };
     });
@@ -7135,6 +7204,8 @@
           "simplify": "Sadeleştirme",
           "maxRisk": "Maks Risk (cp)",
           "autoSkill": "Oto-Yetenek",
+          "autoSkillFatigue": "Yorgunluk",
+          "fatigueFresh": "Zinde",
           "autoSkillAvg": "Ortalama",
           "autoSkillRange": "Aralık",
           "puzzleControls": "Bulmaca Kontrolleri",
@@ -7593,6 +7664,8 @@
           "pcQueen": "Vezir",
           "pcKing": "Şah",
           "queueMaxGames": "Şu kadar maçta dur",
+          "queueHumanDelay": "İnsan Gecikmesi",
+          "aqHumanReady": "Uyarlanabilir gecikme etkin",
           "autoRematch": "Oto-Rövanş",
           "rematchMode": "Rövanş",
           "rmAccept": "Kabul",
@@ -7653,6 +7726,7 @@
           "hiHideAll": "Tümünü Gizle",
           "hiPanelOnly": "Sadece Panel",
           "hiToggleNow": "Şimdi Değiştir",
+          "mobileUnhideHint": "2× Dokun Göster",
           "htPanel": "Ana Panel",
           "htTally": "Rapor Paneli",
           "htEvalBar": "Değerlendirme Çubuğu",
@@ -7681,6 +7755,7 @@
             "depth": "Oto Süre kapalıyken hesaplama derinliği.",
             "focus": "Hamle seçimini taktik veya güvenliğe yönlendirir.",
             "autoSkill": "Minimum (+7 sizin lehinize) ve Maksimum (-7) arasında Ortalama (0.0 noktasında) etrafında motor Elo'sunu dinamik ayarlar.",
+            "autoSkillFatigue": "Ardışık oyunlar boyunca etkin Oto-Yetenek Min/Ort/Maks Elo değerlerini kademeli düşürür (yenilgi serilerinde hafif artışla) ve 25+ dk mola sonrası sıfırlanır.",
             "barelyBeat": "Battle/Racer'da rakip hızını izler, bitiş skorunu tahmin eder ve 1–2 puan farkla kazanmak için hızınızı uyarlar.",
             "pzSpeed": "Sabit çözüm hızını (veya Kıl Payı Kazan etkinken minimum hız tabanını) belirler.",
             "pzStopRating": "Lichess /training üzerinde puanınız hedefe ulaştığında çözmeyi otomatik durdurur.",
@@ -7705,11 +7780,12 @@
             "openingBook": "Motora geçmeden önce açılışta çeşitli ECO açılış teorisi hamleleri oynar.",
             "scrambleThresh": "Kalan süreniz bu saniyenin (1–60sn) altına düştüğünde sıkışma hızını etkinleştirir.",
             "scrambleSpeed": "Sıkışma sırasında saniye cinsinden gecikme aralığı (0.0–3.0sn); derinliği <= 6 ile sınırlar.",
-            "humanMode": "İnsan Profiline göre gerçekçi hamle ve zamanlama uygular (Özellikler sekmesinde Saat Temposu ile birlikte).",
+            "humanMode": "İnsan Profiline göre gerçekçi hamle, entegre canlı saat temposu (Bullet/Blitz/Rapid) ve Beyazın 1. hamlesinde rastgele bekleme uygular.",
             "humanPreset": "Hedef insan seviyesi.",
             "autoQueue": "Oyun bitince otomatik yeni rakip arar.",
             "autoQueueDelay": "Yeni oyun öncesi rastgele bekleme aralığı (0.5–180 sn).",
             "queueMaxGames": "Belirtilen oyun sayısından sonra Oto-Sırayı kapatır (0 = sınırsız).",
+            "queueHumanDelay": "Rastgele bekleme yerine oyun sonucu, uzunluğu, zaman baskısı, galibiyet ivmesi, tilt serileri ve molalara göre uyarlanabilir insani gecikmeler kullanır.",
             "autoRematch": "Oto-Sıra bekleme süresinde rövanş teklifini kabul eder veya ister.",
             "rematchMode": "Gelen teklifi kabul et, rövanş iste veya ikisi de.",
             "rematchDelay": "Rövanşı kabul etmeden veya istemeden önce beklenecek saniye.",
@@ -7772,7 +7848,7 @@
             "humanTiming": "Oto, düşünme süresini Bullet/Blitz/Rapid'e uyarlar; Özel, İnsan Modu üzerine ek gecikme penceresini açar.",
             "openingsBtn": "Beyaz/Siyah açılışları açıp kapatmak ve oyuncu sıklıklarını taklit etmek için açılış seçiciyi açar.",
             "playInsufficientDraw": "Kayıp konumda veya az sürede yetersiz taş beraberliği için kalan taşları almaya çalışır.",
-            "simThinkMarkings": "Düşünürken kavisli sağ tık oklarını ve kare vurgularını akıcı biçimde simüle eder (Shift=kırmızı, Alt=mavi). Performans profiliyle eşlidir (Düşük=kapalı, Standart=1, Yüksek=3'e kadar).",
+            "simThinkMarkings": "Düşünürken tek renkli kavisli sağ tık oklarını ve kare vurgularını akıcı biçimde simüle eder. Performans profiliyle eşlidir (Düşük=kapalı, Standart=6'ya kadar, Yüksek=12'ye kadar).",
             "simCuriosity": "Simüle edilen imleci ara sıra rakibin kullanıcı adı veya profil kartına taşır.",
             "premoveScrambleOnly": "Otomatik ön hamleleri yalnızca saat Sıkışma Altı eşiğinin altına düştüğünde gönderir.",
             "autoAbortLowGames": "Yeni hesaplara veya minimum maç sayısının altındaki hesaplara karşı ilk hamlede oyunu otomatik iptal eder.",
@@ -7783,7 +7859,9 @@
             "streamerMouse": "Gerçekçi bir işletim sistemi imleç ön ayarı seçin (Windows, macOS, Linux, ChromeOS) veya Özel bırakın.",
             "hideMainUi": "Gelişmiş Görünümde yapılandırılan arayüz hedeflerini anında gizler veya gösterir (varsayılan Alt+H).",
             "streamerHideUiCfg": "Gizlenecek öğeleri seçmek için 2 sekmeli pencereyi açar.",
-            "moveAudio": "Tarayıcınızın yerleşik metinden sese motoruyla hamle notasyonunu sesli okur (kurulum gerektirmez)."
+            "moveAudio": "Tarayıcınızın yerleşik metinden sese motoruyla hamle notasyonunu sesli okur (kurulum gerektirmez).",
+            "toggleSubpanel": "Bu özelliği kapatmadan seçeneklerini daraltın veya genişletin.",
+            "mobileUnhideSpot": "Mobil cihazlar için sağ üst köşede görünmez alan. Gizli arayüzü geri getirmek için çift dokunun."
           }
         };
     });
@@ -8430,6 +8508,7 @@
           "hiHideAll": "Ẩn tất cả",
           "hiPanelOnly": "Chỉ ẩn bảng",
           "hiToggleNow": "Ẩn/Hiện ngay",
+          "mobileUnhideHint": "Chạm 2× để hiện",
           "htPanel": "Bảng chính",
           "htTally": "Bảng báo cáo",
           "htEvalBar": "Thanh đánh giá",
@@ -8483,7 +8562,7 @@
             "openingBook": "Đi khai cuộc theo sách ECO đa dạng.",
             "scrambleThresh": "Bật tốc độ cạn giờ khi đồng hồ dưới số giây này.",
             "scrambleSpeed": "Khoảng trễ (s) khi cạn giờ.",
-            "humanMode": "Áp dụng cách chọn nước và canh giờ giống người thật theo Hồ sơ Người (đã chuyển sang Tính năng, đi cùng Nhịp đồng hồ).",
+            "humanMode": "Áp dụng cách chọn nước giống người, tự chỉnh nhịp theo đồng hồ thực (Bullet/Blitz/Rapid/cạn giờ) và trễ ngẫu nhiên nước đầu của Trắng.",
             "humanPreset": "Chọn trình độ người giả lập.",
             "autoQueue": "Tự tìm trận mới sau khi hết ván.",
             "autoQueueDelay": "Độ trễ ngẫu nhiên trước khi tìm trận mới.",
@@ -8562,7 +8641,9 @@
             "streamerMouse": "Chọn mẫu con trỏ hệ điều hành thực tế (Windows, macOS, Linux, ChromeOS) hoặc giữ Tùy chỉnh.",
             "hideMainUi": "Ẩn hoặc hiện ngay các mục giao diện đã cấu hình trong Hiển thị nâng cao (mặc định Alt+H).",
             "streamerHideUiCfg": "Mở hộp thoại 2 tab để chọn các mục sẽ ẩn.",
-            "moveAudio": "Đọc to ký hiệu nước đi bằng giọng đọc tích hợp sẵn của trình duyệt (không cần cài đặt)."
+            "moveAudio": "Đọc to ký hiệu nước đi bằng giọng đọc tích hợp sẵn của trình duyệt (không cần cài đặt).",
+            "toggleSubpanel": "Thu gọn hoặc mở rộng tùy chọn của tính năng này mà không tắt nó.",
+            "mobileUnhideSpot": "Vùng ẩn ở góc trên bên phải cho di động. Chạm đúp để hiện lại giao diện đã ẩn."
           }
         };
     });

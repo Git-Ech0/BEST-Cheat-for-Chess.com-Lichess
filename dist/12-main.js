@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.9.0 — 12-main.js
+// BEST Cheat for Chess.com & Lichess v17.10.0 — 12-main.js
 // Main Tick Loop, Input Capture, Live Presence & Bootstrap Entrypoint
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -1100,7 +1100,7 @@
     // --- module: main/input-capture.js ---
     __BC.define("main/input-capture.js", function (module, exports, require) {
         const { state, settings } = require("core/state.js");
-        const { isPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoMoveOn, isSimMouseOn, isSilentOn, getMoveKeybind, getActiveGame } = require("core/config.js");
+        const { isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoMoveOn, isSimMouseOn, isSilentOn, getMoveKeybind, getActiveGame } = require("core/config.js");
         const { saveSetting } = require("core/storage.js");
         const { getRawBoardFEN, sanitizeFEN } = require("chess/board-fen.js");
         const { isUiTargetHidden, isOverlayHidden } = require("features/cosmetics-streamer.js");
@@ -1167,10 +1167,62 @@
             return false;
         }
 
-        function applyUiVisibility() {
-            if (state.ui?.panel) {
-                state.ui.panel.classList.toggle("ui-hidden", isUiTargetHidden("panel"));
+        let _unhideFlashTimer = 0;
+        function isMobileUnhideEligible() {
+            try {
+                if (isMobileDevice()) return true;
+                if (window.matchMedia?.("(pointer: coarse)")?.matches) return true;
+                if (Number(window.innerWidth) > 0 && window.innerWidth <= 900) return true;
+            } catch (_) {}
+            return false;
+        }
+
+        function flashMobileUnhideSpot(mode = "armed") {
+            const el = state.ui?.mobileUnhideSpot;
+            if (!el || !isMobileUnhideEligible()) return;
+            if (_unhideFlashTimer) { clearTimeout(_unhideFlashTimer); _unhideFlashTimer = 0; }
+            el.classList.remove("is-flash", "is-preview");
+            if (mode === "preview") {
+                el.classList.add("is-preview");
+            } else {
+                el.classList.add("is-armed");
             }
+            void el.offsetWidth;
+            el.classList.add("is-flash");
+            _unhideFlashTimer = setTimeout(() => {
+                _unhideFlashTimer = 0;
+                el.classList.remove("is-flash");
+                if (mode === "preview" && state.uiVisible) el.classList.remove("is-preview");
+            }, 3550);
+        }
+        state._flashMobileUnhideSpot = flashMobileUnhideSpot;
+
+        function syncMobileUnhideSpot({ flashIfHidden = false } = {}) {
+            const el = state.ui?.mobileUnhideSpot;
+            if (!el) return;
+            const needSpot = Boolean(!state.uiVisible && isUiTargetHidden("panel") && isMobileUnhideEligible());
+            if (needSpot) {
+                const wasArmed = el.classList.contains("is-armed");
+                el.classList.remove("is-preview");
+                el.classList.add("is-armed");
+                if (flashIfHidden || !wasArmed) flashMobileUnhideSpot("armed");
+            } else {
+                el.classList.remove("is-armed");
+                if (!el.classList.contains("is-preview")) {
+                    el.classList.remove("is-flash");
+                    if (_unhideFlashTimer) { clearTimeout(_unhideFlashTimer); _unhideFlashTimer = 0; }
+                }
+            }
+        }
+        state._syncMobileUnhideSpot = syncMobileUnhideSpot;
+
+        function applyUiVisibility() {
+            const prevPanelHidden = Boolean(state.ui?.panel?.classList?.contains("ui-hidden"));
+            const nextPanelHidden = isUiTargetHidden("panel");
+            if (state.ui?.panel) {
+                state.ui.panel.classList.toggle("ui-hidden", nextPanelHidden);
+            }
+            syncMobileUnhideSpot({ flashIfHidden: !prevPanelHidden && nextPanelHidden });
             if (isUiTargetHidden("modals")) {
                 hideModalOvImmediate(state.ui?.modalOv);
                 hideModalOvImmediate(state.ui?.localModalOv);
@@ -1429,6 +1481,9 @@
             isTypingInScriptPanel,
             matchesKeybindSpec,
             isScriptShortcutKey,
+            isMobileUnhideEligible,
+            flashMobileUnhideSpot,
+            syncMobileUnhideSpot,
             applyUiVisibility,
             installInputCapture
         });

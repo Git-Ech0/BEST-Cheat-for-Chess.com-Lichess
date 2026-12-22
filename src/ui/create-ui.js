@@ -131,6 +131,9 @@ function createUI() {
     bindLocalModal(shadow);
     bindVisualsModal(shadow);
     initPanelResizer(panel);
+    if (typeof state._syncMobileUnhideSpot === "function") {
+        state._syncMobileUnhideSpot({ flashIfHidden: !state.uiVisible });
+    }
     triggerStartupAnimation();
 }
 

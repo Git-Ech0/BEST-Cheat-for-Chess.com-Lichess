@@ -103,10 +103,11 @@ function syncAllUI() {
     setVal("selStreamerCountry", settings.streamerFakeCountry || "off");
     setChk("chkStreamerOverlays", settings.streamerHideOverlays);
     setChk("chkHideMainUi", !state.uiVisible);
-    if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = settings.streamerMode ? "flex" : "none";
+    const isFolded = (k) => Boolean(settings.collapsedSubpanels?.[k]);
+    if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none";
     if (g("rowHumanSubWrap")) g("rowHumanSubWrap").style.display = "flex";
     setChk("chkMoveAudio", settings.moveAudio);
-    if (g("rowMoveAudioOpts")) g("rowMoveAudioOpts").style.display = settings.moveAudio ? "flex" : "none";
+    if (g("rowMoveAudioOpts")) g("rowMoveAudioOpts").style.display = (settings.moveAudio && !isFolded("moveAudio")) ? "flex" : "none";
     setVal("selMoveAudioMode", settings.moveAudioMode || "best");
     setVal("selMoveAudioStyle", settings.moveAudioStyle || "standard");
     setVal("inpMoveAudioRate", settings.moveAudioRate ?? 1.0);
@@ -114,6 +115,7 @@ function syncAllUI() {
     setVal("inpMoveAudioVol", settings.moveAudioVolume ?? 0.9);
     if (g("lblMoveAudioVol")) g("lblMoveAudioVol").textContent = Math.round((settings.moveAudioVolume ?? 0.9) * 100) + "%";
     setChk("chkGrade",     settings.moveGrading);
+    if (g("rowGradeOpts")) g("rowGradeOpts").style.display = (settings.moveGrading && !isFolded("grading")) ? "flex" : "none";
     setVal("inpGradeDepth", settings.gradeDepth || 15);
     if (g("rowGradeDepth")) g("rowGradeDepth").style.display = settings.moveGrading ? "flex" : "none";
     setVal("selGradeOrder",   settings.gradeOrder || "silent");
@@ -141,7 +143,7 @@ function syncAllUI() {
     setChk("chkMove",          settings.autoMove);
     setChk("chkSimulateMouse", settings.simulateMouse);
     if (g("rowSimulateMouse")) g("rowSimulateMouse").style.display = settings.autoMove ? "flex" : "none";
-    if (g("rowSimMouseOpts")) g("rowSimMouseOpts").style.display = (settings.autoMove && settings.simulateMouse) ? "flex" : "none";
+    if (g("rowSimMouseOpts")) g("rowSimMouseOpts").style.display = (settings.autoMove && settings.simulateMouse && !isFolded("simMouse")) ? "flex" : "none";
     setChk("chkSimMarkings",   settings.simThinkMarkings);
     setChk("chkSimCuriosity",  settings.simCuriosity);
     setChk("chkPremove",       settings.autoPremove);
@@ -178,7 +180,7 @@ function syncAllUI() {
     if (g("lblFocusTol")) g("lblFocusTol").textContent = settings.focusTolerance ?? 35;
     setChk("chkAutoSkill", settings.autoSkill);
     setChk("chkAutoSkillFatigue", settings.autoSkillFatigue);
-    if (g("rowAutoSkillOpts")) g("rowAutoSkillOpts").style.display = settings.autoSkill ? "flex" : "none";
+    if (g("rowAutoSkillOpts")) g("rowAutoSkillOpts").style.display = (settings.autoSkill && !isFolded("autoSkill")) ? "flex" : "none";
     if (typeof state._renderAutoSkillSlider === "function") state._renderAutoSkillSlider(true);
     setChk("chkPV",        settings.showPVArrows);
     setChk("chkMultiBest", settings.showMultiBest);
@@ -207,7 +209,7 @@ function syncAllUI() {
     if (g("rowRematchOpts")) g("rowRematchOpts").style.display = settings.autoRematch ? "flex" : "none";
     state.shadow.querySelectorAll("#segRematchMode .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.rmmode === (settings.autoRematchMode || "accept")));
     setVal("inpRematchDelay", settings.autoRematchDelay ?? 1.5);
-    if (g("rowQueueDelay")) g("rowQueueDelay").style.display = settings.autoQueue ? "flex" : "none";
+    if (g("rowQueueDelay")) g("rowQueueDelay").style.display = (settings.autoQueue && !isFolded("queue")) ? "flex" : "none";
     setVal("inpLocalServerUrl", settings.localServerUrl || "");
     setChk("chkLocalServerDirect", settings.localServerDirect !== false);
     updateAutoQueueProgressUI();
@@ -225,7 +227,7 @@ function syncAllUI() {
     setVal("inpPzQueueMin", settings.autoQueueMinDelay ?? settings.autoQueueDelay ?? 2);
     setVal("inpPzQueueMax", settings.autoQueueMaxDelay ?? settings.autoQueueDelay ?? 5);
     setVal("inpPzQueueMaxGames", settings.autoQueueMaxGames ?? 0);
-    if (g("rowPzQueueDelay")) g("rowPzQueueDelay").style.display = (isMultiplayerPuzzlePage() && settings.autoQueue) ? "flex" : "none";
+    if (g("rowPzQueueDelay")) g("rowPzQueueDelay").style.display = (isMultiplayerPuzzlePage() && settings.autoQueue && !isFolded("queue")) ? "flex" : "none";
     updateAutoQueueProgressUI();
     if (g("rowPzMoveKeybind")) g("rowPzMoveKeybind").style.display = settings.pzAutoMove ? "none" : "flex";
     if (g("btnPzMoveKeybind")) g("btnPzMoveKeybind").textContent = (!settings.pzMoveKeybind || settings.pzMoveKeybind === "None") ? t("none") : settings.pzMoveKeybind;
@@ -329,6 +331,16 @@ function updateUI() {
     const setDisp = (el, v) => { if (el && el.style.display !== v) el.style.display = v; };
     const setOp = (el, v) => { if (el && el.style.opacity !== v) el.style.opacity = v; };
     const setDis = (el, v) => { if (el && el.disabled !== Boolean(v)) el.disabled = Boolean(v); };
+    const isFolded = (k) => Boolean(settings.collapsedSubpanels?.[k]);
+    const syncFoldBtn = (k, show) => {
+        if (!state.shadow) return;
+        const exp = !isFolded(k);
+        state.shadow.querySelectorAll(`.sub-fold-btn[data-fold="${k}"]`).forEach((btn) => {
+            setDisp(btn, show ? "inline-flex" : "none");
+            const expStr = exp ? "true" : "false";
+            if (btn.getAttribute("aria-expanded") !== expStr) btn.setAttribute("aria-expanded", expStr);
+        });
+    };
     setDisp(state.ui.rowPanelLayout, isPz ? "none" : "flex");
     setDisp(state.ui.rowMultiBest, isPz ? "none" : "flex");
     setDisp(state.ui.rowMultiBestCount, (!isPz && settings.showMultiBest) ? "flex" : "none");
@@ -356,26 +368,30 @@ function updateUI() {
     if (!isPz) {
         const humanActive = isHumanModeActive();
         setDisp(state.ui.rowSimulateMouse, settings.autoMove ? "flex" : "none");
-        setDisp(state.ui.rowSimMouseOpts, (settings.autoMove && settings.simulateMouse) ? "flex" : "none");
+        syncFoldBtn("simMouse", Boolean(settings.autoMove && settings.simulateMouse));
+        setDisp(state.ui.rowSimMouseOpts, (settings.autoMove && settings.simulateMouse && !isFolded("simMouse")) ? "flex" : "none");
         setDisp(state.ui.rowPremoveScrOnly, settings.autoPremove ? "flex" : "none");
         setDisp(state.ui.rowAutoAbortGames, settings.autoAbortLowGames ? "flex" : "none");
         setOp(state.ui.rowHover, isSimMouseOn() ? "1" : "0.45");
         setDisp(state.ui.rowHumanSubWrap, "flex");
         setDisp(state.ui.rowOpeningBook, "flex");
+        syncFoldBtn("human", Boolean(settings.humanMode));
         if (state.ui.rowHumanPreset) {
             const hControlled = Boolean(humanActive && settings.autoSkill);
-            setDisp(state.ui.rowHumanPreset, settings.humanMode ? "flex" : "none");
+            const showHumanSub = Boolean(settings.humanMode && !isFolded("human"));
+            setDisp(state.ui.rowHumanPreset, showHumanSub ? "flex" : "none");
             setOp(state.ui.rowHumanPreset, hControlled ? "0.45" : "1");
             setDis(state.ui.selHumanPreset, hControlled);
             if (state.ui.lblHumanNote) {
-                setDisp(state.ui.lblHumanNote, hControlled ? "block" : "none");
-                if (hControlled) {
+                setDisp(state.ui.lblHumanNote, (showHumanSub && hControlled) ? "block" : "none");
+                if (showHumanSub && hControlled) {
                     const hnTxt = t("humanManagedAutoSkill");
                     if (state.ui.lblHumanNote.textContent !== hnTxt) state.ui.lblHumanNote.textContent = hnTxt;
                 }
             }
         }
-        setDisp(state.ui.rowScrambleOpts, settings.scrambleMode ? "flex" : "none");
+        syncFoldBtn("scramble", Boolean(settings.scrambleMode));
+        setDisp(state.ui.rowScrambleOpts, (settings.scrambleMode && !isFolded("scramble")) ? "flex" : "none");
         setDisp(state.ui.rowDelayWindow, !settings.humanMode ? "flex" : "none");
         if (state.ui.rowFocus) {
             let reason = "";
@@ -390,9 +406,12 @@ function updateUI() {
                 setDisp(state.ui.lblFocusNote, focusDisabled ? "block" : "none");
                 if (focusDisabled && state.ui.lblFocusNote.textContent !== reason) state.ui.lblFocusNote.textContent = reason;
             }
-            setDisp(state.ui.rowFocusCustom, (!focusDisabled && settings.engineFocus === "custom") ? "flex" : "none");
+            const showFocusCustom = Boolean(!focusDisabled && settings.engineFocus === "custom");
+            syncFoldBtn("focus", showFocusCustom);
+            setDisp(state.ui.rowFocusCustom, (showFocusCustom && !isFolded("focus")) ? "flex" : "none");
         }
-        setDisp(state.ui.rowAutoSkillOpts, settings.autoSkill ? "flex" : "none");
+        syncFoldBtn("autoSkill", Boolean(settings.autoSkill));
+        setDisp(state.ui.rowAutoSkillOpts, (settings.autoSkill && !isFolded("autoSkill")) ? "flex" : "none");
         if (state.ui.lblAutoSkillMode && settings.autoSkill) {
             const drvKey = isMaiaLocal
                 ? "autoSkillDriveMaia"
@@ -424,19 +443,24 @@ function updateUI() {
                 if (state.ui.lblAutoSkillLive.textContent !== nextTxt) state.ui.lblAutoSkillLive.textContent = nextTxt;
             }
         }
+        syncFoldBtn("grading", Boolean(settings.moveGrading));
+        setDisp(state.ui.rowGradeOpts, (settings.moveGrading && !isFolded("grading")) ? "flex" : "none");
         setDisp(state.ui.rowGradeDepth, settings.moveGrading ? "flex" : "none");
         setDisp(state.ui.rowGradeOrder, settings.moveGrading ? "flex" : "none");
         setDisp(state.ui.rowGradeDisplay, settings.moveGrading ? "flex" : "none");
         setDisp(state.ui.rowGradeEngine, settings.moveGrading ? "flex" : "none");
         setDisp(state.ui.rowGradeVariants, settings.moveGrading ? "flex" : "none");
-        setDisp(state.ui.rowStreamerOpts, settings.streamerMode ? "flex" : "none");
+        syncFoldBtn("streamer", Boolean(settings.streamerMode));
+        setDisp(state.ui.rowStreamerOpts, (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none");
         setDisp(state.ui.rowStreamerStyle, "flex");
-        setDisp(state.ui.rowMoveAudioOpts, settings.moveAudio ? "flex" : "none");
+        syncFoldBtn("moveAudio", Boolean(settings.moveAudio));
+        setDisp(state.ui.rowMoveAudioOpts, (settings.moveAudio && !isFolded("moveAudio")) ? "flex" : "none");
         const mpMode = isMultiplayerMode();
         const hQueue = Boolean(settings.autoQueueHumanDelay);
         const qRow = state.ui.chkQueue?.closest?.(".switch-row");
         setDisp(qRow, mpMode ? "flex" : "none");
-        setDisp(state.ui.rowQueueDelay, (mpMode && settings.autoQueue) ? "flex" : "none");
+        syncFoldBtn("queue", Boolean(mpMode && settings.autoQueue));
+        setDisp(state.ui.rowQueueDelay, (mpMode && settings.autoQueue && !isFolded("queue")) ? "flex" : "none");
         setOp(state.ui.rowQueueDelayRange, hQueue ? "0.45" : "1");
         setDis(state.ui.inpQueueMin, hQueue);
         setDis(state.ui.inpQueueMax, hQueue);
@@ -450,15 +474,18 @@ function updateUI() {
         setDisp(state.ui.rowPzStopRating, isTr ? "flex" : "none");
         setDisp(state.ui.rowPzStopRatingVal, (isTr && settings.pzStopRatingEnabled) ? "flex" : "none");
         setDisp(state.ui.rowPzQueue, mpPz ? "flex" : "none");
-        setDisp(state.ui.rowPzQueueDelay, (mpPz && settings.autoQueue) ? "flex" : "none");
+        syncFoldBtn("queue", Boolean(mpPz && settings.autoQueue));
+        setDisp(state.ui.rowPzQueueDelay, (mpPz && settings.autoQueue && !isFolded("queue")) ? "flex" : "none");
         setOp(state.ui.rowPzQueueDelayRange, hQueuePz ? "0.45" : "1");
         setDis(state.ui.inpPzQueueMin, hQueuePz);
         setDis(state.ui.inpPzQueueMax, hQueuePz);
         setDisp(state.ui.lblPzQueueHumanStatus, (mpPz && settings.autoQueue && hQueuePz) ? "block" : "none");
         setDisp(state.ui.rowPzMoveKeybind, settings.pzAutoMove ? "none" : "flex");
-        setDisp(state.ui.rowStreamerOpts, settings.streamerMode ? "flex" : "none");
+        syncFoldBtn("streamer", Boolean(settings.streamerMode));
+        setDisp(state.ui.rowStreamerOpts, (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none");
         setDisp(state.ui.rowStreamerStyle, "none");
-        setDisp(state.ui.rowMoveAudioOpts, settings.moveAudio ? "flex" : "none");
+        syncFoldBtn("moveAudio", Boolean(settings.moveAudio));
+        setDisp(state.ui.rowMoveAudioOpts, (settings.moveAudio && !isFolded("moveAudio")) ? "flex" : "none");
         if (state.ui.pzPaceDisplay) {
             const curR = stopHit ? getLichessTrainingRating() : null;
             const tag = state.pzPaceTag ? ` [${state.pzPaceTag}]` : "";

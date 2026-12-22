@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.9.0 — 04-chess.js
+// BEST Cheat for Chess.com & Lichess v17.10.0 — 04-chess.js
 // ChessMini Engine, Board FEN Logic, Chessground Adapter & Clock Readers
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================

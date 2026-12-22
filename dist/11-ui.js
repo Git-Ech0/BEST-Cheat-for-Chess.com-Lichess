@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.9.0 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v17.10.0 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -531,6 +531,100 @@ input[type="number"] { width: 56px; text-align: center; }
 }
 .switch-row input:checked + .switch-pill::after {
     transform: translateX(14px);
+}
+.switch-lbl-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+}
+.sub-fold-btn {
+    width: 17px;
+    height: 17px;
+    min-width: 17px;
+    min-height: 0;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--bot-t-sec);
+    font-size: 10px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: transform 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.sub-fold-btn:hover {
+    color: var(--bot-t);
+    background: rgba(255, 255, 255, 0.08);
+    filter: none;
+}
+.sub-fold-btn[aria-expanded="false"] {
+    transform: rotate(-90deg);
+}
+.sub-panel-card {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 6px 8px;
+    border-radius: 7px;
+    background: var(--bot-card-bg);
+    border: 1px solid var(--bot-card-b);
+}
+#mobileUnhideSpot {
+    position: fixed;
+    top: max(10px, env(safe-area-inset-top));
+    right: max(10px, env(safe-area-inset-right));
+    width: 64px;
+    height: 64px;
+    min-width: 0;
+    min-height: 0;
+    padding: 4px;
+    border-radius: 14px;
+    border: 2px dashed rgba(88, 166, 255, 0.95);
+    background: rgba(15, 19, 24, 0.72);
+    box-shadow: 0 0 0 4px rgba(88, 166, 255, 0.28), 0 0 22px rgba(88, 166, 255, 0.65);
+    color: #ffffff;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    line-height: 1.15;
+    text-align: center;
+    text-transform: uppercase;
+    z-index: 2147483646;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    cursor: default;
+    opacity: 0;
+    pointer-events: none;
+    touch-action: manipulation;
+    user-select: none;
+    white-space: normal;
+}
+#mobileUnhideSpot.is-armed {
+    display: flex;
+    pointer-events: auto;
+}
+#mobileUnhideSpot.is-preview {
+    display: flex;
+    pointer-events: none;
+}
+#mobileUnhideSpot.is-flash {
+    animation: sfUnhideBeacon 3.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes sfUnhideBeacon {
+    0%   { opacity: 0; transform: scale(0.86); }
+    10%  { opacity: 1; transform: scale(1.06); }
+    24%  { opacity: 0.92; transform: scale(1); box-shadow: 0 0 0 8px rgba(88, 166, 255, 0.32), 0 0 30px rgba(88, 166, 255, 0.78); }
+    42%  { opacity: 1; transform: scale(1.05); }
+    58%  { opacity: 0.90; transform: scale(1); }
+    74%  { opacity: 0.98; transform: scale(1.04); }
+    88%  { opacity: 0.50; transform: scale(1); }
+    100% { opacity: 0; transform: scale(1); }
 }
 
 input[type=range] {
@@ -2072,6 +2166,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
         function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, reportGeom, isMini }) {
             const style = renderStyles({ settings, savedW, savedH, initSize, reportGeom });
+            const folded = (k) => Boolean(settings.collapsedSubpanels?.[k]);
+            const foldBtn = (k, show) => `<button type="button" class="sub-fold-btn" data-fold="${k}" data-i18n-title="toggleSubpanel" aria-expanded="${folded(k) ? "false" : "true"}" title="${t("tt.toggleSubpanel") || "Collapse / expand options"}" style="display:${show ? "inline-flex" : "none"};">▾</button>`;
             return `
         <style>${style}</style>
         <div id="enginePanel" data-layout="${initLayout}" data-compact="${settings.compactMode ? "true" : "false"}" data-tab="${state.activeMainTab || "engine"}" data-mode="${isPuzzlePage() ? "puzzle" : "game"}" class="${isMini ? "minified" : ""}${(!state.uiVisible && settings.streamerHideTargets?.panel !== false) ? " ui-hidden" : ""}">
@@ -2153,7 +2249,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
                     <div class="game-only-ctrl" id="wrapGameEngineExtras" style="display:flex; flex-direction:column; gap:var(--bot-gap, 7px);">
                     <div class="row" id="rowFocus" data-i18n-title="focus">
-                        <label data-i18n="engineFocus">Engine Focus</label>
+                        <label class="switch-lbl-wrap">${foldBtn("focus", settings.engineFocus === "custom")}<span data-i18n="engineFocus">Engine Focus</span></label>
                         <select id="selFocus" style="width:146px; font-size:11.5px;">
                             <option value="balanced" data-i18n="focusBalanced" ${settings.engineFocus==="balanced"?"selected":""}>Balanced (#1 Best)</option>
                             <option value="aggressive" data-i18n="focusAggressive" ${settings.engineFocus==="aggressive"?"selected":""}>Aggressive (Tactics)</option>
@@ -2168,21 +2264,22 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         </select>
                     </div>
                     <div id="lblFocusNote" style="display:none; font-size:10.5px; color:#d29922; text-align:right;"></div>
-                    <div id="rowFocusCustom" style="display:${settings.engineFocus==="custom"?"flex":"none"}; flex-direction:column; gap:5px; padding:7px 9px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                    <div id="rowFocusCustom" style="display:${(settings.engineFocus==="custom" && !folded("focus"))?"flex":"none"}; flex-direction:column; gap:5px; padding:7px 9px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
                         <div class="row"><label style="font-size:11px;" data-i18n="atkTactics">Attack / Tactics</label><div class="slider-group"><input type="range" id="inpFocusAtk" min="0" max="100" step="5" value="${settings.focusAttack}"><span id="lblFocusAtk" style="width:28px; text-align:right; font-family:monospace;">${settings.focusAttack}</span></div></div>
                         <div class="row"><label style="font-size:11px;" data-i18n="kingSafety">King Safety</label><div class="slider-group"><input type="range" id="inpFocusSaf" min="0" max="100" step="5" value="${settings.focusSafety}"><span id="lblFocusSaf" style="width:28px; text-align:right; font-family:monospace;">${settings.focusSafety}</span></div></div>
                         <div class="row"><label style="font-size:11px;" data-i18n="simplify">Simplify / Trades</label><div class="slider-group"><input type="range" id="inpFocusSim" min="0" max="100" step="5" value="${settings.focusSimplify}"><span id="lblFocusSim" style="width:28px; text-align:right; font-family:monospace;">${settings.focusSimplify}</span></div></div>
                         <div class="row"><label style="font-size:11px;" data-i18n="maxRisk">Max Risk (cp)</label><div class="slider-group"><input type="range" id="inpFocusTol" min="10" max="100" step="5" value="${settings.focusTolerance}"><span id="lblFocusTol" style="width:28px; text-align:right; font-family:monospace;">${settings.focusTolerance}</span></div></div>
                     </div>
                     <label class="switch-row" id="rowAutoSkill" data-i18n-title="autoSkill">
-                        <span style="display:inline-flex; align-items:center; gap:6px; min-width:0; white-space:nowrap; overflow:hidden;">
+                        <span style="display:inline-flex; align-items:center; gap:5px; min-width:0; white-space:nowrap; overflow:hidden;">
+                            ${foldBtn("autoSkill", settings.autoSkill)}
                             <span data-i18n="autoSkill">Auto-Skill</span>
                             <span id="lblAutoSkillLive" style="display:${settings.autoSkill ? "inline" : "none"}; font-size:10px; line-height:1; font-family:monospace; color:#58a6ff; font-weight:700; white-space:nowrap;">${settings.autoSkillAvg}</span>
                         </span>
                         <input type="checkbox" id="chkAutoSkill" ${settings.autoSkill ? "checked" : ""}>
                         <span class="switch-pill"></span>
                     </label>
-                    <div id="rowAutoSkillOpts" style="display:${settings.autoSkill ? "flex" : "none"}; flex-direction:column; gap:4px; padding:5px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                    <div id="rowAutoSkillOpts" style="display:${(settings.autoSkill && !folded("autoSkill")) ? "flex" : "none"}; flex-direction:column; gap:4px; padding:5px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
                         <div id="lblAutoSkillMode" style="font-size:10.5px; color:#58a6ff; font-weight:600;"></div>
                         <div class="autoskill-nums-row">
                             <div style="display:flex; align-items:center; gap:4px;">
@@ -2231,41 +2328,43 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     </label>
                     </div>
 
-                    <label class="switch-row game-only-ctrl" data-i18n-title="grade">
-                        <span data-i18n="moveGrading">Move Grading</span>
+                    <label class="switch-row game-only-ctrl" id="rowGrade" data-i18n-title="grade">
+                        <span class="switch-lbl-wrap">${foldBtn("grading", settings.moveGrading)}<span data-i18n="moveGrading">Move Grading</span></span>
                         <input type="checkbox" id="chkGrade" ${settings.moveGrading ? "checked" : ""}>
                         <span class="switch-pill"></span>
                     </label>
-                    <div class="row game-only-ctrl" id="rowGradeDepth" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeDepth">
-                        <label style="color:var(--bot-t-sec); font-size:11.5px;"><span data-i18n="gradingDepth">Grading Depth</span> <span style="font-size:10.5px;">(10–20)</span></label>
-                        <input type="number" id="inpGradeDepth" min="10" max="20" value="${settings.gradeDepth || 15}">
-                    </div>
-                    <div class="row game-only-ctrl" id="rowGradeOrder" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeOrder">
-                        <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeOrder">Grading Order</label>
-                        <select id="selGradeOrder" style="width:142px; font-size:11.5px;">
-                            <option value="silent" data-i18n="orderSilent" ${settings.gradeOrder==="silent"?"selected":""}>Silent (Idle)</option>
-                            <option value="afterEval" data-i18n="orderAfterEval" ${settings.gradeOrder==="afterEval"?"selected":""}>After Position</option>
-                            <option value="priority" data-i18n="orderPriority" ${settings.gradeOrder==="priority"?"selected":""}>Priority (Instant)</option>
-                        </select>
-                    </div>
-                    <div class="row game-only-ctrl" id="rowGradeDisplay" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeDisplay">
-                        <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeDisplay">Grade Display</label>
-                        <select id="selGradeDisplay" style="width:142px; font-size:11.5px;">
-                            <option value="both" data-i18n="dispBoth" ${settings.gradeDisplay==="both"?"selected":""}>Both (You &amp; Opp)</option>
-                            <option value="you" data-i18n="dispYou" ${settings.gradeDisplay==="you"?"selected":""}>You Only</option>
-                            <option value="opp" data-i18n="dispOpp" ${settings.gradeDisplay==="opp"?"selected":""}>Opponent Only</option>
-                        </select>
-                    </div>
-                    <div class="row game-only-ctrl" id="rowGradeEngine" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeEngine">
-                        <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeEngineLbl">Grading Engine</label>
-                        <select id="selGradeEngine" style="width:142px; font-size:11.5px;">
-                            <option value="sf19_lite" ${settings.gradeEngine!=="sf19_full"?"selected":""}>SF19 Lite (1.8 MB)</option>
-                            <option value="sf19_full" ${settings.gradeEngine==="sf19_full"?"selected":""}>SF19 Full (94.6 MB)</option>
-                        </select>
-                    </div>
-                    <div class="row game-only-ctrl" id="rowGradeVariants" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeVariants">
-                        <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeVariantsLbl">Grade Variants</label>
-                        <button type="button" id="btnGradeVariants" class="btn-action-secondary" style="width:142px; height:26px; font-size:11px; padding:0 8px;">Standard</button>
+                    <div id="rowGradeOpts" class="sub-panel-card game-only-ctrl" style="display:${(settings.moveGrading && !folded("grading")) ? "flex" : "none"};">
+                        <div class="row" id="rowGradeDepth" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeDepth">
+                            <label style="color:var(--bot-t-sec); font-size:11.5px;"><span data-i18n="gradingDepth">Grading Depth</span> <span style="font-size:10.5px;">(10–20)</span></label>
+                            <input type="number" id="inpGradeDepth" min="10" max="20" value="${settings.gradeDepth || 15}">
+                        </div>
+                        <div class="row" id="rowGradeOrder" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeOrder">
+                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeOrder">Grading Order</label>
+                            <select id="selGradeOrder" style="width:142px; font-size:11.5px;">
+                                <option value="silent" data-i18n="orderSilent" ${settings.gradeOrder==="silent"?"selected":""}>Silent (Idle)</option>
+                                <option value="afterEval" data-i18n="orderAfterEval" ${settings.gradeOrder==="afterEval"?"selected":""}>After Position</option>
+                                <option value="priority" data-i18n="orderPriority" ${settings.gradeOrder==="priority"?"selected":""}>Priority (Instant)</option>
+                            </select>
+                        </div>
+                        <div class="row" id="rowGradeDisplay" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeDisplay">
+                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeDisplay">Grade Display</label>
+                            <select id="selGradeDisplay" style="width:142px; font-size:11.5px;">
+                                <option value="both" data-i18n="dispBoth" ${settings.gradeDisplay==="both"?"selected":""}>Both (You &amp; Opp)</option>
+                                <option value="you" data-i18n="dispYou" ${settings.gradeDisplay==="you"?"selected":""}>You Only</option>
+                                <option value="opp" data-i18n="dispOpp" ${settings.gradeDisplay==="opp"?"selected":""}>Opponent Only</option>
+                            </select>
+                        </div>
+                        <div class="row" id="rowGradeEngine" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeEngine">
+                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeEngineLbl">Grading Engine</label>
+                            <select id="selGradeEngine" style="width:142px; font-size:11.5px;">
+                                <option value="sf19_lite" ${settings.gradeEngine!=="sf19_full"?"selected":""}>SF19 Lite (1.8 MB)</option>
+                                <option value="sf19_full" ${settings.gradeEngine==="sf19_full"?"selected":""}>SF19 Full (94.6 MB)</option>
+                            </select>
+                        </div>
+                        <div class="row" id="rowGradeVariants" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeVariants">
+                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="gradeVariantsLbl">Grade Variants</label>
+                            <button type="button" id="btnGradeVariants" class="btn-action-secondary" style="width:142px; height:26px; font-size:11px; padding:0 8px;">Standard</button>
+                        </div>
                     </div>
                     <label class="switch-row game-only-ctrl" id="chkEvalBarRow" data-i18n-title="evalBar">
                         <span data-i18n="evalBar">Evaluation Bar</span>
@@ -2276,11 +2375,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
                 <div class="sect" id="sectSharedAudio">
                     <label class="switch-row" id="rowMoveAudio" data-i18n-title="moveAudio">
-                        <span data-i18n="moveAudioLbl">Move Audio (TTS)</span>
+                        <span class="switch-lbl-wrap">${foldBtn("moveAudio", settings.moveAudio)}<span data-i18n="moveAudioLbl">Move Audio (TTS)</span></span>
                         <input type="checkbox" id="chkMoveAudio" ${settings.moveAudio ? "checked" : ""}>
                         <span class="switch-pill"></span>
                     </label>
-                    <div id="rowMoveAudioOpts" style="display:${settings.moveAudio ? "flex" : "none"}; flex-direction:column; gap:5px; padding:7px 9px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                    <div id="rowMoveAudioOpts" style="display:${(settings.moveAudio && !folded("moveAudio")) ? "flex" : "none"}; flex-direction:column; gap:5px; padding:7px 9px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
                         <div class="row">
                             <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="moveAudioModeLbl">Speak</label>
                             <select id="selMoveAudioMode" style="width:128px; font-size:11.5px;">
@@ -2349,11 +2448,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <input type="number" id="inpPzStopRating" min="400" max="5000" step="10" value="${settings.pzStopRating ?? 3999}" style="width:64px;">
                         </div>
                         <label class="switch-row" id="rowPzQueue" style="display:${isMultiplayerPuzzlePage() ? "flex" : "none"};" data-i18n-title="autoQueue">
-                            <span data-i18n="autoQueue">Auto-Queue</span>
+                            <span class="switch-lbl-wrap">${foldBtn("queue", settings.autoQueue)}<span data-i18n="autoQueue">Auto-Queue</span></span>
                             <input type="checkbox" id="chkPzQueue" ${settings.autoQueue ? "checked" : ""}>
                             <span class="switch-pill"></span>
                         </label>
-                        <div id="rowPzQueueDelay" style="display:${(isMultiplayerPuzzlePage() && settings.autoQueue) ? "flex" : "none"}; flex-direction:column; gap:5px; padding:6px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                        <div id="rowPzQueueDelay" style="display:${(isMultiplayerPuzzlePage() && settings.autoQueue && !folded("queue")) ? "flex" : "none"}; flex-direction:column; gap:5px; padding:6px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
                             <label class="switch-row" data-i18n-title="queueHumanDelay">
                                 <span style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="queueHumanDelay">Human Delay</span>
                                 <input type="checkbox" id="chkPzQueueHumanDelay" ${settings.autoQueueHumanDelay ? "checked" : ""}>
@@ -2397,11 +2496,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <button id="btnMoveKeybind" style="width:90px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.moveKeybind || "None"}</button>
                         </div>
                         <label class="switch-row" id="rowSimulateMouse" style="display:${settings.autoMove ? "flex" : "none"};" data-i18n-title="simulateMouse">
-                            <span data-i18n="simulateMouse">Simulate Mouse</span>
+                            <span class="switch-lbl-wrap">${foldBtn("simMouse", settings.autoMove && settings.simulateMouse)}<span data-i18n="simulateMouse">Simulate Mouse</span></span>
                             <input type="checkbox" id="chkSimulateMouse" ${settings.simulateMouse ? "checked" : ""}>
                             <span class="switch-pill"></span>
                         </label>
-                        <div id="rowSimMouseOpts" style="display:${(settings.autoMove && settings.simulateMouse) ? "flex" : "none"}; flex-direction:column; gap:4px; padding:5px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                        <div id="rowSimMouseOpts" style="display:${(settings.autoMove && settings.simulateMouse && !folded("simMouse")) ? "flex" : "none"}; flex-direction:column; gap:4px; padding:5px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
                             <label class="switch-row" data-i18n-title="simThinkMarkings">
                                 <span style="color:var(--bot-t-sec); font-size:11px;" data-i18n="simThinkMarkingsLbl">Thinking Arrows/Highlights</span>
                                 <input type="checkbox" id="chkSimMarkings" ${settings.simThinkMarkings ? "checked" : ""}>
@@ -2430,11 +2529,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         </label>
                         <div id="rowHumanSubWrap" class="human-sub-wrap game-only-ctrl" style="display:flex;">
                             <label class="switch-row" data-i18n-title="humanMode">
-                                <span data-i18n="humanMode">Human Timing</span>
+                                <span class="switch-lbl-wrap">${foldBtn("human", settings.humanMode)}<span data-i18n="humanMode">Human Timing</span></span>
                                 <input type="checkbox" id="chkHumanMode" ${settings.humanMode ? "checked" : ""}>
                                 <span class="switch-pill"></span>
                             </label>
-                            <div class="row" id="rowHumanPreset" style="display:${settings.humanMode ? "flex" : "none"};" data-i18n-title="humanPreset">
+                            <div class="row" id="rowHumanPreset" style="display:${(settings.humanMode && !folded("human")) ? "flex" : "none"};" data-i18n-title="humanPreset">
                                 <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="humanProfile">Human Profile</label>
                                 <select id="selHumanPreset" style="width:142px; font-size:11.5px;">
                                     <option value="beginner" ${settings.humanPreset==="beginner"?"selected":""}>Beginner (~600)</option>
@@ -2462,11 +2561,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             </div>
                         </div>
                         <label class="switch-row" id="rowScrambleMode" data-i18n-title="scrambleMode">
-                            <span data-i18n="scrambleMode">Scramble Mode</span>
+                            <span class="switch-lbl-wrap">${foldBtn("scramble", settings.scrambleMode)}<span data-i18n="scrambleMode">Scramble Mode</span></span>
                             <input type="checkbox" id="chkScrambleMode" ${settings.scrambleMode ? "checked" : ""}>
                             <span class="switch-pill"></span>
                         </label>
-                        <div id="rowScrambleOpts" style="display:${settings.scrambleMode ? "flex" : "none"}; flex-direction:column; gap:5px; padding:6px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                        <div id="rowScrambleOpts" style="display:${(settings.scrambleMode && !folded("scramble")) ? "flex" : "none"}; flex-direction:column; gap:5px; padding:6px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
                             <div class="row" data-i18n-title="scrambleThresh">
                                 <label style="color:var(--bot-t-sec); font-size:11.5px;"><span data-i18n="scrambleBelow">Scramble Below (s)</span> <span style="font-size:10px;">(1–60)</span></label>
                                 <input type="number" id="inpScrambleSec" min="1" max="60" step="1" value="${settings.scrambleThresholdSec ?? 13}">
@@ -2488,11 +2587,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             </div>
                         </div>
                         <label class="switch-row" data-i18n-title="autoQueue">
-                            <span data-i18n="autoQueue">Auto-Queue</span>
+                            <span class="switch-lbl-wrap">${foldBtn("queue", settings.autoQueue)}<span data-i18n="autoQueue">Auto-Queue</span></span>
                             <input type="checkbox" id="chkQueue" ${settings.autoQueue ? "checked" : ""}>
                             <span class="switch-pill"></span>
                         </label>
-                        <div id="rowQueueDelay" style="display:${settings.autoQueue ? "flex" : "none"}; flex-direction:column; gap:5px; padding:6px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                        <div id="rowQueueDelay" style="display:${(settings.autoQueue && !folded("queue")) ? "flex" : "none"}; flex-direction:column; gap:5px; padding:6px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
                             <label class="switch-row" data-i18n-title="queueHumanDelay">
                                 <span style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="queueHumanDelay">Human Delay</span>
                                 <input type="checkbox" id="chkQueueHumanDelay" ${settings.autoQueueHumanDelay ? "checked" : ""}>
@@ -2554,11 +2653,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
                 <div class="sect" id="sectSharedVisuals">
                     <label class="switch-row" id="chkStreamerRow" data-i18n-title="streamer">
-                        <span data-i18n="streamerMode">Advanced Visuals</span>
+                        <span class="switch-lbl-wrap">${foldBtn("streamer", settings.streamerMode)}<span data-i18n="streamerMode">Advanced Visuals</span></span>
                         <input type="checkbox" id="chkStreamer" ${settings.streamerMode ? "checked" : ""}>
                         <span class="switch-pill"></span>
                     </label>
-                    <div id="rowStreamerOpts" style="display:${settings.streamerMode ? "flex" : "none"}; flex-direction:column; gap:5px; padding:7px 9px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                    <div id="rowStreamerOpts" style="display:${(settings.streamerMode && !folded("streamer")) ? "flex" : "none"}; flex-direction:column; gap:5px; padding:7px 9px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
                         <div class="row game-only-ctrl" id="rowStreamerStyle" data-i18n-title="streamerStyle">
                             <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="streamerStyle">Privacy Style</label>
                             <select id="selStreamerStyle" style="width:128px; font-size:11.5px;">
@@ -2609,6 +2708,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 </div>
             </div>
         </div>
+
+        <!-- Invisible Mobile Streamer-Mode Unhide Hotspot (double-tap top-right corner) -->
+        <button type="button" id="mobileUnhideSpot" tabindex="-1" data-i18n="mobileUnhideHint" data-i18n-title="mobileUnhideSpot" aria-label="Double-tap to show UI">2× Tap Unhide</button>
 
         <!-- Separate Report Panel -->
         <div id="tallyPanel">
@@ -4314,6 +4416,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 moveResult: shadow.getElementById("moveResult"),
                 liveOutput: shadow.getElementById("statusBox"),
                 gradeBanner: shadow.getElementById("gradeBanner"),
+                mobileUnhideSpot: shadow.getElementById("mobileUnhideSpot"),
                 tallyPanel: shadow.getElementById("tallyPanel"),
                 tallyHeader: shadow.getElementById("tallyHeader"),
                 tallyCloseBtn: shadow.getElementById("tallyCloseBtn"),
@@ -4405,6 +4508,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 hiPaneItems: shadow.getElementById("hiPaneItems"),
                 streamerHideTargetsList: shadow.getElementById("streamerHideTargetsList"),
                 chkGrade: shadow.getElementById("chkGrade"),
+                rowGradeOpts: shadow.getElementById("rowGradeOpts"),
                 rowGradeDepth: shadow.getElementById("rowGradeDepth"),
                 inpGradeDepth: shadow.getElementById("inpGradeDepth"),
                 rowGradeOrder: shadow.getElementById("rowGradeOrder"),
@@ -8876,6 +8980,25 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     applyCosmetics();
                 };
             }
+            if (state.ui.mobileUnhideSpot) {
+                let lastSpotTapAt = 0;
+                const onSpotTap = (e) => {
+                    if (state.uiVisible) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const now = Date.now();
+                    if (lastSpotTapAt && (now - lastSpotTapAt) <= 550) {
+                        lastSpotTapAt = 0;
+                        state.uiVisible = true;
+                        saveSetting("uiHidden", false);
+                        if (typeof state._applyUiVisibility === "function") state._applyUiVisibility();
+                    } else {
+                        lastSpotTapAt = now;
+                    }
+                };
+                onSpotTap._sfOwn = true;
+                state.ui.mobileUnhideSpot.addEventListener("click", onSpotTap, false);
+            }
             if (state.ui.chkStreamer) {
                 state.ui.chkStreamer.onchange = (e) => {
                     saveSetting("streamerMode", e.target.checked);
@@ -8884,6 +9007,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     applyCosmetics();
                     MouseMods.applyStyle();
                     if (typeof state._refreshOverlayVis === "function") state._refreshOverlayVis();
+                    if (e.target.checked && typeof state._flashMobileUnhideSpot === "function") {
+                        state._flashMobileUnhideSpot(state.uiVisible ? "preview" : "armed");
+                    }
                     updateUI();
                 };
             }
@@ -8991,6 +9117,19 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     if (e.target.checked) OpeningBook.ensureLoaded();
                 });
             }
+            shadow.querySelectorAll(".sub-fold-btn[data-fold]").forEach((btn) => {
+                btn.addEventListener("click", (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const key = btn.dataset.fold;
+                    if (!key) return;
+                    const cur = Boolean(settings.collapsedSubpanels?.[key]);
+                    const next = { ...(settings.collapsedSubpanels || {}), [key]: !cur };
+                    saveSetting("collapsedSubpanels", next);
+                    updateUI();
+                });
+            });
+
             bind(state.ui.chkMove, "autoMove", "chk");
             bind(state.ui.chkSimulateMouse, "simulateMouse", "chk");
             bind(state.ui.chkSimMarkings, "simThinkMarkings", "chk");
@@ -9700,6 +9839,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             bindLocalModal(shadow);
             bindVisualsModal(shadow);
             initPanelResizer(panel);
+            if (typeof state._syncMobileUnhideSpot === "function") {
+                state._syncMobileUnhideSpot({ flashIfHidden: !state.uiVisible });
+            }
             triggerStartupAnimation();
         }
 
@@ -9813,10 +9955,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setVal("selStreamerCountry", settings.streamerFakeCountry || "off");
             setChk("chkStreamerOverlays", settings.streamerHideOverlays);
             setChk("chkHideMainUi", !state.uiVisible);
-            if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = settings.streamerMode ? "flex" : "none";
+            const isFolded = (k) => Boolean(settings.collapsedSubpanels?.[k]);
+            if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none";
             if (g("rowHumanSubWrap")) g("rowHumanSubWrap").style.display = "flex";
             setChk("chkMoveAudio", settings.moveAudio);
-            if (g("rowMoveAudioOpts")) g("rowMoveAudioOpts").style.display = settings.moveAudio ? "flex" : "none";
+            if (g("rowMoveAudioOpts")) g("rowMoveAudioOpts").style.display = (settings.moveAudio && !isFolded("moveAudio")) ? "flex" : "none";
             setVal("selMoveAudioMode", settings.moveAudioMode || "best");
             setVal("selMoveAudioStyle", settings.moveAudioStyle || "standard");
             setVal("inpMoveAudioRate", settings.moveAudioRate ?? 1.0);
@@ -9824,6 +9967,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setVal("inpMoveAudioVol", settings.moveAudioVolume ?? 0.9);
             if (g("lblMoveAudioVol")) g("lblMoveAudioVol").textContent = Math.round((settings.moveAudioVolume ?? 0.9) * 100) + "%";
             setChk("chkGrade",     settings.moveGrading);
+            if (g("rowGradeOpts")) g("rowGradeOpts").style.display = (settings.moveGrading && !isFolded("grading")) ? "flex" : "none";
             setVal("inpGradeDepth", settings.gradeDepth || 15);
             if (g("rowGradeDepth")) g("rowGradeDepth").style.display = settings.moveGrading ? "flex" : "none";
             setVal("selGradeOrder",   settings.gradeOrder || "silent");
@@ -9851,7 +9995,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setChk("chkMove",          settings.autoMove);
             setChk("chkSimulateMouse", settings.simulateMouse);
             if (g("rowSimulateMouse")) g("rowSimulateMouse").style.display = settings.autoMove ? "flex" : "none";
-            if (g("rowSimMouseOpts")) g("rowSimMouseOpts").style.display = (settings.autoMove && settings.simulateMouse) ? "flex" : "none";
+            if (g("rowSimMouseOpts")) g("rowSimMouseOpts").style.display = (settings.autoMove && settings.simulateMouse && !isFolded("simMouse")) ? "flex" : "none";
             setChk("chkSimMarkings",   settings.simThinkMarkings);
             setChk("chkSimCuriosity",  settings.simCuriosity);
             setChk("chkPremove",       settings.autoPremove);
@@ -9888,7 +10032,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (g("lblFocusTol")) g("lblFocusTol").textContent = settings.focusTolerance ?? 35;
             setChk("chkAutoSkill", settings.autoSkill);
             setChk("chkAutoSkillFatigue", settings.autoSkillFatigue);
-            if (g("rowAutoSkillOpts")) g("rowAutoSkillOpts").style.display = settings.autoSkill ? "flex" : "none";
+            if (g("rowAutoSkillOpts")) g("rowAutoSkillOpts").style.display = (settings.autoSkill && !isFolded("autoSkill")) ? "flex" : "none";
             if (typeof state._renderAutoSkillSlider === "function") state._renderAutoSkillSlider(true);
             setChk("chkPV",        settings.showPVArrows);
             setChk("chkMultiBest", settings.showMultiBest);
@@ -9917,7 +10061,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (g("rowRematchOpts")) g("rowRematchOpts").style.display = settings.autoRematch ? "flex" : "none";
             state.shadow.querySelectorAll("#segRematchMode .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.rmmode === (settings.autoRematchMode || "accept")));
             setVal("inpRematchDelay", settings.autoRematchDelay ?? 1.5);
-            if (g("rowQueueDelay")) g("rowQueueDelay").style.display = settings.autoQueue ? "flex" : "none";
+            if (g("rowQueueDelay")) g("rowQueueDelay").style.display = (settings.autoQueue && !isFolded("queue")) ? "flex" : "none";
             setVal("inpLocalServerUrl", settings.localServerUrl || "");
             setChk("chkLocalServerDirect", settings.localServerDirect !== false);
             updateAutoQueueProgressUI();
@@ -9935,7 +10079,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setVal("inpPzQueueMin", settings.autoQueueMinDelay ?? settings.autoQueueDelay ?? 2);
             setVal("inpPzQueueMax", settings.autoQueueMaxDelay ?? settings.autoQueueDelay ?? 5);
             setVal("inpPzQueueMaxGames", settings.autoQueueMaxGames ?? 0);
-            if (g("rowPzQueueDelay")) g("rowPzQueueDelay").style.display = (isMultiplayerPuzzlePage() && settings.autoQueue) ? "flex" : "none";
+            if (g("rowPzQueueDelay")) g("rowPzQueueDelay").style.display = (isMultiplayerPuzzlePage() && settings.autoQueue && !isFolded("queue")) ? "flex" : "none";
             updateAutoQueueProgressUI();
             if (g("rowPzMoveKeybind")) g("rowPzMoveKeybind").style.display = settings.pzAutoMove ? "none" : "flex";
             if (g("btnPzMoveKeybind")) g("btnPzMoveKeybind").textContent = (!settings.pzMoveKeybind || settings.pzMoveKeybind === "None") ? t("none") : settings.pzMoveKeybind;
@@ -10039,6 +10183,16 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const setDisp = (el, v) => { if (el && el.style.display !== v) el.style.display = v; };
             const setOp = (el, v) => { if (el && el.style.opacity !== v) el.style.opacity = v; };
             const setDis = (el, v) => { if (el && el.disabled !== Boolean(v)) el.disabled = Boolean(v); };
+            const isFolded = (k) => Boolean(settings.collapsedSubpanels?.[k]);
+            const syncFoldBtn = (k, show) => {
+                if (!state.shadow) return;
+                const exp = !isFolded(k);
+                state.shadow.querySelectorAll(`.sub-fold-btn[data-fold="${k}"]`).forEach((btn) => {
+                    setDisp(btn, show ? "inline-flex" : "none");
+                    const expStr = exp ? "true" : "false";
+                    if (btn.getAttribute("aria-expanded") !== expStr) btn.setAttribute("aria-expanded", expStr);
+                });
+            };
             setDisp(state.ui.rowPanelLayout, isPz ? "none" : "flex");
             setDisp(state.ui.rowMultiBest, isPz ? "none" : "flex");
             setDisp(state.ui.rowMultiBestCount, (!isPz && settings.showMultiBest) ? "flex" : "none");
@@ -10066,26 +10220,30 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (!isPz) {
                 const humanActive = isHumanModeActive();
                 setDisp(state.ui.rowSimulateMouse, settings.autoMove ? "flex" : "none");
-                setDisp(state.ui.rowSimMouseOpts, (settings.autoMove && settings.simulateMouse) ? "flex" : "none");
+                syncFoldBtn("simMouse", Boolean(settings.autoMove && settings.simulateMouse));
+                setDisp(state.ui.rowSimMouseOpts, (settings.autoMove && settings.simulateMouse && !isFolded("simMouse")) ? "flex" : "none");
                 setDisp(state.ui.rowPremoveScrOnly, settings.autoPremove ? "flex" : "none");
                 setDisp(state.ui.rowAutoAbortGames, settings.autoAbortLowGames ? "flex" : "none");
                 setOp(state.ui.rowHover, isSimMouseOn() ? "1" : "0.45");
                 setDisp(state.ui.rowHumanSubWrap, "flex");
                 setDisp(state.ui.rowOpeningBook, "flex");
+                syncFoldBtn("human", Boolean(settings.humanMode));
                 if (state.ui.rowHumanPreset) {
                     const hControlled = Boolean(humanActive && settings.autoSkill);
-                    setDisp(state.ui.rowHumanPreset, settings.humanMode ? "flex" : "none");
+                    const showHumanSub = Boolean(settings.humanMode && !isFolded("human"));
+                    setDisp(state.ui.rowHumanPreset, showHumanSub ? "flex" : "none");
                     setOp(state.ui.rowHumanPreset, hControlled ? "0.45" : "1");
                     setDis(state.ui.selHumanPreset, hControlled);
                     if (state.ui.lblHumanNote) {
-                        setDisp(state.ui.lblHumanNote, hControlled ? "block" : "none");
-                        if (hControlled) {
+                        setDisp(state.ui.lblHumanNote, (showHumanSub && hControlled) ? "block" : "none");
+                        if (showHumanSub && hControlled) {
                             const hnTxt = t("humanManagedAutoSkill");
                             if (state.ui.lblHumanNote.textContent !== hnTxt) state.ui.lblHumanNote.textContent = hnTxt;
                         }
                     }
                 }
-                setDisp(state.ui.rowScrambleOpts, settings.scrambleMode ? "flex" : "none");
+                syncFoldBtn("scramble", Boolean(settings.scrambleMode));
+                setDisp(state.ui.rowScrambleOpts, (settings.scrambleMode && !isFolded("scramble")) ? "flex" : "none");
                 setDisp(state.ui.rowDelayWindow, !settings.humanMode ? "flex" : "none");
                 if (state.ui.rowFocus) {
                     let reason = "";
@@ -10100,9 +10258,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         setDisp(state.ui.lblFocusNote, focusDisabled ? "block" : "none");
                         if (focusDisabled && state.ui.lblFocusNote.textContent !== reason) state.ui.lblFocusNote.textContent = reason;
                     }
-                    setDisp(state.ui.rowFocusCustom, (!focusDisabled && settings.engineFocus === "custom") ? "flex" : "none");
+                    const showFocusCustom = Boolean(!focusDisabled && settings.engineFocus === "custom");
+                    syncFoldBtn("focus", showFocusCustom);
+                    setDisp(state.ui.rowFocusCustom, (showFocusCustom && !isFolded("focus")) ? "flex" : "none");
                 }
-                setDisp(state.ui.rowAutoSkillOpts, settings.autoSkill ? "flex" : "none");
+                syncFoldBtn("autoSkill", Boolean(settings.autoSkill));
+                setDisp(state.ui.rowAutoSkillOpts, (settings.autoSkill && !isFolded("autoSkill")) ? "flex" : "none");
                 if (state.ui.lblAutoSkillMode && settings.autoSkill) {
                     const drvKey = isMaiaLocal
                         ? "autoSkillDriveMaia"
@@ -10134,19 +10295,24 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         if (state.ui.lblAutoSkillLive.textContent !== nextTxt) state.ui.lblAutoSkillLive.textContent = nextTxt;
                     }
                 }
+                syncFoldBtn("grading", Boolean(settings.moveGrading));
+                setDisp(state.ui.rowGradeOpts, (settings.moveGrading && !isFolded("grading")) ? "flex" : "none");
                 setDisp(state.ui.rowGradeDepth, settings.moveGrading ? "flex" : "none");
                 setDisp(state.ui.rowGradeOrder, settings.moveGrading ? "flex" : "none");
                 setDisp(state.ui.rowGradeDisplay, settings.moveGrading ? "flex" : "none");
                 setDisp(state.ui.rowGradeEngine, settings.moveGrading ? "flex" : "none");
                 setDisp(state.ui.rowGradeVariants, settings.moveGrading ? "flex" : "none");
-                setDisp(state.ui.rowStreamerOpts, settings.streamerMode ? "flex" : "none");
+                syncFoldBtn("streamer", Boolean(settings.streamerMode));
+                setDisp(state.ui.rowStreamerOpts, (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none");
                 setDisp(state.ui.rowStreamerStyle, "flex");
-                setDisp(state.ui.rowMoveAudioOpts, settings.moveAudio ? "flex" : "none");
+                syncFoldBtn("moveAudio", Boolean(settings.moveAudio));
+                setDisp(state.ui.rowMoveAudioOpts, (settings.moveAudio && !isFolded("moveAudio")) ? "flex" : "none");
                 const mpMode = isMultiplayerMode();
                 const hQueue = Boolean(settings.autoQueueHumanDelay);
                 const qRow = state.ui.chkQueue?.closest?.(".switch-row");
                 setDisp(qRow, mpMode ? "flex" : "none");
-                setDisp(state.ui.rowQueueDelay, (mpMode && settings.autoQueue) ? "flex" : "none");
+                syncFoldBtn("queue", Boolean(mpMode && settings.autoQueue));
+                setDisp(state.ui.rowQueueDelay, (mpMode && settings.autoQueue && !isFolded("queue")) ? "flex" : "none");
                 setOp(state.ui.rowQueueDelayRange, hQueue ? "0.45" : "1");
                 setDis(state.ui.inpQueueMin, hQueue);
                 setDis(state.ui.inpQueueMax, hQueue);
@@ -10160,15 +10326,18 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setDisp(state.ui.rowPzStopRating, isTr ? "flex" : "none");
                 setDisp(state.ui.rowPzStopRatingVal, (isTr && settings.pzStopRatingEnabled) ? "flex" : "none");
                 setDisp(state.ui.rowPzQueue, mpPz ? "flex" : "none");
-                setDisp(state.ui.rowPzQueueDelay, (mpPz && settings.autoQueue) ? "flex" : "none");
+                syncFoldBtn("queue", Boolean(mpPz && settings.autoQueue));
+                setDisp(state.ui.rowPzQueueDelay, (mpPz && settings.autoQueue && !isFolded("queue")) ? "flex" : "none");
                 setOp(state.ui.rowPzQueueDelayRange, hQueuePz ? "0.45" : "1");
                 setDis(state.ui.inpPzQueueMin, hQueuePz);
                 setDis(state.ui.inpPzQueueMax, hQueuePz);
                 setDisp(state.ui.lblPzQueueHumanStatus, (mpPz && settings.autoQueue && hQueuePz) ? "block" : "none");
                 setDisp(state.ui.rowPzMoveKeybind, settings.pzAutoMove ? "none" : "flex");
-                setDisp(state.ui.rowStreamerOpts, settings.streamerMode ? "flex" : "none");
+                syncFoldBtn("streamer", Boolean(settings.streamerMode));
+                setDisp(state.ui.rowStreamerOpts, (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none");
                 setDisp(state.ui.rowStreamerStyle, "none");
-                setDisp(state.ui.rowMoveAudioOpts, settings.moveAudio ? "flex" : "none");
+                syncFoldBtn("moveAudio", Boolean(settings.moveAudio));
+                setDisp(state.ui.rowMoveAudioOpts, (settings.moveAudio && !isFolded("moveAudio")) ? "flex" : "none");
                 if (state.ui.pzPaceDisplay) {
                     const curR = stopHit ? getLichessTrainingRating() : null;
                     const tag = state.pzPaceTag ? ` [${state.pzPaceTag}]` : "";

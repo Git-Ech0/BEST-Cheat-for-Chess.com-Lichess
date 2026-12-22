@@ -638,6 +638,7 @@
   "hiHideAll": "Hide All",
   "hiPanelOnly": "Panel Only",
   "hiToggleNow": "Toggle Now",
+  "mobileUnhideHint": "2× Tap Unhide",
   "htPanel": "Main Panel",
   "htTally": "Report Panel",
   "htEvalBar": "Eval Bar",
@@ -770,6 +771,8 @@
     "streamerMouse": "Choose a realistic OS pointer preset (Windows, macOS, Linux, ChromeOS) or keep Custom.",
     "hideMainUi": "Immediately hide or show the UI targets configured in Advanced Visuals (default Alt+H).",
     "streamerHideUiCfg": "Open the 2-tab Hide UI modal to choose which elements hide.",
-    "moveAudio": "Speaks move notation aloud using your browser's built-in text-to-speech engine (zero setup)."
+    "moveAudio": "Speaks move notation aloud using your browser's built-in text-to-speech engine (zero setup).",
+    "toggleSubpanel": "Collapse or expand this feature's options without turning it off.",
+    "mobileUnhideSpot": "Invisible mobile hotspot in the top-right corner. Double-tap it to restore the hidden UI."
   }
 }

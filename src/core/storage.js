@@ -7,7 +7,7 @@ const VALID_MOVE_AUDIO_MODES = new Set(["best", "played", "both"]);
 const VALID_MOVE_AUDIO_STYLES = new Set(["standard", "semantic"]);
 const VALID_STREAMER_STYLES = new Set(["off", "blur", "hide"]);
 const VALID_STREAMER_MOUSE_PRESETS = new Set(["custom", "win11", "win_dark", "macos", "macos_light", "linux_adwaita", "chromeos", "stealth_sys"]);
-const RECORD_SETTING_KEYS = new Set(["openingToggles", "customGrades", "hiddenPanelItems", "streamerHideTargets"]);
+const RECORD_SETTING_KEYS = new Set(["openingToggles", "customGrades", "hiddenPanelItems", "collapsedSubpanels", "streamerHideTargets"]);
 const isPlainRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const clampNum = (raw, fallback, min, max) => {
     const n = Number(raw);
@@ -175,7 +175,7 @@ function loadSettings() {
         }
     });
     if (settings.engineMode === "sfonline") settings.engineMode = "cloud";
-    for (const k of ["localModelId", "language", "panelLayout", "highlightColor", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume", "streamerStyle", "streamerMousePreset", "openingToggles", "customGrades", "hiddenPanelItems", "streamerHideTargets"]) {
+    for (const k of ["localModelId", "language", "panelLayout", "highlightColor", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume", "streamerStyle", "streamerMousePreset", "openingToggles", "customGrades", "hiddenPanelItems", "collapsedSubpanels", "streamerHideTargets"]) {
         const prev = settings[k];
         const safe = normalizeSettingValue(k, prev);
         settings[k] = safe;

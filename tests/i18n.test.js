@@ -26,11 +26,12 @@ test("Every language in LANG_LIST has a valid JSON dictionary", () => {
   }
 });
 
-test("Russian and Vietnamese cover every English translation and tooltip", () => {
+test("All locales cover every English translation and tooltip", () => {
   const en = JSON.parse(fs.readFileSync(path.join(I18N_DIR, "en.json"), "utf8"));
 
-  for (const code of ["ru", "vi"]) {
-    assert.ok(LANG_LIST.some(entry => entry.code === code), `Missing locale: ${code}`);
+  for (const entry of LANG_LIST) {
+    const code = entry.code;
+    if (code === "en") continue;
     const dict = JSON.parse(fs.readFileSync(path.join(I18N_DIR, `${code}.json`), "utf8"));
 
     for (const key of Object.keys(en)) {
