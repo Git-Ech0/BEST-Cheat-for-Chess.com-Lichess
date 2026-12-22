@@ -1,6 +1,8 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -356,15 +358,47 @@ export function buildAll({ write = true, check = false, includeDevBundle = false
   return { outputs, devHotBundle, ok: true };
 }
 
+export function sha256Base64(content) {
+  return crypto.createHash("sha256").update(content, "utf8").digest("base64");
+}
+
+export function formatRequireBlock(outputs, ref) {
+  return CHUNKS.map((chunk) => {
+    const code = outputs.get(chunk.file);
+    if (code === undefined) throw new Error(`Missing built chunk for @require: ${chunk.file}`);
+    const hash = sha256Base64(code);
+    return `// @require       https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@${ref}/dist/${chunk.file}#sha256=${hash}`;
+  }).join("\n");
+}
+
+export function rewriteUserScriptRequires(src, outputs, ref) {
+  const block = formatRequireBlock(outputs, ref);
+  const re = /(?:^\/\/\s*@require\s+https:\/\/cdn\.jsdelivr\.net\/gh\/Git-Ech0\/BEST-Cheat-for-Chess\.com-Lichess@[^\n]+\n?)+/m;
+  if (!re.test(src)) {
+    throw new Error("Could not find jsDelivr @require block in userscript/best-cheat.user.js");
+  }
+  return src.replace(re, `${block}\n`);
+}
+
 const isCli = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isCli) {
   const args = new Set(process.argv.slice(2));
   const check = args.has("--check");
   const includeDev = args.has("--dev");
+  const syncRequires = args.has("--sync-requires");
   const res = buildAll({ write: !check, check, includeDevBundle: includeDev });
   if (check) {
     console.log(`[build:check] All ${res.outputs.size} dist/ chunks match src/ cleanly.`);
   } else {
+    const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"));
+    let ref = `v${pkg.version}`;
+    try {
+      const distSha = execFileSync("git", ["log", "-1", "--format=%H", "--", "dist"], {
+        cwd: REPO_ROOT,
+        encoding: "utf8"
+      }).trim();
+      if (/^[a-f0-9]{40}$/.test(distSha)) ref = distSha;
+    } catch (_) {}
     let totalBytes = 0;
     for (const [file, code] of res.outputs) {
       const kb = (Buffer.byteLength(code) / 1024).toFixed(1);
@@ -372,5 +406,18 @@ if (isCli) {
       console.log(`  built dist/${file.padEnd(26)} ${kb.padStart(7)} KB`);
     }
     console.log(`[build] Wrote ${res.outputs.size} chunks (${(totalBytes / 1024).toFixed(1)} KB total).`);
+    if (syncRequires) {
+      if (!/^[a-f0-9]{40}$/.test(ref)) {
+        throw new Error(`Refusing to sync @require with non-SHA ref "${ref}". Commit dist/ first.`);
+      }
+      const userScriptPath = path.join(REPO_ROOT, "userscript", "best-cheat.user.js");
+      const current = fs.readFileSync(userScriptPath, "utf8").replace(/\r\n/g, "\n");
+      const updated = rewriteUserScriptRequires(current, res.outputs, ref);
+      fs.writeFileSync(userScriptPath, updated, "utf8");
+      console.log(`[build] Synced userscript/best-cheat.user.js @require block to ${ref} with SHA-256 SRI.`);
+    } else {
+      console.log(`[build] GreasyFork @require block (ref=${ref}):`);
+      console.log(formatRequireBlock(res.outputs, ref));
+    }
   }
 }

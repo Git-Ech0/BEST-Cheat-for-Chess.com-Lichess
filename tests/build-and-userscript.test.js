@@ -19,8 +19,8 @@ test("dist/ chunks match src/ and stay well below GreasyFork 2MB limit", async (
   }
 });
 
-test("GreasyFork userscript stub is < 10KB and pins all @require chunks to current version tag", async () => {
-  const { CHUNKS } = await import("../scripts/build.mjs");
+test("GreasyFork userscript stub is < 10KB and pins all @require chunks with valid SRI hashes", async () => {
+  const { CHUNKS, sha256Base64 } = await import("../scripts/build.mjs");
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"));
   const userJsPath = path.join(REPO_ROOT, "userscript", "best-cheat.user.js");
   const userJs = fs.readFileSync(userJsPath, "utf8");
@@ -29,9 +29,15 @@ test("GreasyFork userscript stub is < 10KB and pins all @require chunks to curre
   assert.match(userJs, new RegExp(`//\\s*@version\\s+${pkg.version.replace(/\./g, "\\.")}\\b`));
   assert.match(userJs, /\/\/\s*@run-at\s+document-start\b/);
 
+  const verEsc = pkg.version.replace(/\./g, "\\.");
   for (const chunk of CHUNKS) {
-    const expectedUrl = `https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@v${pkg.version}/dist/${chunk.file}`;
-    assert.ok(userJs.includes(expectedUrl), `Missing @require URL in best-cheat.user.js: ${expectedUrl}`);
+    const distCode = fs.readFileSync(path.join(REPO_ROOT, "dist", chunk.file), "utf8").replace(/\r\n/g, "\n");
+    const hashEsc = sha256Base64(distCode).replace(/[+/=]/g, "\\$&");
+    const re = new RegExp(
+      `^//\\s*@require\\s+https://cdn\\.jsdelivr\\.net/gh/Git-Ech0/BEST-Cheat-for-Chess\\.com-Lichess@(?:[a-f0-9]{40}|v${verEsc})/dist/${chunk.file.replace(/\./g, "\\.")}#sha256=${hashEsc}$`,
+      "m"
+    );
+    assert.match(userJs, re, `Missing SRI-pinned @require for dist/${chunk.file}`);
   }
 
   // Verify valid JS syntax

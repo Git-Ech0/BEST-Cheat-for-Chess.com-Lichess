@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { buildAll, CHUNKS, REPO_ROOT } from "./build.mjs";
+import { buildAll, CHUNKS, rewriteUserScriptRequires, REPO_ROOT } from "./build.mjs";
 
 const args = process.argv.slice(2);
 const versionArg = args.find((a) => !a.startsWith("-"));
@@ -27,23 +27,11 @@ if (!dryRun) {
 }
 
 // Rebuild dist/ with updated version banner
-buildAll({ write: !dryRun, includeDevBundle: false });
+const buildRes = buildAll({ write: !dryRun, includeDevBundle: false });
 
-// Sync @version and @require jsDelivr tag URLs in userscript/best-cheat.user.js
 let userScript = fs.readFileSync(userScriptPath, "utf8").replace(/\r\n/g, "\n");
 userScript = userScript.replace(/(\/\/\s*@version\s+)\S+/, `$1${versionArg}`);
-userScript = userScript.replace(
-  /(https:\/\/cdn\.jsdelivr\.net\/gh\/Git-Ech0\/BEST-Cheat-for-Chess\.com-Lichess@)[^/]+(\/dist\/)/g,
-  `$1${tagName}$2`
-);
-
-// Verify every CHUNKS file is present in @require
-for (const chunk of CHUNKS) {
-  const expectedUrl = `https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@${tagName}/dist/${chunk.file}`;
-  if (!userScript.includes(expectedUrl)) {
-    throw new Error(`Missing @require in best-cheat.user.js: ${expectedUrl}`);
-  }
-}
+userScript = rewriteUserScriptRequires(userScript, buildRes.outputs, tagName);
 
 let devScript = fs.readFileSync(devScriptPath, "utf8").replace(/\r\n/g, "\n");
 devScript = devScript.replace(/(\/\/\s*@version\s+)\S+/, `$1${versionArg}-dev`);
@@ -65,7 +53,30 @@ if (dryRun) {
   process.exit(0);
 }
 
-execFileSync("git", ["add", "package.json", "dist", "userscript"], { cwd: REPO_ROOT, stdio: "inherit" });
+// Commit package.json + dist/ first so @require URLs can pin an immutable 40-char commit SHA.
+execFileSync("git", ["add", "package.json", "dist"], { cwd: REPO_ROOT, stdio: "inherit" });
+let hasDistChanges = false;
+try {
+  execFileSync("git", ["diff", "--cached", "--quiet"], { cwd: REPO_ROOT });
+} catch (_) {
+  hasDistChanges = true;
+}
+if (hasDistChanges) {
+  execFileSync("git", ["commit", "-m", `build: ${tagName}`], { cwd: REPO_ROOT, stdio: "inherit" });
+}
+const distSha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: REPO_ROOT, encoding: "utf8" }).trim();
+userScript = rewriteUserScriptRequires(userScript, buildRes.outputs, distSha);
+
+for (const chunk of CHUNKS) {
+  const expectedPrefix = `https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@${distSha}/dist/${chunk.file}#sha256=`;
+  if (!userScript.includes(expectedPrefix)) {
+    throw new Error(`Missing commit/SRI-pinned @require in best-cheat.user.js: ${expectedPrefix}`);
+  }
+}
+
+fs.writeFileSync(userScriptPath, userScript, "utf8");
+execFileSync("node", ["--test", "tests/build-and-userscript.test.js"], { cwd: REPO_ROOT, stdio: "inherit" });
+execFileSync("git", ["add", "userscript"], { cwd: REPO_ROOT, stdio: "inherit" });
 execFileSync("git", ["commit", "-m", `release: ${tagName}`], { cwd: REPO_ROOT, stdio: "inherit" });
 execFileSync("git", ["tag", "-a", tagName, "-m", `Release ${tagName}`], { cwd: REPO_ROOT, stdio: "inherit" });
 
