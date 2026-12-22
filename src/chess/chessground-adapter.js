@@ -77,7 +77,8 @@ function getCgDomMoves() {
 
 function getCgPlayingColor() {
     if (!document.body.classList.contains("playing")) return null;
-    const myUser = (document.body.dataset.user || document.body.dataset.username || document.getElementById("user_tag")?.textContent || "").trim().toLowerCase();
+    const userTagEl = document.getElementById("user_tag");
+    const myUser = (document.body.dataset.user || document.body.dataset.username || userTagEl?.dataset?.sfOrigText || userTagEl?.textContent || "").trim().toLowerCase();
     if (myUser) {
         const readLinkUser = (el) => {
             if (!el) return "";

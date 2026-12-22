@@ -87,6 +87,8 @@ function collectUiRefs(shadow, panel) {
         rowStreamerStyle: shadow.getElementById("rowStreamerStyle"),
         selStreamerStyle: shadow.getElementById("selStreamerStyle"),
         selStreamerMouse: shadow.getElementById("selStreamerMouse"),
+        inpStreamerName: shadow.getElementById("inpStreamerName"),
+        selStreamerCountry: shadow.getElementById("selStreamerCountry"),
         chkStreamerOverlays: shadow.getElementById("chkStreamerOverlays"),
         chkHideMainUi: shadow.getElementById("chkHideMainUi"),
         btnStreamerHideUI: shadow.getElementById("btnStreamerHideUI"),

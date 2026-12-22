@@ -1,6 +1,7 @@
 const { LOCAL_ENGINES } = require("../../engines/registry");
 const { state, settings } = require("../../core/state");
 const { getScriptVersion, isPuzzlePage, isMultiplayerPuzzlePage, isLichessTrainingPage } = require("../../core/config");
+const { STREAMER_COUNTRIES } = require("../../features/cosmetics-streamer");
 const { MUSIC_ICONS } = require("../../features/music-player");
 const { t, escapeHtml } = require("../../i18n/index");
 const rawStyles = require("../styles.css");
@@ -213,6 +214,16 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                         <option value="linux_adwaita" ${settings.streamerMousePreset==="linux_adwaita"?"selected":""}>Linux (Adwaita)</option>
                         <option value="chromeos" ${settings.streamerMousePreset==="chromeos"?"selected":""}>ChromeOS</option>
                         <option value="stealth_sys" ${settings.streamerMousePreset==="stealth_sys"?"selected":""}>System Invisible</option>
+                    </select>
+                </div>
+                <div class="row game-only-ctrl" id="rowStreamerName">
+                    <label style="color:var(--bot-t-sec); font-size:11.5px;">Display Name</label>
+                    <input type="text" id="inpStreamerName" maxlength="32" placeholder="Keep real name..." value="${escapeHtml(settings.streamerFakeName || "")}" style="width:128px; font-size:11px; height:24px;">
+                </div>
+                <div class="row game-only-ctrl" id="rowStreamerCountry">
+                    <label style="color:var(--bot-t-sec); font-size:11.5px;">Country Flag</label>
+                    <select id="selStreamerCountry" style="width:128px; font-size:11.5px;">
+                        ${STREAMER_COUNTRIES.map(c => `<option value="${escapeHtml(c.code)}" ${(settings.streamerFakeCountry||"off")===c.code?"selected":""}>${escapeHtml(c.label)}</option>`).join("")}
                     </select>
                 </div>
                 <label class="switch-row" data-i18n-title="streamerOverlays">

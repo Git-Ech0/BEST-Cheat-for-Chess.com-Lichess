@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.8.4 — 01-core.js
+// BEST Cheat for Chess.com & Lichess v17.8.5 — 01-core.js
 // Core Runtime, Engine Registry, State, Settings & Storage
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -541,6 +541,8 @@
             streamerMode: false,
             streamerStyle: "blur",
             streamerHideOverlays: false,
+            streamerFakeName: "",
+            streamerFakeCountry: "off",
             uiHidden: false,
             fakeTitle: "off",
             fakeMembership: "off",
@@ -1053,6 +1055,14 @@
             if (key === "moveAudioVolume") return clampNum(val, DEFAULT_SETTINGS.moveAudioVolume, 0.1, 1.0);
             if (key === "streamerStyle") return VALID_STREAMER_STYLES.has(val) ? val : DEFAULT_SETTINGS.streamerStyle;
             if (key === "streamerMousePreset") return VALID_STREAMER_MOUSE_PRESETS.has(val) ? val : DEFAULT_SETTINGS.streamerMousePreset;
+            if (key === "streamerFakeName") return typeof val === "string" ? val.trim().slice(0, 32) : "";
+            if (key === "streamerFakeCountry") {
+                if (typeof val !== "string") return "off";
+                const c = val.trim();
+                if (!c || c.toLowerCase() === "off") return "off";
+                const up = c.toUpperCase();
+                return /^[A-Z]{2,3}$/.test(up) ? up : "off";
+            }
             if (RECORD_SETTING_KEYS.has(key)) return isPlainRecord(val) ? { ...val } : { ...DEFAULT_SETTINGS[key] };
             return val;
         }

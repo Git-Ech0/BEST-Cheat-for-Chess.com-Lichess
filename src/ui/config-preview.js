@@ -73,7 +73,7 @@ const TAB_KEYS = {
         "moveAudio", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume",
         "autoQueue", "autoQueueDelay", "autoQueueMinDelay", "autoQueueMaxDelay", "autoQueueMaxGames",
         "autoRematch", "autoRematchMode", "autoRematchDelay", "maxThinkingTime", "searchMoves", "autoRun",
-        "streamerMode", "streamerStyle", "streamerHideOverlays", "uiHidden", "saveGameHistory",
+        "streamerMode", "streamerStyle", "streamerHideOverlays", "streamerFakeName", "streamerFakeCountry", "uiHidden", "saveGameHistory",
         "moveGrading", "gradeDepth", "gradeOrder", "gradeDisplay", "gradeEngine",
         "autoMove", "autoPremove", "premoveScrambleOnly", "autoHover", "autoAbortLowGames", "autoAbortMinGames",
         "autoDrawEnabled", "playInsufficientDraw", "showEvalBar", "simulateMouse", "simThinkMarkings", "simCuriosity",
@@ -687,6 +687,8 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                                 ${swRow("Streamer Mode", "streamerMode", s)}
                                 ${selRow("Privacy Style", "streamerStyle", s)}
                                 ${selRow("Realistic Mouse", "streamerMousePreset", s)}
+                                ${kvRow("Display Name", "streamerFakeName", `<span>${escapeHtml(s.streamerFakeName || "(real)")}</span>`)}
+                                ${selRow("Country Flag", "streamerFakeCountry", s)}
                                 ${swRow("Hide Overlays", "streamerHideOverlays", s)}
                                 ${swRow("Move Audio (TTS)", "moveAudio", s)}
                                 ${selRow("Speak Mode", "moveAudioMode", s)}

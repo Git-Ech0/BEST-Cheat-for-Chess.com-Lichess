@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.8.4 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v17.8.5 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -2040,6 +2040,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { LOCAL_ENGINES } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
         const { getScriptVersion, isPuzzlePage, isMultiplayerPuzzlePage, isLichessTrainingPage } = require("core/config.js");
+        const { STREAMER_COUNTRIES } = require("features/cosmetics-streamer.js");
         const { MUSIC_ICONS } = require("features/music-player.js");
         const { t, escapeHtml } = require("i18n/index.js");
         const rawStyles = require("ui/styles.css");
@@ -2252,6 +2253,16 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                 <option value="linux_adwaita" ${settings.streamerMousePreset==="linux_adwaita"?"selected":""}>Linux (Adwaita)</option>
                                 <option value="chromeos" ${settings.streamerMousePreset==="chromeos"?"selected":""}>ChromeOS</option>
                                 <option value="stealth_sys" ${settings.streamerMousePreset==="stealth_sys"?"selected":""}>System Invisible</option>
+                            </select>
+                        </div>
+                        <div class="row game-only-ctrl" id="rowStreamerName">
+                            <label style="color:var(--bot-t-sec); font-size:11.5px;">Display Name</label>
+                            <input type="text" id="inpStreamerName" maxlength="32" placeholder="Keep real name..." value="${escapeHtml(settings.streamerFakeName || "")}" style="width:128px; font-size:11px; height:24px;">
+                        </div>
+                        <div class="row game-only-ctrl" id="rowStreamerCountry">
+                            <label style="color:var(--bot-t-sec); font-size:11.5px;">Country Flag</label>
+                            <select id="selStreamerCountry" style="width:128px; font-size:11.5px;">
+                                ${STREAMER_COUNTRIES.map(c => `<option value="${escapeHtml(c.code)}" ${(settings.streamerFakeCountry||"off")===c.code?"selected":""}>${escapeHtml(c.label)}</option>`).join("")}
                             </select>
                         </div>
                         <label class="switch-row" data-i18n-title="streamerOverlays">
@@ -4358,6 +4369,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 rowStreamerStyle: shadow.getElementById("rowStreamerStyle"),
                 selStreamerStyle: shadow.getElementById("selStreamerStyle"),
                 selStreamerMouse: shadow.getElementById("selStreamerMouse"),
+                inpStreamerName: shadow.getElementById("inpStreamerName"),
+                selStreamerCountry: shadow.getElementById("selStreamerCountry"),
                 chkStreamerOverlays: shadow.getElementById("chkStreamerOverlays"),
                 chkHideMainUi: shadow.getElementById("chkHideMainUi"),
                 btnStreamerHideUI: shadow.getElementById("btnStreamerHideUI"),
@@ -6734,7 +6747,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 "moveAudio", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume",
                 "autoQueue", "autoQueueDelay", "autoQueueMinDelay", "autoQueueMaxDelay", "autoQueueMaxGames",
                 "autoRematch", "autoRematchMode", "autoRematchDelay", "maxThinkingTime", "searchMoves", "autoRun",
-                "streamerMode", "streamerStyle", "streamerHideOverlays", "uiHidden", "saveGameHistory",
+                "streamerMode", "streamerStyle", "streamerHideOverlays", "streamerFakeName", "streamerFakeCountry", "uiHidden", "saveGameHistory",
                 "moveGrading", "gradeDepth", "gradeOrder", "gradeDisplay", "gradeEngine",
                 "autoMove", "autoPremove", "premoveScrambleOnly", "autoHover", "autoAbortLowGames", "autoAbortMinGames",
                 "autoDrawEnabled", "playInsufficientDraw", "showEvalBar", "simulateMouse", "simThinkMarkings", "simCuriosity",
@@ -7348,6 +7361,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                         ${swRow("Streamer Mode", "streamerMode", s)}
                                         ${selRow("Privacy Style", "streamerStyle", s)}
                                         ${selRow("Realistic Mouse", "streamerMousePreset", s)}
+                                        ${kvRow("Display Name", "streamerFakeName", `<span>${escapeHtml(s.streamerFakeName || "(real)")}</span>`)}
+                                        ${selRow("Country Flag", "streamerFakeCountry", s)}
                                         ${swRow("Hide Overlays", "streamerHideOverlays", s)}
                                         ${swRow("Move Audio (TTS)", "moveAudio", s)}
                                         ${selRow("Speak Mode", "moveAudioMode", s)}
@@ -8846,6 +8861,26 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     if (state._simMouse && isSimMouseOn()) SimCursor.move(state._simMouse.x, state._simMouse.y, false);
                 };
             }
+            if (state.ui.inpStreamerName) {
+                const syncFakeName = (e) => {
+                    saveSetting("streamerFakeName", String(e.target.value || "").trim().slice(0, 32));
+                    state._lastStreamerKey = "";
+                    state._lastCosmeticKey = "";
+                    applyStreamerMode();
+                    applyCosmetics();
+                };
+                state.ui.inpStreamerName.oninput = syncFakeName;
+                state.ui.inpStreamerName.onchange = syncFakeName;
+            }
+            if (state.ui.selStreamerCountry) {
+                state.ui.selStreamerCountry.onchange = (e) => {
+                    saveSetting("streamerFakeCountry", e.target.value || "off");
+                    state._lastStreamerKey = "";
+                    state._lastCosmeticKey = "";
+                    applyStreamerMode();
+                    applyCosmetics();
+                };
+            }
             if (state.ui.chkStreamerOverlays) {
                 state.ui.chkStreamerOverlays.onchange = (e) => {
                     saveSetting("streamerHideOverlays", e.target.checked);
@@ -9707,6 +9742,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setChk("chkStreamer",  settings.streamerMode);
             setVal("selStreamerStyle", settings.streamerStyle || "blur");
             setVal("selStreamerMouse", settings.streamerMousePreset || "custom");
+            setVal("inpStreamerName", settings.streamerFakeName || "");
+            setVal("selStreamerCountry", settings.streamerFakeCountry || "off");
             setChk("chkStreamerOverlays", settings.streamerHideOverlays);
             setChk("chkHideMainUi", !state.uiVisible);
             if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = settings.streamerMode ? "flex" : "none";

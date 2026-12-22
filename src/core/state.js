@@ -174,6 +174,8 @@ const DEFAULT_SETTINGS = {
     streamerMode: false,
     streamerStyle: "blur",
     streamerHideOverlays: false,
+    streamerFakeName: "",
+    streamerFakeCountry: "off",
     uiHidden: false,
     fakeTitle: "off",
     fakeMembership: "off",

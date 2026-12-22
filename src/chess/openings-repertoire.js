@@ -656,7 +656,8 @@ const OpeningRepertoire = {
                 const isCg = isCgSite() || location.hostname.includes("lichess.org");
                 let me = "";
                 if (isCg) {
-                    me = (document.body.dataset.username || document.body.dataset.user || document.getElementById("user_tag")?.textContent || "").trim();
+                    const tagEl = document.getElementById("user_tag");
+                    me = (document.body.dataset.username || document.body.dataset.user || tagEl?.dataset?.sfOrigText || tagEl?.textContent || "").trim();
                     saveSetting("playerBookSite", "lichess");
                 } else {
                     me = (_pageWin.context?.user?.username || document.querySelector("[data-user-username], .nav-user-popover-username")?.textContent || "").trim();

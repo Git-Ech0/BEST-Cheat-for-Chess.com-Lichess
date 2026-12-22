@@ -473,7 +473,7 @@ const GameHistory = {
                 const rEl = box.querySelector('[data-user-block-part="rating"], .cc-user-rating-white, .cc-user-rating-black, .user-tagline-rating, .user-rating');
                 const tEl = box.querySelector('.cc-user-title-component:not(.sf-fake-title), [data-user-block-part="title"]:not(.sf-fake-title)');
                 return {
-                    name: uEl ? uEl.textContent.replace(/\s+/g, " ").trim() : "",
+                    name: uEl ? (uEl.dataset?.sfOrigText || uEl.textContent).replace(/\s+/g, " ").trim() : "",
                     elo: parseElo(rEl?.textContent || ""),
                     title: tEl ? tEl.textContent.trim() : ""
                 };

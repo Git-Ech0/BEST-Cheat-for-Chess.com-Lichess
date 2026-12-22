@@ -324,6 +324,26 @@ function bindMainControls(shadow) {
             if (state._simMouse && isSimMouseOn()) SimCursor.move(state._simMouse.x, state._simMouse.y, false);
         };
     }
+    if (state.ui.inpStreamerName) {
+        const syncFakeName = (e) => {
+            saveSetting("streamerFakeName", String(e.target.value || "").trim().slice(0, 32));
+            state._lastStreamerKey = "";
+            state._lastCosmeticKey = "";
+            applyStreamerMode();
+            applyCosmetics();
+        };
+        state.ui.inpStreamerName.oninput = syncFakeName;
+        state.ui.inpStreamerName.onchange = syncFakeName;
+    }
+    if (state.ui.selStreamerCountry) {
+        state.ui.selStreamerCountry.onchange = (e) => {
+            saveSetting("streamerFakeCountry", e.target.value || "off");
+            state._lastStreamerKey = "";
+            state._lastCosmeticKey = "";
+            applyStreamerMode();
+            applyCosmetics();
+        };
+    }
     if (state.ui.chkStreamerOverlays) {
         state.ui.chkStreamerOverlays.onchange = (e) => {
             saveSetting("streamerHideOverlays", e.target.checked);

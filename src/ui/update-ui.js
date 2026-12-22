@@ -100,6 +100,8 @@ function syncAllUI() {
     setChk("chkStreamer",  settings.streamerMode);
     setVal("selStreamerStyle", settings.streamerStyle || "blur");
     setVal("selStreamerMouse", settings.streamerMousePreset || "custom");
+    setVal("inpStreamerName", settings.streamerFakeName || "");
+    setVal("selStreamerCountry", settings.streamerFakeCountry || "off");
     setChk("chkStreamerOverlays", settings.streamerHideOverlays);
     setChk("chkHideMainUi", !state.uiVisible);
     if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = settings.streamerMode ? "flex" : "none";

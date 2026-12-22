@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.8.4 — 06-openings.js
+// BEST Cheat for Chess.com & Lichess v17.8.5 — 06-openings.js
 // Lichess Explorer, Opening Repertoire & Player-Specific Opening Books
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -1257,7 +1257,8 @@
                         const isCg = isCgSite() || location.hostname.includes("lichess.org");
                         let me = "";
                         if (isCg) {
-                            me = (document.body.dataset.username || document.body.dataset.user || document.getElementById("user_tag")?.textContent || "").trim();
+                            const tagEl = document.getElementById("user_tag");
+                            me = (document.body.dataset.username || document.body.dataset.user || tagEl?.dataset?.sfOrigText || tagEl?.textContent || "").trim();
                             saveSetting("playerBookSite", "lichess");
                         } else {
                             me = (_pageWin.context?.user?.username || document.querySelector("[data-user-username], .nav-user-popover-username")?.textContent || "").trim();

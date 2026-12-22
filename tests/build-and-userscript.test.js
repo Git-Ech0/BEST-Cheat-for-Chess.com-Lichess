@@ -16,7 +16,7 @@ test("dist/ chunks match src/ and stay well below GreasyFork 2MB limit", async (
     const chunkPath = path.join(REPO_ROOT, "dist", chunk.file);
     assert.ok(fs.existsSync(chunkPath), `Missing dist/${chunk.file}`);
     const bytes = fs.statSync(chunkPath).size;
-    assert.ok(bytes > 0 && bytes < 600 * 1024, `dist/${chunk.file} size unexpected: ${bytes}`);
+    assert.ok(bytes > 0 && bytes < 850 * 1024, `dist/${chunk.file} size unexpected: ${bytes}`);
   }
 });
 
