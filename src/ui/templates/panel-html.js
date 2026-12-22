@@ -104,30 +104,6 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 <label><span data-i18n="searchDepth">Search Depth</span> <span style="color:var(--bot-t-sec); font-size:11px;">(max <span id="lblMaxDepth">25</span>)</span></label>
                 <input type="number" id="inpDepth" min="1" max="25" value="${settings.depth}">
             </div>
-            <div id="rowHumanSubWrap" class="human-sub-wrap game-only-ctrl" style="display:flex;">
-                <label class="switch-row" data-i18n-title="humanMode">
-                    <span data-i18n="humanMode">Humanized Mode</span>
-                    <input type="checkbox" id="chkHumanMode" ${settings.humanMode ? "checked" : ""}>
-                    <span class="switch-pill"></span>
-                </label>
-                <div class="row" id="rowHumanPreset" style="display:${settings.humanMode ? "flex" : "none"};" data-i18n-title="humanPreset">
-                    <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="humanProfile">Human Profile</label>
-                    <select id="selHumanPreset" style="width:142px; font-size:11.5px;">
-                        <option value="beginner" ${settings.humanPreset==="beginner"?"selected":""}>Beginner (~600)</option>
-                        <option value="novice" ${settings.humanPreset==="novice"?"selected":""}>Novice (~950)</option>
-                        <option value="casual" ${settings.humanPreset==="casual"?"selected":""}>Casual (~1250)</option>
-                        <option value="intermediate" ${settings.humanPreset==="intermediate"?"selected":""}>Intermediate (~1500)</option>
-                        <option value="club" ${settings.humanPreset==="club"?"selected":""}>Club (~1750)</option>
-                        <option value="expert" ${settings.humanPreset==="expert"?"selected":""}>Expert (~2050)</option>
-                        <option value="master" ${settings.humanPreset==="master"?"selected":""}>Master (~2350)</option>
-                        <option value="tal" ${settings.humanPreset==="tal"?"selected":""}>Tal (Sac Attack)</option>
-                        <option value="hikaru" ${settings.humanPreset==="hikaru"?"selected":""}>Hikaru (Blitz GM)</option>
-                        <option value="gm" ${settings.humanPreset==="gm"?"selected":""}>GM (~2650)</option>
-                        <option value="stealth" ${settings.humanPreset==="stealth"?"selected":""}>Stealth (Max Win)</option>
-                    </select>
-                </div>
-                <div id="lblHumanNote" style="display:none; font-size:10.5px; color:#58a6ff; text-align:right;"></div>
-            </div>
             <div id="lblDepthNote" class="game-only-ctrl" style="display:none; font-size:10.5px; color:#d29922; text-align:right;"></div>
             <label class="switch-row game-only-ctrl" id="rowOpeningBook" data-i18n-title="openingBook">
                 <span data-i18n="openingBook">Opening Book (Varied)</span>
@@ -520,8 +496,32 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     <label data-i18n="manualMoveKey">Manual Move Key</label>
                     <button id="btnMoveKeybind" style="width:90px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.moveKeybind || "None"}</button>
                 </div>
+                <div id="rowHumanSubWrap" class="human-sub-wrap game-only-ctrl" style="display:flex;">
+                    <label class="switch-row" data-i18n-title="humanMode">
+                        <span data-i18n="humanMode">Human Timing</span>
+                        <input type="checkbox" id="chkHumanMode" ${settings.humanMode ? "checked" : ""}>
+                        <span class="switch-pill"></span>
+                    </label>
+                    <div class="row" id="rowHumanPreset" style="display:${settings.humanMode ? "flex" : "none"};" data-i18n-title="humanPreset">
+                        <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="humanProfile">Human Profile</label>
+                        <select id="selHumanPreset" style="width:142px; font-size:11.5px;">
+                            <option value="beginner" ${settings.humanPreset==="beginner"?"selected":""}>Beginner (~600)</option>
+                            <option value="novice" ${settings.humanPreset==="novice"?"selected":""}>Novice (~950)</option>
+                            <option value="casual" ${settings.humanPreset==="casual"?"selected":""}>Casual (~1250)</option>
+                            <option value="intermediate" ${settings.humanPreset==="intermediate"?"selected":""}>Intermediate (~1500)</option>
+                            <option value="club" ${settings.humanPreset==="club"?"selected":""}>Club (~1750)</option>
+                            <option value="expert" ${settings.humanPreset==="expert"?"selected":""}>Expert (~2050)</option>
+                            <option value="master" ${settings.humanPreset==="master"?"selected":""}>Master (~2350)</option>
+                            <option value="tal" ${settings.humanPreset==="tal"?"selected":""}>Tal (Sac Attack)</option>
+                            <option value="hikaru" ${settings.humanPreset==="hikaru"?"selected":""}>Hikaru (Blitz GM)</option>
+                            <option value="gm" ${settings.humanPreset==="gm"?"selected":""}>GM (~2650)</option>
+                            <option value="stealth" ${settings.humanPreset==="stealth"?"selected":""}>Stealth (Max Win)</option>
+                        </select>
+                    </div>
+                    <div id="lblHumanNote" style="display:none; font-size:10.5px; color:#58a6ff; text-align:right;"></div>
+                </div>
                 <label class="switch-row game-only-ctrl" id="rowAutoTime" data-i18n-title="autoTime">
-                    <span data-i18n="autoTime">Human Timing</span>
+                    <span data-i18n="autoTime">Clock Pacing</span>
                     <input type="checkbox" id="chkAutoTime" ${settings.autoTimeMgmt ? "checked" : ""}>
                     <span class="switch-pill"></span>
                 </label>

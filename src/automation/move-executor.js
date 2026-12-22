@@ -46,9 +46,7 @@ function playCgDomClickMove(move, curved = false, onFinished = null) {
         const jy = jitter ? ((Math.random() + Math.random()) * 0.5 - 0.5) * sqH * 0.44 : 0;
         return { x: rect.left + (col + 0.5) * sqW + jx, y: rect.top + (row + 0.5) * sqH + jy };
     };
-    const fallbackStart = { x: rect.left + rect.width * (0.42 + Math.random() * 0.16), y: rect.top + rect.height * (0.42 + Math.random() * 0.16) };
-    const candStart = state._simMouse || state._lastMouse;
-    const curStart = (candStart && Number.isFinite(candStart.x) && Number.isFinite(candStart.y)) ? candStart : fallbackStart;
+    const curStart = isSimMouseOn() ? SimCursor.getLivePt(boardEl) : { x: rect.left + rect.width * (0.42 + Math.random() * 0.16), y: rect.top + rect.height * (0.42 + Math.random() * 0.16) };
     const isScr = Boolean(state.searchTrace?.isScramble);
     const a = curved ? (SimCursor.sqToClientPt(move.slice(0, 2), 0.52, curStart, isScr) || sqCenter(move.slice(0, 2), true)) : sqCenter(move.slice(0, 2), false);
     const b = curved ? (SimCursor.sqToClientPt(move.slice(2, 4), 0.52, a, isScr) || sqCenter(move.slice(2, 4), true)) : sqCenter(move.slice(2, 4), false);
@@ -330,6 +328,7 @@ function playCgDomClickMove(move, curved = false, onFinished = null) {
 }
 
 function playMove(move, isManual = false) {
+    SimCursor.abortMarkings();
     SimCursor.abortAttempt();
     SimCursor._preAimGen = (SimCursor._preAimGen || 0) + 1;
     SimCursor._preAimedFen = "";
@@ -347,8 +346,11 @@ function playMove(move, isManual = false) {
             completeHoverDrop(move);
             return;
         }
-        cancelHoverMove();
+        // Smoothly cancel the hovered piece and play the real move right after release so it never teleports or snaps awkwardly.
+        cancelHoverMove({ smooth: true, onDone: () => playMove(move, isManual) });
+        return;
     }
+    SimCursor.clearThinkMarkings(getActiveBoardEl(), { skipDomClear: isCgSite() });
     const from = move.substring(0, 2), to = move.substring(2, 4);
     const currentRaw = getRawBoardFEN();
     const preFen = currentRaw ? sanitizeFEN(currentRaw) : "";
@@ -503,9 +505,7 @@ function playMove(move, isManual = false) {
                 if (rect.width > 0 && rect.height > 0) {
                     const flipped = isBoardFlipped(state.board);
                     const sqW = rect.width / 8, sqH = rect.height / 8;
-                    const fallbackStart = { x: rect.left + rect.width * (0.42 + Math.random() * 0.16), y: rect.top + rect.height * (0.42 + Math.random() * 0.16) };
-                    const candStart = state._simMouse || state._lastMouse;
-                    const curStart = (candStart && Number.isFinite(candStart.x) && Number.isFinite(candStart.y)) ? candStart : fallbackStart;
+                    const curStart = SimCursor.getLivePt(state.board);
                     const isScr = Boolean(state.searchTrace?.isScramble);
                     const sqPt = (sq, fromRef) => {
                         const p = SimCursor.sqToClientPt(sq, 0.52, fromRef, isScr);

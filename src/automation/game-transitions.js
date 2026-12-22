@@ -16,7 +16,7 @@ const { gmRequest } = require("../engines/cache-download.js");
 const { enqueueGraderFen, syncGradingToViewedState } = require("../engines/grader.js");
 const { getAttackedSquares, getLatestEvalForYou } = require("../analysis/human-gradient.js");
 const { isUserTurn } = require("../analysis/dispatch.js");
-const { getActiveBoardEl, cancelHoverMove, hasActivePremove } = require("./hover-premove.js");
+const { getActiveBoardEl, cancelHoverMove, acceptHoverMove, hasActivePremove } = require("./hover-premove.js");
 const { cancelOppTurnPrecompute, scheduleOppTurnPrecompute } = require("./precompute.js");
 
 function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, timelineEntry) {
@@ -139,15 +139,32 @@ function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, tim
     GhostBoard.clear();
     MultiBest.clear();
     const _hadPm = Boolean((state._premovePlaced || (state._premovePending && hasActivePremove(getActiveBoardEl(), state._premovePending.move))) && !state.isBrowsingHistory && clean.split(" ")[1] === ((state.playingAs === 2) ? "b" : "w"));
-    if (state._simThinkingMarked) {
-        state._simThinkingMarked = false;
-        if (!isCgSite() && settings.visualType !== "nativeArrow") {
-            try { state.board?.game?.markings?.removeAll?.(); } catch (_) {}
+    SimCursor.abortMarkings();
+    SimCursor.clearThinkMarkings(getActiveBoardEl(), { skipDomClear: true });
+    state._markedThinkFen = "";
+    state._premoveGraceUntil = (_hadPm && hasActivePremove(getActiveBoardEl())) ? (nowMs + (isCgSite() ? 220 : 160)) : 0;
+    if (state._hoverState) {
+        const hs = state._hoverState;
+        const myTurnNow = !state.isBrowsingHistory && clean.split(" ")[1] === ((state.playingAs === 2) ? "b" : "w");
+        if (!myTurnNow) {
+            cancelHoverMove({ smooth: false });
+        } else {
+            let hoverLegal = false;
+            try { hoverLegal = Boolean(new ChessMini(clean).moveUCI(hs.move)); } catch (_) {}
+            const boardKey = clean.split(" ")[0];
+            const matchesExpected = Boolean(hs.isUnconditional || (hs.expectedNextFens && hs.expectedNextFens.has(boardKey)));
+            if (!hoverLegal) {
+                cancelHoverMove({ smooth: true });
+            } else if (matchesExpected) {
+                // Keep hover alive even if still moving or just started putting back, and commit smoothly onto destination!
+                acceptHoverMove(hs, clean);
+            } else {
+                // Unexpected opponent reply where hovered move is still legal: hold steady and verify with engine before deciding!
+                hs.phase = "verifying";
+                hs.readyToDrop = false;
+                if (hs.abandonTimer) { clearTimeout(hs.abandonTimer); hs.abandonTimer = 0; }
+            }
         }
-    }
-    state._premoveGraceUntil = (_hadPm && hasActivePremove(getActiveBoardEl())) ? (nowMs + (isCgSite() ? 80 : 100)) : 0;
-    if (state._hoverState && (state._hoverState.phase !== "holding" || state.isBrowsingHistory || clean.split(" ")[1] !== ((state.playingAs === 2) ? "b" : "w"))) {
-        cancelHoverMove();
     }
     state._premovePlaced = null;
     state._premovePending = null;

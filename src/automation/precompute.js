@@ -11,7 +11,7 @@ const { gmRequest } = require("../engines/cache-download.js");
 const { seeCapture } = require("../engines/grader.js");
 const { analyzeMoveFeatures, getLatestEvalForYou, computeAutoSkillElo } = require("../analysis/human-gradient.js");
 const { getScrambleConfig, isUserTurn } = require("../analysis/dispatch.js");
-const { getActiveBoardEl, dispatchBoardHoverMove, dispatchBoardHoverRelease, deselectBoardSelection, isStartPosFen, hasActivePremove, startHoverMove, tryPremoveMove } = require("./hover-premove.js");
+const { getActiveBoardEl, getOffBoardCancelPt, dispatchBoardHoverMove, dispatchBoardHoverRelease, deselectBoardSelection, isStartPosFen, hasActivePremove, startHoverMove, tryPremoveMove } = require("./hover-premove.js");
 
 function cancelOppTurnPrecompute() {
     state._precomputeGen = (state._precomputeGen || 0) + 1;
@@ -43,10 +43,11 @@ function cancelOppTurnPrecompute() {
         if (pm.verifyTimer) clearTimeout(pm.verifyTimer);
         state._premoveState = null;
         SimCursor._moveGen = (SimCursor._moveGen || 0) + 1;
-        if (pm.pressed && pm.boardEl && pm.fromPt) {
+        if (pm.pressed && pm.boardEl) {
             pm.pressed = false;
-            dispatchBoardHoverMove(pm.boardEl, pm.fromPt, 1);
-            dispatchBoardHoverRelease(pm.boardEl, pm.fromPt, null);
+            const cancelPt = getOffBoardCancelPt(pm.boardEl, pm.fromPt);
+            dispatchBoardHoverMove(pm.boardEl, cancelPt, 1);
+            dispatchBoardHoverRelease(pm.boardEl, cancelPt, null);
             deselectBoardSelection(pm.boardEl, pm.fromSq || null, pm.fromPt);
         }
         SimCursor.setDragging(false);

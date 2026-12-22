@@ -28,6 +28,7 @@ const { syncColor, triggerTransientAnim, openModalOv, closeModalOv, hideModalOvI
 const { scheduleEnforceBounds, updateUI } = require("./update-ui.js");
 const { t, renderLangList } = require("../i18n/index.js");
 const { bindUnifiedDrag, bindSettingControl: bind } = require("./bind-helpers");
+const { checkPerfPresetDeviation } = require("./bind-local-modal");
 
 function bindMainControls(shadow) {
     // MODE SWITCHER
@@ -97,6 +98,7 @@ function bindMainControls(shadow) {
         state._hoverDropScheduled = false;
         state._hoverDropScheduledAt = 0;
         SimCursor._moveGen = (SimCursor._moveGen || 0) + 1;
+        SimCursor.abortMarkings();
         SimCursor.abortAttempt();
         cancelHoverMove();
         SimCursor.active = false;
@@ -396,7 +398,21 @@ function bindMainControls(shadow) {
     bind(state.ui.chkMove, "autoMove", "chk");
     bind(state.ui.chkSimulateMouse, "simulateMouse", "chk");
     bind(state.ui.chkSimMarkings, "simThinkMarkings", "chk");
+    if (state.ui.chkSimMarkings) {
+        state.ui.chkSimMarkings.addEventListener("change", (e) => {
+            if (!e.target.checked) {
+                SimCursor.abortMarkings();
+                SimCursor.clearThinkMarkings();
+            }
+            checkPerfPresetDeviation("simThinkMarkings");
+        });
+    }
     bind(state.ui.chkSimCuriosity, "simCuriosity", "chk");
+    if (state.ui.chkSimCuriosity) {
+        state.ui.chkSimCuriosity.addEventListener("change", () => {
+            checkPerfPresetDeviation("simCuriosity");
+        });
+    }
     bind(state.ui.chkPremove, "autoPremove", "chk");
     bind(state.ui.chkPremoveScrambleOnly, "premoveScrambleOnly", "chk");
     bind(state.ui.chkPlayInsufDraw, "playInsufficientDraw", "chk");
@@ -428,15 +444,17 @@ function bindMainControls(shadow) {
     if (state.ui.chkMove) {
         state.ui.chkMove.addEventListener("change", (e) => {
             if (state.ui.rowSimulateMouse) state.ui.rowSimulateMouse.style.display = e.target.checked ? "flex" : "none";
+            if (state.ui.rowSimMouseOpts) state.ui.rowSimMouseOpts.style.display = (e.target.checked && settings.simulateMouse) ? "flex" : "none";
             if (!e.target.checked) {
                 state._siteMouseDown = false;
                 cancelOppTurnPrecompute();
+                SimCursor.abortMarkings();
                 cancelHoverMove();
                 SimCursor.hide();
             } else if (isSimMouseOn()) {
                 if (!isSilentOn() && !isOverlayHidden("arrows")) {
-                    const pt = state._simMouse || state._lastMouse;
-                    if (pt) SimCursor.move(pt.x, pt.y, false);
+                    const pt = SimCursor.getLivePt();
+                    SimCursor.move(pt.x, pt.y, false);
                 }
                 if (isActiveGameInProgress() && !document.hidden && !state._uiDragging) {
                     SimCursor.ensureIdle();
@@ -446,14 +464,16 @@ function bindMainControls(shadow) {
     }
     if (state.ui.chkSimulateMouse) {
         state.ui.chkSimulateMouse.addEventListener("change", (e) => {
+            if (state.ui.rowSimMouseOpts) state.ui.rowSimMouseOpts.style.display = (settings.autoMove && e.target.checked) ? "flex" : "none";
             if (!e.target.checked) {
                 state._siteMouseDown = false;
+                SimCursor.abortMarkings();
                 SimCursor.abortAttempt();
                 cancelHoverMove();
                 SimCursor.hide();
             } else if (isSimMouseOn()) {
                 if (!isSilentOn() && !isOverlayHidden("arrows")) {
-                    const pt = state._simMouse || state._lastMouse || { x: Math.round(window.innerWidth * 0.5), y: Math.round(window.innerHeight * 0.5) };
+                    const pt = SimCursor.getLivePt();
                     SimCursor.move(pt.x, pt.y, false);
                 }
                 if (isActiveGameInProgress() && !document.hidden && !state._uiDragging) {

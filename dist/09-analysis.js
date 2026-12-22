@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.7.7 — 09-analysis.js
+// BEST Cheat for Chess.com & Lichess v17.8.0 — 09-analysis.js
 // Humanization Gradient, Cloud APIs, Local Analysis & Best-Move Dispatch
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -4200,9 +4200,8 @@
             const sqW = rect.width / 8;
             const a = sq(move.slice(0, 2), rect, flipped) || { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
             const b = sq(move.slice(2, 4), rect, flipped) || a;
-            const candStart = state._simMouse || state._lastMouse;
-            const curStart = (candStart && Number.isFinite(candStart.x) && Number.isFinite(candStart.y))
-                ? candStart
+            const curStart = (state._simMouse && Number.isFinite(state._simMouse.x) && Number.isFinite(state._simMouse.y))
+                ? state._simMouse
                 : { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
             const preDist = Math.hypot(a.x - curStart.x, a.y - curStart.y);
             const dragDist = Math.hypot(b.x - a.x, b.y - a.y);

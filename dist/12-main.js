@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.7.7 — 12-main.js
+// BEST Cheat for Chess.com & Lichess v17.8.0 — 12-main.js
 // Main Tick Loop, Input Capture, Live Presence & Bootstrap Entrypoint
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -35,7 +35,7 @@
         const { analyze, getScrambleConfig, isUserTurn, triggerAutoMove } = require("analysis/dispatch.js");
         const { getLichessPuzzleSolutionObj } = require("puzzles/solution-reader.js");
         const { readPuzzleBattleMetrics } = require("puzzles/puzzle-pace.js");
-        const { getActiveBoardEl, deselectBoardSelection, cancelHoverMove, completeHoverDrop, isStartPosFen, hasActivePremove } = require("automation/hover-premove.js");
+        const { getActiveBoardEl, deselectBoardSelection, cancelHoverMove, acceptHoverMove, completeHoverDrop, isStartPosFen, hasActivePremove } = require("automation/hover-premove.js");
         const { cancelOppTurnPrecompute, scheduleOppTurnPrecompute } = require("automation/precompute.js");
         const { playMove } = require("automation/move-executor.js");
         const { checkAutoQueue, toggleAutoQueue } = require("automation/auto-queue.js");
@@ -158,13 +158,20 @@
                 state._hoverDropScheduled = false;
                 state._hoverDropScheduledAt = 0;
                 state._cgPremoveRetried = false;
+                SimCursor.abortMarkings();
                 SimCursor.abortAttempt();
                 SimCursor.cancelCoast();
+                SimCursor.resetSession();
                 SimCursor._preAimedFen = "";
                 SimCursor._attemptFen = "";
-                state._simMouse = state._lastMouse ? { x: state._lastMouse.x, y: state._lastMouse.y, at: nowMs } : null;
-                if (isSimMouseOn() && state._simMouse) SimCursor.move(state._simMouse.x, state._simMouse.y, false);
-                else SimCursor.hide();
+                state._markedThinkFen = "";
+                // Keep continuous cursor coordinates across games (NEVER teleport back to real mouse on new game start).
+                if (isSimMouseOn()) {
+                    const livePt = SimCursor.getLivePt();
+                    SimCursor.move(livePt.x, livePt.y, false);
+                } else {
+                    SimCursor.hide();
+                }
                 Visuals.removeByType('bestmove');
                 Visuals.removeByType('analysis');
                 PV.clear();
@@ -796,8 +803,8 @@
                         } else if (!isTurn) {
                             state._lowClockSoundPlayed = false;
                         }
-                        if (state._hoverState && isTurn && state._hoverState.phase === "putting_back") {
-                            cancelHoverMove();
+                        if (SimCursor._activeMark && (!isSimMouseOn() || !isTurn || state.isBrowsingHistory || nowMs >= (state.moveTargetTime || 0) - 240)) {
+                            SimCursor.abortMarkings();
                         }
                         if (!isTurn || nowMs >= (state._premoveGraceUntil || 0)) {
                             state._premoveGraceUntil = 0;
@@ -808,19 +815,18 @@
                         if (
                             isSimMouseOn() && !document.hidden && !state._uiDragging &&
                             isTurn && !state.isBrowsingHistory && !state.isThinking && !state._hoverState &&
-                            !SimCursor.active && !SimCursor.dragging && !SimCursor._attempt &&
+                            !SimCursor.active && !SimCursor.dragging && !SimCursor._attempt && !SimCursor._activeMark &&
                             state.currentBestMove && state.lastSentFEN &&
                             clean.split(" ")[0] === state.lastSentFEN.split(" ")[0]
                         ) {
                             const remPre = (state.moveTargetTime || 0) - nowMs;
-                            if (settings.simThinkMarkings && remPre > 650 && state._markedThinkFen !== state.lastSentFEN) {
+                            if (settings.simThinkMarkings && remPre > 720 && state._markedThinkFen !== state.lastSentFEN) {
                                 state._markedThinkFen = state.lastSentFEN;
-                                SimCursor.drawThinkMarking(state.currentBestMove, state.lastCandidates);
-                            }
-                            if (remPre >= 950 && SimCursor._attemptFen !== state.lastSentFEN) {
+                                SimCursor.drawThinkMarking(state.currentBestMove, state.lastCandidates, remPre);
+                            } else if (remPre >= 950 && !SimCursor._activeMark && SimCursor._attemptFen !== state.lastSentFEN) {
                                 SimCursor._attemptFen = state.lastSentFEN;
                                 SimCursor.startAttemptMove(state.currentBestMove, state.lastCandidates, state.currentPV, remPre, state.lastSentFEN);
-                            } else if (remPre > 260 && remPre < 1350 && !SimCursor._attempt && SimCursor._preAimedFen !== state.lastSentFEN) {
+                            } else if (remPre > 260 && remPre < 1350 && !SimCursor._attempt && !SimCursor._activeMark && SimCursor._preAimedFen !== state.lastSentFEN) {
                                 SimCursor._preAimedFen = state.lastSentFEN;
                                 SimCursor.preAim(state.currentBestMove, state.lastCandidates, remPre, state.lastSentFEN);
                             }
@@ -830,33 +836,24 @@
                         }
                         checkAutoAbortLowGames(game, clean);
                         checkAutoDraw(clean);
-                        if (state._hoverState && isTurn && !state.isBrowsingHistory) {
+                        if (state._hoverState && isTurn && !state.isBrowsingHistory && state._hoverState.phase !== "cancelling") {
                             const hs = state._hoverState;
                             const boardKey = clean.split(" ")[0];
-                            const matchesExpected = Boolean(hs.isUnconditional || (hs.expectedNextFens && hs.expectedNextFens.has(boardKey)));
+                            const matchesExpected = Boolean(hs.readyToDrop || hs.isUnconditional || (hs.expectedNextFens && hs.expectedNextFens.has(boardKey)));
                             let hoverLegal = false;
                             try { hoverLegal = Boolean(new ChessMini(clean).moveUCI(hs.move)); } catch (_) {}
-                            if (!hoverLegal || !matchesExpected) {
-                                cancelHoverMove();
-                            } else {
-                                hs._lockedTurnFen = clean;
-                                state.lastSanitizedBoardFEN = clean;
-                                state.lastSentFEN = clean;
-                                state.currentBestMove = hs.move;
-                                if (hs.phase === "holding" && !state._hoverDropScheduled) {
-                                    state._hoverDropScheduled = true;
-                                    state._hoverDropScheduledAt = nowMs;
-                                    const dropDelay = isSimMouseOn() ? Math.round(Math.min(330, Math.max(150, SimCursor._logNorm(215, 0.22)))) : 0;
-                                    setTimeout(() => {
-                                        state._hoverDropScheduled = false;
-                                        state._hoverDropScheduledAt = 0;
-                                        const liveG = getActiveGame();
-                                        if (state._hoverState !== hs || !liveG || !isUserTurn(liveG) || !isSimMouseOn()) {
-                                            if (state._hoverState === hs) cancelHoverMove();
-                                            return;
-                                        }
-                                        completeHoverDrop();
-                                    }, dropDelay);
+                            if (!hoverLegal) {
+                                cancelHoverMove({ smooth: true });
+                            } else if (matchesExpected) {
+                                acceptHoverMove(hs, clean);
+                            } else if (hs.phase !== "verifying") {
+                                hs.phase = "verifying";
+                                hs.readyToDrop = false;
+                            } else if (!state.isThinking && state.currentBestMove && state.lastSentFEN && state.lastSentFEN.split(" ")[0] === boardKey) {
+                                if (state.currentBestMove.slice(0, 4) === hs.move.slice(0, 4)) {
+                                    acceptHoverMove(hs, clean);
+                                } else {
+                                    cancelHoverMove({ smooth: true });
                                 }
                             }
                         }
@@ -935,7 +932,8 @@
                                 scheduleOppTurnPrecompute(clean);
                             }
                         }
-                        const needAnalyzeNow = Boolean(!pmGraceActive && !activePmOnBoard && !startPosLocked && settings.autoRun && isTurn && !state.isBrowsingHistory && !state._hoverState && clean !== state.lastSanitizedBoardFEN);
+                        const hoverVerifying = Boolean(state._hoverState && state._hoverState.phase === "verifying");
+                        const needAnalyzeNow = Boolean(!pmGraceActive && !activePmOnBoard && !startPosLocked && settings.autoRun && isTurn && !state.isBrowsingHistory && (!state._hoverState || hoverVerifying) && clean !== state.lastSanitizedBoardFEN);
                         const needPlayNow = Boolean(
                             !pmGraceActive && !activePmOnBoard && !startPosLocked && isAutoMoveOn() && isTurn && !state.isBrowsingHistory && !state.isThinking && !state._hoverState &&
                             !state._playMoveInFlight && state.currentBestMove && state.lastSentFEN &&

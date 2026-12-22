@@ -113,7 +113,7 @@ function installSyntheticTrustHook() {
             const isObj = Boolean(listener && typeof listener.handleEvent === "function");
             const isOwnUi = isOwnUiTarget(this, listener);
             if ((isFn || isObj) && ptrTypes.has(type) && !isOwnUi) {
-                if (isLichessHost && this?.tagName === "CG-BOARD" && (type === "mousedown" || type === "touchstart" || type === "pointerdown")) {
+                if (isLichessHost && !RT.syntheticRightDrag && this?.tagName === "CG-BOARD" && (type === "mousedown" || type === "touchstart" || type === "pointerdown")) {
                     cgBindUntil = performance.now() + 80;
                 }
                 const isOnce = Boolean(options && typeof options === "object" && options.once);
@@ -140,7 +140,7 @@ function installSyntheticTrustHook() {
                     };
                     if (!isOnce) wrapMap.set(listener, wrapped);
                 }
-                if ((this === _pageWin.document || this === document) && performance.now() <= cgBindUntil) {
+                if ((this === _pageWin.document || this === document) && !RT.syntheticRightDrag && performance.now() <= cgBindUntil) {
                     if (type === "mousemove" && !_cgDocMoves.includes(wrapped)) _cgDocMoves.push(wrapped);
                     if (type === "mouseup" && !_cgDocUps.includes(wrapped)) _cgDocUps.push(wrapped);
                     if (type === "touchmove" && !_cgDocTouchMoves.includes(wrapped)) _cgDocTouchMoves.push(wrapped);

@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.7.7 — 07-visuals.js
+// BEST Cheat for Chess.com & Lichess v17.8.0 — 07-visuals.js
 // Visual Overlays, Simulated Cursor, Tactical Pins, Ghost Board, PV & Eval Bar
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -249,17 +249,32 @@
         const { state, settings } = require("core/state.js");
         const { CONFIG, _pageWin, isCgSite, isPuzzlePage, isSimMouseOn, isSilentOn, getActiveGame, isBoardFlipped } = require("core/config.js");
         const { fenToBoard64 } = require("chess/board-fen.js");
+        const { readRawClocks } = require("analysis/clocks.js");
         const { isOverlayHidden } = require("features/cosmetics-streamer.js");
         const { MouseMods, getEffectiveMouseSettings } = require("features/studio-mods.js");
         const { isActiveGameInProgress } = require("visuals/visual-manager.js");
         const isUserTurn = (...args) => require("analysis/dispatch.js").isUserTurn(...args);
         const dispatchCurvedMouseSteps = (...args) => require("automation/hover-premove.js").dispatchCurvedMouseSteps(...args);
         const getActiveBoardEl = (...args) => require("automation/hover-premove.js").getActiveBoardEl(...args);
-        const findCcHitTarget = (...args) => require("automation/hover-premove.js").findCcHitTarget(...args);
+        const getOffBoardCancelPt = (...args) => require("automation/hover-premove.js").getOffBoardCancelPt(...args);
         const dispatchBoardHoverPress = (...args) => require("automation/hover-premove.js").dispatchBoardHoverPress(...args);
         const dispatchBoardHoverMove = (...args) => require("automation/hover-premove.js").dispatchBoardHoverMove(...args);
         const dispatchBoardHoverRelease = (...args) => require("automation/hover-premove.js").dispatchBoardHoverRelease(...args);
+        const dispatchRightClickEvent = (...args) => require("automation/hover-premove.js").dispatchRightClickEvent(...args);
+        const deselectBoardSelection = (...args) => require("automation/hover-premove.js").deselectBoardSelection(...args);
 
+        // --- BIOMECHANICAL HUMAN MOUSE & THINKING-MARKING SIMULATION ENGINE ---
+        // Implements:
+        //   * Continuous zero-teleport live cursor kinematics (position + velocity carryover)
+        //   * Coupled wrist/forearm pivot curvature blended by movement distance & handedness
+        //   * Asymmetric minimum-jerk velocity skew (early peak, visual-feedback braking tail)
+        //   * Meyer overlapping corrective submovements (0/1/2 stages scaled by perf preset)
+        //   * Harris-Wolpert signal-dependent motor noise (variance proportional to velocity)
+        //   * Dual-band physiological tremor (7.8-12.5 Hz + 1.4-2.8 Hz postural/respiratory)
+        //   * Correlated 2D Ornstein-Uhlenbeck velocity drift with low-pass inertia filtering
+        //   * Fitts's law effective-width ID + session fatigue + clock-pressure adrenaline curve
+        //   * Performance-coupled adaptive HID polling cadence & sub-pixel quantization
+        //   * Zero-teleport curved right-click square highlighting & temporary tactical arrows
         const SimCursor = {
             active: false,
             dragging: false,
@@ -274,28 +289,161 @@
             _attemptGen: 0,
             _attemptFen: "",
             _attempt: null,
+            _markGen: 0,
+            _activeMark: null,
+            _markTimer: 0,
+            _drawnMarksFen: "",
+            _drawnMarksCount: 0,
             _lastMoveEndAt: 0,
             _lastEvtPt: null,
+            _vx: 0,
+            _vy: 0,
             _ouX: 0,
             _ouY: 0,
+            _ouSlowX: 0,
+            _ouSlowY: 0,
+            _sessionMoveCount: 0,
+            _sessionStartAt: performance.now(),
             _handSide: (Math.random() < 0.85 ? 1 : -1),
             _chromeY: 76 + Math.floor(Math.random() * 24),
-            _gauss: () => Math.sqrt(-2 * Math.log(Math.max(1e-7, Math.random()))) * Math.cos(2 * Math.PI * Math.random()),
+            _ctxMenuBlocker: null,
+
+            _gauss: () => {
+                const u1 = Math.max(1e-7, Math.random());
+                const u2 = Math.random();
+                return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+            },
             _logNorm: (median, sigma) => median * Math.exp(sigma * SimCursor._gauss()),
+            _clamp: (v, lo, hi) => Math.max(lo, Math.min(hi, v)),
+
+            getPerfProfile: () => {
+                const p = settings.localPerfPreset || "standard";
+                if (p === "low") {
+                    return {
+                        tier: "low",
+                        maxSubmovements: 0,
+                        pollMinMs: 18,
+                        pollSpanMs: 8,
+                        tremorGain: 0.55,
+                        dualTremor: false,
+                        signalNoise: 0.15,
+                        maxMarkings: 0,
+                        allowCuriosity: false,
+                        idleScale: 1.55,
+                        trailStepScale: 1.7
+                    };
+                }
+                if (p === "high") {
+                    return {
+                        tier: "high",
+                        maxSubmovements: 2,
+                        pollMinMs: 6,
+                        pollSpanMs: 6,
+                        tremorGain: 1.15,
+                        dualTremor: true,
+                        signalNoise: 0.45,
+                        maxMarkings: 3,
+                        allowCuriosity: true,
+                        idleScale: 0.9,
+                        trailStepScale: 0.85
+                    };
+                }
+                return {
+                    tier: "standard",
+                    maxSubmovements: 1,
+                    pollMinMs: 11,
+                    pollSpanMs: 7,
+                    tremorGain: 1.0,
+                    dualTremor: true,
+                    signalNoise: 0.30,
+                    maxMarkings: 1,
+                    allowCuriosity: true,
+                    idleScale: 1.0,
+                    trailStepScale: 1.0
+                };
+            },
+
+            // Session fatigue & clock-pressure adrenaline modulators
+            getBiomechanicalContext: () => {
+                const mins = Math.max(0, (performance.now() - (SimCursor._sessionStartAt || performance.now())) / 60000);
+                const fatigue = Math.min(1, Math.max(0, mins * 0.018 + (SimCursor._sessionMoveCount || 0) * 0.004));
+                let pressure = 0;
+                try {
+                    const g = getActiveGame();
+                    const clk = g ? readRawClocks(g) : null;
+                    if (clk) {
+                        const side = (state.lastSentFEN?.split(" ")[1] || "w");
+                        const myMs = side === "w" ? clk.wMs : clk.bMs;
+                        const effMs = myMs + (clk.metaIncMs || 0) * 14;
+                        if (effMs < 45000) pressure = SimCursor._clamp(1 - effMs / 45000, 0, 1);
+                    }
+                } catch (_) {}
+                return {
+                    fatigue,
+                    pressure,
+                    // Under time pressure: faster ballistic speed, tighter arc, less overshoot, slightly elevated tremor.
+                    speedFactor: 1 + pressure * 0.55 - fatigue * 0.08,
+                    arcFactor: 1 - pressure * 0.28 + fatigue * 0.06,
+                    overshootFactor: 1 - pressure * 0.45 + fatigue * 0.14,
+                    tremorFactor: 1 + pressure * 0.32 + fatigue * 0.22,
+                    dwellFactor: 1 - pressure * 0.48 + fatigue * 0.08
+                };
+            },
+
             _stepOU: (dtMs, sigma = 0.75, tauMs = 42) => {
-                const dt = Math.max(1, Math.min(60, dtMs || 16));
+                const dt = SimCursor._clamp(dtMs || 16, 1, 60);
                 const decay = Math.exp(-dt / tauMs);
                 const diff = sigma * Math.sqrt(Math.max(0, 1 - decay * decay));
                 SimCursor._ouX = SimCursor._ouX * decay + SimCursor._gauss() * diff;
                 SimCursor._ouY = SimCursor._ouY * decay + SimCursor._gauss() * diff;
                 return { x: SimCursor._ouX, y: SimCursor._ouY };
             },
-            makeMouseInit: (x, y, btns = 0, bubble = true) => {
+
+            _stepSlowOU: (dtMs, sigma = 0.55, tauMs = 240) => {
+                const dt = SimCursor._clamp(dtMs || 16, 1, 80);
+                const decay = Math.exp(-dt / tauMs);
+                const diff = sigma * Math.sqrt(Math.max(0, 1 - decay * decay));
+                SimCursor._ouSlowX = SimCursor._ouSlowX * decay + SimCursor._gauss() * diff;
+                SimCursor._ouSlowY = SimCursor._ouSlowY * decay + SimCursor._gauss() * diff;
+                return { x: SimCursor._ouSlowX, y: SimCursor._ouSlowY };
+            },
+
+            resetSession: () => {
+                SimCursor._sessionMoveCount = 0;
+                SimCursor._sessionStartAt = performance.now();
+                SimCursor._drawnMarksFen = "";
+                SimCursor._drawnMarksCount = 0;
+            },
+
+            // Returns the continuous live cursor position; NEVER teleports back to real mouse mid-session.
+            getLivePt: (boardEl = null) => {
+                if (state._simMouse && Number.isFinite(state._simMouse.x) && Number.isFinite(state._simMouse.y)) {
+                    return { x: state._simMouse.x, y: state._simMouse.y };
+                }
+                const b = boardEl || getActiveBoardEl();
+                const rect = b?.getBoundingClientRect?.();
+                if (rect && rect.width > 0 && rect.height > 0) {
+                    const x = rect.left + rect.width * (SimCursor._handSide >= 0 ? (0.56 + Math.random() * 0.24) : (0.20 + Math.random() * 0.24));
+                    const y = rect.top + rect.height * (0.58 + Math.random() * 0.24);
+                    state._simMouse = { x, y, at: performance.now() };
+                    return { x, y };
+                }
+                const fallback = (state._lastMouse && Number.isFinite(state._lastMouse.x) && Number.isFinite(state._lastMouse.y))
+                    ? { x: state._lastMouse.x, y: state._lastMouse.y }
+                    : { x: Math.round((window.innerWidth || 1280) * 0.52), y: Math.round((window.innerHeight || 720) * 0.56) };
+                state._simMouse = { x: fallback.x, y: fallback.y, at: performance.now() };
+                return fallback;
+            },
+
+            makeMouseInit: (x, y, btns = 0, bubble = true, extra = null) => {
                 const cx = Number.isFinite(x) ? x : 0;
                 const cy = Number.isFinite(y) ? y : 0;
                 const prev = SimCursor._lastEvtPt;
-                const mx = prev ? Math.round(cx - prev.x) : 0;
-                const my = prev ? Math.round(cy - prev.y) : 0;
+                // Guard movementX/Y against impossible single-frame jumps
+                const rawMx = prev ? Math.round(cx - prev.x) : 0;
+                const rawMy = prev ? Math.round(cy - prev.y) : 0;
+                const mx = SimCursor._clamp(rawMx, -180, 180);
+                const my = SimCursor._clamp(rawMy, -180, 180);
                 SimCursor._lastEvtPt = { x: cx, y: cy };
                 return {
                     bubbles: bubble,
@@ -308,10 +456,15 @@
                     screenY: Math.round((window.screenY || 0) + SimCursor._chromeY + cy),
                     movementX: mx,
                     movementY: my,
-                    button: 0,
-                    buttons: btns
+                    button: extra?.button ?? 0,
+                    buttons: btns,
+                    shiftKey: Boolean(extra?.shiftKey),
+                    altKey: Boolean(extra?.altKey),
+                    ctrlKey: Boolean(extra?.ctrlKey),
+                    metaKey: Boolean(extra?.metaKey)
                 };
             },
+
             cancelCoast: () => {
                 if (SimCursor._coastRaf) {
                     cancelAnimationFrame(SimCursor._coastRaf);
@@ -328,10 +481,26 @@
                     SimCursor._idleRaf = 0;
                 }
             },
-            sqToClientPt: (sq, spread = 0.55, fromPt = null, fast = false) => {
-                const boardEl = isCgSite()
-                    ? document.querySelector(".round__app__board cg-board, cg-board")
-                    : (state.board || document.querySelector(CONFIG.BOARD_SEL));
+
+            _installContextMenuBlocker: () => {
+                if (SimCursor._ctxMenuBlocker) return;
+                const fn = (ev) => {
+                    if (!RT.syntheticRightDrag && !ev._sfSim) return;
+                    if (ev.cancelable) ev.preventDefault();
+                    ev.stopImmediatePropagation?.();
+                };
+                SimCursor._ctxMenuBlocker = fn;
+                try { window.addEventListener("contextmenu", fn, { capture: true, passive: false }); } catch (_) {}
+            },
+            _removeContextMenuBlocker: () => {
+                if (!SimCursor._ctxMenuBlocker) return;
+                const fn = SimCursor._ctxMenuBlocker;
+                SimCursor._ctxMenuBlocker = null;
+                try { window.removeEventListener("contextmenu", fn, true); } catch (_) {}
+            },
+
+            sqToClientPt: (sq, spread = 0.52, fromPt = null, fast = false, maxFrac = 0.30) => {
+                const boardEl = getActiveBoardEl();
                 if (!boardEl || !sq || sq.length < 2) return null;
                 const rect = boardEl.getBoundingClientRect();
                 if (!rect.width || !rect.height) return null;
@@ -348,17 +517,17 @@
                     const dx = cx - fromPt.x, dy = cy - fromPt.y;
                     const d = Math.hypot(dx, dy);
                     if (d > sqW * 0.75) {
-                        const edgePull = fast ? 0.11 : 0.05;
+                        const edgePull = fast ? 0.10 : 0.045;
                         biasX = -(dx / d) * sqW * edgePull;
                         biasY = -(dy / d) * sqH * edgePull;
                     }
                 }
-                const clamp = (v, lim) => Math.max(-lim, Math.min(lim, v));
-                const sig = spread * 0.28;
-                const ox = clamp(SimCursor._gauss() * sig, 0.34) * sqW + biasX;
-                const oy = clamp(SimCursor._gauss() * sig, 0.34) * sqH + biasY;
+                const sig = spread * 0.25;
+                const ox = SimCursor._clamp(SimCursor._gauss() * sig * sqW + biasX, -maxFrac * sqW, maxFrac * sqW);
+                const oy = SimCursor._clamp(SimCursor._gauss() * sig * sqH + biasY, -maxFrac * sqH, maxFrac * sqH);
                 return { x: cx + ox, y: cy + oy };
             },
+
             ensureLayer: () => {
                 const hostParent = document.fullscreenElement || document.body || document.documentElement;
                 if (!hostParent) return null;
@@ -405,11 +574,16 @@
                             background: rgba(88, 166, 255, 0.18);
                             opacity: 0;
                             transform: scale(0.55);
-                            transition: transform 0.12s ease, opacity 0.12s ease;
+                            transition: transform 0.12s ease, opacity 0.12s ease, border-color 0.12s ease;
                         }
                         #simCursor.dragging .sim-ring {
                             transform: scale(1.1);
                             opacity: 0.9;
+                        }
+                        #simCursor.marking .sim-ring {
+                            transform: scale(0.95);
+                            opacity: 0.8;
+                            border-color: #3fb950;
                         }
                         #simCursor svg {
                             position: relative;
@@ -422,6 +596,9 @@
                         }
                         #simCursor.dragging svg {
                             transform: scale(0.88);
+                        }
+                        #simCursor.marking svg {
+                            transform: scale(0.93);
                         }
                         .sim-cursor-trail {
                             position: fixed;
@@ -455,14 +632,15 @@
                 state.ui.simCursor = sRoot.getElementById("simCursor");
                 return sRoot;
             },
+
             emitGentleBoardMove: (x, y) => {
                 if (state._uiDragging || !isSimMouseOn()) return;
                 const now = performance.now();
-                if ((now - SimCursor._lastBoardMoveAt) < 36) return;
+                const perf = SimCursor.getPerfProfile();
+                const minGap = perf.tier === "low" ? 55 : (perf.tier === "high" ? 26 : 36);
+                if ((now - SimCursor._lastBoardMoveAt) < minGap) return;
                 SimCursor._lastBoardMoveAt = now;
-                const boardEl = isCgSite()
-                    ? document.querySelector(".round__app__board cg-board, cg-board")
-                    : (state.board || document.querySelector(CONFIG.BOARD_SEL));
+                const boardEl = getActiveBoardEl();
                 if (!boardEl) return;
                 try {
                     const ME = _pageWin.MouseEvent || MouseEvent;
@@ -478,73 +656,79 @@
                     boardEl.dispatchEvent(ev);
                 } catch (_) {}
             },
+
             pickIdleTarget: (cur) => {
-                const boardEl = isCgSite()
-                    ? document.querySelector(".round__app__board cg-board, cg-board")
-                    : (state.board || document.querySelector(CONFIG.BOARD_SEL));
+                const boardEl = getActiveBoardEl();
                 if (!boardEl) return null;
                 const rect = boardEl.getBoundingClientRect();
                 if (!rect.width || !rect.height) return null;
                 const sqW = rect.width / 8;
                 const clampPt = (x, y) => ({
-                    x: Math.max(rect.left - 18, Math.min(rect.right + 18, x)),
-                    y: Math.max(rect.top - 18, Math.min(rect.bottom + 18, y))
+                    x: SimCursor._clamp(x, rect.left - 16, rect.right + 16),
+                    y: SimCursor._clamp(y, rect.top - 16, rect.bottom + 16)
                 });
 
                 const game = getActiveGame();
                 const isTurn = Boolean(game && isUserTurn(game));
                 const remWait = state.moveTargetTime ? (state.moveTargetTime - performance.now()) : 0;
-                const justMoved = (performance.now() - (SimCursor._lastMoveEndAt || 0)) < 1100;
+                const justMoved = (performance.now() - (SimCursor._lastMoveEndAt || 0)) < 1200;
                 const roll = Math.random();
 
                 if (justMoved && !isTurn && roll < 0.72) {
-                    const restX = rect.left + rect.width * (SimCursor._handSide > 0 ? (0.45 + Math.random() * 0.48) : (0.07 + Math.random() * 0.48));
-                    const restY = rect.top + rect.height * (0.62 + Math.random() * 0.34);
+                    const restX = rect.left + rect.width * (SimCursor._handSide >= 0 ? (0.46 + Math.random() * 0.44) : (0.10 + Math.random() * 0.44));
+                    const restY = rect.top + rect.height * (0.60 + Math.random() * 0.34);
                     return clampPt(restX, restY);
                 }
 
-                if (isTurn && remWait > 850 && state.currentBestMove && roll < 0.48) {
-                    const candSq = (roll < 0.16 && state.lastCandidates?.[1]?.move)
+                if (isTurn && remWait > 800 && state.currentBestMove && roll < 0.50) {
+                    const candSq = (roll < 0.17 && state.lastCandidates?.[1]?.move)
                         ? state.lastCandidates[1].move.slice(0, 2)
-                        : state.currentBestMove.slice(0, 2);
-                    const pt = SimCursor.sqToClientPt(candSq, 0.85, cur, false);
+                        : (roll < 0.30 ? state.currentBestMove.slice(2, 4) : state.currentBestMove.slice(0, 2));
+                    const pt = SimCursor.sqToClientPt(candSq, 0.78, cur, false);
                     if (pt) return clampPt(pt.x, pt.y);
                 }
 
                 if (roll < 0.34 && state.oppLastTo) {
-                    const pt = SimCursor.sqToClientPt(state.oppLastTo, 0.95, cur, false);
+                    const pt = SimCursor.sqToClientPt(state.oppLastTo, 0.85, cur, false);
                     if (pt) return clampPt(pt.x, pt.y);
                 }
 
-                if (roll < 0.64) {
-                    const zoneX = rect.left + rect.width * (0.24 + Math.random() * 0.58);
-                    const zoneY = rect.top + rect.height * (0.56 + Math.random() * 0.38);
+                // Visual reading saccade around central board tension
+                if (roll < 0.54) {
+                    const centerSqs = ["d4", "e4", "d5", "e5", "c4", "f4", "c5", "f5"];
+                    const sq = centerSqs[Math.floor(Math.random() * centerSqs.length)];
+                    const pt = SimCursor.sqToClientPt(sq, 0.9, cur, false);
+                    if (pt) return clampPt(pt.x, pt.y);
+                }
+
+                if (roll < 0.76) {
+                    const zoneX = rect.left + rect.width * (0.22 + Math.random() * 0.58);
+                    const zoneY = rect.top + rect.height * (0.54 + Math.random() * 0.38);
                     return clampPt(zoneX, zoneY);
                 }
 
                 const angle = Math.random() * Math.PI * 2;
-                const dist = Math.max(8, Math.min(sqW * 1.15, 10 + Math.random() * 34));
+                const dist = SimCursor._clamp(12 + Math.random() * 38, 8, sqW * 1.15);
                 return clampPt(cur.x + Math.cos(angle) * dist, cur.y + Math.sin(angle) * dist);
             },
+
             preAim: (bestMove, candidates, remMs, fen) => {
                 SimCursor.cancelIdle();
-                if (!isSimMouseOn() || isPuzzlePage() || document.hidden || SimCursor.active || SimCursor.dragging || SimCursor._attempt) return;
+                if (!isSimMouseOn() || isPuzzlePage() || document.hidden || SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState) return;
                 const boardEl = getActiveBoardEl();
                 if (!boardEl) return;
                 const rect = boardEl.getBoundingClientRect();
                 if (!rect.width || !rect.height) return;
                 const sqW = rect.width / 8;
-                const curStart = (state._simMouse && Number.isFinite(state._simMouse.x))
-                    ? state._simMouse
-                    : { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+                const curStart = SimCursor.getLivePt(boardEl);
                 const fromSq = bestMove.slice(0, 2);
-                const targetPt = SimCursor.sqToClientPt(fromSq, 0.55, curStart, false);
+                const targetPt = SimCursor.sqToClientPt(fromSq, 0.50, curStart, false);
                 if (!targetPt) return;
-                if (Math.hypot(targetPt.x - curStart.x, targetPt.y - curStart.y) < sqW * 0.45) return;
+                if (Math.hypot(targetPt.x - curStart.x, targetPt.y - curStart.y) < sqW * 0.42) return;
 
                 const paGen = (SimCursor._preAimGen = (SimCursor._preAimGen || 0) + 1);
                 const isScr = Boolean(state.searchTrace?.isScramble);
-                const altSq = (!isScr && remMs > 760 && Array.isArray(candidates) && candidates[1]?.move && candidates[1].move.slice(0, 2) !== fromSq && Math.random() < 0.30)
+                const altSq = (!isScr && remMs > 760 && Array.isArray(candidates) && candidates[1]?.move && candidates[1].move.slice(0, 2) !== fromSq && Math.random() < 0.32)
                     ? candidates[1].move.slice(0, 2)
                     : null;
                 const effM = getEffectiveMouseSettings();
@@ -567,65 +751,282 @@
                 };
 
                 const goTarget = (startP, endP, durMs) => {
-                    if (paGen !== SimCursor._preAimGen || !isSimMouseOn() || state.lastSentFEN !== fen) return;
-                    dispatchCurvedMouseSteps(startP, endP, durMs, fireHover);
+                    if (paGen !== SimCursor._preAimGen || !isSimMouseOn() || state.lastSentFEN !== fen || SimCursor._activeMark) return;
+                    dispatchCurvedMouseSteps(startP, endP, durMs, fireHover, null, null, { kind: "preaim" });
                 };
 
                 if (altSq) {
-                    const altPt = SimCursor.sqToClientPt(altSq, 0.75, curStart, false);
+                    const altPt = SimCursor.sqToClientPt(altSq, 0.72, curStart, false);
                     if (altPt) {
                         const d1 = Math.hypot(altPt.x - curStart.x, altPt.y - curStart.y);
-                        const dur1 = Math.min(260, Math.max(110, 95 + d1 * 0.55));
+                        const dur1 = SimCursor._clamp(95 + d1 * 0.58, 115, 270);
                         dispatchCurvedMouseSteps(curStart, altPt, dur1, fireHover, () => {
-                            if (paGen !== SimCursor._preAimGen || !isSimMouseOn() || state.lastSentFEN !== fen) return;
-                            const pauseMs = Math.round(Math.min(280, Math.max(95, SimCursor._logNorm(155, 0.30))));
+                            if (paGen !== SimCursor._preAimGen || !isSimMouseOn() || state.lastSentFEN !== fen || SimCursor._activeMark) return;
+                            const pauseMs = Math.round(SimCursor._clamp(SimCursor._logNorm(160, 0.30), 90, 290));
                             setTimeout(() => {
-                                const finalPt = SimCursor.sqToClientPt(fromSq, 0.55, altPt, false) || targetPt;
-                                const d2 = Math.hypot(finalPt.x - altPt.x, finalPt.y - altPt.y);
-                                const dur2 = Math.min(280, Math.max(110, 90 + d2 * 0.55));
-                                goTarget(altPt, finalPt, dur2);
+                                const liveNow = SimCursor.getLivePt(boardEl);
+                                const finalPt = SimCursor.sqToClientPt(fromSq, 0.50, liveNow, false) || targetPt;
+                                const d2 = Math.hypot(finalPt.x - liveNow.x, finalPt.y - liveNow.y);
+                                const dur2 = SimCursor._clamp(90 + d2 * 0.56, 110, 280);
+                                goTarget(liveNow, finalPt, dur2);
                             }, pauseMs);
-                        });
+                        }, null, { kind: "preaim" });
                         return;
                     }
                 }
                 const dist = Math.hypot(targetPt.x - curStart.x, targetPt.y - curStart.y);
-                const dur = Math.min(340, Math.max(130, 110 + dist * 0.65));
+                const dur = SimCursor._clamp(110 + dist * 0.65, 130, 350);
                 goTarget(curStart, targetPt, dur);
             },
-            drawThinkMarking: (bestMove, candidates) => {
-                if (!settings.simThinkMarkings || !isSimMouseOn() || isPuzzlePage() || document.hidden || SimCursor.active || SimCursor.dragging || state._hoverState) return;
+
+            // --- ZERO-TELEPORT RIGHT-CLICK SQUARE HIGHLIGHTING & TEMPORARY ARROW DRAWING ---
+            abortMarkings: () => {
+                SimCursor._markGen = (SimCursor._markGen || 0) + 1;
+                if (SimCursor._markTimer) { clearTimeout(SimCursor._markTimer); SimCursor._markTimer = 0; }
+                const mk = SimCursor._activeMark;
+                if (!mk) return;
+                mk.aborted = true;
+                SimCursor._activeMark = null;
+                const el = state.ui?.simCursor;
+                if (el) el.classList.remove("marking");
+                if (mk.pressed && mk.boardEl) {
+                    mk.pressed = false;
+                    const livePt = SimCursor.getLivePt(mk.boardEl);
+                    const relPt = mk.isArrow ? livePt : (mk.fromPt || livePt);
+                    try {
+                        dispatchRightClickEvent(mk.boardEl, "up", relPt, mk.mods || {}, mk.toSq || mk.fromSq);
+                    } catch (_) {}
+                }
+                RT.syntheticRightDrag = false;
+                SimCursor._removeContextMenuBlocker();
+                SimCursor.active = false;
+            },
+
+            clearThinkMarkings: (boardEl = null, opts = {}) => {
+                if (!state._simThinkingMarked) return;
+                state._simThinkingMarked = false;
+                SimCursor._drawnMarksFen = "";
+                SimCursor._drawnMarksCount = 0;
+                const b = boardEl || getActiveBoardEl();
+                if (!b) return;
+                if (!isCgSite()) {
+                    // Preserve nativeArrow best-move arrow if enabled.
+                    if (settings.visualType !== "nativeArrow") {
+                        try { b.game?.markings?.removeAll?.(); } catch (_) {}
+                    } else {
+                        try {
+                            const mk = b.game?.markings;
+                            if (typeof mk?.getAll === "function" && typeof mk?.removeOne === "function") {
+                                for (const m of (mk.getAll() || [])) {
+                                    if (!m?.tags?.some?.(t => String(t).startsWith("vis-"))) mk.removeOne(m.key ?? m);
+                                }
+                            }
+                        } catch (_) {}
+                    }
+                    return;
+                }
+                // On Lichess, left-clicking an empty square safely dismisses user right-click shapes without leaving a selection.
+                if (opts?.skipDomClear) return;
+                try {
+                    const hasShapes = b.ownerDocument?.querySelector("svg.cg-shapes g g, svg.cg-shapes line, svg.cg-shapes circle");
+                    if (!hasShapes) return;
+                    const rawFen = state.lastSeenFEN || state.lastSentFEN || "";
+                    const b64 = rawFen ? fenToBoard64(rawFen) : null;
+                    if (!b64) return;
+                    // Pick a quiet empty edge square on the board.
+                    let safeSq = null;
+                    for (const cand of ["a4", "h4", "a5", "h5", "b4", "g4", "a3", "h3"]) {
+                        const idx = (8 - parseInt(cand[1], 10)) * 8 + (cand.charCodeAt(0) - 97);
+                        if (b64[idx] === ".") { safeSq = cand; break; }
+                    }
+                    if (!safeSq) return;
+                    const pt = SimCursor.sqToClientPt(safeSq, 0.25, null, true, 0.22);
+                    if (!pt) return;
+                    dispatchBoardHoverPress(b, pt, safeSq);
+                    dispatchBoardHoverRelease(b, pt, null);
+                } catch (_) {}
+            },
+
+            _buildMarkingPlan: (bestMove, candidates, remMs) => {
+                const perf = SimCursor.getPerfProfile();
+                if (perf.maxMarkings <= 0 || !bestMove || bestMove.length < 4) return [];
+                const plan = [];
+                const cands = Array.isArray(candidates) ? candidates : [];
+                const oppSq = (state.oppLastTo && state.oppLastTo.length === 2) ? state.oppLastTo : null;
+                const canMulti = perf.tier === "high" && remMs >= 1650;
+                const canDual = perf.tier !== "low" && remMs >= 1050;
+
+                // Occasional Shift+Right-Click red threat highlight on opponent's last landing square
+                if (canMulti && oppSq && Math.random() < 0.42) {
+                    plan.push({
+                        fromSq: oppSq,
+                        toSq: oppSq,
+                        mods: { shiftKey: true, altKey: false },
+                        dwellMs: Math.round(SimCursor._clamp(SimCursor._logNorm(105, 0.28), 65, 190))
+                    });
+                }
+
+                // Candidate comparison arrow or square highlight
+                const altMove = (cands.length > 1 && cands[1]?.move && cands[1].move.length >= 4 && cands[1].move !== bestMove)
+                    ? cands[1].move
+                    : null;
+                if (canMulti && altMove && Math.random() < 0.62) {
+                    const altAsSq = Math.random() < 0.28;
+                    plan.push({
+                        fromSq: altMove.slice(0, 2),
+                        toSq: altAsSq ? altMove.slice(0, 2) : altMove.slice(2, 4),
+                        mods: { shiftKey: false, altKey: true }, // Blue defensive/secondary line
+                        dwellMs: Math.round(SimCursor._clamp(SimCursor._logNorm(95, 0.28), 60, 175))
+                    });
+                }
+
+                // Primary tactical annotation (green default arrow or key-square highlight)
+                if (plan.length === 0 || (canDual && plan.length < perf.maxMarkings)) {
+                    const primarySqOnly = Math.random() < 0.36;
+                    const srcMove = (!plan.length && altMove && Math.random() < 0.38) ? altMove : bestMove;
+                    plan.push({
+                        fromSq: srcMove.slice(0, 2),
+                        toSq: primarySqOnly ? srcMove.slice(2, 4) : srcMove.slice(2, 4),
+                        fromOverrideSq: primarySqOnly ? srcMove.slice(2, 4) : srcMove.slice(0, 2),
+                        mods: { shiftKey: false, altKey: false },
+                        dwellMs: Math.round(SimCursor._clamp(SimCursor._logNorm(115, 0.28), 70, 210))
+                    });
+                    const last = plan[plan.length - 1];
+                    if (primarySqOnly) {
+                        last.fromSq = last.fromOverrideSq;
+                        last.toSq = last.fromOverrideSq;
+                    }
+                    delete last.fromOverrideSq;
+                }
+
+                return plan.slice(0, perf.maxMarkings);
+            },
+
+            drawThinkMarking: (bestMove, candidates, remMs = 1500) => {
+                if (!settings.simThinkMarkings || !isSimMouseOn() || isPuzzlePage() || document.hidden) return;
+                if (SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState) return;
+                if (state.searchTrace?.isScramble || remMs < 720) return;
                 const boardEl = getActiveBoardEl();
                 if (!boardEl || !bestMove || bestMove.length < 4) return;
-                const pickCand = (Array.isArray(candidates) && candidates.length > 1 && Math.random() < 0.45) ? candidates[1].move : bestMove;
-                if (!pickCand || pickCand.length < 4) return;
-                const fromSq = pickCand.slice(0, 2);
-                const toSq = Math.random() < 0.38 ? fromSq : pickCand.slice(2, 4);
-                const p1 = SimCursor.sqToClientPt(fromSq, 0.45, null, false);
-                const p2 = (toSq === fromSq) ? p1 : SimCursor.sqToClientPt(toSq, 0.45, p1, false);
-                if (!p1 || !p2) return;
-                const ME = _pageWin.MouseEvent || MouseEvent;
-                const fireR = (tp, pt, btns, sqHint) => {
-                    const tgt = isCgSite() ? boardEl : findCcHitTarget(boardEl, pt, sqHint);
-                    const ev = new ME(tp, { ...SimCursor.makeMouseInit(pt.x, pt.y, btns, true), button: 2, buttons: btns });
-                    ev._sfSim = true;
-                    RT.syntheticActive = true;
-                    try { tgt.dispatchEvent(ev); } finally { RT.syntheticActive = false; }
+                const plan = SimCursor._buildMarkingPlan(bestMove, candidates, remMs);
+                if (!plan.length) return;
+
+                SimCursor.cancelIdle();
+                SimCursor.cancelCoast();
+                const mkGen = (SimCursor._markGen = (SimCursor._markGen || 0) + 1);
+                const fenNow = state.lastSentFEN || state.lastSeenFEN || "";
+                SimCursor._drawnMarksFen = fenNow;
+                SimCursor._drawnMarksCount = 0;
+
+                let stepIdx = 0;
+                const runNextMark = () => {
+                    if (mkGen !== SimCursor._markGen || !isSimMouseOn() || !settings.simThinkMarkings || document.hidden) return;
+                    if (state._hoverState || SimCursor.dragging || (state.moveTargetTime && (state.moveTargetTime - performance.now()) < 480)) return;
+                    if (stepIdx >= plan.length) return;
+
+                    const item = plan[stepIdx++];
+                    const curPt = SimCursor.getLivePt(boardEl);
+                    const p1 = SimCursor.sqToClientPt(item.fromSq, 0.38, curPt, false, 0.24);
+                    const isArrow = item.toSq !== item.fromSq;
+                    const p2 = isArrow ? SimCursor.sqToClientPt(item.toSq, 0.38, p1, false, 0.24) : p1;
+                    if (!p1 || !p2) return;
+
+                    const dToStart = Math.hypot(p1.x - curPt.x, p1.y - curPt.y);
+                    const moveDur = SimCursor._clamp(95 + dToStart * 0.56, 110, 320);
+                    const markObj = { boardEl, fromPt: p1, fromSq: item.fromSq, toSq: item.toSq, isArrow, mods: item.mods, pressed: false, aborted: false };
+                    SimCursor._activeMark = markObj;
+
+                    const hoverToStart = (x, y) => {
+                        try {
+                            const ME = _pageWin.MouseEvent || MouseEvent;
+                            const ev = new ME("mousemove", SimCursor.makeMouseInit(x, y, 0, true));
+                            ev._sfSim = true;
+                            boardEl.dispatchEvent(ev);
+                        } catch (_) {}
+                    };
+
+                    dispatchCurvedMouseSteps(curPt, p1, moveDur, hoverToStart, () => {
+                        if (mkGen !== SimCursor._markGen || markObj.aborted || !isSimMouseOn() || document.hidden) {
+                            if (SimCursor._activeMark === markObj) SimCursor._activeMark = null;
+                            return;
+                        }
+                        if (state.moveTargetTime && (state.moveTargetTime - performance.now()) < 360) {
+                            if (SimCursor._activeMark === markObj) SimCursor._activeMark = null;
+                            return;
+                        }
+                        const el = state.ui?.simCursor;
+                        if (el) el.classList.add("marking");
+                        SimCursor._installContextMenuBlocker();
+                        RT.syntheticRightDrag = true;
+                        markObj.pressed = true;
+                        state._simThinkingMarked = true;
+                        SimCursor._drawnMarksCount++;
+                        dispatchRightClickEvent(boardEl, "down", p1, item.mods, item.fromSq);
+
+                        if (!isArrow) {
+                            // Natural right-click tap highlight with tiny micro-slip
+                            const slipPt = { x: p1.x + SimCursor._gauss() * 1.1, y: p1.y + 0.3 + Math.random() * 1.1 };
+                            SimCursor._markTimer = setTimeout(() => {
+                                SimCursor._markTimer = 0;
+                                if (mkGen !== SimCursor._markGen || markObj.aborted) return;
+                                markObj.pressed = false;
+                                dispatchRightClickEvent(boardEl, "up", slipPt, item.mods, item.fromSq);
+                                RT.syntheticRightDrag = false;
+                                SimCursor._removeContextMenuBlocker();
+                                if (el) el.classList.remove("marking");
+                                if (SimCursor._activeMark === markObj) SimCursor._activeMark = null;
+                                state._simMouse = { x: slipPt.x, y: slipPt.y, at: performance.now() };
+                                if (stepIdx < plan.length && (state.moveTargetTime - performance.now()) > 750) {
+                                    SimCursor._markTimer = setTimeout(runNextMark, Math.round(SimCursor._clamp(SimCursor._logNorm(240, 0.30), 130, 420)));
+                                }
+                            }, item.dwellMs);
+                            return;
+                        }
+
+                        // Curved right-click arrow drag from fromSq -> toSq
+                        const dragDist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+                        const dragDur = SimCursor._clamp(120 + dragDist * 0.62, 130, 390);
+                        SimCursor._markTimer = setTimeout(() => {
+                            SimCursor._markTimer = 0;
+                            if (mkGen !== SimCursor._markGen || markObj.aborted) { SimCursor.abortMarkings(); return; }
+                            dispatchCurvedMouseSteps(p1, p2, dragDur,
+                                (x, y) => dispatchRightClickEvent(boardEl, "move", { x, y }, item.mods, ""),
+                                () => {
+                                    if (mkGen !== SimCursor._markGen || markObj.aborted) { SimCursor.abortMarkings(); return; }
+                                    SimCursor._markTimer = setTimeout(() => {
+                                        SimCursor._markTimer = 0;
+                                        if (mkGen !== SimCursor._markGen || markObj.aborted) return;
+                                        markObj.pressed = false;
+                                        dispatchRightClickEvent(boardEl, "up", p2, item.mods, item.toSq);
+                                        RT.syntheticRightDrag = false;
+                                        SimCursor._removeContextMenuBlocker();
+                                        if (el) el.classList.remove("marking");
+                                        if (SimCursor._activeMark === markObj) SimCursor._activeMark = null;
+                                        state._simMouse = { x: p2.x, y: p2.y, at: performance.now() };
+                                        if (stepIdx < plan.length && (state.moveTargetTime - performance.now()) > 750) {
+                                            SimCursor._markTimer = setTimeout(runNextMark, Math.round(SimCursor._clamp(SimCursor._logNorm(260, 0.30), 150, 460)));
+                                        }
+                                    }, item.dwellMs);
+                                },
+                                () => SimCursor.abortMarkings(),
+                                { kind: "mark" }
+                            );
+                        }, Math.round(SimCursor._clamp(SimCursor._logNorm(42, 0.25), 24, 75)));
+                    }, () => {
+                        if (SimCursor._activeMark === markObj) SimCursor._activeMark = null;
+                        RT.syntheticRightDrag = false;
+                        SimCursor._removeContextMenuBlocker();
+                        SimCursor.active = false;
+                    }, { kind: "mark" });
                 };
-                state._simThinkingMarked = true;
-                SimCursor.move(p1.x, p1.y, true);
-                fireR("mousedown", p1, 2, fromSq);
-                setTimeout(() => {
-                    if (toSq !== fromSq) {
-                        SimCursor.move(p2.x, p2.y, true);
-                        fireR("mousemove", p2, 2, toSq);
-                    }
-                    fireR("mouseup", p2, 0, toSq);
-                    state._simMouse = { x: p2.x, y: p2.y, at: performance.now() };
-                }, 45);
+
+                runNextMark();
             },
+
             runCuriosityHover: () => {
-                if (!settings.simCuriosity || !isSimMouseOn() || isPuzzlePage() || document.hidden || SimCursor.active || SimCursor.dragging || state._hoverState) return;
+                const perf = SimCursor.getPerfProfile();
+                if (!perf.allowCuriosity || !settings.simCuriosity || !isSimMouseOn() || isPuzzlePage() || document.hidden) return;
+                if (SimCursor.active || SimCursor.dragging || SimCursor._activeMark || state._hoverState) return;
                 const now = performance.now();
                 if (state._lastCuriosityAt && (now - state._lastCuriosityAt) < 42000) return;
                 const el = isCgSite()
@@ -635,10 +1036,12 @@
                 const r = el.getBoundingClientRect();
                 if (!r.width || !r.height) return;
                 state._lastCuriosityAt = now;
-                const cur = state._simMouse || { x: r.left + r.width / 2, y: r.bottom + 80 };
-                const tgt = { x: r.left + r.width * (0.3 + Math.random() * 0.4), y: r.top + r.height * 0.5 };
+                const cur = SimCursor.getLivePt();
+                const tgt = { x: r.left + r.width * (0.28 + Math.random() * 0.44), y: r.top + r.height * 0.5 };
                 const ME = _pageWin.MouseEvent || MouseEvent;
-                dispatchCurvedMouseSteps(cur, tgt, 260, (x, y) => {
+                const dist = Math.hypot(tgt.x - cur.x, tgt.y - cur.y);
+                const dur = SimCursor._clamp(190 + dist * 0.55, 220, 560);
+                dispatchCurvedMouseSteps(cur, tgt, dur, (x, y) => {
                     const ev = new ME("mousemove", SimCursor.makeMouseInit(x, y, 0, true));
                     ev._sfSim = true;
                     el.dispatchEvent(ev);
@@ -648,8 +1051,14 @@
                         over._sfSim = true;
                         el.dispatchEvent(over);
                     } catch (_) {}
-                });
+                    // Smoothly return toward idle board zone after a brief glance
+                    setTimeout(() => {
+                        if (SimCursor.active || SimCursor.dragging || state._hoverState || !isSimMouseOn()) return;
+                        SimCursor.ensureIdle();
+                    }, Math.round(SimCursor._clamp(SimCursor._logNorm(680, 0.35), 350, 1450)));
+                }, null, { kind: "idle" });
             },
+
             abortAttempt: () => {
                 SimCursor._attemptGen = (SimCursor._attemptGen || 0) + 1;
                 const att = SimCursor._attempt;
@@ -658,25 +1067,21 @@
                 SimCursor._attempt = null;
                 SimCursor._moveGen = (SimCursor._moveGen || 0) + 1;
                 if (att.holdTimer) clearTimeout(att.holdTimer);
-                if (att.pressed && att.boardEl && att.fromPt) {
+                if (att.pressed && att.boardEl) {
                     att.pressed = false;
-                    dispatchBoardHoverMove(att.boardEl, att.fromPt, 1);
-                    dispatchBoardHoverRelease(att.boardEl, att.fromPt, null);
-                    if (isCgSite()) {
-                        const selEl = att.boardEl.querySelector("square.selected");
-                        if (selEl && selEl.style.display !== "none" && getComputedStyle(selEl).display !== "none") {
-                            dispatchBoardHoverPress(att.boardEl, att.fromPt, att.fromSq);
-                            dispatchBoardHoverRelease(att.boardEl, att.fromPt, null);
-                        }
-                    }
-                    SimCursor.move(att.fromPt.x, att.fromPt.y, false);
+                    // Release strictly off-board so an aborted attempt NEVER plays a legal move or teleports visibly onto a target square.
+                    const cancelPt = getOffBoardCancelPt(att.boardEl, att.fromPt || SimCursor.getLivePt(att.boardEl));
+                    dispatchBoardHoverMove(att.boardEl, cancelPt, 1);
+                    dispatchBoardHoverRelease(att.boardEl, cancelPt, null);
+                    deselectBoardSelection(att.boardEl, att.fromSq, att.fromPt);
                 }
                 SimCursor.setDragging(false);
                 SimCursor.active = false;
             },
+
             startAttemptMove: (bestMove, candidates, pvArr, remMs, fen) => {
                 SimCursor.cancelIdle();
-                if (!isSimMouseOn() || isPuzzlePage() || document.hidden || SimCursor.active || SimCursor.dragging || SimCursor._attempt) return;
+                if (!isSimMouseOn() || isPuzzlePage() || document.hidden || SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState) return;
                 const tr = state.searchTrace || {};
                 if (tr.isScramble || remMs < 950) return;
                 const boardEl = getActiveBoardEl();
@@ -694,17 +1099,16 @@
                 const hasPvTrace = Array.isArray(pvArr) && pvArr.length >= 3;
                 if (!alts.length && !hasPvTrace) return;
 
-                const attMult = Math.min(2.0, Math.max(0.0, parseFloat(getEffectiveMouseSettings().mmAttemptMult) ?? 1.0));
-                const triggerProb = ((isTense && alts.length) ? 0.64 : (alts.length ? 0.36 : 0.24)) * attMult;
+                const attMult = SimCursor._clamp(parseFloat(getEffectiveMouseSettings().mmAttemptMult) ?? 1.0, 0.0, 2.0);
+                const perfMult = SimCursor.getPerfProfile().tier === "low" ? 0.5 : 1.0;
+                const triggerProb = ((isTense && alts.length) ? 0.60 : (alts.length ? 0.34 : 0.22)) * attMult * perfMult;
                 if (Math.random() > triggerProb) return;
 
                 let alt = null;
                 if (alts.length === 1) alt = alts[0];
                 else if (alts.length > 1) alt = Math.random() < 0.76 ? alts[0] : alts[1];
 
-                const curStart = (state._simMouse && Number.isFinite(state._simMouse.x))
-                    ? state._simMouse
-                    : { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+                const curStart = SimCursor.getLivePt(boardEl);
                 const b64 = tr.b64 || fenToBoard64(fen);
                 const side = (fen.split(" ")[1] || "w");
                 const altFrom = alt ? alt.move.slice(0, 2) : pvArr[0].slice(0, 2);
@@ -717,7 +1121,7 @@
                 const kingRookConflict = (chFrom.toLowerCase() === "k" && chBest === "r");
                 const sameFromBest = (altFrom === bestMove.slice(0, 2));
 
-                const canDragAttempt = Boolean(alt && ownPieceAtAlt && !kingRookConflict && !sameFromBest && remMs >= 1500 && Math.random() < (isTense ? 0.62 : 0.44));
+                const canDragAttempt = Boolean(alt && ownPieceAtAlt && !kingRookConflict && !sameFromBest && remMs >= 1500 && Math.random() < (isTense ? 0.58 : 0.40));
                 const attGen = (SimCursor._attemptGen = (SimCursor._attemptGen || 0) + 1);
                 const fireHover = (x, y) => {
                     try {
@@ -736,10 +1140,10 @@
                 };
 
                 if (canDragAttempt) {
-                    const fromPt = SimCursor.sqToClientPt(altFrom, 0.46, curStart, false);
-                    const fullToPt = SimCursor.sqToClientPt(altTo, 0.54, fromPt, false);
+                    const fromPt = SimCursor.sqToClientPt(altFrom, 0.42, curStart, false, 0.24);
+                    const fullToPt = SimCursor.sqToClientPt(altTo, 0.46, fromPt, false, 0.24);
                     if (!fromPt || !fullToPt) return;
-                    const frac = 0.44 + Math.random() * 0.46;
+                    const frac = 0.42 + Math.random() * 0.42;
                     const partPt = {
                         x: fromPt.x + (fullToPt.x - fromPt.x) * frac,
                         y: fromPt.y + (fullToPt.y - fromPt.y) * frac
@@ -747,19 +1151,19 @@
                     const att = { boardEl, fromPt, fromSq: altFrom, pressed: false, holdTimer: null, aborted: false, startedAt: performance.now() };
                     SimCursor._attempt = att;
                     const budget = Math.max(850, remMs - 260);
-                    const jit = () => Math.max(0.76, Math.min(1.32, SimCursor._logNorm(1.0, 0.16)));
-                    const preMs = Math.min(260, Math.max(105, budget * 0.22 * jit()));
-                    const outMs = Math.min(310, Math.max(125, budget * 0.26 * jit()));
-                    const holdMs = Math.min(500, Math.max(145, budget * 0.28 * jit()));
-                    const backMs = Math.min(265, Math.max(115, budget * 0.22 * jit()));
-                    const dwellMs = Math.round(Math.min(68, Math.max(16, SimCursor._logNorm(28, 0.36))));
+                    const jit = () => SimCursor._clamp(SimCursor._logNorm(1.0, 0.16), 0.76, 1.32);
+                    const preMs = SimCursor._clamp(budget * 0.22 * jit(), 105, 260);
+                    const outMs = SimCursor._clamp(budget * 0.26 * jit(), 125, 310);
+                    const holdMs = SimCursor._clamp(budget * 0.28 * jit(), 145, 500);
+                    const backMs = SimCursor._clamp(budget * 0.22 * jit(), 115, 265);
+                    const dwellMs = Math.round(SimCursor._clamp(SimCursor._logNorm(28, 0.36), 16, 68));
                     const fromSlip = {
-                        x: fromPt.x + (0.4 + Math.random() * 1.4) * SimCursor._handSide,
+                        x: fromPt.x + (0.4 + Math.random() * 1.4) * (SimCursor._handSide || 1),
                         y: fromPt.y + (0.6 + Math.random() * 1.5)
                     };
                     const putBackPt = {
-                        x: fromPt.x + Math.max(-4, Math.min(4, SimCursor._gauss() * 1.8)),
-                        y: fromPt.y + Math.max(-4, Math.min(4, SimCursor._gauss() * 1.8))
+                        x: fromPt.x + SimCursor._clamp(SimCursor._gauss() * 1.8, -4, 4),
+                        y: fromPt.y + SimCursor._clamp(SimCursor._gauss() * 1.8, -4, 4)
                     };
 
                     dispatchCurvedMouseSteps(curStart, fromPt, preMs, fireHover, () => {
@@ -793,36 +1197,32 @@
                                             () => {
                                                 if (att.pressed) {
                                                     att.pressed = false;
-                                                    dispatchBoardHoverRelease(boardEl, putBackPt, null);
-                                                    if (isCgSite()) {
-                                                        const selEl = boardEl.querySelector("square.selected");
-                                                        if (selEl && selEl.style.display !== "none" && getComputedStyle(selEl).display !== "none") {
-                                                            dispatchBoardHoverPress(boardEl, putBackPt, altFrom);
-                                                            dispatchBoardHoverRelease(boardEl, putBackPt, null);
-                                                        }
-                                                    }
+                                                    dispatchBoardHoverMove(boardEl, putBackPt, 1);
+                                                    dispatchBoardHoverRelease(boardEl, putBackPt, null, false, altFrom);
+                                                    deselectBoardSelection(boardEl, altFrom, putBackPt);
                                                 }
                                                 SimCursor.setDragging(false);
                                                 SimCursor.active = false;
                                                 if (SimCursor._attempt === att) SimCursor._attempt = null;
                                             },
-                                            () => SimCursor.abortAttempt()
+                                            () => SimCursor.abortAttempt(),
+                                            { kind: "return" }
                                         );
                                     }, holdMs);
                                 },
-                                () => SimCursor.abortAttempt()
+                                () => SimCursor.abortAttempt(),
+                                { kind: "attempt" }
                             );
                         }, dwellMs);
                     }, () => {
                         if (SimCursor._attempt === att) SimCursor._attempt = null;
                         SimCursor.setDragging(false);
                         SimCursor.active = false;
-                    });
+                    }, { kind: "attempt" });
                     return;
                 }
 
-                const sqHops = [];
-                sqHops.push(altFrom, altTo);
+                const sqHops = [altFrom, altTo];
                 if (remMs >= 1450) {
                     const replySq = (pvArr && pvArr[1] && pvArr[1].length >= 4) ? pvArr[1].slice(2, 4) : bestMove.slice(0, 2);
                     if (replySq !== altTo) sqHops.push(replySq);
@@ -836,54 +1236,45 @@
                         if (SimCursor._attempt === att) SimCursor._attempt = null;
                         return;
                     }
-                    const nextP = SimCursor.sqToClientPt(sqHops[hopIdx++], 0.65, prevP, false);
+                    const nextP = SimCursor.sqToClientPt(sqHops[hopIdx++], 0.62, prevP, false);
                     if (!nextP) {
                         if (SimCursor._attempt === att) SimCursor._attempt = null;
                         return;
                     }
                     const d = Math.hypot(nextP.x - prevP.x, nextP.y - prevP.y);
-                    const hopDur = Math.min(250, Math.max(105, 85 + d * 0.55));
+                    const hopDur = SimCursor._clamp(85 + d * 0.55, 105, 250);
                     dispatchCurvedMouseSteps(prevP, nextP, hopDur, fireHover, () => {
                         prevP = nextP;
                         if (attGen !== SimCursor._attemptGen || att.aborted || !isSimMouseOn() || state.lastSentFEN !== fen) {
                             if (SimCursor._attempt === att) SimCursor._attempt = null;
                             return;
                         }
-                        const pauseMs = Math.round(Math.min(260, Math.max(85, SimCursor._logNorm(145, 0.28))));
+                        const pauseMs = Math.round(SimCursor._clamp(SimCursor._logNorm(145, 0.28), 85, 260));
                         att.holdTimer = setTimeout(runHop, pauseMs);
                     }, () => {
                         if (SimCursor._attempt === att) SimCursor._attempt = null;
                         SimCursor.active = false;
-                    });
+                    }, { kind: "attempt" });
                 };
                 runHop();
             },
+
             ensureIdle: () => {
                 const effIdle = getEffectiveMouseSettings().mmIdleFreq || "normal";
                 if (effIdle === "off") return;
-                if (SimCursor._idleTimer || SimCursor._idleRaf || SimCursor.active || SimCursor.dragging || SimCursor._attempt || state._hoverState || state._premoveState || state._premovePlaced || state._playMoveInFlight) return;
+                if (SimCursor._idleTimer || SimCursor._idleRaf || SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState || state._premoveState || state._playMoveInFlight) return;
                 if (document.hidden || isPuzzlePage() || !isSimMouseOn() || !isActiveGameInProgress()) return;
                 if (SimCursor._preAimedFen && SimCursor._preAimedFen === state.lastSentFEN) return;
+                const perf = SimCursor.getPerfProfile();
                 const justMoved = (performance.now() - (SimCursor._lastMoveEndAt || 0)) < 900;
-                const idleScale = effIdle === "low" ? 1.85 : (effIdle === "high" ? 0.55 : 1.0);
-                const delay = (justMoved ? (280 + Math.random() * 520) : Math.max(420, Math.min(3400, SimCursor._logNorm(1450, 0.45)))) * idleScale;
+                const idleScale = (effIdle === "low" ? 1.85 : (effIdle === "high" ? 0.55 : 1.0)) * perf.idleScale;
+                const delay = (justMoved ? (280 + Math.random() * 520) : SimCursor._clamp(SimCursor._logNorm(1400, 0.45), 420, 3400)) * idleScale;
                 SimCursor._idleTimer = setTimeout(() => {
                     SimCursor._idleTimer = 0;
-                    if (SimCursor.active || SimCursor.dragging || SimCursor._attempt || document.hidden || isPuzzlePage() || !isSimMouseOn() || !isActiveGameInProgress()) return;
+                    if (SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState || document.hidden || isPuzzlePage() || !isSimMouseOn() || !isActiveGameInProgress()) return;
                     if (SimCursor._preAimedFen && SimCursor._preAimedFen === state.lastSentFEN) return;
-                    let cur = state._simMouse;
-                    if (!cur) {
-                        const bEl = getActiveBoardEl();
-                        const r = bEl?.getBoundingClientRect?.();
-                        if (!r || !r.width || !r.height) { SimCursor.ensureIdle(); return; }
-                        cur = {
-                            x: r.left + r.width * (0.38 + Math.random() * 0.28),
-                            y: r.top + r.height * (0.58 + Math.random() * 0.28),
-                            at: performance.now()
-                        };
-                        state._simMouse = cur;
-                        SimCursor.move(cur.x, cur.y, false);
-                    }
+                    const cur = SimCursor.getLivePt();
+                    SimCursor.move(cur.x, cur.y, false);
                     const target = SimCursor.pickIdleTarget(cur);
                     if (!target || Math.hypot(target.x - cur.x, target.y - cur.y) < 3) {
                         SimCursor.ensureIdle();
@@ -892,29 +1283,32 @@
                     const dx = target.x - cur.x, dy = target.y - cur.y;
                     const dist = Math.hypot(dx, dy);
                     const nx = -dy / dist, ny = dx / dist;
-                    const arc = (Math.random() - 0.5) * Math.min(24, dist * 0.22);
+                    const arc = (Math.random() - 0.5) * Math.min(28, dist * 0.24);
                     const cx = (cur.x + target.x) / 2 + nx * arc;
                     const cy = (cur.y + target.y) / 2 + ny * arc;
-                    const dur = Math.min(880, Math.max(240, 210 + dist * 2.1 + Math.random() * 180));
-                    const alpha = 0.76 + Math.random() * 0.12;
+                    const dur = SimCursor._clamp(210 + dist * 2.1 + Math.random() * 180, 240, 920);
+                    const alpha = 0.74 + Math.random() * 0.14;
                     let t0 = null, prevTs = null;
 
                     const step = (now) => {
-                        if (SimCursor.active || SimCursor.dragging || SimCursor._attempt || document.hidden || isPuzzlePage() || !isSimMouseOn() || !isActiveGameInProgress()) {
+                        if (SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState || document.hidden || isPuzzlePage() || !isSimMouseOn() || !isActiveGameInProgress()) {
                             SimCursor._idleRaf = 0;
                             return;
                         }
                         if (t0 === null) { t0 = now; prevTs = now; }
-                        const dt = now - prevTs;
+                        const dt = Math.max(1, now - prevTs);
                         prevTs = now;
                         const u = Math.min(1, (now - t0) / dur);
                         const w = Math.pow(u, alpha);
                         const s = w * w * w * (10 + w * (-15 + 6 * w));
                         const omt = 1 - s;
-                        const ou = SimCursor._stepOU(dt, 0.45, 55);
+                        const ou = SimCursor._stepOU(dt, 0.42 * perf.tremorGain, 58);
+                        const slow = perf.dualTremor ? SimCursor._stepSlowOU(dt, 0.35, 250) : { x: 0, y: 0 };
                         const env = u < 0.96 ? Math.sin(Math.PI * u) : 0;
-                        const x = omt * omt * cur.x + 2 * omt * s * cx + s * s * target.x + ou.x * env;
-                        const y = omt * omt * cur.y + 2 * omt * s * cy + s * s * target.y + ou.y * env;
+                        const x = omt * omt * cur.x + 2 * omt * s * cx + s * s * target.x + (ou.x + slow.x) * env;
+                        const y = omt * omt * cur.y + 2 * omt * s * cy + s * s * target.y + (ou.y + slow.y) * env;
+                        SimCursor._vx = (x - (state._simMouse?.x ?? x)) / dt;
+                        SimCursor._vy = (y - (state._simMouse?.y ?? y)) / dt;
                         state._simMouse = { x, y, at: now };
                         SimCursor.move(x, y, false);
                         SimCursor.emitGentleBoardMove(x, y);
@@ -922,12 +1316,15 @@
                             SimCursor._idleRaf = requestAnimationFrame(step);
                         } else {
                             SimCursor._idleRaf = 0;
+                            SimCursor._vx = 0;
+                            SimCursor._vy = 0;
                             SimCursor.ensureIdle();
                         }
                     };
                     SimCursor._idleRaf = requestAnimationFrame(step);
                 }, delay);
             },
+
             move: (x, y, isSimulated = false) => {
                 const sRoot = SimCursor.ensureLayer();
                 const el = state.ui?.simCursor;
@@ -944,7 +1341,9 @@
                 el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
                 const now = performance.now();
                 if (isSimulated) {
-                    if ((now - SimCursor._lastTrailAt) >= 12) {
+                    const perf = SimCursor.getPerfProfile();
+                    const minGap = perf.tier === "low" ? 26 : (perf.tier === "high" ? 9 : 13);
+                    if ((now - SimCursor._lastTrailAt) >= minGap) {
                         SimCursor._lastTrailAt = now;
                         if (typeof MouseMods !== "undefined") MouseMods.spawnTrail(sRoot, x, y);
                     }
@@ -952,34 +1351,38 @@
                     MouseMods._lastTrailPt = null;
                 }
             },
-            coastFrom: (pt, dirX, dirY) => {
+
+            coastFrom: (pt, dirX, dirY, speedHint = 1.0) => {
                 SimCursor.cancelCoast();
                 SimCursor.cancelIdle();
                 SimCursor._lastMoveEndAt = performance.now();
+                SimCursor._sessionMoveCount = (SimCursor._sessionMoveCount || 0) + 1;
                 SimCursor._preAimedFen = "";
                 if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y) || document.hidden || isPuzzlePage() || !isSimMouseOn()) return;
                 const len = Math.hypot(dirX || 0, dirY || 0) || 1;
                 const ux = (dirX || 0) / len, uy = (dirY || 0) / len;
                 const px = -uy, py = ux;
-                const driftMag = Math.min(24, Math.max(4, SimCursor._logNorm(11, 0.38)));
-                const sideMag = SimCursor._gauss() * 4.5 + SimCursor._handSide * 2.5;
-                const endX = Math.max(8, Math.min(window.innerWidth - 8, pt.x + ux * driftMag + px * sideMag));
-                const endY = Math.max(8, Math.min(window.innerHeight - 8, pt.y + uy * driftMag + py * sideMag));
-                const dur = 75 + Math.random() * 85;
+                const driftMag = SimCursor._clamp(SimCursor._logNorm(12 * SimCursor._clamp(speedHint, 0.5, 1.8), 0.36), 4, 28);
+                const sideMag = SimCursor._gauss() * 4.5 + (SimCursor._handSide || 1) * 2.4;
+                const endX = SimCursor._clamp(pt.x + ux * driftMag + px * sideMag, 8, (window.innerWidth || 1280) - 8);
+                const endY = SimCursor._clamp(pt.y + uy * driftMag + py * sideMag, 8, (window.innerHeight || 720) - 8);
+                const dur = 75 + Math.random() * 95;
                 let t0 = null, prevTs = null;
                 const step = (ts) => {
-                    if (SimCursor.active || isPuzzlePage() || !isSimMouseOn()) { SimCursor._coastRaf = 0; return; }
+                    if (SimCursor.active || SimCursor._activeMark || state._hoverState || isPuzzlePage() || !isSimMouseOn()) { SimCursor._coastRaf = 0; return; }
                     const now = Number.isFinite(ts) ? ts : performance.now();
                     if (t0 === null) { t0 = now; prevTs = now; }
-                    const dt = now - prevTs;
+                    const dt = Math.max(1, now - prevTs);
                     prevTs = now;
-                    const u = Math.max(0, Math.min(1, (now - t0) / dur));
+                    const u = SimCursor._clamp((now - t0) / dur, 0, 1);
                     const ease = 1 - Math.pow(1 - u, 3.2);
                     const ou = SimCursor._stepOU(dt, 0.35, 50);
                     const fade = 1 - u;
                     const x = pt.x + (endX - pt.x) * ease + ou.x * fade;
                     const y = pt.y + (endY - pt.y) * ease + ou.y * fade;
                     if (Number.isFinite(x) && Number.isFinite(y)) {
+                        SimCursor._vx = (x - (state._simMouse?.x ?? x)) / dt;
+                        SimCursor._vy = (y - (state._simMouse?.y ?? y)) / dt;
                         state._simMouse = { x, y, at: now };
                         SimCursor.move(x, y, false);
                         SimCursor.emitGentleBoardMove(x, y);
@@ -987,11 +1390,14 @@
                     if (u < 1) SimCursor._coastRaf = requestAnimationFrame(step);
                     else {
                         SimCursor._coastRaf = 0;
+                        SimCursor._vx = 0;
+                        SimCursor._vy = 0;
                         SimCursor.ensureIdle();
                     }
                 };
                 SimCursor._coastRaf = requestAnimationFrame(step);
             },
+
             setDragging: (dragging) => {
                 SimCursor.dragging = Boolean(dragging);
                 if (typeof MouseMods !== "undefined") {
@@ -1002,7 +1408,9 @@
                 if (!el) return;
                 el.classList.toggle("dragging", SimCursor.dragging);
             },
+
             hide: () => {
+                SimCursor.abortMarkings();
                 SimCursor.abortAttempt();
                 SimCursor._moveGen = (SimCursor._moveGen || 0) + 1;
                 SimCursor._preAimGen = (SimCursor._preAimGen || 0) + 1;
@@ -1012,10 +1420,12 @@
                 SimCursor.cancelCoast();
                 SimCursor.cancelIdle();
                 SimCursor.dragging = false;
+                SimCursor._vx = 0;
+                SimCursor._vy = 0;
                 if (typeof MouseMods !== "undefined") MouseMods._lastTrailPt = null;
                 const el = state.ui?.simCursor;
                 if (el) {
-                    el.classList.remove("dragging");
+                    el.classList.remove("dragging", "marking");
                     el.style.display = "none";
                 }
                 if (state._simCursorShadow) {

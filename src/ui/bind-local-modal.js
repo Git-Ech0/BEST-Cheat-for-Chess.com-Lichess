@@ -2,6 +2,7 @@ const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
 const { saveSetting, saveModelSetting, loadModelSettings } = require("../core/storage.js");
 const { ChessMini } = require("../chess/chess-mini.js");
+const { SimCursor } = require("../visuals/sim-cursor.js");
 const { GradeVisual } = require("../visuals/grade-promo-visuals.js");
 const { DefenseVisual } = require("../visuals/tactical-overlays.js");
 const { PV, MultiBest } = require("../visuals/pv-multibest.js");
@@ -31,6 +32,8 @@ function checkPerfPresetDeviation(changedKey) {
             settings.showPVArrows ||
             settings.pieceDefenseDisplay !== "off" ||
             settings.autoPremove ||
+            settings.simThinkMarkings ||
+            settings.simCuriosity ||
             !settings.autoTimeMgmt
         );
     } else if (cur === "standard") {
@@ -187,7 +190,11 @@ function bindLocalModal(shadow) {
             saveSetting("showPinOverlays", false);
             saveSetting("pieceDefenseDisplay", "off");
             saveSetting("autoPremove", false);
+            saveSetting("simThinkMarkings", false);
+            saveSetting("simCuriosity", false);
             saveSetting("autoTimeMgmt", true);
+            SimCursor.abortMarkings();
+            SimCursor.clearThinkMarkings();
             cancelOppTurnPrecompute();
             cancelHoverMove();
             PV.clear();

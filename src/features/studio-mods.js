@@ -434,8 +434,9 @@ const MouseMods = {
         const sx = prev ? prev.x : x;
         const sy = prev ? prev.y : y;
         const dist = Math.hypot(x - sx, y - sy);
-        const stepPx = style === "ribbon" ? Math.max(2, w * 0.55) : (style === "sparks" ? Math.max(5, w * 1.4) : Math.max(6, w * 1.8));
-        const count = prev ? Math.min(8, Math.max(1, Math.floor(dist / stepPx))) : 1;
+        const perfScale = (settings.localPerfPreset === "low") ? 1.7 : (settings.localPerfPreset === "high" ? 0.85 : 1.0);
+        const stepPx = (style === "ribbon" ? Math.max(2, w * 0.55) : (style === "sparks" ? Math.max(5, w * 1.4) : Math.max(6, w * 1.8))) * perfScale;
+        const count = prev ? Math.min(settings.localPerfPreset === "low" ? 4 : 8, Math.max(1, Math.floor(dist / stepPx))) : 1;
 
         for (let i = 1; i <= count; i++) {
             const t = i / count;

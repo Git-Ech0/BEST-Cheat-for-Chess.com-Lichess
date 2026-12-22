@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.7.7 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v17.8.0 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -2004,30 +2004,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         <label><span data-i18n="searchDepth">Search Depth</span> <span style="color:var(--bot-t-sec); font-size:11px;">(max <span id="lblMaxDepth">25</span>)</span></label>
                         <input type="number" id="inpDepth" min="1" max="25" value="${settings.depth}">
                     </div>
-                    <div id="rowHumanSubWrap" class="human-sub-wrap game-only-ctrl" style="display:flex;">
-                        <label class="switch-row" data-i18n-title="humanMode">
-                            <span data-i18n="humanMode">Humanized Mode</span>
-                            <input type="checkbox" id="chkHumanMode" ${settings.humanMode ? "checked" : ""}>
-                            <span class="switch-pill"></span>
-                        </label>
-                        <div class="row" id="rowHumanPreset" style="display:${settings.humanMode ? "flex" : "none"};" data-i18n-title="humanPreset">
-                            <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="humanProfile">Human Profile</label>
-                            <select id="selHumanPreset" style="width:142px; font-size:11.5px;">
-                                <option value="beginner" ${settings.humanPreset==="beginner"?"selected":""}>Beginner (~600)</option>
-                                <option value="novice" ${settings.humanPreset==="novice"?"selected":""}>Novice (~950)</option>
-                                <option value="casual" ${settings.humanPreset==="casual"?"selected":""}>Casual (~1250)</option>
-                                <option value="intermediate" ${settings.humanPreset==="intermediate"?"selected":""}>Intermediate (~1500)</option>
-                                <option value="club" ${settings.humanPreset==="club"?"selected":""}>Club (~1750)</option>
-                                <option value="expert" ${settings.humanPreset==="expert"?"selected":""}>Expert (~2050)</option>
-                                <option value="master" ${settings.humanPreset==="master"?"selected":""}>Master (~2350)</option>
-                                <option value="tal" ${settings.humanPreset==="tal"?"selected":""}>Tal (Sac Attack)</option>
-                                <option value="hikaru" ${settings.humanPreset==="hikaru"?"selected":""}>Hikaru (Blitz GM)</option>
-                                <option value="gm" ${settings.humanPreset==="gm"?"selected":""}>GM (~2650)</option>
-                                <option value="stealth" ${settings.humanPreset==="stealth"?"selected":""}>Stealth (Max Win)</option>
-                            </select>
-                        </div>
-                        <div id="lblHumanNote" style="display:none; font-size:10.5px; color:#58a6ff; text-align:right;"></div>
-                    </div>
                     <div id="lblDepthNote" class="game-only-ctrl" style="display:none; font-size:10.5px; color:#d29922; text-align:right;"></div>
                     <label class="switch-row game-only-ctrl" id="rowOpeningBook" data-i18n-title="openingBook">
                         <span data-i18n="openingBook">Opening Book (Varied)</span>
@@ -2420,8 +2396,32 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <label data-i18n="manualMoveKey">Manual Move Key</label>
                             <button id="btnMoveKeybind" style="width:90px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.moveKeybind || "None"}</button>
                         </div>
+                        <div id="rowHumanSubWrap" class="human-sub-wrap game-only-ctrl" style="display:flex;">
+                            <label class="switch-row" data-i18n-title="humanMode">
+                                <span data-i18n="humanMode">Human Timing</span>
+                                <input type="checkbox" id="chkHumanMode" ${settings.humanMode ? "checked" : ""}>
+                                <span class="switch-pill"></span>
+                            </label>
+                            <div class="row" id="rowHumanPreset" style="display:${settings.humanMode ? "flex" : "none"};" data-i18n-title="humanPreset">
+                                <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="humanProfile">Human Profile</label>
+                                <select id="selHumanPreset" style="width:142px; font-size:11.5px;">
+                                    <option value="beginner" ${settings.humanPreset==="beginner"?"selected":""}>Beginner (~600)</option>
+                                    <option value="novice" ${settings.humanPreset==="novice"?"selected":""}>Novice (~950)</option>
+                                    <option value="casual" ${settings.humanPreset==="casual"?"selected":""}>Casual (~1250)</option>
+                                    <option value="intermediate" ${settings.humanPreset==="intermediate"?"selected":""}>Intermediate (~1500)</option>
+                                    <option value="club" ${settings.humanPreset==="club"?"selected":""}>Club (~1750)</option>
+                                    <option value="expert" ${settings.humanPreset==="expert"?"selected":""}>Expert (~2050)</option>
+                                    <option value="master" ${settings.humanPreset==="master"?"selected":""}>Master (~2350)</option>
+                                    <option value="tal" ${settings.humanPreset==="tal"?"selected":""}>Tal (Sac Attack)</option>
+                                    <option value="hikaru" ${settings.humanPreset==="hikaru"?"selected":""}>Hikaru (Blitz GM)</option>
+                                    <option value="gm" ${settings.humanPreset==="gm"?"selected":""}>GM (~2650)</option>
+                                    <option value="stealth" ${settings.humanPreset==="stealth"?"selected":""}>Stealth (Max Win)</option>
+                                </select>
+                            </div>
+                            <div id="lblHumanNote" style="display:none; font-size:10.5px; color:#58a6ff; text-align:right;"></div>
+                        </div>
                         <label class="switch-row game-only-ctrl" id="rowAutoTime" data-i18n-title="autoTime">
-                            <span data-i18n="autoTime">Human Timing</span>
+                            <span data-i18n="autoTime">Clock Pacing</span>
                             <input type="checkbox" id="chkAutoTime" ${settings.autoTimeMgmt ? "checked" : ""}>
                             <span class="switch-pill"></span>
                         </label>
@@ -5585,6 +5585,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { state, settings } = require("core/state.js");
         const { saveSetting, saveModelSetting, loadModelSettings } = require("core/storage.js");
         const { ChessMini } = require("chess/chess-mini.js");
+        const { SimCursor } = require("visuals/sim-cursor.js");
         const { GradeVisual } = require("visuals/grade-promo-visuals.js");
         const { DefenseVisual } = require("visuals/tactical-overlays.js");
         const { PV, MultiBest } = require("visuals/pv-multibest.js");
@@ -5614,6 +5615,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     settings.showPVArrows ||
                     settings.pieceDefenseDisplay !== "off" ||
                     settings.autoPremove ||
+                    settings.simThinkMarkings ||
+                    settings.simCuriosity ||
                     !settings.autoTimeMgmt
                 );
             } else if (cur === "standard") {
@@ -5770,7 +5773,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     saveSetting("showPinOverlays", false);
                     saveSetting("pieceDefenseDisplay", "off");
                     saveSetting("autoPremove", false);
+                    saveSetting("simThinkMarkings", false);
+                    saveSetting("simCuriosity", false);
                     saveSetting("autoTimeMgmt", true);
+                    SimCursor.abortMarkings();
+                    SimCursor.clearThinkMarkings();
                     cancelOppTurnPrecompute();
                     cancelHoverMove();
                     PV.clear();
@@ -6983,6 +6990,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { scheduleEnforceBounds, updateUI } = require("ui/update-ui.js");
         const { t, renderLangList } = require("i18n/index.js");
         const { bindUnifiedDrag, bindSettingControl: bind } = require("ui/bind-helpers.js");
+        const { checkPerfPresetDeviation } = require("ui/bind-local-modal.js");
 
         function bindMainControls(shadow) {
             // MODE SWITCHER
@@ -7052,6 +7060,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state._hoverDropScheduled = false;
                 state._hoverDropScheduledAt = 0;
                 SimCursor._moveGen = (SimCursor._moveGen || 0) + 1;
+                SimCursor.abortMarkings();
                 SimCursor.abortAttempt();
                 cancelHoverMove();
                 SimCursor.active = false;
@@ -7351,7 +7360,21 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             bind(state.ui.chkMove, "autoMove", "chk");
             bind(state.ui.chkSimulateMouse, "simulateMouse", "chk");
             bind(state.ui.chkSimMarkings, "simThinkMarkings", "chk");
+            if (state.ui.chkSimMarkings) {
+                state.ui.chkSimMarkings.addEventListener("change", (e) => {
+                    if (!e.target.checked) {
+                        SimCursor.abortMarkings();
+                        SimCursor.clearThinkMarkings();
+                    }
+                    checkPerfPresetDeviation("simThinkMarkings");
+                });
+            }
             bind(state.ui.chkSimCuriosity, "simCuriosity", "chk");
+            if (state.ui.chkSimCuriosity) {
+                state.ui.chkSimCuriosity.addEventListener("change", () => {
+                    checkPerfPresetDeviation("simCuriosity");
+                });
+            }
             bind(state.ui.chkPremove, "autoPremove", "chk");
             bind(state.ui.chkPremoveScrambleOnly, "premoveScrambleOnly", "chk");
             bind(state.ui.chkPlayInsufDraw, "playInsufficientDraw", "chk");
@@ -7383,15 +7406,17 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (state.ui.chkMove) {
                 state.ui.chkMove.addEventListener("change", (e) => {
                     if (state.ui.rowSimulateMouse) state.ui.rowSimulateMouse.style.display = e.target.checked ? "flex" : "none";
+                    if (state.ui.rowSimMouseOpts) state.ui.rowSimMouseOpts.style.display = (e.target.checked && settings.simulateMouse) ? "flex" : "none";
                     if (!e.target.checked) {
                         state._siteMouseDown = false;
                         cancelOppTurnPrecompute();
+                        SimCursor.abortMarkings();
                         cancelHoverMove();
                         SimCursor.hide();
                     } else if (isSimMouseOn()) {
                         if (!isSilentOn() && !isOverlayHidden("arrows")) {
-                            const pt = state._simMouse || state._lastMouse;
-                            if (pt) SimCursor.move(pt.x, pt.y, false);
+                            const pt = SimCursor.getLivePt();
+                            SimCursor.move(pt.x, pt.y, false);
                         }
                         if (isActiveGameInProgress() && !document.hidden && !state._uiDragging) {
                             SimCursor.ensureIdle();
@@ -7401,14 +7426,16 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             }
             if (state.ui.chkSimulateMouse) {
                 state.ui.chkSimulateMouse.addEventListener("change", (e) => {
+                    if (state.ui.rowSimMouseOpts) state.ui.rowSimMouseOpts.style.display = (settings.autoMove && e.target.checked) ? "flex" : "none";
                     if (!e.target.checked) {
                         state._siteMouseDown = false;
+                        SimCursor.abortMarkings();
                         SimCursor.abortAttempt();
                         cancelHoverMove();
                         SimCursor.hide();
                     } else if (isSimMouseOn()) {
                         if (!isSilentOn() && !isOverlayHidden("arrows")) {
-                            const pt = state._simMouse || state._lastMouse || { x: Math.round(window.innerWidth * 0.5), y: Math.round(window.innerHeight * 0.5) };
+                            const pt = SimCursor.getLivePt();
                             SimCursor.move(pt.x, pt.y, false);
                         }
                         if (isActiveGameInProgress() && !document.hidden && !state._uiDragging) {
