@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.8.3 — 12-main.js
+// BEST Cheat for Chess.com & Lichess v17.8.4 — 12-main.js
 // Main Tick Loop, Input Capture, Live Presence & Bootstrap Entrypoint
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -11,6 +11,7 @@
 
     // --- module: main/tick-loop.js ---
     __BC.define("main/tick-loop.js", function (module, exports, require) {
+        const { RT } = require("core/runtime.js");
         const { state, settings } = require("core/state.js");
         const { CONFIG, sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, isMultiplayerPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, isEvalBarOn, unwrapBoardEl, isVisibleDomEl, getActiveGame, isBoardFlipped } = require("core/config.js");
         const { _wsState } = require("hooks/ws-capture.js");
@@ -35,9 +36,9 @@
         const { analyze, getScrambleConfig, isUserTurn, triggerAutoMove } = require("analysis/dispatch.js");
         const { getLichessPuzzleSolutionObj } = require("puzzles/solution-reader.js");
         const { readPuzzleBattleMetrics } = require("puzzles/puzzle-pace.js");
-        const { getActiveBoardEl, deselectBoardSelection, cancelHoverMove, acceptHoverMove, completeHoverDrop, isStartPosFen, hasActivePremove } = require("automation/hover-premove.js");
+        const { getActiveBoardEl, deselectBoardSelection, cancelHoverMove, acceptHoverMove, completeHoverDrop, isStartPosFen, isPremoveBlockingTurn, hasActivePremove, watchCcPromoChoice, dismissStaleCcPromo } = require("automation/hover-premove.js");
         const { cancelOppTurnPrecompute, scheduleOppTurnPrecompute } = require("automation/precompute.js");
-        const { playMove } = require("automation/move-executor.js");
+        const { playCgDomClickMove, playCcDomClickMove, playMove } = require("automation/move-executor.js");
         const { checkAutoQueue, toggleAutoQueue } = require("automation/auto-queue.js");
         const { finishFenTransition, getCcDomMoveInfo, checkAutoAbortLowGames, checkAutoDraw } = require("automation/game-transitions.js");
         const { triggerStartupAnimation, applyMenuPosition } = require("ui/theme.js");
@@ -153,6 +154,9 @@
                 state._startPosPlayAt = 0;
                 state._lastPlayMoveAt = 0;
                 state._premoveGraceUntil = 0;
+                state._wsMovePending = null;
+                state._ccMovePending = null;
+                state._siteMouseDown = false;
 
                 state._lastHoverPly = -10;
                 state._hoverDropScheduled = false;
@@ -745,6 +749,11 @@
                         if (SimCursor._attempt && (document.hidden || (nowMs - (SimCursor._attempt.startedAt || nowMs)) > 2600)) {
                             SimCursor.abortAttempt();
                         }
+                        if (document.hidden) {
+                            if (state._siteMouseDown) state._siteMouseDown = false;
+                            if (SimCursor._activeMark) SimCursor.abortMarkings();
+                            if (RT.syntheticRightDrag) RT.syntheticRightDrag = false;
+                        }
                         if (SimCursor.active && (document.hidden || (SimCursor._activeSince && (nowMs - SimCursor._activeSince) > 3500))) {
                             SimCursor.active = false;
                             SimCursor.setDragging(false);
@@ -813,7 +822,7 @@
                         } else if (!isTurn) {
                             state._lowClockSoundPlayed = false;
                         }
-                        if (SimCursor._activeMark && (!isSimMouseOn() || !isTurn || state.isBrowsingHistory || nowMs >= (state.moveTargetTime || 0) - 240)) {
+                        if (SimCursor._activeMark && (document.hidden || !isSimMouseOn() || !isTurn || state.isBrowsingHistory || nowMs >= (state.moveTargetTime || 0) - 240)) {
                             SimCursor.abortMarkings();
                         }
                         if (!isTurn || nowMs >= (state._premoveGraceUntil || 0)) {
@@ -875,9 +884,34 @@
                             ? Boolean(state.board && (state.board.querySelector("piece") || document.querySelector(".round__app__board cg-board piece")) && state.board.getBoundingClientRect().width > 0)
                             : Boolean(state.board && state.board.getBoundingClientRect().width > 0);
 
+                        if (state._wsMovePending) {
+                            const wp = state._wsMovePending;
+                            const boardKeyNow = clean.split(" ")[0];
+                            if (!isTurn || state.isBrowsingHistory || isPremoveBlockingTurn() || !wp.preFen || boardKeyNow !== wp.preFen.split(" ")[0]) {
+                                state._wsMovePending = null;
+                            } else if ((nowMs - wp.at) >= 650) {
+                                state._wsMovePending = null;
+                                playCgDomClickMove(wp.uci, false);
+                            }
+                        }
+                        if (state._ccMovePending) {
+                            const cp = state._ccMovePending;
+                            const boardKeyNow = clean.split(" ")[0];
+                            if (!isTurn || state.isBrowsingHistory || isPremoveBlockingTurn() || !cp.preFen || boardKeyNow !== cp.preFen.split(" ")[0]) {
+                                state._ccMovePending = null;
+                            } else if ((nowMs - cp.at) >= 320) {
+                                state._ccMovePending = null;
+                                if (PromoVisual.findContainers().length > 0) {
+                                    if (cp.uci.length > 4) watchCcPromoChoice(cp.uci);
+                                    else dismissStaleCcPromo();
+                                } else {
+                                    playCcDomClickMove(cp.uci);
+                                }
+                            }
+                        }
                         if (
                             isTurn && !state.isBrowsingHistory && !pmGraceActive && !activePmOnBoard && !startPosLocked && !state._hoverState && !state._playMoveInFlight && !state.isThinking &&
-                            state.currentBestMove && state.lastSentFEN && clean.split(" ")[0] !== state.lastSentFEN.split(" ")[0]
+                            state.currentBestMove && (!state.lastSentFEN || clean.split(" ")[0] !== state.lastSentFEN.split(" ")[0])
                         ) {
                             state.currentBestMove = null;
                             state.lastSanitizedBoardFEN = "";
@@ -885,14 +919,26 @@
                         if (
                             isTurn && !state.isBrowsingHistory && settings.autoRun && !pmGraceActive && !activePmOnBoard && !startPosLocked && !state._hoverState &&
                             !state._playMoveInFlight && !state.isThinking && !state.currentBestMove &&
-                            (nowMs - (state._lastPlayMoveAt || 0)) >= (state.searchTrace?.isScramble ? 320 : 1500) &&
+                            (nowMs - (state._lastPlayMoveAt || 0)) >= (state.searchTrace?.isScramble ? 320 : (document.hidden ? 900 : 1500)) &&
                             clean === state.lastSanitizedBoardFEN &&
                             !(settings.engineMode === "local" && (state.engineLoadingInProgress || state.engineStatus === "loading" || state.engineStatus === "error"))
                         ) {
                             if (!state._turnIdleSince) state._turnIdleSince = nowMs;
-                            const idleLim = state.searchTrace?.isScramble ? 180 : 950;
+                            const idleLim = (state.searchTrace?.isScramble || document.hidden) ? 200 : 950;
                             if ((nowMs - state._turnIdleSince) >= idleLim) {
                                 state._turnIdleSince = 0;
+                                if (document.hidden) {
+                                    state._siteMouseDown = false;
+                                    state._premovePending = null;
+                                    state._pendingFenceToken = 0;
+                                    state._pendingFenceAt = 0;
+                                    state._fenceReadyPending = 0;
+                                    state._pendingLocalDispatch = null;
+                                    if (state.isLocalSearching && state.localEngine) {
+                                        try { state.localEngine.postMessage("stop"); } catch (_) {}
+                                        state.isLocalSearching = false;
+                                    }
+                                }
                                 state.lastSanitizedBoardFEN = "";
                             }
                         } else {
@@ -952,7 +998,7 @@
                             !pmGraceActive && !activePmOnBoard && !startPosLocked && isAutoMoveOn() && isTurn && !state.isBrowsingHistory && !state.isThinking && !state._hoverState &&
                             !state._playMoveInFlight && state.currentBestMove && state.lastSentFEN &&
                             clean.split(" ")[0] === state.lastSentFEN.split(" ")[0] &&
-                            nowMs >= (state.moveTargetTime || 0)
+                            (!Number.isFinite(state.moveTargetTime) || nowMs >= state.moveTargetTime)
                         );
                         const boardReadyForPlay = (needAnalyzeNow || needPlayNow) ? checkBoardReady() : false;
                         if (needAnalyzeNow && boardReadyForPlay) analyze(settings.depth);
@@ -1541,14 +1587,15 @@
                         state._hoverDropScheduled = false;
                         state._hoverDropScheduledAt = 0;
                     }
+                    if (document.hidden) state._siteMouseDown = false;
                     try { tickWorker.postMessage(Boolean(document.hidden)); } catch (_) {}
-                    if (!document.hidden) {
-                        try { mainLoop(); } catch (_) {}
-                    }
+                    try { mainLoop(); } catch (_) {}
                 };
                 document.addEventListener("visibilitychange", syncTickWorker);
                 syncTickWorker();
-            } catch (_) {}
+            } catch (err) {
+                try { console.warn("[BestChess] Background tick worker unavailable; tab throttling may slow automation:", err?.message || err); } catch (_) {}
+            }
         }
 
         Object.assign(exports, { boot });

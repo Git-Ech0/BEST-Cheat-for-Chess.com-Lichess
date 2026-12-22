@@ -101,6 +101,8 @@ function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, tim
         state._autoMoveTimerId = null;
     }
     state._playMoveInFlight = 0;
+    state._wsMovePending = null;
+    state._ccMovePending = null;
     state._turnIdleSince = 0;
     state._hoverDropScheduled = false;
     state._hoverDropScheduledAt = 0;
@@ -113,6 +115,11 @@ function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, tim
     SimCursor.setDragging(false);
     state.isThinking = false;
     state._pzSearchGen = (state._pzSearchGen || 0) + 1;
+    if (state._pendingFenceToken) {
+        state._pendingFenceToken = 0;
+        state._pendingFenceAt = 0;
+        state._pendingLocalDispatch = null;
+    }
     if (state.isLocalSearching && state.localEngine) {
         try { state.localEngine.postMessage("stop"); } catch (_) {}
         if (state._searchCapTimer) { clearTimeout(state._searchCapTimer); state._searchCapTimer = null; state._searchCapDeadline = 0; }

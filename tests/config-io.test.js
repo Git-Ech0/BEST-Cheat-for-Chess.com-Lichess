@@ -22,18 +22,66 @@ const {
 } = require("../src/core/storage.js");
 const { drawOutline } = require("../src/visuals/pv-multibest.js");
 
-test("exportConfigPayload excludes openingPlayerStats and captures settings + modelSettings", () => {
+test("exportConfigPayload captures settings, openingToggles, openingPlayerStats, all models, and cc/cg siteLayout", () => {
   settings.depth = 21;
   settings.highlightColor = "#ff3366";
-  settings.openingPlayerStats = { huge: true };
+  settings.openingToggles = { italian: { w: true, b: false } };
+  settings.openingPlayerStats = {
+    user: "Magnus",
+    site: "lichess",
+    totalW: 10,
+    totalB: 12,
+    scannedGames: 22,
+    byId: { italian: { wCount: 4, bCount: 2, wPct: 40, bPct: 16.7 } }
+  };
+  gmStore.set("bot_cc_panelW_double", "620px");
+  gmStore.set("bot_cg_isMini", true);
 
   const payload = exportConfigPayload();
   assert.equal(payload.app, "best-cheat-for-chess-lichess");
-  assert.equal(payload.format, 1);
+  assert.equal(payload.format, 2);
   assert.equal(payload.settings.depth, 21);
   assert.equal(payload.settings.highlightColor, "#ff3366");
-  assert.equal("openingPlayerStats" in payload.settings, false);
+  assert.deepEqual(payload.settings.openingToggles, { italian: { w: true, b: false } });
+  assert.equal(payload.settings.openingPlayerStats.user, "Magnus");
   assert.equal(typeof payload.modelSettings.sf19_lite.localHashMB, "number");
+  assert.equal(payload.siteLayout.cc.panelW_double, "620px");
+  assert.equal(payload.siteLayout.cg.isMini, true);
+});
+
+test("parseImportedConfig preserves {w, b} openingToggles, sanitizes CSS colors, and round-trips siteLayout", () => {
+  gmStore.clear();
+  lsStore.clear();
+  const raw = JSON.stringify({
+    format: 2,
+    settings: {
+      themeBg: "url(javascript:alert(1))",
+      highlightColor: "#00ffcc",
+      openingToggles: { sicilian_najdorf: { w: false, b: true }, bad: { w: true } },
+      openingPlayerStats: { user: "Test", site: "chesscom", totalW: 2, totalB: 1, scannedGames: 3, byId: { sicilian_najdorf: { wCount: 0, bCount: 1, wPct: 0, bPct: 100 } } }
+    },
+    siteLayout: {
+      cc: { menuPosition: "bottom-left", panelW_double: "700px", tallyW: "310px" },
+      cg: { menuPosition: "custom", pX: 40, pY: 80, isMini: true }
+    }
+  });
+  const parsed = parseImportedConfig(raw);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.settings.themeBg, DEFAULT_SETTINGS.themeBg);
+  assert.equal(parsed.settings.highlightColor, "#00ffcc");
+  assert.deepEqual(parsed.settings.openingToggles.sicilian_najdorf, { w: false, b: true });
+  assert.equal(parsed.settings.openingPlayerStats.user, "Test");
+  assert.equal(parsed.siteLayout.cc.menuPosition, "bottom-left");
+  assert.equal(parsed.siteLayout.cg.pX, 40);
+
+  const diffs = diffImportedConfig(parsed);
+  assert.ok(diffs.some((d) => d.scope === "general" && d.key === "openingToggles"));
+  assert.ok(diffs.some((d) => d.scope === "layout" && d.site === "cc" && d.key === "panelW_double"));
+
+  applyImportedConfig(parsed);
+  assert.deepEqual(settings.openingToggles.sicilian_najdorf, { w: false, b: true });
+  assert.equal(gmStore.get("bot_cc_panelW_double"), "700px");
+  assert.equal(gmStore.get("bot_cg_isMini"), true);
 });
 
 test("parseImportedConfig handles partial/flat configs, ignores unsafe keys, and clamps values", () => {

@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.8.3 — 10-puzzles-automation.js
+// BEST Cheat for Chess.com & Lichess v17.8.4 — 10-puzzles-automation.js
 // Puzzle Solvers, Hover/Premove, Opp-Turn Precompute, Move Execution & Auto-Queue
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -3419,14 +3419,8 @@
                         sfDbg("WS_SEND_MOVE", { uci, ack: _wsState.ack, wsUrl: _wsState.liveWs.url });
                         try {
                             _wsState.liveWs.send(JSON.stringify({ t: "move", d: { u: uci, a: _wsState.ack } }));
-                            // Safety fallback if WS silently drops or rejects the move
-                            setTimeout(() => {
-                                if (isPremoveBlockingTurn() || state.isBrowsingHistory) return;
-                                const nowRaw = getRawBoardFEN();
-                                if (nowRaw && preFen && sanitizeFEN(nowRaw).split(" ")[0] === preFen.split(" ")[0] && isUserTurn(getActiveGame())) {
-                                    playCgDomClickMove(uci, false);
-                                }
-                            }, 650);
+                            // Retry via unthrottled mainLoop/tickWorker so background-tab setTimeout throttling never drops fallback.
+                            state._wsMovePending = { uci, preFen, at: performance.now() };
                         } catch (_) {
                             if (!isPremoveBlockingTurn()) playCgDomClickMove(uci, false);
                         }
@@ -3651,17 +3645,8 @@
                         if (!playCcDomClickMove(promoUci)) state.lastSanitizedBoardFEN = "";
                     }
                     if (!isStartPosFen(preFen)) {
-                        setTimeout(() => {
-                            if (isPremoveBlockingTurn() || state.isBrowsingHistory) return;
-                            const nowRaw = getRawBoardFEN();
-                            if (nowRaw && preFen && sanitizeFEN(nowRaw).split(" ")[0] === preFen.split(" ")[0] && isUserTurn(getActiveGame())) {
-                                if (PromoVisual.findContainers().length > 0) {
-                                    if (payload.promotion) { watchCcPromoChoice(promoUci); return; }
-                                    dismissStaleCcPromo();
-                                }
-                                playCcDomClickMove(promoUci);
-                            }
-                        }, 320);
+                        // Retry via unthrottled mainLoop/tickWorker so background-tab setTimeout throttling never drops fallback.
+                        state._ccMovePending = { uci: promoUci, preFen, at: performance.now() };
                     }
                     return;
                 } else {
@@ -4416,6 +4401,8 @@
                 state._autoMoveTimerId = null;
             }
             state._playMoveInFlight = 0;
+            state._wsMovePending = null;
+            state._ccMovePending = null;
             state._turnIdleSince = 0;
             state._hoverDropScheduled = false;
             state._hoverDropScheduledAt = 0;
@@ -4428,6 +4415,11 @@
             SimCursor.setDragging(false);
             state.isThinking = false;
             state._pzSearchGen = (state._pzSearchGen || 0) + 1;
+            if (state._pendingFenceToken) {
+                state._pendingFenceToken = 0;
+                state._pendingFenceAt = 0;
+                state._pendingLocalDispatch = null;
+            }
             if (state.isLocalSearching && state.localEngine) {
                 try { state.localEngine.postMessage("stop"); } catch (_) {}
                 if (state._searchCapTimer) { clearTimeout(state._searchCapTimer); state._searchCapTimer = null; state._searchCapDeadline = 0; }

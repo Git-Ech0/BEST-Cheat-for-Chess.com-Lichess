@@ -1137,6 +1137,7 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
 
             <div class="vis-card" id="sectConfigIO">
                 <div class="vis-card-title"><span>Config Backup</span></div>
+                <div style="font-size:10px; color:var(--bot-t-sec); line-height:1.3;">Exports every setting, all 13 engine models, opening repertoire &amp; site layouts.</div>
                 <div style="display:flex; gap:6px;">
                     <button type="button" id="btnConfigExport" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;">Download Config</button>
                     <button type="button" id="btnConfigImport" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;">Upload Config</button>
@@ -1294,23 +1295,9 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
     </div>
 </div>
 
-<!-- Config Import Preview Modal -->
+<!-- Config Preview Studio Modal -->
 <div id="configPreviewModalOv" class="modal-overlay" style="z-index:10006;">
-    <div id="configPreviewModal" class="modal-window">
-        <div class="modal-header">
-            <h3>Preview Config Changes</h3>
-            <button type="button" id="configPreviewClose" class="modal-close-btn">×</button>
-        </div>
-        <div class="modal-body" style="gap:8px;">
-            <div id="cfgPreviewMeta" style="font-size:11px; color:var(--bot-t-sec); line-height:1.35;"></div>
-            <input type="text" id="inpCfgPreviewFilter" placeholder="Filter settings..." style="width:100%; height:28px; font-size:11.5px; box-sizing:border-box;">
-            <div id="cfgPreviewList" class="cfg-diff-list"></div>
-            <div style="display:flex; gap:8px; justify-content:flex-end; padding-top:4px; border-top:1px solid var(--bot-b);">
-                <button type="button" id="btnCfgPreviewCancel" class="btn-action-secondary" style="width:auto; min-width:86px; height:30px; padding:0 12px; font-size:11.5px;">Cancel</button>
-                <button type="button" id="btnCfgPreviewApply" class="btn-action-primary" style="width:auto; min-width:128px; height:30px; padding:0 14px; font-size:11.5px;">Apply Changes</button>
-            </div>
-        </div>
-    </div>
+    <div id="configPreviewModal" class="modal-window"></div>
 </div>
 
 <!-- Advanced UI Customization Modal -->

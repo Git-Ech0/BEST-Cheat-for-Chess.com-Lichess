@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.8.3 — 02-hooks.js
+// BEST Cheat for Chess.com & Lichess v17.8.4 — 02-hooks.js
 // Synchronous Document-Start WebSocket, RAF/Trust & Lichess Puzzle Hooks
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================

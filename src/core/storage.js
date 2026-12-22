@@ -239,10 +239,24 @@ function loadSettings() {
 }
 
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-const CONFIG_EXCLUDED_KEYS = new Set(["openingPlayerStats"]);
+const SITE_KEYS = ["cc", "cg"];
+const SITE_LAYOUT_FORMATS = ["single", "double", "tabs", "puzzle"];
+const SITE_LAYOUT_POSITIONS = ["top-left", "top-right", "bottom-left", "bottom-right"];
+const VALID_MENU_POSITIONS = new Set(["custom", ...SITE_LAYOUT_POSITIONS]);
+const COLOR_HEX_KEYS = new Set([
+    "highlightColor", "advAccentColor", "pvStartColor", "pvEndColor",
+    "pmWhiteFill", "pmWhiteStroke", "pmBlackFill", "pmBlackStroke", "pmShadowColor",
+    "bmLightColor", "bmDarkColor", "bmLastMoveColor", "bmCheckColor", "bmBorderColor", "bmCoordsColor",
+    "mmColor", "mmStroke", "mmRingColor", "mmTrailColor",
+    "themeText", "themePrimary"
+]);
+const COLOR_CSS_KEYS = new Set(["themeBg", "themeBorder"]);
 const NUMERIC_SETTING_LIMITS = {
     depth: [1, 30],
+    maxThinkingTime: [0, 600],
     gradeDepth: [10, 20],
+    pzDepth: [1, 30],
+    pvDepth: [1, 15],
     arrowWidth: [8, 45],
     arrowOpacity: [0.2, 1],
     outlineWidth: [1, 6],
@@ -257,6 +271,7 @@ const NUMERIC_SETTING_LIMITS = {
     scrambleThresholdSec: [1, 60],
     scrambleMinDelay: [0, 3],
     scrambleMaxDelay: [0, 3],
+    autoQueueDelay: [0.5, 180],
     autoQueueMinDelay: [0.5, 180],
     autoQueueMaxDelay: [0.5, 180],
     autoQueueMaxGames: [0, 999],
@@ -314,7 +329,35 @@ const NUMERIC_SETTING_LIMITS = {
     musicVolume: [0, 1]
 };
 
+function isSafeCssColor(val) {
+    if (typeof val !== "string") return false;
+    const s = val.trim();
+    if (!s || s.length > 64) return false;
+    if (/[;<>{}()]/.test(s) && !/^(?:rgba?|hsla?)\(\s*[\d.,%\s]+\)$/i.test(s)) return false;
+    if (/url\s*\(/i.test(s)) return false;
+    return /^(?:#[0-9a-f]{3,8}|(?:rgba?|hsla?)\(\s*[\d.,%\s]+\)|transparent)$/i.test(s);
+}
+
+function sanitizeOpeningToggles(raw) {
+    if (!isPlainRecord(raw)) return null;
+    const out = {};
+    for (const rk of Object.keys(raw)) {
+        if (UNSAFE_KEYS.has(rk)) continue;
+        const entry = raw[rk];
+        if (isPlainRecord(entry)) {
+            out[rk] = {
+                w: entry.w !== false,
+                b: entry.b !== false
+            };
+        } else if (typeof entry === "boolean") {
+            out[rk] = { w: entry, b: entry };
+        }
+    }
+    return out;
+}
+
 function sanitizeRecordObject(key, raw) {
+    if (key === "openingToggles") return sanitizeOpeningToggles(raw);
     if (!isPlainRecord(raw)) return null;
     const out = key === "streamerHideTargets" ? { ...DEFAULT_SETTINGS.streamerHideTargets } : {};
     for (const rk of Object.keys(raw)) {
@@ -322,6 +365,136 @@ function sanitizeRecordObject(key, raw) {
         if (typeof raw[rk] === "boolean") out[rk] = raw[rk];
     }
     return out;
+}
+
+function sanitizeOpeningPlayerStats(raw) {
+    if (raw === null) return null;
+    if (!isPlainRecord(raw) || !isPlainRecord(raw.byId)) return undefined;
+    const byId = {};
+    for (const id of Object.keys(raw.byId)) {
+        if (UNSAFE_KEYS.has(id)) continue;
+        const st = raw.byId[id];
+        if (!isPlainRecord(st)) continue;
+        byId[id] = {
+            wCount: Math.max(0, parseInt(st.wCount, 10) || 0),
+            bCount: Math.max(0, parseInt(st.bCount, 10) || 0),
+            wPct: clampNum(st.wPct, 0, 0, 100),
+            bPct: clampNum(st.bPct, 0, 0, 100)
+        };
+    }
+    const site = (raw.site === "lichess" || raw.site === "local" || raw.site === "chesscom") ? raw.site : "chesscom";
+    return {
+        user: String(raw.user || "").slice(0, 80),
+        site,
+        totalW: Math.max(0, parseInt(raw.totalW, 10) || 0),
+        totalB: Math.max(0, parseInt(raw.totalB, 10) || 0),
+        scannedGames: Math.max(0, parseInt(raw.scannedGames, 10) || 0),
+        byId
+    };
+}
+
+function cloneSettingVal(key, val) {
+    if (key === "openingToggles" && isPlainRecord(val)) {
+        const out = {};
+        for (const rk of Object.keys(val)) {
+            if (UNSAFE_KEYS.has(rk)) continue;
+            const e = val[rk];
+            out[rk] = isPlainRecord(e) ? { w: e.w !== false, b: e.b !== false } : { w: Boolean(e), b: Boolean(e) };
+        }
+        return out;
+    }
+    if (key === "openingPlayerStats" && isPlainRecord(val)) {
+        return sanitizeOpeningPlayerStats(val) ?? null;
+    }
+    if (RECORD_SETTING_KEYS.has(key)) {
+        return isPlainRecord(val) ? { ...val } : { ...DEFAULT_SETTINGS[key] };
+    }
+    return val;
+}
+
+function readGmOrLs(key, fallback = undefined) {
+    let v;
+    try { if (typeof GM_getValue === "function") v = GM_getValue(key); } catch (_) {}
+    if (v === undefined || v === null) v = lsGet(key, fallback);
+    return (v === undefined || v === null) ? fallback : v;
+}
+
+function sanitizeDimValue(raw, fallback) {
+    if (raw === "auto" || raw === "" || raw === null || raw === undefined) return fallback;
+    if (typeof raw === "number" && Number.isFinite(raw) && raw > 0 && raw <= 10000) return `${Math.round(raw)}px`;
+    if (typeof raw === "string") {
+        const s = raw.trim();
+        if (s.toLowerCase() === "auto") return "auto";
+        const m = s.match(/^(\d+(?:\.\d+)?)\s*(?:px)?$/i);
+        if (m) {
+            const n = Number(m[1]);
+            if (Number.isFinite(n) && n > 0 && n <= 10000) return `${Math.round(n)}px`;
+        }
+    }
+    return fallback;
+}
+
+function sanitizeOffsetValue(raw, fallback) {
+    if (raw === "auto" && fallback === "auto") return "auto";
+    if (raw === "" || raw === null || raw === undefined) return fallback;
+    if (typeof raw === "string" && raw.trim().toLowerCase() === "auto") return "auto";
+    const n = Number(raw);
+    if (Number.isFinite(n) && n >= 0 && n <= 10000) return Math.round(n);
+    return fallback;
+}
+
+function readSiteLayout(site) {
+    const s = site === "cg" ? "cg" : "cc";
+    const def = SITE_UI_DEFAULTS[s] || SITE_UI_DEFAULTS.cc;
+    const out = {
+        menuPosition: VALID_MENU_POSITIONS.has(readGmOrLs(`bot_${s}_menuPosition`, def.menuPosition))
+            ? readGmOrLs(`bot_${s}_menuPosition`, def.menuPosition)
+            : def.menuPosition,
+        isMini: Boolean(readGmOrLs(`bot_${s}_isMini`, false)),
+        pX: sanitizeOffsetValue(readGmOrLs(`bot_${s}_pX`, "auto"), "auto"),
+        pY: sanitizeOffsetValue(readGmOrLs(`bot_${s}_pY`, 0), 0),
+        tallyW: sanitizeDimValue(readGmOrLs(`bot_${s}_tallyW`, def.tally.w), def.tally.w),
+        tallyH: sanitizeDimValue(readGmOrLs(`bot_${s}_tallyH`, def.tally.h), def.tally.h),
+        tallyX: sanitizeOffsetValue(readGmOrLs(`bot_${s}_tallyX`, def.tally.x), def.tally.x),
+        tallyY: sanitizeOffsetValue(readGmOrLs(`bot_${s}_tallyY`, def.tally.y), def.tally.y)
+    };
+    for (const fmt of SITE_LAYOUT_FORMATS) {
+        const pd = def.panel[fmt] || { w: "390px", h: "auto" };
+        out[`panelW_${fmt}`] = sanitizeDimValue(readGmOrLs(`bot_${s}_panelW_${fmt}`, pd.w), pd.w);
+        out[`panelH_${fmt}`] = sanitizeDimValue(readGmOrLs(`bot_${s}_panelH_${fmt}`, pd.h), pd.h);
+    }
+    for (const pos of SITE_LAYOUT_POSITIONS) {
+        out[`panelOffsetX_${pos}`] = sanitizeOffsetValue(readGmOrLs(`bot_${s}_panelOffsetX_${pos}`, ""), "");
+        out[`panelOffsetY_${pos}`] = sanitizeOffsetValue(readGmOrLs(`bot_${s}_panelOffsetY_${pos}`, ""), "");
+    }
+    return out;
+}
+
+function sanitizeSiteLayoutEntry(site, raw) {
+    if (!isPlainRecord(raw)) return null;
+    const s = site === "cg" ? "cg" : "cc";
+    const def = SITE_UI_DEFAULTS[s] || SITE_UI_DEFAULTS.cc;
+    const out = {};
+    if (typeof raw.menuPosition === "string" && VALID_MENU_POSITIONS.has(raw.menuPosition)) {
+        out.menuPosition = raw.menuPosition;
+    }
+    if (typeof raw.isMini === "boolean") out.isMini = raw.isMini;
+    if ("pX" in raw) out.pX = sanitizeOffsetValue(raw.pX, "auto");
+    if ("pY" in raw) out.pY = sanitizeOffsetValue(raw.pY, 0);
+    if ("tallyW" in raw) out.tallyW = sanitizeDimValue(raw.tallyW, def.tally.w);
+    if ("tallyH" in raw) out.tallyH = sanitizeDimValue(raw.tallyH, def.tally.h);
+    if ("tallyX" in raw) out.tallyX = sanitizeOffsetValue(raw.tallyX, def.tally.x);
+    if ("tallyY" in raw) out.tallyY = sanitizeOffsetValue(raw.tallyY, def.tally.y);
+    for (const fmt of SITE_LAYOUT_FORMATS) {
+        const pd = def.panel[fmt] || { w: "390px", h: "auto" };
+        if (`panelW_${fmt}` in raw) out[`panelW_${fmt}`] = sanitizeDimValue(raw[`panelW_${fmt}`], pd.w);
+        if (`panelH_${fmt}` in raw) out[`panelH_${fmt}`] = sanitizeDimValue(raw[`panelH_${fmt}`], pd.h);
+    }
+    for (const pos of SITE_LAYOUT_POSITIONS) {
+        if (`panelOffsetX_${pos}` in raw) out[`panelOffsetX_${pos}`] = sanitizeOffsetValue(raw[`panelOffsetX_${pos}`], "");
+        if (`panelOffsetY_${pos}` in raw) out[`panelOffsetY_${pos}`] = sanitizeOffsetValue(raw[`panelOffsetY_${pos}`], "");
+    }
+    return Object.keys(out).length ? out : null;
 }
 
 function readSavedModelSetting(modelId, key) {
@@ -346,13 +519,8 @@ function readSavedModelSetting(modelId, key) {
 function exportConfigPayload() {
     const outSettings = {};
     for (const k of Object.keys(DEFAULT_SETTINGS)) {
-        if (MODEL_ONLY_KEYS.has(k) || CONFIG_EXCLUDED_KEYS.has(k)) continue;
-        const val = settings[k];
-        if (RECORD_SETTING_KEYS.has(k)) {
-            outSettings[k] = isPlainRecord(val) ? { ...val } : { ...DEFAULT_SETTINGS[k] };
-        } else {
-            outSettings[k] = val;
-        }
+        if (MODEL_ONLY_KEYS.has(k)) continue;
+        outSettings[k] = cloneSettingVal(k, settings[k]);
     }
     const modelSettings = {};
     for (const eng of LOCAL_ENGINES) {
@@ -362,13 +530,18 @@ function exportConfigPayload() {
         }
         modelSettings[eng.id] = entry;
     }
+    const siteLayout = {};
+    for (const s of SITE_KEYS) {
+        siteLayout[s] = readSiteLayout(s);
+    }
     return {
         app: "best-cheat-for-chess-lichess",
-        format: 1,
+        format: 2,
         version: getScriptVersion(),
         exportedAt: new Date().toISOString(),
         settings: outSettings,
-        modelSettings
+        modelSettings,
+        siteLayout
     };
 }
 
@@ -388,8 +561,8 @@ function parseImportedConfig(rawText) {
 
     for (const key of Object.keys(rawSettings)) {
         if (UNSAFE_KEYS.has(key)) continue;
-        if (!Object.prototype.hasOwnProperty.call(DEFAULT_SETTINGS, key) || MODEL_ONLY_KEYS.has(key) || CONFIG_EXCLUDED_KEYS.has(key)) {
-            if (!isPlainRecord(data.settings) && ["app", "format", "version", "exportedAt", "modelSettings"].includes(key)) continue;
+        if (!Object.prototype.hasOwnProperty.call(DEFAULT_SETTINGS, key) || MODEL_ONLY_KEYS.has(key)) {
+            if (!isPlainRecord(data.settings) && ["app", "format", "version", "exportedAt", "modelSettings", "siteLayout"].includes(key)) continue;
             ignoredCount++;
             continue;
         }
@@ -398,7 +571,11 @@ function parseImportedConfig(rawText) {
         if (key === "visualType" && val === "boxes") val = "arrow";
         if (key === "engineMode" && val === "sfonline") val = "cloud";
 
-        if (RECORD_SETTING_KEYS.has(key)) {
+        if (key === "openingPlayerStats") {
+            const ps = sanitizeOpeningPlayerStats(val);
+            if (ps === undefined) { ignoredCount++; continue; }
+            cleanSettings[key] = ps;
+        } else if (RECORD_SETTING_KEYS.has(key)) {
             const rec = sanitizeRecordObject(key, val);
             if (!rec) { ignoredCount++; continue; }
             cleanSettings[key] = rec;
@@ -412,7 +589,15 @@ function parseImportedConfig(rawText) {
             cleanSettings[key] = lim ? Math.max(lim[0], Math.min(lim[1], num)) : num;
         } else if (typeof defVal === "string") {
             if (typeof val !== "string") { ignoredCount++; continue; }
-            cleanSettings[key] = normalizeSettingValue(key, val);
+            if (COLOR_HEX_KEYS.has(key)) {
+                cleanSettings[key] = /^#[0-9a-f]{6}$/i.test(val.trim()) ? val.trim() : defVal;
+            } else if (COLOR_CSS_KEYS.has(key)) {
+                cleanSettings[key] = isSafeCssColor(val) ? val.trim() : defVal;
+            } else if (key === "menuPosition") {
+                cleanSettings[key] = VALID_MENU_POSITIONS.has(val) ? val : defVal;
+            } else {
+                cleanSettings[key] = normalizeSettingValue(key, val);
+            }
         }
     }
 
@@ -441,8 +626,18 @@ function parseImportedConfig(rawText) {
         }
     }
 
+    const cleanSiteLayout = {};
+    if (isPlainRecord(data.siteLayout)) {
+        for (const s of Object.keys(data.siteLayout)) {
+            if (UNSAFE_KEYS.has(s) || !SITE_KEYS.includes(s)) { ignoredCount++; continue; }
+            const entry = sanitizeSiteLayoutEntry(s, data.siteLayout[s]);
+            if (entry) cleanSiteLayout[s] = entry;
+        }
+    }
+
     const totalKeys = Object.keys(cleanSettings).length +
-        Object.values(cleanModelSettings).reduce((acc, obj) => acc + Object.keys(obj).length, 0);
+        Object.values(cleanModelSettings).reduce((acc, obj) => acc + Object.keys(obj).length, 0) +
+        Object.values(cleanSiteLayout).reduce((acc, obj) => acc + Object.keys(obj).length, 0);
     if (totalKeys === 0) {
         return { ok: false, error: "No valid settings found in this config file." };
     }
@@ -450,14 +645,41 @@ function parseImportedConfig(rawText) {
     return {
         ok: true,
         meta: {
+            format: Number(data.format) || 1,
             version: typeof data.version === "string" ? data.version : "",
             exportedAt: typeof data.exportedAt === "string" ? data.exportedAt : "",
             validCount: totalKeys,
             ignoredCount
         },
         settings: cleanSettings,
-        modelSettings: cleanModelSettings
+        modelSettings: cleanModelSettings,
+        siteLayout: cleanSiteLayout
     };
+}
+
+function diffOpeningToggles(beforeObj, afterObj) {
+    const b = isPlainRecord(beforeObj) ? beforeObj : {};
+    const a = isPlainRecord(afterObj) ? afterObj : {};
+    const allIds = Array.from(new Set([...Object.keys(b), ...Object.keys(a)])).sort();
+    const changed = [];
+    for (const id of allIds) {
+        const bw = b[id] ? (b[id].w !== false) : true;
+        const bb = b[id] ? (b[id].b !== false) : true;
+        const aw = a[id] ? (a[id].w !== false) : true;
+        const ab = a[id] ? (a[id].b !== false) : true;
+        if (bw !== aw || bb !== ab) {
+            const parts = [];
+            if (bw !== aw) parts.push(`W:${bw ? "On" : "Off"}→${aw ? "On" : "Off"}`);
+            if (bb !== ab) parts.push(`B:${bb ? "On" : "Off"}→${ab ? "On" : "Off"}`);
+            changed.push(`${id} (${parts.join(", ")})`);
+        }
+    }
+    return changed;
+}
+
+function summarizePlayerStats(ps) {
+    if (!ps || !isPlainRecord(ps)) return "None";
+    return `${ps.user || "Unknown"} (${ps.site || "chesscom"}, ${ps.scannedGames || 0}g)`;
 }
 
 function diffRecordValues(beforeObj, afterObj) {
@@ -479,7 +701,21 @@ function diffImportedConfig(parsed) {
     for (const key of Object.keys(parsed.settings || {})) {
         const before = settings[key];
         const after = parsed.settings[key];
-        if (RECORD_SETTING_KEYS.has(key)) {
+        if (key === "openingToggles") {
+            const rd = diffOpeningToggles(before, after);
+            if (rd.length) diffs.push({ scope: "general", key, before, after, recordDiff: rd });
+        } else if (key === "openingPlayerStats") {
+            const bs = JSON.stringify(before || null);
+            const as = JSON.stringify(after || null);
+            if (bs !== as) {
+                diffs.push({
+                    scope: "general",
+                    key,
+                    before: summarizePlayerStats(before),
+                    after: summarizePlayerStats(after)
+                });
+            }
+        } else if (RECORD_SETTING_KEYS.has(key)) {
             const rd = diffRecordValues(before, after);
             if (rd.length) diffs.push({ scope: "general", key, before, after, recordDiff: rd });
         } else if (before !== after) {
@@ -498,21 +734,46 @@ function diffImportedConfig(parsed) {
             }
         }
     }
+    for (const s of Object.keys(parsed.siteLayout || {})) {
+        const curLayout = readSiteLayout(s);
+        const nextLayout = parsed.siteLayout[s];
+        const siteLabel = s === "cg" ? "Lichess" : "Chess.com";
+        for (const lk of Object.keys(nextLayout)) {
+            if (curLayout[lk] !== nextLayout[lk]) {
+                diffs.push({ scope: "layout", site: s, siteLabel, key: lk, before: curLayout[lk], after: nextLayout[lk] });
+            }
+        }
+    }
     return diffs;
 }
 
 function applyImportedConfig(parsed) {
-    if (!parsed || !parsed.ok) return { appliedSettings: 0, appliedModels: 0 };
+    if (!parsed || !parsed.ok) return { appliedSettings: 0, appliedModels: 0, appliedLayouts: 0 };
     let appliedSettings = 0;
     let appliedModels = 0;
+    let appliedLayouts = 0;
     for (const [key, val] of Object.entries(parsed.settings || {})) {
-        saveSetting(key, RECORD_SETTING_KEYS.has(key) ? { ...val } : val);
+        if (key === "openingPlayerStats") {
+            const cloned = cloneSettingVal(key, val);
+            settings[key] = cloned;
+            gmSave(`bot_${key}`, cloned);
+        } else {
+            saveSetting(key, cloneSettingVal(key, val));
+        }
         appliedSettings++;
     }
     for (const [mid, entry] of Object.entries(parsed.modelSettings || {})) {
         for (const [mk, mv] of Object.entries(entry)) {
             saveModelSetting(mk, mv, mid);
             appliedModels++;
+        }
+    }
+    const curSite = getSiteKey();
+    for (const [s, entry] of Object.entries(parsed.siteLayout || {})) {
+        for (const [lk, lv] of Object.entries(entry)) {
+            gmSave(`bot_${s}_${lk}`, lv);
+            if (s === curSite && lk === "menuPosition") settings.menuPosition = lv;
+            appliedLayouts++;
         }
     }
     loadModelSettings(settings.localModelId || DEFAULT_SETTINGS.localModelId);
@@ -522,7 +783,7 @@ function applyImportedConfig(parsed) {
         const hsl = rgbToHsl(r, g, b);
         state.h = hsl.h; state.s = hsl.s; state.l = hsl.l;
     } catch (_) {}
-    return { appliedSettings, appliedModels };
+    return { appliedSettings, appliedModels, appliedLayouts };
 }
 
 Object.assign(exports, {
@@ -531,12 +792,17 @@ Object.assign(exports, {
     getSiteKey,
     SITE_UI_DEFAULTS,
     SITE_ONLY_KEYS,
+    SITE_KEYS,
+    SITE_LAYOUT_FORMATS,
+    SITE_LAYOUT_POSITIONS,
     gmSave,
     saveSetting,
     saveModelSetting,
     loadModelSettings,
     MODEL_ONLY_KEYS,
     loadSettings,
+    readSavedModelSetting,
+    readSiteLayout,
     exportConfigPayload,
     parseImportedConfig,
     diffImportedConfig,

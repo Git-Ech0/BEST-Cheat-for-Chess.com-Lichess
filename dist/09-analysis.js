@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.8.3 — 09-analysis.js
+// BEST Cheat for Chess.com & Lichess v17.8.4 — 09-analysis.js
 // Humanization Gradient, Cloud APIs, Local Analysis & Best-Move Dispatch
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -2771,10 +2771,11 @@
             const effMaxD = settings.localPerfPreset === "low" ? Math.min(15, m.maxDepth) : m.maxDepth;
             let actualDepth = Math.min(depth, effMaxD);
 
-            // Clear any lingering opp-turn precompute job so it can NEVER swallow the foreground bestmove.
+            // Clear and stop any lingering opp-turn precompute job so it can NEVER swallow the foreground bestmove.
             if (state._precomputeLocalJob) {
                 const staleJob = state._precomputeLocalJob;
                 state._precomputeLocalJob = null;
+                try { if (state.localEngine) state.localEngine.postMessage("stop"); } catch (_) {}
                 if (staleJob.resolve) try { staleJob.resolve(null); } catch (_) {}
             }
             const wasSearching = Boolean(state.isLocalSearching);

@@ -64,14 +64,15 @@ function boot() {
                 state._hoverDropScheduled = false;
                 state._hoverDropScheduledAt = 0;
             }
+            if (document.hidden) state._siteMouseDown = false;
             try { tickWorker.postMessage(Boolean(document.hidden)); } catch (_) {}
-            if (!document.hidden) {
-                try { mainLoop(); } catch (_) {}
-            }
+            try { mainLoop(); } catch (_) {}
         };
         document.addEventListener("visibilitychange", syncTickWorker);
         syncTickWorker();
-    } catch (_) {}
+    } catch (err) {
+        try { console.warn("[BestChess] Background tick worker unavailable; tab throttling may slow automation:", err?.message || err); } catch (_) {}
+    }
 }
 
 Object.assign(exports, { boot });

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name          BEST Cheat for Chess.com & Lichess (NEW Stockfish 19, Maia-3 & Humanization)
 // @namespace     http://tampermonkey.net/
-// @version       17.8.3-dev
+// @version       17.8.4-dev
 // @description   Live loader for bugtesters — always fetches the newest dist/ chunks directly from GitHub main on every refresh (no Greasy Fork locks, commit-SHA pins, or SRI blocks).
 // @author        Ech0
 // @copyright     2026, Ech0

@@ -21,9 +21,10 @@ const { analyze, isUserTurn } = require("../analysis/dispatch.js");
 const { toggleAutoQueue } = require("../automation/auto-queue.js");
 const { syncColor, applyTheme, openModalOv, closeModalOv, applyMenuPosition, applyTallyPositionAndSize } = require("./theme.js");
 const { scheduleEnforceBounds, syncAllUI, updateUI } = require("./update-ui.js");
-const { t, escapeHtml, applyLanguage } = require("../i18n/index.js");
+const { t, applyLanguage } = require("../i18n/index.js");
 const { bindUnifiedDrag, bindSettingControl: bind } = require("./bind-helpers");
 const { checkPerfPresetDeviation } = require("./bind-local-modal");
+const { openConfigPreview } = require("./config-preview.js");
 
 function bindVisualsModal(shadow) {
     const durSlider = shadow.getElementById("visDuration");
@@ -477,12 +478,7 @@ function bindVisualsModal(shadow) {
     const btnCfgApply = shadow.getElementById("btnConfigApply");
     const lblCfgStatus = shadow.getElementById("lblConfigStatus");
     const cfgPreviewOv = state.ui.configPreviewModalOv;
-    const cfgPreviewClose = state.ui.configPreviewClose;
-    const cfgPreviewMeta = shadow.getElementById("cfgPreviewMeta");
-    const inpCfgFilter = shadow.getElementById("inpCfgPreviewFilter");
-    const cfgPreviewList = shadow.getElementById("cfgPreviewList");
-    const btnCfgCancel = shadow.getElementById("btnCfgPreviewCancel");
-    const btnCfgApplyPrev = shadow.getElementById("btnCfgPreviewApply");
+    const cfgPreviewModal = state.ui.configPreviewModal;
 
     let pendingCfg = null;
 
@@ -496,84 +492,6 @@ function bindVisualsModal(shadow) {
         lblCfgStatus.style.display = "block";
         lblCfgStatus.style.color = col;
         lblCfgStatus.textContent = msg;
-    };
-
-    const humanizeCfgKey = (k) => String(k || "")
-        .replace(/^pm(?=[A-Z])/, "Piece ")
-        .replace(/^bm(?=[A-Z])/, "Board ")
-        .replace(/^mm(?=[A-Z])/, "Mouse ")
-        .replace(/^sm(?=[A-Z])/, "Sound ")
-        .replace(/^pz(?=[A-Z])/, "Puzzle ")
-        .replace(/^adv(?=[A-Z])/, "Adv UI ")
-        .replace(/^local(?=[A-Z])/, "Local ")
-        .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-        .replace(/^./, (c) => c.toUpperCase());
-
-    const fmtCfgValHtml = (val) => {
-        if (typeof val === "boolean") return val ? "On" : "Off";
-        if (typeof val === "string" && /^#[0-9a-f]{6}$/i.test(val)) {
-            return `<span class="cfg-swatch" style="background:${escapeHtml(val)};"></span>${escapeHtml(val)}`;
-        }
-        if (val === "" || val === null || val === undefined) return "<em>(empty)</em>";
-        return escapeHtml(String(val));
-    };
-
-    const renderCfgPreview = () => {
-        if (!cfgPreviewList || !pendingCfg) return;
-        const filterTxt = (inpCfgFilter?.value || "").trim().toLowerCase();
-        const diffs = pendingCfg.diffs || [];
-        const shown = filterTxt
-            ? diffs.filter((d) => {
-                const hay = `${d.key} ${humanizeCfgKey(d.key)} ${d.modelLabel || ""} ${(d.recordDiff || []).join(" ")}`.toLowerCase();
-                return hay.includes(filterTxt);
-            })
-            : diffs;
-
-        if (cfgPreviewMeta) {
-            const metaBits = [pendingCfg.fileName];
-            if (pendingCfg.parsed.meta?.version) metaBits.push(`v${pendingCfg.parsed.meta.version.replace(/^v/i, "")}`);
-            metaBits.push(`${diffs.length} change${diffs.length === 1 ? "" : "s"}`);
-            if (pendingCfg.parsed.meta?.ignoredCount > 0) metaBits.push(`${pendingCfg.parsed.meta.ignoredCount} ignored`);
-            cfgPreviewMeta.textContent = metaBits.join(" · ");
-        }
-        if (btnCfgApplyPrev) {
-            btnCfgApplyPrev.disabled = diffs.length === 0;
-            btnCfgApplyPrev.textContent = diffs.length === 0 ? "No Changes" : `Apply ${diffs.length} Change${diffs.length === 1 ? "" : "s"}`;
-        }
-        if (!shown.length) {
-            cfgPreviewList.innerHTML = `<div style="padding:16px 8px; text-align:center; color:var(--bot-t-sec); font-size:11.5px;">${diffs.length === 0 ? "This config already matches your current settings." : "No changed settings match your filter."}</div>`;
-            return;
-        }
-
-        const general = shown.filter((d) => d.scope === "general");
-        const byModel = new Map();
-        for (const d of shown) {
-            if (d.scope !== "model") continue;
-            const grp = byModel.get(d.modelLabel) || [];
-            grp.push(d);
-            byModel.set(d.modelLabel, grp);
-        }
-
-        const renderRow = (d) => {
-            const name = escapeHtml(humanizeCfgKey(d.key));
-            const keyHtml = escapeHtml(d.key);
-            if (d.recordDiff) {
-                const items = d.recordDiff.map((s) => `<div>${escapeHtml(s)}</div>`).join("");
-                return `<div class="cfg-diff-row"><div class="cfg-diff-head"><span class="cfg-diff-name">${name}</span><span class="cfg-diff-key">${keyHtml}</span></div><div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10px; color:var(--bot-t-sec); display:flex; flex-direction:column; gap:2px;">${items}</div></div>`;
-            }
-            return `<div class="cfg-diff-row"><div class="cfg-diff-head"><span class="cfg-diff-name">${name}</span><span class="cfg-diff-key">${keyHtml}</span></div><div class="cfg-diff-vals"><span class="cfg-val-old">${fmtCfgValHtml(d.before)}</span><span style="color:var(--bot-t-sec);">→</span><span class="cfg-val-new">${fmtCfgValHtml(d.after)}</span></div></div>`;
-        };
-
-        const parts = [];
-        if (general.length) {
-            parts.push(`<div class="cfg-group-title">General Settings (${general.length})</div>`);
-            for (const d of general) parts.push(renderRow(d));
-        }
-        for (const [mLabel, rows] of byModel.entries()) {
-            parts.push(`<div class="cfg-group-title">Model: ${escapeHtml(mLabel)} (${rows.length})</div>`);
-            for (const d of rows) parts.push(renderRow(d));
-        }
-        cfgPreviewList.innerHTML = parts.join("");
     };
 
     const applyPendingCfg = () => {
@@ -594,6 +512,7 @@ function bindVisualsModal(shadow) {
         syncAllUI();
         applyTheme();
         applyMenuPosition();
+        applyTallyPositionAndSize();
         applyLanguage();
         applyStreamerMode();
         applyCosmetics();
@@ -694,15 +613,18 @@ function bindVisualsModal(shadow) {
     if (btnCfgPreview) {
         btnCfgPreview.onclick = () => {
             if (!pendingCfg) return;
-            if (inpCfgFilter) inpCfgFilter.value = "";
-            openModalOv(cfgPreviewOv, renderCfgPreview);
+            openModalOv(cfgPreviewOv, () => {
+                openConfigPreview({
+                    overlayEl: cfgPreviewOv,
+                    modalEl: cfgPreviewModal,
+                    pendingCfg,
+                    onApply: applyPendingCfg,
+                    onCancel: () => closeModalOv(cfgPreviewOv)
+                });
+            });
         };
     }
-    if (inpCfgFilter) inpCfgFilter.oninput = renderCfgPreview;
     if (btnCfgApply) btnCfgApply.onclick = applyPendingCfg;
-    if (btnCfgApplyPrev) btnCfgApplyPrev.onclick = applyPendingCfg;
-    if (btnCfgCancel) btnCfgCancel.onclick = () => closeModalOv(cfgPreviewOv);
-    if (cfgPreviewClose) cfgPreviewClose.onclick = () => closeModalOv(cfgPreviewOv);
     if (cfgPreviewOv) cfgPreviewOv.onclick = (e) => { if (e.target === cfgPreviewOv) closeModalOv(cfgPreviewOv); };
 }
 
