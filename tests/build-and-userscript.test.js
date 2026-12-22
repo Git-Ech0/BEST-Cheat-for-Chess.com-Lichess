@@ -83,9 +83,14 @@ test("GreasyFork userscript stub is < 10KB and pins all @require chunks with val
   new vm.Script(userJs, { filename: "best-cheat.user.js" });
 });
 
-test("Dev hot-reload userscript compiles cleanly", () => {
+test("Live GitHub dev/tester userscript compiles cleanly and covers all chunks", async () => {
+  const { CHUNKS } = await import("../scripts/build.mjs");
   const devJsPath = path.join(REPO_ROOT, "userscript", "best-cheat.dev.user.js");
   const devJs = fs.readFileSync(devJsPath, "utf8");
   new vm.Script(devJs, { filename: "best-cheat.dev.user.js" });
-  assert.match(devJs, /127\.0\.0\.1:8787\/dev-bundle\.js/);
+  assert.match(devJs, /raw\.githubusercontent\.com/);
+  assert.match(devJs, /cdn\.jsdelivr\.net\/gh/);
+  for (const chunk of CHUNKS) {
+    assert.ok(devJs.includes(`"${chunk.file}"`), `Missing chunk in best-cheat.dev.user.js: ${chunk.file}`);
+  }
 });
