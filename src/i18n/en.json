@@ -749,7 +749,7 @@
     "scramblePremove": "Smart checks top plausible replies before premoving; Full Send premoves almost every move under Scramble to avoid flagging.",
     "hoverGhostBoard": "Hover over an engine arrow to show semi-transparent ghost pieces 1–3 moves ahead.",
     "playInsufficientDraw": "Aims to capture remaining pawns/pieces toward an insufficient-material draw when losing or low on time.",
-    "simThinkMarkings": "Smoothly simulates curved right-click arrows and square highlights while thinking (Shift=threat red, Alt=line blue, plain=green/orange). Paired with Performance Preset (Low=off, Standard=1, High=up to 3).",
+    "simThinkMarkings": "Smoothly simulates single-color curved right-click arrows and square highlights for candidate lines, tactical threats, opponent-turn calculations, and boredom doodles. Paired with Performance Preset (Low=off, Standard=up to 4, High=up to 8).",
     "simCuriosity": "Occasionally moves the simulated cursor to hover the opponent's username/profile card.",
     "premoveScrambleOnly": "Only sends automatic premoves when your clock drops below the Scramble Below threshold.",
     "autoAbortLowGames": "Automatically aborts multiplayer games on move 1 against new accounts or accounts below the Min Games threshold.",

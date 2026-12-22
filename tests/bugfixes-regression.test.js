@@ -773,3 +773,47 @@ test("Chess.com live twofold/almost-threefold repetition stays live instead of f
   mainLoop();
   assert.equal(state.isBrowsingHistory, true, "genuine backward navigation must still flag browsing history");
 });
+
+test("SimCursor single-color calculation plans stay plain right-click and scale with perf tier", () => {
+  const sb = createTestSandbox({ pathname: "/game7777" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { SimCursor } = sb.reg.require("visuals/sim-cursor.js");
+
+  settings.localPerfPreset = "low";
+  assert.equal(SimCursor.getPerfProfile().maxMarkings, 0);
+  settings.localPerfPreset = "standard";
+  assert.equal(SimCursor.getPerfProfile().maxMarkings, 4);
+  settings.localPerfPreset = "high";
+  assert.equal(SimCursor.getPerfProfile().maxMarkings, 8);
+
+  const fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+  state.lastSentFEN = fen;
+  state.currentPV = ["e7e5", "g1f3", "b8c6", "f1b5"];
+  state.plannedPV = ["e7e5", "g1f3", "b8c6", "f1b5"];
+  const cands = [{ move: "e7e5" }, { move: "c7c5" }, { move: "e7e6" }];
+
+  for (let i = 0; i < 6; i++) {
+    const plan = SimCursor._buildMarkingPlan("e7e5", cands, 4000);
+    assert.ok(plan.length >= 2, "our-turn calculation plan should draw multi-step lines");
+    for (const step of plan) {
+      assert.equal(step.mods.shiftKey, false, "must stay single-color (no Shift red)");
+      assert.equal(step.mods.altKey, false, "must stay single-color (no Alt blue)");
+    }
+  }
+  const oppPlan = SimCursor._buildOppMarkingPlan(fen);
+  assert.ok(oppPlan.length >= 2, "opp-turn plan should draw multi-step calculation/doodle");
+  for (const step of oppPlan) {
+    assert.equal(step.mods.shiftKey, false);
+    assert.equal(step.mods.altKey, false);
+  }
+});
+
+test("getCdnMirrorUrls provides multi-edge jsDelivr + unpkg mirrors for ort-wasm-simd-threaded.mjs", () => {
+  const sb = createTestSandbox();
+  const { getCdnMirrorUrls } = sb.reg.require("engines/cache-download.js");
+  const mirrors = getCdnMirrorUrls("https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort-wasm-simd-threaded.mjs");
+  assert.ok(mirrors.some((u) => u.includes("cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0")));
+  assert.ok(mirrors.some((u) => u.includes("fastly.jsdelivr.net/npm/onnxruntime-web@1.22.0")));
+  assert.ok(mirrors.some((u) => u.includes("gcore.jsdelivr.net/npm/onnxruntime-web@1.22.0")));
+  assert.ok(mirrors.some((u) => u.includes("unpkg.com/onnxruntime-web@1.22.0")));
+});

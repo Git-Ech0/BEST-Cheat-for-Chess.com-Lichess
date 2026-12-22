@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.8.10 — 05-features.js
+// BEST Cheat for Chess.com & Lichess v17.8.11 — 05-features.js
 // Streamer Cosmetics, Studio Mods, Background Music & Game History Replay
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================

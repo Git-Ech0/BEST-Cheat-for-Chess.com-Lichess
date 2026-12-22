@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.8.10 — 10-puzzles-automation.js
+// BEST Cheat for Chess.com & Lichess v17.8.11 — 10-puzzles-automation.js
 // Puzzle Solvers, Hover/Premove, Opp-Turn Precompute, Move Execution & Auto-Queue
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -3557,23 +3557,8 @@
                                     try { liveG.move(payload); } catch (_) {}
                                     if (payload.promotion) watchCcPromoChoice(from + to + payload.promotion);
                                     if (!isStartPosFen(preFen)) {
-                                        setTimeout(() => {
-                                            const rChk = getRawBoardFEN();
-                                            const gChk = getActiveGame();
-                                            if (gChk && isUserTurn(gChk) && !hasActivePremove(state.board) && rChk && preFen && sanitizeFEN(rChk).split(" ")[0] === preFen.split(" ")[0]) {
-                                                if (PromoVisual.findContainers().length > 0) {
-                                                    if (payload.promotion) { watchCcPromoChoice(from + to + payload.promotion); return; }
-                                                    dismissStaleCcPromo();
-                                                }
-                                                try { gChk.move(payload); } catch (_) {}
-                                                setTimeout(() => {
-                                                    const rChk2 = getRawBoardFEN();
-                                                    if (rChk2 && preFen && !hasActivePremove(state.board) && sanitizeFEN(rChk2).split(" ")[0] === preFen.split(" ")[0] && isUserTurn(getActiveGame())) {
-                                                        state.lastSanitizedBoardFEN = "";
-                                                    }
-                                                }, isScr ? 75 : 160);
-                                            }
-                                        }, isScr ? 60 : 200);
+                                        // Unthrottled tickWorker fallback if the tab goes hidden right after drag completes.
+                                        state._ccMovePending = { uci: from + to + (payload.promotion || ""), preFen, at: performance.now() };
                                     }
                                 }
                                 if (endPt) SimCursor.coastFrom(endPt, endPt.x - a.x, endPt.y - a.y);
@@ -4449,6 +4434,8 @@
             SimCursor.abortMarkings();
             SimCursor.clearThinkMarkings(getActiveBoardEl(), { skipDomClear: true });
             state._markedThinkFen = "";
+            SimCursor._nextMarkAt = 0;
+            SimCursor._nextOppMarkAt = nowMs + 550 + Math.random() * 650;
             state._premoveGraceUntil = (_hadPm && hasActivePremove(getActiveBoardEl())) ? (nowMs + (isCgSite() ? 220 : 160)) : 0;
             if (state._hoverState) {
                 const hs = state._hoverState;

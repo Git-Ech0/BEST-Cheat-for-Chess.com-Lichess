@@ -744,7 +744,7 @@
     "scramblePremove": "Thông minh kiểm tra đáp trả; Chơi tới premove nhanh.",
     "hoverGhostBoard": "Rê chuột lên mũi tên hoặc quân để xem trước thế cờ bóng ma.",
     "playInsufficientDraw": "Ưu tiên ăn hết tốt/quân để cầu hòa thiếu quân khi thua thế hoặc cạn giờ.",
-    "simThinkMarkings": "Giả lập mượt mũi tên cong và tô sáng ô bằng chuột phải khi đang nghĩ (Shift=đỏ đe dọa, Alt=xanh nhánh phụ). Liên kết Preset hiệu năng (Thấp=tắt, Chuẩn=1, Cao=tối đa 3).",
+    "simThinkMarkings": "Giả lập mượt mũi tên cong và tô sáng ô một màu bằng chuột phải để tính biến, đe dọa, chờ đối thủ và vẽ giải trí. Liên kết Preset hiệu năng (Thấp=tắt, Chuẩn=tối đa 4, Cao=tối đa 8).",
     "simCuriosity": "Thỉnh thoảng rê chuột xem hồ sơ đối thủ.",
     "premoveScrambleOnly": "Chỉ bật tự động premove khi đồng hồ dưới ngưỡng Cạn giờ.",
     "autoAbortLowGames": "Tự hủy ván ở nước 1 nếu gặp tài khoản mới hoặc ít ván.",

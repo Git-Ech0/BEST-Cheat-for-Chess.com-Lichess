@@ -90,7 +90,20 @@ async function buildMaia3RuntimeBundle(db, isCancelled = () => false, opts = {})
             { approxBytes: 10860000, db, cacheKey: "ort_wasm_1220" }
         ));
     });
-    const ortMjsPromise = gmFetchTextPromise(ORT_MJS_URL, { approxBytes: 70000 });
+    const ortMjsPromise = (async () => {
+        if (db) {
+            const cachedMjs = await new Promise(res => readCache(db, "ort_mjs_1220", (_, v) => res(v)));
+            if (typeof cachedMjs === "string" && cachedMjs.length > 1000) return cachedMjs;
+        }
+        const mjsTxt = await gmFetchTextPromise(ORT_MJS_URL, {
+            approxBytes: 70000,
+            progCb: (_pct, detail) => {
+                if (!isCancelled()) progScale(Math.max(state._loadingPct || 12, 12), "Downloading ONNX Runtime JS", detail || "ort-wasm-simd-threaded.mjs");
+            }
+        });
+        if (db && typeof mjsTxt === "string" && mjsTxt.length > 1000) writeCache(db, "ort_mjs_1220", mjsTxt);
+        return mjsTxt;
+    })();
 
     const [, , ortMjs, ortWasm] = await Promise.all([
         fetchModule(ENTRY_URL),

@@ -530,6 +530,7 @@ function getCdnMirrorUrls(url) {
             }
         } else {
             add(jsdUrl);
+            add("https://fastly.jsdelivr.net/npm/" + rest);
             add(url);
         }
     } else if (url.startsWith("https://cdn.jsdelivr.net/npm/")) {
@@ -537,7 +538,10 @@ function getCdnMirrorUrls(url) {
         add(url);
         if (rest === "maia3-js@0.2.0/models/maia3_5m.onnx") {
             add("https://huggingface.co/cemoss17/maia3-onnx/resolve/main/maia3_5m.onnx");
+            add("https://fastly.jsdelivr.net/npm/" + rest);
         } else if (!url.includes("stockfish@18.") && !url.includes("stockfish@17.") && !url.includes("stockfish@19.")) {
+            add("https://fastly.jsdelivr.net/npm/" + rest);
+            add("https://gcore.jsdelivr.net/npm/" + rest);
             add("https://unpkg.com/" + rest);
         }
     } else if (url.includes("huggingface.co/")) {
@@ -598,12 +602,44 @@ function registerLocalDlHandle(h) {
     return h;
 }
 
+function xhrTextViaFetch(url, cb, errCb) {
+    let urlOrigin = "";
+    try { urlOrigin = new URL(url).origin; } catch (_) {}
+    if (urlOrigin && _cspFetchBlockedHosts.has(urlOrigin)) {
+        errCb(new Error("CSP blocked origin: " + urlOrigin));
+        return { abort: () => {} };
+    }
+    const doFetch = (typeof window !== "undefined" ? window.fetch : null) || _pageWin.fetch;
+    if (typeof doFetch !== "function") { errCb(new Error("fetch unavailable")); return { abort: () => {} }; }
+    const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    let aborted = false;
+    let gotHttpResponse = false;
+    const timer = setTimeout(() => { try { ctrl?.abort(); } catch (_) {} }, 15000);
+    doFetch(url, { method: "GET", signal: ctrl ? ctrl.signal : undefined }).then(async (resp) => {
+        gotHttpResponse = true;
+        clearTimeout(timer);
+        if (aborted) return;
+        if (!resp || resp.status >= 400) throw new Error(`HTTP ${resp?.status || 0}`);
+        const txt = await resp.text();
+        if (!txt.length || /^\s*(?:<!doctype\s+html|<html|<head|<body)/i.test(txt)) throw new Error("Invalid text response");
+        if (!aborted) cb(txt);
+    }).catch((err) => {
+        clearTimeout(timer);
+        if (!gotHttpResponse && !aborted && urlOrigin && typeof GM_xmlhttpRequest !== "undefined") {
+            _cspFetchBlockedHosts.add(urlOrigin);
+        }
+        if (!aborted) errCb(err || new Error("Fetch failed: " + url));
+    });
+    return { abort: () => { aborted = true; clearTimeout(timer); try { ctrl?.abort(); } catch (_) {} } };
+}
+
 function xhrText(url, cb, errCb, progCb, aliasNames = [], opts = {}) {
     const localUrls = getLocalServerUrls(url, aliasNames);
     const mirrors = getCdnMirrorUrls(url);
-    const attempts = mirrors.length > 1 ? [...mirrors, ...mirrors] : [mirrors[0], mirrors[0]];
+    const attempts = mirrors.length > 1 ? [...mirrors, mirrors[0]] : [mirrors[0], mirrors[0]];
     const permanentErrUrls = new Set();
     const approxBytes = opts.approxBytes || 0;
+    const stallLimitMs = (approxBytes > 0 && approxBytes < 500000) ? 12000 : 35000;
     let idx = 0;
     let aborted = false;
     let activeReq = null;
@@ -615,10 +651,25 @@ function xhrText(url, cb, errCb, progCb, aliasNames = [], opts = {}) {
         if (retryTid) { clearTimeout(retryTid); retryTid = null; }
     };
 
+    const runTextFetchFallback = (mIdx, lastErr) => {
+        if (aborted) return;
+        while (mIdx < mirrors.length && permanentErrUrls.has(mirrors[mIdx])) mIdx++;
+        if (mIdx >= mirrors.length) {
+            errCb(lastErr || new Error("All mirrors failed: " + url));
+            return;
+        }
+        if (progCb) progCb(5, `Fallback fetch (${mIdx + 1}/${mirrors.length})...`, 0, approxBytes);
+        activeReq = xhrTextViaFetch(
+            mirrors[mIdx],
+            (txt) => { if (!aborted) cb(txt); },
+            (err) => runTextFetchFallback(mIdx + 1, err || lastErr)
+        );
+    };
+
     const runAttempt = () => {
         if (aborted) return;
         while (idx < attempts.length && permanentErrUrls.has(attempts[idx])) idx++;
-        if (idx >= attempts.length) { errCb(new Error("All mirrors failed: " + url)); return; }
+        if (idx >= attempts.length) { runTextFetchFallback(0, new Error("All mirrors failed: " + url)); return; }
         const targetUrl = attempts[idx];
         let settled = false;
         let lastLoaded = 0;
@@ -634,20 +685,20 @@ function xhrText(url, cb, errCb, progCb, aliasNames = [], opts = {}) {
             idx++;
             while (idx < attempts.length && permanentErrUrls.has(attempts[idx])) idx++;
             if (idx < attempts.length) {
-                const waitMs = Math.min(1800, 400 * idx);
+                const waitMs = isPermanent ? 50 : Math.min(1200, 300 * idx);
                 if (progCb) progCb(5, `Switching mirror (${idx + 1}/${attempts.length})...`, 0, approxBytes);
                 retryTid = setTimeout(runAttempt, waitMs);
             } else {
-                errCb(err || new Error("Network error: " + url));
+                runTextFetchFallback(0, err || new Error("Network error: " + url));
             }
         };
 
         stallTid = setInterval(() => {
-            if (!settled && !aborted && (performance.now() - lastActivity) > 35000) {
+            if (!settled && !aborted && (performance.now() - lastActivity) > stallLimitMs) {
                 try { activeReq?.abort(); } catch (_) {}
                 failAttempt(new Error("Download stalled: " + targetUrl));
             }
-        }, 2000);
+        }, 1500);
 
         activeReq = gmRequest({
             method: "GET",
@@ -1480,7 +1531,7 @@ function inspectModelStorage(model, cb, opts = {}) {
 
 function gmFetchTextPromise(url, opts = {}) {
     return new Promise((resolve, reject) => {
-        registerLocalDlHandle(xhrText(url, resolve, reject, null, [], opts));
+        registerLocalDlHandle(xhrText(url, resolve, reject, opts.progCb || null, [], opts));
     });
 }
 

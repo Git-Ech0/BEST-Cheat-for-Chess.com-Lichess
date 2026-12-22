@@ -554,23 +554,8 @@ function playMove(move, isManual = false) {
                             try { liveG.move(payload); } catch (_) {}
                             if (payload.promotion) watchCcPromoChoice(from + to + payload.promotion);
                             if (!isStartPosFen(preFen)) {
-                                setTimeout(() => {
-                                    const rChk = getRawBoardFEN();
-                                    const gChk = getActiveGame();
-                                    if (gChk && isUserTurn(gChk) && !hasActivePremove(state.board) && rChk && preFen && sanitizeFEN(rChk).split(" ")[0] === preFen.split(" ")[0]) {
-                                        if (PromoVisual.findContainers().length > 0) {
-                                            if (payload.promotion) { watchCcPromoChoice(from + to + payload.promotion); return; }
-                                            dismissStaleCcPromo();
-                                        }
-                                        try { gChk.move(payload); } catch (_) {}
-                                        setTimeout(() => {
-                                            const rChk2 = getRawBoardFEN();
-                                            if (rChk2 && preFen && !hasActivePremove(state.board) && sanitizeFEN(rChk2).split(" ")[0] === preFen.split(" ")[0] && isUserTurn(getActiveGame())) {
-                                                state.lastSanitizedBoardFEN = "";
-                                            }
-                                        }, isScr ? 75 : 160);
-                                    }
-                                }, isScr ? 60 : 200);
+                                // Unthrottled tickWorker fallback if the tab goes hidden right after drag completes.
+                                state._ccMovePending = { uci: from + to + (payload.promotion || ""), preFen, at: performance.now() };
                             }
                         }
                         if (endPt) SimCursor.coastFrom(endPt, endPt.x - a.x, endPt.y - a.y);

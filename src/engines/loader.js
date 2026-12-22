@@ -462,13 +462,15 @@ function reinstallEngine() {
         deletePartialChunks(db, m.cacheKey + "_wasm_dl", () =>
             deletePartialChunks(db, m.cacheKey + "_onnx_dl", () =>
                 deletePartialChunks(db, "ort_wasm_1220", () =>
-                    deleteCache(db, m.cacheKey + "_js", () =>
-                        deleteCache(db, m.cacheKey + "_wasm", () =>
-                            deleteCache(db, m.cacheKey + "_onnx", () => {
-                                const finishReinstall = () => deleteCache(db, m.cacheKey, () => loadLocalEngine(force));
-                                if (m.format === "onnx") deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishReinstall);
-                                else finishReinstall();
-                            })
+                    deleteCache(db, "ort_mjs_1220", () =>
+                        deleteCache(db, m.cacheKey + "_js", () =>
+                            deleteCache(db, m.cacheKey + "_wasm", () =>
+                                deleteCache(db, m.cacheKey + "_onnx", () => {
+                                    const finishReinstall = () => deleteCache(db, m.cacheKey, () => loadLocalEngine(force));
+                                    if (m.format === "onnx") deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishReinstall);
+                                    else finishReinstall();
+                                })
+                            )
                         )
                     )
                 )
@@ -493,8 +495,9 @@ function uninstallEngine() {
                 deleteCache(db, m.cacheKey + "_wasm", () =>
                     deleteCache(db, m.cacheKey + "_onnx", () =>
                         deleteCache(db, m.cacheKey, () => {
-                            if (m.format === "onnx") deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishUninstall);
-                            else finishUninstall();
+                            if (m.format === "onnx") {
+                                deleteCache(db, "ort_mjs_1220", () => deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishUninstall));
+                            } else finishUninstall();
                         })
                     )
                 )

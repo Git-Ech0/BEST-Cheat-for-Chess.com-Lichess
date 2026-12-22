@@ -752,6 +752,9 @@ function mainLoop() {
                     if (state._siteMouseDown) state._siteMouseDown = false;
                     if (SimCursor._activeMark) SimCursor.abortMarkings();
                     if (RT.syntheticRightDrag) RT.syntheticRightDrag = false;
+                    if (state._precomputeLocalJob || state._maiaPrecomputeReq || state._precomputeCloudReq) {
+                        cancelOppTurnPrecompute();
+                    }
                 }
                 if (SimCursor.active && (document.hidden || (SimCursor._activeSince && (nowMs - SimCursor._activeSince) > 3500))) {
                     SimCursor.active = false;
@@ -838,7 +841,8 @@ function mainLoop() {
                     clean.split(" ")[0] === state.lastSentFEN.split(" ")[0]
                 ) {
                     const remPre = (state.moveTargetTime || 0) - nowMs;
-                    if (settings.simThinkMarkings && remPre > 720 && state._markedThinkFen !== state.lastSentFEN) {
+                    const wantRepeatMark = settings.simThinkMarkings && remPre > 1600 && nowMs >= (SimCursor._nextMarkAt || 0);
+                    if (settings.simThinkMarkings && remPre > 650 && (state._markedThinkFen !== state.lastSentFEN || wantRepeatMark)) {
                         state._markedThinkFen = state.lastSentFEN;
                         SimCursor.drawThinkMarking(state.currentBestMove, state.lastCandidates, remPre);
                     } else if (remPre >= 950 && !SimCursor._activeMark && SimCursor._attemptFen !== state.lastSentFEN) {
@@ -849,8 +853,15 @@ function mainLoop() {
                         SimCursor.preAim(state.currentBestMove, state.lastCandidates, remPre, state.lastSentFEN);
                     }
                 }
-                if (!isTurn && settings.simCuriosity && isSimMouseOn() && isLiveGameActive() && Math.random() < 0.012) {
-                    SimCursor.runCuriosityHover();
+                if (
+                    !isTurn && !state.isBrowsingHistory && isLiveGameActive() && isSimMouseOn() && !document.hidden && !state._uiDragging &&
+                    !state._hoverState && !state._premoveState && !SimCursor.active && !SimCursor.dragging && !SimCursor._attempt && !SimCursor._activeMark
+                ) {
+                    if (settings.simThinkMarkings && nowMs >= (SimCursor._nextOppMarkAt || 0)) {
+                        SimCursor.drawOppThinkMarking(clean);
+                    } else if (settings.simCuriosity && Math.random() < 0.012) {
+                        SimCursor.runCuriosityHover();
+                    }
                 }
                 checkAutoAbortLowGames(game, clean);
                 checkAutoDraw(clean);

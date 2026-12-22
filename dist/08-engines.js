@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.8.10 — 08-engines.js
+// BEST Cheat for Chess.com & Lichess v17.8.11 — 08-engines.js
 // WASM/ASM Engine Core, IndexedDB Downloader, Maia-3 ONNX Runtime & SF19 Grader
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -873,6 +873,7 @@
                     }
                 } else {
                     add(jsdUrl);
+                    add("https://fastly.jsdelivr.net/npm/" + rest);
                     add(url);
                 }
             } else if (url.startsWith("https://cdn.jsdelivr.net/npm/")) {
@@ -880,7 +881,10 @@
                 add(url);
                 if (rest === "maia3-js@0.2.0/models/maia3_5m.onnx") {
                     add("https://huggingface.co/cemoss17/maia3-onnx/resolve/main/maia3_5m.onnx");
+                    add("https://fastly.jsdelivr.net/npm/" + rest);
                 } else if (!url.includes("stockfish@18.") && !url.includes("stockfish@17.") && !url.includes("stockfish@19.")) {
+                    add("https://fastly.jsdelivr.net/npm/" + rest);
+                    add("https://gcore.jsdelivr.net/npm/" + rest);
                     add("https://unpkg.com/" + rest);
                 }
             } else if (url.includes("huggingface.co/")) {
@@ -941,12 +945,44 @@
             return h;
         }
 
+        function xhrTextViaFetch(url, cb, errCb) {
+            let urlOrigin = "";
+            try { urlOrigin = new URL(url).origin; } catch (_) {}
+            if (urlOrigin && _cspFetchBlockedHosts.has(urlOrigin)) {
+                errCb(new Error("CSP blocked origin: " + urlOrigin));
+                return { abort: () => {} };
+            }
+            const doFetch = (typeof window !== "undefined" ? window.fetch : null) || _pageWin.fetch;
+            if (typeof doFetch !== "function") { errCb(new Error("fetch unavailable")); return { abort: () => {} }; }
+            const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+            let aborted = false;
+            let gotHttpResponse = false;
+            const timer = setTimeout(() => { try { ctrl?.abort(); } catch (_) {} }, 15000);
+            doFetch(url, { method: "GET", signal: ctrl ? ctrl.signal : undefined }).then(async (resp) => {
+                gotHttpResponse = true;
+                clearTimeout(timer);
+                if (aborted) return;
+                if (!resp || resp.status >= 400) throw new Error(`HTTP ${resp?.status || 0}`);
+                const txt = await resp.text();
+                if (!txt.length || /^\s*(?:<!doctype\s+html|<html|<head|<body)/i.test(txt)) throw new Error("Invalid text response");
+                if (!aborted) cb(txt);
+            }).catch((err) => {
+                clearTimeout(timer);
+                if (!gotHttpResponse && !aborted && urlOrigin && typeof GM_xmlhttpRequest !== "undefined") {
+                    _cspFetchBlockedHosts.add(urlOrigin);
+                }
+                if (!aborted) errCb(err || new Error("Fetch failed: " + url));
+            });
+            return { abort: () => { aborted = true; clearTimeout(timer); try { ctrl?.abort(); } catch (_) {} } };
+        }
+
         function xhrText(url, cb, errCb, progCb, aliasNames = [], opts = {}) {
             const localUrls = getLocalServerUrls(url, aliasNames);
             const mirrors = getCdnMirrorUrls(url);
-            const attempts = mirrors.length > 1 ? [...mirrors, ...mirrors] : [mirrors[0], mirrors[0]];
+            const attempts = mirrors.length > 1 ? [...mirrors, mirrors[0]] : [mirrors[0], mirrors[0]];
             const permanentErrUrls = new Set();
             const approxBytes = opts.approxBytes || 0;
+            const stallLimitMs = (approxBytes > 0 && approxBytes < 500000) ? 12000 : 35000;
             let idx = 0;
             let aborted = false;
             let activeReq = null;
@@ -958,10 +994,25 @@
                 if (retryTid) { clearTimeout(retryTid); retryTid = null; }
             };
 
+            const runTextFetchFallback = (mIdx, lastErr) => {
+                if (aborted) return;
+                while (mIdx < mirrors.length && permanentErrUrls.has(mirrors[mIdx])) mIdx++;
+                if (mIdx >= mirrors.length) {
+                    errCb(lastErr || new Error("All mirrors failed: " + url));
+                    return;
+                }
+                if (progCb) progCb(5, `Fallback fetch (${mIdx + 1}/${mirrors.length})...`, 0, approxBytes);
+                activeReq = xhrTextViaFetch(
+                    mirrors[mIdx],
+                    (txt) => { if (!aborted) cb(txt); },
+                    (err) => runTextFetchFallback(mIdx + 1, err || lastErr)
+                );
+            };
+
             const runAttempt = () => {
                 if (aborted) return;
                 while (idx < attempts.length && permanentErrUrls.has(attempts[idx])) idx++;
-                if (idx >= attempts.length) { errCb(new Error("All mirrors failed: " + url)); return; }
+                if (idx >= attempts.length) { runTextFetchFallback(0, new Error("All mirrors failed: " + url)); return; }
                 const targetUrl = attempts[idx];
                 let settled = false;
                 let lastLoaded = 0;
@@ -977,20 +1028,20 @@
                     idx++;
                     while (idx < attempts.length && permanentErrUrls.has(attempts[idx])) idx++;
                     if (idx < attempts.length) {
-                        const waitMs = Math.min(1800, 400 * idx);
+                        const waitMs = isPermanent ? 50 : Math.min(1200, 300 * idx);
                         if (progCb) progCb(5, `Switching mirror (${idx + 1}/${attempts.length})...`, 0, approxBytes);
                         retryTid = setTimeout(runAttempt, waitMs);
                     } else {
-                        errCb(err || new Error("Network error: " + url));
+                        runTextFetchFallback(0, err || new Error("Network error: " + url));
                     }
                 };
 
                 stallTid = setInterval(() => {
-                    if (!settled && !aborted && (performance.now() - lastActivity) > 35000) {
+                    if (!settled && !aborted && (performance.now() - lastActivity) > stallLimitMs) {
                         try { activeReq?.abort(); } catch (_) {}
                         failAttempt(new Error("Download stalled: " + targetUrl));
                     }
-                }, 2000);
+                }, 1500);
 
                 activeReq = gmRequest({
                     method: "GET",
@@ -1823,7 +1874,7 @@
 
         function gmFetchTextPromise(url, opts = {}) {
             return new Promise((resolve, reject) => {
-                registerLocalDlHandle(xhrText(url, resolve, reject, null, [], opts));
+                registerLocalDlHandle(xhrText(url, resolve, reject, opts.progCb || null, [], opts));
             });
         }
 
@@ -1949,7 +2000,20 @@
                     { approxBytes: 10860000, db, cacheKey: "ort_wasm_1220" }
                 ));
             });
-            const ortMjsPromise = gmFetchTextPromise(ORT_MJS_URL, { approxBytes: 70000 });
+            const ortMjsPromise = (async () => {
+                if (db) {
+                    const cachedMjs = await new Promise(res => readCache(db, "ort_mjs_1220", (_, v) => res(v)));
+                    if (typeof cachedMjs === "string" && cachedMjs.length > 1000) return cachedMjs;
+                }
+                const mjsTxt = await gmFetchTextPromise(ORT_MJS_URL, {
+                    approxBytes: 70000,
+                    progCb: (_pct, detail) => {
+                        if (!isCancelled()) progScale(Math.max(state._loadingPct || 12, 12), "Downloading ONNX Runtime JS", detail || "ort-wasm-simd-threaded.mjs");
+                    }
+                });
+                if (db && typeof mjsTxt === "string" && mjsTxt.length > 1000) writeCache(db, "ort_mjs_1220", mjsTxt);
+                return mjsTxt;
+            })();
 
             const [, , ortMjs, ortWasm] = await Promise.all([
                 fetchModule(ENTRY_URL),
@@ -4695,13 +4759,15 @@
                 deletePartialChunks(db, m.cacheKey + "_wasm_dl", () =>
                     deletePartialChunks(db, m.cacheKey + "_onnx_dl", () =>
                         deletePartialChunks(db, "ort_wasm_1220", () =>
-                            deleteCache(db, m.cacheKey + "_js", () =>
-                                deleteCache(db, m.cacheKey + "_wasm", () =>
-                                    deleteCache(db, m.cacheKey + "_onnx", () => {
-                                        const finishReinstall = () => deleteCache(db, m.cacheKey, () => loadLocalEngine(force));
-                                        if (m.format === "onnx") deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishReinstall);
-                                        else finishReinstall();
-                                    })
+                            deleteCache(db, "ort_mjs_1220", () =>
+                                deleteCache(db, m.cacheKey + "_js", () =>
+                                    deleteCache(db, m.cacheKey + "_wasm", () =>
+                                        deleteCache(db, m.cacheKey + "_onnx", () => {
+                                            const finishReinstall = () => deleteCache(db, m.cacheKey, () => loadLocalEngine(force));
+                                            if (m.format === "onnx") deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishReinstall);
+                                            else finishReinstall();
+                                        })
+                                    )
                                 )
                             )
                         )
@@ -4726,8 +4792,9 @@
                         deleteCache(db, m.cacheKey + "_wasm", () =>
                             deleteCache(db, m.cacheKey + "_onnx", () =>
                                 deleteCache(db, m.cacheKey, () => {
-                                    if (m.format === "onnx") deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishUninstall);
-                                    else finishUninstall();
+                                    if (m.format === "onnx") {
+                                        deleteCache(db, "ort_mjs_1220", () => deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishUninstall));
+                                    } else finishUninstall();
                                 })
                             )
                         )

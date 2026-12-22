@@ -149,6 +149,8 @@ function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, tim
     SimCursor.abortMarkings();
     SimCursor.clearThinkMarkings(getActiveBoardEl(), { skipDomClear: true });
     state._markedThinkFen = "";
+    SimCursor._nextMarkAt = 0;
+    SimCursor._nextOppMarkAt = nowMs + 550 + Math.random() * 650;
     state._premoveGraceUntil = (_hadPm && hasActivePremove(getActiveBoardEl())) ? (nowMs + (isCgSite() ? 220 : 160)) : 0;
     if (state._hoverState) {
         const hs = state._hoverState;

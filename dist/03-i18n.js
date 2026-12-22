@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.8.10 — 03-i18n.js
+// BEST Cheat for Chess.com & Lichess v17.8.11 — 03-i18n.js
 // Localization Dictionaries (11 Languages) & Translation Helpers
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -781,7 +781,7 @@
             "scramblePremove": "Smart checks top plausible replies before premoving; Full Send premoves almost every move under Scramble to avoid flagging.",
             "hoverGhostBoard": "Hover over an engine arrow to show semi-transparent ghost pieces 1–3 moves ahead.",
             "playInsufficientDraw": "Aims to capture remaining pawns/pieces toward an insufficient-material draw when losing or low on time.",
-            "simThinkMarkings": "Smoothly simulates curved right-click arrows and square highlights while thinking (Shift=threat red, Alt=line blue, plain=green/orange). Paired with Performance Preset (Low=off, Standard=1, High=up to 3).",
+            "simThinkMarkings": "Smoothly simulates single-color curved right-click arrows and square highlights for candidate lines, tactical threats, opponent-turn calculations, and boredom doodles. Paired with Performance Preset (Low=off, Standard=up to 4, High=up to 8).",
             "simCuriosity": "Occasionally moves the simulated cursor to hover the opponent's username/profile card.",
             "premoveScrambleOnly": "Only sends automatic premoves when your clock drops below the Scramble Below threshold.",
             "autoAbortLowGames": "Automatically aborts multiplayer games on move 1 against new accounts or accounts below the Min Games threshold.",
@@ -4668,7 +4668,7 @@
             "humanTiming": "Автоматически подстраивает время обдумывания под пулю, блиц и рапид. Пользовательский режим позволяет задать дополнительную задержку поверх режима имитации человека.",
             "openingsBtn": "Открывает выбор дебютов и дебютную книгу игрока, чтобы включать и выключать дебюты за белых и чёрных и воспроизводить частоту дебютов выбранного игрока.",
             "playInsufficientDraw": "Стремится разменять или взять оставшиеся пешки и фигуры для ничьей из-за недостатка материала при проигрышной позиции или нехватке времени.",
-            "simThinkMarkings": "Плавно имитирует изогнутые стрелки и подсветку клеток ПКМ при обдумывании (Shift=угроза красным, Alt=линия синим). Связано с профилем производительности (Низкий=выкл, Стандарт=1, Высокий=до 3).",
+            "simThinkMarkings": "Плавно имитирует одноцветные стрелки и подсветку клеток ПКМ для расчёта вариантов, угроз, ходов соперника и ожидания. Связано с профилем производительности (Низкий=выкл, Стандарт=до 4, Высокий=до 8).",
             "simCuriosity": "Иногда перемещает имитируемый курсор на имя или карточку профиля соперника.",
             "premoveScrambleOnly": "Выполняет автоматические премувы только тогда, когда оставшееся время опускается ниже порога цейтнота.",
             "autoAbortLowGames": "Автоматически отменяет сетевую партию на первом ходу против новых аккаунтов или аккаунтов с числом сыгранных партий ниже заданного минимума.",
@@ -8524,7 +8524,7 @@
             "scramblePremove": "Thông minh kiểm tra đáp trả; Chơi tới premove nhanh.",
             "hoverGhostBoard": "Rê chuột lên mũi tên hoặc quân để xem trước thế cờ bóng ma.",
             "playInsufficientDraw": "Ưu tiên ăn hết tốt/quân để cầu hòa thiếu quân khi thua thế hoặc cạn giờ.",
-            "simThinkMarkings": "Giả lập mượt mũi tên cong và tô sáng ô bằng chuột phải khi đang nghĩ (Shift=đỏ đe dọa, Alt=xanh nhánh phụ). Liên kết Preset hiệu năng (Thấp=tắt, Chuẩn=1, Cao=tối đa 3).",
+            "simThinkMarkings": "Giả lập mượt mũi tên cong và tô sáng ô một màu bằng chuột phải để tính biến, đe dọa, chờ đối thủ và vẽ giải trí. Liên kết Preset hiệu năng (Thấp=tắt, Chuẩn=tối đa 4, Cao=tối đa 8).",
             "simCuriosity": "Thỉnh thoảng rê chuột xem hồ sơ đối thủ.",
             "premoveScrambleOnly": "Chỉ bật tự động premove khi đồng hồ dưới ngưỡng Cạn giờ.",
             "autoAbortLowGames": "Tự hủy ván ở nước 1 nếu gặp tài khoản mới hoặc ít ván.",
