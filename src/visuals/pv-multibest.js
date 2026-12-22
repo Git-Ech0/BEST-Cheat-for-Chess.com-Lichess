@@ -165,15 +165,15 @@ function drawOutline(move, id, visKey = "") {
     const op = settings.arrowOpacity ?? 0.85;
     const wPx = Math.min(6, Math.max(1, parseFloat(settings.outlineWidth) || 2));
     for (const sq of [move.slice(0, 2), move.slice(2, 4)]) {
-        const sqId = `${sq.charCodeAt(0) - 96}${sq.charAt(1)}`;
         const file = sq.charCodeAt(0) - 97, rank = parseInt(sq[1], 10) - 1;
         const leftPct = ((isFlipped ? (7 - file) : file) * 12.5) + "%";
         const topPct = ((isFlipped ? rank : (7 - rank)) * 12.5) + "%";
         const box = document.createElement("div");
-        box.className = `board-highlight ${id} square-${sqId}`;
+        box.className = `board-highlight ${id}`;
+        box.dataset.sq = sq;
         box.dataset.flip = String(isFlipped);
         box.dataset.visKey = visKey || `${isFlipped}|outline|${color}|${wPx}|${op}`;
-        box.style.cssText = `position:absolute; left:${leftPct}; top:${topPct}; width:12.5%; height:12.5%; pointer-events:none !important; z-index:200; box-sizing:border-box; border:${wPx}px solid ${color}; border-radius:2px; background:transparent; opacity:${op}; box-shadow:none;`;
+        box.style.cssText = `position:absolute; display:block !important; left:${leftPct}; top:${topPct}; width:12.5%; height:12.5%; transform:none !important; pointer-events:none !important; z-index:200; box-sizing:border-box; border:${wPx}px solid ${color}; border-radius:2px; background:transparent; opacity:${op}; box-shadow:none;`;
         state.board.appendChild(box);
     }
 }

@@ -1,0 +1,129 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+// Minimal browser globals for storage & outline tests
+const lsStore = new Map();
+const gmStore = new Map();
+globalThis.location = { hostname: "www.chess.com", pathname: "/play/online" };
+globalThis.localStorage = {
+  getItem: (k) => (lsStore.has(k) ? lsStore.get(k) : null),
+  setItem: (k, v) => lsStore.set(k, String(v)),
+  removeItem: (k) => lsStore.delete(k)
+};
+globalThis.GM_getValue = (k) => (gmStore.has(k) ? gmStore.get(k) : undefined);
+globalThis.GM_setValue = (k, v) => gmStore.set(k, v);
+
+const { state, DEFAULT_SETTINGS, settings } = require("../src/core/state.js");
+const {
+  exportConfigPayload,
+  parseImportedConfig,
+  diffImportedConfig,
+  applyImportedConfig
+} = require("../src/core/storage.js");
+const { drawOutline } = require("../src/visuals/pv-multibest.js");
+
+test("exportConfigPayload excludes openingPlayerStats and captures settings + modelSettings", () => {
+  settings.depth = 21;
+  settings.highlightColor = "#ff3366";
+  settings.openingPlayerStats = { huge: true };
+
+  const payload = exportConfigPayload();
+  assert.equal(payload.app, "best-cheat-for-chess-lichess");
+  assert.equal(payload.format, 1);
+  assert.equal(payload.settings.depth, 21);
+  assert.equal(payload.settings.highlightColor, "#ff3366");
+  assert.equal("openingPlayerStats" in payload.settings, false);
+  assert.equal(typeof payload.modelSettings.sf19_lite.localHashMB, "number");
+});
+
+test("parseImportedConfig handles partial/flat configs, ignores unsafe keys, and clamps values", () => {
+  const raw = JSON.stringify({
+    depth: 99,
+    visualType: "boxes",
+    engineMode: "sfonline",
+    highlightColor: "not-a-color",
+    unknownKey: 123,
+    __proto__: { polluted: true },
+    customGrades: { genius: true, badVal: "nope", __proto__: true }
+  });
+  const parsed = parseImportedConfig(raw);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.settings.depth, 30);
+  assert.equal(parsed.settings.visualType, "arrow");
+  assert.equal(parsed.settings.engineMode, "cloud");
+  assert.equal(parsed.settings.highlightColor, DEFAULT_SETTINGS.highlightColor);
+  assert.equal("unknownKey" in parsed.settings, false);
+  assert.equal(({}).polluted, undefined);
+  assert.deepEqual(parsed.settings.customGrades, { genius: true });
+});
+
+test("parseImportedConfig rejects invalid JSON and empty objects", () => {
+  assert.equal(parseImportedConfig("{bad").ok, false);
+  assert.equal(parseImportedConfig("[]").ok, false);
+  assert.equal(parseImportedConfig("{}").ok, false);
+});
+
+test("diffImportedConfig and applyImportedConfig report exact deltas and apply only saved keys", () => {
+  settings.depth = 18;
+  settings.outlineWidth = 2;
+  settings.visualType = "arrow";
+  settings.autoMove = false;
+  gmStore.clear();
+  lsStore.clear();
+
+  const parsed = parseImportedConfig(JSON.stringify({
+    settings: {
+      depth: 18,
+      visualType: "outline",
+      outlineWidth: 4.5,
+      customGrades: { novelty: true }
+    },
+    modelSettings: {
+      sf19_lite: { localHashMB: 128 }
+    }
+  }));
+  assert.equal(parsed.ok, true);
+
+  const diffs = diffImportedConfig(parsed);
+  const keys = diffs.map((d) => `${d.scope}:${d.key}`);
+  assert.ok(!keys.includes("general:depth"));
+  assert.ok(keys.includes("general:visualType"));
+  assert.ok(keys.includes("general:outlineWidth"));
+  assert.ok(keys.includes("general:customGrades"));
+  assert.ok(keys.includes("model:localHashMB"));
+
+  applyImportedConfig(parsed);
+  assert.equal(settings.visualType, "outline");
+  assert.equal(settings.outlineWidth, 4.5);
+  assert.equal(settings.autoMove, false);
+  assert.deepEqual(settings.customGrades, { novelty: true });
+  assert.equal(gmStore.get("m_sf19_lite_localHashMB"), 128);
+});
+
+test("drawOutline avoids Chess.com square-* transform collision and positions explicitly", () => {
+  const appended = [];
+  const fakeBoard = {
+    classList: { contains: () => false },
+    closest: () => null,
+    appendChild: (el) => appended.push(el)
+  };
+  globalThis.document = {
+    querySelector: () => fakeBoard,
+    createElement: () => ({ className: "", dataset: {}, style: { cssText: "" } })
+  };
+  settings.highlightColor = "#00ffaa";
+  settings.outlineWidth = 3;
+  settings.arrowOpacity = 0.9;
+  state.board = fakeBoard;
+
+  drawOutline("e2e4", "vis-bestmove-e2e4");
+  assert.equal(appended.length, 2);
+  for (const el of appended) {
+    assert.ok(!/\bsquare-\d\d\b/.test(el.className), `Unexpected square-* class on outline box: ${el.className}`);
+    assert.match(el.style.cssText, /transform:none !important;/);
+    assert.match(el.style.cssText, /display:block !important;/);
+    assert.match(el.style.cssText, /border:3px solid #00ffaa;/);
+  }
+  assert.match(appended[0].style.cssText, /left:50%; top:75%;/);
+  assert.match(appended[1].style.cssText, /left:50%; top:50%;/);
+});

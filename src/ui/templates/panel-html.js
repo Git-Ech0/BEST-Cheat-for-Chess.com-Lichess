@@ -1134,6 +1134,23 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 <div class="row"><label data-i18n="brightness">Brightness</label><div class="slider-group"><input type="range" id="sliderL" min="0" max="100" value="${state.l}"></div></div>
                 <div class="row"><label data-i18n="hexCode">Hex Code</label><input type="text" id="inpHex" style="font-family:monospace; text-align:center; width:90px;"></div>
             </div>
+
+            <div class="vis-card" id="sectConfigIO">
+                <div class="vis-card-title"><span>Config Backup</span></div>
+                <div style="display:flex; gap:6px;">
+                    <button type="button" id="btnConfigExport" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;">Download Config</button>
+                    <button type="button" id="btnConfigImport" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;">Upload Config</button>
+                    <input type="file" id="inpConfigImport" accept=".json,application/json" style="display:none;">
+                </div>
+                <div id="configPendingBar" style="display:none; flex-direction:column; gap:6px; padding-top:6px; border-top:1px solid var(--bot-b);">
+                    <div id="lblConfigPending" style="font-size:10.5px; color:#58a6ff; font-family:monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></div>
+                    <div style="display:flex; gap:6px;">
+                        <button type="button" id="btnConfigPreview" class="btn-action-secondary" style="flex:1; height:26px; font-size:11px;">Preview Config</button>
+                        <button type="button" id="btnConfigApply" class="btn-action-primary" style="flex:1; height:26px; font-size:11px;">Apply</button>
+                    </div>
+                </div>
+                <div id="lblConfigStatus" style="display:none; font-size:10.5px; line-height:1.3;"></div>
+            </div>
             </div>
 
             <div class="modal-col">
@@ -1272,6 +1289,25 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 <button type="button" id="btnHidePanelItems" class="btn-action-secondary" style="width:150px; height:28px; font-size:11px;">Customize (0 hidden)</button>
             </div>
             <button id="btnReset" class="btn-action-secondary" data-i18n-title="reset" data-i18n="resetSettings" style="color:#f85149 !important; border-color:rgba(248,81,73,0.3) !important;">Reset Settings</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Config Import Preview Modal -->
+<div id="configPreviewModalOv" class="modal-overlay" style="z-index:10006;">
+    <div id="configPreviewModal" class="modal-window">
+        <div class="modal-header">
+            <h3>Preview Config Changes</h3>
+            <button type="button" id="configPreviewClose" class="modal-close-btn">×</button>
+        </div>
+        <div class="modal-body" style="gap:8px;">
+            <div id="cfgPreviewMeta" style="font-size:11px; color:var(--bot-t-sec); line-height:1.35;"></div>
+            <input type="text" id="inpCfgPreviewFilter" placeholder="Filter settings..." style="width:100%; height:28px; font-size:11.5px; box-sizing:border-box;">
+            <div id="cfgPreviewList" class="cfg-diff-list"></div>
+            <div style="display:flex; gap:8px; justify-content:flex-end; padding-top:4px; border-top:1px solid var(--bot-b);">
+                <button type="button" id="btnCfgPreviewCancel" class="btn-action-secondary" style="width:auto; min-width:86px; height:30px; padding:0 12px; font-size:11.5px;">Cancel</button>
+                <button type="button" id="btnCfgPreviewApply" class="btn-action-primary" style="width:auto; min-width:128px; height:30px; padding:0 14px; font-size:11.5px;">Apply Changes</button>
             </div>
         </div>
     </div>

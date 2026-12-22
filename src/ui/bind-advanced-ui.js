@@ -285,6 +285,7 @@ function bindAdvancedUi(shadow) {
         if (g("advScorePillStyle")) g("advScorePillStyle").value = settings.advScorePillStyle || "tinted";
         if (g("advAnimations")) g("advAnimations").checked = settings.advAnimations !== false;
     };
+    state._syncAdvControls = syncAdvControls;
     const bindAdv = (id, key, type, suffix = "", lblId = null) => {
         const el = shadow.getElementById(id);
         if (!el) return;

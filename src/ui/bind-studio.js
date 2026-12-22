@@ -1,4 +1,4 @@
-const { settings } = require("../core/state.js");
+const { state, settings } = require("../core/state.js");
 const { saveSetting } = require("../core/storage.js");
 const { PIECE_PRESETS, BOARD_PRESETS, MOUSE_PRESETS, SOUND_PACKS, PieceMods, BoardMods, MouseMods, SoundMods } = require("../features/studio-mods.js");
 const { openModalOv, closeModalOv } = require("./theme.js");
@@ -46,6 +46,7 @@ function bindStudioModal(shadow) {
         setV("smWarmth", settings.smWarmth); setV("smReverb", settings.smReverb);
         ["Move","Capture","Check","Castle","Promo","Start","End","LowTime","BestReady"].forEach(ev => setC(`smEvt${ev}`, settings[`smEvt${ev}`]));
     };
+    state._syncStudioInputs = syncStudioInputs;
     if (gSt("pmPreset")) gSt("pmPreset").innerHTML = Object.entries(PIECE_PRESETS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
     if (gSt("bmPreset")) gSt("bmPreset").innerHTML = Object.entries(BOARD_PRESETS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
     if (gSt("mmPreset")) gSt("mmPreset").innerHTML = Object.entries(MOUSE_PRESETS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");

@@ -105,7 +105,7 @@ function applyTheme() {
         Object.keys(themeVars).forEach(k => host.style.setProperty(k, themeVars[k]));
     }
 
-    const modals = [state.ui.panel, state.ui.modal, state.ui.localModal, state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal, state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.openingsModal];
+    const modals = [state.ui.panel, state.ui.modal, state.ui.localModal, state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal, state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.openingsModal, state.ui.configPreviewModal];
 
 
     modals.forEach(m => {
@@ -140,7 +140,7 @@ function applyAdvancedUI() {
         state.ui.panel, state.ui.modal, state.ui.localModal,
         state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal,
         state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.openingsModal,
-        state.ui.discordToast
+        state.ui.configPreviewModal, state.ui.discordToast
 
     ];
 
@@ -221,6 +221,7 @@ function applyMenuAnimations() {
         state.ui.studioModal, state.ui.studioModalOv,
         state.ui.hideItemsModal, state.ui.hideItemsModalOv,
         state.ui.openingsModal, state.ui.openingsModalOv,
+        state.ui.configPreviewModal, state.ui.configPreviewModalOv,
         state.ui.discordToast
 
     ];

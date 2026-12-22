@@ -49,7 +49,7 @@
     background: transparent;
 }
 
-#enginePanel, #modal, #localModal, #gradeVariantsModal, #musicModal, #historyModal, #replayModal, #studioModal, #hideItemsModal, #openingsModal, #discordToast {
+#enginePanel, #modal, #localModal, #gradeVariantsModal, #musicModal, #historyModal, #replayModal, #studioModal, #hideItemsModal, #openingsModal, #configPreviewModal, #discordToast {
 
 
     --bot-bg: {{THEME_BG}};
@@ -657,6 +657,18 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 #musicModal { width: min(456px, calc(100vw - 16px)); }
 #studioModal { width: min(540px, calc(100vw - 16px)); max-height: 90vh; max-height: 90dvh; }
 #hideItemsModal { width: min(460px, calc(100vw - 16px)); max-height: 86vh; max-height: 86dvh; }
+#configPreviewModal { width: min(560px, calc(100vw - 16px)); max-height: 86vh; max-height: 86dvh; }
+#configPreviewModalOv { z-index: 10006; }
+.cfg-diff-list { display: flex; flex-direction: column; gap: 6px; max-height: 48vh; overflow-y: auto; padding-right: 2px; }
+.cfg-group-title { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--bot-t-sec); padding: 4px 2px 2px; border-bottom: 1px solid var(--bot-b); }
+.cfg-diff-row { display: flex; flex-direction: column; gap: 3px; padding: 7px 9px; border-radius: 7px; background: var(--bot-card-bg); border: 1px solid var(--bot-card-b); font-size: 11px; }
+.cfg-diff-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.cfg-diff-name { font-weight: 700; color: var(--bot-t); }
+.cfg-diff-key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; color: var(--bot-t-sec); }
+.cfg-diff-vals { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; }
+.cfg-val-old { color: #f85149; text-decoration: line-through; opacity: 0.9; word-break: break-word; }
+.cfg-val-new { color: #3fb950; font-weight: 700; word-break: break-word; }
+.cfg-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; border: 1px solid rgba(255,255,255,0.35); vertical-align: middle; margin-right: 3px; }
 #historyModal { width: min(640px, calc(100vw - 16px)); max-height: 90vh; max-height: 90dvh; }
 #replayModal { width: min(920px, calc(100vw - 16px)); max-height: 92vh; max-height: 92dvh; }
 #replayModalOv { z-index: 10005; }
@@ -1831,7 +1843,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         height: 100vh;
         height: 100dvh;
     }
-    .modal-window, #modal.modal-two-col, #localModal, #advUiModal, #studioModal, #openingsModal, #hideItemsModal, #gradeVariantsModal, #historyModal, #musicModal {
+    .modal-window, #modal.modal-two-col, #localModal, #advUiModal, #studioModal, #openingsModal, #hideItemsModal, #gradeVariantsModal, #historyModal, #musicModal, #configPreviewModal {
         width: min(460px, calc(100vw - 16px)) !important;
         max-height: 90dvh !important;
     }
@@ -3034,6 +3046,23 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         <div class="row"><label data-i18n="brightness">Brightness</label><div class="slider-group"><input type="range" id="sliderL" min="0" max="100" value="${state.l}"></div></div>
                         <div class="row"><label data-i18n="hexCode">Hex Code</label><input type="text" id="inpHex" style="font-family:monospace; text-align:center; width:90px;"></div>
                     </div>
+
+                    <div class="vis-card" id="sectConfigIO">
+                        <div class="vis-card-title"><span>Config Backup</span></div>
+                        <div style="display:flex; gap:6px;">
+                            <button type="button" id="btnConfigExport" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;">Download Config</button>
+                            <button type="button" id="btnConfigImport" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;">Upload Config</button>
+                            <input type="file" id="inpConfigImport" accept=".json,application/json" style="display:none;">
+                        </div>
+                        <div id="configPendingBar" style="display:none; flex-direction:column; gap:6px; padding-top:6px; border-top:1px solid var(--bot-b);">
+                            <div id="lblConfigPending" style="font-size:10.5px; color:#58a6ff; font-family:monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></div>
+                            <div style="display:flex; gap:6px;">
+                                <button type="button" id="btnConfigPreview" class="btn-action-secondary" style="flex:1; height:26px; font-size:11px;">Preview Config</button>
+                                <button type="button" id="btnConfigApply" class="btn-action-primary" style="flex:1; height:26px; font-size:11px;">Apply</button>
+                            </div>
+                        </div>
+                        <div id="lblConfigStatus" style="display:none; font-size:10.5px; line-height:1.3;"></div>
+                    </div>
                     </div>
 
                     <div class="modal-col">
@@ -3172,6 +3201,25 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         <button type="button" id="btnHidePanelItems" class="btn-action-secondary" style="width:150px; height:28px; font-size:11px;">Customize (0 hidden)</button>
                     </div>
                     <button id="btnReset" class="btn-action-secondary" data-i18n-title="reset" data-i18n="resetSettings" style="color:#f85149 !important; border-color:rgba(248,81,73,0.3) !important;">Reset Settings</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Config Import Preview Modal -->
+        <div id="configPreviewModalOv" class="modal-overlay" style="z-index:10006;">
+            <div id="configPreviewModal" class="modal-window">
+                <div class="modal-header">
+                    <h3>Preview Config Changes</h3>
+                    <button type="button" id="configPreviewClose" class="modal-close-btn">×</button>
+                </div>
+                <div class="modal-body" style="gap:8px;">
+                    <div id="cfgPreviewMeta" style="font-size:11px; color:var(--bot-t-sec); line-height:1.35;"></div>
+                    <input type="text" id="inpCfgPreviewFilter" placeholder="Filter settings..." style="width:100%; height:28px; font-size:11.5px; box-sizing:border-box;">
+                    <div id="cfgPreviewList" class="cfg-diff-list"></div>
+                    <div style="display:flex; gap:8px; justify-content:flex-end; padding-top:4px; border-top:1px solid var(--bot-b);">
+                        <button type="button" id="btnCfgPreviewCancel" class="btn-action-secondary" style="width:auto; min-width:86px; height:30px; padding:0 12px; font-size:11.5px;">Cancel</button>
+                        <button type="button" id="btnCfgPreviewApply" class="btn-action-primary" style="width:auto; min-width:128px; height:30px; padding:0 14px; font-size:11.5px;">Apply Changes</button>
                     </div>
                 </div>
             </div>
@@ -3547,7 +3595,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 Object.keys(themeVars).forEach(k => host.style.setProperty(k, themeVars[k]));
             }
 
-            const modals = [state.ui.panel, state.ui.modal, state.ui.localModal, state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal, state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.openingsModal];
+            const modals = [state.ui.panel, state.ui.modal, state.ui.localModal, state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal, state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.openingsModal, state.ui.configPreviewModal];
 
 
             modals.forEach(m => {
@@ -3582,7 +3630,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state.ui.panel, state.ui.modal, state.ui.localModal,
                 state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal,
                 state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.openingsModal,
-                state.ui.discordToast
+                state.ui.configPreviewModal, state.ui.discordToast
 
             ];
 
@@ -3663,6 +3711,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state.ui.studioModal, state.ui.studioModalOv,
                 state.ui.hideItemsModal, state.ui.hideItemsModalOv,
                 state.ui.openingsModal, state.ui.openingsModalOv,
+                state.ui.configPreviewModal, state.ui.configPreviewModalOv,
                 state.ui.discordToast
 
             ];
@@ -4328,6 +4377,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 modalOv: shadow.getElementById("modalOv"),
                 modal: shadow.getElementById("modal"),
                 modalClose: shadow.getElementById("modalClose"),
+                configPreviewModalOv: shadow.getElementById("configPreviewModalOv"),
+                configPreviewModal: shadow.getElementById("configPreviewModal"),
+                configPreviewClose: shadow.getElementById("configPreviewClose"),
                 langModalOv: shadow.getElementById("langModalOv"),
                 langModal: shadow.getElementById("langModal"),
                 langModalClose: shadow.getElementById("langModalClose"),
@@ -5952,7 +6004,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
     // --- module: ui/bind-studio.js ---
     __BC.define("ui/bind-studio.js", function (module, exports, require) {
-        const { settings } = require("core/state.js");
+        const { state, settings } = require("core/state.js");
         const { saveSetting } = require("core/storage.js");
         const { PIECE_PRESETS, BOARD_PRESETS, MOUSE_PRESETS, SOUND_PACKS, PieceMods, BoardMods, MouseMods, SoundMods } = require("features/studio-mods.js");
         const { openModalOv, closeModalOv } = require("ui/theme.js");
@@ -6000,6 +6052,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setV("smWarmth", settings.smWarmth); setV("smReverb", settings.smReverb);
                 ["Move","Capture","Check","Castle","Promo","Start","End","LowTime","BestReady"].forEach(ev => setC(`smEvt${ev}`, settings[`smEvt${ev}`]));
             };
+            state._syncStudioInputs = syncStudioInputs;
             if (gSt("pmPreset")) gSt("pmPreset").innerHTML = Object.entries(PIECE_PRESETS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
             if (gSt("bmPreset")) gSt("bmPreset").innerHTML = Object.entries(BOARD_PRESETS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
             if (gSt("mmPreset")) gSt("mmPreset").innerHTML = Object.entries(MOUSE_PRESETS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
@@ -6401,6 +6454,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (g("advScorePillStyle")) g("advScorePillStyle").value = settings.advScorePillStyle || "tinted";
                 if (g("advAnimations")) g("advAnimations").checked = settings.advAnimations !== false;
             };
+            state._syncAdvControls = syncAdvControls;
             const bindAdv = (id, key, type, suffix = "", lblId = null) => {
                 const el = shadow.getElementById(id);
                 if (!el) return;
@@ -6491,12 +6545,15 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
     // --- module: ui/bind-visuals-modal.js ---
     __BC.define("ui/bind-visuals-modal.js", function (module, exports, require) {
+        const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
         const { hexToRgb, rgbToHsl } = require("core/colors.js");
-        const { getActiveDepth, isSimMouseOn, isSilentOn, getActiveGame } = require("core/config.js");
-        const { getSiteKey, gmSave, saveSetting } = require("core/storage.js");
-        const { isOverlayHidden } = require("features/cosmetics-streamer.js");
+        const { getScriptVersion, getActiveDepth, isSimMouseOn, isSilentOn, isPuzzlePage, isSupportedScriptPage, getActiveGame } = require("core/config.js");
+        const { getSiteKey, gmSave, saveSetting, exportConfigPayload, parseImportedConfig, diffImportedConfig, applyImportedConfig } = require("core/storage.js");
+        const { isOverlayHidden, applyStreamerMode, applyCosmetics } = require("features/cosmetics-streamer.js");
         const { PieceMods, BoardMods, MouseMods } = require("features/studio-mods.js");
+        const { MoveAudio } = require("features/move-audio.js");
+        const { OpeningBook } = require("chess/openings-book.js");
         const { Visuals } = require("visuals/visual-manager.js");
         const { SimCursor } = require("visuals/sim-cursor.js");
         const { GRADE_META, CUSTOM_GRADE_DEFS, getCustomGradeCount, gradeBadgeInnerHtml, isMaiaLocalActive, GradeVisual, PromoVisual } = require("visuals/grade-promo-visuals.js");
@@ -6504,11 +6561,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { PV, resetGradeTally, buildCandidatesFromMultiPV, MultiBest } = require("visuals/pv-multibest.js");
         const { GhostBoard } = require("visuals/ghost-board.js");
         const { EvalBar } = require("visuals/eval-bar.js");
+        const { sendEngineInitCommands } = require("engines/engine-core.js");
+        const { loadLocalEngine } = require("engines/loader.js");
         const { destroyGraderEngine, initGraderEngine, pumpGraderQueue, enqueueGraderFen, computeAndShowGrade, getActiveTimelineAndIdx, refreshGradesForTimeline } = require("engines/grader.js");
         const { analyze, isUserTurn } = require("analysis/dispatch.js");
+        const { toggleAutoQueue } = require("automation/auto-queue.js");
         const { syncColor, applyTheme, openModalOv, closeModalOv, applyMenuPosition, applyTallyPositionAndSize } = require("ui/theme.js");
-        const { scheduleEnforceBounds, updateUI } = require("ui/update-ui.js");
-        const { t, escapeHtml } = require("i18n/index.js");
+        const { scheduleEnforceBounds, syncAllUI, updateUI } = require("ui/update-ui.js");
+        const { t, escapeHtml, applyLanguage } = require("i18n/index.js");
         const { bindUnifiedDrag, bindSettingControl: bind } = require("ui/bind-helpers.js");
         const { checkPerfPresetDeviation } = require("ui/bind-local-modal.js");
 
@@ -6953,6 +7013,244 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     syncColor();
                 }
             };
+
+            // --- Config Backup: Export / Import / Diff Preview ---
+            const btnCfgExport = shadow.getElementById("btnConfigExport");
+            const btnCfgImport = shadow.getElementById("btnConfigImport");
+            const inpCfgImport = shadow.getElementById("inpConfigImport");
+            const cfgPendingBar = shadow.getElementById("configPendingBar");
+            const lblCfgPending = shadow.getElementById("lblConfigPending");
+            const btnCfgPreview = shadow.getElementById("btnConfigPreview");
+            const btnCfgApply = shadow.getElementById("btnConfigApply");
+            const lblCfgStatus = shadow.getElementById("lblConfigStatus");
+            const cfgPreviewOv = state.ui.configPreviewModalOv;
+            const cfgPreviewClose = state.ui.configPreviewClose;
+            const cfgPreviewMeta = shadow.getElementById("cfgPreviewMeta");
+            const inpCfgFilter = shadow.getElementById("inpCfgPreviewFilter");
+            const cfgPreviewList = shadow.getElementById("cfgPreviewList");
+            const btnCfgCancel = shadow.getElementById("btnCfgPreviewCancel");
+            const btnCfgApplyPrev = shadow.getElementById("btnCfgPreviewApply");
+
+            let pendingCfg = null;
+
+            const setCfgStatus = (msg, col = "#3fb950") => {
+                if (!lblCfgStatus) return;
+                if (!msg) {
+                    lblCfgStatus.style.display = "none";
+                    lblCfgStatus.textContent = "";
+                    return;
+                }
+                lblCfgStatus.style.display = "block";
+                lblCfgStatus.style.color = col;
+                lblCfgStatus.textContent = msg;
+            };
+
+            const humanizeCfgKey = (k) => String(k || "")
+                .replace(/^pm(?=[A-Z])/, "Piece ")
+                .replace(/^bm(?=[A-Z])/, "Board ")
+                .replace(/^mm(?=[A-Z])/, "Mouse ")
+                .replace(/^sm(?=[A-Z])/, "Sound ")
+                .replace(/^pz(?=[A-Z])/, "Puzzle ")
+                .replace(/^adv(?=[A-Z])/, "Adv UI ")
+                .replace(/^local(?=[A-Z])/, "Local ")
+                .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+                .replace(/^./, (c) => c.toUpperCase());
+
+            const fmtCfgValHtml = (val) => {
+                if (typeof val === "boolean") return val ? "On" : "Off";
+                if (typeof val === "string" && /^#[0-9a-f]{6}$/i.test(val)) {
+                    return `<span class="cfg-swatch" style="background:${escapeHtml(val)};"></span>${escapeHtml(val)}`;
+                }
+                if (val === "" || val === null || val === undefined) return "<em>(empty)</em>";
+                return escapeHtml(String(val));
+            };
+
+            const renderCfgPreview = () => {
+                if (!cfgPreviewList || !pendingCfg) return;
+                const filterTxt = (inpCfgFilter?.value || "").trim().toLowerCase();
+                const diffs = pendingCfg.diffs || [];
+                const shown = filterTxt
+                    ? diffs.filter((d) => {
+                        const hay = `${d.key} ${humanizeCfgKey(d.key)} ${d.modelLabel || ""} ${(d.recordDiff || []).join(" ")}`.toLowerCase();
+                        return hay.includes(filterTxt);
+                    })
+                    : diffs;
+
+                if (cfgPreviewMeta) {
+                    const metaBits = [pendingCfg.fileName];
+                    if (pendingCfg.parsed.meta?.version) metaBits.push(`v${pendingCfg.parsed.meta.version.replace(/^v/i, "")}`);
+                    metaBits.push(`${diffs.length} change${diffs.length === 1 ? "" : "s"}`);
+                    if (pendingCfg.parsed.meta?.ignoredCount > 0) metaBits.push(`${pendingCfg.parsed.meta.ignoredCount} ignored`);
+                    cfgPreviewMeta.textContent = metaBits.join(" · ");
+                }
+                if (btnCfgApplyPrev) {
+                    btnCfgApplyPrev.disabled = diffs.length === 0;
+                    btnCfgApplyPrev.textContent = diffs.length === 0 ? "No Changes" : `Apply ${diffs.length} Change${diffs.length === 1 ? "" : "s"}`;
+                }
+                if (!shown.length) {
+                    cfgPreviewList.innerHTML = `<div style="padding:16px 8px; text-align:center; color:var(--bot-t-sec); font-size:11.5px;">${diffs.length === 0 ? "This config already matches your current settings." : "No changed settings match your filter."}</div>`;
+                    return;
+                }
+
+                const general = shown.filter((d) => d.scope === "general");
+                const byModel = new Map();
+                for (const d of shown) {
+                    if (d.scope !== "model") continue;
+                    const grp = byModel.get(d.modelLabel) || [];
+                    grp.push(d);
+                    byModel.set(d.modelLabel, grp);
+                }
+
+                const renderRow = (d) => {
+                    const name = escapeHtml(humanizeCfgKey(d.key));
+                    const keyHtml = escapeHtml(d.key);
+                    if (d.recordDiff) {
+                        const items = d.recordDiff.map((s) => `<div>${escapeHtml(s)}</div>`).join("");
+                        return `<div class="cfg-diff-row"><div class="cfg-diff-head"><span class="cfg-diff-name">${name}</span><span class="cfg-diff-key">${keyHtml}</span></div><div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10px; color:var(--bot-t-sec); display:flex; flex-direction:column; gap:2px;">${items}</div></div>`;
+                    }
+                    return `<div class="cfg-diff-row"><div class="cfg-diff-head"><span class="cfg-diff-name">${name}</span><span class="cfg-diff-key">${keyHtml}</span></div><div class="cfg-diff-vals"><span class="cfg-val-old">${fmtCfgValHtml(d.before)}</span><span style="color:var(--bot-t-sec);">→</span><span class="cfg-val-new">${fmtCfgValHtml(d.after)}</span></div></div>`;
+                };
+
+                const parts = [];
+                if (general.length) {
+                    parts.push(`<div class="cfg-group-title">General Settings (${general.length})</div>`);
+                    for (const d of general) parts.push(renderRow(d));
+                }
+                for (const [mLabel, rows] of byModel.entries()) {
+                    parts.push(`<div class="cfg-group-title">Model: ${escapeHtml(mLabel)} (${rows.length})</div>`);
+                    for (const d of rows) parts.push(renderRow(d));
+                }
+                cfgPreviewList.innerHTML = parts.join("");
+            };
+
+            const applyPendingCfg = () => {
+                if (!pendingCfg) return;
+                const changeCount = pendingCfg.diffs.length;
+                const prevMode = settings.engineMode;
+                const prevModelId = settings.localModelId;
+                const prevGrading = settings.moveGrading;
+                const prevMoveAudio = settings.moveAudio;
+                const prevSaveHist = settings.saveGameHistory;
+
+                applyImportedConfig(pendingCfg.parsed);
+
+                if (typeof state._applyHiddenPanelItems === "function") state._applyHiddenPanelItems();
+                if (typeof state._syncAdvControls === "function") state._syncAdvControls();
+                if (typeof state._syncStudioInputs === "function") state._syncStudioInputs();
+                if (typeof state._updateGradeVariantsBtn === "function") state._updateGradeVariantsBtn();
+                syncAllUI();
+                applyTheme();
+                applyMenuPosition();
+                applyLanguage();
+                applyStreamerMode();
+                applyCosmetics();
+                PieceMods.apply();
+                BoardMods.apply();
+                MouseMods.applyStyle();
+                if (typeof state._applyUiVisibility === "function") state._applyUiVisibility();
+                refreshOverlayVis();
+
+                if (!settings.moveAudio && prevMoveAudio) MoveAudio.stop();
+                if (!settings.saveGameHistory && prevSaveHist) state.activeGameRecord = null;
+                if (settings.openingBook) OpeningBook.ensureLoaded();
+                if (settings.engineMode === "local" && (prevMode !== "local" || prevModelId !== settings.localModelId)) {
+                    if (!state.localEngine && !state.engineLoadingInProgress) loadLocalEngine();
+                    else if (state.localEngine && state.engineStatus === "ready" && getEngineById(settings.localModelId).format !== "onnx") {
+                        sendEngineInitCommands(settings.localModelId);
+                    }
+                } else if (settings.engineMode === "local" && state.localEngine && state.engineStatus === "ready" && getEngineById(settings.localModelId).format !== "onnx") {
+                    sendEngineInitCommands(settings.localModelId);
+                }
+                if (!isPuzzlePage() && isSupportedScriptPage()) {
+                    if (settings.moveGrading && !prevGrading) initGraderEngine();
+                    else if (!settings.moveGrading && prevGrading && !settings.autoSkill) destroyGraderEngine();
+                }
+                toggleAutoQueue();
+                updateUI();
+
+                pendingCfg = null;
+                if (cfgPendingBar) cfgPendingBar.style.display = "none";
+                closeModalOv(cfgPreviewOv);
+                setCfgStatus(`Applied ${changeCount} setting change${changeCount === 1 ? "" : "s"}.`, "#3fb950");
+            };
+
+            if (btnCfgExport) {
+                btnCfgExport.onclick = () => {
+                    try {
+                        const payload = exportConfigPayload();
+                        const json = JSON.stringify(payload, null, 2);
+                        const ver = getScriptVersion().replace(/[^a-zA-Z0-9._-]/g, "");
+                        const date = new Date().toISOString().slice(0, 10);
+                        const fileName = `best-cheat-config-${ver}-${date}.json`;
+                        const blob = new Blob([json], { type: "application/json" });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = fileName;
+                        a.style.display = "none";
+                        document.body.appendChild(a);
+                        a.click();
+                        a.remove();
+                        setTimeout(() => URL.revokeObjectURL(url), 1500);
+                        setCfgStatus(`Downloaded ${fileName}`, "#3fb950");
+                    } catch (err) {
+                        setCfgStatus(`Export failed: ${err?.message || err}`, "#f85149");
+                    }
+                };
+            }
+            if (btnCfgImport && inpCfgImport) {
+                btnCfgImport.onclick = () => inpCfgImport.click();
+                inpCfgImport.onchange = async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    try {
+                        const text = typeof file.text === "function"
+                            ? await file.text()
+                            : await new Promise((resolve, reject) => {
+                                const fr = new FileReader();
+                                fr.onload = () => resolve(String(fr.result || ""));
+                                fr.onerror = () => reject(fr.error || new Error("Read failed"));
+                                fr.readAsText(file);
+                            });
+                        const parsed = parseImportedConfig(text);
+                        if (!parsed.ok) {
+                            pendingCfg = null;
+                            if (cfgPendingBar) cfgPendingBar.style.display = "none";
+                            setCfgStatus(parsed.error || "Invalid config file.", "#f85149");
+                            return;
+                        }
+                        const diffs = diffImportedConfig(parsed);
+                        pendingCfg = { fileName: file.name || "config.json", parsed, diffs };
+                        if (lblCfgPending) {
+                            lblCfgPending.textContent = `${pendingCfg.fileName} · ${diffs.length} change${diffs.length === 1 ? "" : "s"}`;
+                        }
+                        if (cfgPendingBar) cfgPendingBar.style.display = "flex";
+                        if (btnCfgApply) {
+                            btnCfgApply.disabled = diffs.length === 0;
+                            btnCfgApply.textContent = diffs.length === 0 ? "No Changes" : "Apply";
+                        }
+                        setCfgStatus(diffs.length ? "Loaded. Click Preview Config or Apply." : "Config matches your current settings.", "#58a6ff");
+                    } catch (err) {
+                        pendingCfg = null;
+                        if (cfgPendingBar) cfgPendingBar.style.display = "none";
+                        setCfgStatus(`Could not read file: ${err?.message || err}`, "#f85149");
+                    }
+                };
+            }
+            if (btnCfgPreview) {
+                btnCfgPreview.onclick = () => {
+                    if (!pendingCfg) return;
+                    if (inpCfgFilter) inpCfgFilter.value = "";
+                    openModalOv(cfgPreviewOv, renderCfgPreview);
+                };
+            }
+            if (inpCfgFilter) inpCfgFilter.oninput = renderCfgPreview;
+            if (btnCfgApply) btnCfgApply.onclick = applyPendingCfg;
+            if (btnCfgApplyPrev) btnCfgApplyPrev.onclick = applyPendingCfg;
+            if (btnCfgCancel) btnCfgCancel.onclick = () => closeModalOv(cfgPreviewOv);
+            if (cfgPreviewClose) cfgPreviewClose.onclick = () => closeModalOv(cfgPreviewOv);
+            if (cfgPreviewOv) cfgPreviewOv.onclick = (e) => { if (e.target === cfgPreviewOv) closeModalOv(cfgPreviewOv); };
         }
 
         Object.assign(exports, { bindVisualsModal });

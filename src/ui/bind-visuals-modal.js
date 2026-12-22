@@ -1,9 +1,12 @@
+const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
 const { hexToRgb, rgbToHsl } = require("../core/colors.js");
-const { getActiveDepth, isSimMouseOn, isSilentOn, getActiveGame } = require("../core/config.js");
-const { getSiteKey, gmSave, saveSetting } = require("../core/storage.js");
-const { isOverlayHidden } = require("../features/cosmetics-streamer.js");
+const { getScriptVersion, getActiveDepth, isSimMouseOn, isSilentOn, isPuzzlePage, isSupportedScriptPage, getActiveGame } = require("../core/config.js");
+const { getSiteKey, gmSave, saveSetting, exportConfigPayload, parseImportedConfig, diffImportedConfig, applyImportedConfig } = require("../core/storage.js");
+const { isOverlayHidden, applyStreamerMode, applyCosmetics } = require("../features/cosmetics-streamer.js");
 const { PieceMods, BoardMods, MouseMods } = require("../features/studio-mods.js");
+const { MoveAudio } = require("../features/move-audio.js");
+const { OpeningBook } = require("../chess/openings-book.js");
 const { Visuals } = require("../visuals/visual-manager.js");
 const { SimCursor } = require("../visuals/sim-cursor.js");
 const { GRADE_META, CUSTOM_GRADE_DEFS, getCustomGradeCount, gradeBadgeInnerHtml, isMaiaLocalActive, GradeVisual, PromoVisual } = require("../visuals/grade-promo-visuals.js");
@@ -11,11 +14,14 @@ const { syncTacticalDisplaySetting, DefenseVisual } = require("../visuals/tactic
 const { PV, resetGradeTally, buildCandidatesFromMultiPV, MultiBest } = require("../visuals/pv-multibest.js");
 const { GhostBoard } = require("../visuals/ghost-board.js");
 const { EvalBar } = require("../visuals/eval-bar.js");
+const { sendEngineInitCommands } = require("../engines/engine-core.js");
+const { loadLocalEngine } = require("../engines/loader.js");
 const { destroyGraderEngine, initGraderEngine, pumpGraderQueue, enqueueGraderFen, computeAndShowGrade, getActiveTimelineAndIdx, refreshGradesForTimeline } = require("../engines/grader.js");
 const { analyze, isUserTurn } = require("../analysis/dispatch.js");
+const { toggleAutoQueue } = require("../automation/auto-queue.js");
 const { syncColor, applyTheme, openModalOv, closeModalOv, applyMenuPosition, applyTallyPositionAndSize } = require("./theme.js");
-const { scheduleEnforceBounds, updateUI } = require("./update-ui.js");
-const { t, escapeHtml } = require("../i18n/index.js");
+const { scheduleEnforceBounds, syncAllUI, updateUI } = require("./update-ui.js");
+const { t, escapeHtml, applyLanguage } = require("../i18n/index.js");
 const { bindUnifiedDrag, bindSettingControl: bind } = require("./bind-helpers");
 const { checkPerfPresetDeviation } = require("./bind-local-modal");
 
@@ -460,6 +466,244 @@ function bindVisualsModal(shadow) {
             syncColor();
         }
     };
+
+    // --- Config Backup: Export / Import / Diff Preview ---
+    const btnCfgExport = shadow.getElementById("btnConfigExport");
+    const btnCfgImport = shadow.getElementById("btnConfigImport");
+    const inpCfgImport = shadow.getElementById("inpConfigImport");
+    const cfgPendingBar = shadow.getElementById("configPendingBar");
+    const lblCfgPending = shadow.getElementById("lblConfigPending");
+    const btnCfgPreview = shadow.getElementById("btnConfigPreview");
+    const btnCfgApply = shadow.getElementById("btnConfigApply");
+    const lblCfgStatus = shadow.getElementById("lblConfigStatus");
+    const cfgPreviewOv = state.ui.configPreviewModalOv;
+    const cfgPreviewClose = state.ui.configPreviewClose;
+    const cfgPreviewMeta = shadow.getElementById("cfgPreviewMeta");
+    const inpCfgFilter = shadow.getElementById("inpCfgPreviewFilter");
+    const cfgPreviewList = shadow.getElementById("cfgPreviewList");
+    const btnCfgCancel = shadow.getElementById("btnCfgPreviewCancel");
+    const btnCfgApplyPrev = shadow.getElementById("btnCfgPreviewApply");
+
+    let pendingCfg = null;
+
+    const setCfgStatus = (msg, col = "#3fb950") => {
+        if (!lblCfgStatus) return;
+        if (!msg) {
+            lblCfgStatus.style.display = "none";
+            lblCfgStatus.textContent = "";
+            return;
+        }
+        lblCfgStatus.style.display = "block";
+        lblCfgStatus.style.color = col;
+        lblCfgStatus.textContent = msg;
+    };
+
+    const humanizeCfgKey = (k) => String(k || "")
+        .replace(/^pm(?=[A-Z])/, "Piece ")
+        .replace(/^bm(?=[A-Z])/, "Board ")
+        .replace(/^mm(?=[A-Z])/, "Mouse ")
+        .replace(/^sm(?=[A-Z])/, "Sound ")
+        .replace(/^pz(?=[A-Z])/, "Puzzle ")
+        .replace(/^adv(?=[A-Z])/, "Adv UI ")
+        .replace(/^local(?=[A-Z])/, "Local ")
+        .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+        .replace(/^./, (c) => c.toUpperCase());
+
+    const fmtCfgValHtml = (val) => {
+        if (typeof val === "boolean") return val ? "On" : "Off";
+        if (typeof val === "string" && /^#[0-9a-f]{6}$/i.test(val)) {
+            return `<span class="cfg-swatch" style="background:${escapeHtml(val)};"></span>${escapeHtml(val)}`;
+        }
+        if (val === "" || val === null || val === undefined) return "<em>(empty)</em>";
+        return escapeHtml(String(val));
+    };
+
+    const renderCfgPreview = () => {
+        if (!cfgPreviewList || !pendingCfg) return;
+        const filterTxt = (inpCfgFilter?.value || "").trim().toLowerCase();
+        const diffs = pendingCfg.diffs || [];
+        const shown = filterTxt
+            ? diffs.filter((d) => {
+                const hay = `${d.key} ${humanizeCfgKey(d.key)} ${d.modelLabel || ""} ${(d.recordDiff || []).join(" ")}`.toLowerCase();
+                return hay.includes(filterTxt);
+            })
+            : diffs;
+
+        if (cfgPreviewMeta) {
+            const metaBits = [pendingCfg.fileName];
+            if (pendingCfg.parsed.meta?.version) metaBits.push(`v${pendingCfg.parsed.meta.version.replace(/^v/i, "")}`);
+            metaBits.push(`${diffs.length} change${diffs.length === 1 ? "" : "s"}`);
+            if (pendingCfg.parsed.meta?.ignoredCount > 0) metaBits.push(`${pendingCfg.parsed.meta.ignoredCount} ignored`);
+            cfgPreviewMeta.textContent = metaBits.join(" · ");
+        }
+        if (btnCfgApplyPrev) {
+            btnCfgApplyPrev.disabled = diffs.length === 0;
+            btnCfgApplyPrev.textContent = diffs.length === 0 ? "No Changes" : `Apply ${diffs.length} Change${diffs.length === 1 ? "" : "s"}`;
+        }
+        if (!shown.length) {
+            cfgPreviewList.innerHTML = `<div style="padding:16px 8px; text-align:center; color:var(--bot-t-sec); font-size:11.5px;">${diffs.length === 0 ? "This config already matches your current settings." : "No changed settings match your filter."}</div>`;
+            return;
+        }
+
+        const general = shown.filter((d) => d.scope === "general");
+        const byModel = new Map();
+        for (const d of shown) {
+            if (d.scope !== "model") continue;
+            const grp = byModel.get(d.modelLabel) || [];
+            grp.push(d);
+            byModel.set(d.modelLabel, grp);
+        }
+
+        const renderRow = (d) => {
+            const name = escapeHtml(humanizeCfgKey(d.key));
+            const keyHtml = escapeHtml(d.key);
+            if (d.recordDiff) {
+                const items = d.recordDiff.map((s) => `<div>${escapeHtml(s)}</div>`).join("");
+                return `<div class="cfg-diff-row"><div class="cfg-diff-head"><span class="cfg-diff-name">${name}</span><span class="cfg-diff-key">${keyHtml}</span></div><div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10px; color:var(--bot-t-sec); display:flex; flex-direction:column; gap:2px;">${items}</div></div>`;
+            }
+            return `<div class="cfg-diff-row"><div class="cfg-diff-head"><span class="cfg-diff-name">${name}</span><span class="cfg-diff-key">${keyHtml}</span></div><div class="cfg-diff-vals"><span class="cfg-val-old">${fmtCfgValHtml(d.before)}</span><span style="color:var(--bot-t-sec);">→</span><span class="cfg-val-new">${fmtCfgValHtml(d.after)}</span></div></div>`;
+        };
+
+        const parts = [];
+        if (general.length) {
+            parts.push(`<div class="cfg-group-title">General Settings (${general.length})</div>`);
+            for (const d of general) parts.push(renderRow(d));
+        }
+        for (const [mLabel, rows] of byModel.entries()) {
+            parts.push(`<div class="cfg-group-title">Model: ${escapeHtml(mLabel)} (${rows.length})</div>`);
+            for (const d of rows) parts.push(renderRow(d));
+        }
+        cfgPreviewList.innerHTML = parts.join("");
+    };
+
+    const applyPendingCfg = () => {
+        if (!pendingCfg) return;
+        const changeCount = pendingCfg.diffs.length;
+        const prevMode = settings.engineMode;
+        const prevModelId = settings.localModelId;
+        const prevGrading = settings.moveGrading;
+        const prevMoveAudio = settings.moveAudio;
+        const prevSaveHist = settings.saveGameHistory;
+
+        applyImportedConfig(pendingCfg.parsed);
+
+        if (typeof state._applyHiddenPanelItems === "function") state._applyHiddenPanelItems();
+        if (typeof state._syncAdvControls === "function") state._syncAdvControls();
+        if (typeof state._syncStudioInputs === "function") state._syncStudioInputs();
+        if (typeof state._updateGradeVariantsBtn === "function") state._updateGradeVariantsBtn();
+        syncAllUI();
+        applyTheme();
+        applyMenuPosition();
+        applyLanguage();
+        applyStreamerMode();
+        applyCosmetics();
+        PieceMods.apply();
+        BoardMods.apply();
+        MouseMods.applyStyle();
+        if (typeof state._applyUiVisibility === "function") state._applyUiVisibility();
+        refreshOverlayVis();
+
+        if (!settings.moveAudio && prevMoveAudio) MoveAudio.stop();
+        if (!settings.saveGameHistory && prevSaveHist) state.activeGameRecord = null;
+        if (settings.openingBook) OpeningBook.ensureLoaded();
+        if (settings.engineMode === "local" && (prevMode !== "local" || prevModelId !== settings.localModelId)) {
+            if (!state.localEngine && !state.engineLoadingInProgress) loadLocalEngine();
+            else if (state.localEngine && state.engineStatus === "ready" && getEngineById(settings.localModelId).format !== "onnx") {
+                sendEngineInitCommands(settings.localModelId);
+            }
+        } else if (settings.engineMode === "local" && state.localEngine && state.engineStatus === "ready" && getEngineById(settings.localModelId).format !== "onnx") {
+            sendEngineInitCommands(settings.localModelId);
+        }
+        if (!isPuzzlePage() && isSupportedScriptPage()) {
+            if (settings.moveGrading && !prevGrading) initGraderEngine();
+            else if (!settings.moveGrading && prevGrading && !settings.autoSkill) destroyGraderEngine();
+        }
+        toggleAutoQueue();
+        updateUI();
+
+        pendingCfg = null;
+        if (cfgPendingBar) cfgPendingBar.style.display = "none";
+        closeModalOv(cfgPreviewOv);
+        setCfgStatus(`Applied ${changeCount} setting change${changeCount === 1 ? "" : "s"}.`, "#3fb950");
+    };
+
+    if (btnCfgExport) {
+        btnCfgExport.onclick = () => {
+            try {
+                const payload = exportConfigPayload();
+                const json = JSON.stringify(payload, null, 2);
+                const ver = getScriptVersion().replace(/[^a-zA-Z0-9._-]/g, "");
+                const date = new Date().toISOString().slice(0, 10);
+                const fileName = `best-cheat-config-${ver}-${date}.json`;
+                const blob = new Blob([json], { type: "application/json" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = fileName;
+                a.style.display = "none";
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1500);
+                setCfgStatus(`Downloaded ${fileName}`, "#3fb950");
+            } catch (err) {
+                setCfgStatus(`Export failed: ${err?.message || err}`, "#f85149");
+            }
+        };
+    }
+    if (btnCfgImport && inpCfgImport) {
+        btnCfgImport.onclick = () => inpCfgImport.click();
+        inpCfgImport.onchange = async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (!file) return;
+            try {
+                const text = typeof file.text === "function"
+                    ? await file.text()
+                    : await new Promise((resolve, reject) => {
+                        const fr = new FileReader();
+                        fr.onload = () => resolve(String(fr.result || ""));
+                        fr.onerror = () => reject(fr.error || new Error("Read failed"));
+                        fr.readAsText(file);
+                    });
+                const parsed = parseImportedConfig(text);
+                if (!parsed.ok) {
+                    pendingCfg = null;
+                    if (cfgPendingBar) cfgPendingBar.style.display = "none";
+                    setCfgStatus(parsed.error || "Invalid config file.", "#f85149");
+                    return;
+                }
+                const diffs = diffImportedConfig(parsed);
+                pendingCfg = { fileName: file.name || "config.json", parsed, diffs };
+                if (lblCfgPending) {
+                    lblCfgPending.textContent = `${pendingCfg.fileName} · ${diffs.length} change${diffs.length === 1 ? "" : "s"}`;
+                }
+                if (cfgPendingBar) cfgPendingBar.style.display = "flex";
+                if (btnCfgApply) {
+                    btnCfgApply.disabled = diffs.length === 0;
+                    btnCfgApply.textContent = diffs.length === 0 ? "No Changes" : "Apply";
+                }
+                setCfgStatus(diffs.length ? "Loaded. Click Preview Config or Apply." : "Config matches your current settings.", "#58a6ff");
+            } catch (err) {
+                pendingCfg = null;
+                if (cfgPendingBar) cfgPendingBar.style.display = "none";
+                setCfgStatus(`Could not read file: ${err?.message || err}`, "#f85149");
+            }
+        };
+    }
+    if (btnCfgPreview) {
+        btnCfgPreview.onclick = () => {
+            if (!pendingCfg) return;
+            if (inpCfgFilter) inpCfgFilter.value = "";
+            openModalOv(cfgPreviewOv, renderCfgPreview);
+        };
+    }
+    if (inpCfgFilter) inpCfgFilter.oninput = renderCfgPreview;
+    if (btnCfgApply) btnCfgApply.onclick = applyPendingCfg;
+    if (btnCfgApplyPrev) btnCfgApplyPrev.onclick = applyPendingCfg;
+    if (btnCfgCancel) btnCfgCancel.onclick = () => closeModalOv(cfgPreviewOv);
+    if (cfgPreviewClose) cfgPreviewClose.onclick = () => closeModalOv(cfgPreviewOv);
+    if (cfgPreviewOv) cfgPreviewOv.onclick = (e) => { if (e.target === cfgPreviewOv) closeModalOv(cfgPreviewOv); };
 }
 
 Object.assign(exports, { bindVisualsModal });

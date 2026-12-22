@@ -36,7 +36,7 @@
     background: transparent;
 }
 
-#enginePanel, #modal, #localModal, #gradeVariantsModal, #musicModal, #historyModal, #replayModal, #studioModal, #hideItemsModal, #openingsModal, #discordToast {
+#enginePanel, #modal, #localModal, #gradeVariantsModal, #musicModal, #historyModal, #replayModal, #studioModal, #hideItemsModal, #openingsModal, #configPreviewModal, #discordToast {
 
 
     --bot-bg: {{THEME_BG}};
@@ -644,6 +644,18 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 #musicModal { width: min(456px, calc(100vw - 16px)); }
 #studioModal { width: min(540px, calc(100vw - 16px)); max-height: 90vh; max-height: 90dvh; }
 #hideItemsModal { width: min(460px, calc(100vw - 16px)); max-height: 86vh; max-height: 86dvh; }
+#configPreviewModal { width: min(560px, calc(100vw - 16px)); max-height: 86vh; max-height: 86dvh; }
+#configPreviewModalOv { z-index: 10006; }
+.cfg-diff-list { display: flex; flex-direction: column; gap: 6px; max-height: 48vh; overflow-y: auto; padding-right: 2px; }
+.cfg-group-title { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--bot-t-sec); padding: 4px 2px 2px; border-bottom: 1px solid var(--bot-b); }
+.cfg-diff-row { display: flex; flex-direction: column; gap: 3px; padding: 7px 9px; border-radius: 7px; background: var(--bot-card-bg); border: 1px solid var(--bot-card-b); font-size: 11px; }
+.cfg-diff-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.cfg-diff-name { font-weight: 700; color: var(--bot-t); }
+.cfg-diff-key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; color: var(--bot-t-sec); }
+.cfg-diff-vals { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; }
+.cfg-val-old { color: #f85149; text-decoration: line-through; opacity: 0.9; word-break: break-word; }
+.cfg-val-new { color: #3fb950; font-weight: 700; word-break: break-word; }
+.cfg-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; border: 1px solid rgba(255,255,255,0.35); vertical-align: middle; margin-right: 3px; }
 #historyModal { width: min(640px, calc(100vw - 16px)); max-height: 90vh; max-height: 90dvh; }
 #replayModal { width: min(920px, calc(100vw - 16px)); max-height: 92vh; max-height: 92dvh; }
 #replayModalOv { z-index: 10005; }
@@ -1818,7 +1830,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         height: 100vh;
         height: 100dvh;
     }
-    .modal-window, #modal.modal-two-col, #localModal, #advUiModal, #studioModal, #openingsModal, #hideItemsModal, #gradeVariantsModal, #historyModal, #musicModal {
+    .modal-window, #modal.modal-two-col, #localModal, #advUiModal, #studioModal, #openingsModal, #hideItemsModal, #gradeVariantsModal, #historyModal, #musicModal, #configPreviewModal {
         width: min(460px, calc(100vw - 16px)) !important;
         max-height: 90dvh !important;
     }

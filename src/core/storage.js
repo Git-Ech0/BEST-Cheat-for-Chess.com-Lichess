@@ -28,7 +28,7 @@ function normalizeSettingValue(key, val) {
     return val;
 }
 const { hexToRgb, rgbToHsl } = require("./colors.js");
-const { isCgSite } = require("./config.js");
+const { isCgSite, getScriptVersion } = require("./config.js");
 
 // --- SAVE/LOAD HELPERS ---
 // --- LOCAL STORAGE HELPERS ---
@@ -238,6 +238,293 @@ function loadSettings() {
     } catch(_) { state.h = 185; state.s = 100; state.l = 50; }
 }
 
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const CONFIG_EXCLUDED_KEYS = new Set(["openingPlayerStats"]);
+const NUMERIC_SETTING_LIMITS = {
+    depth: [1, 30],
+    gradeDepth: [10, 20],
+    arrowWidth: [8, 45],
+    arrowOpacity: [0.2, 1],
+    outlineWidth: [1, 6],
+    visualDuration: [0, 5],
+    menuOpacity: [0.2, 1],
+    moveAudioRate: [0.7, 1.6],
+    moveAudioVolume: [0.1, 1],
+    multiBestCount: [1, 5],
+    ghostBoardPlies: [2, 6],
+    ghostBoardOpacity: [0.25, 0.9],
+    autoAbortMinGames: [1, 5000],
+    scrambleThresholdSec: [1, 60],
+    scrambleMinDelay: [0, 3],
+    scrambleMaxDelay: [0, 3],
+    autoQueueMinDelay: [0.5, 180],
+    autoQueueMaxDelay: [0.5, 180],
+    autoQueueMaxGames: [0, 999],
+    autoRematchDelay: [0.3, 60],
+    minDelay: [0, 180],
+    maxDelay: [0, 180],
+    focusAttack: [0, 100],
+    focusSafety: [0, 100],
+    focusSimplify: [0, 100],
+    focusTolerance: [10, 100],
+    autoSkillMin: [600, 3190],
+    autoSkillAvg: [600, 3190],
+    autoSkillMax: [600, 3190],
+    pzStopRating: [400, 5000],
+    advRadius: [6, 22],
+    advBlur: [0, 32],
+    advGlow: [0, 100],
+    advFontScale: [90, 115],
+    pmScale: [65, 115],
+    pmWhiteOpacity: [20, 100],
+    pmBlackOpacity: [20, 100],
+    pmShadowBlur: [0, 20],
+    pmWhiteGlow: [0, 16],
+    pmBlackGlow: [0, 16],
+    pmHue: [0, 360],
+    pmSaturate: [0, 200],
+    pmBrightness: [50, 150],
+    pmContrast: [50, 150],
+    pmAnimMs: [-1, 300],
+    bmTexStrength: [0, 100],
+    bmLastMoveOpacity: [0, 100],
+    bmBorderWidth: [0, 12],
+    bmRadius: [0, 20],
+    bmTileBevel: [0, 100],
+    bmBrightness: [60, 140],
+    bmContrast: [60, 140],
+    bmSaturate: [0, 180],
+    mmSize: [10, 40],
+    mmOpacity: [0, 100],
+    mmRingSize: [10, 36],
+    mmTrailWidth: [2, 12],
+    mmTrailFadeMs: [80, 650],
+    mmSpeedMult: [0.4, 2.5],
+    mmArcMult: [0, 2],
+    mmOvershootRate: [0, 100],
+    mmTremorMult: [0, 2],
+    mmDwellMult: [0.3, 2],
+    mmPreAimRate: [0, 100],
+    mmAttemptMult: [0, 2],
+    mmZigZag: [0, 100],
+    smVolume: [0, 100],
+    smPitch: [0.6, 1.6],
+    smWarmth: [400, 8000],
+    smReverb: [0, 100],
+    musicVolume: [0, 1]
+};
+
+function sanitizeRecordObject(key, raw) {
+    if (!isPlainRecord(raw)) return null;
+    const out = key === "streamerHideTargets" ? { ...DEFAULT_SETTINGS.streamerHideTargets } : {};
+    for (const rk of Object.keys(raw)) {
+        if (UNSAFE_KEYS.has(rk)) continue;
+        if (typeof raw[rk] === "boolean") out[rk] = raw[rk];
+    }
+    return out;
+}
+
+function readSavedModelSetting(modelId, key) {
+    const validId = VALID_MODEL_IDS.has(modelId) ? modelId : DEFAULT_SETTINGS.localModelId;
+    const m = getEngineById(validId);
+    const d = m.defaults || {};
+    let v;
+    try { v = GM_getValue(`m_${validId}_${key}`); } catch (_) {}
+    if (v === undefined || v === null) v = lsGet(`m_${validId}_${key}`, undefined);
+    if (key === "localLimitStrength" || key === "localShowWDL") {
+        if (v !== undefined && v !== null) return Boolean(v);
+        return key === "localLimitStrength" ? Boolean(d.limitStrength ?? false) : Boolean(d.showWDL ?? false);
+    }
+    if (Object.prototype.hasOwnProperty.call(MODEL_SETTING_LIMITS, key)) {
+        const [defKey, fallback, min, max] = MODEL_SETTING_LIMITS[key];
+        const defVal = d[defKey] ?? fallback;
+        return clampNum(v !== undefined && v !== null ? v : defVal, defVal, min, max);
+    }
+    return v;
+}
+
+function exportConfigPayload() {
+    const outSettings = {};
+    for (const k of Object.keys(DEFAULT_SETTINGS)) {
+        if (MODEL_ONLY_KEYS.has(k) || CONFIG_EXCLUDED_KEYS.has(k)) continue;
+        const val = settings[k];
+        if (RECORD_SETTING_KEYS.has(k)) {
+            outSettings[k] = isPlainRecord(val) ? { ...val } : { ...DEFAULT_SETTINGS[k] };
+        } else {
+            outSettings[k] = val;
+        }
+    }
+    const modelSettings = {};
+    for (const eng of LOCAL_ENGINES) {
+        const entry = {};
+        for (const mk of MODEL_ONLY_KEYS) {
+            entry[mk] = readSavedModelSetting(eng.id, mk);
+        }
+        modelSettings[eng.id] = entry;
+    }
+    return {
+        app: "best-cheat-for-chess-lichess",
+        format: 1,
+        version: getScriptVersion(),
+        exportedAt: new Date().toISOString(),
+        settings: outSettings,
+        modelSettings
+    };
+}
+
+function parseImportedConfig(rawText) {
+    let data;
+    try {
+        data = JSON.parse(String(rawText || ""));
+    } catch (_) {
+        return { ok: false, error: "Invalid JSON file." };
+    }
+    if (!isPlainRecord(data)) {
+        return { ok: false, error: "Config file must be a JSON object." };
+    }
+    const rawSettings = isPlainRecord(data.settings) ? data.settings : data;
+    const cleanSettings = {};
+    let ignoredCount = 0;
+
+    for (const key of Object.keys(rawSettings)) {
+        if (UNSAFE_KEYS.has(key)) continue;
+        if (!Object.prototype.hasOwnProperty.call(DEFAULT_SETTINGS, key) || MODEL_ONLY_KEYS.has(key) || CONFIG_EXCLUDED_KEYS.has(key)) {
+            if (!isPlainRecord(data.settings) && ["app", "format", "version", "exportedAt", "modelSettings"].includes(key)) continue;
+            ignoredCount++;
+            continue;
+        }
+        let val = rawSettings[key];
+        const defVal = DEFAULT_SETTINGS[key];
+        if (key === "visualType" && val === "boxes") val = "arrow";
+        if (key === "engineMode" && val === "sfonline") val = "cloud";
+
+        if (RECORD_SETTING_KEYS.has(key)) {
+            const rec = sanitizeRecordObject(key, val);
+            if (!rec) { ignoredCount++; continue; }
+            cleanSettings[key] = rec;
+        } else if (typeof defVal === "boolean") {
+            if (typeof val !== "boolean") { ignoredCount++; continue; }
+            cleanSettings[key] = val;
+        } else if (typeof defVal === "number") {
+            const num = Number(val);
+            if (!Number.isFinite(num)) { ignoredCount++; continue; }
+            const lim = NUMERIC_SETTING_LIMITS[key];
+            cleanSettings[key] = lim ? Math.max(lim[0], Math.min(lim[1], num)) : num;
+        } else if (typeof defVal === "string") {
+            if (typeof val !== "string") { ignoredCount++; continue; }
+            cleanSettings[key] = normalizeSettingValue(key, val);
+        }
+    }
+
+    const cleanModelSettings = {};
+    if (isPlainRecord(data.modelSettings)) {
+        for (const mid of Object.keys(data.modelSettings)) {
+            if (UNSAFE_KEYS.has(mid) || !VALID_MODEL_IDS.has(mid)) { ignoredCount++; continue; }
+            const rawModel = data.modelSettings[mid];
+            if (!isPlainRecord(rawModel)) { ignoredCount++; continue; }
+            const mDef = getEngineById(mid).defaults || {};
+            const entry = {};
+            for (const mk of Object.keys(rawModel)) {
+                if (UNSAFE_KEYS.has(mk) || !MODEL_ONLY_KEYS.has(mk)) { ignoredCount++; continue; }
+                const rv = rawModel[mk];
+                if (mk === "localLimitStrength" || mk === "localShowWDL") {
+                    if (typeof rv !== "boolean") { ignoredCount++; continue; }
+                    entry[mk] = rv;
+                } else if (Object.prototype.hasOwnProperty.call(MODEL_SETTING_LIMITS, mk)) {
+                    const num = Number(rv);
+                    if (!Number.isFinite(num)) { ignoredCount++; continue; }
+                    const [defKey, fallback, min, max] = MODEL_SETTING_LIMITS[mk];
+                    entry[mk] = clampNum(num, mDef[defKey] ?? fallback, min, max);
+                }
+            }
+            if (Object.keys(entry).length) cleanModelSettings[mid] = entry;
+        }
+    }
+
+    const totalKeys = Object.keys(cleanSettings).length +
+        Object.values(cleanModelSettings).reduce((acc, obj) => acc + Object.keys(obj).length, 0);
+    if (totalKeys === 0) {
+        return { ok: false, error: "No valid settings found in this config file." };
+    }
+
+    return {
+        ok: true,
+        meta: {
+            version: typeof data.version === "string" ? data.version : "",
+            exportedAt: typeof data.exportedAt === "string" ? data.exportedAt : "",
+            validCount: totalKeys,
+            ignoredCount
+        },
+        settings: cleanSettings,
+        modelSettings: cleanModelSettings
+    };
+}
+
+function diffRecordValues(beforeObj, afterObj) {
+    const b = isPlainRecord(beforeObj) ? beforeObj : {};
+    const a = isPlainRecord(afterObj) ? afterObj : {};
+    const allKeys = Array.from(new Set([...Object.keys(b), ...Object.keys(a)])).sort();
+    const changed = [];
+    for (const k of allKeys) {
+        const bv = Boolean(b[k]);
+        const av = Boolean(a[k]);
+        if (bv !== av) changed.push(`${k}: ${bv ? "On" : "Off"} → ${av ? "On" : "Off"}`);
+    }
+    return changed;
+}
+
+function diffImportedConfig(parsed) {
+    const diffs = [];
+    if (!parsed || !parsed.ok) return diffs;
+    for (const key of Object.keys(parsed.settings || {})) {
+        const before = settings[key];
+        const after = parsed.settings[key];
+        if (RECORD_SETTING_KEYS.has(key)) {
+            const rd = diffRecordValues(before, after);
+            if (rd.length) diffs.push({ scope: "general", key, before, after, recordDiff: rd });
+        } else if (before !== after) {
+            diffs.push({ scope: "general", key, before, after });
+        }
+    }
+    const activeMid = parsed.settings?.localModelId || settings.localModelId || DEFAULT_SETTINGS.localModelId;
+    for (const mid of Object.keys(parsed.modelSettings || {})) {
+        const eng = getEngineById(mid);
+        const entry = parsed.modelSettings[mid];
+        for (const mk of Object.keys(entry)) {
+            const before = (mid === activeMid && settings[mk] !== undefined) ? settings[mk] : readSavedModelSetting(mid, mk);
+            const after = entry[mk];
+            if (before !== after) {
+                diffs.push({ scope: "model", modelId: mid, modelLabel: eng.label || mid, key: mk, before, after });
+            }
+        }
+    }
+    return diffs;
+}
+
+function applyImportedConfig(parsed) {
+    if (!parsed || !parsed.ok) return { appliedSettings: 0, appliedModels: 0 };
+    let appliedSettings = 0;
+    let appliedModels = 0;
+    for (const [key, val] of Object.entries(parsed.settings || {})) {
+        saveSetting(key, RECORD_SETTING_KEYS.has(key) ? { ...val } : val);
+        appliedSettings++;
+    }
+    for (const [mid, entry] of Object.entries(parsed.modelSettings || {})) {
+        for (const [mk, mv] of Object.entries(entry)) {
+            saveModelSetting(mk, mv, mid);
+            appliedModels++;
+        }
+    }
+    loadModelSettings(settings.localModelId || DEFAULT_SETTINGS.localModelId);
+    state.uiVisible = !settings.uiHidden;
+    try {
+        const { r, g, b } = hexToRgb(settings.highlightColor || DEFAULT_SETTINGS.highlightColor);
+        const hsl = rgbToHsl(r, g, b);
+        state.h = hsl.h; state.s = hsl.s; state.l = hsl.l;
+    } catch (_) {}
+    return { appliedSettings, appliedModels };
+}
+
 Object.assign(exports, {
     lsGet,
     lsSet,
@@ -249,5 +536,9 @@ Object.assign(exports, {
     saveModelSetting,
     loadModelSettings,
     MODEL_ONLY_KEYS,
-    loadSettings
+    loadSettings,
+    exportConfigPayload,
+    parseImportedConfig,
+    diffImportedConfig,
+    applyImportedConfig
 });
