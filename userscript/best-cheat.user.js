@@ -55,18 +55,18 @@
 // @grant         GM_xmlhttpRequest
 // @grant         unsafeWindow
 // @resource      stockfish.js https://unpkg.com/stockfish@19.0.1/bin/stockfish-19-lite-single.js
-// @require       https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@v17.8.2/dist/01-core.js
-// @require       https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@v17.8.2/dist/02-hooks.js
-// @require       https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@v17.8.2/dist/03-i18n.js
-// @require       https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@v17.8.2/dist/04-chess.js
-// @require       https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@v17.8.2/dist/05-features.js
-// @require       https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@v17.8.2/dist/06-openings.js
-// @require       https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@v17.8.2/dist/07-visuals.js
-// @require       https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@v17.8.2/dist/08-engines.js
-// @require       https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@v17.8.2/dist/09-analysis.js
-// @require       https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@v17.8.2/dist/10-puzzles-automation.js
-// @require       https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@v17.8.2/dist/11-ui.js
-// @require       https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@v17.8.2/dist/12-main.js
+// @require       https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@1ad65555125aa2a034d6326305add3e5d05322f5/dist/01-core.js#sha256=v7ZEIFbKtSyX46zUsnckMZvl3UL8yfu/dc4mEEyzvI4=
+// @require       https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@1ad65555125aa2a034d6326305add3e5d05322f5/dist/02-hooks.js#sha256=ot0FKvXObjxqDRuypa9SmgJiY91NZY1ZpQ7G/Uox9KI=
+// @require       https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@1ad65555125aa2a034d6326305add3e5d05322f5/dist/03-i18n.js#sha256=qGlZ4d/od2mMYml9vjcSsahXR6y71gobhn9wsPYwC8E=
+// @require       https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@1ad65555125aa2a034d6326305add3e5d05322f5/dist/04-chess.js#sha256=9cfLF3HASbGjrl+INy+q4uwp82KlSR8CTXbZNoCWSo0=
+// @require       https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@1ad65555125aa2a034d6326305add3e5d05322f5/dist/05-features.js#sha256=rI84+izJEOlrDIWV5z0+5YFkIO6sz5ex5Yx9NoDcdVw=
+// @require       https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@1ad65555125aa2a034d6326305add3e5d05322f5/dist/06-openings.js#sha256=nnBQcEVBhuCT/vMeCfYeIzRw2Zq6dIunxOTXQ+T0TO4=
+// @require       https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@1ad65555125aa2a034d6326305add3e5d05322f5/dist/07-visuals.js#sha256=sm7h8q5HCazNI7N+LM2dk7NpBmSOlCTcsfEzst5fm9g=
+// @require       https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@1ad65555125aa2a034d6326305add3e5d05322f5/dist/08-engines.js#sha256=QGBqii5hQOyYgzcuTlvgEIrEO70+fBgZYilAwLSJa7o=
+// @require       https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@1ad65555125aa2a034d6326305add3e5d05322f5/dist/09-analysis.js#sha256=WQ4exn32UcjGWgUMHQ1B0PFGL0doe+tRmwHel8wwQlU=
+// @require       https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@1ad65555125aa2a034d6326305add3e5d05322f5/dist/10-puzzles-automation.js#sha256=xmJkzJNur2aBMI3Vm4O5I5j3ZRi7TgZrQUMjJkgBIec=
+// @require       https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@1ad65555125aa2a034d6326305add3e5d05322f5/dist/11-ui.js#sha256=thyD5eJ24igXeDjAJyBQ3NhIGknOzGvdf6usiMOJfCw=
+// @require       https://cdn.jsdelivr.net/gh/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess@1ad65555125aa2a034d6326305add3e5d05322f5/dist/12-main.js#sha256=92EOqlJaferGi9QaBURbACAMHZcz8GUiXB3ER1orD18=
 // @antifeature   tracking Counts total live active users via a lightweight WebSocket (1-byte "p" keepalive ping every 10m only; zero usernames, cookies, IP logs, or game data sent or stored). Live graph: https://ech0.greasyfork.workers.dev
 // @run-at        document-start
 // @downloadURL https://update.greasyfork.org/scripts/557044/BEST%20Cheat%20for%20Chesscom%20%20Lichess%20%28NEW%20Stockfish%2019%2C%20Maia-3%20%20Humanization%29.user.js
