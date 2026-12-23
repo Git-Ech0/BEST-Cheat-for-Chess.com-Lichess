@@ -217,6 +217,7 @@ const DEFAULT_SETTINGS = {
     focusTolerance: 35,
     autoSkill: false,
     autoSkillFatigue: false,
+    autoSkillEndurance: 50,
     autoSkillMin: 1000,
     autoSkillAvg: 1600,
     autoSkillMax: 2400,

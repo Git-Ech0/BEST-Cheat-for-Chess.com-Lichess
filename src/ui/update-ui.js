@@ -186,6 +186,9 @@ function syncAllUI() {
     if (g("lblFocusTol")) g("lblFocusTol").textContent = settings.focusTolerance ?? 35;
     setChk("chkAutoSkill", settings.autoSkill);
     setChk("chkAutoSkillFatigue", settings.autoSkillFatigue);
+    setVal("inpAutoSkillEndurance", settings.autoSkillEndurance ?? 50);
+    if (g("lblAutoSkillEndurance")) g("lblAutoSkillEndurance").textContent = `${Math.round(Number(settings.autoSkillEndurance ?? 50))}%`;
+    if (g("rowAutoSkillEndurance")) g("rowAutoSkillEndurance").style.display = (settings.autoSkill && settings.autoSkillFatigue) ? "flex" : "none";
     if (g("rowAutoSkillOpts")) g("rowAutoSkillOpts").style.display = (settings.autoSkill && !isFolded("autoSkill")) ? "flex" : "none";
     if (typeof state._renderAutoSkillSlider === "function") state._renderAutoSkillSlider(true);
     setChk("chkPV",        settings.showPVArrows);
@@ -434,6 +437,13 @@ function updateUI() {
             if (state.ui.lblAutoSkillMode.textContent !== drvTxt) state.ui.lblAutoSkillMode.textContent = drvTxt;
         }
         const fatInfo = (settings.autoSkill && settings.autoSkillFatigue) ? getAutoSkillFatigueInfo() : null;
+        if (state.ui.rowAutoSkillEndurance) {
+            setDisp(state.ui.rowAutoSkillEndurance, (settings.autoSkill && settings.autoSkillFatigue) ? "flex" : "none");
+        }
+        if (state.ui.lblAutoSkillEndurance && settings.autoSkill && settings.autoSkillFatigue) {
+            const endTxt = `${Math.round(Number(settings.autoSkillEndurance ?? 50))}%`;
+            if (state.ui.lblAutoSkillEndurance.textContent !== endTxt) state.ui.lblAutoSkillEndurance.textContent = endTxt;
+        }
         if (state.ui.lblAutoSkillFatigue) {
             const showFat = Boolean(settings.autoSkill && settings.autoSkillFatigue);
             setDisp(state.ui.lblAutoSkillFatigue, showFat ? "block" : "none");
@@ -441,7 +451,7 @@ function updateUI() {
                 const effR = getAutoSkillRange({ includeFatigue: true });
                 const fTxt = fatInfo.dropElo > 0
                     ? `${effR.minE}–${effR.avgE}–${effR.maxE} (-${fatInfo.dropElo} · ${fatInfo.gamesPlayed}g)`
-                    : `${t("fatigueFresh")} (${fatInfo.gamesPlayed}/2g)`;
+                    : `${t("fatigueFresh")} (${fatInfo.gamesPlayed}/${fatInfo.warmupGames ?? 2}g)`;
                 if (state.ui.lblAutoSkillFatigue.textContent !== fTxt) state.ui.lblAutoSkillFatigue.textContent = fTxt;
             }
         }
@@ -449,7 +459,7 @@ function updateUI() {
             setDisp(state.ui.lblAutoSkillLive, settings.autoSkill ? "inline" : "none");
             if (settings.autoSkill) {
                 const ev = (typeof state._activeAutoSkillEval === "number") ? state._activeAutoSkillEval : getLatestEvalForYou(state.lastSeenFEN);
-                const elo = settings.autoSkillFatigue ? computeAutoSkillElo(ev) : (state._activeAutoSkillElo || settings.autoSkillAvg);
+                const elo = computeAutoSkillElo(ev);
                 const dropSuffix = (fatInfo && fatInfo.dropElo > 0) ? ` -${fatInfo.dropElo}` : "";
                 const nextTxt = `${elo}${dropSuffix} (${ev > 0 ? "+" : ""}${ev.toFixed(1)})`;
                 if (state.ui.lblAutoSkillLive.textContent !== nextTxt) state.ui.lblAutoSkillLive.textContent = nextTxt;

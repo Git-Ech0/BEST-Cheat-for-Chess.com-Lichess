@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.12.0 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v17.12.1 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -2350,6 +2350,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <input type="checkbox" id="chkAutoSkillFatigue" ${settings.autoSkillFatigue ? "checked" : ""}>
                             <span class="switch-pill"></span>
                         </label>
+                        <div id="rowAutoSkillEndurance" style="display:${settings.autoSkillFatigue ? "flex" : "none"}; flex-direction:column; gap:2px; padding-left:4px;" data-i18n-title="autoSkillEndurance">
+                            <div class="row">
+                                <label style="color:var(--bot-t-sec); font-size:10.5px;" data-i18n="autoSkillEndurance">Endurance</label>
+                                <span id="lblAutoSkillEndurance" style="font-size:10px; color:#58a6ff; font-family:monospace;">${Math.round(Number(settings.autoSkillEndurance ?? 50))}%</span>
+                            </div>
+                            <input type="range" id="inpAutoSkillEndurance" min="0" max="100" step="5" value="${settings.autoSkillEndurance ?? 50}">
+                        </div>
                         <div id="lblAutoSkillFatigue" style="display:${settings.autoSkillFatigue ? "block" : "none"}; font-size:10px; color:#d29922; font-family:monospace; text-align:right;"></div>
                     </div>
                     <label class="switch-row" id="rowOpeningBook" data-i18n-title="openingBook">
@@ -4545,6 +4552,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 chkAutoSkill: shadow.getElementById("chkAutoSkill"),
                 rowAutoSkillOpts: shadow.getElementById("rowAutoSkillOpts"),
                 chkAutoSkillFatigue: shadow.getElementById("chkAutoSkillFatigue"),
+                rowAutoSkillEndurance: shadow.getElementById("rowAutoSkillEndurance"),
+                inpAutoSkillEndurance: shadow.getElementById("inpAutoSkillEndurance"),
+                lblAutoSkillEndurance: shadow.getElementById("lblAutoSkillEndurance"),
                 lblAutoSkillFatigue: shadow.getElementById("lblAutoSkillFatigue"),
                 lblAutoSkillMode: shadow.getElementById("lblAutoSkillMode"),
                 lblAutoSkillLive: shadow.getElementById("lblAutoSkillLive"),
@@ -6978,7 +6988,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 "autoMove", "autoPremove", "premoveScrambleOnly", "autoHover", "autoAbortLowGames", "autoAbortMinGames",
                 "autoDrawEnabled", "playInsufficientDraw", "showEvalBar", "simulateMouse", "simThinkMarkings", "simCuriosity",
                 "engineFocus", "focusAttack", "focusSafety", "focusSimplify", "focusTolerance",
-                "autoSkill", "autoSkillFatigue", "autoSkillMin", "autoSkillAvg", "autoSkillMax", "minDelay", "maxDelay", "language",
+                "autoSkill", "autoSkillFatigue", "autoSkillEndurance", "autoSkillMin", "autoSkillAvg", "autoSkillMax", "minDelay", "maxDelay", "language",
                 "hiddenPanelItems"
             ]),
             visuals: new Set([
@@ -7580,6 +7590,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                         ${rngRow("Max Risk (cp)", "focusTolerance", s, 10, 100)}
                                         ${swRow("Auto-Skill", "autoSkill", s)}
                                         ${swRow("Fatigue", "autoSkillFatigue", s)}
+                                        ${rngRow("Endurance", "autoSkillEndurance", s, 0, 100, "%")}
                                         ${kvRow("Auto-Skill Elo", "autoSkillAvg", `<span>${s.autoSkillMin} – <b>${s.autoSkillAvg}</b> – ${s.autoSkillMax}</span>`)}
                                         ${swRow("Opening Book", "openingBook", s)}
                                         ${kvRow("Openings", "openingToggles", `<span>${opOnCount.w}W / ${opOnCount.b}B</span>`)}
@@ -8784,7 +8795,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { sendEngineInitCommands } = require("engines/engine-core.js");
         const { destroyGraderEngine, initGraderEngine, enqueueGraderFen } = require("engines/grader.js");
         const { loadLocalEngine, cancelLocalDownload } = require("engines/loader.js");
-        const { getAutoSkillBounds, getAutoSkillRange, getSkillReductionProfile } = require("analysis/human-gradient.js");
+        const { getAutoSkillBounds, getAutoSkillRange, getLatestEvalForYou, computeAutoSkillElo, getSkillReductionProfile } = require("analysis/human-gradient.js");
         const { analyze, updateCalculatedDelay, isUserTurn, triggerAutoMove } = require("analysis/dispatch.js");
         const { cancelHoverMove, tryPremoveMove } = require("automation/hover-premove.js");
         const { cancelOppTurnPrecompute } = require("automation/precompute.js");
@@ -9462,15 +9473,41 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state.ui.chkAutoSkillFatigue.onchange = (e) => {
                     const on = Boolean(e.target.checked);
                     saveSetting("autoSkillFatigue", on);
-                    state._activeAutoSkillElo = null;
+                    if (state.ui.rowAutoSkillEndurance) state.ui.rowAutoSkillEndurance.style.display = on ? "flex" : "none";
+                    state._smoothedMaiaAutoElo = null;
+                    state._lastMaiaFatigueState = on;
+                    const evNow = (typeof state._activeAutoSkillEval === "number")
+                        ? state._activeAutoSkillEval
+                        : getLatestEvalForYou(state.lastSeenFEN);
+                    state._activeAutoSkillElo = settings.autoSkill ? computeAutoSkillElo(evNow) : null;
+                    if (typeof state._renderAutoSkillSlider === "function") state._renderAutoSkillSlider(true);
                     if (on && typeof GameHistory !== "undefined" && typeof GameHistory.loadTodayOnly === "function") {
                         GameHistory.loadTodayOnly(() => {
-                            state._activeAutoSkillElo = null;
+                            const evReload = (typeof state._activeAutoSkillEval === "number")
+                                ? state._activeAutoSkillEval
+                                : getLatestEvalForYou(state.lastSeenFEN);
+                            state._smoothedMaiaAutoElo = null;
+                            state._activeAutoSkillElo = settings.autoSkill ? computeAutoSkillElo(evReload) : null;
                             updateUI();
                         });
                     }
                     updateUI();
                 };
+            }
+            if (state.ui.inpAutoSkillEndurance) {
+                const applyEndurance = (raw) => {
+                    const v = Math.min(100, Math.max(0, Math.round(Number(raw))));
+                    saveSetting("autoSkillEndurance", Number.isFinite(v) ? v : 50);
+                    state._smoothedMaiaAutoElo = null;
+                    const evNow = (typeof state._activeAutoSkillEval === "number")
+                        ? state._activeAutoSkillEval
+                        : getLatestEvalForYou(state.lastSeenFEN);
+                    state._activeAutoSkillElo = settings.autoSkill ? computeAutoSkillElo(evNow) : null;
+                    if (state.ui.lblAutoSkillEndurance) state.ui.lblAutoSkillEndurance.textContent = `${settings.autoSkillEndurance}%`;
+                    updateUI();
+                };
+                state.ui.inpAutoSkillEndurance.addEventListener("input", (e) => applyEndurance(e.target.value));
+                state.ui.inpAutoSkillEndurance.addEventListener("change", (e) => applyEndurance(e.target.value));
             }
             if (state.ui.inpAutoSkillAvg) {
                 state.ui.inpAutoSkillAvg.onchange = (e) => {
@@ -10139,6 +10176,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (g("lblFocusTol")) g("lblFocusTol").textContent = settings.focusTolerance ?? 35;
             setChk("chkAutoSkill", settings.autoSkill);
             setChk("chkAutoSkillFatigue", settings.autoSkillFatigue);
+            setVal("inpAutoSkillEndurance", settings.autoSkillEndurance ?? 50);
+            if (g("lblAutoSkillEndurance")) g("lblAutoSkillEndurance").textContent = `${Math.round(Number(settings.autoSkillEndurance ?? 50))}%`;
+            if (g("rowAutoSkillEndurance")) g("rowAutoSkillEndurance").style.display = (settings.autoSkill && settings.autoSkillFatigue) ? "flex" : "none";
             if (g("rowAutoSkillOpts")) g("rowAutoSkillOpts").style.display = (settings.autoSkill && !isFolded("autoSkill")) ? "flex" : "none";
             if (typeof state._renderAutoSkillSlider === "function") state._renderAutoSkillSlider(true);
             setChk("chkPV",        settings.showPVArrows);
@@ -10387,6 +10427,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     if (state.ui.lblAutoSkillMode.textContent !== drvTxt) state.ui.lblAutoSkillMode.textContent = drvTxt;
                 }
                 const fatInfo = (settings.autoSkill && settings.autoSkillFatigue) ? getAutoSkillFatigueInfo() : null;
+                if (state.ui.rowAutoSkillEndurance) {
+                    setDisp(state.ui.rowAutoSkillEndurance, (settings.autoSkill && settings.autoSkillFatigue) ? "flex" : "none");
+                }
+                if (state.ui.lblAutoSkillEndurance && settings.autoSkill && settings.autoSkillFatigue) {
+                    const endTxt = `${Math.round(Number(settings.autoSkillEndurance ?? 50))}%`;
+                    if (state.ui.lblAutoSkillEndurance.textContent !== endTxt) state.ui.lblAutoSkillEndurance.textContent = endTxt;
+                }
                 if (state.ui.lblAutoSkillFatigue) {
                     const showFat = Boolean(settings.autoSkill && settings.autoSkillFatigue);
                     setDisp(state.ui.lblAutoSkillFatigue, showFat ? "block" : "none");
@@ -10394,7 +10441,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         const effR = getAutoSkillRange({ includeFatigue: true });
                         const fTxt = fatInfo.dropElo > 0
                             ? `${effR.minE}–${effR.avgE}–${effR.maxE} (-${fatInfo.dropElo} · ${fatInfo.gamesPlayed}g)`
-                            : `${t("fatigueFresh")} (${fatInfo.gamesPlayed}/2g)`;
+                            : `${t("fatigueFresh")} (${fatInfo.gamesPlayed}/${fatInfo.warmupGames ?? 2}g)`;
                         if (state.ui.lblAutoSkillFatigue.textContent !== fTxt) state.ui.lblAutoSkillFatigue.textContent = fTxt;
                     }
                 }
@@ -10402,7 +10449,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     setDisp(state.ui.lblAutoSkillLive, settings.autoSkill ? "inline" : "none");
                     if (settings.autoSkill) {
                         const ev = (typeof state._activeAutoSkillEval === "number") ? state._activeAutoSkillEval : getLatestEvalForYou(state.lastSeenFEN);
-                        const elo = settings.autoSkillFatigue ? computeAutoSkillElo(ev) : (state._activeAutoSkillElo || settings.autoSkillAvg);
+                        const elo = computeAutoSkillElo(ev);
                         const dropSuffix = (fatInfo && fatInfo.dropElo > 0) ? ` -${fatInfo.dropElo}` : "";
                         const nextTxt = `${elo}${dropSuffix} (${ev > 0 ? "+" : ""}${ev.toFixed(1)})`;
                         if (state.ui.lblAutoSkillLive.textContent !== nextTxt) state.ui.lblAutoSkillLive.textContent = nextTxt;

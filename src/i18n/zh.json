@@ -117,6 +117,7 @@
   "maxRisk": "最大风险 (cp)",
   "autoSkill": "自动棋力",
   "autoSkillFatigue": "疲劳",
+  "autoSkillEndurance": "耐力",
   "fatigueFresh": "精力充沛",
   "autoSkillAvg": "均值",
   "autoSkillRange": "范围",
@@ -785,6 +786,7 @@
     "moveAudio": "使用浏览器内置语音合成引擎朗读着法记号（无需额外配置）。",
     "toggleSubpanel": "在不关闭此功能的情况下折叠或展开其选项。",
     "mobileUnhideSpot": "移动端右上角隐形触控区，双击即可恢复已隐藏的界面。",
-    "skillReduction": "调节内部走法修改对引擎和 Maia-3 棋力的削弱程度。0% = 纯引擎走法，50% = 当前默认基准，51–100% = 进一步大幅降级，甚至低于 Maia-3/Stockfish 最低 Elo 限制。"
+    "skillReduction": "调节内部走法修改对引擎和 Maia-3 棋力的削弱程度。0% = 纯引擎走法，50% = 当前默认基准，51–100% = 进一步大幅降级，甚至低于 Maia-3/Stockfish 最低 Elo 限制。",
+    "autoSkillEndurance": "控制自动棋力疲劳降低 Elo 的速度（0–100%）。0% 会立即且更大幅度下降，50% 为当前默认基准（2 局热身），100% 拥有更长耐力与更小降幅。"
   }
 }

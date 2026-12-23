@@ -94,9 +94,11 @@ function analyzeLocal(fen, depth) {
         const canUsePriorMoves = hasMatchingUciHistory(fen);
         let elo = Math.min(2600, Math.max(600, Number(settings.localMaiaElo) || 1500));
         const curGameSeq = state._gameSessionSeq || 0;
-        if (state._smoothedMaiaGameSeq !== curGameSeq) {
+        const curFatigueOn = Boolean(settings.autoSkillFatigue);
+        if (state._smoothedMaiaGameSeq !== curGameSeq || state._lastMaiaFatigueState !== curFatigueOn) {
             state._smoothedMaiaAutoElo = null;
             state._smoothedMaiaGameSeq = curGameSeq;
+            state._lastMaiaFatigueState = curFatigueOn;
         }
         if (settings.autoSkill) {
             const evForYou = getLatestEvalForYou(fen);

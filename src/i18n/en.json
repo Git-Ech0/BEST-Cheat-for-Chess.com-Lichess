@@ -129,6 +129,7 @@
   "maxRisk": "Max Risk (cp)",
   "autoSkill": "Auto-Skill",
   "autoSkillFatigue": "Fatigue",
+  "autoSkillEndurance": "Endurance",
   "fatigueFresh": "Fresh",
   "autoSkillAvg": "Average",
   "autoSkillRange": "Range",
@@ -785,6 +786,7 @@
     "moveAudio": "Speaks move notation aloud using your browser's built-in text-to-speech engine (zero setup).",
     "toggleSubpanel": "Collapse or expand this feature's options without turning it off.",
     "mobileUnhideSpot": "Invisible mobile hotspot in the top-right corner. Double-tap it to restore the hidden UI.",
-    "skillReduction": "Scales how strongly internal move modifications reduce engine/Maia-3 strength. 0% = pure engine moves, 50% = current default baseline, 51–100% = progressively weaker play including dropping below Maia-3/Stockfish rating floors."
+    "skillReduction": "Scales how strongly internal move modifications reduce engine/Maia-3 strength. 0% = pure engine moves, 50% = current default baseline, 51–100% = progressively weaker play including dropping below Maia-3/Stockfish rating floors.",
+    "autoSkillEndurance": "Controls how slowly Auto-Skill Fatigue drains your Elo (0–100%). 0% tires immediately with a steeper drop, 50% matches the default baseline (2-game warmup), and 100% gives marathon stamina with a longer warmup and smaller cap."
   }
 }

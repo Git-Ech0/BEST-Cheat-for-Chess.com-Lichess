@@ -1021,6 +1021,43 @@ test("Auto-Skill Fatigue gradually lowers effective Min/Avg/Max over games, reco
   GameHistory._cachedList = continuous;
   const effAvg = computeAutoSkillElo(0);
   assert.ok(effAvg < 1600, `expected fatigued computeAutoSkillElo(0) < 1600, got ${effAvg}`);
+
+  // Disabling Fatigue immediately resets smoothed Maia-3 Elo and active/live Elo back to pre-fatigue baseline.
+  const { state } = sb.reg.require("core/state.js");
+  const { createUI } = sb.reg.require("ui/create-ui.js");
+  const { analyzeLocal } = sb.reg.require("analysis/local-analyze.js");
+  createUI();
+  state._activeAutoSkillEval = 0;
+  state._activeAutoSkillElo = effAvg;
+  state._smoothedMaiaAutoElo = effAvg;
+  state._lastMaiaFatigueState = true;
+  state.ui.chkAutoSkillFatigue.onchange({ target: { checked: false } });
+  assert.equal(state._smoothedMaiaAutoElo, null, "turning Fatigue off must clear smoothed Maia-3 Elo");
+  assert.equal(state._activeAutoSkillElo, 1600, "turning Fatigue off must immediately restore pre-fatigue baseline Elo");
+  assert.equal(state.ui.lblAutoSkillLive.textContent, "1600 (0.0)", "live Auto-Skill readout must immediately drop fatigue suffix and restore Elo");
+
+  // Even a direct programmatic toggle clears Maia-3 smoothing on the next inference.
+  state._smoothedMaiaAutoElo = effAvg;
+  state._lastMaiaFatigueState = true;
+  settings.autoSkillFatigue = false;
+  const posted = [];
+  state.localEngine = { postMessage: (msg) => posted.push(msg) };
+  state.engineStatus = "ready";
+  state.lastSeenFEN = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+  analyzeLocal(state.lastSeenFEN, 1);
+  assert.equal(posted.at(-1).selfElo, 1600, "Maia-3 must immediately snap back to pre-fatigue Elo after Fatigue is turned off");
+
+  // Endurance scales fatigue rate/warmup around 50% baseline and shows only when Fatigue is enabled.
+  assert.equal(state.ui.rowAutoSkillEndurance.style.display, "none", "Endurance row must hide when Fatigue is off");
+  state.ui.chkAutoSkillFatigue.onchange({ target: { checked: true } });
+  assert.equal(state.ui.rowAutoSkillEndurance.style.display, "flex", "Endurance row must show when Fatigue is on");
+  const eLow = getAutoSkillFatigueInfo({ enabled: true, gamesPlayed: 5, lossStreak: 0, endurance: 0 });
+  const eMid = getAutoSkillFatigueInfo({ enabled: true, gamesPlayed: 5, lossStreak: 0, endurance: 50 });
+  const eHigh = getAutoSkillFatigueInfo({ enabled: true, gamesPlayed: 5, lossStreak: 0, endurance: 100 });
+  assert.equal(eMid.warmupGames, 2);
+  assert.ok(eLow.warmupGames < eMid.warmupGames && eMid.warmupGames < eHigh.warmupGames);
+  assert.ok(eLow.dropElo > eMid.dropElo && eMid.dropElo > eHigh.dropElo, `expected monotonic endurance protection: ${eLow.dropElo} > ${eMid.dropElo} > ${eHigh.dropElo}`);
+  assert.equal(eHigh.dropElo, 0, "100% endurance should still be fresh at 5 games");
 });
 
 test("Collapsible subpanels hide option cards without turning features off and mobile streamer unhide hotspot sits outside #enginePanel", () => {

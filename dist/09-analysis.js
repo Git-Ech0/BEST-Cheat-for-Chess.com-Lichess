@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.12.0 — 09-analysis.js
+// BEST Cheat for Chess.com & Lichess v17.12.1 — 09-analysis.js
 // Humanization Gradient, Cloud APIs, Local Analysis & Best-Move Dispatch
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -608,13 +608,23 @@
                 }
             }
 
-            // Smooth saturating decline after a 2-game warmup so long sessions gently lose Elo.
-            const maxCap = Math.min(550, Math.round(Math.max(220, baseAvg * 0.28)));
-            const excessGames = Math.max(0, gamesPlayed - 2);
-            const baseDrop = excessGames > 0 ? maxCap * (1 - Math.exp(-excessGames / 14)) : 0;
-            const tiltBump = lossStreak >= 2 ? Math.min(72, (lossStreak - 1) * 18) : 0;
+            // Scale fatigue stamina on 0-100% around 50% (exact baseline: 2g warmup, tau 14, 1.0x cap/tilt).
+            const rawEnd = overrides.endurance !== undefined ? Number(overrides.endurance) : Number(settings.autoSkillEndurance);
+            const endurance = Number.isFinite(rawEnd) ? Math.max(0, Math.min(100, Math.round(rawEnd))) : 50;
+            const endT = endurance <= 50 ? (endurance / 50) : ((endurance - 50) / 50);
+            const warmupGames = endurance <= 50 ? Math.round(endT * 2) : Math.round(2 + endT * 4);
+            const tauGames = endurance <= 50 ? (5 + endT * 9) : (14 + endT * 22);
+            const capMult = endurance <= 50 ? (1.5 - endT * 0.5) : (1.0 - endT * 0.55);
+            const tiltMult = endurance <= 50 ? (1.6 - endT * 0.6) : (1.0 - endT * 0.6);
+
+            const baseCap = Math.min(550, Math.round(Math.max(220, baseAvg * 0.28)));
+            const maxCap = Math.max(60, Math.round(baseCap * capMult));
+            const excessGames = Math.max(0, gamesPlayed - warmupGames);
+            const baseDrop = excessGames > 0 ? maxCap * (1 - Math.exp(-excessGames / tauGames)) : 0;
+            const tiltCap = Math.round(72 * tiltMult);
+            const tiltBump = lossStreak >= 2 ? Math.min(tiltCap, (lossStreak - 1) * 18 * tiltMult) : 0;
             const dropElo = Math.round(Math.min(maxCap, baseDrop + tiltBump));
-            return { active: true, gamesPlayed, lossStreak, dropElo, maxCap };
+            return { active: true, gamesPlayed, lossStreak, dropElo, maxCap, endurance, warmupGames };
         }
 
         function getAutoSkillRange(opts = {}) {
@@ -3031,9 +3041,11 @@
                 const canUsePriorMoves = hasMatchingUciHistory(fen);
                 let elo = Math.min(2600, Math.max(600, Number(settings.localMaiaElo) || 1500));
                 const curGameSeq = state._gameSessionSeq || 0;
-                if (state._smoothedMaiaGameSeq !== curGameSeq) {
+                const curFatigueOn = Boolean(settings.autoSkillFatigue);
+                if (state._smoothedMaiaGameSeq !== curGameSeq || state._lastMaiaFatigueState !== curFatigueOn) {
                     state._smoothedMaiaAutoElo = null;
                     state._smoothedMaiaGameSeq = curGameSeq;
+                    state._lastMaiaFatigueState = curFatigueOn;
                 }
                 if (settings.autoSkill) {
                     const evForYou = getLatestEvalForYou(fen);

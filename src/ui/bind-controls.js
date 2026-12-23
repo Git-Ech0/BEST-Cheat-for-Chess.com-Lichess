@@ -18,7 +18,7 @@ const { EvalBar } = require("../visuals/eval-bar.js");
 const { sendEngineInitCommands } = require("../engines/engine-core.js");
 const { destroyGraderEngine, initGraderEngine, enqueueGraderFen } = require("../engines/grader.js");
 const { loadLocalEngine, cancelLocalDownload } = require("../engines/loader.js");
-const { getAutoSkillBounds, getAutoSkillRange, getSkillReductionProfile } = require("../analysis/human-gradient.js");
+const { getAutoSkillBounds, getAutoSkillRange, getLatestEvalForYou, computeAutoSkillElo, getSkillReductionProfile } = require("../analysis/human-gradient.js");
 const { analyze, updateCalculatedDelay, isUserTurn, triggerAutoMove } = require("../analysis/dispatch.js");
 const { cancelHoverMove, tryPremoveMove } = require("../automation/hover-premove.js");
 const { cancelOppTurnPrecompute } = require("../automation/precompute.js");
@@ -696,15 +696,41 @@ function bindMainControls(shadow) {
         state.ui.chkAutoSkillFatigue.onchange = (e) => {
             const on = Boolean(e.target.checked);
             saveSetting("autoSkillFatigue", on);
-            state._activeAutoSkillElo = null;
+            if (state.ui.rowAutoSkillEndurance) state.ui.rowAutoSkillEndurance.style.display = on ? "flex" : "none";
+            state._smoothedMaiaAutoElo = null;
+            state._lastMaiaFatigueState = on;
+            const evNow = (typeof state._activeAutoSkillEval === "number")
+                ? state._activeAutoSkillEval
+                : getLatestEvalForYou(state.lastSeenFEN);
+            state._activeAutoSkillElo = settings.autoSkill ? computeAutoSkillElo(evNow) : null;
+            if (typeof state._renderAutoSkillSlider === "function") state._renderAutoSkillSlider(true);
             if (on && typeof GameHistory !== "undefined" && typeof GameHistory.loadTodayOnly === "function") {
                 GameHistory.loadTodayOnly(() => {
-                    state._activeAutoSkillElo = null;
+                    const evReload = (typeof state._activeAutoSkillEval === "number")
+                        ? state._activeAutoSkillEval
+                        : getLatestEvalForYou(state.lastSeenFEN);
+                    state._smoothedMaiaAutoElo = null;
+                    state._activeAutoSkillElo = settings.autoSkill ? computeAutoSkillElo(evReload) : null;
                     updateUI();
                 });
             }
             updateUI();
         };
+    }
+    if (state.ui.inpAutoSkillEndurance) {
+        const applyEndurance = (raw) => {
+            const v = Math.min(100, Math.max(0, Math.round(Number(raw))));
+            saveSetting("autoSkillEndurance", Number.isFinite(v) ? v : 50);
+            state._smoothedMaiaAutoElo = null;
+            const evNow = (typeof state._activeAutoSkillEval === "number")
+                ? state._activeAutoSkillEval
+                : getLatestEvalForYou(state.lastSeenFEN);
+            state._activeAutoSkillElo = settings.autoSkill ? computeAutoSkillElo(evNow) : null;
+            if (state.ui.lblAutoSkillEndurance) state.ui.lblAutoSkillEndurance.textContent = `${settings.autoSkillEndurance}%`;
+            updateUI();
+        };
+        state.ui.inpAutoSkillEndurance.addEventListener("input", (e) => applyEndurance(e.target.value));
+        state.ui.inpAutoSkillEndurance.addEventListener("change", (e) => applyEndurance(e.target.value));
     }
     if (state.ui.inpAutoSkillAvg) {
         state.ui.inpAutoSkillAvg.onchange = (e) => {

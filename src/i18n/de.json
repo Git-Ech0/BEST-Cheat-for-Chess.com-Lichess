@@ -117,6 +117,7 @@
   "maxRisk": "Max Risiko (cp)",
   "autoSkill": "Auto-Stärke",
   "autoSkillFatigue": "Ermüdung",
+  "autoSkillEndurance": "Ausdauer",
   "fatigueFresh": "Frisch",
   "autoSkillAvg": "Durchschnitt",
   "autoSkillRange": "Bereich",
@@ -785,6 +786,7 @@
     "moveAudio": "Liest Zugnotation über die integrierte Sprachausgabe deines Browsers vor (ohne Einrichtung).",
     "toggleSubpanel": "Optionen dieser Funktion ein- oder ausklappen, ohne sie auszuschalten.",
     "mobileUnhideSpot": "Unsichtbare Touch-Fläche oben rechts für Mobilgeräte. Doppeltippen, um die versteckte UI wieder anzuzeigen.",
-    "skillReduction": "Skaliert, wie stark interne Zuganpassungen die Stärke von Engine und Maia-3 reduzieren. 0% = reine Engine-Züge, 50% = aktueller Standard, 51–100% = deutlich schwächeres Spiel bis unter die Elo-Untergrenzen von Maia-3/Stockfish."
+    "skillReduction": "Skaliert, wie stark interne Zuganpassungen die Stärke von Engine und Maia-3 reduzieren. 0% = reine Engine-Züge, 50% = aktueller Standard, 51–100% = deutlich schwächeres Spiel bis unter die Elo-Untergrenzen von Maia-3/Stockfish.",
+    "autoSkillEndurance": "Steuert, wie langsam die Ermüdung deine Auto-Stärke-Elo senkt (0–100%). 0% ermüdet sofort stärker, 50% entspricht dem Standard (2 Partien Aufwärmen) und 100% bietet Marathon-Ausdauer mit langsamerem, kleinerem Abfall."
   }
 }

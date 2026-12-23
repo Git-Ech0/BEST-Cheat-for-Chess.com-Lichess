@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.12.0 — 03-i18n.js
+// BEST Cheat for Chess.com & Lichess v17.12.1 — 03-i18n.js
 // Localization Dictionaries (11 Languages) & Translation Helpers
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -161,6 +161,7 @@
           "maxRisk": "Max Risk (cp)",
           "autoSkill": "Auto-Skill",
           "autoSkillFatigue": "Fatigue",
+          "autoSkillEndurance": "Endurance",
           "fatigueFresh": "Fresh",
           "autoSkillAvg": "Average",
           "autoSkillRange": "Range",
@@ -817,7 +818,8 @@
             "moveAudio": "Speaks move notation aloud using your browser's built-in text-to-speech engine (zero setup).",
             "toggleSubpanel": "Collapse or expand this feature's options without turning it off.",
             "mobileUnhideSpot": "Invisible mobile hotspot in the top-right corner. Double-tap it to restore the hidden UI.",
-            "skillReduction": "Scales how strongly internal move modifications reduce engine/Maia-3 strength. 0% = pure engine moves, 50% = current default baseline, 51–100% = progressively weaker play including dropping below Maia-3/Stockfish rating floors."
+            "skillReduction": "Scales how strongly internal move modifications reduce engine/Maia-3 strength. 0% = pure engine moves, 50% = current default baseline, 51–100% = progressively weaker play including dropping below Maia-3/Stockfish rating floors.",
+            "autoSkillEndurance": "Controls how slowly Auto-Skill Fatigue drains your Elo (0–100%). 0% tires immediately with a steeper drop, 50% matches the default baseline (2-game warmup), and 100% gives marathon stamina with a longer warmup and smaller cap."
           }
         };
     });
@@ -943,6 +945,7 @@
           "maxRisk": "Riesgo Máx (cp)",
           "autoSkill": "Auto-Nivel",
           "autoSkillFatigue": "Fatiga",
+          "autoSkillEndurance": "Resistencia",
           "fatigueFresh": "Fresco",
           "autoSkillAvg": "Promedio",
           "autoSkillRange": "Rango",
@@ -1611,7 +1614,8 @@
             "moveAudio": "Lee la notación de jugadas en voz alta usando el sintetizador de voz integrado del navegador.",
             "toggleSubpanel": "Contraer o expandir las opciones de esta función sin desactivarla.",
             "mobileUnhideSpot": "Zona táctil invisible en la esquina superior derecha para móviles. Toca dos veces para restaurar la UI oculta.",
-            "skillReduction": "Ajusta cuánto reducen las modificaciones internas la fuerza del motor y Maia-3. 0% = jugadas puras, 50% = valor base actual, 51–100% = juego progresivamente más débil incluso por debajo del mínimo de Maia-3/Stockfish."
+            "skillReduction": "Ajusta cuánto reducen las modificaciones internas la fuerza del motor y Maia-3. 0% = jugadas puras, 50% = valor base actual, 51–100% = juego progresivamente más débil incluso por debajo del mínimo de Maia-3/Stockfish.",
+            "autoSkillEndurance": "Controla qué tan lento baja tu Elo por Fatiga de Auto-Nivel (0–100%). 0% se fatiga al instante con mayor caída, 50% es el estándar (2 partidas de calentamiento) y 100% da mayor aguante con una caída menor."
           }
         };
     });
@@ -1737,6 +1741,7 @@
           "maxRisk": "Risque Max (cp)",
           "autoSkill": "Auto-Niveau",
           "autoSkillFatigue": "Fatigue",
+          "autoSkillEndurance": "Endurance",
           "fatigueFresh": "Frais",
           "autoSkillAvg": "Moyenne",
           "autoSkillRange": "Plage",
@@ -2405,7 +2410,8 @@
             "moveAudio": "Lit la notation des coups à voix haute via la synthèse vocale intégrée du navigateur.",
             "toggleSubpanel": "Réduire ou déplier les options de cette fonctionnalité sans la désactiver.",
             "mobileUnhideSpot": "Zone tactile invisible en haut à droite sur mobile. Touchez deux fois pour réafficher l'interface masquée.",
-            "skillReduction": "Règle l'intensité de la réduction interne de force du moteur et de Maia-3. 0% = coups purs, 50% = base actuelle, 51–100% = jeu progressivement plus faible même sous le plancher Elo de Maia-3/Stockfish."
+            "skillReduction": "Règle l'intensité de la réduction interne de force du moteur et de Maia-3. 0% = coups purs, 50% = base actuelle, 51–100% = jeu progressivement plus faible même sous le plancher Elo de Maia-3/Stockfish.",
+            "autoSkillEndurance": "Contrôle la vitesse à laquelle la fatigue réduit votre Elo Auto-Niveau (0–100%). 0% fatigue immédiatement plus fort, 50% correspond à la base (2 parties d'échauffement) et 100% offre une endurance maximale."
           }
         };
     });
@@ -2531,6 +2537,7 @@
           "maxRisk": "Max Risiko (cp)",
           "autoSkill": "Auto-Stärke",
           "autoSkillFatigue": "Ermüdung",
+          "autoSkillEndurance": "Ausdauer",
           "fatigueFresh": "Frisch",
           "autoSkillAvg": "Durchschnitt",
           "autoSkillRange": "Bereich",
@@ -3199,7 +3206,8 @@
             "moveAudio": "Liest Zugnotation über die integrierte Sprachausgabe deines Browsers vor (ohne Einrichtung).",
             "toggleSubpanel": "Optionen dieser Funktion ein- oder ausklappen, ohne sie auszuschalten.",
             "mobileUnhideSpot": "Unsichtbare Touch-Fläche oben rechts für Mobilgeräte. Doppeltippen, um die versteckte UI wieder anzuzeigen.",
-            "skillReduction": "Skaliert, wie stark interne Zuganpassungen die Stärke von Engine und Maia-3 reduzieren. 0% = reine Engine-Züge, 50% = aktueller Standard, 51–100% = deutlich schwächeres Spiel bis unter die Elo-Untergrenzen von Maia-3/Stockfish."
+            "skillReduction": "Skaliert, wie stark interne Zuganpassungen die Stärke von Engine und Maia-3 reduzieren. 0% = reine Engine-Züge, 50% = aktueller Standard, 51–100% = deutlich schwächeres Spiel bis unter die Elo-Untergrenzen von Maia-3/Stockfish.",
+            "autoSkillEndurance": "Steuert, wie langsam die Ermüdung deine Auto-Stärke-Elo senkt (0–100%). 0% ermüdet sofort stärker, 50% entspricht dem Standard (2 Partien Aufwärmen) und 100% bietet Marathon-Ausdauer mit langsamerem, kleinerem Abfall."
           }
         };
     });
@@ -3325,6 +3333,7 @@
           "maxRisk": "Risco Máx (cp)",
           "autoSkill": "Auto-Nível",
           "autoSkillFatigue": "Fadiga",
+          "autoSkillEndurance": "Resistência",
           "fatigueFresh": "Descansado",
           "autoSkillAvg": "Média",
           "autoSkillRange": "Faixa",
@@ -3993,7 +4002,8 @@
             "moveAudio": "Lê a notação dos lances em voz alta usando a síntese de voz integrada do navegador.",
             "toggleSubpanel": "Recolher ou expandir as opções deste recurso sem desativá-lo.",
             "mobileUnhideSpot": "Área invisível no canto superior direito para celular. Toque duas vezes para restaurar a UI oculta.",
-            "skillReduction": "Ajusta o quanto as modificações internas reduzem a força do motor e do Maia-3. 0% = lances puros, 50% = padrão atual, 51–100% = jogo progressivamente mais fraco até abaixo do piso de Elo do Maia-3/Stockfish."
+            "skillReduction": "Ajusta o quanto as modificações internas reduzem a força do motor e do Maia-3. 0% = lances puros, 50% = padrão atual, 51–100% = jogo progressivamente mais fraco até abaixo do piso de Elo do Maia-3/Stockfish.",
+            "autoSkillEndurance": "Controla quão devagar a Fadiga reduz seu Elo do Auto-Nível (0–100%). 0% cansa imediatamente com queda maior, 50% é o padrão (2 partidas de aquecimento) e 100% oferece maior resistência e queda menor."
           }
         };
     });
@@ -4119,6 +4129,7 @@
           "maxRisk": "Макс. риск (cp)",
           "autoSkill": "Авто-сила",
           "autoSkillFatigue": "Усталость",
+          "autoSkillEndurance": "Выносливость",
           "fatigueFresh": "Свежий",
           "autoSkillAvg": "Среднее",
           "autoSkillRange": "Диапазон",
@@ -4805,7 +4816,8 @@
             "moveAudio": "Произносит нотацию ходов вслух через встроенный синтезатор речи браузера (без настройки).",
             "toggleSubpanel": "Свернуть или развернуть настройки этой функции без её отключения.",
             "mobileUnhideSpot": "Невидимая зона в правом верхнем углу для мобильных устройств. Дважды нажмите, чтобы вернуть скрытый интерфейс.",
-            "skillReduction": "Масштабирует, насколько сильно внутренние модификации ходов снижают силу движка и Maia-3. 0% — чистые ходы, 50% — текущая база, 51–100% — всё более слабая игра ниже минимального Эло Maia-3/Stockfish."
+            "skillReduction": "Масштабирует, насколько сильно внутренние модификации ходов снижают силу движка и Maia-3. 0% — чистые ходы, 50% — текущая база, 51–100% — всё более слабая игра ниже минимального Эло Maia-3/Stockfish.",
+            "autoSkillEndurance": "Задаёт, насколько медленно Усталость снижает ваш Эло Авто-силы (0–100%). 0% утомляется сразу и сильнее, 50% — стандарт (разминка 2 партии), 100% — высокая выносливость и меньшее падение."
           }
         };
     });
@@ -4931,6 +4943,7 @@
           "maxRisk": "最大风险 (cp)",
           "autoSkill": "自动棋力",
           "autoSkillFatigue": "疲劳",
+          "autoSkillEndurance": "耐力",
           "fatigueFresh": "精力充沛",
           "autoSkillAvg": "均值",
           "autoSkillRange": "范围",
@@ -5599,7 +5612,8 @@
             "moveAudio": "使用浏览器内置语音合成引擎朗读着法记号（无需额外配置）。",
             "toggleSubpanel": "在不关闭此功能的情况下折叠或展开其选项。",
             "mobileUnhideSpot": "移动端右上角隐形触控区，双击即可恢复已隐藏的界面。",
-            "skillReduction": "调节内部走法修改对引擎和 Maia-3 棋力的削弱程度。0% = 纯引擎走法，50% = 当前默认基准，51–100% = 进一步大幅降级，甚至低于 Maia-3/Stockfish 最低 Elo 限制。"
+            "skillReduction": "调节内部走法修改对引擎和 Maia-3 棋力的削弱程度。0% = 纯引擎走法，50% = 当前默认基准，51–100% = 进一步大幅降级，甚至低于 Maia-3/Stockfish 最低 Elo 限制。",
+            "autoSkillEndurance": "控制自动棋力疲劳降低 Elo 的速度（0–100%）。0% 会立即且更大幅度下降，50% 为当前默认基准（2 局热身），100% 拥有更长耐力与更小降幅。"
           }
         };
     });
@@ -5725,6 +5739,7 @@
           "maxRisk": "अधिकतम जोखिम (cp)",
           "autoSkill": "ऑटो-स्किल",
           "autoSkillFatigue": "थकान",
+          "autoSkillEndurance": "सहनशक्ति",
           "fatigueFresh": "ताज़ा",
           "autoSkillAvg": "औसत",
           "autoSkillRange": "सीमा",
@@ -6393,7 +6408,8 @@
             "moveAudio": "ब्राउज़र के इनबिल्ट टेक्स्ट-टू-स्पीच इंजन से चाल नोटेशन बोलकर सुनाता है (बिना सेटअप)।",
             "toggleSubpanel": "इस फ़ीचर को बंद किए बिना इसके विकल्पों को छोटा या बड़ा करें।",
             "mobileUnhideSpot": "मोबाइल के लिए ऊपर दाईं ओर अदृश्य टच क्षेत्र। छिपा हुआ UI वापस लाने के लिए दो बार टैप करें।",
-            "skillReduction": "इंजन/Maia-3 की चालों में आंतरिक बदलाव से ताकत कितनी कम हो, इसे नियंत्रित करता है। 0% = शुद्ध चालें, 50% = वर्तमान डिफ़ॉल्ट, 51–100% = Maia-3/Stockfish की न्यूनतम रेटिंग से भी कम कमजोर खेल।"
+            "skillReduction": "इंजन/Maia-3 की चालों में आंतरिक बदलाव से ताकत कितनी कम हो, इसे नियंत्रित करता है। 0% = शुद्ध चालें, 50% = वर्तमान डिफ़ॉल्ट, 51–100% = Maia-3/Stockfish की न्यूनतम रेटिंग से भी कम कमजोर खेल।",
+            "autoSkillEndurance": "नियंत्रित करता है कि थकान आपके ऑटो-स्किल एलो को कितनी धीमी गति से कम करे (0–100%)। 0% तुरंत तेज़ गिरावट देता है, 50% डिफ़ॉल्ट आधार है (2 गेम वार्मअप), और 100% लंबी सहनशक्ति और कम गिरावट देता है।"
           }
         };
     });
@@ -6519,6 +6535,7 @@
           "maxRisk": "أقصى مخاطرة",
           "autoSkill": "مهارة تلقائية",
           "autoSkillFatigue": "الإرهاق",
+          "autoSkillEndurance": "التحمّل",
           "fatigueFresh": "نشيط",
           "autoSkillAvg": "المتوسط",
           "autoSkillRange": "النطاق",
@@ -7187,7 +7204,8 @@
             "moveAudio": "ينطق تدوين النقلات بصوت مسموع عبر محرك تحويل النص إلى كلام المدمج في المتصفح (دون إعداد).",
             "toggleSubpanel": "طي أو توسيع خيارات هذه الميزة دون إيقافها.",
             "mobileUnhideSpot": "منطقة لمس مخفية في الزاوية العلوية اليمنى للهواتف. انقر نقراً مزدوجاً لإظهار الواجهة المخفية.",
-            "skillReduction": "يتحكم في مدى إضعاف تعديلات النقلات الداخلية لقوة المحرك وMaia-3. ‏0% = نقلات نقية، ‏50% = الوضع الافتراضي الحالي، ‏51–100% = لعب أضعف تدريجياً حتى أقل من الحد الأدنى لتقييم Maia-3/Stockfish."
+            "skillReduction": "يتحكم في مدى إضعاف تعديلات النقلات الداخلية لقوة المحرك وMaia-3. ‏0% = نقلات نقية، ‏50% = الوضع الافتراضي الحالي، ‏51–100% = لعب أضعف تدريجياً حتى أقل من الحد الأدنى لتقييم Maia-3/Stockfish.",
+            "autoSkillEndurance": "يتحكم في سرعة تأثير إرهاق المهارة التلقائية على تقييمك (0–100%). ‏0% يتعب فوراً بهبوط أكبر، ‏50% هو المعدل الافتراضي (إحماء مباراتين)، و‏100% يمنح تحمّلاً طويلاً مع هبوط أبطأ وأصغر."
           }
         };
     });
@@ -7313,6 +7331,7 @@
           "maxRisk": "Maks Risk (cp)",
           "autoSkill": "Oto-Yetenek",
           "autoSkillFatigue": "Yorgunluk",
+          "autoSkillEndurance": "Dayanıklılık",
           "fatigueFresh": "Zinde",
           "autoSkillAvg": "Ortalama",
           "autoSkillRange": "Aralık",
@@ -7981,7 +8000,8 @@
             "moveAudio": "Tarayıcınızın yerleşik metinden sese motoruyla hamle notasyonunu sesli okur (kurulum gerektirmez).",
             "toggleSubpanel": "Bu özelliği kapatmadan seçeneklerini daraltın veya genişletin.",
             "mobileUnhideSpot": "Mobil cihazlar için sağ üst köşede görünmez alan. Gizli arayüzü geri getirmek için çift dokunun.",
-            "skillReduction": "İç hamle değişikliklerinin motor ve Maia-3 gücünü ne kadar düşüreceğini ayarlar. %0 = saf hamleler, %50 = mevcut varsayılan, %51–100 = Maia-3/Stockfish alt sınırının bile altına inen çok daha zayıf oyun."
+            "skillReduction": "İç hamle değişikliklerinin motor ve Maia-3 gücünü ne kadar düşüreceğini ayarlar. %0 = saf hamleler, %50 = mevcut varsayılan, %51–100 = Maia-3/Stockfish alt sınırının bile altına inen çok daha zayıf oyun.",
+            "autoSkillEndurance": "Yorgunluğun Oto-Yetenek Elo'nuzu ne kadar yavaş düşüreceğini belirler (%0–100). %0 hemen ve daha sert düşürür, %50 varsayılandır (2 oyun ısınma), %100 uzun dayanıklılık ve daha küçük düşüş sağlar."
           }
         };
     });
@@ -8116,6 +8136,7 @@
           "maxRisk": "Rủi ro tối đa (cp)",
           "autoSkill": "Tự điều chỉnh Elo",
           "autoSkillFatigue": "Mệt mỏi",
+          "autoSkillEndurance": "Sức bền",
           "fatigueFresh": "Tỉnh táo",
           "autoSkillAvg": "Trung bình",
           "autoSkillRange": "Biên độ",
@@ -8775,7 +8796,8 @@
             "moveAudio": "Đọc to ký hiệu nước đi bằng giọng đọc tích hợp sẵn của trình duyệt (không cần cài đặt).",
             "toggleSubpanel": "Thu gọn hoặc mở rộng tùy chọn của tính năng này mà không tắt nó.",
             "mobileUnhideSpot": "Vùng ẩn ở góc trên bên phải cho di động. Chạm đúp để hiện lại giao diện đã ẩn.",
-            "skillReduction": "Điều chỉnh mức độ sửa đổi nước đi nội bộ làm giảm sức mạnh engine/Maia-3. 0% = nước đi thuần, 50% = mức mặc định hiện tại, 51–100% = chơi yếu dần kể cả dưới ngưỡng Elo tối thiểu của Maia-3/Stockfish."
+            "skillReduction": "Điều chỉnh mức độ sửa đổi nước đi nội bộ làm giảm sức mạnh engine/Maia-3. 0% = nước đi thuần, 50% = mức mặc định hiện tại, 51–100% = chơi yếu dần kể cả dưới ngưỡng Elo tối thiểu của Maia-3/Stockfish.",
+            "autoSkillEndurance": "Điều chỉnh tốc độ Mệt mỏi làm giảm Elo Tự động (0–100%). 0% mệt ngay và tụt mạnh, 50% là mức chuẩn (khởi động 2 ván), 100% bền bỉ hơn với mức giảm nhỏ hơn."
           }
         };
     });

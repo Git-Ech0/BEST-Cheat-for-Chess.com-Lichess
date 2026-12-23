@@ -179,6 +179,13 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     <input type="checkbox" id="chkAutoSkillFatigue" ${settings.autoSkillFatigue ? "checked" : ""}>
                     <span class="switch-pill"></span>
                 </label>
+                <div id="rowAutoSkillEndurance" style="display:${settings.autoSkillFatigue ? "flex" : "none"}; flex-direction:column; gap:2px; padding-left:4px;" data-i18n-title="autoSkillEndurance">
+                    <div class="row">
+                        <label style="color:var(--bot-t-sec); font-size:10.5px;" data-i18n="autoSkillEndurance">Endurance</label>
+                        <span id="lblAutoSkillEndurance" style="font-size:10px; color:#58a6ff; font-family:monospace;">${Math.round(Number(settings.autoSkillEndurance ?? 50))}%</span>
+                    </div>
+                    <input type="range" id="inpAutoSkillEndurance" min="0" max="100" step="5" value="${settings.autoSkillEndurance ?? 50}">
+                </div>
                 <div id="lblAutoSkillFatigue" style="display:${settings.autoSkillFatigue ? "block" : "none"}; font-size:10px; color:#d29922; font-family:monospace; text-align:right;"></div>
             </div>
             <label class="switch-row" id="rowOpeningBook" data-i18n-title="openingBook">

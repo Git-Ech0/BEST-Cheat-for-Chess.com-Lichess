@@ -117,6 +117,7 @@
   "maxRisk": "Risco Máx (cp)",
   "autoSkill": "Auto-Nível",
   "autoSkillFatigue": "Fadiga",
+  "autoSkillEndurance": "Resistência",
   "fatigueFresh": "Descansado",
   "autoSkillAvg": "Média",
   "autoSkillRange": "Faixa",
@@ -785,6 +786,7 @@
     "moveAudio": "Lê a notação dos lances em voz alta usando a síntese de voz integrada do navegador.",
     "toggleSubpanel": "Recolher ou expandir as opções deste recurso sem desativá-lo.",
     "mobileUnhideSpot": "Área invisível no canto superior direito para celular. Toque duas vezes para restaurar a UI oculta.",
-    "skillReduction": "Ajusta o quanto as modificações internas reduzem a força do motor e do Maia-3. 0% = lances puros, 50% = padrão atual, 51–100% = jogo progressivamente mais fraco até abaixo do piso de Elo do Maia-3/Stockfish."
+    "skillReduction": "Ajusta o quanto as modificações internas reduzem a força do motor e do Maia-3. 0% = lances puros, 50% = padrão atual, 51–100% = jogo progressivamente mais fraco até abaixo do piso de Elo do Maia-3/Stockfish.",
+    "autoSkillEndurance": "Controla quão devagar a Fadiga reduz seu Elo do Auto-Nível (0–100%). 0% cansa imediatamente com queda maior, 50% é o padrão (2 partidas de aquecimento) e 100% oferece maior resistência e queda menor."
   }
 }

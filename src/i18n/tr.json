@@ -117,6 +117,7 @@
   "maxRisk": "Maks Risk (cp)",
   "autoSkill": "Oto-Yetenek",
   "autoSkillFatigue": "Yorgunluk",
+  "autoSkillEndurance": "Dayanıklılık",
   "fatigueFresh": "Zinde",
   "autoSkillAvg": "Ortalama",
   "autoSkillRange": "Aralık",
@@ -785,6 +786,7 @@
     "moveAudio": "Tarayıcınızın yerleşik metinden sese motoruyla hamle notasyonunu sesli okur (kurulum gerektirmez).",
     "toggleSubpanel": "Bu özelliği kapatmadan seçeneklerini daraltın veya genişletin.",
     "mobileUnhideSpot": "Mobil cihazlar için sağ üst köşede görünmez alan. Gizli arayüzü geri getirmek için çift dokunun.",
-    "skillReduction": "İç hamle değişikliklerinin motor ve Maia-3 gücünü ne kadar düşüreceğini ayarlar. %0 = saf hamleler, %50 = mevcut varsayılan, %51–100 = Maia-3/Stockfish alt sınırının bile altına inen çok daha zayıf oyun."
+    "skillReduction": "İç hamle değişikliklerinin motor ve Maia-3 gücünü ne kadar düşüreceğini ayarlar. %0 = saf hamleler, %50 = mevcut varsayılan, %51–100 = Maia-3/Stockfish alt sınırının bile altına inen çok daha zayıf oyun.",
+    "autoSkillEndurance": "Yorgunluğun Oto-Yetenek Elo'nuzu ne kadar yavaş düşüreceğini belirler (%0–100). %0 hemen ve daha sert düşürür, %50 varsayılandır (2 oyun ısınma), %100 uzun dayanıklılık ve daha küçük düşüş sağlar."
   }
 }

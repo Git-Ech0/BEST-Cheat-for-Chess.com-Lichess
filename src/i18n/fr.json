@@ -117,6 +117,7 @@
   "maxRisk": "Risque Max (cp)",
   "autoSkill": "Auto-Niveau",
   "autoSkillFatigue": "Fatigue",
+  "autoSkillEndurance": "Endurance",
   "fatigueFresh": "Frais",
   "autoSkillAvg": "Moyenne",
   "autoSkillRange": "Plage",
@@ -785,6 +786,7 @@
     "moveAudio": "Lit la notation des coups à voix haute via la synthèse vocale intégrée du navigateur.",
     "toggleSubpanel": "Réduire ou déplier les options de cette fonctionnalité sans la désactiver.",
     "mobileUnhideSpot": "Zone tactile invisible en haut à droite sur mobile. Touchez deux fois pour réafficher l'interface masquée.",
-    "skillReduction": "Règle l'intensité de la réduction interne de force du moteur et de Maia-3. 0% = coups purs, 50% = base actuelle, 51–100% = jeu progressivement plus faible même sous le plancher Elo de Maia-3/Stockfish."
+    "skillReduction": "Règle l'intensité de la réduction interne de force du moteur et de Maia-3. 0% = coups purs, 50% = base actuelle, 51–100% = jeu progressivement plus faible même sous le plancher Elo de Maia-3/Stockfish.",
+    "autoSkillEndurance": "Contrôle la vitesse à laquelle la fatigue réduit votre Elo Auto-Niveau (0–100%). 0% fatigue immédiatement plus fort, 50% correspond à la base (2 parties d'échauffement) et 100% offre une endurance maximale."
   }
 }

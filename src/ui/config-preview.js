@@ -78,7 +78,7 @@ const TAB_KEYS = {
         "autoMove", "autoPremove", "premoveScrambleOnly", "autoHover", "autoAbortLowGames", "autoAbortMinGames",
         "autoDrawEnabled", "playInsufficientDraw", "showEvalBar", "simulateMouse", "simThinkMarkings", "simCuriosity",
         "engineFocus", "focusAttack", "focusSafety", "focusSimplify", "focusTolerance",
-        "autoSkill", "autoSkillFatigue", "autoSkillMin", "autoSkillAvg", "autoSkillMax", "minDelay", "maxDelay", "language",
+        "autoSkill", "autoSkillFatigue", "autoSkillEndurance", "autoSkillMin", "autoSkillAvg", "autoSkillMax", "minDelay", "maxDelay", "language",
         "hiddenPanelItems"
     ]),
     visuals: new Set([
@@ -680,6 +680,7 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                                 ${rngRow("Max Risk (cp)", "focusTolerance", s, 10, 100)}
                                 ${swRow("Auto-Skill", "autoSkill", s)}
                                 ${swRow("Fatigue", "autoSkillFatigue", s)}
+                                ${rngRow("Endurance", "autoSkillEndurance", s, 0, 100, "%")}
                                 ${kvRow("Auto-Skill Elo", "autoSkillAvg", `<span>${s.autoSkillMin} – <b>${s.autoSkillAvg}</b> – ${s.autoSkillMax}</span>`)}
                                 ${swRow("Opening Book", "openingBook", s)}
                                 ${kvRow("Openings", "openingToggles", `<span>${opOnCount.w}W / ${opOnCount.b}B</span>`)}
