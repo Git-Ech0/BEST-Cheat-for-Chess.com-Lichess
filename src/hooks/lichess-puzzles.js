@@ -51,12 +51,19 @@ function installLichessPuzzleHooks() {
         };
         _lichessSolStore.grabInit = () => grabInitScript(null);
         grabInitScript(null);
-        const mo = new MutationObserver((muts) => grabInitScript(muts));
-        mo.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+        const isPzPath = /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(training|streak|storm|racer)(\/|$)/i.test(location.pathname || "/");
+        const mo = new MutationObserver((muts) => {
+            grabInitScript(muts);
+            if (!isPzPath && RT.cgCache.initData && RT.cgCache.pathAtLoad === location.pathname) {
+                try { mo.disconnect(); } catch (_) {}
+            }
+        });
+        mo.observe(document.documentElement, { childList: true, subtree: true, characterData: isPzPath });
+        const stopMoTimer = () => { try { mo.disconnect(); } catch (_) {} };
         if (document.readyState === "loading") {
-            document.addEventListener("DOMContentLoaded", () => { grabInitScript(null); setTimeout(() => mo.disconnect(), 15000); }, { once: true });
+            document.addEventListener("DOMContentLoaded", () => { grabInitScript(null); setTimeout(stopMoTimer, isPzPath ? 15000 : 4000); }, { once: true });
         } else {
-            setTimeout(() => mo.disconnect(), 15000);
+            setTimeout(stopMoTimer, isPzPath ? 15000 : 4000);
         }
 
         const OrigFetch = _pageWin.fetch;

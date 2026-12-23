@@ -1,13 +1,13 @@
 const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("../engines/registry.js");
 const { state, HUMAN_PRESETS, settings } = require("../core/state.js");
-const { sfDbg, isPuzzlePage, isAutoRunOn, isSimMouseOn, isHumanModeActive, isSilentOn, getActiveGame } = require("../core/config.js");
+const { sfDbg, isIosDevice, isPuzzlePage, isAutoRunOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, getActiveGame } = require("../core/config.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { getClockTimesMs, isValidStandardFen } = require("./clocks.js");
 const { Visuals } = require("../visuals/visual-manager.js");
 const { isMaiaLocalActive, getTargetGradeDepth } = require("../visuals/grade-promo-visuals.js");
-const { PV, getMultiBestCount, buildCandidatesFromMultiPV, pickFocusMove } = require("../visuals/pv-multibest.js");
+const { PV, getMultiBestCount, buildCandidatesFromMultiPV, scoreFocusCandidate, pickFocusMove, pickMaiaFocusMove } = require("../visuals/pv-multibest.js");
 const { EvalBar, getEvalStatusData } = require("../visuals/eval-bar.js");
 const { setEngineStatus, sendEngineInitCommands, revokeEngineBlobUrls, isWasmCspError, getEffectiveLocalModelId, recoverLocalEngineCrash } = require("../engines/engine-core.js");
 const { readCache, deleteCache, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, registerLocalDlHandle, xhrBinary, updateProgressUI } = require("../engines/cache-download.js");
@@ -66,7 +66,7 @@ function analyzeLocal(fen, depth) {
         state.isThinking = false;
         if (state.engineStatus === "error") {
             state.lastSanitizedBoardFEN = "";
-        } else if (!state.localEngine && !state.engineLoadingInProgress && state.engineStatus !== "loading") {
+        } else if (!isIosDevice() && !state.localEngine && !state.engineLoadingInProgress && state.engineStatus !== "loading") {
             loadLocalEngine();
         }
         return;
@@ -180,8 +180,8 @@ function analyzeLocal(fen, depth) {
     const fMoveNum = parseInt(fParts[5], 10) || 1;
     const fPly = (fMoveNum - 1) * 2 + (sideToMove === "b" ? 1 : 0);
 
-    const myMs = clocks ? (sideToMove === "w" ? clocks.wMs : clocks.bMs) : 60000;
-    const oppMs = clocks ? (sideToMove === "w" ? clocks.bMs : clocks.wMs) : 60000;
+    const myMs = clocks ? (sideToMove === "w" ? clocks.wMs : clocks.bMs) : 180000;
+    const oppMs = clocks ? (sideToMove === "w" ? clocks.bMs : clocks.wMs) : 180000;
     const incMs = clocks ? clocks.incMs : 0;
     const effectiveMs = myMs + incMs * 16;
     const scr = getScrambleConfig();
@@ -316,7 +316,9 @@ function analyzeLocal(fen, depth) {
     const srMultiActive = Boolean(!isPz && srLocal.level > 50);
     const focusActive = Boolean(!isPz && ((settings.engineFocus && settings.engineFocus !== "balanced") || settings.playInsufficientDraw));
     const needFocusMulti = !useHuman && ((!isPz && settings.autoSkill) || srMultiActive || mbWant > 1 || focusActive);
-    const nonHumanPV = (!isPz && (settings.autoSkill || srMultiActive || focusActive)) ? 5 : mbWant;
+    const nonHumanPV = (!isPz && (settings.autoSkill || srMultiActive || focusActive))
+        ? (settings.engineFocus === "hyper_brilliant" ? 7 : 5)
+        : mbWant;
     const crunchLowClock = Boolean(useHuman && clocks && myMs <= 22000 && incMs < 2000);
     const midCrunch = Boolean(useHuman && clocks && myMs <= 35000 && incMs < 2000);
     const humanScrPV = (useHuman && myMs > 3500 && preset.critMissRate > 0) ? Math.min(3, maxPVForPreset) : 1;
@@ -740,30 +742,36 @@ function handleLocalMessage(e) {
             const cands = Array.isArray(res.candidates) ? res.candidates : [];
             const sideToMove = (state.lastSentFEN?.split(" ")[1]) || "w";
             let winMover = (typeof res.winProbability === "number") ? res.winProbability : 0.5;
-            // Honor the documented temperature/top-p settings. A reversal alone
-            // does not establish that a candidate is an invalid repetition.
-            const picked = pickMaiaCandidate(cands, settings.localMaiaTemp, settings.localMaiaTopP, settings.skillReduction) || (res.bestMove ? { uci: res.bestMove, probability: 1 } : null);
-            const chosenMove = picked?.uci || res.bestMove;
-            if (!chosenMove) {
-                state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Done", "None");
-                updateUI();
-                return;
-            }
-            if (picked?.wdl && typeof picked.wdl.win === "number") {
-                winMover = picked.wdl.win + 0.5 * (picked.wdl.draw || 0);
-            }
-            const pWhite = Math.min(0.99, Math.max(0.01, sideToMove === "b" ? (1 - winMover) : winMover));
-            const evalWhitePawns = (-Math.log(1 / pWhite - 1) / 0.368208).toFixed(2);
-            const cpWhiteNow = Math.round(parseFloat(evalWhitePawns) * 100);
-            const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
+            const maiaFocus = (!isPuzzlePage() && settings.maiaFocus) ? settings.maiaFocus : "balanced";
+            const sentFenLocal = state.lastSentFEN;
+            const sentGenLocal = state._activeSearchGen;
+            const finishMaiaResult = (pickedOverride = null) => {
+                if (sentFenLocal !== state.lastSentFEN || sentGenLocal !== state._activeSearchGen) return;
+                const picked = pickedOverride ||
+                    (maiaFocus !== "balanced" ? pickMaiaFocusMove(cands, sentFenLocal, maiaFocus) : null) ||
+                    pickMaiaCandidate(cands, settings.localMaiaTemp, settings.localMaiaTopP, settings.skillReduction) ||
+                    (res.bestMove ? { uci: res.bestMove, probability: 1 } : null);
+                const chosenMove = picked?.uci || res.bestMove;
+                if (!chosenMove) {
+                    state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Done", "None");
+                    updateUI();
+                    return;
+                }
+                if (picked?.wdl && typeof picked.wdl.win === "number") {
+                    winMover = picked.wdl.win + 0.5 * (picked.wdl.draw || 0);
+                }
+                const pWhite = Math.min(0.99, Math.max(0.01, sideToMove === "b" ? (1 - winMover) : winMover));
+                const evalWhitePawns = (-Math.log(1 / pWhite - 1) / 0.368208).toFixed(2);
+                const cpWhiteNow = Math.round(parseFloat(evalWhitePawns) * 100);
+                const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
 
             if (isHumanModeActive()) {
                 const tr = state.searchTrace || {};
                 const b64 = tr.b64 || fenToBoard64(state.lastSentFEN);
                 const feat = analyzeMoveFeatures(chosenMove, b64, sideToMove, state.oppLastTo);
                 const clocks = state._maiaClocks;
-                const myMs = clocks ? (sideToMove === "w" ? clocks.wMs : clocks.bMs) : 60000;
-                const oppMs = clocks ? (sideToMove === "w" ? clocks.bMs : clocks.wMs) : 60000;
+                const myMs = clocks ? (sideToMove === "w" ? clocks.wMs : clocks.bMs) : 180000;
+                const oppMs = clocks ? (sideToMove === "w" ? clocks.bMs : clocks.wMs) : 180000;
                 const incMs = clocks ? clocks.incMs : 0;
                 const panic = (clocks && myMs <= getScrambleConfig().threshMs)
                     ? Math.max(0.55, Math.min(1.0, 0.55 + 0.45 * (1 - myMs / Math.max(1000, getScrambleConfig().threshMs))))
@@ -793,8 +801,8 @@ function handleLocalMessage(e) {
                 );
                 const safeTargetMs = Number.isFinite(targetTotalMs) ? Math.max(0, targetTotalMs) : 500;
                 state.lastOurTo = chosenMove.slice(2, 4);
-                const simLeadMs = (isSimMouseOn() && !document.hidden) ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
-                state.moveTargetTime = state.analysisStartTime + Math.max(0, safeTargetMs - simLeadMs);
+                const simLeadMs = shouldLeadSimMouse() ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
+                state.moveTargetTime = state.analysisStartTime + Math.max(state.searchTrace?.isScramble ? 0 : 120, safeTargetMs - simLeadMs);
                 state.calculatedDelay = (safeTargetMs / 1000).toFixed(2);
             }
             state.lastExpectedWhiteCp = cpWhiteNow;
@@ -839,8 +847,94 @@ function handleLocalMessage(e) {
             }
             state.hudMove = chosenMove;
             state.lastLiveResult = formatLiveResult(scoreTxt, statusData, `(${duration}s)`, candSummary);
-            updateUI();
-            if (!isPuzzlePage() && settings.moveGrading) pumpGraderQueue();
+                updateUI();
+                if (!isPuzzlePage() && settings.moveGrading) pumpGraderQueue();
+            };
+
+            // For Hyper-Brilliancy on Maia-3, verify top sacrificial/complex lines with the background SF grader when idle.
+            const canVerifyHyper = Boolean(
+                !isPuzzlePage() &&
+                !isIosDevice() &&
+                maiaFocus === "hyper_brilliant" &&
+                cands.length > 1 &&
+                state.graderEngine &&
+                state.graderReady &&
+                !state.graderSearching &&
+                !state._precomputeGraderJob &&
+                !state._replayGraderJob &&
+                !state._maiaFocusJob
+            );
+            if (!canVerifyHyper) {
+                finishMaiaResult(null);
+                return;
+            }
+            const b64Now = fenToBoard64(sentFenLocal);
+            const fP = String(sentFenLocal).split(" ");
+            const plyNow = ((parseInt(fP[5], 10) || 1) - 1) * 2 + (sideToMove === "b" ? 1 : 0);
+            const geomNow = b64Now ? analyzeBoardGeometry(b64Now, sideToMove) : null;
+            const sortedC = cands.filter(c => c?.uci).slice().sort((a, b) => (b.probability || 0) - (a.probability || 0));
+            const verifyList = [];
+            const seenU = new Set();
+            const addV = (c) => { if (c?.uci && !seenU.has(c.uci)) { seenU.add(c.uci); verifyList.push(c); } };
+            addV(sortedC[0]);
+            if (b64Now && geomNow) {
+                sortedC.slice(0, 24)
+                    .map(c => ({ c, sc: scoreFocusCandidate(c.uci, b64Now, sideToMove, plyNow, "hyper_brilliant", geomNow, state.oppLastTo) }))
+                    .sort((a, b) => b.sc.fScore - a.sc.fScore)
+                    .slice(0, 5)
+                    .forEach(x => addV(x.c));
+            } else {
+                sortedC.slice(1, 5).forEach(addV);
+            }
+            state.isThinking = true;
+            const evalMap = new Map();
+            const deadline = performance.now() + 1400;
+            (async () => {
+                for (const cand of verifyList) {
+                    if (sentFenLocal !== state.lastSentFEN || sentGenLocal !== state._activeSearchGen || performance.now() > deadline) break;
+                    const ev = await new Promise((resolve) => {
+                        if (!state.graderEngine || !state.graderReady || state.graderSearching) { resolve(null); return; }
+                        let done = false;
+                        const finish = (v) => { if (done) return; done = true; clearTimeout(tId); resolve(v); };
+                        let fenAfter = "";
+                        try {
+                            const cmAfter = new ChessMini(sentFenLocal);
+                            if (cmAfter.moveUCI(cand.uci)) fenAfter = cmAfter.fen();
+                        } catch (_) {}
+                        const job = { fenAfter, resolve: finish };
+                        const tId = setTimeout(() => {
+                            if (state._maiaFocusJob === job) {
+                                state._maiaFocusJob = null;
+                                state.graderSearching = false;
+                                try { state.graderEngine?.postMessage("stop"); } catch (_) {}
+                            }
+                            finish(null);
+                        }, 360);
+                        state._maiaFocusJob = job;
+                        state.graderSearching = true;
+                        try {
+                            state.graderEngine.postMessage(`position fen ${sentFenLocal} moves ${cand.uci}`);
+                            state.graderEngine.postMessage("go depth 8");
+                        } catch (_) {
+                            state._maiaFocusJob = null;
+                            state.graderSearching = false;
+                            finish(null);
+                        }
+                    });
+                    if (ev) {
+                        // Returned score is from opponent's turn after our move; invert to mover perspective (mate 0 => immediate M1 win).
+                        evalMap.set(cand.uci, {
+                            type: ev.type,
+                            rawVal: ev.type === "mate" ? (ev.rawVal === 0 ? 1 : -ev.rawVal) : -ev.rawVal,
+                            cpMover: -ev.cpMover
+                        });
+                    }
+                }
+                if (sentFenLocal !== state.lastSentFEN || sentGenLocal !== state._activeSearchGen) return;
+                state.isThinking = false;
+                const bestVerified = pickMaiaFocusMove(cands, sentFenLocal, "hyper_brilliant", evalMap.size ? evalMap : null);
+                finishMaiaResult(bestVerified);
+            })();
         }
         return;
     }
@@ -1279,9 +1373,9 @@ function handleLocalMessage(e) {
 
             const useHumanTiming = !isPuzzlePage() && Boolean(settings.humanMode);
             const applyHumanTiming = (ms) => {
-                const simLeadMs = (isSimMouseOn() && !document.hidden) ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
+                const simLeadMs = shouldLeadSimMouse() ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
                 const isWhiteStart = state.searchTrace?.ply === 0 && state.searchTrace?.side === "w" && !state.searchTrace?.isScramble;
-                const minPostLead = isWhiteStart ? 650 : 0;
+                const minPostLead = isWhiteStart ? 650 : (state.searchTrace?.isScramble ? 0 : 120);
                 state.moveTargetTime = state.analysisStartTime + Math.max(minPostLead, ms - simLeadMs);
                 state.calculatedDelay = (Math.max(0, ms) / 1000).toFixed(2);
             };

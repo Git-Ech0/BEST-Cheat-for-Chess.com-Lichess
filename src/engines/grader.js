@@ -1,6 +1,6 @@
 const { getEngineById } = require("./registry.js");
 const { state, settings } = require("../core/state.js");
-const { isCgSite, getNormalizedPath, isSafariOrWebKit, isMobileDevice, isPuzzlePage, isSilentOn, getActiveGame } = require("../core/config.js");
+const { isCgSite, getNormalizedPath, isSafariOrWebKit, isIosDevice, isMobileDevice, isPuzzlePage, isSilentOn, getActiveGame } = require("../core/config.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { _cgCache } = require("../chess/chessground-adapter.js");
@@ -73,6 +73,11 @@ function destroyGraderEngine() {
     state.graderActiveIsCand = false;
     state.graderMultiPV = {};
     state.graderMode = "grade";
+    if (state._maiaFocusJob) {
+        const mj = state._maiaFocusJob;
+        state._maiaFocusJob = null;
+        if (mj.resolve) try { mj.resolve(null); } catch (_) {}
+    }
     GradeVisual.clear();
     state.lastGrade = null;
     state.pendingGrades = [];
@@ -90,6 +95,8 @@ function getTargetGraderModelId() {
 }
 
 function precacheGraderAssets() {
+    // Avoid background WASM downloads on iOS WebKit where extra memory causes Jetsam tab-reload loops.
+    if (isIosDevice()) return;
     if (state._graderPrecaching || state.graderLoading || state.graderReady) return;
     if (state.engineLoadingInProgress || (settings.engineMode === "local" && state.engineStatus === "loading" && !state._lobbyStandby)) return;
     const needed = settings.moveGrading || settings.autoSkill || (settings.showMultiBest && isMaiaLocalActive()) || state._replayGradingActive;
@@ -131,6 +138,8 @@ function precacheGraderAssets() {
 function initGraderEngine() {
     if (isLichessLobby() || (isPuzzlePage() && !state._replayGradingActive)) return;
     if (!state._replayGradingActive && settings.engineMode === "local" && (state.engineLoadingInProgress || (state.engineStatus === "loading" && !state._lobbyStandby))) return;
+    // Skip automatic background WASM grader on iOS to prevent WebKit Jetsam OOM reload loops (especially on Lichess).
+    if (isIosDevice() && !state._replayGradingActive) return;
     if (isMobileDevice() && !state._replayGradingActive && settings.engineMode === "local") {
         const lid = settings.localModelId || "sf19_lite";
         if (lid === "maia3_79m" || lid === "maia3_23m" || lid === "sf19_full" || lid === "sf18_05") return;
@@ -393,7 +402,7 @@ function handleGraderMessage(e) {
     }
 
     if (msg === "uciok") {
-        const hashVal = state._activeGraderModelId === "sf19_full" ? 128 : 64;
+        const hashVal = (isMobileDevice() || isSafariOrWebKit()) ? 16 : (state._activeGraderModelId === "sf19_full" ? 128 : 64);
         [
             `setoption name Hash value ${hashVal}`,
             "setoption name Move Overhead value 10",
@@ -443,6 +452,39 @@ function handleGraderMessage(e) {
             state.graderSearching = false;
             state._replayGraderJob = null;
             if (rJob.resolve) rJob.resolve({ mpv: rJob.mpv, bm: (bm && bm !== "(none)") ? bm : null });
+            pumpGraderQueue();
+        }
+        return;
+    }
+    if (state._maiaFocusJob && state.graderSearching) {
+        const mJob = state._maiaFocusJob;
+        if (msg.startsWith("info") && msg.includes("depth") && msg.includes("score") && !msg.includes("upperbound") && !msg.includes("lowerbound")) {
+            const mpvM = msg.match(/ multipv (\d+)/);
+            const pvIdx = mpvM ? parseInt(mpvM[1], 10) : 1;
+            if (pvIdx === 1) {
+                const scM = msg.match(/score (cp|mate) (-?\d+)/);
+                if (scM) {
+                    const type = scM[1];
+                    const rawVal = parseInt(scM[2], 10);
+                    mJob.type = type;
+                    mJob.rawVal = rawVal;
+                    mJob.cpMover = type === "mate" ? (rawVal > 0 ? 30000 - rawVal * 100 : -30000 - rawVal * 100) : rawVal;
+                }
+            }
+        } else if (msg.startsWith("bestmove")) {
+            const bm = msg.split(" ")[1];
+            state.graderSearching = false;
+            state._maiaFocusJob = null;
+            let res = { type: mJob.type || "cp", rawVal: mJob.rawVal ?? 0, cpMover: mJob.cpMover ?? 0 };
+            // If the candidate move delivered immediate checkmate/stalemate, SF returns bestmove (none) with no score lines.
+            if (bm === "(none)" && !mJob.type && mJob.fenAfter) {
+                const oppSide = (mJob.fenAfter.split(" ")[1] || "w");
+                const b64M = fenToBoard64(mJob.fenAfter);
+                const kIdx = b64M ? b64M.indexOf(oppSide === "w" ? "K" : "k") : -1;
+                const inChk = kIdx >= 0 && isAttackedBy(b64M, kIdx, oppSide !== "w");
+                if (inChk) res = { type: "mate", rawVal: 0, cpMover: -30000 };
+            }
+            if (mJob.resolve) mJob.resolve(res);
             pumpGraderQueue();
         }
         return;
@@ -607,7 +649,7 @@ function pumpGraderQueue() {
     const wantCandRefine = Boolean(settings.showMultiBest && !isSilentOn() && (settings.moveGrading || wantMaiaCand));
     if (!settings.moveGrading && !settings.autoSkill && !wantMaiaCand && !state._replayGradingActive) return;
     if (!state.graderEngine && !state.graderLoading) { initGraderEngine(); return; }
-    if (!state.graderReady || state.graderSearching || state._precomputeGraderJob || state._replayGraderJob) return;
+    if (!state.graderReady || state.graderSearching || state._precomputeGraderJob || state._replayGraderJob || state._maiaFocusJob) return;
     const primaryBusy = state.isThinking || (state.isLocalSearching && isUserTurn(getActiveGame()));
     if (settings.gradeOrder === "afterEval" && primaryBusy) return;
     if (settings.gradeOrder !== "priority" && settings.engineMode === "local" && primaryBusy) return;

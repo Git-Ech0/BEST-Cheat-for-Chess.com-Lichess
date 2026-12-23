@@ -16,7 +16,7 @@ const injectEvalStyles = () => {
             max-width: 100% !important;
             height: var(--sf-cc-eval-h, auto) !important;
             min-height: 0 !important;
-            grid-template-columns: [evaluation] 28px [pieces] 0 [board] minmax(0, 1fr) [board-controls] var(--boardControlsWidth, auto) !important;
+            grid-template-columns: [evaluation] var(--sf-cc-bar-slot, 28px) [pieces] 0 [board] minmax(0, 1fr) [board-controls] var(--boardControlsWidth, auto) !important;
             grid-template-rows: auto !important;
             column-gap: 0 !important;
             align-items: start !important;
@@ -27,11 +27,11 @@ const injectEvalStyles = () => {
             padding-left: 0 !important;
             padding-right: 0 !important;
             box-sizing: border-box !important;
-            overflow: hidden !important;
+            overflow: visible !important;
         }
         .board-layout-chessboard.sf-cc-eval-host > chess-board,
         .board-layout-chessboard.sf-cc-eval-host > wc-chess-board,
-        .board-layout-chessboard.sf-cc-eval-host > :not(#custom-eval-wrapper):not(#board-layout-evaluation):not(#board-layout-pieces):not(#board-layout-controls):not(.board-layout-controls) {
+        .board-layout-chessboard.sf-cc-eval-host > :not(#custom-eval-wrapper):not(#board-layout-evaluation):not(#board-layout-pieces):not(#board-layout-controls):not(.board-layout-controls):not(script):not(style):not(template) {
             grid-column: board !important;
             grid-row: 1 !important;
             width: 100% !important;
@@ -42,7 +42,57 @@ const injectEvalStyles = () => {
             justify-self: start !important;
             align-self: start !important;
             min-width: 0 !important;
-            overflow: hidden !important;
+            overflow: visible !important;
+        }
+        /* Chess.com Focus / Theatre Mode: size board purely from viewport/player space to prevent blow-up & clipping */
+        body.theatre-mode .board-layout-chessboard.sf-cc-eval-host,
+        body.focus-mode .board-layout-chessboard.sf-cc-eval-host,
+        .board-layout-chessboard.sf-cc-eval-host.sf-cc-theatre {
+            width: auto !important;
+            max-width: 100% !important;
+            height: auto !important;
+            grid-template-columns: [evaluation] var(--sf-cc-bar-slot, 28px) [pieces] 0 [board] auto [board-controls] var(--boardControlsWidth, auto) !important;
+            grid-template-rows: minmax(0, 1fr) !important;
+            justify-content: center !important;
+            align-items: center !important;
+            margin-left: auto !important;
+            margin-right: auto !important;
+            overflow: visible !important;
+        }
+        body.theatre-mode .board-layout-chessboard.sf-cc-eval-host > chess-board,
+        body.theatre-mode .board-layout-chessboard.sf-cc-eval-host > wc-chess-board,
+        body.focus-mode .board-layout-chessboard.sf-cc-eval-host > chess-board,
+        body.focus-mode .board-layout-chessboard.sf-cc-eval-host > wc-chess-board,
+        .board-layout-chessboard.sf-cc-eval-host.sf-cc-theatre > chess-board,
+        .board-layout-chessboard.sf-cc-eval-host.sf-cc-theatre > wc-chess-board {
+            width: var(--sf-cc-board-sz, min(100%, calc(100dvh - 150px))) !important;
+            height: var(--sf-cc-board-sz, min(100%, calc(100dvh - 150px))) !important;
+            min-width: 0 !important;
+            min-height: 0 !important;
+            max-width: 100% !important;
+            max-height: none !important;
+            aspect-ratio: 1 / 1 !important;
+            justify-self: start !important;
+            align-self: center !important;
+            overflow: visible !important;
+        }
+        body.theatre-mode .board-layout-chessboard.sf-cc-eval-host > #custom-eval-wrapper,
+        body.focus-mode .board-layout-chessboard.sf-cc-eval-host > #custom-eval-wrapper,
+        .board-layout-chessboard.sf-cc-eval-host.sf-cc-theatre > #custom-eval-wrapper {
+            height: var(--sf-cc-board-sz, var(--sf-cc-eval-h, 100%)) !important;
+            align-self: center !important;
+        }
+        body.theatre-mode .board-layout-chessboard.sf-cc-eval-host > #board-layout-controls,
+        body.theatre-mode .board-layout-chessboard.sf-cc-eval-host > .board-layout-controls,
+        body.focus-mode .board-layout-chessboard.sf-cc-eval-host > #board-layout-controls,
+        body.focus-mode .board-layout-chessboard.sf-cc-eval-host > .board-layout-controls,
+        .board-layout-chessboard.sf-cc-eval-host.sf-cc-theatre > #board-layout-controls,
+        .board-layout-chessboard.sf-cc-eval-host.sf-cc-theatre > .board-layout-controls {
+            grid-column: board-controls !important;
+            grid-row: 1 !important;
+            height: var(--sf-cc-board-sz, auto) !important;
+            max-height: var(--sf-cc-board-sz, none) !important;
+            align-self: center !important;
         }
         /* Hide any native Chess.com evaluation bar so it cannot cover our bar */
         .board-layout-chessboard.sf-cc-eval-host #board-layout-evaluation,
@@ -65,6 +115,8 @@ const injectEvalStyles = () => {
         }
         .board-layout-chessboard.sf-cc-eval-host > #board-layout-controls,
         .board-layout-chessboard.sf-cc-eval-host > .board-layout-controls {
+            grid-column: board-controls !important;
+            grid-row: 1 !important;
             align-self: start !important;
             height: var(--sf-cc-eval-h, auto) !important;
             max-height: var(--sf-cc-eval-h, none) !important;
@@ -180,7 +232,7 @@ const injectEvalStyles = () => {
         }
         @media (max-width: 960px) {
             .board-layout-chessboard.sf-cc-eval-host {
-                grid-template-columns: [evaluation] 16px [pieces] 0 [board] minmax(0, 1fr) [board-controls] var(--boardControlsWidth, auto) !important;
+                --sf-cc-bar-slot: 16px;
             }
             .board-layout-chessboard.sf-cc-eval-host > #custom-eval-wrapper {
                 width: 12px !important;
@@ -192,7 +244,7 @@ const injectEvalStyles = () => {
         }
         @media (max-width: 540px) {
             .board-layout-chessboard.sf-cc-eval-host {
-                grid-template-columns: [evaluation] 13px [pieces] 0 [board] minmax(0, 1fr) [board-controls] var(--boardControlsWidth, auto) !important;
+                --sf-cc-bar-slot: 13px;
             }
             .board-layout-chessboard.sf-cc-eval-host > #custom-eval-wrapper {
                 width: 10px !important;
@@ -207,7 +259,7 @@ const injectEvalStyles = () => {
 };
 
 const EvalBar = {
-    el: null, whiteFill: null, scoreAbbr: null, barInner: null, _resizeBound: false, _ro: null, _roTarget: null, _hasActiveDom: false,
+    el: null, whiteFill: null, scoreAbbr: null, barInner: null, _resizeBound: false, _ro: null, _roTarget: null, _bodyMo: null, _hasActiveDom: false,
 
     ensureObserver: (targetEl) => {
         if (!targetEl || EvalBar._roTarget === targetEl) return;
@@ -219,6 +271,42 @@ const EvalBar = {
             });
             EvalBar._ro.observe(targetEl);
         }
+    },
+
+    ensureBodyObserver: () => {
+        if (EvalBar._bodyMo || isCgSite() || typeof MutationObserver !== "function" || !document.body) return;
+        EvalBar._bodyMo = new MutationObserver(() => {
+            if (EvalBar.el && EvalBar.el.isConnected) EvalBar.syncLayout();
+        });
+        EvalBar._bodyMo.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    },
+
+    _computeTheatreBoardSize: (boardLayout) => {
+        const vw = document.documentElement?.clientWidth || window.innerWidth || 1280;
+        const vh = document.documentElement?.clientHeight || window.innerHeight || 800;
+        const mainEl = boardLayout.closest?.('#board-layout-main');
+        const topP = document.getElementById('board-layout-player-top');
+        const botP = document.getElementById('board-layout-player-bottom');
+        const sidebarEl = document.getElementById('board-layout-sidebar');
+        const ctrlEl = boardLayout.querySelector('#board-layout-controls, .board-layout-controls');
+        const evalW = vw <= 540 ? 13 : (vw <= 960 ? 16 : 28);
+        const ctrlW = Math.ceil(ctrlEl?.getBoundingClientRect?.().width || 0);
+        const mainRect = mainEl?.getBoundingClientRect?.();
+        const topRect = topP?.getBoundingClientRect?.();
+        const botRect = botP?.getBoundingClientRect?.();
+        const sideRect = sidebarEl?.getBoundingClientRect?.();
+
+        const playersStacked = Boolean(
+            (topRect && mainRect && topRect.height > 0 && topRect.height < vh * 0.25 && topRect.width > mainRect.width * 0.45) ||
+            (botRect && mainRect && botRect.height > 0 && botRect.height < vh * 0.25 && botRect.width > mainRect.width * 0.45)
+        );
+        const usedH = playersStacked ? ((topRect?.height || 0) + (botRect?.height || 0) + 28) : 24;
+        const availH = Math.max(220, vh - usedH);
+        let availW = (mainRect?.width || vw) - evalW - ctrlW - 16;
+        if (sideRect && sideRect.width > 0 && mainRect && sideRect.left > mainRect.left + 200) {
+            availW = Math.min(availW, sideRect.left - mainRect.left - evalW - ctrlW - 16);
+        }
+        return Math.floor(Math.min(availH, Math.max(220, availW)));
     },
 
     syncLayout: () => {
@@ -251,16 +339,39 @@ const EvalBar = {
             const boardLayout = document.querySelector('.board-layout-chessboard');
             if (!boardLayout) return;
             EvalBar._hasActiveDom = true;
+            EvalBar.ensureBodyObserver();
             if (!boardLayout.classList.contains('sf-cc-eval-host')) {
                 boardLayout.classList.add('sf-cc-eval-host');
             }
+            const isTheatre = Boolean(
+                document.body?.classList?.contains('theatre-mode') ||
+                document.body?.classList?.contains('focus-mode') ||
+                document.querySelector('.player-theatre, .focus-mode-sidebar-component')
+            );
+            boardLayout.classList.toggle('sf-cc-theatre', isTheatre);
             const bEl = boardLayout.querySelector('chess-board, wc-chess-board');
-            if (bEl) EvalBar.ensureObserver(bEl);
-            const h = bEl?.offsetHeight;
-            if (h > 0) {
-                const val = h + 'px';
-                if (boardLayout.style.getPropertyValue('--sf-cc-eval-h') !== val) {
-                    boardLayout.style.setProperty('--sf-cc-eval-h', val);
+            const mainContainer = isTheatre ? (boardLayout.closest?.('#board-layout-main') || null) : null;
+            if (isTheatre && mainContainer) EvalBar.ensureObserver(mainContainer);
+            else if (bEl && !isTheatre) EvalBar.ensureObserver(bEl);
+            if (isTheatre) {
+                const sz = EvalBar._computeTheatreBoardSize(boardLayout);
+                if (sz > 0) {
+                    const val = sz + 'px';
+                    if (boardLayout.style.getPropertyValue('--sf-cc-board-sz') !== val) {
+                        boardLayout.style.setProperty('--sf-cc-board-sz', val);
+                    }
+                    if (boardLayout.style.getPropertyValue('--sf-cc-eval-h') !== val) {
+                        boardLayout.style.setProperty('--sf-cc-eval-h', val);
+                    }
+                }
+            } else {
+                boardLayout.style.removeProperty('--sf-cc-board-sz');
+                const h = bEl?.offsetHeight;
+                if (h > 0) {
+                    const val = h + 'px';
+                    if (boardLayout.style.getPropertyValue('--sf-cc-eval-h') !== val) {
+                        boardLayout.style.setProperty('--sf-cc-eval-h', val);
+                    }
                 }
             }
         }
@@ -324,6 +435,7 @@ const EvalBar = {
         if (!EvalBar._hasActiveDom && !EvalBar.el && !document.getElementById('custom-eval-wrapper')) return;
         EvalBar._hasActiveDom = false;
         if (EvalBar._ro) { try { EvalBar._ro.disconnect(); } catch (_) {} EvalBar._ro = null; EvalBar._roTarget = null; }
+        if (EvalBar._bodyMo) { try { EvalBar._bodyMo.disconnect(); } catch (_) {} EvalBar._bodyMo = null; }
         const hadCgHost = document.querySelector('.sf-cg-eval-host') !== null;
 
         document.querySelectorAll('main.with-cg-eval').forEach(el => el.classList.remove('with-cg-eval'));
@@ -338,8 +450,10 @@ const EvalBar = {
         });
         const boardLayout = document.querySelector('.board-layout-chessboard');
         if (boardLayout) {
-            boardLayout.classList.remove('sf-cc-eval-host');
+            boardLayout.classList.remove('sf-cc-eval-host', 'sf-cc-theatre');
             boardLayout.style.removeProperty('--sf-cc-eval-h');
+            boardLayout.style.removeProperty('--sf-cc-board-sz');
+            boardLayout.style.removeProperty('--sf-cc-bar-slot');
             boardLayout.style.removeProperty('--sf-cc-bar-w');
             boardLayout.style.removeProperty('--sf-cc-gap');
             boardLayout.style.removeProperty('--sf-cc-eval-col');

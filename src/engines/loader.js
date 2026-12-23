@@ -1,7 +1,7 @@
 const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("./registry.js");
 const { state, settings } = require("../core/state.js");
-const { sfDbg, isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth } = require("../core/config.js");
+const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth } = require("../core/config.js");
 const { saveSetting } = require("../core/storage.js");
 const { setEngineStatus, revokeEngineBlobUrls, buildWasmPatchedEngine, buildAsmJsEngine, finalizeEngine, getEffectiveLocalModelId, onEngineWorkerError } = require("./engine-core.js");
 const { openCache, readCache, writeCache, deleteCache, deletePartialChunks, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, cancelActiveLocalDownloads, registerLocalDlHandle, xhrText, xhrBinary, getBundledSfJs, updateProgressUI, inspectModelStorage } = require("./cache-download.js");
@@ -25,7 +25,24 @@ function loadLocalEngine(forceLoad = false) {
         return;
     }
     if (state.engineLoadingInProgress && !forceLoad) return;
-    if (forceLoad) cancelActiveLocalDownloads();
+    // Prevent iOS Safari/WebKit Jetsam OOM auto-refresh loops from spawning local WASM/ONNX workers automatically on page load.
+    if (!forceLoad && isIosDevice()) {
+        state.engineLoadingInProgress = false;
+        if (!state._iosLocalPaused) {
+            state._iosLocalPaused = true;
+            setEngineStatus("not_installed", "");
+            if (settings.engineMode === "local") {
+                state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "iOS Safe", "Cloud / Tap");
+                state.lastLiveResult = formatLiveResult("0.0", { text: "Paused on iOS", color: "#d29922" }, "", "Use Cloud mode on iOS to prevent page refreshes.");
+            }
+            updateUI();
+        }
+        return;
+    }
+    if (forceLoad) {
+        state._iosLocalPaused = false;
+        cancelActiveLocalDownloads();
+    }
     const dlGen = (state._localDlGen = (state._localDlGen || 0) + 1);
     const isStale = () => dlGen !== state._localDlGen;
     sfDbg("LOCAL_LOAD_START", { modelId: requestedModelId, forceLoad, isPuzzle: isPuzzlePage(), mode: settings.engineMode });

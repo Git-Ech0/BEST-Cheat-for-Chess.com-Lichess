@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.1.0 — 05-features.js
+// BEST Cheat for Chess.com & Lichess v18.2.0 — 05-features.js
 // Streamer Cosmetics, Studio Mods, Background Music & Game History Replay
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -173,6 +173,12 @@
                 .cc-country-flag-component:not([data-sf-unblur="1"]):not(.sf-fake-flag),
                 .cc-user-title-component:not(.sf-fake-title),
                 .user-tagline-component .user-username-component:not([data-sf-unblur="1"]),
+                .user-tagline-compact-theatre .user-username-component:not([data-sf-unblur="1"]),
+                .user-tagline-compact-theatre .user-username-link:not([data-sf-unblur="1"]),
+                .user-tagline-compact-username:not([data-sf-unblur="1"]),
+                .player-theatre .player-avatar,
+                .player-theatre .cc-avatar-component,
+                .player-theatre .user-username-component:not([data-sf-unblur="1"]),
                 .user-tagline-rating,
                 .user-rating,
                 .user-avatar-component,
@@ -362,9 +368,12 @@
                 const nameEls = document.querySelectorAll(
                     '#board-layout-player-bottom [data-user-block-part="username"], ' +
                     '#board-layout-player-bottom .cc-user-username-component, ' +
+                    '#board-layout-player-bottom .user-tagline-compact-username, ' +
                     '.player-bottom .cc-user-username-component, ' +
                     '.player-bottom .user-username-component, ' +
+                    '.player-bottom .user-tagline-compact-username, ' +
                     '#board-layout-player-bottom .user-tagline-component .user-username-component, ' +
+                    '#board-layout-player-bottom .user-tagline-compact-theatre .user-username-link, ' +
                     'a[data-user-activity-key="profile"] .sidebar-link-text'
                 );
                 nameEls.forEach(el => {
@@ -374,7 +383,7 @@
                 });
             }
             if (wantFlag) {
-                const botContainers = document.querySelectorAll("#board-layout-player-bottom .cc-user-block-component, .player-bottom .cc-user-block-component");
+                const botContainers = document.querySelectorAll("#board-layout-player-bottom .cc-user-block-component, .player-bottom .cc-user-block-component, #board-layout-player-bottom .user-tagline-compact-theatre, .player-bottom .user-tagline-compact-theatre");
                 const flagContainers = botContainers.length ? botContainers : document.querySelectorAll("#board-layout-player-bottom .user-tagline-component, .player-bottom .user-tagline-component, #board-layout-player-bottom");
                 flagContainers.forEach(box => {
                     let anchor = null;
@@ -509,7 +518,7 @@
                 return;
             }
 
-            const blocks = document.querySelectorAll("#board-layout-player-bottom .cc-user-block-component, .player-bottom .cc-user-block-component");
+            const blocks = document.querySelectorAll("#board-layout-player-bottom .cc-user-block-component, .player-bottom .cc-user-block-component, #board-layout-player-bottom .user-tagline-compact-theatre, .player-bottom .user-tagline-compact-theatre");
             const targets = blocks.length ? blocks : document.querySelectorAll("#board-layout-player-bottom .user-tagline-component, .player-bottom .user-tagline-component");
             const ccIcons = {
                 diamond:  "https://images.chesscomfiles.com/chess-flair/membership_icons/diamond_traditional.svg",

@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.1.0 — 08-engines.js
+// BEST Cheat for Chess.com & Lichess v18.2.0 — 08-engines.js
 // WASM/ASM Engine Core, IndexedDB Downloader, Maia-3 ONNX Runtime & SF19 Grader
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -14,7 +14,7 @@
         const { RT } = require("core/runtime.js");
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { sfDbg, isSafariOrWebKit, isMobileDevice, isHumanModeActive, getActiveDepth } = require("core/config.js");
+        const { sfDbg, isSafariOrWebKit, isIosDevice, isMobileDevice, isHumanModeActive, getActiveDepth } = require("core/config.js");
         const { getRawBoardFEN, sanitizeFEN } = require("chess/board-fen.js");
         const openCache = (...args) => require("engines/cache-download.js").openCache(...args);
         const deleteCache = (...args) => require("engines/cache-download.js").deleteCache(...args);
@@ -272,6 +272,11 @@
             }
             state._loadedModelId = "";
             state.engineLoadingInProgress = false;
+            // Never respawn crashed workers automatically on iOS (amplifies WebKit Jetsam reload loops).
+            if (isIosDevice()) {
+                state.lastSanitizedBoardFEN = "";
+                return false;
+            }
             const mobileWasmFail = Boolean((isMobileDevice() || isSafariOrWebKit()) && /WebAssembly|wasm|CompileError|Out of memory|cannot allocate|fetch unavailable/i.test(String(errDetail || "")));
             if (isWasmCspError(errDetail) || mobileWasmFail) {
                 state._wasmBlockedByCsp = true;
@@ -2814,7 +2819,7 @@
                 if (!cands.length && res?.moves && typeof res.moves.entries === "function") {
                     cands = Array.from(res.moves.entries())
                         .sort((a, b) => b[1] - a[1])
-                        .slice(0, 8)
+                        .slice(0, 24)
                         .map(([uci, probability]) => ({ uci, probability }));
                 }
                 self.postMessage({
@@ -2855,7 +2860,7 @@
     __BC.define("engines/grader.js", function (module, exports, require) {
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { isCgSite, getNormalizedPath, isSafariOrWebKit, isMobileDevice, isPuzzlePage, isSilentOn, getActiveGame } = require("core/config.js");
+        const { isCgSite, getNormalizedPath, isSafariOrWebKit, isIosDevice, isMobileDevice, isPuzzlePage, isSilentOn, getActiveGame } = require("core/config.js");
         const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
         const { _cgCache } = require("chess/chessground-adapter.js");
@@ -2928,6 +2933,11 @@
             state.graderActiveIsCand = false;
             state.graderMultiPV = {};
             state.graderMode = "grade";
+            if (state._maiaFocusJob) {
+                const mj = state._maiaFocusJob;
+                state._maiaFocusJob = null;
+                if (mj.resolve) try { mj.resolve(null); } catch (_) {}
+            }
             GradeVisual.clear();
             state.lastGrade = null;
             state.pendingGrades = [];
@@ -2945,6 +2955,8 @@
         }
 
         function precacheGraderAssets() {
+            // Avoid background WASM downloads on iOS WebKit where extra memory causes Jetsam tab-reload loops.
+            if (isIosDevice()) return;
             if (state._graderPrecaching || state.graderLoading || state.graderReady) return;
             if (state.engineLoadingInProgress || (settings.engineMode === "local" && state.engineStatus === "loading" && !state._lobbyStandby)) return;
             const needed = settings.moveGrading || settings.autoSkill || (settings.showMultiBest && isMaiaLocalActive()) || state._replayGradingActive;
@@ -2986,6 +2998,8 @@
         function initGraderEngine() {
             if (isLichessLobby() || (isPuzzlePage() && !state._replayGradingActive)) return;
             if (!state._replayGradingActive && settings.engineMode === "local" && (state.engineLoadingInProgress || (state.engineStatus === "loading" && !state._lobbyStandby))) return;
+            // Skip automatic background WASM grader on iOS to prevent WebKit Jetsam OOM reload loops (especially on Lichess).
+            if (isIosDevice() && !state._replayGradingActive) return;
             if (isMobileDevice() && !state._replayGradingActive && settings.engineMode === "local") {
                 const lid = settings.localModelId || "sf19_lite";
                 if (lid === "maia3_79m" || lid === "maia3_23m" || lid === "sf19_full" || lid === "sf18_05") return;
@@ -3248,7 +3262,7 @@
             }
 
             if (msg === "uciok") {
-                const hashVal = state._activeGraderModelId === "sf19_full" ? 128 : 64;
+                const hashVal = (isMobileDevice() || isSafariOrWebKit()) ? 16 : (state._activeGraderModelId === "sf19_full" ? 128 : 64);
                 [
                     `setoption name Hash value ${hashVal}`,
                     "setoption name Move Overhead value 10",
@@ -3298,6 +3312,39 @@
                     state.graderSearching = false;
                     state._replayGraderJob = null;
                     if (rJob.resolve) rJob.resolve({ mpv: rJob.mpv, bm: (bm && bm !== "(none)") ? bm : null });
+                    pumpGraderQueue();
+                }
+                return;
+            }
+            if (state._maiaFocusJob && state.graderSearching) {
+                const mJob = state._maiaFocusJob;
+                if (msg.startsWith("info") && msg.includes("depth") && msg.includes("score") && !msg.includes("upperbound") && !msg.includes("lowerbound")) {
+                    const mpvM = msg.match(/ multipv (\d+)/);
+                    const pvIdx = mpvM ? parseInt(mpvM[1], 10) : 1;
+                    if (pvIdx === 1) {
+                        const scM = msg.match(/score (cp|mate) (-?\d+)/);
+                        if (scM) {
+                            const type = scM[1];
+                            const rawVal = parseInt(scM[2], 10);
+                            mJob.type = type;
+                            mJob.rawVal = rawVal;
+                            mJob.cpMover = type === "mate" ? (rawVal > 0 ? 30000 - rawVal * 100 : -30000 - rawVal * 100) : rawVal;
+                        }
+                    }
+                } else if (msg.startsWith("bestmove")) {
+                    const bm = msg.split(" ")[1];
+                    state.graderSearching = false;
+                    state._maiaFocusJob = null;
+                    let res = { type: mJob.type || "cp", rawVal: mJob.rawVal ?? 0, cpMover: mJob.cpMover ?? 0 };
+                    // If the candidate move delivered immediate checkmate/stalemate, SF returns bestmove (none) with no score lines.
+                    if (bm === "(none)" && !mJob.type && mJob.fenAfter) {
+                        const oppSide = (mJob.fenAfter.split(" ")[1] || "w");
+                        const b64M = fenToBoard64(mJob.fenAfter);
+                        const kIdx = b64M ? b64M.indexOf(oppSide === "w" ? "K" : "k") : -1;
+                        const inChk = kIdx >= 0 && isAttackedBy(b64M, kIdx, oppSide !== "w");
+                        if (inChk) res = { type: "mate", rawVal: 0, cpMover: -30000 };
+                    }
+                    if (mJob.resolve) mJob.resolve(res);
                     pumpGraderQueue();
                 }
                 return;
@@ -3462,7 +3509,7 @@
             const wantCandRefine = Boolean(settings.showMultiBest && !isSilentOn() && (settings.moveGrading || wantMaiaCand));
             if (!settings.moveGrading && !settings.autoSkill && !wantMaiaCand && !state._replayGradingActive) return;
             if (!state.graderEngine && !state.graderLoading) { initGraderEngine(); return; }
-            if (!state.graderReady || state.graderSearching || state._precomputeGraderJob || state._replayGraderJob) return;
+            if (!state.graderReady || state.graderSearching || state._precomputeGraderJob || state._replayGraderJob || state._maiaFocusJob) return;
             const primaryBusy = state.isThinking || (state.isLocalSearching && isUserTurn(getActiveGame()));
             if (settings.gradeOrder === "afterEval" && primaryBusy) return;
             if (settings.gradeOrder !== "priority" && settings.engineMode === "local" && primaryBusy) return;
@@ -4423,7 +4470,7 @@
         const { RT } = require("core/runtime.js");
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { sfDbg, isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth } = require("core/config.js");
+        const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth } = require("core/config.js");
         const { saveSetting } = require("core/storage.js");
         const { setEngineStatus, revokeEngineBlobUrls, buildWasmPatchedEngine, buildAsmJsEngine, finalizeEngine, getEffectiveLocalModelId, onEngineWorkerError } = require("engines/engine-core.js");
         const { openCache, readCache, writeCache, deleteCache, deletePartialChunks, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, cancelActiveLocalDownloads, registerLocalDlHandle, xhrText, xhrBinary, getBundledSfJs, updateProgressUI, inspectModelStorage } = require("engines/cache-download.js");
@@ -4447,7 +4494,24 @@
                 return;
             }
             if (state.engineLoadingInProgress && !forceLoad) return;
-            if (forceLoad) cancelActiveLocalDownloads();
+            // Prevent iOS Safari/WebKit Jetsam OOM auto-refresh loops from spawning local WASM/ONNX workers automatically on page load.
+            if (!forceLoad && isIosDevice()) {
+                state.engineLoadingInProgress = false;
+                if (!state._iosLocalPaused) {
+                    state._iosLocalPaused = true;
+                    setEngineStatus("not_installed", "");
+                    if (settings.engineMode === "local") {
+                        state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "iOS Safe", "Cloud / Tap");
+                        state.lastLiveResult = formatLiveResult("0.0", { text: "Paused on iOS", color: "#d29922" }, "", "Use Cloud mode on iOS to prevent page refreshes.");
+                    }
+                    updateUI();
+                }
+                return;
+            }
+            if (forceLoad) {
+                state._iosLocalPaused = false;
+                cancelActiveLocalDownloads();
+            }
             const dlGen = (state._localDlGen = (state._localDlGen || 0) + 1);
             const isStale = () => dlGen !== state._localDlGen;
             sfDbg("LOCAL_LOAD_START", { modelId: requestedModelId, forceLoad, isPuzzle: isPuzzlePage(), mode: settings.engineMode });

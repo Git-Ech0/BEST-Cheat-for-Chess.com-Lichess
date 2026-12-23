@@ -132,7 +132,7 @@ const SimCursor = {
         let pressure = 0;
         try {
             const g = getActiveGame();
-            const clk = g ? readRawClocks(g) : null;
+            const clk = readRawClocks(g);
             if (clk) {
                 const side = (state.lastSentFEN?.split(" ")[1] || "w");
                 const myMs = side === "w" ? clk.wMs : clk.bMs;
@@ -580,16 +580,28 @@ const SimCursor = {
     },
 
     // --- ZERO-TELEPORT RIGHT-CLICK SQUARE HIGHLIGHTING & TEMPORARY ARROW DRAWING ---
+    _isPremoveBusy: (boardEl = null) => {
+        if (state._premoveState || state._premovePending || state._premovePlaced || (state._premoveGraceUntil || 0) > performance.now()) return true;
+        const b = boardEl || getActiveBoardEl();
+        if (!b) return false;
+        try {
+            return Boolean(require("../automation/hover-premove.js").hasActivePremove(b));
+        } catch (_) {
+            return false;
+        }
+    },
+
     abortMarkings: () => {
         SimCursor._markGen = (SimCursor._markGen || 0) + 1;
         if (SimCursor._markTimer) { clearTimeout(SimCursor._markTimer); SimCursor._markTimer = 0; }
         const mk = SimCursor._activeMark;
-        if (!mk) return;
+        if (!mk) return false;
         mk.aborted = true;
         SimCursor._activeMark = null;
         const el = state.ui?.simCursor;
         if (el) el.classList.remove("marking");
-        if (mk.pressed && mk.boardEl) {
+        const wasPressed = Boolean(mk.pressed && mk.boardEl);
+        if (wasPressed) {
             mk.pressed = false;
             const livePt = SimCursor.getLivePt(mk.boardEl);
             const relPt = mk.isArrow ? livePt : (mk.fromPt || livePt);
@@ -600,6 +612,7 @@ const SimCursor = {
         RT.syntheticRightDrag = false;
         SimCursor._removeContextMenuBlocker();
         SimCursor.active = false;
+        return wasPressed;
     },
 
     clearThinkMarkings: (boardEl = null, opts = {}) => {
@@ -626,7 +639,8 @@ const SimCursor = {
             return;
         }
         // On Lichess, left-clicking an empty square safely dismisses user right-click shapes without leaving a selection.
-        if (opts?.skipDomClear) return;
+        // Never emit that left-click while a premove is active/pending or it cancels the premove.
+        if (opts?.skipDomClear || SimCursor._isPremoveBusy(b)) return;
         try {
             const hasShapes = b.ownerDocument?.querySelector("svg.cg-shapes g g, svg.cg-shapes line, svg.cg-shapes circle");
             if (!hasShapes) return;
@@ -822,15 +836,37 @@ const SimCursor = {
     },
 
     _getLiveClockProfile: () => {
+        const perf = SimCursor.getPerfProfile();
+        const fallback = { myMs: 60000, isBullet: false, isHyper: false, maxPlanMarks: perf.maxMarkings, skipOppMarks: false, freqMult: 1.0 };
         try {
             const g = getActiveGame();
-            const clk = g ? readRawClocks(g) : null;
-            if (!clk) return { myMs: 60000, isBullet: false, isHyper: false };
+            const clk = readRawClocks(g);
+            if (!clk) return fallback;
             const myMs = state.playingAs === 2 ? clk.bMs : clk.wMs;
             const effMs = myMs + (clk.metaIncMs || 0) * 18;
-            return { myMs, isBullet: effMs < 110000 || myMs < 25000, isHyper: myMs < 12000 };
+            const isHyper = myMs <= 12000;
+            const isBullet = effMs < 110000 || myMs <= 25000;
+            let maxPlanMarks = perf.maxMarkings;
+            let skipOppMarks = false;
+            let freqMult = 1.0;
+            if (myMs <= 6000) {
+                maxPlanMarks = 0;
+                skipOppMarks = true;
+                freqMult = Infinity;
+            } else if (myMs <= 12000) {
+                maxPlanMarks = Math.min(perf.maxMarkings, 1);
+                skipOppMarks = true;
+                freqMult = 2.2;
+            } else if (myMs <= 25000) {
+                maxPlanMarks = Math.min(perf.maxMarkings, 2);
+                freqMult = 1.8;
+            } else if (myMs <= 60000 || effMs < 110000) {
+                maxPlanMarks = Math.min(perf.maxMarkings, perf.tier === "high" ? 4 : 3);
+                freqMult = 1.45;
+            }
+            return { myMs, isBullet, isHyper, maxPlanMarks, skipOppMarks, freqMult };
         } catch (_) {
-            return { myMs: 60000, isBullet: false, isHyper: false };
+            return fallback;
         }
     },
 
@@ -858,9 +894,12 @@ const SimCursor = {
         const plan = [];
         const seen = new Set();
         const cp = SimCursor._getLiveClockProfile();
-        const maxSteps = remMs >= 3600
+        const capMarks = Math.min(perf.maxMarkings, cp.maxPlanMarks ?? perf.maxMarkings);
+        if (capMarks <= 0) return [];
+        const rawSteps = remMs >= 3600
             ? perf.maxMarkings
-            : (remMs >= 1900 ? Math.min(perf.maxMarkings, Math.max(4, perf.maxMarkings - 2)) : (remMs >= 900 ? Math.min(perf.maxMarkings, 4) : (cp.isBullet ? 3 : 2)));
+            : (remMs >= 1900 ? Math.min(perf.maxMarkings, Math.max(4, perf.maxMarkings - 2)) : (remMs >= 900 ? Math.min(perf.maxMarkings, 4) : 2));
+        const maxSteps = Math.min(capMarks, rawSteps);
         const fast = cp.isBullet || remMs < 2500;
         const pushUnique = (fromSq, toSq, branchBreak = false) => {
             if (!fromSq || !toSq || fromSq.length !== 2 || toSq.length !== 2) return false;
@@ -1074,10 +1113,12 @@ const SimCursor = {
 
     _buildOppMarkingPlan: (cleanFen) => {
         const perf = SimCursor.getPerfProfile();
-        if (perf.maxMarkings <= 0 || !cleanFen) return [];
+        const cp = SimCursor._getLiveClockProfile();
+        if (perf.maxMarkings <= 0 || !cleanFen || cp.skipOppMarks || cp.maxPlanMarks <= 0) return [];
         const plan = [];
         const seen = new Set();
-        const maxSteps = Math.min(perf.maxMarkings, perf.tier === "high" ? (5 + Math.floor(Math.random() * 6)) : (3 + Math.floor(Math.random() * 4)));
+        const baseOppSteps = perf.tier === "high" ? (5 + Math.floor(Math.random() * 6)) : (3 + Math.floor(Math.random() * 4));
+        const maxSteps = Math.min(perf.maxMarkings, cp.maxPlanMarks, baseOppSteps);
         const pushUnique = (fromSq, toSq, branchBreak = false) => {
             if (!fromSq || !toSq || fromSq.length !== 2 || toSq.length !== 2) return false;
             const k = `${fromSq}>${toSq}`;
@@ -1251,7 +1292,7 @@ const SimCursor = {
         const mkGen = (SimCursor._markGen = (SimCursor._markGen || 0) + 1);
 
         if (clearFirst && state._simThinkingMarked) {
-            const safeToClearCg = !SimCursor.dragging && !state._hoverState && !state._premoveState;
+            const safeToClearCg = !SimCursor.dragging && !state._hoverState && !SimCursor._isPremoveBusy(boardEl);
             SimCursor.clearThinkMarkings(boardEl, { skipDomClear: isCgSite() && !safeToClearCg });
         }
 
@@ -1263,7 +1304,7 @@ const SimCursor = {
             }
         };
         const shouldStopNow = () => {
-            if (state._playMoveInFlight) return true;
+            if (state._playMoveInFlight || SimCursor._isPremoveBusy(boardEl)) return true;
             if (!allowDuringOpp) return Boolean(stopAtMs && performance.now() > stopAtMs);
             // Allow opponent-turn calculations to carry smoothly into our turn until a move is actually ready to fire.
             return Boolean(isUserTurn(getActiveGame()) && state.currentBestMove && state.moveTargetTime && performance.now() >= state.moveTargetTime - 150);
@@ -1404,51 +1445,53 @@ const SimCursor = {
         if (state._panelResizeActive || !settings.simThinkMarkings || !isSimMouseOn() || isPuzzlePage() || document.hidden) return;
         if (SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState) return;
         const cp = SimCursor._getLiveClockProfile();
-        if (cp.myMs <= 2200 || remMs < 260) return;
+        if (cp.myMs <= 6000 || cp.maxPlanMarks <= 0 || remMs < (cp.isBullet ? 450 : 260)) return;
         const boardEl = getActiveBoardEl();
-        if (!boardEl || !bestMove || bestMove.length < 4) return;
+        if (!boardEl || !bestMove || bestMove.length < 4 || SimCursor._isPremoveBusy(boardEl)) return;
         const plan = SimCursor._buildMarkingPlan(bestMove, candidates, remMs);
         if (!plan.length) return;
 
         const fenNow = state.lastSentFEN || state.lastSeenFEN || "";
         const perf = SimCursor.getPerfProfile();
-        const clutterLim = perf.tier === "high" ? 9 : 5;
+        const clutterLim = Math.max(2, Math.min(perf.tier === "high" ? 9 : 5, cp.maxPlanMarks + 1));
         const shouldClear = fenNow === SimCursor._drawnMarksFen && (SimCursor._drawnMarksCount || 0) >= clutterLim;
         SimCursor._drawnMarksFen = fenNow;
-        SimCursor._nextMarkAt = performance.now() + (cp.isBullet
-            ? (perf.tier === "high" ? (380 + Math.random() * 370) : (550 + Math.random() * 400))
-            : (perf.tier === "high" ? (1500 + Math.random() * 1300) : (2100 + Math.random() * 1300)));
+        const mult = Number.isFinite(cp.freqMult) ? cp.freqMult : 2.5;
+        const baseCd = perf.tier === "high" ? 1500 : 2100;
+        const spanCd = perf.tier === "high" ? 1300 : 1300;
+        SimCursor._nextMarkAt = performance.now() + (baseCd + Math.random() * spanCd) * mult;
         SimCursor._executeMarkingPlan(boardEl, plan, {
             allowDuringOpp: false,
             clearFirst: shouldClear,
-            stopAtMs: (state.moveTargetTime || (performance.now() + remMs)) - (cp.isBullet ? 130 : 260)
+            stopAtMs: (state.moveTargetTime || (performance.now() + remMs)) - (cp.isBullet ? 220 : 260)
         });
     },
 
     drawOppThinkMarking: (cleanFen) => {
         if (state._panelResizeActive || !settings.simThinkMarkings || !isSimMouseOn() || isPuzzlePage() || document.hidden) return;
-        if (SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState || state._premoveState) return;
+        if (SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState) return;
         const cp = SimCursor._getLiveClockProfile();
-        if (cp.myMs <= 2200) return;
+        if (cp.myMs <= 6000 || cp.skipOppMarks || cp.maxPlanMarks <= 0) return;
         const boardEl = getActiveBoardEl();
-        if (!boardEl || !cleanFen) return;
+        if (!boardEl || !cleanFen || SimCursor._isPremoveBusy(boardEl)) return;
         const perf = SimCursor.getPerfProfile();
         if (perf.maxMarkings <= 0) return;
 
-        const clutterLim = perf.tier === "high" ? 10 : 6;
+        const mult = Number.isFinite(cp.freqMult) ? cp.freqMult : 2.5;
+        const clutterLim = Math.max(2, Math.min(perf.tier === "high" ? 10 : 6, cp.maxPlanMarks + 1));
         if (state._simThinkingMarked && (SimCursor._drawnMarksCount || 0) >= clutterLim && Math.random() < 0.55) {
-            const safeClear = !SimCursor.dragging && !state._hoverState && !state._premoveState;
+            const safeClear = !SimCursor.dragging && !state._hoverState && !SimCursor._isPremoveBusy(boardEl);
             SimCursor.clearThinkMarkings(boardEl, { skipDomClear: isCgSite() && !safeClear });
-            SimCursor._nextOppMarkAt = performance.now() + (cp.isBullet ? (280 + Math.random() * 300) : (950 + Math.random() * 850));
+            SimCursor._nextOppMarkAt = performance.now() + (950 + Math.random() * 850) * mult;
             return;
         }
         const plan = SimCursor._buildOppMarkingPlan(cleanFen);
         if (!plan.length) {
-            SimCursor._nextOppMarkAt = performance.now() + (cp.isBullet ? 420 : 1400);
+            SimCursor._nextOppMarkAt = performance.now() + 1400 * mult;
             return;
         }
-        const gapBase = cp.isBullet ? (perf.tier === "high" ? 340 : 520) : (perf.tier === "high" ? 1400 : 2000);
-        const gapSpan = cp.isBullet ? (perf.tier === "high" ? 420 : 540) : (perf.tier === "high" ? 1500 : 1800);
+        const gapBase = (perf.tier === "high" ? 1400 : 2000) * mult;
+        const gapSpan = (perf.tier === "high" ? 1500 : 1800) * mult;
         SimCursor._nextOppMarkAt = performance.now() + gapBase + Math.random() * gapSpan;
         SimCursor._executeMarkingPlan(boardEl, plan, {
             allowDuringOpp: true,

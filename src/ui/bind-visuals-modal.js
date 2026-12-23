@@ -2,7 +2,7 @@ const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
 const { hexToRgb, rgbToHsl } = require("../core/colors.js");
 const { getScriptVersion, getActiveDepth, isSimMouseOn, isSilentOn, isPuzzlePage, isSupportedScriptPage, getActiveGame } = require("../core/config.js");
-const { getSiteKey, gmSave, saveSetting, exportConfigPayload, parseImportedConfig, diffImportedConfig, applyImportedConfig } = require("../core/storage.js");
+const { getSiteKey, gmSave, saveSetting, CONFIG_SECTIONS, getAllConfigSectionIds, filterConfigBySections, getAvailableSectionsForConfig, exportConfigPayload, parseImportedConfig, diffImportedConfig, applyImportedConfig } = require("../core/storage.js");
 const { isOverlayHidden, applyStreamerMode, applyCosmetics } = require("../features/cosmetics-streamer.js");
 const { PieceMods, BoardMods, MouseMods } = require("../features/studio-mods.js");
 const { MoveAudio } = require("../features/move-audio.js");
@@ -469,9 +469,11 @@ function bindVisualsModal(shadow) {
         }
     };
 
-    // --- Config Backup: Export / Import / Diff Preview ---
+    // --- Config Backup: Full & Selective Export / Import / Diff Preview ---
     const btnCfgExport = shadow.getElementById("btnConfigExport");
+    const btnCfgExportParts = shadow.getElementById("btnConfigExportParts");
     const btnCfgImport = shadow.getElementById("btnConfigImport");
+    const btnCfgImportParts = shadow.getElementById("btnConfigImportParts");
     const inpCfgImport = shadow.getElementById("inpConfigImport");
     const cfgPendingBar = shadow.getElementById("configPendingBar");
     const lblCfgPending = shadow.getElementById("lblConfigPending");
@@ -480,6 +482,8 @@ function bindVisualsModal(shadow) {
     const lblCfgStatus = shadow.getElementById("lblConfigStatus");
     const cfgPreviewOv = state.ui.configPreviewModalOv;
     const cfgPreviewModal = state.ui.configPreviewModal;
+    const cfgSecOv = shadow.getElementById("configSectionsModalOv");
+    const cfgSecModal = shadow.getElementById("configSectionsModal");
 
     let pendingCfg = null;
 
@@ -494,6 +498,151 @@ function bindVisualsModal(shadow) {
         lblCfgStatus.style.color = col;
         lblCfgStatus.textContent = msg;
     };
+
+    const syncPendingBar = () => {
+        if (!pendingCfg) {
+            if (cfgPendingBar) cfgPendingBar.style.display = "none";
+            return;
+        }
+        const filtered = filterConfigBySections(pendingCfg.rawParsed, pendingCfg.selectedSections);
+        pendingCfg.parsed = filtered;
+        pendingCfg.diffs = diffImportedConfig(filtered);
+        const partTag = pendingCfg.selectedSections && pendingCfg.selectedSections.size < pendingCfg.availableSections.size
+            ? ` · ${pendingCfg.selectedSections.size}/${pendingCfg.availableSections.size} parts`
+            : "";
+        if (lblCfgPending) {
+            lblCfgPending.textContent = `${pendingCfg.fileName} · ${pendingCfg.diffs.length} change${pendingCfg.diffs.length === 1 ? "" : "s"}${partTag}`;
+        }
+        if (cfgPendingBar) cfgPendingBar.style.display = "flex";
+        if (btnCfgApply) {
+            btnCfgApply.disabled = pendingCfg.diffs.length === 0;
+            btnCfgApply.textContent = pendingCfg.diffs.length === 0 ? "No Changes" : "Apply";
+        }
+    };
+
+    const downloadConfigJson = (payload, suffix = "") => {
+        const json = JSON.stringify(payload, null, 2);
+        const ver = getScriptVersion().replace(/[^a-zA-Z0-9._-]/g, "");
+        const date = new Date().toISOString().slice(0, 10);
+        const fileName = `best-cheat-config-${ver}${suffix}-${date}.json`;
+        const blob = new Blob([json], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = fileName;
+        a.style.display = "none";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        return fileName;
+    };
+
+    const openConfigSectionsPicker = ({ mode, availableIds, initialSelected, onConfirm }) => {
+        if (!cfgSecOv || !cfgSecModal) return;
+        const avail = availableIds instanceof Set ? availableIds : new Set(getAllConfigSectionIds());
+        const sel = new Set(Array.from(initialSelected || avail).filter((id) => avail.has(id)));
+        let detailed = false;
+        const expanded = new Set();
+
+        const render = () => {
+            const groups = CONFIG_SECTIONS.map((sec) => {
+                const kids = sec.children.filter((ch) => avail.has(ch.id));
+                if (!kids.length) return "";
+                const onCount = kids.filter((ch) => sel.has(ch.id)).length;
+                const allOn = onCount === kids.length;
+                const isOpen = detailed || expanded.has(sec.id);
+                return `
+                    <div class="cfg-sec-group">
+                        <div class="cfg-sec-hdr">
+                            <button type="button" class="sub-fold-btn" data-csfold="${sec.id}" aria-expanded="${isOpen ? "true" : "false"}">▾</button>
+                            <label>
+                                <span style="display:flex;align-items:center;gap:6px;"><input type="checkbox" data-csgrp="${sec.id}" ${allOn ? "checked" : ""}><span>${escapeHtml(sec.label)}</span></span>
+                                <span style="font-size:10px;color:var(--bot-t-sec);font-family:monospace;">${onCount}/${kids.length}</span>
+                            </label>
+                        </div>
+                        <div class="cfg-sec-children" style="display:${isOpen ? "flex" : "none"};">
+                            ${kids.map((ch) => `
+                                <label class="cfg-sec-child">
+                                    <span>${escapeHtml(ch.label)}</span>
+                                    <input type="checkbox" data-csch="${ch.id}" ${sel.has(ch.id) ? "checked" : ""}>
+                                </label>
+                            `).join("")}
+                        </div>
+                    </div>
+                `;
+            }).join("");
+
+            const title = mode === "export" ? "Download Config Parts" : "Select Config Parts to Import";
+            const actionLbl = mode === "export" ? `Download (${sel.size})` : `Use Selected (${sel.size})`;
+            cfgSecModal.innerHTML = `
+                <div class="modal-header">
+                    <h3>${title}</h3>
+                    <button type="button" id="cfgSecClose" class="modal-close-btn">×</button>
+                </div>
+                <div class="modal-body" style="gap:7px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                        <div class="seg-control seg-compact" style="width:152px;">
+                            <button type="button" class="seg-btn ${!detailed ? "active" : ""}" id="cfgSecBasic">Sections</button>
+                            <button type="button" class="seg-btn ${detailed ? "active" : ""}" id="cfgSecDetailed">Detailed</button>
+                        </div>
+                        <div style="display:flex;gap:5px;">
+                            <button type="button" id="cfgSecAll" class="btn-action-secondary" style="width:auto;height:24px;padding:0 8px;font-size:10.5px;">All</button>
+                            <button type="button" id="cfgSecNone" class="btn-action-secondary" style="width:auto;height:24px;padding:0 8px;font-size:10.5px;">None</button>
+                        </div>
+                    </div>
+                    <div style="display:flex;flex-direction:column;gap:5px;max-height:54vh;overflow-y:auto;">${groups}</div>
+                    <div style="display:flex;gap:8px;margin-top:2px;">
+                        <button type="button" id="cfgSecCancel" class="btn-action-secondary" style="flex:1;height:30px;">Cancel</button>
+                        <button type="button" id="cfgSecConfirm" class="btn-action-primary" style="flex:1.4;height:30px;" ${sel.size === 0 ? "disabled" : ""}>${actionLbl}</button>
+                    </div>
+                </div>
+            `;
+            cfgSecModal.querySelector("#cfgSecClose").onclick = () => closeModalOv(cfgSecOv);
+            cfgSecModal.querySelector("#cfgSecCancel").onclick = () => closeModalOv(cfgSecOv);
+            cfgSecModal.querySelector("#cfgSecBasic").onclick = () => { detailed = false; expanded.clear(); render(); };
+            cfgSecModal.querySelector("#cfgSecDetailed").onclick = () => { detailed = true; render(); };
+            cfgSecModal.querySelector("#cfgSecAll").onclick = () => { avail.forEach((id) => sel.add(id)); render(); };
+            cfgSecModal.querySelector("#cfgSecNone").onclick = () => { sel.clear(); render(); };
+            cfgSecModal.querySelectorAll("[data-csfold]").forEach((btn) => {
+                btn.onclick = (e) => {
+                    e.stopPropagation();
+                    const sid = btn.dataset.csfold;
+                    if (detailed) { detailed = false; CONFIG_SECTIONS.forEach((s) => { if (s.id !== sid) expanded.add(s.id); }); }
+                    else if (expanded.has(sid)) expanded.delete(sid);
+                    else expanded.add(sid);
+                    render();
+                };
+            });
+            cfgSecModal.querySelectorAll("[data-csgrp]").forEach((inp) => {
+                inp.onchange = (e) => {
+                    const sec = CONFIG_SECTIONS.find((s) => s.id === inp.dataset.csgrp);
+                    if (!sec) return;
+                    for (const ch of sec.children) {
+                        if (!avail.has(ch.id)) continue;
+                        if (e.target.checked) sel.add(ch.id);
+                        else sel.delete(ch.id);
+                    }
+                    render();
+                };
+            });
+            cfgSecModal.querySelectorAll("[data-csch]").forEach((inp) => {
+                inp.onchange = (e) => {
+                    if (e.target.checked) sel.add(inp.dataset.csch);
+                    else sel.delete(inp.dataset.csch);
+                    render();
+                };
+            });
+            cfgSecModal.querySelector("#cfgSecConfirm").onclick = () => {
+                if (sel.size === 0) return;
+                closeModalOv(cfgSecOv);
+                onConfirm(new Set(sel));
+            };
+        };
+
+        openModalOv(cfgSecOv, render);
+    };
+    if (cfgSecOv) cfgSecOv.onclick = (e) => { if (e.target === cfgSecOv) closeModalOv(cfgSecOv); };
 
     const applyPendingCfg = () => {
         if (!pendingCfg) return;
@@ -550,25 +699,44 @@ function bindVisualsModal(shadow) {
     if (btnCfgExport) {
         btnCfgExport.onclick = () => {
             try {
-                const payload = exportConfigPayload();
-                const json = JSON.stringify(payload, null, 2);
-                const ver = getScriptVersion().replace(/[^a-zA-Z0-9._-]/g, "");
-                const date = new Date().toISOString().slice(0, 10);
-                const fileName = `best-cheat-config-${ver}-${date}.json`;
-                const blob = new Blob([json], { type: "application/json" });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement("a");
-                a.href = url;
-                a.download = fileName;
-                a.style.display = "none";
-                document.body.appendChild(a);
-                a.click();
-                a.remove();
-                setTimeout(() => URL.revokeObjectURL(url), 1500);
+                const fileName = downloadConfigJson(exportConfigPayload());
                 setCfgStatus(`Downloaded ${fileName}`, "#3fb950");
             } catch (err) {
                 setCfgStatus(`Export failed: ${err?.message || err}`, "#f85149");
             }
+        };
+    }
+    if (btnCfgExportParts) {
+        btnCfgExportParts.onclick = () => {
+            const allIds = new Set(getAllConfigSectionIds());
+            openConfigSectionsPicker({
+                mode: "export",
+                availableIds: allIds,
+                initialSelected: allIds,
+                onConfirm: (selectedSet) => {
+                    try {
+                        const fileName = downloadConfigJson(exportConfigPayload({ sections: selectedSet }), "-partial");
+                        setCfgStatus(`Downloaded ${selectedSet.size} part${selectedSet.size === 1 ? "" : "s"}: ${fileName}`, "#3fb950");
+                    } catch (err) {
+                        setCfgStatus(`Export failed: ${err?.message || err}`, "#f85149");
+                    }
+                }
+            });
+        };
+    }
+    if (btnCfgImportParts) {
+        btnCfgImportParts.onclick = () => {
+            if (!pendingCfg) return;
+            openConfigSectionsPicker({
+                mode: "import",
+                availableIds: pendingCfg.availableSections,
+                initialSelected: pendingCfg.selectedSections,
+                onConfirm: (selectedSet) => {
+                    pendingCfg.selectedSections = selectedSet;
+                    syncPendingBar();
+                    setCfgStatus(`Selected ${selectedSet.size}/${pendingCfg.availableSections.size} part(s). Click Preview or Apply.`, "#58a6ff");
+                }
+            });
         };
     }
     if (btnCfgImport && inpCfgImport) {
@@ -593,17 +761,17 @@ function bindVisualsModal(shadow) {
                     setCfgStatus(parsed.error || "Invalid config file.", "#f85149");
                     return;
                 }
-                const diffs = diffImportedConfig(parsed);
-                pendingCfg = { fileName: file.name || "config.json", parsed, diffs };
-                if (lblCfgPending) {
-                    lblCfgPending.textContent = `${pendingCfg.fileName} · ${diffs.length} change${diffs.length === 1 ? "" : "s"}`;
-                }
-                if (cfgPendingBar) cfgPendingBar.style.display = "flex";
-                if (btnCfgApply) {
-                    btnCfgApply.disabled = diffs.length === 0;
-                    btnCfgApply.textContent = diffs.length === 0 ? "No Changes" : "Apply";
-                }
-                setCfgStatus(diffs.length ? "Loaded. Click Preview Config or Apply." : "Config matches your current settings.", "#58a6ff");
+                const availableSections = getAvailableSectionsForConfig(parsed);
+                pendingCfg = {
+                    fileName: file.name || "config.json",
+                    rawParsed: parsed,
+                    parsed,
+                    availableSections,
+                    selectedSections: new Set(availableSections),
+                    diffs: []
+                };
+                syncPendingBar();
+                setCfgStatus(pendingCfg.diffs.length ? "Loaded. Use Select Parts, Preview, or Apply." : "Config matches your current settings.", "#58a6ff");
             } catch (err) {
                 pendingCfg = null;
                 if (cfgPendingBar) cfgPendingBar.style.display = "none";

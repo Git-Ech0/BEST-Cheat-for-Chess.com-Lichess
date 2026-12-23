@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.1.0 — 09-analysis.js
+// BEST Cheat for Chess.com & Lichess v18.2.0 — 09-analysis.js
 // Humanization Gradient, Cloud APIs, Local Analysis & Best-Move Dispatch
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -13,7 +13,7 @@
     __BC.define("analysis/human-gradient.js", function (module, exports, require) {
         const { getEngineById } = require("engines/registry.js");
         const { state, HUMAN_PRESETS, settings } = require("core/state.js");
-        const { isCgSite, isSimMouseOn, isHumanModeActive } = require("core/config.js");
+        const { isCgSite, shouldLeadSimMouse, isHumanModeActive } = require("core/config.js");
         const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
         const { PV } = require("visuals/pv-multibest.js");
@@ -919,7 +919,7 @@
                 return ms;
             };
 
-            const traj = (isSimMouseOn() && !document.hidden) ? estimateCursorTrajectoryMs(chosenMove, isScramble) : null;
+            const traj = shouldLeadSimMouse() ? estimateCursorTrajectoryMs(chosenMove, isScramble) : null;
             state._lastPlannedTrajMs = traj ? traj.totalMs : 0;
 
             if (isScramble) {
@@ -1124,7 +1124,10 @@
             } else if (state.timingRegime === "FLOW") {
                 state.flowStreak = Math.min(6, (state.flowStreak || 0) + 1);
             }
-            const flowDecay = state.timingRegime === "FLOW" ? Math.max(0.38, 0.52 - Math.min(3, state.flowStreak || 0) * 0.04) : 1.0;
+            const isLongerTc = !isBulletTc && !isBlitzTc;
+            const flowDecay = state.timingRegime === "FLOW"
+                ? (isLongerTc ? Math.max(0.62, 0.74 - Math.min(3, state.flowStreak || 0) * 0.03) : Math.max(0.38, 0.52 - Math.min(3, state.flowStreak || 0) * 0.04))
+                : 1.0;
             const regimeMult = state.timingRegime === "FLOW" ? flowDecay : (state.timingRegime === "CAUTIOUS" ? 1.38 : 0.94);
 
             // --- 1) T_saccade ---
@@ -1165,16 +1168,16 @@
                 (pvArr.length >= 4 && chosenFeat.givesCheck && landscape.gap12 >= 80 && landscape.extRatio >= 1.42)
             );
             const wasInTacticalSeq = (state.tacticalChainLeft || 0) > 0;
-            const isTacticalStart = Boolean(!isScramble && !isLowCrunch && ply >= 18 && isHardTactic && !wasInTacticalSeq && (ply - (state.lastTankPly ?? -12)) >= 9);
+            const isTacticalStart = Boolean(!isScramble && !isLowCrunch && ply >= 14 && isHardTactic && !wasInTacticalSeq && (ply - (state.lastTankPly ?? -12)) >= 8);
             if (isTacticalStart) {
-                state.tacticalChainLeft = (chosenFeat.isSacrifice || chosenInv?.isHiddenEngineTactic || mateVal >= 3) ? 3 : 2;
+                state.tacticalChainLeft = (chosenFeat.isSacrifice || chosenInv?.isHiddenEngineTactic || mateVal >= 3) ? 4 : 3;
             } else if (wasInTacticalSeq) {
                 state.tacticalChainLeft = isLowCrunch ? 0 : Math.max(0, (state.tacticalChainLeft || 0) - 1);
                 if (!isLowCrunch && isHardTactic && (chosenFeat.isSacrifice || landscape.gap12 >= 90)) {
-                    state.tacticalChainLeft = Math.max(state.tacticalChainLeft, 1);
+                    state.tacticalChainLeft = Math.max(state.tacticalChainLeft, 2);
                 }
             }
-            const inTacticalSeq = isTacticalStart || (!isLowCrunch && wasInTacticalSeq && ply >= 18);
+            const inTacticalSeq = isTacticalStart || (!isLowCrunch && wasInTacticalSeq && ply >= 14);
 
             // Smooth opening-to-middlegame complexity ramp (0.0 at ply<=5, smoothly 1.0 at ply>=19)
             const openingRamp = Math.min(1, Math.max(0, (ply - 5) / 14));
@@ -1208,17 +1211,20 @@
                 tag = mateVal <= 2 ? "MATE2" : "WIN-CONV";
             } else if (isPlannedFollow && !bigSurprise && !inTacticalSeq) {
                 const seqDrop = Math.min(95, (state.plannedStreak || 1) * 32);
-                const snapScale = isOpeningPhase ? 1.05 : Math.min(1.5, Math.max(0.8, paceMs / 2800));
-                T_recognition = Math.max(70, (185 - seqDrop + Math.random() * 240) * snapScale);
+                const snapScale = isOpeningPhase ? 1.05 : Math.min(1.8, Math.max(0.8, paceMs / (isLongerTc ? 2300 : 2800)));
+                const pvBase = isLongerTc ? 340 : 185;
+                T_recognition = Math.max(isLongerTc ? 280 : 70, (pvBase - seqDrop + Math.random() * 300) * snapScale);
                 tag = chosenFeat.givesCheck ? "CHK-FLOW" : "PV-SNAP";
             } else if (expectedTrapHit) {
                 T_recognition = (360 + Math.random() * 520) * Math.min(1.55, midPaceScale);
                 tag = "TRAP-HIT";
             } else if (chosenFeat.isRecapture && !bigSurprise && !inTacticalSeq) {
-                T_recognition = (85 + Math.random() * 220) * Math.min(1.45, Math.max(0.8, paceMs / 3200));
+                const recapBase = isLongerTc ? 260 : 85;
+                T_recognition = (recapBase + Math.random() * (isLongerTc ? 340 : 220)) * Math.min(1.6, Math.max(0.8, paceMs / 3200));
                 tag = "RECAP";
             } else if (isNaturalCastle) {
-                T_recognition = (180 + Math.random() * 340) * Math.min(1.45, Math.max(0.8, paceMs / 3000));
+                const castleBase = isLongerTc ? 360 : 180;
+                T_recognition = (castleBase + Math.random() * 380) * Math.min(1.6, Math.max(0.8, paceMs / 3000));
                 tag = "CASTLE";
             } else if (isMaiaConfident) {
                 const confDrop = Math.min(0.45, Math.max(0, (tr.maiaTopProb - 0.55) * 1.1));
@@ -1232,7 +1238,8 @@
                 T_recognition = (240 + Math.random() * 520) * Math.min(1.8, midPaceScale);
                 tag = "ATK-FLOW";
             } else if (isClearOnlyChoice) {
-                T_recognition = (240 + Math.random() * 420) * Math.min(1.5, Math.max(0.8, paceMs / 3200));
+                const clearBase = isLongerTc ? 380 : 240;
+                T_recognition = (clearBase + Math.random() * 440) * Math.min(1.6, Math.max(0.8, paceMs / 3200));
                 tag = "CLEAR-BEST";
             } else if ((isEasyWinningConvert || isDecidedPos) && !inTacticalSeq && (!dueForConvCheck || isLowCrunch || cpNow >= 500 || cpNow <= -600) && (isDecidedPos || state.timingRegime === "FLOW" || isLowCrunch || Math.random() < 0.78)) {
                 T_recognition = ((isQuietNonForcing ? 220 : 120) + Math.random() * 280) * (isLowCrunch ? 0.65 : Math.min(1.45, Math.max(0.75, midPaceScale)));
@@ -1262,7 +1269,8 @@
                 const tierMultMap = { quick: 0.48, settled_early: 0.68, deliberate: 0.96, volatile: 1.32 };
                 const tierMult = tierMultMap[tr?.tier] || 0.80;
                 const calcFade = (1 - 0.82 * taper);
-                T_calc = paceMs * 0.56 * tierMult * regimeMult * phaseCalcMult * calcFade * (0.46 + Math.pow(load, 1.15) * 1.05);
+                const calcBaseMult = isLongerTc ? 0.88 : 0.56;
+                T_calc = paceMs * calcBaseMult * tierMult * regimeMult * phaseCalcMult * calcFade * ((isLongerTc ? 0.62 : 0.46) + Math.pow(load, 1.15) * 1.05);
 
                 if (ctx.moveSaliency < 0.35) T_calc *= (1.15 + (0.35 - ctx.moveSaliency) * 0.70);
                 if (ctx.expectationScore < 0.40) T_calc *= (1.12 + (0.40 - ctx.expectationScore) * 0.65);
@@ -1291,15 +1299,15 @@
                     tag = "MATE-CALC";
                 }
 
-                if (!isDecidedPos && ply >= 18 && !isLowCrunch && !isBulletTc && (isTacticalStart || tr?.isTank) && taper < 0.40 && myMs > 42000) {
+                if (!isDecidedPos && ply >= 14 && !isLowCrunch && !isBulletTc && (isTacticalStart || tr?.isTank) && taper < 0.40 && myMs > 42000) {
                     state.lastTankPly = ply;
                     const actualElapsed = performance.now() - state.analysisStartTime;
-                    const minTankMs = Math.min(7500, Math.max(1100, Math.min(paceMs * 1.35, Math.max(2600 * fastScale, paceMs * (isTacticalStart ? 1.10 : (matPhase < 0.70 ? 0.96 : 0.76))))));
-                    T_calc = Math.max(T_calc, actualElapsed + 200, (minTankMs + Math.random() * 1600 * fastScale) * calcFade);
+                    const minTankMs = Math.min(10500, Math.max(1500, Math.min(paceMs * 1.85, Math.max(3600 * fastScale, paceMs * (isTacticalStart ? 1.45 : (matPhase < 0.70 ? 1.18 : 0.92))))));
+                    T_calc = Math.max(T_calc, actualElapsed + 250, (minTankMs + Math.random() * 2400 * fastScale) * calcFade);
                     tag = isTacticalStart ? "TACTIC-START" : "TANK";
-                } else if (!isDecidedPos && wasInTacticalSeq && !isLowCrunch && ply >= 18 && taper < 0.50 && myMs > 25000) {
-                    const seqFloor = Math.max(450, Math.max(1200 * fastScale, paceMs * (0.58 + 0.22 * load)));
-                    T_calc = Math.max(T_calc, (seqFloor + Math.random() * 1200 * fastScale) * calcFade);
+                } else if (!isDecidedPos && wasInTacticalSeq && !isLowCrunch && ply >= 14 && taper < 0.50 && myMs > 25000) {
+                    const seqFloor = Math.max(700, Math.max(2200 * fastScale, paceMs * (0.95 + 0.30 * load)));
+                    T_calc = Math.max(T_calc, (seqFloor + Math.random() * 2200 * fastScale) * calcFade);
                     tag = "TACTIC-SEQ";
                 }
             }
@@ -1369,7 +1377,7 @@
             const sigmaJit = (!isOpeningPhase && !isScramble && !isLowCrunch && paceMs >= 3200) ? 0.30 : (isLowCrunch ? 0.22 : 0.28);
             rawTotal *= Math.exp(z * sigmaJit);
 
-            const normalMinBase = Math.round((isBulletTc ? 150 : (isBlitzTc ? 240 : 360)) * Math.min(1.8, Math.max(0.4, timeScale)));
+            const normalMinBase = Math.round((isBulletTc ? 150 : (isBlitzTc ? 240 : 780)) * Math.min(1.8, Math.max(0.4, timeScale)));
             let minFloorMs = ply === 0
                 ? (!isCgSite() && !isScramble ? (isBulletTc ? 340 + Math.random() * 190 : 540 + Math.random() * 280) : (isBulletTc ? 190 : 280))
                 : (isLowCrunch ? (isBulletTc ? 120 : 180) : normalMinBase);
@@ -1433,7 +1441,7 @@
             }
 
             const overhead = Math.max(100, settings.localMoveOverhead || 120);
-            const isLongThinkTag = (tag === "TANK" || tag === "TACTIC-START" || tag === "EUREKA" || tag === "COLLAPSE!" || tag === "SURPRISE!");
+            const isLongThinkTag = (tag === "TANK" || tag === "TACTIC-START" || tag === "TACTIC-SEQ" || tag === "EUREKA" || tag === "COLLAPSE!" || tag === "SURPRISE!");
             const baseNormalCap = isBulletTc ? 2600 : (isBlitzTc ? (isLongThinkTag ? 8500 : 4800) : (isLongThinkTag ? 14000 : 7500));
             const normalCap = Math.round(baseNormalCap * Math.max(0.5, timeScale));
             const safeMyMs = Number.isFinite(myMs) && myMs > 0 ? myMs : 60000;
@@ -1961,7 +1969,7 @@
     // --- module: analysis/cloud-apis.js ---
     __BC.define("analysis/cloud-apis.js", function (module, exports, require) {
         const { state, HUMAN_PRESETS, settings } = require("core/state.js");
-        const { isPuzzlePage, isSimMouseOn, isHumanModeActive, isSilentOn, getActiveGame } = require("core/config.js");
+        const { isPuzzlePage, shouldLeadSimMouse, isHumanModeActive, isSilentOn, getActiveGame } = require("core/config.js");
         const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
         const { getClockTimesMs } = require("analysis/clocks.js");
@@ -1991,8 +1999,8 @@
             const fMoveNum = parseInt(fParts[5], 10) || 1;
             const fPly = (fMoveNum - 1) * 2 + (sideToMove === "b" ? 1 : 0);
 
-            const myMs = clocks ? (sideToMove === "w" ? clocks.wMs : clocks.bMs) : 60000;
-            const oppMs = clocks ? (sideToMove === "w" ? clocks.bMs : clocks.wMs) : 60000;
+            const myMs = clocks ? (sideToMove === "w" ? clocks.wMs : clocks.bMs) : 180000;
+            const oppMs = clocks ? (sideToMove === "w" ? clocks.bMs : clocks.wMs) : 180000;
             const incMs = clocks ? clocks.incMs : 0;
             const effectiveMs = myMs + incMs * 16;
             const scr = getScrambleConfig();
@@ -2099,7 +2107,9 @@
             const srMultiCloud = Boolean(!isPz && srCloud.level > 50);
             const focusActive = Boolean(!isPz && ((settings.engineFocus && settings.engineFocus !== "balanced") || settings.playInsufficientDraw));
             const needFocusMulti = !useHuman && ((!isPz && settings.autoSkill) || srMultiCloud || mbWant > 1 || focusActive);
-            const nonHumanPV = (!isPz && (settings.autoSkill || srMultiCloud || focusActive)) ? 5 : mbWant;
+            const nonHumanPV = (!isPz && (settings.autoSkill || srMultiCloud || focusActive))
+                ? (settings.engineFocus === "hyper_brilliant" ? 7 : 5)
+                : mbWant;
             const crunchLowClock = Boolean(useHuman && clocks && myMs <= 22000 && incMs < 2000);
             const midCrunch = Boolean(useHuman && clocks && myMs <= 35000 && incMs < 2000);
             const humanScrPV = (useHuman && myMs > 3500 && preset.critMissRate > 0) ? Math.min(3, maxPVForPreset) : 1;
@@ -2234,9 +2244,9 @@
             const useHuman = isHumanModeActive();
             const useHumanTiming = !isPuzzlePage() && Boolean(settings.humanMode);
             const applyHumanTiming = (ms) => {
-                const simLeadMs = (isSimMouseOn() && !document.hidden) ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
+                const simLeadMs = shouldLeadSimMouse() ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
                 const isWhiteStart = state.searchTrace?.ply === 0 && state.searchTrace?.side === "w" && !state.searchTrace?.isScramble;
-                const minPostLead = isWhiteStart ? 650 : 0;
+                const minPostLead = isWhiteStart ? 650 : (state.searchTrace?.isScramble ? 0 : 120);
                 state.moveTargetTime = state.analysisStartTime + Math.max(minPostLead, ms - simLeadMs);
                 state.calculatedDelay = (Math.max(0, ms) / 1000).toFixed(2);
             };
@@ -3006,13 +3016,13 @@
         const { RT } = require("core/runtime.js");
         const { getEngineById } = require("engines/registry.js");
         const { state, HUMAN_PRESETS, settings } = require("core/state.js");
-        const { sfDbg, isPuzzlePage, isAutoRunOn, isSimMouseOn, isHumanModeActive, isSilentOn, getActiveGame } = require("core/config.js");
+        const { sfDbg, isIosDevice, isPuzzlePage, isAutoRunOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, getActiveGame } = require("core/config.js");
         const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
         const { getClockTimesMs, isValidStandardFen } = require("analysis/clocks.js");
         const { Visuals } = require("visuals/visual-manager.js");
         const { isMaiaLocalActive, getTargetGradeDepth } = require("visuals/grade-promo-visuals.js");
-        const { PV, getMultiBestCount, buildCandidatesFromMultiPV, pickFocusMove } = require("visuals/pv-multibest.js");
+        const { PV, getMultiBestCount, buildCandidatesFromMultiPV, scoreFocusCandidate, pickFocusMove, pickMaiaFocusMove } = require("visuals/pv-multibest.js");
         const { EvalBar, getEvalStatusData } = require("visuals/eval-bar.js");
         const { setEngineStatus, sendEngineInitCommands, revokeEngineBlobUrls, isWasmCspError, getEffectiveLocalModelId, recoverLocalEngineCrash } = require("engines/engine-core.js");
         const { readCache, deleteCache, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, registerLocalDlHandle, xhrBinary, updateProgressUI } = require("engines/cache-download.js");
@@ -3071,7 +3081,7 @@
                 state.isThinking = false;
                 if (state.engineStatus === "error") {
                     state.lastSanitizedBoardFEN = "";
-                } else if (!state.localEngine && !state.engineLoadingInProgress && state.engineStatus !== "loading") {
+                } else if (!isIosDevice() && !state.localEngine && !state.engineLoadingInProgress && state.engineStatus !== "loading") {
                     loadLocalEngine();
                 }
                 return;
@@ -3185,8 +3195,8 @@
             const fMoveNum = parseInt(fParts[5], 10) || 1;
             const fPly = (fMoveNum - 1) * 2 + (sideToMove === "b" ? 1 : 0);
 
-            const myMs = clocks ? (sideToMove === "w" ? clocks.wMs : clocks.bMs) : 60000;
-            const oppMs = clocks ? (sideToMove === "w" ? clocks.bMs : clocks.wMs) : 60000;
+            const myMs = clocks ? (sideToMove === "w" ? clocks.wMs : clocks.bMs) : 180000;
+            const oppMs = clocks ? (sideToMove === "w" ? clocks.bMs : clocks.wMs) : 180000;
             const incMs = clocks ? clocks.incMs : 0;
             const effectiveMs = myMs + incMs * 16;
             const scr = getScrambleConfig();
@@ -3321,7 +3331,9 @@
             const srMultiActive = Boolean(!isPz && srLocal.level > 50);
             const focusActive = Boolean(!isPz && ((settings.engineFocus && settings.engineFocus !== "balanced") || settings.playInsufficientDraw));
             const needFocusMulti = !useHuman && ((!isPz && settings.autoSkill) || srMultiActive || mbWant > 1 || focusActive);
-            const nonHumanPV = (!isPz && (settings.autoSkill || srMultiActive || focusActive)) ? 5 : mbWant;
+            const nonHumanPV = (!isPz && (settings.autoSkill || srMultiActive || focusActive))
+                ? (settings.engineFocus === "hyper_brilliant" ? 7 : 5)
+                : mbWant;
             const crunchLowClock = Boolean(useHuman && clocks && myMs <= 22000 && incMs < 2000);
             const midCrunch = Boolean(useHuman && clocks && myMs <= 35000 && incMs < 2000);
             const humanScrPV = (useHuman && myMs > 3500 && preset.critMissRate > 0) ? Math.min(3, maxPVForPreset) : 1;
@@ -3745,30 +3757,36 @@
                     const cands = Array.isArray(res.candidates) ? res.candidates : [];
                     const sideToMove = (state.lastSentFEN?.split(" ")[1]) || "w";
                     let winMover = (typeof res.winProbability === "number") ? res.winProbability : 0.5;
-                    // Honor the documented temperature/top-p settings. A reversal alone
-                    // does not establish that a candidate is an invalid repetition.
-                    const picked = pickMaiaCandidate(cands, settings.localMaiaTemp, settings.localMaiaTopP, settings.skillReduction) || (res.bestMove ? { uci: res.bestMove, probability: 1 } : null);
-                    const chosenMove = picked?.uci || res.bestMove;
-                    if (!chosenMove) {
-                        state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Done", "None");
-                        updateUI();
-                        return;
-                    }
-                    if (picked?.wdl && typeof picked.wdl.win === "number") {
-                        winMover = picked.wdl.win + 0.5 * (picked.wdl.draw || 0);
-                    }
-                    const pWhite = Math.min(0.99, Math.max(0.01, sideToMove === "b" ? (1 - winMover) : winMover));
-                    const evalWhitePawns = (-Math.log(1 / pWhite - 1) / 0.368208).toFixed(2);
-                    const cpWhiteNow = Math.round(parseFloat(evalWhitePawns) * 100);
-                    const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
+                    const maiaFocus = (!isPuzzlePage() && settings.maiaFocus) ? settings.maiaFocus : "balanced";
+                    const sentFenLocal = state.lastSentFEN;
+                    const sentGenLocal = state._activeSearchGen;
+                    const finishMaiaResult = (pickedOverride = null) => {
+                        if (sentFenLocal !== state.lastSentFEN || sentGenLocal !== state._activeSearchGen) return;
+                        const picked = pickedOverride ||
+                            (maiaFocus !== "balanced" ? pickMaiaFocusMove(cands, sentFenLocal, maiaFocus) : null) ||
+                            pickMaiaCandidate(cands, settings.localMaiaTemp, settings.localMaiaTopP, settings.skillReduction) ||
+                            (res.bestMove ? { uci: res.bestMove, probability: 1 } : null);
+                        const chosenMove = picked?.uci || res.bestMove;
+                        if (!chosenMove) {
+                            state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Done", "None");
+                            updateUI();
+                            return;
+                        }
+                        if (picked?.wdl && typeof picked.wdl.win === "number") {
+                            winMover = picked.wdl.win + 0.5 * (picked.wdl.draw || 0);
+                        }
+                        const pWhite = Math.min(0.99, Math.max(0.01, sideToMove === "b" ? (1 - winMover) : winMover));
+                        const evalWhitePawns = (-Math.log(1 / pWhite - 1) / 0.368208).toFixed(2);
+                        const cpWhiteNow = Math.round(parseFloat(evalWhitePawns) * 100);
+                        const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
 
                     if (isHumanModeActive()) {
                         const tr = state.searchTrace || {};
                         const b64 = tr.b64 || fenToBoard64(state.lastSentFEN);
                         const feat = analyzeMoveFeatures(chosenMove, b64, sideToMove, state.oppLastTo);
                         const clocks = state._maiaClocks;
-                        const myMs = clocks ? (sideToMove === "w" ? clocks.wMs : clocks.bMs) : 60000;
-                        const oppMs = clocks ? (sideToMove === "w" ? clocks.bMs : clocks.wMs) : 60000;
+                        const myMs = clocks ? (sideToMove === "w" ? clocks.wMs : clocks.bMs) : 180000;
+                        const oppMs = clocks ? (sideToMove === "w" ? clocks.bMs : clocks.wMs) : 180000;
                         const incMs = clocks ? clocks.incMs : 0;
                         const panic = (clocks && myMs <= getScrambleConfig().threshMs)
                             ? Math.max(0.55, Math.min(1.0, 0.55 + 0.45 * (1 - myMs / Math.max(1000, getScrambleConfig().threshMs))))
@@ -3798,8 +3816,8 @@
                         );
                         const safeTargetMs = Number.isFinite(targetTotalMs) ? Math.max(0, targetTotalMs) : 500;
                         state.lastOurTo = chosenMove.slice(2, 4);
-                        const simLeadMs = (isSimMouseOn() && !document.hidden) ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
-                        state.moveTargetTime = state.analysisStartTime + Math.max(0, safeTargetMs - simLeadMs);
+                        const simLeadMs = shouldLeadSimMouse() ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
+                        state.moveTargetTime = state.analysisStartTime + Math.max(state.searchTrace?.isScramble ? 0 : 120, safeTargetMs - simLeadMs);
                         state.calculatedDelay = (safeTargetMs / 1000).toFixed(2);
                     }
                     state.lastExpectedWhiteCp = cpWhiteNow;
@@ -3844,8 +3862,94 @@
                     }
                     state.hudMove = chosenMove;
                     state.lastLiveResult = formatLiveResult(scoreTxt, statusData, `(${duration}s)`, candSummary);
-                    updateUI();
-                    if (!isPuzzlePage() && settings.moveGrading) pumpGraderQueue();
+                        updateUI();
+                        if (!isPuzzlePage() && settings.moveGrading) pumpGraderQueue();
+                    };
+
+                    // For Hyper-Brilliancy on Maia-3, verify top sacrificial/complex lines with the background SF grader when idle.
+                    const canVerifyHyper = Boolean(
+                        !isPuzzlePage() &&
+                        !isIosDevice() &&
+                        maiaFocus === "hyper_brilliant" &&
+                        cands.length > 1 &&
+                        state.graderEngine &&
+                        state.graderReady &&
+                        !state.graderSearching &&
+                        !state._precomputeGraderJob &&
+                        !state._replayGraderJob &&
+                        !state._maiaFocusJob
+                    );
+                    if (!canVerifyHyper) {
+                        finishMaiaResult(null);
+                        return;
+                    }
+                    const b64Now = fenToBoard64(sentFenLocal);
+                    const fP = String(sentFenLocal).split(" ");
+                    const plyNow = ((parseInt(fP[5], 10) || 1) - 1) * 2 + (sideToMove === "b" ? 1 : 0);
+                    const geomNow = b64Now ? analyzeBoardGeometry(b64Now, sideToMove) : null;
+                    const sortedC = cands.filter(c => c?.uci).slice().sort((a, b) => (b.probability || 0) - (a.probability || 0));
+                    const verifyList = [];
+                    const seenU = new Set();
+                    const addV = (c) => { if (c?.uci && !seenU.has(c.uci)) { seenU.add(c.uci); verifyList.push(c); } };
+                    addV(sortedC[0]);
+                    if (b64Now && geomNow) {
+                        sortedC.slice(0, 24)
+                            .map(c => ({ c, sc: scoreFocusCandidate(c.uci, b64Now, sideToMove, plyNow, "hyper_brilliant", geomNow, state.oppLastTo) }))
+                            .sort((a, b) => b.sc.fScore - a.sc.fScore)
+                            .slice(0, 5)
+                            .forEach(x => addV(x.c));
+                    } else {
+                        sortedC.slice(1, 5).forEach(addV);
+                    }
+                    state.isThinking = true;
+                    const evalMap = new Map();
+                    const deadline = performance.now() + 1400;
+                    (async () => {
+                        for (const cand of verifyList) {
+                            if (sentFenLocal !== state.lastSentFEN || sentGenLocal !== state._activeSearchGen || performance.now() > deadline) break;
+                            const ev = await new Promise((resolve) => {
+                                if (!state.graderEngine || !state.graderReady || state.graderSearching) { resolve(null); return; }
+                                let done = false;
+                                const finish = (v) => { if (done) return; done = true; clearTimeout(tId); resolve(v); };
+                                let fenAfter = "";
+                                try {
+                                    const cmAfter = new ChessMini(sentFenLocal);
+                                    if (cmAfter.moveUCI(cand.uci)) fenAfter = cmAfter.fen();
+                                } catch (_) {}
+                                const job = { fenAfter, resolve: finish };
+                                const tId = setTimeout(() => {
+                                    if (state._maiaFocusJob === job) {
+                                        state._maiaFocusJob = null;
+                                        state.graderSearching = false;
+                                        try { state.graderEngine?.postMessage("stop"); } catch (_) {}
+                                    }
+                                    finish(null);
+                                }, 360);
+                                state._maiaFocusJob = job;
+                                state.graderSearching = true;
+                                try {
+                                    state.graderEngine.postMessage(`position fen ${sentFenLocal} moves ${cand.uci}`);
+                                    state.graderEngine.postMessage("go depth 8");
+                                } catch (_) {
+                                    state._maiaFocusJob = null;
+                                    state.graderSearching = false;
+                                    finish(null);
+                                }
+                            });
+                            if (ev) {
+                                // Returned score is from opponent's turn after our move; invert to mover perspective (mate 0 => immediate M1 win).
+                                evalMap.set(cand.uci, {
+                                    type: ev.type,
+                                    rawVal: ev.type === "mate" ? (ev.rawVal === 0 ? 1 : -ev.rawVal) : -ev.rawVal,
+                                    cpMover: -ev.cpMover
+                                });
+                            }
+                        }
+                        if (sentFenLocal !== state.lastSentFEN || sentGenLocal !== state._activeSearchGen) return;
+                        state.isThinking = false;
+                        const bestVerified = pickMaiaFocusMove(cands, sentFenLocal, "hyper_brilliant", evalMap.size ? evalMap : null);
+                        finishMaiaResult(bestVerified);
+                    })();
                 }
                 return;
             }
@@ -4284,9 +4388,9 @@
 
                     const useHumanTiming = !isPuzzlePage() && Boolean(settings.humanMode);
                     const applyHumanTiming = (ms) => {
-                        const simLeadMs = (isSimMouseOn() && !document.hidden) ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
+                        const simLeadMs = shouldLeadSimMouse() ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
                         const isWhiteStart = state.searchTrace?.ply === 0 && state.searchTrace?.side === "w" && !state.searchTrace?.isScramble;
-                        const minPostLead = isWhiteStart ? 650 : 0;
+                        const minPostLead = isWhiteStart ? 650 : (state.searchTrace?.isScramble ? 0 : 120);
                         state.moveTargetTime = state.analysisStartTime + Math.max(minPostLead, ms - simLeadMs);
                         state.calculatedDelay = (Math.max(0, ms) / 1000).toFixed(2);
                     };
@@ -4372,7 +4476,7 @@
     __BC.define("analysis/dispatch.js", function (module, exports, require) {
         const { LOCAL_ENGINES, getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, getActiveDepth, isAutoMoveOn, isSimMouseOn, isHumanModeActive, isSilentOn, isVisibleDomEl, getActiveGame, isBoardFlipped } = require("core/config.js");
+        const { sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, getActiveDepth, isAutoMoveOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, isVisibleDomEl, getActiveGame, isBoardFlipped } = require("core/config.js");
         const { _lichessSolStore } = require("hooks/lichess-puzzles.js");
         const { getRawBoardFEN, sanitizeFEN } = require("chess/board-fen.js");
         const { getClockTimesMs } = require("analysis/clocks.js");
@@ -4439,9 +4543,11 @@
                 state.moveTargetTime = performance.now();
                 state.calculatedDelay = "0.00";
             } else if (settings.humanMode) {
+                // Keep moveTargetTime infinite and display "..." until applyHumanTiming computes the real delay
+                // so the HUD never flashes 0.00s and auto-move cannot fire prematurely on retry/edge paths.
                 state._chosenDelayMs = 0;
-                state.moveTargetTime = performance.now();
-                state.calculatedDelay = "0.00";
+                state.moveTargetTime = Infinity;
+                state.calculatedDelay = "...";
             } else {
                 const minSec = Math.min(180, Math.max(0, parseFloat(settings.minDelay) || 0));
                 const maxSec = Math.min(180, Math.max(minSec, parseFloat(settings.maxDelay) || 0));
@@ -4566,21 +4672,21 @@
             const plyDisp = ((parseInt(fPartsDisp[5], 10) || 1) - 1) * 2 + (sideDisp === "b" ? 1 : 0);
             const isWhiteMove1 = sideDisp === "w" && plyDisp === 0;
 
-            const trapHit = isPz ? null : getTrapBookMove(finalFEN);
+            const trapHit = (isPz || (settings.openingBook && settings.forceOpening)) ? null : getTrapBookMove(finalFEN);
             if (trapHit) {
                 state.isThinking = false;
                 if (settings.engineMode !== "local") state.lastCloudSource = "__trap__";
                 state.lastCandidates = [{ move: trapHit.uci, evalWhite: 0, mate: null, cpMover: 0, rank: 0, side: sideDisp, evalPending: true }];
                 if (settings.humanMode) {
                     const trapClks = getClockTimesMs(getActiveGame(), finalFEN);
-                    const myMsTrap = trapClks ? (sideDisp === "w" ? trapClks.wMs : trapClks.bMs) : 60000;
+                    const myMsTrap = trapClks ? (sideDisp === "w" ? trapClks.wMs : trapClks.bMs) : 180000;
                     const scrTrap = getScrambleConfig();
                     const isTrapScr = Boolean(settings.scrambleMode && trapClks && myMsTrap <= scrTrap.threshMs);
                     const trapWait = isTrapScr
                         ? (settings.scramblePremoveMode === "fullsend" ? 0 : Math.round(scrTrap.minMs + Math.random() * (scrTrap.maxMs - scrTrap.minMs)))
                         : (isWhiteMove1 ? computeWhiteFirstMoveDelayMs(trapClks, false) : computeOpeningMoveDelayMs(plyDisp, trapClks, { isTrap: true }));
-                    const simLead = (isSimMouseOn() && !document.hidden && !isTrapScr) ? estimateCursorTrajectoryMs(trapHit.uci, false).totalMs : 0;
-                    const effTrapDelay = isTrapScr ? trapWait : Math.max(isWhiteMove1 ? 650 : 120, trapWait - simLead);
+                    const simLead = (shouldLeadSimMouse() && !isTrapScr) ? estimateCursorTrajectoryMs(trapHit.uci, false).totalMs : 0;
+                    const effTrapDelay = isTrapScr ? trapWait : Math.max(isWhiteMove1 ? 650 : 180, trapWait - simLead);
                     state._chosenDelayMs = effTrapDelay;
                     state.moveTargetTime = performance.now() + effTrapDelay;
                     state.lastTelemetryTag = isTrapScr
@@ -4606,7 +4712,7 @@
                     state.lastCandidates = [{ move: bookHit.uci, evalWhite: 0, mate: null, cpMover: 0, rank: 0, side: sideToMove, evalPending: true }];
                     state.lastOurTo = bookHit.uci.slice(2, 4);
                     const clocksBook = getClockTimesMs(getActiveGame(), finalFEN);
-                    const myMsBook = clocksBook ? (sideToMove === "w" ? clocksBook.wMs : clocksBook.bMs) : 60000;
+                    const myMsBook = clocksBook ? (sideToMove === "w" ? clocksBook.wMs : clocksBook.bMs) : 180000;
                     const incMsBook = clocksBook ? clocksBook.incMs : 0;
                     const scrBook = getScrambleConfig();
                     const isBookScr = Boolean(settings.scrambleMode && clocksBook && myMsBook <= scrBook.threshMs);
@@ -4622,13 +4728,13 @@
                             openWait = computeOpeningMoveDelayMs(plyDisp, clocksBook, { isBook: true });
                             state.lastTelemetryTag = bookHit.tag || (plyDisp <= 1 ? "OPEN-WAIT" : "BOOK");
                         }
-                        const bookTraj = (isSimMouseOn() && !document.hidden && !isBookScr) ? estimateCursorTrajectoryMs(bookHit.uci, false) : null;
+                        const bookTraj = (shouldLeadSimMouse() && !isBookScr) ? estimateCursorTrajectoryMs(bookHit.uci, false) : null;
                         const simLeadMs = bookTraj ? bookTraj.totalMs : 0;
                         const distAdj = bookTraj ? Math.round(bookTraj.distRatio * 220) : 0;
-                        openWait = isBookScr ? openWait : Math.max(simLeadMs + (isWhiteMove1 ? 650 : 120), openWait + (isWhiteMove1 ? 0 : Math.round(distAdj * 0.35)));
+                        openWait = isBookScr ? openWait : Math.max(simLeadMs + (isWhiteMove1 ? 650 : 180), openWait + (isWhiteMove1 ? 0 : Math.round(distAdj * 0.35)));
                         const effBookDelay = isBookScr
                             ? openWait
-                            : Math.max(isWhiteMove1 ? 650 : 120, openWait - simLeadMs);
+                            : Math.max(isWhiteMove1 ? 650 : 180, openWait - simLeadMs);
                         state._chosenDelayMs = effBookDelay;
                         state.moveTargetTime = performance.now() + effBookDelay;
                         processBestMove(bookHit.uci, "0.00", null, [bookHit.uci], null, "0.00", bookHit.label, true);
@@ -4901,7 +5007,9 @@
                 state.moveTargetTime = performance.now() + effDelayMs;
                 state.calculatedDelay = (effDelayMs / 1000).toFixed(2);
             } else if (!Number.isFinite(state.moveTargetTime)) {
-                state.moveTargetTime = performance.now() + 200;
+                const fbMs = 800;
+                state.moveTargetTime = performance.now() + fbMs;
+                if (state.calculatedDelay === "...") state.calculatedDelay = (fbMs / 1000).toFixed(2);
             }
 
             if (!isPz && settings.moveGrading) {

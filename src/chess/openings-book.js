@@ -9,9 +9,14 @@ const xhrText = (...args) => require("../engines/cache-download.js").xhrText(...
 const eloToHumanPreset = (...args) => require("../analysis/human-gradient.js").eloToHumanPreset(...args);
 
 // --- LICHESS OPENING BOOK & EXPLORER ---
+const CUSTOM_BOOK_CACHE_KEY = "custom_opening_book_v1";
+
 const OpeningBook = {
     epdSet: null,
     bookMoves: null,
+    customMoves: null,
+    customMeta: null,
+    customLoaded: false,
     loading: false,
     loaded: false,
     explorerCache: {},
@@ -19,6 +24,189 @@ const OpeningBook = {
     explorerCallbacks: {},
     explorerBlocked: false,
     callbacks: [],
+
+    stripMoveTokens: (str) => {
+        let s = String(str || "")
+            .replace(/\[[^\]]*\]\s*/g, " ")
+            .replace(/\{[\s\S]*?\}/g, " ")
+            .replace(/;[^\r\n]*/g, " ");
+        let prev;
+        do {
+            prev = s;
+            s = s.replace(/\([^()]*\)/g, " ");
+        } while (s !== prev);
+        return s
+            .replace(/\$\d+/g, " ")
+            .replace(/\d+\.+/g, " ")
+            .trim()
+            .split(/\s+/)
+            .filter(tok => tok && !/^(1-0|0-1|1\/2-1\/2|½-½|\*)$/.test(tok));
+    },
+
+    parseCustomBook: (rawText, fileName = "custom-book") => {
+        const txt = String(rawText || "").trim();
+        if (!txt) return { ok: false, error: "Empty file." };
+        const movesOut = {};
+        let gamesCount = 0;
+
+        const addEntry = (epd, uci, san, cnt = 1) => {
+            if (!epd || !uci || uci.length < 4) return;
+            if (!movesOut[epd]) movesOut[epd] = {};
+            const prev = movesOut[epd][uci];
+            if (prev) prev[2] += Math.max(1, cnt);
+            else movesOut[epd][uci] = [uci, san || uci, Math.max(1, cnt)];
+        };
+
+        const indexLine = (tokens) => {
+            if (!Array.isArray(tokens) || !tokens.length) return false;
+            const cm = new ChessMini();
+            let any = false;
+            const maxPly = Math.min(24, tokens.length);
+            for (let ply = 0; ply < maxPly; ply++) {
+                const tok = String(tokens[ply] || "").trim();
+                if (!tok) break;
+                const beforeFen = cm.fen();
+                const beforeKey = OpeningBook.epdKey(beforeFen);
+                const legals = cm.genLegalMoves();
+                const ok = /^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(tok)
+                    ? cm.moveUCI(tok.toLowerCase())
+                    : cm.moveSAN(tok);
+                if (!ok) break;
+                const afterBoard = cm.fen().split(" ")[0];
+                let uci = "";
+                for (const lm of legals) {
+                    const probe = new ChessMini(beforeFen);
+                    probe.commitMove(lm);
+                    if (probe.fen().split(" ")[0] === afterBoard) {
+                        uci = lm.from + lm.to + (lm.promotion || "");
+                        break;
+                    }
+                }
+                if (uci && beforeKey) {
+                    addEntry(beforeKey, uci, tok, 1);
+                    any = true;
+                }
+            }
+            return any;
+        };
+
+        const looksPgnHeader = /^\[\s*[A-Za-z][A-Za-z0-9_]*\s+"/.test(txt);
+        const looksJson = txt.startsWith("{") || (txt.startsWith("[") && !looksPgnHeader);
+        if (looksJson) {
+            try {
+                const data = JSON.parse(txt);
+                if (Array.isArray(data)) {
+                    for (const line of data) {
+                        if (typeof line === "string" && indexLine(OpeningBook.stripMoveTokens(line))) gamesCount++;
+                    }
+                } else if (data && typeof data === "object") {
+                    const mapSrc = (data.moves && typeof data.moves === "object") ? data.moves : data;
+                    for (const [epd, entries] of Object.entries(mapSrc)) {
+                        if (!Array.isArray(entries)) continue;
+                        for (const item of entries) {
+                            if (Array.isArray(item) && item[0]) addEntry(epd, String(item[0]).toLowerCase(), item[1] || item[0], Number(item[2]) || 1);
+                            else if (item && typeof item === "object" && item.uci) addEntry(epd, String(item.uci).toLowerCase(), item.san || item.uci, Number(item.count) || 1);
+                        }
+                    }
+                    gamesCount = Object.keys(movesOut).length ? 1 : 0;
+                }
+            } catch (_) {
+                return { ok: false, error: "Invalid JSON." };
+            }
+        } else {
+            const chunks = /\[\s*Event\s+"/i.test(txt)
+                ? txt.split(/(?=\[\s*Event\s+")/i)
+                : txt.split(/\r?\n\s*\r?\n+|\r?\n/);
+            for (const ch of chunks) {
+                const toks = OpeningBook.stripMoveTokens(ch);
+                if (toks.length && indexLine(toks)) gamesCount++;
+            }
+        }
+
+        const finalized = {};
+        for (const [k, mapObj] of Object.entries(movesOut)) {
+            finalized[k] = Object.values(mapObj).sort((a, b) => b[2] - a[2]).slice(0, 12);
+        }
+        const posCount = Object.keys(finalized).length;
+        if (!posCount) return { ok: false, error: "No valid moves found." };
+        return {
+            ok: true,
+            moves: finalized,
+            meta: {
+                name: String(fileName || "custom-book").slice(0, 64),
+                gamesCount,
+                posCount,
+                savedAt: Date.now()
+            }
+        };
+    },
+
+    pickCustomMove: (fen) => {
+        if (!settings.customBookEnabled || !OpeningBook.customMoves || !fen || settings.searchMoves?.trim()) return null;
+        const parts = String(fen).trim().split(/\s+/);
+        const side = parts[1] || "w";
+        const moveNum = parseInt(parts[5], 10) || 1;
+        const ply = (moveNum - 1) * 2 + (side === "b" ? 1 : 0);
+        if (ply > 24) return null;
+        const k = OpeningBook.epdKey(fen);
+        const entries = k ? OpeningBook.customMoves[k] : null;
+        if (!Array.isArray(entries) || !entries.length) return null;
+        let cm;
+        try { cm = new ChessMini(fen); } catch (_) { return null; }
+        const legals = cm.genLegalMoves();
+        const valid = [];
+        for (const item of entries) {
+            const uci = item[0], san = item[1], cnt = item[2] || 1;
+            if (uci && legals.some(m => (m.from + m.to + (m.promotion || "")) === uci)) {
+                valid.push({ uci, san: san || uci, count: cnt });
+            }
+        }
+        if (!valid.length) return null;
+        const weights = valid.map(v => Math.pow(Math.max(1, v.count), 0.72));
+        const sum = weights.reduce((a, b) => a + b, 0) || 1;
+        let r = Math.random() * sum;
+        for (let i = 0; i < valid.length; i++) {
+            r -= weights[i];
+            if (r <= 0) return valid[i];
+        }
+        return valid[0];
+    },
+
+    ensureCustomLoaded: (onDone) => {
+        if (OpeningBook.customLoaded) { if (onDone) onDone(); return; }
+        OpeningBook.customLoaded = true;
+        openCache((_, db) => {
+            if (!db) { if (onDone) onDone(); return; }
+            readCache(db, CUSTOM_BOOK_CACHE_KEY, (__, cached) => {
+                if (cached && cached.moves && !cached.cleared && cached.meta?.posCount > 0) {
+                    OpeningBook.customMoves = cached.moves;
+                    OpeningBook.customMeta = cached.meta;
+                }
+                if (onDone) onDone();
+            });
+        });
+    },
+
+    saveCustomBook: (parsed, onDone) => {
+        if (!parsed || !parsed.ok) { if (onDone) onDone(); return; }
+        OpeningBook.customMoves = parsed.moves;
+        OpeningBook.customMeta = parsed.meta;
+        OpeningBook.customLoaded = true;
+        openCache((_, db) => {
+            if (db) writeCache(db, CUSTOM_BOOK_CACHE_KEY, { moves: parsed.moves, meta: parsed.meta, cleared: false });
+            if (onDone) onDone();
+        });
+    },
+
+    clearCustomBook: (onDone) => {
+        OpeningBook.customMoves = null;
+        OpeningBook.customMeta = null;
+        OpeningBook.customLoaded = true;
+        openCache((_, db) => {
+            if (db) writeCache(db, CUSTOM_BOOK_CACHE_KEY, { moves: null, meta: null, cleared: true });
+            if (onDone) onDone();
+        });
+    },
 
     epdKey: (fen) => {
         const p = String(fen || "").trim().split(/\s+/);

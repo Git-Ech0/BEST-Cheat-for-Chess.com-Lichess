@@ -445,6 +445,13 @@ function bindMainControls(shadow) {
             if (e.target.checked) OpeningBook.ensureLoaded();
         });
     }
+    bind(state.ui.chkForceOpening, "forceOpening", "chk");
+    if (state.ui.chkForceOpening) {
+        state.ui.chkForceOpening.addEventListener("change", (e) => {
+            const modalChk = state.shadow?.getElementById("chkOpeningsForce");
+            if (modalChk) modalChk.checked = e.target.checked;
+        });
+    }
     shadow.querySelectorAll(".sub-fold-btn[data-fold]").forEach((btn) => {
         btn.addEventListener("click", (e) => {
             e.preventDefault();
@@ -628,7 +635,19 @@ function bindMainControls(shadow) {
             }
         };
     }
-    bind(state.ui.selFocus, "engineFocus", "val");
+    if (state.ui.selFocus) {
+        state.ui.selFocus.onchange = (e) => {
+            const val = e.target.value || "balanced";
+            const isMaiaNow = (settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx");
+            if (isMaiaNow) {
+                saveSetting("maiaFocus", val);
+                if (val === "hyper_brilliant") initGraderEngine();
+            } else {
+                saveSetting("engineFocus", val);
+            }
+            updateUI();
+        };
+    }
     const bindFocusRange = (el, lbl, key, minV, maxV) => {
         if (!el) return;
         el.oninput = (e) => {
@@ -902,6 +921,7 @@ function bindMainControls(shadow) {
             const m = ["accept", "request", "both"].includes(btn.dataset.rmmode) ? btn.dataset.rmmode : "accept";
             saveSetting("autoRematchMode", m);
             shadow.querySelectorAll("#segRematchMode .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.rmmode === m));
+            if (state.ui.rowRematchDecline) state.ui.rowRematchDecline.style.display = m !== "request" ? "flex" : "none";
         };
     });
     if (state.ui.inpRematchDelay) {
@@ -911,6 +931,16 @@ function bindMainControls(shadow) {
             e.target.value = v;
             saveSetting("autoRematchDelay", v);
         });
+    }
+    if (state.ui.inpRematchDecline) {
+        const applyDecline = (raw) => {
+            const v = Math.min(100, Math.max(0, Math.round(Number(raw))));
+            const safe = Number.isFinite(v) ? v : 0;
+            saveSetting("autoRematchDeclineChance", safe);
+            if (state.ui.lblRematchDecline) state.ui.lblRematchDecline.textContent = `${safe}%`;
+        };
+        state.ui.inpRematchDecline.addEventListener("input", (e) => applyDecline(e.target.value));
+        state.ui.inpRematchDecline.addEventListener("change", (e) => applyDecline(e.target.value));
     }
     const syncDelayInputs = () => {
         if (state.ui.inpMin) state.ui.inpMin.value = settings.minDelay;

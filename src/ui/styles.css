@@ -37,7 +37,7 @@
     background: transparent;
 }
 
-#enginePanel, #modal, #localModal, #gradeVariantsModal, #musicModal, #historyModal, #replayModal, #studioModal, #hideItemsModal, #hideUiConfirmModal, #openingsModal, #configPreviewModal, #discordToast {
+#enginePanel, #modal, #localModal, #gradeVariantsModal, #musicModal, #historyModal, #replayModal, #studioModal, #hideItemsModal, #hideUiConfirmModal, #configSectionsModal, #openingsModal, #configPreviewModal, #discordToast {
 
 
     --bot-bg: {{THEME_BG}};
@@ -130,18 +130,81 @@
 #enginePanel.ui-hidden {
     display: none !important;
 }
-#enginePanel[data-compact="true"]:not(.minified) {
-    --bot-row-h: 22px;
-    --bot-gap: 4px;
+#enginePanel[data-compact="true"]:not(.minified),
+#enginePanel[data-ui="advanced"][data-compact="true"]:not(.minified) {
+    --bot-row-h: 20px;
+    --bot-gap: 3px;
+    --bot-pad: 5px 7px;
+    min-height: 0;
+    font-size: 11.5px;
+    line-height: 1.25;
 }
-#enginePanel[data-compact="true"] #panelHeader { min-height: 32px; height: auto; }
-#enginePanel[data-compact="true"] #panelContent { padding: 7px 10px; }
-#enginePanel[data-compact="true"] #panelInner { gap: 5px; }
-#enginePanel[data-compact="true"] .hero-card { height: 42px; min-height: 42px; max-height: 42px; padding: 3px 9px; }
-#enginePanel[data-compact="true"] .hero-card div[style*="font-size:20px"] { font-size: 16px !important; height: 19px !important; min-height: 19px !important; line-height: 19px !important; }
-#enginePanel[data-compact="true"] .btn-stack > button { height: 28px; }
-#enginePanel[data-compact="true"] .sect { padding-top: 5px; }
-#enginePanel[data-compact="true"] input, #enginePanel[data-compact="true"] select { height: 22px; font-size: 11px; }
+#enginePanel[data-compact="true"]:not(.minified) #panelHeader { min-height: 28px; padding: 4px 8px; }
+#enginePanel[data-compact="true"]:not(.minified) #panelHeader .icon-hdr-btn { height: 20px; min-width: 22px; font-size: 10px; padding: 0 6px !important; }
+#enginePanel[data-compact="true"]:not(.minified) #panelContent { padding: 5px 7px; }
+#enginePanel[data-compact="true"]:not(.minified) #panelInner { gap: 4px; }
+#enginePanel[data-compact="true"]:not(.minified) #heroGrid,
+#enginePanel[data-compact="true"]:not(.minified) #panelGrid,
+#enginePanel[data-compact="true"]:not(.minified) .btn-stack { gap: 4px; }
+#enginePanel[data-compact="true"]:not(.minified) .hero-card { height: 38px; min-height: 38px; max-height: 38px; padding: 2px 8px; }
+#enginePanel[data-compact="true"]:not(.minified) .hero-card div[style*="font-size:20px"] { font-size: 15px !important; height: 18px !important; min-height: 18px !important; line-height: 18px !important; }
+#enginePanel[data-compact="true"]:not(.minified) #sessionMiniBar { height: 20px !important; min-height: 20px !important; font-size: 10px !important; padding: 0 7px !important; }
+#enginePanel[data-compact="true"]:not(.minified) #gradeBanner { height: 26px !important; min-height: 26px !important; max-height: 26px !important; padding: 0 8px !important; font-size: 10.5px !important; }
+#enginePanel[data-compact="true"]:not(.minified) .sect { padding-top: 4px; }
+#enginePanel[data-compact="true"]:not(.minified) .mod-divider { padding-top: 4px; margin-top: 1px; gap: 3px; }
+#enginePanel[data-compact="true"]:not(.minified) .sect-title { font-size: 9.5px; margin-bottom: 0; }
+#enginePanel[data-compact="true"]:not(.minified) .sub-panel-card,
+#enginePanel[data-compact="true"]:not(.minified) .human-sub-wrap,
+#enginePanel[data-compact="true"]:not(.minified) #rowAutoSkillOpts,
+#enginePanel[data-compact="true"]:not(.minified) #rowSkillReduction,
+#enginePanel[data-compact="true"]:not(.minified) #rowFocusCustom,
+#enginePanel[data-compact="true"]:not(.minified) #rowMoveAudioOpts,
+#enginePanel[data-compact="true"]:not(.minified) #rowStreamerOpts { padding: 4px 6px !important; gap: 3px !important; }
+#enginePanel[data-compact="true"]:not(.minified) .sub-card-nested { padding: 2px 0 1px 6px; gap: 2px; }
+#enginePanel[data-compact="true"]:not(.minified) .row,
+#enginePanel[data-compact="true"]:not(.minified) .switch-row { min-height: 20px !important; font-size: 11px; gap: 5px; }
+#enginePanel[data-compact="true"]:not(.minified) .row label { font-size: 11px; }
+#enginePanel[data-compact="true"]:not(.minified) .seg-control { padding: 1px; }
+#enginePanel[data-compact="true"]:not(.minified) .seg-btn { padding: 2px 0; font-size: 10.5px; min-height: 0; }
+#enginePanel[data-compact="true"]:not(.minified) .switch-pill { width: 26px; height: 14px; }
+#enginePanel[data-compact="true"]:not(.minified) .switch-pill::after { width: 10px; height: 10px; }
+#enginePanel[data-compact="true"]:not(.minified) .switch-row input:checked + .switch-pill::after { transform: translateX(12px); }
+#enginePanel[data-compact="true"]:not(.minified) input,
+#enginePanel[data-compact="true"]:not(.minified) select { height: 20px; font-size: 10.5px; padding: 1px 5px; }
+#enginePanel[data-compact="true"]:not(.minified) input[type=range] { height: 12px; }
+#enginePanel[data-compact="true"]:not(.minified) button { height: 22px; font-size: 10.5px; }
+#enginePanel[data-compact="true"]:not(.minified) .btn-stack > button { height: 25px; font-size: 11px; }
+#enginePanel[data-compact="true"]:not(.minified) #delayDisplay,
+#enginePanel[data-compact="true"]:not(.minified) #clockDisplay,
+#enginePanel[data-compact="true"]:not(.minified) #pzPaceDisplay { height: 13px; line-height: 13px; font-size: 9.5px; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) {
+    --bot-row-h: 18px;
+    --bot-gap: 2px;
+    --bot-pad: 4px 6px;
+    min-height: 0;
+}
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) #panelHeader { min-height: 26px; padding: 3px 7px; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) #panelInner { gap: 3px; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) .hero-card { height: 34px; min-height: 34px; max-height: 34px; padding: 2px 7px; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) .hero-card div[style*="font-size:20px"] { font-size: 14px !important; height: 16px !important; min-height: 16px !important; line-height: 16px !important; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) .sect { padding-top: 3px; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) .mod-divider { padding-top: 3px; margin-top: 1px; gap: 2px; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) .sect-title { font-size: 9px; margin-bottom: 0; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) .sub-panel-card,
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) .human-sub-wrap,
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) #rowAutoSkillOpts,
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) #rowSkillReduction,
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) #rowFocusCustom,
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) #rowMoveAudioOpts,
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) #rowStreamerOpts { padding: 3px 5px !important; gap: 2px !important; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) .sub-card-nested { padding: 2px 0 1px 5px; gap: 2px; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) .row,
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) .switch-row { min-height: 18px !important; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) .seg-btn { padding: 1px 0; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) input,
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) select { height: 18px; padding: 0 4px; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) input[type=range] { height: 11px; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) .btn-stack > button { height: 24px; }
 #enginePanel.minified {
     /* A compact panel has its own fixed, viewport-safe geometry. Explicit
        dimensions prevent fixed-position intrinsic sizing from collapsing it. */
@@ -789,6 +852,54 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 #hideItemsModal { width: min(460px, calc(100vw - 16px)); max-height: 86vh; max-height: 86dvh; }
 #hideUiConfirmModal { width: min(420px, calc(100vw - 16px)); }
 #hideUiConfirmModalOv { z-index: 10007; background: rgba(0, 0, 0, 0.56) !important; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+#configSectionsModal { width: min(460px, calc(100vw - 16px)); max-height: 88dvh; }
+#configSectionsModalOv { z-index: 10008; background: rgba(0, 0, 0, 0.58) !important; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+.cfg-sec-group {
+    background: var(--bot-card-bg);
+    border: 1px solid var(--bot-card-b);
+    border-radius: 8px;
+    padding: 5px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+.cfg-sec-hdr {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 24px;
+}
+.cfg-sec-hdr label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex: 1;
+    gap: 8px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    user-select: none;
+}
+.cfg-sec-children {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-left: 20px;
+    padding-left: 8px;
+    border-left: 2px solid rgba(var(--adv-accent-rgb, 88, 166, 255), 0.3);
+}
+.cfg-sec-child {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--bot-t-sec);
+    min-height: 22px;
+    cursor: pointer;
+    user-select: none;
+}
+.cfg-sec-child input, .cfg-sec-hdr input { width: 14px; height: 14px; margin: 0; accent-color: var(--bot-p); flex-shrink: 0; }
 #configPreviewModal { width: min(1160px, calc(100vw - 24px)); height: min(860px, calc(100dvh - 24px)); max-height: calc(100dvh - 24px); }
 #configPreviewModalOv { z-index: 10006; background: rgba(0,0,0,0.62) !important; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
 .cpv-header { gap: 10px; padding: 10px 14px; }
@@ -1720,6 +1831,67 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     border-color: #58a6ff;
     box-shadow: 0 0 7px rgba(88, 166, 255, 0.55);
 }
+.op-force-bar {
+    padding: 7px 10px; border-radius: 9px;
+    background: rgba(88, 166, 255, 0.08);
+    border: 1px solid rgba(88, 166, 255, 0.28);
+}
+.op-builder-hint {
+    font-size: 11px; font-weight: 600; color: #58a6ff;
+    padding: 4px 8px; border-radius: 6px;
+    background: rgba(88, 166, 255, 0.1);
+}
+.op-builder-wrap {
+    display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap;
+}
+.op-mini-board {
+    display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr);
+    width: min(240px, 100%); aspect-ratio: 1 / 1; flex-shrink: 0;
+    border-radius: 7px; overflow: hidden; border: 1px solid var(--bot-b);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+.op-sq {
+    position: relative; padding: 0; margin: 0; border: none; border-radius: 0;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; background: transparent; line-height: 1;
+}
+.op-sq.light { background: #eeeed2; }
+.op-sq.dark { background: #769656; }
+.op-sq.last::before { content: ""; position: absolute; inset: 0; background: rgba(246, 246, 105, 0.48); pointer-events: none; }
+.op-sq.sel::before { content: ""; position: absolute; inset: 0; background: rgba(88, 166, 255, 0.55); pointer-events: none; }
+.op-sq svg { position: relative; z-index: 1; width: 88%; height: 88%; pointer-events: none; }
+.op-pc-txt { position: relative; z-index: 1; font-size: 14px; font-weight: 800; color: #111; }
+.op-legal-dot {
+    position: absolute; z-index: 2; width: 32%; height: 32%; border-radius: 50%;
+    background: rgba(16, 24, 32, 0.34); pointer-events: none;
+}
+.op-cap-ring {
+    position: absolute; z-index: 2; inset: 7%; border-radius: 50%;
+    border: 3px solid rgba(16, 24, 32, 0.4); pointer-events: none;
+}
+.op-coord-r { position: absolute; top: 1px; left: 2px; font-size: 7.5px; font-weight: 800; color: rgba(0,0,0,0.45); pointer-events: none; z-index: 1; }
+.op-coord-f { position: absolute; bottom: 0; right: 2px; font-size: 7.5px; font-weight: 800; color: rgba(0,0,0,0.45); pointer-events: none; z-index: 1; }
+.op-builder-side {
+    flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; gap: 6px;
+}
+.op-moves-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 3px;
+    min-height: 54px; max-height: 92px; overflow-y: auto;
+    padding: 5px 6px; border-radius: 7px;
+    background: var(--bot-input-bg); border: 1px solid var(--bot-b);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px;
+}
+.op-mv-num { color: var(--bot-t-sec); font-weight: 700; margin-left: 2px; }
+.op-mv-chip {
+    padding: 1px 5px; border-radius: 4px; font-size: 10.5px; font-weight: 700;
+    border: 1px solid var(--bot-b); background: var(--bot-card-bg); color: var(--bot-t);
+    cursor: pointer; height: auto; width: auto;
+}
+.op-mv-chip:hover { border-color: #58a6ff; color: #58a6ff; }
+.op-mv-empty, .op-chain-empty { font-size: 10.5px; color: var(--bot-t-sec); padding: 6px; }
+.op-paste-details summary { font-size: 10px; color: var(--bot-t-sec); cursor: pointer; user-select: none; }
+.op-chain-edit, .op-chain-del { width: 24px !important; height: 24px !important; padding: 0 !important; font-size: 11px !important; }
+.op-chain-del { color: #f85149 !important; border-color: rgba(248, 81, 73, 0.35) !important; }
 
 #langModal { width: min(320px, 92vw); }
 
@@ -2106,7 +2278,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         height: 100vh;
         height: 100dvh;
     }
-    .modal-window, #modal.modal-two-col, #localModal, #advUiModal, #studioModal, #openingsModal, #hideItemsModal, #hideUiConfirmModal, #gradeVariantsModal, #historyModal, #musicModal, #configPreviewModal {
+    .modal-window, #modal.modal-two-col, #localModal, #advUiModal, #studioModal, #openingsModal, #hideItemsModal, #hideUiConfirmModal, #configSectionsModal, #gradeVariantsModal, #historyModal, #musicModal, #configPreviewModal {
         width: min(460px, calc(100vw - 16px)) !important;
         max-height: 90dvh !important;
     }

@@ -1,5 +1,5 @@
 const { state, HUMAN_PRESETS, settings } = require("../core/state.js");
-const { isPuzzlePage, isSimMouseOn, isHumanModeActive, isSilentOn, getActiveGame } = require("../core/config.js");
+const { isPuzzlePage, shouldLeadSimMouse, isHumanModeActive, isSilentOn, getActiveGame } = require("../core/config.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { getClockTimesMs } = require("./clocks.js");
@@ -29,8 +29,8 @@ function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
     const fMoveNum = parseInt(fParts[5], 10) || 1;
     const fPly = (fMoveNum - 1) * 2 + (sideToMove === "b" ? 1 : 0);
 
-    const myMs = clocks ? (sideToMove === "w" ? clocks.wMs : clocks.bMs) : 60000;
-    const oppMs = clocks ? (sideToMove === "w" ? clocks.bMs : clocks.wMs) : 60000;
+    const myMs = clocks ? (sideToMove === "w" ? clocks.wMs : clocks.bMs) : 180000;
+    const oppMs = clocks ? (sideToMove === "w" ? clocks.bMs : clocks.wMs) : 180000;
     const incMs = clocks ? clocks.incMs : 0;
     const effectiveMs = myMs + incMs * 16;
     const scr = getScrambleConfig();
@@ -137,7 +137,9 @@ function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
     const srMultiCloud = Boolean(!isPz && srCloud.level > 50);
     const focusActive = Boolean(!isPz && ((settings.engineFocus && settings.engineFocus !== "balanced") || settings.playInsufficientDraw));
     const needFocusMulti = !useHuman && ((!isPz && settings.autoSkill) || srMultiCloud || mbWant > 1 || focusActive);
-    const nonHumanPV = (!isPz && (settings.autoSkill || srMultiCloud || focusActive)) ? 5 : mbWant;
+    const nonHumanPV = (!isPz && (settings.autoSkill || srMultiCloud || focusActive))
+        ? (settings.engineFocus === "hyper_brilliant" ? 7 : 5)
+        : mbWant;
     const crunchLowClock = Boolean(useHuman && clocks && myMs <= 22000 && incMs < 2000);
     const midCrunch = Boolean(useHuman && clocks && myMs <= 35000 && incMs < 2000);
     const humanScrPV = (useHuman && myMs > 3500 && preset.critMissRate > 0) ? Math.min(3, maxPVForPreset) : 1;
@@ -272,9 +274,9 @@ function finalizeCloudHumanMove(fallbackObj, sentFEN, depth, duration) {
     const useHuman = isHumanModeActive();
     const useHumanTiming = !isPuzzlePage() && Boolean(settings.humanMode);
     const applyHumanTiming = (ms) => {
-        const simLeadMs = (isSimMouseOn() && !document.hidden) ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
+        const simLeadMs = shouldLeadSimMouse() ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
         const isWhiteStart = state.searchTrace?.ply === 0 && state.searchTrace?.side === "w" && !state.searchTrace?.isScramble;
-        const minPostLead = isWhiteStart ? 650 : 0;
+        const minPostLead = isWhiteStart ? 650 : (state.searchTrace?.isScramble ? 0 : 120);
         state.moveTargetTime = state.analysisStartTime + Math.max(minPostLead, ms - simLeadMs);
         state.calculatedDelay = (Math.max(0, ms) / 1000).toFixed(2);
     };

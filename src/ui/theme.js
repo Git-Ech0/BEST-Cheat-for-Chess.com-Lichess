@@ -105,7 +105,7 @@ function applyTheme() {
         Object.keys(themeVars).forEach(k => host.style.setProperty(k, themeVars[k]));
     }
 
-    const modals = [state.ui.panel, state.ui.modal, state.ui.localModal, state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal, state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.hideUiConfirmModal, state.ui.openingsModal, state.ui.configPreviewModal];
+    const modals = [state.ui.panel, state.ui.modal, state.ui.localModal, state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal, state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.hideUiConfirmModal, state.ui.configSectionsModal, state.ui.openingsModal, state.ui.configPreviewModal];
 
 
     modals.forEach(m => {
@@ -139,7 +139,7 @@ function applyAdvancedUI() {
     const targets = [
         state.ui.panel, state.ui.modal, state.ui.localModal,
         state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal,
-        state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.hideUiConfirmModal, state.ui.openingsModal,
+        state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.hideUiConfirmModal, state.ui.configSectionsModal, state.ui.openingsModal,
         state.ui.configPreviewModal, state.ui.discordToast
 
     ];
@@ -152,10 +152,12 @@ function applyAdvancedUI() {
         el.setAttribute("data-pill", settings.advScorePillStyle || "tinted");
         el.setAttribute("data-anim", settings.advAnimations === false ? "off" : "on");
         el.setAttribute("data-grad", settings.advGradientBg === false ? "off" : "on");
+        el.setAttribute("data-density", isAdv ? (settings.advDensity || "normal") : "normal");
     });
 
     const densityMap = {
-        compact:  { rowH: "24px", gap: "5px", pad: "9px 11px" },
+        ultra:    { rowH: "18px", gap: "2px", pad: "4px 6px" },
+        compact:  { rowH: "22px", gap: "4px", pad: "7px 9px" },
         normal:   { rowH: "28px", gap: "7px", pad: "11px 13px" },
         spacious: { rowH: "32px", gap: "9px", pad: "13px 15px" }
     };
@@ -221,6 +223,7 @@ function applyMenuAnimations() {
         state.ui.studioModal, state.ui.studioModalOv,
         state.ui.hideItemsModal, state.ui.hideItemsModalOv,
         state.ui.hideUiConfirmModal, state.ui.hideUiConfirmModalOv,
+        state.ui.configSectionsModal, state.ui.configSectionsModalOv,
         state.ui.openingsModal, state.ui.openingsModalOv,
         state.ui.configPreviewModal, state.ui.configPreviewModalOv,
         state.ui.discordToast

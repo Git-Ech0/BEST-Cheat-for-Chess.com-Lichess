@@ -67,17 +67,17 @@ const fmtValHtml = (v) => {
 
 const TAB_KEYS = {
     main: new Set([
-        "engineMode", "depth", "autoFallback", "humanMode", "humanPreset", "humanTimingMode", "skillReduction",
-        "openingBook", "scrambleMode", "scrambleThresholdSec", "scrambleMinDelay", "scrambleMaxDelay",
+        "engineMode", "depth", "autoFallback", "humanMode", "humanPreset", "humanTimingMode", "humanTimeScale", "skillReduction",
+        "openingBook", "forceOpening", "customOpeningChains", "customBookEnabled", "scrambleMode", "scrambleThresholdSec", "scrambleMinDelay", "scrambleMaxDelay",
         "scramblePremoveMode", "moveKeybind", "uiKeybind", "panelLayout", "compactMode", "streamerMousePreset",
         "moveAudio", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume",
         "autoQueue", "autoQueueHumanDelay", "autoQueueDelay", "autoQueueMinDelay", "autoQueueMaxDelay", "autoQueueMaxGames",
-        "autoRematch", "autoRematchMode", "autoRematchDelay", "maxThinkingTime", "searchMoves", "autoRun",
-        "streamerMode", "streamerStyle", "streamerHideOverlays", "uiHidden", "saveGameHistory",
+        "autoRematch", "autoRematchMode", "autoRematchDelay", "autoRematchDeclineChance", "maxThinkingTime", "searchMoves", "autoRun",
+        "streamerMode", "streamerStyle", "streamerHideOverlays", "uiHidden", "hideUiConfirmed", "saveGameHistory",
         "moveGrading", "gradeDepth", "gradeOrder", "gradeDisplay", "gradeEngine",
         "autoMove", "autoPremove", "premoveScrambleOnly", "autoHover", "autoAbortLowGames", "autoAbortMinGames",
         "autoDrawEnabled", "playInsufficientDraw", "showEvalBar", "simulateMouse", "simThinkMarkings", "simCuriosity",
-        "engineFocus", "focusAttack", "focusSafety", "focusSimplify", "focusTolerance",
+        "engineFocus", "maiaFocus", "focusAttack", "focusSafety", "focusSimplify", "focusTolerance",
         "autoSkill", "autoSkillFatigue", "autoSkillEndurance", "autoSkillMin", "autoSkillAvg", "autoSkillMax", "minDelay", "maxDelay", "language",
         "hiddenPanelItems"
     ]),
@@ -104,7 +104,7 @@ const TAB_KEYS = {
         ...Object.keys(DEFAULT_SETTINGS).filter((k) => /^adv[A-Z]/.test(k))
     ]),
     openings: new Set([
-        "openingBook", "playerBookEnabled", "playerBookSite", "playerBookUser",
+        "openingBook", "forceOpening", "customOpeningChains", "customBookEnabled", "playerBookEnabled", "playerBookSite", "playerBookUser",
         "openingToggles", "openingPlayerStats", "customGrades", "streamerHideTargets", "hiddenPanelItems"
     ]),
     layout: new Set([
@@ -173,7 +173,8 @@ function computeThemeCssVars(s) {
     const rgb = hexToRgb(/^#[0-9a-f]{6}$/i.test(acc) ? acc : "#58a6ff");
     const isAdv = s.uiPreset === "advanced";
     const densMap = {
-        compact:  ["22px", "4px", "8px 10px"],
+        ultra:    ["18px", "2px", "4px 6px"],
+        compact:  ["22px", "4px", "7px 9px"],
         normal:   ["26px", "6px", "10px 12px"],
         spacious: ["30px", "8px", "12px 14px"]
     };
@@ -674,6 +675,7 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                                 ${swRow("Auto-Analyze", "autoRun", s)}
                                 ${numRow("Search Depth", "depth", s)}
                                 ${selRow("Engine Focus", "engineFocus", s)}
+                                ${selRow("Maia-3 Human Focus", "maiaFocus", s)}
                                 ${rngRow("Focus Attack", "focusAttack", s, 0, 100)}
                                 ${rngRow("Focus Safety", "focusSafety", s, 0, 100)}
                                 ${rngRow("Focus Simplify", "focusSimplify", s, 0, 100)}
@@ -683,6 +685,7 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                                 ${rngRow("Endurance", "autoSkillEndurance", s, 0, 100, "%")}
                                 ${kvRow("Auto-Skill Elo", "autoSkillAvg", `<span>${s.autoSkillMin} – <b>${s.autoSkillAvg}</b> – ${s.autoSkillMax}</span>`)}
                                 ${swRow("Opening Book", "openingBook", s)}
+                                ${swRow("Force Selected Opening", "forceOpening", s)}
                                 ${kvRow("Openings", "openingToggles", `<span>${opOnCount.w}W / ${opOnCount.b}B</span>`)}
                                 ${swRow("Insuff. Draw Aim", "playInsufficientDraw", s)}
                                 ${swRow("Move Grading", "moveGrading", s)}
@@ -709,6 +712,7 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                                 ${swRow("Piece Hovering", "autoHover", s)}
                                 ${swRow("Human Timing", "humanMode", s)}
                                 ${selRow("Human Profile", "humanPreset", s)}
+                                ${rngRow("Time Scale", "humanTimeScale", s, 0.25, 2.5, "x")}
                                 ${rngRow("Skill Reduction", "skillReduction", s, 0, 100, "%")}
                                 ${kvRow("Delay Window", "minDelay", `<span>${s.minDelay}s – ${s.maxDelay}s</span>`)}
                                 ${swRow("Scramble Mode", "scrambleMode", s)}
@@ -722,6 +726,7 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                                 ${swRow("Auto-Rematch", "autoRematch", s)}
                                 ${selRow("Rematch Mode", "autoRematchMode", s)}
                                 ${numRow("Rematch Delay", "autoRematchDelay", s, "s")}
+                                ${rngRow("Decline Chance", "autoRematchDeclineChance", s, 0, 100, "%")}
                                 ${swRow("Auto-Abort Low Games", "autoAbortLowGames", s)}
                                 ${numRow("Min Games Threshold", "autoAbortMinGames", s)}
                                 ${swRow("Auto-Draw (Unwinnable)", "autoDrawEnabled", s)}
@@ -1024,6 +1029,9 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                     <div class="cpv-card">
                         <div class="cpv-section-h">Opening Book &amp; Player Stats</div>
                         ${swRow("Opening Book", "openingBook", s)}
+                        ${swRow("Force Selected Opening", "forceOpening", s)}
+                        ${kvRow("Custom Chains", "customOpeningChains", `<span>${Array.isArray(s.customOpeningChains) ? s.customOpeningChains.length : 0} saved</span>`)}
+                        ${swRow("Custom Book Enabled", "customBookEnabled", s)}
                         ${swRow("Player Book Enabled", "playerBookEnabled", s)}
                         ${selRow("Player Book Site", "playerBookSite", s)}
                         ${kvRow("Player Username", "playerBookUser", `<span>${escapeHtml(s.playerBookUser || "(none)")}</span>`)}

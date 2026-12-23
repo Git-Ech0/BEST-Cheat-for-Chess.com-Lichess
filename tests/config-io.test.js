@@ -15,6 +15,10 @@ globalThis.GM_setValue = (k, v) => gmStore.set(k, v);
 
 const { state, DEFAULT_SETTINGS, settings } = require("../src/core/state.js");
 const {
+  MODEL_ONLY_KEYS,
+  CONFIG_SECTIONS,
+  filterConfigBySections,
+  getAvailableSectionsForConfig,
   exportConfigPayload,
   parseImportedConfig,
   diffImportedConfig,
@@ -189,4 +193,57 @@ test("streamerFakeName and streamerFakeCountry sanitize cleanly and getFlagCdnUr
   assert.equal(getFlagCdnUrl("NO"), "https://cdn.jsdelivr.net/npm/flag-icons@7.6.0/flags/4x3/no.svg");
   assert.equal(getFlagCdnUrl("INT"), "https://cdn.jsdelivr.net/npm/flag-icons@7.6.0/flags/4x3/un.svg");
   assert.equal(getFlagCdnUrl("invalid"), "");
+});
+
+test("CONFIG_SECTIONS covers every DEFAULT_SETTINGS key and selective export/import filters cleanly", () => {
+  const covered = new Set();
+  for (const sec of CONFIG_SECTIONS) {
+    for (const ch of sec.children) {
+      if (Array.isArray(ch.keys)) ch.keys.forEach((k) => covered.add(k));
+      if (ch.prefix) {
+        for (const dk of Object.keys(DEFAULT_SETTINGS)) {
+          if (!MODEL_ONLY_KEYS.has(dk) && ch.prefix.test(dk)) covered.add(dk);
+        }
+      }
+    }
+  }
+  const missing = Object.keys(DEFAULT_SETTINGS).filter((k) => !MODEL_ONLY_KEYS.has(k) && !covered.has(k));
+  assert.deepEqual(missing, [], `Uncategorized DEFAULT_SETTINGS keys: ${missing.join(", ")}`);
+
+  const partialExport = exportConfigPayload({ sections: ["studio_mouse"] });
+  assert.ok(Object.keys(partialExport.settings).length > 0);
+  assert.ok(Object.keys(partialExport.settings).every((k) => /^mm[A-Z]/.test(k)));
+  assert.equal(Object.keys(partialExport.modelSettings).length, 0);
+  assert.equal(Object.keys(partialExport.siteLayout).length, 0);
+  assert.deepEqual(partialExport.sections, ["studio_mouse"]);
+
+  const fullParsed = parseImportedConfig(JSON.stringify(exportConfigPayload()));
+  assert.equal(fullParsed.ok, true);
+  const avail = getAvailableSectionsForConfig(fullParsed);
+  assert.ok(avail.has("studio_mouse") && avail.has("mod_maia") && avail.has("lay_cc"));
+
+  const maiaAndCc = filterConfigBySections(fullParsed, ["mod_maia", "lay_cc"]);
+  assert.equal(Object.keys(maiaAndCc.settings).length, 0);
+  assert.ok(Object.keys(maiaAndCc.modelSettings).length > 0);
+  assert.ok(Object.keys(maiaAndCc.modelSettings).every((id) => id.startsWith("maia")));
+  assert.deepEqual(Object.keys(maiaAndCc.siteLayout), ["cc"]);
+
+  // Verify Force Opening, Custom Opening Chains, and Maia-3 Human Focus round-trip cleanly.
+  const customParsed = parseImportedConfig(JSON.stringify({
+    settings: {
+      forceOpening: true,
+      maiaFocus: "hyper_brilliant",
+      customOpeningChains: [
+        { id: "ch1", name: "My Caro", line: "1. e4 c6 2. d4 d5", w: false, b: true },
+        { id: "bad", name: "Empty", line: "   " }
+      ]
+    }
+  }));
+  assert.equal(customParsed.ok, true);
+  assert.equal(customParsed.settings.forceOpening, true);
+  assert.equal(customParsed.settings.maiaFocus, "hyper_brilliant");
+  assert.equal(customParsed.settings.customOpeningChains.length, 1);
+  assert.equal(customParsed.settings.customOpeningChains[0].name, "My Caro");
+  assert.equal(customParsed.settings.customOpeningChains[0].w, false);
+  assert.equal(customParsed.settings.customOpeningChains[0].b, true);
 });

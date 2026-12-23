@@ -1,7 +1,7 @@
 const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("./registry.js");
 const { state, settings } = require("../core/state.js");
-const { sfDbg, isSafariOrWebKit, isMobileDevice, isHumanModeActive, getActiveDepth } = require("../core/config.js");
+const { sfDbg, isSafariOrWebKit, isIosDevice, isMobileDevice, isHumanModeActive, getActiveDepth } = require("../core/config.js");
 const { getRawBoardFEN, sanitizeFEN } = require("../chess/board-fen.js");
 const openCache = (...args) => require("./cache-download.js").openCache(...args);
 const deleteCache = (...args) => require("./cache-download.js").deleteCache(...args);
@@ -259,6 +259,11 @@ function recoverLocalEngineCrash(errDetail) {
     }
     state._loadedModelId = "";
     state.engineLoadingInProgress = false;
+    // Never respawn crashed workers automatically on iOS (amplifies WebKit Jetsam reload loops).
+    if (isIosDevice()) {
+        state.lastSanitizedBoardFEN = "";
+        return false;
+    }
     const mobileWasmFail = Boolean((isMobileDevice() || isSafariOrWebKit()) && /WebAssembly|wasm|CompileError|Out of memory|cannot allocate|fetch unavailable/i.test(String(errDetail || "")));
     if (isWasmCspError(errDetail) || mobileWasmFail) {
         state._wasmBlockedByCsp = true;

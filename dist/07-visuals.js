@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.1.0 — 07-visuals.js
+// BEST Cheat for Chess.com & Lichess v18.2.0 — 07-visuals.js
 // Visual Overlays, Simulated Cursor, Tactical Pins, Ghost Board, PV & Eval Bar
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -379,7 +379,7 @@
                 let pressure = 0;
                 try {
                     const g = getActiveGame();
-                    const clk = g ? readRawClocks(g) : null;
+                    const clk = readRawClocks(g);
                     if (clk) {
                         const side = (state.lastSentFEN?.split(" ")[1] || "w");
                         const myMs = side === "w" ? clk.wMs : clk.bMs;
@@ -827,16 +827,28 @@
             },
 
             // --- ZERO-TELEPORT RIGHT-CLICK SQUARE HIGHLIGHTING & TEMPORARY ARROW DRAWING ---
+            _isPremoveBusy: (boardEl = null) => {
+                if (state._premoveState || state._premovePending || state._premovePlaced || (state._premoveGraceUntil || 0) > performance.now()) return true;
+                const b = boardEl || getActiveBoardEl();
+                if (!b) return false;
+                try {
+                    return Boolean(require("automation/hover-premove.js").hasActivePremove(b));
+                } catch (_) {
+                    return false;
+                }
+            },
+
             abortMarkings: () => {
                 SimCursor._markGen = (SimCursor._markGen || 0) + 1;
                 if (SimCursor._markTimer) { clearTimeout(SimCursor._markTimer); SimCursor._markTimer = 0; }
                 const mk = SimCursor._activeMark;
-                if (!mk) return;
+                if (!mk) return false;
                 mk.aborted = true;
                 SimCursor._activeMark = null;
                 const el = state.ui?.simCursor;
                 if (el) el.classList.remove("marking");
-                if (mk.pressed && mk.boardEl) {
+                const wasPressed = Boolean(mk.pressed && mk.boardEl);
+                if (wasPressed) {
                     mk.pressed = false;
                     const livePt = SimCursor.getLivePt(mk.boardEl);
                     const relPt = mk.isArrow ? livePt : (mk.fromPt || livePt);
@@ -847,6 +859,7 @@
                 RT.syntheticRightDrag = false;
                 SimCursor._removeContextMenuBlocker();
                 SimCursor.active = false;
+                return wasPressed;
             },
 
             clearThinkMarkings: (boardEl = null, opts = {}) => {
@@ -873,7 +886,8 @@
                     return;
                 }
                 // On Lichess, left-clicking an empty square safely dismisses user right-click shapes without leaving a selection.
-                if (opts?.skipDomClear) return;
+                // Never emit that left-click while a premove is active/pending or it cancels the premove.
+                if (opts?.skipDomClear || SimCursor._isPremoveBusy(b)) return;
                 try {
                     const hasShapes = b.ownerDocument?.querySelector("svg.cg-shapes g g, svg.cg-shapes line, svg.cg-shapes circle");
                     if (!hasShapes) return;
@@ -1069,15 +1083,37 @@
             },
 
             _getLiveClockProfile: () => {
+                const perf = SimCursor.getPerfProfile();
+                const fallback = { myMs: 60000, isBullet: false, isHyper: false, maxPlanMarks: perf.maxMarkings, skipOppMarks: false, freqMult: 1.0 };
                 try {
                     const g = getActiveGame();
-                    const clk = g ? readRawClocks(g) : null;
-                    if (!clk) return { myMs: 60000, isBullet: false, isHyper: false };
+                    const clk = readRawClocks(g);
+                    if (!clk) return fallback;
                     const myMs = state.playingAs === 2 ? clk.bMs : clk.wMs;
                     const effMs = myMs + (clk.metaIncMs || 0) * 18;
-                    return { myMs, isBullet: effMs < 110000 || myMs < 25000, isHyper: myMs < 12000 };
+                    const isHyper = myMs <= 12000;
+                    const isBullet = effMs < 110000 || myMs <= 25000;
+                    let maxPlanMarks = perf.maxMarkings;
+                    let skipOppMarks = false;
+                    let freqMult = 1.0;
+                    if (myMs <= 6000) {
+                        maxPlanMarks = 0;
+                        skipOppMarks = true;
+                        freqMult = Infinity;
+                    } else if (myMs <= 12000) {
+                        maxPlanMarks = Math.min(perf.maxMarkings, 1);
+                        skipOppMarks = true;
+                        freqMult = 2.2;
+                    } else if (myMs <= 25000) {
+                        maxPlanMarks = Math.min(perf.maxMarkings, 2);
+                        freqMult = 1.8;
+                    } else if (myMs <= 60000 || effMs < 110000) {
+                        maxPlanMarks = Math.min(perf.maxMarkings, perf.tier === "high" ? 4 : 3);
+                        freqMult = 1.45;
+                    }
+                    return { myMs, isBullet, isHyper, maxPlanMarks, skipOppMarks, freqMult };
                 } catch (_) {
-                    return { myMs: 60000, isBullet: false, isHyper: false };
+                    return fallback;
                 }
             },
 
@@ -1105,9 +1141,12 @@
                 const plan = [];
                 const seen = new Set();
                 const cp = SimCursor._getLiveClockProfile();
-                const maxSteps = remMs >= 3600
+                const capMarks = Math.min(perf.maxMarkings, cp.maxPlanMarks ?? perf.maxMarkings);
+                if (capMarks <= 0) return [];
+                const rawSteps = remMs >= 3600
                     ? perf.maxMarkings
-                    : (remMs >= 1900 ? Math.min(perf.maxMarkings, Math.max(4, perf.maxMarkings - 2)) : (remMs >= 900 ? Math.min(perf.maxMarkings, 4) : (cp.isBullet ? 3 : 2)));
+                    : (remMs >= 1900 ? Math.min(perf.maxMarkings, Math.max(4, perf.maxMarkings - 2)) : (remMs >= 900 ? Math.min(perf.maxMarkings, 4) : 2));
+                const maxSteps = Math.min(capMarks, rawSteps);
                 const fast = cp.isBullet || remMs < 2500;
                 const pushUnique = (fromSq, toSq, branchBreak = false) => {
                     if (!fromSq || !toSq || fromSq.length !== 2 || toSq.length !== 2) return false;
@@ -1321,10 +1360,12 @@
 
             _buildOppMarkingPlan: (cleanFen) => {
                 const perf = SimCursor.getPerfProfile();
-                if (perf.maxMarkings <= 0 || !cleanFen) return [];
+                const cp = SimCursor._getLiveClockProfile();
+                if (perf.maxMarkings <= 0 || !cleanFen || cp.skipOppMarks || cp.maxPlanMarks <= 0) return [];
                 const plan = [];
                 const seen = new Set();
-                const maxSteps = Math.min(perf.maxMarkings, perf.tier === "high" ? (5 + Math.floor(Math.random() * 6)) : (3 + Math.floor(Math.random() * 4)));
+                const baseOppSteps = perf.tier === "high" ? (5 + Math.floor(Math.random() * 6)) : (3 + Math.floor(Math.random() * 4));
+                const maxSteps = Math.min(perf.maxMarkings, cp.maxPlanMarks, baseOppSteps);
                 const pushUnique = (fromSq, toSq, branchBreak = false) => {
                     if (!fromSq || !toSq || fromSq.length !== 2 || toSq.length !== 2) return false;
                     const k = `${fromSq}>${toSq}`;
@@ -1498,7 +1539,7 @@
                 const mkGen = (SimCursor._markGen = (SimCursor._markGen || 0) + 1);
 
                 if (clearFirst && state._simThinkingMarked) {
-                    const safeToClearCg = !SimCursor.dragging && !state._hoverState && !state._premoveState;
+                    const safeToClearCg = !SimCursor.dragging && !state._hoverState && !SimCursor._isPremoveBusy(boardEl);
                     SimCursor.clearThinkMarkings(boardEl, { skipDomClear: isCgSite() && !safeToClearCg });
                 }
 
@@ -1510,7 +1551,7 @@
                     }
                 };
                 const shouldStopNow = () => {
-                    if (state._playMoveInFlight) return true;
+                    if (state._playMoveInFlight || SimCursor._isPremoveBusy(boardEl)) return true;
                     if (!allowDuringOpp) return Boolean(stopAtMs && performance.now() > stopAtMs);
                     // Allow opponent-turn calculations to carry smoothly into our turn until a move is actually ready to fire.
                     return Boolean(isUserTurn(getActiveGame()) && state.currentBestMove && state.moveTargetTime && performance.now() >= state.moveTargetTime - 150);
@@ -1651,51 +1692,53 @@
                 if (state._panelResizeActive || !settings.simThinkMarkings || !isSimMouseOn() || isPuzzlePage() || document.hidden) return;
                 if (SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState) return;
                 const cp = SimCursor._getLiveClockProfile();
-                if (cp.myMs <= 2200 || remMs < 260) return;
+                if (cp.myMs <= 6000 || cp.maxPlanMarks <= 0 || remMs < (cp.isBullet ? 450 : 260)) return;
                 const boardEl = getActiveBoardEl();
-                if (!boardEl || !bestMove || bestMove.length < 4) return;
+                if (!boardEl || !bestMove || bestMove.length < 4 || SimCursor._isPremoveBusy(boardEl)) return;
                 const plan = SimCursor._buildMarkingPlan(bestMove, candidates, remMs);
                 if (!plan.length) return;
 
                 const fenNow = state.lastSentFEN || state.lastSeenFEN || "";
                 const perf = SimCursor.getPerfProfile();
-                const clutterLim = perf.tier === "high" ? 9 : 5;
+                const clutterLim = Math.max(2, Math.min(perf.tier === "high" ? 9 : 5, cp.maxPlanMarks + 1));
                 const shouldClear = fenNow === SimCursor._drawnMarksFen && (SimCursor._drawnMarksCount || 0) >= clutterLim;
                 SimCursor._drawnMarksFen = fenNow;
-                SimCursor._nextMarkAt = performance.now() + (cp.isBullet
-                    ? (perf.tier === "high" ? (380 + Math.random() * 370) : (550 + Math.random() * 400))
-                    : (perf.tier === "high" ? (1500 + Math.random() * 1300) : (2100 + Math.random() * 1300)));
+                const mult = Number.isFinite(cp.freqMult) ? cp.freqMult : 2.5;
+                const baseCd = perf.tier === "high" ? 1500 : 2100;
+                const spanCd = perf.tier === "high" ? 1300 : 1300;
+                SimCursor._nextMarkAt = performance.now() + (baseCd + Math.random() * spanCd) * mult;
                 SimCursor._executeMarkingPlan(boardEl, plan, {
                     allowDuringOpp: false,
                     clearFirst: shouldClear,
-                    stopAtMs: (state.moveTargetTime || (performance.now() + remMs)) - (cp.isBullet ? 130 : 260)
+                    stopAtMs: (state.moveTargetTime || (performance.now() + remMs)) - (cp.isBullet ? 220 : 260)
                 });
             },
 
             drawOppThinkMarking: (cleanFen) => {
                 if (state._panelResizeActive || !settings.simThinkMarkings || !isSimMouseOn() || isPuzzlePage() || document.hidden) return;
-                if (SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState || state._premoveState) return;
+                if (SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState) return;
                 const cp = SimCursor._getLiveClockProfile();
-                if (cp.myMs <= 2200) return;
+                if (cp.myMs <= 6000 || cp.skipOppMarks || cp.maxPlanMarks <= 0) return;
                 const boardEl = getActiveBoardEl();
-                if (!boardEl || !cleanFen) return;
+                if (!boardEl || !cleanFen || SimCursor._isPremoveBusy(boardEl)) return;
                 const perf = SimCursor.getPerfProfile();
                 if (perf.maxMarkings <= 0) return;
 
-                const clutterLim = perf.tier === "high" ? 10 : 6;
+                const mult = Number.isFinite(cp.freqMult) ? cp.freqMult : 2.5;
+                const clutterLim = Math.max(2, Math.min(perf.tier === "high" ? 10 : 6, cp.maxPlanMarks + 1));
                 if (state._simThinkingMarked && (SimCursor._drawnMarksCount || 0) >= clutterLim && Math.random() < 0.55) {
-                    const safeClear = !SimCursor.dragging && !state._hoverState && !state._premoveState;
+                    const safeClear = !SimCursor.dragging && !state._hoverState && !SimCursor._isPremoveBusy(boardEl);
                     SimCursor.clearThinkMarkings(boardEl, { skipDomClear: isCgSite() && !safeClear });
-                    SimCursor._nextOppMarkAt = performance.now() + (cp.isBullet ? (280 + Math.random() * 300) : (950 + Math.random() * 850));
+                    SimCursor._nextOppMarkAt = performance.now() + (950 + Math.random() * 850) * mult;
                     return;
                 }
                 const plan = SimCursor._buildOppMarkingPlan(cleanFen);
                 if (!plan.length) {
-                    SimCursor._nextOppMarkAt = performance.now() + (cp.isBullet ? 420 : 1400);
+                    SimCursor._nextOppMarkAt = performance.now() + 1400 * mult;
                     return;
                 }
-                const gapBase = cp.isBullet ? (perf.tier === "high" ? 340 : 520) : (perf.tier === "high" ? 1400 : 2000);
-                const gapSpan = cp.isBullet ? (perf.tier === "high" ? 420 : 540) : (perf.tier === "high" ? 1500 : 1800);
+                const gapBase = (perf.tier === "high" ? 1400 : 2000) * mult;
+                const gapSpan = (perf.tier === "high" ? 1500 : 1800) * mult;
                 SimCursor._nextOppMarkAt = performance.now() + gapBase + Math.random() * gapSpan;
                 SimCursor._executeMarkingPlan(boardEl, plan, {
                     allowDuringOpp: true,
@@ -3224,178 +3267,249 @@
 
 
 
-        function pickFocusMove(bestMove, mpv, fen) {
-            const focus = settings.engineFocus || "balanced";
-            const insufMode = Boolean(settings.playInsufficientDraw && (state.searchTrace?.isScramble || (mpv?.[1]?.cpMover ?? 0) <= -150));
-            if (isHumanModeActive() || (focus === "balanced" && !insufMode)) return mpv?.[1] || { move: bestMove };
-            const pv1 = mpv?.[1];
-            if (!pv1 || !pv1.move) return { move: bestMove };
-            if (pv1.type === "mate" && pv1.rawVal > 0 && pv1.rawVal <= 4) return pv1;
-
-            const side = (fen?.split(" ")[1] || "w");
-            const b64 = fenToBoard64(fen);
-            if (!b64) return pv1;
-
-            let maxDrop = focus === "custom"
-                ? Math.min(100, Math.max(10, Number(settings.focusTolerance) || 35))
-                : ((focus === "tal" || focus === "brilliant") ? 85
-                    : (focus === "gambit" ? 75
-                    : (focus === "traps" ? 80
-                    : (focus === "conversion" ? (pv1.cpMover >= 250 ? 75 : 50)
-                    : (focus === "aggressive" ? 60 : 55)))));
-            if (insufMode) maxDrop = Math.max(maxDrop, pv1.cpMover <= -150 ? 120 : 90);
-            const cands = [1, 2, 3, 4, 5].map(i => mpv?.[i]).filter(p =>
-                p && p.move &&
-                (pv1.cpMover - p.cpMover) <= maxDrop &&
-                !(p.type === "mate" && p.rawVal < 0) &&
-                !(pv1.cpMover >= 180 && p.cpMover < 90)
-            );
-            if (cands.length <= 1) return pv1;
-
-            const geom = analyzeBoardGeometry(b64, side);
-            const fParts = (fen || "").split(" ");
-            const ply = ((parseInt(fParts[5], 10) || 1) - 1) * 2 + (side === "b" ? 1 : 0);
+        function scoreFocusCandidate(uci, b64, side, ply, focus, geom, oppLastTo = null) {
             const pValMap = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
             const isWhite = (side === "w");
             const kChar = isWhite ? "K" : "k";
+            const feat = analyzeMoveFeatures(uci, b64, side, oppLastTo);
+            const next = b64.slice();
+            const ff = uci.charCodeAt(0) - 97, fr = 8 - parseInt(uci[1], 10);
+            const tf = uci.charCodeAt(2) - 97, tr = 8 - parseInt(uci[3], 10);
+            const fi = fr * 8 + ff, ti = tr * 8 + tf;
+            const raw = next[fi];
+            if (raw.toLowerCase() === "p" && ff !== tf && next[ti] === ".") next[fr * 8 + tf] = ".";
+            next[ti] = uci.length > 4 ? (isWhite ? uci[4].toUpperCase() : uci[4].toLowerCase()) : raw;
+            next[fi] = ".";
+            if (raw.toLowerCase() === "k" && Math.abs(tf - ff) === 2) {
+                if (ti === 62) { next[61] = next[63]; next[63] = "."; }
+                else if (ti === 58) { next[59] = next[56]; next[56] = "."; }
+                else if (ti === 6)  { next[5]  = next[7];  next[7]  = "."; }
+                else if (ti === 2)  { next[3]  = next[0];  next[0]  = "."; }
+            }
+
+            const kingExposure = (board, kCh, enemyW) => {
+                const kIdx = board.indexOf(kCh);
+                if (kIdx < 0) return 0;
+                const kr = Math.floor(kIdx / 8), kf = kIdx % 8;
+                let exp = 0;
+                for (let dr = -1; dr <= 1; dr++) for (let df = -1; df <= 1; df++) {
+                    const rr = kr + dr, f2 = kf + df;
+                    if (rr >= 0 && rr <= 7 && f2 >= 0 && f2 <= 7 && isAttackedBy(board, rr * 8 + f2, enemyW)) exp++;
+                }
+                return exp;
+            };
+
+            const isCastling = (feat.piece === "k" && Math.abs(tf - ff) === 2);
+            const isForward = isWhite ? (tr < fr) : (tr > fr);
+            const escapesAttack = (feat.piece !== "k" && seeCapture(b64, fi, !isWhite) > 0 && seeCapture(next, ti, !isWhite) === 0);
+            const kingExpDelta = geom.myKingExposed - kingExposure(next, kChar, !isWhite);
+            const oppKingExpAfter = kingExposure(next, isWhite ? "k" : "K", isWhite);
+
+            let newThreatsVal = 0, newThreatsCount = 0;
+            const atkSqs = getAttackedSquares(next, ti);
+            for (const sq of atkSqs) {
+                const idx = (8 - parseInt(sq[1], 10)) * 8 + (sq.charCodeAt(0) - 97);
+                const targetCh = next[idx];
+                if (targetCh === ".") continue;
+                const isEnemy = isWhite ? (targetCh === targetCh.toLowerCase()) : (targetCh === targetCh.toUpperCase());
+                if (isEnemy) {
+                    const tv = pValMap[targetCh.toLowerCase()] || 0;
+                    if (tv > (pValMap[feat.piece] || 0) || !isAttackedBy(next, idx, !isWhite)) {
+                        newThreatsVal = Math.max(newThreatsVal, tv);
+                        newThreatsCount++;
+                    }
+                }
+            }
+
+            const destLoss = (feat.piece !== "p" && feat.piece !== "k" && !feat.isQueenTrade)
+                ? Math.max(0, seeCapture(next, ti, !isWhite) - (feat.capVal || 0))
+                : 0;
+            let indirectSacVal = 0, hangingPiecesCount = 0, totalSacVal = destLoss;
+            for (let idx = 0; idx < 64; idx++) {
+                if (idx === ti) continue;
+                const ch = next[idx];
+                if (ch === ".") continue;
+                const mine = isWhite ? ch === ch.toUpperCase() : ch === ch.toLowerCase();
+                if (!mine) continue;
+                const pv = pValMap[ch.toLowerCase()] || 0;
+                if (pv < 1) continue;
+                const afterSee = seeCapture(next, idx, !isWhite);
+                if (afterSee >= 1) {
+                    hangingPiecesCount++;
+                    const beforeSee = b64[idx] === ch ? seeCapture(b64, idx, !isWhite) : 0;
+                    if (afterSee > beforeSee) {
+                        indirectSacVal = Math.max(indirectSacVal, afterSee);
+                        totalSacVal += Math.min(9, afterSee);
+                    }
+                }
+            }
+
+            let tensionPairsAfter = 0;
+            let hasBothQueens = false, seenWQ = false, seenBQ = false;
+            for (let idx = 0; idx < 64; idx++) {
+                const c = next[idx];
+                if (c === ".") continue;
+                if (c === "Q") seenWQ = true;
+                if (c === "q") seenBQ = true;
+                if (c.toLowerCase() === "k") continue;
+                const mine = isWhite ? c === c.toUpperCase() : c === c.toLowerCase();
+                if (mine ? isAttackedBy(next, idx, !isWhite) : isAttackedBy(next, idx, isWhite)) {
+                    tensionPairsAfter++;
+                }
+            }
+            hasBothQueens = seenWQ && seenBQ;
 
             let atkW = 0, safW = 0, simW = 0;
-            if (focus === "aggressive")      { atkW = 1.50; safW = -0.15; simW = -0.45; }
-            else if (focus === "tal")        { atkW = 1.70; safW = -0.35; simW = -0.90; }
-            else if (focus === "brilliant")  { atkW = 1.20; safW = -0.15; simW = -0.60; }
-            else if (focus === "gambit")     { atkW = 1.60; safW = -0.35; simW = -0.85; }
-            else if (focus === "traps")      { atkW = 1.45; safW = -0.25; simW = -0.80; }
-            else if (focus === "initiative") { atkW = 1.25; safW = -0.10; simW = -0.65; }
-            else if (focus === "safety")     { safW = 1.65; atkW = -0.30; simW =  0.55; }
-            else if (focus === "conversion") { simW = 1.75; safW =  0.75; atkW = -0.25; }
+            if (focus === "aggressive")          { atkW = 1.50; safW = -0.15; simW = -0.45; }
+            else if (focus === "tal")            { atkW = 1.70; safW = -0.35; simW = -0.90; }
+            else if (focus === "brilliant")      { atkW = 1.20; safW = -0.15; simW = -0.60; }
+            else if (focus === "hyper_brilliant"){ atkW = 1.95; safW = -0.55; simW = -1.65; }
+            else if (focus === "gambit")         { atkW = 1.60; safW = -0.35; simW = -0.85; }
+            else if (focus === "traps")          { atkW = 1.45; safW = -0.25; simW = -0.80; }
+            else if (focus === "initiative")     { atkW = 1.25; safW = -0.10; simW = -0.65; }
+            else if (focus === "safety")         { safW = 1.65; atkW = -0.30; simW =  0.55; }
+            else if (focus === "conversion")     { simW = 1.75; safW =  0.75; atkW = -0.25; }
             else if (focus === "custom") {
                 atkW = ((Number(settings.focusAttack) ?? 50) - 50) / 22;
                 safW = ((Number(settings.focusSafety) ?? 50) - 50) / 22;
                 simW = ((Number(settings.focusSimplify) ?? 50) - 50) / 22;
             }
 
-            const simMove64 = (uci) => {
-                const next = b64.slice();
-                const ff = uci.charCodeAt(0) - 97, fr = 8 - parseInt(uci[1], 10);
-                const tf = uci.charCodeAt(2) - 97, tr = 8 - parseInt(uci[3], 10);
-                const fi = fr * 8 + ff, ti = tr * 8 + tf;
-                const raw = next[fi];
-                if (raw.toLowerCase() === "p" && ff !== tf && next[ti] === ".") next[fr * 8 + tf] = ".";
-                next[ti] = uci.length > 4 ? (isWhite ? uci[4].toUpperCase() : uci[4].toLowerCase()) : raw;
-                next[fi] = ".";
-                if (raw.toLowerCase() === "k" && Math.abs(tf - ff) === 2) {
-                    if (ti === 62) { next[61] = next[63]; next[63] = "."; }
-                    else if (ti === 58) { next[59] = next[56]; next[56] = "."; }
-                    else if (ti === 6)  { next[5]  = next[7];  next[7]  = "."; }
-                    else if (ti === 2)  { next[3]  = next[0];  next[0]  = "."; }
-                }
-                return { next, fi, ti, ff, tf, fr, tr };
-            };
+            let atkPart = 0;
+            if (feat.givesCheck) atkPart += (focus === "gambit" || focus === "hyper_brilliant" ? 30 : 24);
+            if (feat.isSacrifice && feat.piece !== "p") atkPart += (focus === "gambit" || focus === "hyper_brilliant" ? 72 : 26);
+            else if (feat.isSacrifice && feat.piece === "p") atkPart += (focus === "gambit" || focus === "hyper_brilliant" ? 46 : 14);
+            if (indirectSacVal >= 3) atkPart += (focus === "gambit" || focus === "hyper_brilliant" ? 66 : 22);
+            else if (indirectSacVal >= 1) atkPart += (focus === "gambit" || focus === "hyper_brilliant" ? 40 : 12);
+            if (focus === "gambit" && ply <= 12 && feat.piece === "p" && !feat.isCapture && tf >= 1 && tf <= 5) atkPart += 14;
+            if (feat.nearEnemyKing) atkPart += 20;
+            if (newThreatsVal >= 3) atkPart += 18;
+            else if (newThreatsVal >= 1) atkPart += 8;
+            if (feat.isCapture && !feat.isQueenTrade) atkPart += 12;
+            if (isForward && feat.piece !== "k") atkPart += 8;
+            if (feat.isEndgamePawnPush || feat.score >= 16) atkPart += 8;
 
-            const kingExposure = (board) => {
-                const kIdx = board.indexOf(kChar);
-                if (kIdx < 0) return 0;
-                const kr = Math.floor(kIdx / 8), kf = kIdx % 8;
-                let exp = 0;
-                for (let dr = -1; dr <= 1; dr++) for (let df = -1; df <= 1; df++) {
-                    const rr = kr + dr, ff = kf + df;
-                    if (rr >= 0 && rr <= 7 && ff >= 0 && ff <= 7 && isAttackedBy(board, rr * 8 + ff, !isWhite)) exp++;
-                }
-                return exp;
-            };
+            let safPart = 0;
+            if (isCastling) safPart += 42;
+            if (kingExpDelta > 0) safPart += kingExpDelta * 18;
+            if (escapesAttack) safPart += 28;
+            if (feat.isRetreat) safPart += 16;
+            if (feat.isQueenTrade && geom.myKingExposed >= 2) safPart += 22;
+            if (feat.isSacrifice || indirectSacVal >= 2) safPart -= 28;
+            if (feat.isWeirdRookLift) safPart -= 18;
+            if (feat.piece === "p" && feat.score < 0) safPart -= 20;
 
-            const lossWeight = focus === "gambit" ? 0.34
+            let simPart = 0;
+            if (feat.isQueenTrade) simPart += 40;
+            else if (feat.isCapture && feat.capVal >= 3) simPart += 26;
+            else if (feat.isCapture) simPart += 16;
+            if (feat.isEndgamePawnPush || feat.isKingActiveEnd) simPart += 20;
+            if (feat.isSacrifice || indirectSacVal >= 2) simPart -= 20;
+
+            let hyperBonus = 0;
+            if (focus === "hyper_brilliant") {
+                // Reward maximum mutual tension, multi-piece sacs, quiet intermezzos, king danger & queen retention.
+                hyperBonus += totalSacVal * 34;
+                if (!feat.isRecapture && (destLoss >= 1 || indirectSacVal >= 1)) hyperBonus += 140;
+                if (!feat.isCapture && !feat.givesCheck && (destLoss >= 2 || indirectSacVal >= 2)) hyperBonus += 95;
+                hyperBonus += tensionPairsAfter * 14;
+                hyperBonus += hangingPiecesCount * 22;
+                hyperBonus += Math.max(0, newThreatsCount - 1) * 28;
+                hyperBonus += oppKingExpAfter * 12;
+                if (hasBothQueens) hyperBonus += 45;
+                if (feat.isQueenTrade) hyperBonus -= 220;
+                else if (feat.isCapture && feat.capVal >= 3 && destLoss === 0 && indirectSacVal === 0) hyperBonus -= 55;
+                if (feat.isRetreat && indirectSacVal === 0) hyperBonus -= 40;
+            }
+
+            return {
+                feat, next, ti, destLoss, indirectSacVal, totalSacVal, hangingPiecesCount, tensionPairsAfter,
+                fScore: atkW * atkPart + safW * safPart + simW * simPart + hyperBonus,
+                isSacOrChaos: Boolean(destLoss >= 1 || indirectSacVal >= 1 || feat.isSacrifice || feat.givesCheck || feat.nearEnemyKing)
+            };
+        }
+
+        function pickFocusMove(bestMove, mpv, fen) {
+            const focus = settings.engineFocus || "balanced";
+            const insufMode = Boolean(settings.playInsufficientDraw && (state.searchTrace?.isScramble || (mpv?.[1]?.cpMover ?? 0) <= -150));
+            if (isHumanModeActive() || (focus === "balanced" && !insufMode)) return mpv?.[1] || { move: bestMove };
+            const pv1 = mpv?.[1];
+            if (!pv1 || !pv1.move) return { move: bestMove };
+            const isHyper = focus === "hyper_brilliant";
+            if (!isHyper && pv1.type === "mate" && pv1.rawVal > 0 && pv1.rawVal <= 4) return pv1;
+
+            const side = (fen?.split(" ")[1] || "w");
+            const b64 = fenToBoard64(fen);
+            if (!b64) return pv1;
+
+            let maxDrop;
+            if (isHyper) {
+                if (pv1.type === "mate" && pv1.rawVal > 0) maxDrop = 29000;
+                else if (pv1.cpMover >= 220) maxDrop = Math.max(180, pv1.cpMover - 180);
+                else if (pv1.cpMover >= 70) maxDrop = Math.max(90, pv1.cpMover - 45);
+                else maxDrop = 140;
+            } else {
+                maxDrop = focus === "custom"
+                    ? Math.min(100, Math.max(10, Number(settings.focusTolerance) || 35))
+                    : ((focus === "tal" || focus === "brilliant") ? 85
+                        : (focus === "gambit" ? 75
+                        : (focus === "traps" ? 80
+                        : (focus === "conversion" ? (pv1.cpMover >= 250 ? 75 : 50)
+                        : (focus === "aggressive" ? 60 : 55)))));
+            }
+            if (insufMode) maxDrop = Math.max(maxDrop, pv1.cpMover <= -150 ? 120 : 90);
+
+            const maxPvIdx = isHyper ? 7 : 5;
+            const cands = [];
+            for (let i = 1; i <= maxPvIdx; i++) {
+                const p = mpv?.[i];
+                if (!p || !p.move) continue;
+                if (p.type === "mate" && p.rawVal < 0) continue;
+                if (isHyper) {
+                    // Strictly enforce "still winning" when pv1 is winning / mating.
+                    if (pv1.type === "mate" && pv1.rawVal > 0) {
+                        if (!((p.type === "mate" && p.rawVal > 0) || p.cpMover >= 450)) continue;
+                    } else if (pv1.cpMover >= 220) {
+                        if (p.cpMover < 180) continue;
+                    } else if (pv1.cpMover >= 70) {
+                        if (p.cpMover < 45) continue;
+                    } else if ((pv1.cpMover - p.cpMover) > maxDrop || p.cpMover < -80) {
+                        continue;
+                    }
+                } else {
+                    if ((pv1.cpMover - p.cpMover) > maxDrop) continue;
+                    if (pv1.cpMover >= 180 && p.cpMover < 90) continue;
+                }
+                cands.push(p);
+            }
+            if (cands.length <= 1) return pv1;
+
+            const geom = analyzeBoardGeometry(b64, side);
+            const fParts = (fen || "").split(" ");
+            const ply = ((parseInt(fParts[5], 10) || 1) - 1) * 2 + (side === "b" ? 1 : 0);
+            const isWhite = (side === "w");
+            const lossWeight = isHyper ? 0.06
+                : (focus === "gambit" ? 0.34
                 : (focus === "traps" || focus === "conversion" ? 0.42
-                : (focus === "aggressive" || focus === "custom" ? 0.44 : 0.46));
+                : (focus === "aggressive" || focus === "custom" ? 0.44 : 0.46)));
 
             let bestCand = pv1, bestScore = -1e9;
             for (const p of cands) {
-                const feat = analyzeMoveFeatures(p.move, b64, side, state.oppLastTo);
+                const sc = scoreFocusCandidate(p.move, b64, side, ply, focus, geom, state.oppLastTo);
                 const cpLoss = Math.max(0, pv1.cpMover - p.cpMover);
-                const { next, fi, ti, ff, tf, fr, tr } = simMove64(p.move);
-                const isCastling = (feat.piece === "k" && Math.abs(tf - ff) === 2);
-                const isForward = isWhite ? (tr < fr) : (tr > fr);
-                const escapesAttack = (feat.piece !== "k" && seeCapture(b64, fi, !isWhite) > 0 && seeCapture(next, ti, !isWhite) === 0);
-                const kingExpDelta = geom.myKingExposed - kingExposure(next);
-
-                let newThreatsVal = 0;
-                const atkSqs = getAttackedSquares(next, ti);
-                for (const sq of atkSqs) {
-                    const idx = (8 - parseInt(sq[1], 10)) * 8 + (sq.charCodeAt(0) - 97);
-                    const targetCh = next[idx];
-                    if (targetCh === ".") continue;
-                    const isEnemy = isWhite ? (targetCh === targetCh.toLowerCase()) : (targetCh === targetCh.toUpperCase());
-                    if (isEnemy) {
-                        const tv = pValMap[targetCh.toLowerCase()] || 0;
-                        if (tv > (pValMap[feat.piece] || 0) || !isAttackedBy(next, idx, !isWhite)) {
-                            newThreatsVal = Math.max(newThreatsVal, tv);
-                        }
-                    }
-                }
-
-                let indirectSacVal = 0;
-                for (let idx = 0; idx < 64; idx++) {
-                    if (idx === ti) continue;
-                    const ch = next[idx];
-                    if (ch === ".") continue;
-                    const mine = isWhite ? ch === ch.toUpperCase() : ch === ch.toLowerCase();
-                    if (!mine) continue;
-                    const pv = pValMap[ch.toLowerCase()] || 0;
-                    if (pv < 1) continue;
-                    const afterSee = seeCapture(next, idx, !isWhite);
-                    if (afterSee >= 1) {
-                        const beforeSee = b64[idx] === ch ? seeCapture(b64, idx, !isWhite) : 0;
-                        if (afterSee > beforeSee) indirectSacVal = Math.max(indirectSacVal, afterSee);
-                    }
-                }
-
-                let atkPart = 0;
-                if (feat.givesCheck) atkPart += (focus === "gambit" ? 28 : 24);
-                if (feat.isSacrifice && feat.piece !== "p") atkPart += (focus === "gambit" ? 68 : 26);
-                else if (feat.isSacrifice && feat.piece === "p") atkPart += (focus === "gambit" ? 44 : 14);
-                if (indirectSacVal >= 3) atkPart += (focus === "gambit" ? 62 : 22);
-                else if (indirectSacVal >= 1) atkPart += (focus === "gambit" ? 38 : 12);
-                if (focus === "gambit" && ply <= 12 && feat.piece === "p" && !feat.isCapture && tf >= 1 && tf <= 5) atkPart += 14;
-                if (feat.nearEnemyKing) atkPart += 20;
-                if (newThreatsVal >= 3) atkPart += 18;
-                else if (newThreatsVal >= 1) atkPart += 8;
-                if (feat.isCapture && !feat.isQueenTrade) atkPart += 12;
-                if (isForward && feat.piece !== "k") atkPart += 8;
-                if (feat.isEndgamePawnPush || feat.score >= 16) atkPart += 8;
-
-                let safPart = 0;
-                if (isCastling) safPart += 42;
-                if (kingExpDelta > 0) safPart += kingExpDelta * 18;
-                if (escapesAttack) safPart += 28;
-                if (feat.isRetreat) safPart += 16;
-                if (feat.isQueenTrade && geom.myKingExposed >= 2) safPart += 22;
-                if (feat.isSacrifice || indirectSacVal >= 2) safPart -= 28;
-                if (feat.isWeirdRookLift) safPart -= 18;
-                if (feat.piece === "p" && feat.score < 0) safPart -= 20;
-
-                let simPart = 0;
-                if (feat.isQueenTrade) simPart += 40;
-                else if (feat.isCapture && feat.capVal >= 3) simPart += 26;
-                else if (feat.isCapture) simPart += 16;
-                if (feat.isEndgamePawnPush || feat.isKingActiveEnd) simPart += 20;
-                if (feat.repCount >= 2 && pv1.cpMover >= -60) simPart -= 500;
-                else if (feat.repCount === 1 && pv1.cpMover >= -40) simPart -= 55;
-                if (feat.isSacrifice || indirectSacVal >= 2) simPart -= 20;
-
                 let extraFocus = 0;
-                if (focus === "brilliant" && !feat.isRecapture && p.cpMover >= -50) {
-                    const destLoss = (feat.piece !== "p" && feat.piece !== "k" && !feat.isQueenTrade)
-                        ? Math.max(0, seeCapture(next, ti, !isWhite) - (feat.capVal || 0))
-                        : 0;
-                    if (destLoss >= 1 || indirectSacVal >= 2) extraFocus += 120;
+                if (sc.feat.repCount >= 2 && pv1.cpMover >= -60) extraFocus -= 500;
+                else if (sc.feat.repCount === 1 && pv1.cpMover >= -40) extraFocus -= 55;
+                if (focus === "brilliant" && !sc.feat.isRecapture && p.cpMover >= -50) {
+                    if (sc.destLoss >= 1 || sc.indirectSacVal >= 2) extraFocus += 120;
                 }
                 if (insufMode) {
-                    const oppCapCh = b64[ti];
+                    const oppCapCh = b64[sc.ti];
                     if (oppCapCh !== "." && oppCapCh.toLowerCase() === "p") extraFocus += 55;
-                    else if (feat.isCapture) extraFocus += 42;
+                    else if (sc.feat.isCapture) extraFocus += 42;
                     let ePawns = 0, eMaj = 0;
                     for (let k = 0; k < 64; k++) {
-                        const ch = next[k];
+                        const ch = sc.next[k];
                         if (ch === "." || ch.toLowerCase() === "k") continue;
                         const isEnemy = isWhite ? ch === ch.toLowerCase() : ch === ch.toUpperCase();
                         if (!isEnemy) continue;
@@ -3404,11 +3518,86 @@
                     }
                     if (ePawns === 0 && eMaj <= 1) extraFocus += 80;
                 }
-
-                const fScore = atkW * atkPart + safW * safPart + simW * simPart + extraFocus;
-                const util = fScore - cpLoss * lossWeight;
+                const util = sc.fScore + extraFocus - cpLoss * lossWeight;
                 if (util > bestScore) { bestScore = util; bestCand = p; }
             }
+            return bestCand;
+        }
+
+        function pickMaiaFocusMove(cands, fen, focusOverride = null, evalMap = null) {
+            if (!Array.isArray(cands) || !cands.length || !fen) return null;
+            const focus = focusOverride || settings.maiaFocus || "balanced";
+            const sorted = cands.filter(c => c?.uci).slice().sort((a, b) => (b.probability || 0) - (a.probability || 0));
+            if (!sorted.length) return null;
+            if (focus === "balanced") return sorted[0];
+            const b64 = fenToBoard64(fen);
+            if (!b64) return sorted[0];
+            const fParts = String(fen).split(" ");
+            const side = fParts[1] || "w";
+            const ply = ((parseInt(fParts[5], 10) || 1) - 1) * 2 + (side === "b" ? 1 : 0);
+            const geom = analyzeBoardGeometry(b64, side);
+            const isHyper = focus === "hyper_brilliant";
+            const maxPool = isHyper ? 20 : 10;
+
+            // For Hyper-Brilliancy, gather top likely moves AND top sacrificial/complex moves so rare sacrifices aren't missed.
+            let pool;
+            if (isHyper && sorted.length > maxPool) {
+                const seen = new Set();
+                const topProb = sorted.slice(0, 10);
+                const byChaos = sorted
+                    .map(c => ({ c, sc: scoreFocusCandidate(c.uci, b64, side, ply, focus, geom, state.oppLastTo) }))
+                    .sort((a, b) => b.sc.fScore - a.sc.fScore)
+                    .slice(0, 10)
+                    .map(x => x.c);
+                pool = [];
+                for (const c of [...topProb, ...byChaos]) {
+                    if (!seen.has(c.uci)) { seen.add(c.uci); pool.push(c); }
+                }
+            } else {
+                pool = sorted.slice(0, maxPool);
+            }
+
+            const baseEval = evalMap ? evalMap.get(sorted[0].uci) : null;
+            const baseWin = baseEval
+                ? (baseEval.type === "mate" && baseEval.rawVal > 0 ? 30000 : baseEval.cpMover)
+                : (typeof sorted[0]?.wdl?.win === "number" ? (sorted[0].wdl.win + 0.5 * (sorted[0].wdl.draw || 0)) * 100 : null);
+            const probWeight = isHyper ? 18 : (focus === "tal" || focus === "brilliant" || focus === "gambit" ? 65 : 95);
+
+            let bestCand = sorted[0], bestUtil = -1e9;
+            let foundAnyVerified = false;
+            for (const c of pool) {
+                const sc = scoreFocusCandidate(c.uci, b64, side, ply, focus, geom, state.oppLastTo);
+                const ev = evalMap ? evalMap.get(c.uci) : null;
+                if (ev) {
+                    if (ev.type === "mate" && ev.rawVal < 0) continue;
+                    if (isHyper && baseEval) {
+                        if (baseEval.type === "mate" && baseEval.rawVal > 0) {
+                            if (!((ev.type === "mate" && ev.rawVal > 0) || ev.cpMover >= 450)) continue;
+                        } else if (baseEval.cpMover >= 220) {
+                            if (ev.cpMover < 180) continue;
+                        } else if (baseEval.cpMover >= 70) {
+                            if (ev.cpMover < 45) continue;
+                        } else if (ev.cpMover < -80 || (baseEval.cpMover - ev.cpMover) > 140) {
+                            continue;
+                        }
+                    }
+                    foundAnyVerified = true;
+                } else if (isHyper && typeof c.wdl?.win === "number" && baseWin !== null && !evalMap) {
+                    const cWinPct = (c.wdl.win + 0.5 * (c.wdl.draw || 0)) * 100;
+                    if (baseWin >= 70 && cWinPct < 65) continue;
+                    if (baseWin >= 55 && cWinPct < 52) continue;
+                    if (baseWin - cWinPct > 14) continue;
+                }
+                const probScore = Math.log(Math.max(0.002, c.probability || 0.002)) * (probWeight * 0.28) + (c.probability || 0) * probWeight;
+                let util = sc.fScore + probScore;
+                if (sc.feat.repCount >= 2) util -= 500;
+                if (focus === "brilliant" && !sc.feat.isRecapture && (sc.destLoss >= 1 || sc.indirectSacVal >= 2)) util += 120;
+                if (ev && isHyper && baseEval && baseEval.type !== "mate") {
+                    util -= Math.max(0, baseEval.cpMover - ev.cpMover) * 0.06;
+                }
+                if (util > bestUtil) { bestUtil = util; bestCand = c; }
+            }
+            if (evalMap && isHyper && !foundAnyVerified) return sorted[0];
             return bestCand;
         }
 
@@ -3638,7 +3827,9 @@
             gradeForCandidate,
             getMultiBestCount,
             buildCandidatesFromMultiPV,
+            scoreFocusCandidate,
             pickFocusMove,
+            pickMaiaFocusMove,
             MultiBest
         });
     });
@@ -4060,7 +4251,7 @@
                     max-width: 100% !important;
                     height: var(--sf-cc-eval-h, auto) !important;
                     min-height: 0 !important;
-                    grid-template-columns: [evaluation] 28px [pieces] 0 [board] minmax(0, 1fr) [board-controls] var(--boardControlsWidth, auto) !important;
+                    grid-template-columns: [evaluation] var(--sf-cc-bar-slot, 28px) [pieces] 0 [board] minmax(0, 1fr) [board-controls] var(--boardControlsWidth, auto) !important;
                     grid-template-rows: auto !important;
                     column-gap: 0 !important;
                     align-items: start !important;
@@ -4071,11 +4262,11 @@
                     padding-left: 0 !important;
                     padding-right: 0 !important;
                     box-sizing: border-box !important;
-                    overflow: hidden !important;
+                    overflow: visible !important;
                 }
                 .board-layout-chessboard.sf-cc-eval-host > chess-board,
                 .board-layout-chessboard.sf-cc-eval-host > wc-chess-board,
-                .board-layout-chessboard.sf-cc-eval-host > :not(#custom-eval-wrapper):not(#board-layout-evaluation):not(#board-layout-pieces):not(#board-layout-controls):not(.board-layout-controls) {
+                .board-layout-chessboard.sf-cc-eval-host > :not(#custom-eval-wrapper):not(#board-layout-evaluation):not(#board-layout-pieces):not(#board-layout-controls):not(.board-layout-controls):not(script):not(style):not(template) {
                     grid-column: board !important;
                     grid-row: 1 !important;
                     width: 100% !important;
@@ -4086,7 +4277,57 @@
                     justify-self: start !important;
                     align-self: start !important;
                     min-width: 0 !important;
-                    overflow: hidden !important;
+                    overflow: visible !important;
+                }
+                /* Chess.com Focus / Theatre Mode: size board purely from viewport/player space to prevent blow-up & clipping */
+                body.theatre-mode .board-layout-chessboard.sf-cc-eval-host,
+                body.focus-mode .board-layout-chessboard.sf-cc-eval-host,
+                .board-layout-chessboard.sf-cc-eval-host.sf-cc-theatre {
+                    width: auto !important;
+                    max-width: 100% !important;
+                    height: auto !important;
+                    grid-template-columns: [evaluation] var(--sf-cc-bar-slot, 28px) [pieces] 0 [board] auto [board-controls] var(--boardControlsWidth, auto) !important;
+                    grid-template-rows: minmax(0, 1fr) !important;
+                    justify-content: center !important;
+                    align-items: center !important;
+                    margin-left: auto !important;
+                    margin-right: auto !important;
+                    overflow: visible !important;
+                }
+                body.theatre-mode .board-layout-chessboard.sf-cc-eval-host > chess-board,
+                body.theatre-mode .board-layout-chessboard.sf-cc-eval-host > wc-chess-board,
+                body.focus-mode .board-layout-chessboard.sf-cc-eval-host > chess-board,
+                body.focus-mode .board-layout-chessboard.sf-cc-eval-host > wc-chess-board,
+                .board-layout-chessboard.sf-cc-eval-host.sf-cc-theatre > chess-board,
+                .board-layout-chessboard.sf-cc-eval-host.sf-cc-theatre > wc-chess-board {
+                    width: var(--sf-cc-board-sz, min(100%, calc(100dvh - 150px))) !important;
+                    height: var(--sf-cc-board-sz, min(100%, calc(100dvh - 150px))) !important;
+                    min-width: 0 !important;
+                    min-height: 0 !important;
+                    max-width: 100% !important;
+                    max-height: none !important;
+                    aspect-ratio: 1 / 1 !important;
+                    justify-self: start !important;
+                    align-self: center !important;
+                    overflow: visible !important;
+                }
+                body.theatre-mode .board-layout-chessboard.sf-cc-eval-host > #custom-eval-wrapper,
+                body.focus-mode .board-layout-chessboard.sf-cc-eval-host > #custom-eval-wrapper,
+                .board-layout-chessboard.sf-cc-eval-host.sf-cc-theatre > #custom-eval-wrapper {
+                    height: var(--sf-cc-board-sz, var(--sf-cc-eval-h, 100%)) !important;
+                    align-self: center !important;
+                }
+                body.theatre-mode .board-layout-chessboard.sf-cc-eval-host > #board-layout-controls,
+                body.theatre-mode .board-layout-chessboard.sf-cc-eval-host > .board-layout-controls,
+                body.focus-mode .board-layout-chessboard.sf-cc-eval-host > #board-layout-controls,
+                body.focus-mode .board-layout-chessboard.sf-cc-eval-host > .board-layout-controls,
+                .board-layout-chessboard.sf-cc-eval-host.sf-cc-theatre > #board-layout-controls,
+                .board-layout-chessboard.sf-cc-eval-host.sf-cc-theatre > .board-layout-controls {
+                    grid-column: board-controls !important;
+                    grid-row: 1 !important;
+                    height: var(--sf-cc-board-sz, auto) !important;
+                    max-height: var(--sf-cc-board-sz, none) !important;
+                    align-self: center !important;
                 }
                 /* Hide any native Chess.com evaluation bar so it cannot cover our bar */
                 .board-layout-chessboard.sf-cc-eval-host #board-layout-evaluation,
@@ -4109,6 +4350,8 @@
                 }
                 .board-layout-chessboard.sf-cc-eval-host > #board-layout-controls,
                 .board-layout-chessboard.sf-cc-eval-host > .board-layout-controls {
+                    grid-column: board-controls !important;
+                    grid-row: 1 !important;
                     align-self: start !important;
                     height: var(--sf-cc-eval-h, auto) !important;
                     max-height: var(--sf-cc-eval-h, none) !important;
@@ -4224,7 +4467,7 @@
                 }
                 @media (max-width: 960px) {
                     .board-layout-chessboard.sf-cc-eval-host {
-                        grid-template-columns: [evaluation] 16px [pieces] 0 [board] minmax(0, 1fr) [board-controls] var(--boardControlsWidth, auto) !important;
+                        --sf-cc-bar-slot: 16px;
                     }
                     .board-layout-chessboard.sf-cc-eval-host > #custom-eval-wrapper {
                         width: 12px !important;
@@ -4236,7 +4479,7 @@
                 }
                 @media (max-width: 540px) {
                     .board-layout-chessboard.sf-cc-eval-host {
-                        grid-template-columns: [evaluation] 13px [pieces] 0 [board] minmax(0, 1fr) [board-controls] var(--boardControlsWidth, auto) !important;
+                        --sf-cc-bar-slot: 13px;
                     }
                     .board-layout-chessboard.sf-cc-eval-host > #custom-eval-wrapper {
                         width: 10px !important;
@@ -4251,7 +4494,7 @@
         };
 
         const EvalBar = {
-            el: null, whiteFill: null, scoreAbbr: null, barInner: null, _resizeBound: false, _ro: null, _roTarget: null, _hasActiveDom: false,
+            el: null, whiteFill: null, scoreAbbr: null, barInner: null, _resizeBound: false, _ro: null, _roTarget: null, _bodyMo: null, _hasActiveDom: false,
 
             ensureObserver: (targetEl) => {
                 if (!targetEl || EvalBar._roTarget === targetEl) return;
@@ -4263,6 +4506,42 @@
                     });
                     EvalBar._ro.observe(targetEl);
                 }
+            },
+
+            ensureBodyObserver: () => {
+                if (EvalBar._bodyMo || isCgSite() || typeof MutationObserver !== "function" || !document.body) return;
+                EvalBar._bodyMo = new MutationObserver(() => {
+                    if (EvalBar.el && EvalBar.el.isConnected) EvalBar.syncLayout();
+                });
+                EvalBar._bodyMo.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+            },
+
+            _computeTheatreBoardSize: (boardLayout) => {
+                const vw = document.documentElement?.clientWidth || window.innerWidth || 1280;
+                const vh = document.documentElement?.clientHeight || window.innerHeight || 800;
+                const mainEl = boardLayout.closest?.('#board-layout-main');
+                const topP = document.getElementById('board-layout-player-top');
+                const botP = document.getElementById('board-layout-player-bottom');
+                const sidebarEl = document.getElementById('board-layout-sidebar');
+                const ctrlEl = boardLayout.querySelector('#board-layout-controls, .board-layout-controls');
+                const evalW = vw <= 540 ? 13 : (vw <= 960 ? 16 : 28);
+                const ctrlW = Math.ceil(ctrlEl?.getBoundingClientRect?.().width || 0);
+                const mainRect = mainEl?.getBoundingClientRect?.();
+                const topRect = topP?.getBoundingClientRect?.();
+                const botRect = botP?.getBoundingClientRect?.();
+                const sideRect = sidebarEl?.getBoundingClientRect?.();
+
+                const playersStacked = Boolean(
+                    (topRect && mainRect && topRect.height > 0 && topRect.height < vh * 0.25 && topRect.width > mainRect.width * 0.45) ||
+                    (botRect && mainRect && botRect.height > 0 && botRect.height < vh * 0.25 && botRect.width > mainRect.width * 0.45)
+                );
+                const usedH = playersStacked ? ((topRect?.height || 0) + (botRect?.height || 0) + 28) : 24;
+                const availH = Math.max(220, vh - usedH);
+                let availW = (mainRect?.width || vw) - evalW - ctrlW - 16;
+                if (sideRect && sideRect.width > 0 && mainRect && sideRect.left > mainRect.left + 200) {
+                    availW = Math.min(availW, sideRect.left - mainRect.left - evalW - ctrlW - 16);
+                }
+                return Math.floor(Math.min(availH, Math.max(220, availW)));
             },
 
             syncLayout: () => {
@@ -4295,16 +4574,39 @@
                     const boardLayout = document.querySelector('.board-layout-chessboard');
                     if (!boardLayout) return;
                     EvalBar._hasActiveDom = true;
+                    EvalBar.ensureBodyObserver();
                     if (!boardLayout.classList.contains('sf-cc-eval-host')) {
                         boardLayout.classList.add('sf-cc-eval-host');
                     }
+                    const isTheatre = Boolean(
+                        document.body?.classList?.contains('theatre-mode') ||
+                        document.body?.classList?.contains('focus-mode') ||
+                        document.querySelector('.player-theatre, .focus-mode-sidebar-component')
+                    );
+                    boardLayout.classList.toggle('sf-cc-theatre', isTheatre);
                     const bEl = boardLayout.querySelector('chess-board, wc-chess-board');
-                    if (bEl) EvalBar.ensureObserver(bEl);
-                    const h = bEl?.offsetHeight;
-                    if (h > 0) {
-                        const val = h + 'px';
-                        if (boardLayout.style.getPropertyValue('--sf-cc-eval-h') !== val) {
-                            boardLayout.style.setProperty('--sf-cc-eval-h', val);
+                    const mainContainer = isTheatre ? (boardLayout.closest?.('#board-layout-main') || null) : null;
+                    if (isTheatre && mainContainer) EvalBar.ensureObserver(mainContainer);
+                    else if (bEl && !isTheatre) EvalBar.ensureObserver(bEl);
+                    if (isTheatre) {
+                        const sz = EvalBar._computeTheatreBoardSize(boardLayout);
+                        if (sz > 0) {
+                            const val = sz + 'px';
+                            if (boardLayout.style.getPropertyValue('--sf-cc-board-sz') !== val) {
+                                boardLayout.style.setProperty('--sf-cc-board-sz', val);
+                            }
+                            if (boardLayout.style.getPropertyValue('--sf-cc-eval-h') !== val) {
+                                boardLayout.style.setProperty('--sf-cc-eval-h', val);
+                            }
+                        }
+                    } else {
+                        boardLayout.style.removeProperty('--sf-cc-board-sz');
+                        const h = bEl?.offsetHeight;
+                        if (h > 0) {
+                            const val = h + 'px';
+                            if (boardLayout.style.getPropertyValue('--sf-cc-eval-h') !== val) {
+                                boardLayout.style.setProperty('--sf-cc-eval-h', val);
+                            }
                         }
                     }
                 }
@@ -4368,6 +4670,7 @@
                 if (!EvalBar._hasActiveDom && !EvalBar.el && !document.getElementById('custom-eval-wrapper')) return;
                 EvalBar._hasActiveDom = false;
                 if (EvalBar._ro) { try { EvalBar._ro.disconnect(); } catch (_) {} EvalBar._ro = null; EvalBar._roTarget = null; }
+                if (EvalBar._bodyMo) { try { EvalBar._bodyMo.disconnect(); } catch (_) {} EvalBar._bodyMo = null; }
                 const hadCgHost = document.querySelector('.sf-cg-eval-host') !== null;
 
                 document.querySelectorAll('main.with-cg-eval').forEach(el => el.classList.remove('with-cg-eval'));
@@ -4382,8 +4685,10 @@
                 });
                 const boardLayout = document.querySelector('.board-layout-chessboard');
                 if (boardLayout) {
-                    boardLayout.classList.remove('sf-cc-eval-host');
+                    boardLayout.classList.remove('sf-cc-eval-host', 'sf-cc-theatre');
                     boardLayout.style.removeProperty('--sf-cc-eval-h');
+                    boardLayout.style.removeProperty('--sf-cc-board-sz');
+                    boardLayout.style.removeProperty('--sf-cc-bar-slot');
                     boardLayout.style.removeProperty('--sf-cc-bar-w');
                     boardLayout.style.removeProperty('--sf-cc-gap');
                     boardLayout.style.removeProperty('--sf-cc-eval-col');

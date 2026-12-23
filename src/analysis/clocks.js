@@ -69,12 +69,13 @@ function readRawClocks(game, fen = state.lastSeenFEN) {
         }
     } catch (_) {}
 
-    if (wMs === null || bMs === null) {
-        const wEl = document.querySelector(".clock-white .clock-time-monospace, .clock-white, [data-cy='clock-white']");
-        const bEl = document.querySelector(".clock-black .clock-time-monospace, .clock-black, [data-cy='clock-black']");
-        if (wEl) wMs = parseClockStrMs(wEl.textContent);
-        if (bEl) bMs = parseClockStrMs(bEl.textContent);
-    }
+    const wElDirect = document.querySelector(".clock-white .clock-time-monospace, .clock-white, [data-cy='clock-white']");
+    const bElDirect = document.querySelector(".clock-black .clock-time-monospace, .clock-black, [data-cy='clock-black']");
+    const domW = wElDirect ? parseClockStrMs(wElDirect.textContent) : null;
+    const domB = bElDirect ? parseClockStrMs(bElDirect.textContent) : null;
+    // Guard against game.clocks reporting seconds instead of milliseconds (e.g., 600 vs 600000).
+    if (domW !== null && (wMs === null || (wMs > 0 && wMs < 15000 && domW >= 15000))) wMs = domW;
+    if (domB !== null && (bMs === null || (bMs > 0 && bMs < 15000 && domB >= 15000))) bMs = domB;
 
     if (wMs === null || bMs === null) {
         const nowC = performance.now();

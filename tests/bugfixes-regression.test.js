@@ -1521,3 +1521,324 @@ test("Main panel modularly nests dependent settings inside their parent toggles"
   assert.match(onHtml, /id="rowOpeningBookOpts"[^>]*display:flex;/);
   assert.match(onHtml, /id="rowAutoMoveOpts"[^>]*display:flex;/);
 });
+
+test("Compact Height overhauls full panel spacing, Very Compact density exists, Rematch decline chance works, and Custom Opening Book parses PGN/TXT/JSON", () => {
+  const sb = createTestSandbox({ pathname: "/game9696" });
+  const { settings, DEFAULT_SETTINGS } = sb.reg.require("core/state.js");
+  const { shouldDeclineRematch } = sb.reg.require("automation/auto-queue.js");
+  const { OpeningBook } = sb.reg.require("chess/openings-book.js");
+  const { buildPanelHtml } = sb.reg.require("ui/templates/panel-html.js");
+
+  // 1) Compact Height + Very Compact density
+  const css = fs.readFileSync(path.join(REPO_ROOT, "src/ui/styles.css"), "utf8");
+  assert.ok(css.includes('[data-density="ultra"]'), "Very Compact density CSS must exist");
+  assert.ok(css.includes('[data-compact="true"]:not(.minified) .switch-pill'), "Compact Height must compact switches/rows/sub-panels");
+
+  // 2) Auto-Rematch decline chance
+  assert.equal(DEFAULT_SETTINGS.autoRematchDeclineChance, 0);
+  assert.equal(shouldDeclineRematch(0, () => 0.0), false);
+  assert.equal(shouldDeclineRematch(100, () => 0.99), true);
+  assert.equal(shouldDeclineRematch(40, () => 0.2), true);
+  assert.equal(shouldDeclineRematch(40, () => 0.6), false);
+
+  // 3) Custom Opening Book parser (PGN, TXT lines, JSON array, JSON moves map, invalid)
+  const pgnRes = OpeningBook.parseCustomBook('[Event "Test"]\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 1-0\n\n[Event "Test2"]\n1. d4 d5 2. c4 e6 *', "my-repertoire.pgn");
+  assert.equal(pgnRes.ok, true);
+  assert.equal(pgnRes.meta.name, "my-repertoire.pgn");
+  assert.ok(pgnRes.meta.posCount >= 8);
+  const startKey = OpeningBook.epdKey("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+  assert.ok(pgnRes.moves[startKey].some((m) => m[0] === "e2e4"));
+  assert.ok(pgnRes.moves[startKey].some((m) => m[0] === "d2d4"));
+
+  const nestedTokens = OpeningBook.stripMoveTokens("1. e4 e5 (1... c5 (2. Nf3 d6)) ; sideline\n2. Nf3 Nc6 1-0");
+  assert.deepEqual(Array.from(nestedTokens), ["e4", "e5", "Nf3", "Nc6"]);
+
+  const jsonRes = OpeningBook.parseCustomBook(JSON.stringify(["1. c4 e5 2. Nc3 Nf6"]), "english.json");
+  assert.equal(jsonRes.ok, true);
+  assert.equal(jsonRes.moves[startKey][0][0], "c2c4");
+
+  assert.equal(OpeningBook.parseCustomBook("not valid moves zzz", "bad.txt").ok, false);
+
+  settings.customBookEnabled = true;
+  OpeningBook.customMoves = jsonRes.moves;
+  assert.equal(OpeningBook.pickCustomMove("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1").uci, "c2c4");
+
+  const html = buildPanelHtml({
+    STOCKFISH_ICON: "<svg></svg>",
+    initLayout: "double",
+    savedW: "560px",
+    savedH: "auto",
+    initSize: { w: "560px", h: "auto", minW: 500 },
+    reportGeom: { x: "auto", y: 64, w: "276px", h: "auto", minW: 240, minH: 180, right: 340 },
+    isMini: false
+  });
+  assert.ok(html.includes('value="ultra"'), "Very Compact option must render in Advanced UI");
+  assert.ok(html.includes('id="inpRematchDecline"') && html.includes('id="lblRematchDecline"'));
+  assert.ok(html.includes('id="btnCustomBookUpload"') && html.includes('id="inpCustomBookFile"') && html.includes('id="lblCustomBookStatus"'));
+});
+
+test("Rapid timing avoids sub-780ms snaps, mobile skips phantom drag lead, clocks reject seconds-scaled game.clocks, and iOS skips auto WASM workers", () => {
+  const sb = createTestSandbox({ pathname: "/game9797" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { computeHumanTiming } = sb.reg.require("analysis/human-gradient.js");
+  const { readRawClocks } = sb.reg.require("analysis/clocks.js");
+
+  // 1) Rapid 10+0 middlegame routine/FLOW moves keep realistic >=780ms floor instead of 0.2-0.4s snaps.
+  settings.humanMode = true;
+  state.analysisStartTime = 1000;
+  state.timingRegime = "FLOW";
+  state.regimeMovesLeft = 4;
+  state.flowStreak = 3;
+  const origRand = sb.ctx.Math.random;
+  sb.ctx.Math.random = () => 0.5;
+  try {
+    const trRapid = {
+      fen: "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 4 10",
+      ply: 20, side: "b", legalCount: 28, paceMs: 4000, hasClock: true, matPhase: 0.25, openingFactor: 0, isScramble: false
+    };
+    const ctx = { wasOurThreatSetup: false, oppCreatedThreat: false, moveSaliency: 0.45, expectationScore: 0.55, suddenReversal: false, forcedCheckTension: false };
+    const land = { sharpness: 0.25, entropy: 0.5, gap12: 15, extRatio: 1.0, cliffType: "NORMAL" };
+    const recapMs = computeHumanTiming("d7d6", { type: "cp", rawVal: 0, cpMover: 0 }, { piece: "p", isCapture: true, isRecapture: true, givesCheck: false, isFreeCapture: false, capVal: 1, isEndgamePawnPush: false }, {}, land, {}, {}, ctx, trRapid, 600000, 0, 0);
+    assert.ok(recapMs >= 780, `Rapid Black recapture must stay >=780ms, got ${recapMs}ms`);
+  } finally {
+    sb.ctx.Math.random = origRand;
+  }
+
+  // 2) Seconds-formatted game.clocks (600) must not override DOM clock reading (10:00 = 600000ms).
+  const wEl = sb.makeEl("DIV"); wEl.textContent = "10:00";
+  const bEl = sb.makeEl("DIV"); bEl.textContent = "9:55";
+  const origQS = sb.document.querySelector.bind(sb.document);
+  sb.document.querySelector = (sel) => {
+    if (String(sel).includes("clock-white")) return wEl;
+    if (String(sel).includes("clock-black")) return bEl;
+    return origQS(sel);
+  };
+  try {
+    const clks = readRawClocks({ clocks: { 1: 600, 2: 595 } });
+    assert.equal(clks.wMs, 600000);
+    assert.equal(clks.bMs, 595000);
+  } finally {
+    sb.document.querySelector = origQS;
+  }
+
+  // 3) iOS detection skips phantom simLead subtraction and blocks automatic background WASM engine/grader spawns.
+  const prevNav = sb.ctx.navigator;
+  sb.ctx.navigator = { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1", maxTouchPoints: 5 };
+  try {
+    const cfg = sb.reg.require("core/config.js");
+    assert.equal(cfg.isIosDevice(), true);
+    settings.autoMove = true;
+    settings.simulateMouse = true;
+    assert.equal(cfg.isSimMouseOn(), true);
+    assert.equal(cfg.shouldLeadSimMouse(), false, "mobile/iOS must not subtract skipped mouse-drag lead time");
+
+    settings.engineMode = "cloud";
+    settings.moveGrading = true;
+    state.graderEngine = null;
+    state.graderLoading = false;
+    sb.reg.require("engines/grader.js").initGraderEngine();
+    assert.equal(state.graderLoading, false, "iOS must skip automatic background grader worker even in Cloud mode");
+
+    settings.engineMode = "local";
+    state.engineLoadingInProgress = false;
+    sb.reg.require("engines/loader.js").loadLocalEngine(false);
+    assert.equal(state.engineLoadingInProgress, false, "iOS must not auto-spawn local WASM/ONNX worker on page load");
+    assert.equal(sb.reg.require("engines/engine-core.js").recoverLocalEngineCrash("Out of memory"), false, "iOS must not respawn crashed workers in a loop");
+  } finally {
+    sb.ctx.navigator = prevNav;
+  }
+});
+
+test("Human Mode avoids 0.00s pending reset, loadSettings skips legacy scrambleMode override, and tactical sequences think longer", () => {
+  const sb = createTestSandbox({ pathname: "/game9898" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { computeHumanTiming } = sb.reg.require("analysis/human-gradient.js");
+  const { loadSettings } = sb.reg.require("core/storage.js");
+
+  // 1) Legacy humanMode without saved scrambleMode must NOT silently turn Scramble Mode on.
+  sb.ctx.localStorage.setItem("bot_humanMode", JSON.stringify(true));
+  sb.ctx.localStorage.removeItem("bot_scrambleMode");
+  settings.scrambleMode = false;
+  loadSettings();
+  assert.equal(settings.humanMode, true);
+  assert.equal(settings.scrambleMode, false, "loadSettings must not auto-enable scrambleMode when unset");
+
+  // 2) Pending Human Mode analysis must not flash 0.00s or arm immediate moveTargetTime.
+  const dispatchSrc = fs.readFileSync(path.join(REPO_ROOT, "src/analysis/dispatch.js"), "utf8");
+  assert.match(dispatchSrc, /state\.moveTargetTime = Infinity;\s*state\.calculatedDelay = "\.\.\.";/);
+
+  // 3) Tactical sequences (TACTIC-START / TACTIC-SEQ) get extended think times while staying capped <=14s.
+  settings.humanMode = true;
+  state.analysisStartTime = 1000;
+  state.timingRegime = "EVAL";
+  state.regimeMovesLeft = 3;
+  state.lastTankPly = -20;
+  state.tacticalChainLeft = 0;
+
+  const origRand = sb.ctx.Math.random;
+  // Median Box-Muller draw (u2 = 0.25 => z = 0).
+  let ri = 0;
+  sb.ctx.Math.random = () => (ri++ % 2 === 0 ? 0.5 : 0.25);
+  try {
+    const trTac = {
+      fen: "r1bq1rk1/ppp2ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 10",
+      ply: 20, side: "w", legalCount: 28, paceMs: 4000, hasClock: true, matPhase: 0.25, openingFactor: 0, isScramble: false
+    };
+    const ctx = { wasOurThreatSetup: false, oppCreatedThreat: false, moveSaliency: 0.45, expectationScore: 0.45, suddenReversal: false, forcedCheckTension: false };
+    const land = { sharpness: 0.62, entropy: 0.9, gap12: 110, extRatio: 1.5, cliffType: "NORMAL" };
+    const tacFeat = { piece: "b", isCapture: true, isRecapture: false, isSacrifice: true, givesCheck: true, isFreeCapture: false, capVal: 1, isEndgamePawnPush: false };
+
+    const startMs = computeHumanTiming("c4f7", { type: "cp", rawVal: 220, cpMover: 220 }, tacFeat, {}, land, {}, {}, ctx, trTac, 600000, 0, 0);
+    assert.match(state.lastTelemetryTag, /^TACTIC-START\*?$/);
+    assert.ok(startMs >= 5500 && startMs <= 14000, `TACTIC-START in 10+0 Rapid should be 5.5-14s, got ${startMs}ms`);
+    assert.equal(state.tacticalChainLeft, 4, "sacrifice tactical chain should run 4 plies");
+
+    const seqMs = computeHumanTiming("f3g5", { type: "cp", rawVal: 210, cpMover: 210 }, { ...tacFeat, isSacrifice: false }, {}, land, {}, {}, ctx, { ...trTac, ply: 22 }, 590000, 0, 0);
+    assert.match(state.lastTelemetryTag, /^TACTIC-SEQ\*?$/);
+    assert.ok(seqMs >= 3800 && seqMs <= 14000, `TACTIC-SEQ in 10+0 Rapid should be 3.8-14s, got ${seqMs}ms`);
+  } finally {
+    sb.ctx.Math.random = origRand;
+  }
+});
+
+test("SimCursor thinking arrows yield to premoves and scale down cleanly at low clock time", () => {
+  const sb = createTestSandbox({ pathname: "/game9999" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { SimCursor } = sb.reg.require("visuals/sim-cursor.js");
+
+  settings.localPerfPreset = "high";
+  settings.simThinkMarkings = true;
+  settings.autoMove = true;
+  settings.simulateMouse = true;
+  state.playingAs = 2;
+  state.lastSentFEN = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+  state.currentPV = ["e7e5", "g1f3", "b8c6", "f1b5", "a7a6"];
+
+  // 1) Premove busy guard catches placed/pending/state/grace flags so arrows never cancel premoves.
+  state._premovePlaced = { move: "e7e5", oppFen: state.lastSentFEN };
+  assert.equal(SimCursor._isPremoveBusy(), true);
+  state._premovePlaced = null;
+  state._premovePending = { move: "e7e5", oppFen: state.lastSentFEN, at: 10 };
+  assert.equal(SimCursor._isPremoveBusy(), true);
+  state._premovePending = null;
+  assert.equal(SimCursor._isPremoveBusy(), false);
+
+  // 2) Low clock time scales max markings down and suppresses opp-turn markings <=12s and all markings <=6s.
+  const origQS = sb.document.querySelector.bind(sb.document);
+  const wEl = sb.makeEl("DIV");
+  const bEl = sb.makeEl("DIV");
+  sb.document.querySelector = (sel) => {
+    if (String(sel).includes("clock-white")) return wEl;
+    if (String(sel).includes("clock-black")) return bEl;
+    return origQS(sel);
+  };
+  try {
+    wEl.textContent = "0:05"; bEl.textContent = "0:05";
+    assert.equal(SimCursor._buildMarkingPlan("e7e5", [{ move: "e7e5" }], 3000).length, 0, "<=6s must draw 0 arrows");
+    assert.equal(SimCursor._buildOppMarkingPlan(state.lastSentFEN).length, 0, "<=6s must draw 0 opp arrows");
+
+    wEl.textContent = "0:10"; bEl.textContent = "0:10";
+    assert.ok(SimCursor._buildMarkingPlan("e7e5", [{ move: "e7e5" }], 3000).length <= 1, "6-12s must cap at 1 mark");
+    assert.equal(SimCursor._buildOppMarkingPlan(state.lastSentFEN).length, 0, "6-12s must skip opp-turn marks");
+
+    wEl.textContent = "0:20"; bEl.textContent = "0:20";
+    assert.ok(SimCursor._buildMarkingPlan("e7e5", [{ move: "e7e5" }], 4000).length <= 2, "12-25s must cap at 2 marks");
+
+    wEl.textContent = "0:45"; bEl.textContent = "0:45";
+    assert.ok(SimCursor._buildMarkingPlan("e7e5", [{ move: "e7e5" }], 4000).length <= 4, "25-60s High perf must cap at 4 marks");
+    assert.ok(SimCursor._getLiveClockProfile().freqMult > 1.0, "lower clocks must space arrows further apart");
+  } finally {
+    sb.document.querySelector = origQS;
+  }
+});
+
+test("Force Opening follows closest selected line past human ply caps and prioritizes enabled Custom Opening Chains", () => {
+  const sb = createTestSandbox({ pathname: "/game9101" });
+  const { settings } = sb.reg.require("core/state.js");
+  const { OpeningRepertoire, OPENING_CATALOG } = sb.reg.require("chess/openings-repertoire.js");
+
+  // Disable all catalog openings except London System as White.
+  const onlyLondon = {};
+  for (const op of OPENING_CATALOG) onlyLondon[op.id] = { w: op.id === "london_system", b: false };
+  settings.openingBook = true;
+  settings.forceOpening = true;
+  settings.humanMode = true;
+  settings.humanPreset = "beginner";
+  settings.openingToggles = onlyLondon;
+  settings.customOpeningChains = [];
+
+  // Off-book reply 1...b6 after 1. d4: Force Opening must still continue London with 2. Bf4 or 2. Nf3.
+  const after1d4b6 = "rn1qkbnr/pbpppppp/1p6/8/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2";
+  // Standard position after 1. d4 b6 (bishop still on c8)
+  const offBookFen = "rnbqkbnr/p1pppppp/1p6/8/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2";
+  const hit = OpeningRepertoire.pickMove(offBookFen);
+  assert.ok(hit && (hit.uci === "c1f4" || hit.uci === "g1f3"), `Expected forced London continuation, got ${hit?.uci}`);
+  assert.equal(hit.tag, "FORCE-OPEN");
+
+  // Custom chain takes exact priority over catalog openings.
+  settings.customOpeningChains = [{ id: "my_c4", name: "My English", line: "1. c4 e5 2. Nc3", w: true, b: false }];
+  OpeningRepertoire.ensureCustomChainsIndex();
+  const startHit = OpeningRepertoire.pickMove("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+  assert.equal(startHit.uci, "c2c4");
+  assert.equal(startHit.tag, "CHAIN");
+  // Even after off-book 1...h6, Force Opening keeps playing the custom chain (2. Nc3).
+  const offChainHit = OpeningRepertoire.pickMove("rnbqkbnr/ppppppp1/7p/8/2P5/8/PP1PPPPP/RNBQKBNR w KQkq - 0 2");
+  assert.equal(offChainHit.uci, "b1c3");
+  assert.equal(offChainHit.tag, "CHAIN*");
+  // Sanity: suppress unused warning
+  assert.ok(after1d4b6.length > 0);
+});
+
+test("Hyper-Brilliancy prefers chaotic winning sacrifice over quiet move while rejecting losing sacrifices, and Maia-3 Human Focus scores candidates", () => {
+  const sb = createTestSandbox({ pathname: "/game9202" });
+  const { settings } = sb.reg.require("core/state.js");
+  const { pickFocusMove, pickMaiaFocusMove } = sb.reg.require("visuals/pv-multibest.js");
+
+  // Position where White can play a quiet move or sacrifice bishop on f7 with check (Bxf7+)
+  const fen = "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4";
+  settings.humanMode = false;
+  settings.engineFocus = "hyper_brilliant";
+
+  const mpv = {
+    1: { move: "d2d3", type: "cp", rawVal: 320, whiteVal: 320, cpMover: 320 },
+    2: { move: "c4f7", type: "cp", rawVal: 210, whiteVal: 210, cpMover: 210 }, // still winning (+2.10) sac+check
+    3: { move: "d1e2", type: "cp", rawVal: 90, whiteVal: 90, cpMover: 90 }    // drops below +1.80 -> must be filtered
+  };
+  assert.equal(pickFocusMove("d2d3", mpv, fen).move, "c4f7", "Hyper-Brilliancy should pick winning sacrificial check");
+
+  // Losing sacrifice must be rejected when PV1 is winning.
+  const mpvReject = {
+    1: { move: "d2d3", type: "cp", rawVal: 300, whiteVal: 300, cpMover: 300 },
+    2: { move: "c4f7", type: "cp", rawVal: -50, whiteVal: -50, cpMover: -50 }
+  };
+  assert.equal(pickFocusMove("d2d3", mpvReject, fen).move, "d2d3", "Hyper-Brilliancy must reject sacrifice that loses advantage");
+
+  // Maia-3 Human Focus verified via evalMap keeps winning sacrifice and rejects losing one.
+  const maiaCands = [
+    { uci: "d2d3", probability: 0.45 },
+    { uci: "c4f7", probability: 0.12 }
+  ];
+  const goodMap = new Map([
+    ["d2d3", { type: "cp", rawVal: 310, cpMover: 310 }],
+    ["c4f7", { type: "cp", rawVal: 220, cpMover: 220 }]
+  ]);
+  const badMap = new Map([
+    ["d2d3", { type: "cp", rawVal: 310, cpMover: 310 }],
+    ["c4f7", { type: "cp", rawVal: -90, cpMover: -90 }]
+  ]);
+  assert.equal(pickMaiaFocusMove(maiaCands, fen, "hyper_brilliant", goodMap).uci, "c4f7");
+  assert.equal(pickMaiaFocusMove(maiaCands, fen, "hyper_brilliant", badMap).uci, "d2d3");
+});
+
+test("Chess.com Focus/Theatre Mode keeps EvalBar sized to viewport without feedback loop and covers compact theatre streamer selectors", () => {
+  const evalSrc = fs.readFileSync(path.join(REPO_ROOT, "src/visuals/eval-bar.js"), "utf8");
+  assert.match(evalSrc, /body\.theatre-mode \.board-layout-chessboard\.sf-cc-eval-host/);
+  assert.match(evalSrc, /--sf-cc-board-sz/);
+  assert.match(evalSrc, /:not\(script\):not\(style\):not\(template\)/);
+  assert.doesNotMatch(evalSrc, /\.board-layout-chessboard\.sf-cc-eval-host\s*\{[^}]*overflow:\s*hidden\s*!important/);
+
+  const cosSrc = fs.readFileSync(path.join(REPO_ROOT, "src/features/cosmetics-streamer.js"), "utf8");
+  assert.match(cosSrc, /user-tagline-compact-theatre/);
+  assert.match(cosSrc, /user-tagline-compact-username/);
+  assert.match(cosSrc, /player-theatre/);
+});

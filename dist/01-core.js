@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.1.0 — 01-core.js
+// BEST Cheat for Chess.com & Lichess v18.2.0 — 01-core.js
 // Core Runtime, Engine Registry, State, Settings & Storage
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -481,6 +481,8 @@
             humanTimeScale: 1.0,
             skillReduction: 50,
             openingBook: true,
+            forceOpening: false,
+            customOpeningChains: [],
             playerBookEnabled: false,
             playerBookSite: "chesscom",
             playerBookUser: "",
@@ -524,6 +526,8 @@
             autoRematch: false,
             autoRematchMode: "accept",
             autoRematchDelay: 1.5,
+            autoRematchDeclineChance: 0,
+            customBookEnabled: false,
             uiPreset: "basic",
             menuAnimationLevel: "low",
             advAccentColor: "#58a6ff",
@@ -580,6 +584,7 @@
             pinScope: "all",
             pieceDefenseSide: "you",
             engineFocus: "balanced",
+            maiaFocus: "balanced",
             focusAttack: 50,
             focusSafety: 50,
             focusSimplify: 50,
@@ -726,6 +731,7 @@
         const settings = {
             ...DEFAULT_SETTINGS,
             openingToggles: { ...DEFAULT_SETTINGS.openingToggles },
+            customOpeningChains: [],
             customGrades: { ...DEFAULT_SETTINGS.customGrades },
             hiddenPanelItems: { ...DEFAULT_SETTINGS.hiddenPanelItems },
             collapsedSubpanels: { ...DEFAULT_SETTINGS.collapsedSubpanels },
@@ -933,12 +939,21 @@
             }
         }
 
-        function isMobileDevice() {
+        function isIosDevice() {
             try {
                 const ua = navigator.userAgent || "";
-                if (/Android|iPhone|iPad|iPod|Mobile|Kiwi/i.test(ua)) return true;
+                if (/iPhone|iPad|iPod/i.test(ua)) return true;
                 // iPadOS Safari defaults to a desktop Macintosh UA string.
                 if (/Macintosh/i.test(ua) && Number(navigator.maxTouchPoints) > 1) return true;
+            } catch (_) {}
+            return false;
+        }
+
+        function isMobileDevice() {
+            try {
+                if (isIosDevice()) return true;
+                const ua = navigator.userAgent || "";
+                if (/Android|Mobile|Kiwi/i.test(ua)) return true;
                 if (window.matchMedia?.("(pointer: coarse)")?.matches && window.innerWidth <= 900) return true;
             } catch (_) {}
             return false;
@@ -1021,6 +1036,7 @@
         function isAutoRunOn() { return isPuzzlePage() ? true : Boolean(settings.autoRun); }
         function isAutoMoveOn() { return isPuzzlePage() ? Boolean(settings.pzAutoMove) : Boolean(settings.autoMove); }
         function isSimMouseOn() { return !isPuzzlePage() && isAutoMoveOn() && Boolean(settings.simulateMouse); }
+        function shouldLeadSimMouse() { return isSimMouseOn() && !isMobileDevice() && !document.hidden; }
         function isHumanModeActive() { return !isPuzzlePage() && Boolean(settings.humanMode); }
         function isSilentOn() { return Boolean(settings.streamerMode && settings.streamerHideOverlays); }
         function isEvalBarOn() { return isPuzzlePage() ? false : Boolean(settings.showEvalBar); }
@@ -1093,6 +1109,7 @@
             exportPageFn,
             assignPageFn,
             wrapPageCtor,
+            isIosDevice,
             isMobileDevice,
             isMobileOrLowRam,
             isPuzzlePage,
@@ -1107,6 +1124,7 @@
             isAutoRunOn,
             isAutoMoveOn,
             isSimMouseOn,
+            shouldLeadSimMouse,
             isHumanModeActive,
             isSilentOn,
             isEvalBarOn,
@@ -1155,6 +1173,7 @@
                 const up = c.toUpperCase();
                 return /^[A-Z]{2,3}$/.test(up) ? up : "off";
             }
+            if (key === "customOpeningChains") return sanitizeCustomOpeningChains(val);
             if (RECORD_SETTING_KEYS.has(key)) return isPlainRecord(val) ? { ...val } : { ...DEFAULT_SETTINGS[key] };
             return val;
         }
@@ -1301,7 +1320,7 @@
                 }
             });
             if (settings.engineMode === "sfonline") settings.engineMode = "cloud";
-            for (const k of ["localModelId", "language", "panelLayout", "highlightColor", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume", "streamerStyle", "streamerMousePreset", "openingToggles", "customGrades", "hiddenPanelItems", "collapsedSubpanels", "streamerHideTargets"]) {
+            for (const k of ["localModelId", "language", "panelLayout", "highlightColor", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume", "streamerStyle", "streamerMousePreset", "openingToggles", "customOpeningChains", "customGrades", "hiddenPanelItems", "collapsedSubpanels", "streamerHideTargets"]) {
                 const prev = settings[k];
                 const safe = normalizeSettingValue(k, prev);
                 settings[k] = safe;
@@ -1341,14 +1360,6 @@
             }
             if ((gmArr === undefined || gmArr === null) && lsArr === undefined && (settings.pieceDefenseDisplay === "arrows" || settings.pieceDefenseDisplay === "both")) {
                 settings.showThreatArrows = true;
-            }
-            let gmScramble;
-            try { gmScramble = GM_getValue("bot_scrambleMode"); } catch (_) {}
-            const hasSavedScramble = gmScramble !== undefined && gmScramble !== null;
-            let lsScramble = null;
-            try { lsScramble = localStorage.getItem("bot_scrambleMode"); } catch (_) {}
-            if (!hasSavedScramble && lsScramble === null && settings.humanMode) {
-                settings.scrambleMode = true;
             }
             let gmMinQ;
             try { gmMinQ = GM_getValue("bot_autoQueueMinDelay"); } catch (_) {}
@@ -1412,6 +1423,7 @@
             autoQueueMaxDelay: [0.5, 180],
             autoQueueMaxGames: [0, 999],
             autoRematchDelay: [0.3, 60],
+            autoRematchDeclineChance: [0, 100],
             minDelay: [0, 180],
             maxDelay: [0, 180],
             focusAttack: [0, 100],
@@ -1506,6 +1518,32 @@
             return out;
         }
 
+        function sanitizeCustomOpeningChains(raw) {
+            if (!Array.isArray(raw)) return [];
+            const out = [];
+            const seen = new Set();
+            for (const item of raw) {
+                if (!isPlainRecord(item)) continue;
+                const line = typeof item.line === "string" ? item.line.trim().slice(0, 600) : "";
+                if (!line) continue;
+                let id = typeof item.id === "string" ? item.id.trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48) : "";
+                if (!id || UNSAFE_KEYS.has(id) || seen.has(id)) {
+                    id = `chain_${out.length + 1}_${Math.abs(line.length * 31 + out.length)}`;
+                }
+                seen.add(id);
+                const name = (typeof item.name === "string" && item.name.trim()) ? item.name.trim().slice(0, 60) : `Custom Chain ${out.length + 1}`;
+                out.push({
+                    id,
+                    name,
+                    line,
+                    w: item.w !== false,
+                    b: item.b !== false
+                });
+                if (out.length >= 100) break;
+            }
+            return out;
+        }
+
         function sanitizeOpeningPlayerStats(raw) {
             if (raw === null) return null;
             if (!isPlainRecord(raw) || !isPlainRecord(raw.byId)) return undefined;
@@ -1541,6 +1579,9 @@
                     out[rk] = isPlainRecord(e) ? { w: e.w !== false, b: e.b !== false } : { w: Boolean(e), b: Boolean(e) };
                 }
                 return out;
+            }
+            if (key === "customOpeningChains") {
+                return sanitizeCustomOpeningChains(val);
             }
             if (key === "openingPlayerStats" && isPlainRecord(val)) {
                 return sanitizeOpeningPlayerStats(val) ?? null;
@@ -1655,7 +1696,183 @@
             return v;
         }
 
-        function exportConfigPayload() {
+        const CONFIG_SECTIONS = [
+            {
+                id: "engine",
+                label: "Engine & Analysis",
+                children: [
+                    { id: "engine_mode", label: "Mode, Depth & Focus", keys: ["engineMode", "depth", "autoFallback", "autoRun", "maxThinkingTime", "searchMoves", "engineFocus", "maiaFocus", "focusAttack", "focusSafety", "focusSimplify", "focusTolerance", "playInsufficientDraw"] },
+                    { id: "engine_autoskill", label: "Auto-Skill, Fatigue & Skill Reduction", keys: ["autoSkill", "autoSkillFatigue", "autoSkillEndurance", "autoSkillMin", "autoSkillAvg", "autoSkillMax", "skillReduction"] },
+                    { id: "engine_grading", label: "Move Grading & Variants", keys: ["moveGrading", "gradeDepth", "gradeOrder", "gradeDisplay", "gradeEngine", "customGrades"] }
+                ]
+            },
+            {
+                id: "automation",
+                label: "Automation & Timing",
+                children: [
+                    { id: "auto_move", label: "Auto-Move, Mouse & Premove", keys: ["autoMove", "moveKeybind", "simulateMouse", "simThinkMarkings", "simCuriosity", "autoPremove", "premoveScrambleOnly", "autoHover", "minDelay", "maxDelay"] },
+                    { id: "auto_human", label: "Human Timing & Scramble", keys: ["humanMode", "humanPreset", "humanTimingMode", "humanTimeScale", "scrambleMode", "scrambleThresholdSec", "scrambleMinDelay", "scrambleMaxDelay", "scramblePremoveMode"] },
+                    { id: "auto_queue", label: "Auto-Queue, Rematch & Match", keys: ["autoQueue", "autoQueueHumanDelay", "autoQueueDelay", "autoQueueMinDelay", "autoQueueMaxDelay", "autoQueueMaxGames", "autoRematch", "autoRematchMode", "autoRematchDelay", "autoRematchDeclineChance", "autoAbortLowGames", "autoAbortMinGames", "autoDrawEnabled"] },
+                    { id: "auto_puzzles", label: "Puzzles", keys: ["pzDepth", "pzAutoMove", "pzMoveKeybind", "pzSpeed", "pzBarelyBeat", "pzStopRatingEnabled", "pzStopRating"] }
+                ]
+            },
+            {
+                id: "visuals",
+                label: "Visuals & Appearance",
+                children: [
+                    { id: "vis_board", label: "Highlights, Arrows & Eval Bar", keys: ["visualType", "outlineWidth", "arrowOpacity", "arrowWidth", "visualDuration", "visualFadeOut", "highlightPersist", "highlightColor", "showPVArrows", "pvDepth", "pvShowNumbers", "pvCustomGradient", "pvStartColor", "pvEndColor", "showMultiBest", "multiBestCount", "multiBestBadgeMode", "showGhostBoard", "ghostBoardPlies", "ghostBoardOpacity", "showEvalBar"] },
+                    { id: "vis_tactical", label: "Tactical Overlays & Pins", keys: ["pieceDefenseDisplay", "showDefenseBoxes", "showThreatArrows", "showPinOverlays", "pinScope", "pieceDefenseSide"] },
+                    { id: "vis_theme", label: "Theme, Layout & Panel UI", keys: ["panelLayout", "compactMode", "panicHideOverlays", "menuOpacity", "menuPosition", "themeBg", "themeText", "themeBorder", "themePrimary", "menuAnimationLevel", "language", "uiKeybind", "uiHidden", "hideUiConfirmed", "hiddenPanelItems", "collapsedSubpanels"] },
+                    { id: "vis_adv", label: "Advanced UI Style", prefix: /^adv[A-Z]/, keys: ["uiPreset"] },
+                    { id: "vis_streamer", label: "Streamer & Cosmetics", keys: ["streamerMode", "streamerStyle", "streamerHideOverlays", "streamerMousePreset", "streamerHideTargets", "streamerFakeName", "streamerFakeCountry", "fakeTitle", "fakeMembership"] }
+                ]
+            },
+            {
+                id: "studio",
+                label: "Customization Studio",
+                children: [
+                    { id: "studio_pieces", label: "Pieces", prefix: /^pm[A-Z]/ },
+                    { id: "studio_board", label: "Board", prefix: /^bm[A-Z]/ },
+                    { id: "studio_mouse", label: "Mouse & Physics", prefix: /^mm[A-Z]/ },
+                    { id: "studio_sounds", label: "Sound Packs", prefix: /^sm[A-Z]/ }
+                ]
+            },
+            {
+                id: "openings",
+                label: "Openings & Books",
+                children: [
+                    { id: "op_repertoire", label: "Repertoire & Custom Book", keys: ["openingBook", "forceOpening", "customOpeningChains", "openingToggles", "customBookEnabled"] },
+                    { id: "op_player", label: "Player Opening Book", keys: ["playerBookEnabled", "playerBookSite", "playerBookUser", "openingPlayerStats"] }
+                ]
+            },
+            {
+                id: "audio",
+                label: "Audio, Music & History",
+                children: [
+                    { id: "aud_tts", label: "Move Audio (TTS)", keys: ["moveAudio", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume"] },
+                    { id: "aud_music", label: "Background Music", keys: ["musicTab", "musicGenre", "radioCategory", "ytCategory", "musicVolume", "musicLoop", "musicShuffle"] },
+                    { id: "aud_history", label: "Game History", keys: ["saveGameHistory"] }
+                ]
+            },
+            {
+                id: "models",
+                label: "Local Engines & Models",
+                children: [
+                    { id: "mod_global", label: "Active Model & Server", keys: ["localModelId", "localPerfPreset", "localServerUrl", "localServerDirect"] },
+                    { id: "mod_stockfish", label: "Stockfish Models", modelKind: "uci" },
+                    { id: "mod_maia", label: "Maia-3 Models", modelKind: "onnx" }
+                ]
+            },
+            {
+                id: "layout",
+                label: "Site Layouts & Positions",
+                children: [
+                    { id: "lay_cc", label: "Chess.com Layout", siteKey: "cc" },
+                    { id: "lay_cg", label: "Lichess Layout", siteKey: "cg" }
+                ]
+            }
+        ];
+
+        function getAllConfigSectionIds() {
+            const out = [];
+            for (const sec of CONFIG_SECTIONS) {
+                for (const ch of sec.children) out.push(ch.id);
+            }
+            return out;
+        }
+
+        function expandSelectedSections(selectedIds) {
+            if (!selectedIds) return null;
+            const raw = selectedIds instanceof Set ? selectedIds : new Set(Array.isArray(selectedIds) ? selectedIds : []);
+            const expanded = new Set();
+            for (const sec of CONFIG_SECTIONS) {
+                const wholeOn = raw.has(sec.id);
+                for (const ch of sec.children) {
+                    if (wholeOn || raw.has(ch.id)) expanded.add(ch.id);
+                }
+            }
+            return expanded;
+        }
+
+        function filterConfigBySections(configObj, selectedIds = null) {
+            if (!configObj || typeof configObj !== "object") return configObj;
+            const expanded = expandSelectedSections(selectedIds);
+            if (!expanded) return configObj;
+
+            const allowedKeys = new Set();
+            const allowedSites = new Set();
+            let wantUci = false;
+            let wantOnnx = false;
+
+            for (const sec of CONFIG_SECTIONS) {
+                for (const ch of sec.children) {
+                    if (!expanded.has(ch.id)) continue;
+                    if (Array.isArray(ch.keys)) {
+                        for (const k of ch.keys) allowedKeys.add(k);
+                    }
+                    if (ch.prefix) {
+                        for (const dk of Object.keys(DEFAULT_SETTINGS)) {
+                            if (!MODEL_ONLY_KEYS.has(dk) && ch.prefix.test(dk)) allowedKeys.add(dk);
+                        }
+                    }
+                    if (ch.modelKind === "uci") wantUci = true;
+                    if (ch.modelKind === "onnx") wantOnnx = true;
+                    if (ch.siteKey) allowedSites.add(ch.siteKey);
+                }
+            }
+
+            const outSettings = {};
+            for (const [k, v] of Object.entries(configObj.settings || {})) {
+                if (allowedKeys.has(k)) outSettings[k] = v;
+            }
+
+            const outModels = {};
+            if (wantUci || wantOnnx) {
+                for (const [mid, entry] of Object.entries(configObj.modelSettings || {})) {
+                    const isOnnx = getEngineById(mid).format === "onnx";
+                    if ((isOnnx && wantOnnx) || (!isOnnx && wantUci)) {
+                        outModels[mid] = entry;
+                    }
+                }
+            }
+
+            const outLayout = {};
+            for (const [s, entry] of Object.entries(configObj.siteLayout || {})) {
+                if (allowedSites.has(s)) outLayout[s] = entry;
+            }
+
+            const res = { ...configObj, settings: outSettings, modelSettings: outModels, siteLayout: outLayout };
+            if (configObj.meta && typeof configObj.meta === "object") {
+                const validCount = Object.keys(outSettings).length +
+                    Object.values(outModels).reduce((acc, o) => acc + Object.keys(o || {}).length, 0) +
+                    Object.values(outLayout).reduce((acc, o) => acc + Object.keys(o || {}).length, 0);
+                res.meta = { ...configObj.meta, validCount };
+            }
+            return res;
+        }
+
+        function getAvailableSectionsForConfig(configObj) {
+            const out = new Set();
+            if (!configObj || typeof configObj !== "object") return out;
+            const sKeys = Object.keys(configObj.settings || {});
+            const mIds = Object.keys(configObj.modelSettings || {});
+            const lKeys = Object.keys(configObj.siteLayout || {});
+
+            for (const sec of CONFIG_SECTIONS) {
+                for (const ch of sec.children) {
+                    let hit = false;
+                    if (Array.isArray(ch.keys) && ch.keys.some((k) => sKeys.includes(k))) hit = true;
+                    if (!hit && ch.prefix && sKeys.some((k) => ch.prefix.test(k))) hit = true;
+                    if (!hit && ch.modelKind === "uci" && mIds.some((mid) => getEngineById(mid).format !== "onnx")) hit = true;
+                    if (!hit && ch.modelKind === "onnx" && mIds.some((mid) => getEngineById(mid).format === "onnx")) hit = true;
+                    if (!hit && ch.siteKey && lKeys.includes(ch.siteKey)) hit = true;
+                    if (hit) out.add(ch.id);
+                }
+            }
+            return out;
+        }
+
+        function exportConfigPayload(options = {}) {
             const outSettings = {};
             for (const k of Object.keys(DEFAULT_SETTINGS)) {
                 if (MODEL_ONLY_KEYS.has(k)) continue;
@@ -1673,7 +1890,7 @@
             for (const s of SITE_KEYS) {
                 siteLayout[s] = readSiteLayout(s);
             }
-            return {
+            const full = {
                 app: "best-cheat-for-chess-lichess",
                 format: 2,
                 version: getScriptVersion(),
@@ -1682,6 +1899,13 @@
                 modelSettings,
                 siteLayout
             };
+            if (options && options.sections) {
+                const expanded = expandSelectedSections(options.sections);
+                const filtered = filterConfigBySections(full, expanded);
+                filtered.sections = Array.from(expanded);
+                return filtered;
+            }
+            return full;
         }
 
         function parseImportedConfig(rawText) {
@@ -1710,7 +1934,10 @@
                 if (key === "visualType" && val === "boxes") val = "arrow";
                 if (key === "engineMode" && val === "sfonline") val = "cloud";
 
-                if (key === "openingPlayerStats") {
+                if (key === "customOpeningChains") {
+                    if (!Array.isArray(val)) { ignoredCount++; continue; }
+                    cleanSettings[key] = sanitizeCustomOpeningChains(val);
+                } else if (key === "openingPlayerStats") {
                     const ps = sanitizeOpeningPlayerStats(val);
                     if (ps === undefined) { ignoredCount++; continue; }
                     cleanSettings[key] = ps;
@@ -1843,6 +2070,17 @@
                 if (key === "openingToggles") {
                     const rd = diffOpeningToggles(before, after);
                     if (rd.length) diffs.push({ scope: "general", key, before, after, recordDiff: rd });
+                } else if (key === "customOpeningChains") {
+                    const bArr = sanitizeCustomOpeningChains(before);
+                    const aArr = sanitizeCustomOpeningChains(after);
+                    if (JSON.stringify(bArr) !== JSON.stringify(aArr)) {
+                        diffs.push({
+                            scope: "general",
+                            key,
+                            before: `${bArr.length} chain${bArr.length === 1 ? "" : "s"}`,
+                            after: `${aArr.length} chain${aArr.length === 1 ? "" : "s"}`
+                        });
+                    }
                 } else if (key === "openingPlayerStats") {
                     const bs = JSON.stringify(before || null);
                     const as = JSON.stringify(after || null);
@@ -1940,6 +2178,11 @@
             loadModelSettings,
             MODEL_ONLY_KEYS,
             loadSettings,
+            CONFIG_SECTIONS,
+            getAllConfigSectionIds,
+            expandSelectedSections,
+            filterConfigBySections,
+            getAvailableSectionsForConfig,
             readSavedModelSetting,
             readSiteLayout,
             exportConfigPayload,

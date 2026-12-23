@@ -116,12 +116,13 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
 
             <div class="game-only-ctrl" id="wrapGameEngineExtras" style="display:flex; flex-direction:column; gap:var(--bot-gap, 7px);">
             <div class="row" id="rowFocus" data-i18n-title="focus">
-                <label class="switch-lbl-wrap">${foldBtn("focus", settings.engineFocus === "custom")}<span data-i18n="engineFocus">Engine Focus</span></label>
+                <label class="switch-lbl-wrap">${foldBtn("focus", settings.engineFocus === "custom")}<span id="lblFocusTitle" data-i18n="engineFocus">Engine Focus</span></label>
                 <select id="selFocus" style="width:146px; font-size:11.5px;">
                     <option value="balanced" data-i18n="focusBalanced" ${settings.engineFocus==="balanced"?"selected":""}>Balanced (#1 Best)</option>
                     <option value="aggressive" data-i18n="focusAggressive" ${settings.engineFocus==="aggressive"?"selected":""}>Aggressive (Tactics)</option>
                     <option value="tal" data-i18n="focusTal" ${settings.engineFocus==="tal"?"selected":""}>Mikhail Tal (Attack/Sac)</option>
                     <option value="brilliant" data-i18n="focusBrilliant" ${settings.engineFocus==="brilliant"?"selected":""}>Brilliant Hunter (!!)</option>
+                    <option value="hyper_brilliant" data-i18n="focusHyperBrilliant" ${settings.engineFocus==="hyper_brilliant"?"selected":""}>Hyper-Brilliancy (Max Chaos)</option>
                     <option value="gambit" data-i18n="focusGambit" ${settings.engineFocus==="gambit"?"selected":""}>Gambits &amp; Sacrifices</option>
                     <option value="traps" data-i18n="focusTraps" ${settings.engineFocus==="traps"?"selected":""}>Traps &amp; Scholar's Mate</option>
                     <option value="initiative" data-i18n="focusInitiative" ${settings.engineFocus==="initiative"?"selected":""}>Initiative / Pressure</option>
@@ -202,6 +203,11 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="openingsLbl">Openings</label>
                     <button type="button" id="btnOpenings" class="btn-action-secondary" style="width:146px; height:26px; font-size:11px; padding:0 8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">All On (86)</button>
                 </div>
+                <label class="switch-row" id="rowForceOpening" data-i18n-title="forceOpening">
+                    <span style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="forceOpeningLbl">Force Selected Opening</span>
+                    <input type="checkbox" id="chkForceOpening" ${settings.forceOpening ? "checked" : ""}>
+                    <span class="switch-pill"></span>
+                </label>
             </div>
             <label class="switch-row" id="rowPlayInsufDraw" data-i18n-title="playInsufficientDraw">
                 <span data-i18n="playInsufDrawLbl">Insuff. Material Draw Aim</span>
@@ -571,6 +577,13 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                         <div class="row" data-i18n-title="rematchDelay">
                             <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="rematchDelay">Rematch Delay (s)</label>
                             <input type="number" id="inpRematchDelay" style="width:52px;" min="0.3" max="60" step="0.5" value="${settings.autoRematchDelay ?? 1.5}">
+                        </div>
+                        <div id="rowRematchDecline" style="display:${(settings.autoRematchMode || "accept") !== "request" ? "flex" : "none"}; flex-direction:column; gap:2px;" data-i18n-title="rematchDeclineChance">
+                            <div class="row">
+                                <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="rematchDeclineLbl">Decline Chance</label>
+                                <span id="lblRematchDecline" style="font-size:10px; color:#58a6ff; font-family:monospace; font-weight:600;">${Math.round(Number(settings.autoRematchDeclineChance ?? 0))}%</span>
+                            </div>
+                            <input type="range" id="inpRematchDecline" min="0" max="100" step="5" value="${settings.autoRematchDeclineChance ?? 0}">
                         </div>
                     </div>
                 </div>
@@ -1104,6 +1117,21 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
             <button id="openingsModalClose" class="modal-close-btn">×</button>
         </div>
         <div class="modal-body" style="gap:9px;">
+            <div class="op-force-bar">
+                <label class="switch-row" style="padding:0; border:none; background:transparent;" data-i18n-title="forceOpening">
+                    <span style="display:flex; flex-direction:column; gap:1px;">
+                        <span style="font-size:11.5px; font-weight:700;" data-i18n="forceOpeningLbl">Force Selected Opening</span>
+                        <span style="font-size:10px; color:var(--bot-t-sec);" data-i18n="forceOpeningHint">Picks the closest selected line to your opponent's moves until it runs out.</span>
+                    </span>
+                    <input type="checkbox" id="chkOpeningsForce" ${settings.forceOpening ? "checked" : ""}>
+                    <span class="switch-pill"></span>
+                </label>
+            </div>
+            <div class="seg-control seg-compact" id="opTabs" style="width:100%;">
+                <button type="button" class="seg-btn active" id="opTabCatalog" data-i18n="opTabCatalog">Catalog &amp; Books</button>
+                <button type="button" class="seg-btn" id="opTabChains" data-i18n="opTabChains">My Chains</button>
+            </div>
+            <div id="opPaneCatalog" style="display:flex; flex-direction:column; gap:9px;">
             <div class="op-player-bar" data-i18n-title="playerBook">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                     <span class="sect-title" style="margin:0;" data-i18n="playerBook">Player Opening Book</span>
@@ -1119,6 +1147,17 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     <button type="button" id="btnOpeningsPlayerMine" data-i18n="pbMine" data-i18n-title="pbMine" class="btn-action-secondary" style="width:auto; height:26px; padding:0 8px; font-size:10.5px;">Mine</button>
                     <button type="button" id="btnOpeningsPlayerScan" data-i18n="pbScan" class="btn-action-primary" style="width:auto; height:26px; padding:0 10px; font-size:10.5px;">Scan</button>
                     <button type="button" id="btnOpeningsPlayerClear" data-i18n="openingsClearPlayer" class="btn-action-secondary" style="display:none; width:auto; height:26px; padding:0 8px; font-size:10.5px; color:#f85149 !important; border-color:rgba(248,81,73,0.35) !important;">Clear</button>
+                </div>
+            </div>
+            <div class="op-player-bar" data-i18n-title="customBook">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                    <span class="sect-title" style="margin:0;" data-i18n="customBookTitle">Custom Opening Book</span>
+                    <span id="lblCustomBookStatus" style="font-size:10px; color:var(--bot-t-sec); font-family:monospace; max-width:60%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${t("customBookNone")}</span>
+                </div>
+                <div class="op-player-controls">
+                    <button type="button" id="btnCustomBookUpload" data-i18n="customBookUpload" class="btn-action-primary" style="width:auto; height:26px; padding:0 10px; font-size:10.5px;">Upload (.pgn / .txt / .json)</button>
+                    <input type="file" id="inpCustomBookFile" accept=".pgn,.txt,.json,text/plain,application/json" style="position:fixed; left:-9999px; top:-9999px; width:1px; height:1px; opacity:0; pointer-events:none;">
+                    <button type="button" id="btnCustomBookClear" data-i18n="openingsClearPlayer" class="btn-action-secondary" style="display:none; width:auto; height:26px; padding:0 8px; font-size:10.5px; color:#f85149 !important; border-color:rgba(248,81,73,0.35) !important;">Clear</button>
                 </div>
             </div>
             <div class="op-toolbar">
@@ -1137,6 +1176,52 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 </div>
             </div>
             <div id="openingsCatalogList" class="op-list"></div>
+            </div>
+            <div id="opPaneChains" style="display:none; flex-direction:column; gap:8px;">
+                <div class="op-player-bar" style="gap:7px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                        <span class="sect-title" style="margin:0;" data-i18n="opChainBuilderTitle">Opening Chain Builder</span>
+                        <button type="button" id="btnOpChainNew" class="btn-action-secondary" style="width:auto; height:22px; padding:0 8px; font-size:10px;" data-i18n="opChainNew">+ New</button>
+                    </div>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                        <input type="text" id="inpOpChainName" data-i18n-ph="opChainNamePh" placeholder="Name your opening (e.g. My London)" style="flex:1 1 150px; min-width:0; height:26px; font-size:11px;">
+                        <select id="selOpChainSide" style="width:128px; height:26px; font-size:11px;">
+                            <option value="w" data-i18n="opChainSideW">Play as White</option>
+                            <option value="b" data-i18n="opChainSideB">Play as Black</option>
+                            <option value="both" data-i18n="opChainSideBoth">Both Sides</option>
+                        </select>
+                    </div>
+                    <div id="opBuilderHint" class="op-builder-hint"></div>
+                    <div class="op-builder-wrap">
+                        <div id="opBuilderBoard" class="op-mini-board"></div>
+                        <div class="op-builder-side">
+                            <div style="display:flex; gap:4px; flex-wrap:wrap;">
+                                <button type="button" class="help-chip" data-opstart="e4">1. e4</button>
+                                <button type="button" class="help-chip" data-opstart="d4">1. d4</button>
+                                <button type="button" class="help-chip" data-opstart="c4">1. c4</button>
+                                <button type="button" class="help-chip" data-opstart="Nf3">1. Nf3</button>
+                            </div>
+                            <div id="opBuilderMoves" class="op-moves-bar"></div>
+                            <div style="display:flex; gap:4px;">
+                                <button type="button" id="btnOpBuilderUndo" class="btn-action-secondary" style="flex:1; height:25px; font-size:10.5px;" data-i18n="opBuilderUndo">Undo</button>
+                                <button type="button" id="btnOpBuilderFlip" class="btn-action-secondary" style="flex:1; height:25px; font-size:10.5px;" data-i18n="rpFlip">Flip</button>
+                                <button type="button" id="btnOpBuilderClear" class="btn-action-secondary" style="flex:1; height:25px; font-size:10.5px;" data-i18n="openingsClearPlayer">Clear</button>
+                            </div>
+                            <details class="op-paste-details">
+                                <summary data-i18n="opBuilderPaste">Or paste moves (optional)</summary>
+                                <div style="display:flex; gap:4px; margin-top:4px;">
+                                    <input type="text" id="inpOpChainText" placeholder="1. e4 e5 2. Nf3 Nc6" style="flex:1; min-width:0; height:24px; font-size:10.5px;">
+                                    <button type="button" id="btnOpChainLoadText" class="btn-action-secondary" style="width:auto; height:24px; padding:0 8px; font-size:10px;" data-i18n="opBuilderLoad">Load</button>
+                                </div>
+                            </details>
+                            <button type="button" id="btnOpChainSave" class="btn-action-primary" style="width:100%; height:28px; font-size:11px;" data-i18n="opChainSave">Save Opening Chain</button>
+                            <div id="opBuilderStatus" style="font-size:10px; min-height:13px; color:var(--bot-t-sec);"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="sect-title" style="margin:2px 0 0 2px;" data-i18n="opSavedChains">Saved Chains</div>
+                <div id="opChainList" class="op-list" style="max-height:24vh;"></div>
+            </div>
         </div>
     </div>
 </div>
@@ -1264,17 +1349,21 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
 
             <div class="vis-card" id="sectConfigIO">
                 <div class="vis-card-title"><span>Config Backup</span></div>
-                <div style="font-size:10px; color:var(--bot-t-sec); line-height:1.3;">Exports every setting, all 13 engine models, opening repertoire &amp; site layouts.</div>
+                <div style="font-size:10px; color:var(--bot-t-sec); line-height:1.3;">Export or import all settings, or choose exact sections &amp; sub-sections.</div>
                 <div style="display:flex; gap:6px;">
-                    <button type="button" id="btnConfigExport" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;">Download Config</button>
+                    <button type="button" id="btnConfigExport" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;">Download All</button>
+                    <button type="button" id="btnConfigExportParts" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;">Download Parts...</button>
+                </div>
+                <div style="display:flex; gap:6px;">
                     <button type="button" id="btnConfigImport" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;">Upload Config</button>
                     <input type="file" id="inpConfigImport" accept=".json,application/json" style="position:fixed; left:-9999px; top:-9999px; width:1px; height:1px; opacity:0; pointer-events:none;">
                 </div>
                 <div id="configPendingBar" style="display:none; flex-direction:column; gap:6px; padding-top:6px; border-top:1px solid var(--bot-b);">
                     <div id="lblConfigPending" style="font-size:10.5px; color:#58a6ff; font-family:monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></div>
-                    <div style="display:flex; gap:6px;">
-                        <button type="button" id="btnConfigPreview" class="btn-action-secondary" style="flex:1; height:26px; font-size:11px;">Preview Config</button>
-                        <button type="button" id="btnConfigApply" class="btn-action-primary" style="flex:1; height:26px; font-size:11px;">Apply</button>
+                    <div style="display:flex; gap:5px;">
+                        <button type="button" id="btnConfigImportParts" class="btn-action-secondary" style="flex:1; height:26px; font-size:10.5px;">Select Parts</button>
+                        <button type="button" id="btnConfigPreview" class="btn-action-secondary" style="flex:1; height:26px; font-size:10.5px;">Preview</button>
+                        <button type="button" id="btnConfigApply" class="btn-action-primary" style="flex:1; height:26px; font-size:10.5px;">Apply</button>
                     </div>
                 </div>
                 <div id="lblConfigStatus" style="display:none; font-size:10.5px; line-height:1.3;"></div>
@@ -1438,6 +1527,11 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
     <div id="configPreviewModal" class="modal-window"></div>
 </div>
 
+<!-- Selective Config Sections Modal (Export & Import) -->
+<div id="configSectionsModalOv" class="modal-overlay" style="z-index:10008;">
+    <div id="configSectionsModal" class="modal-window"></div>
+</div>
+
 <!-- Advanced UI Customization Modal -->
 <div id="advUiModalOv" class="modal-overlay">
     <div id="advUiModal" class="modal-window">
@@ -1508,6 +1602,7 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 <div class="row">
                     <label data-i18n="advDensity">Row Density</label>
                     <select id="advDensity" style="width:146px;">
+                        <option value="ultra" data-i18n="advDensUltra">Very Compact</option>
                         <option value="compact" data-i18n="advDensCompact">Compact</option>
                         <option value="normal" data-i18n="advDensNormal">Normal</option>
                         <option value="spacious" data-i18n="advDensSpacious">Spacious</option>

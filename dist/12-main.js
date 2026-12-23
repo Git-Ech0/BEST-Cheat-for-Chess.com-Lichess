@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.1.0 — 12-main.js
+// BEST Cheat for Chess.com & Lichess v18.2.0 — 12-main.js
 // Main Tick Loop, Input Capture, Live Presence & Bootstrap Entrypoint
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -846,12 +846,13 @@
                         } else if (!isTurn) {
                             state._lowClockSoundPlayed = false;
                         }
+                        const pmBusyNow = Boolean(state._premoveState || state._premovePending || state._premovePlaced || (state._premoveGraceUntil || 0) > nowMs || hasActivePremove(getActiveBoardEl()));
                         if (SimCursor._activeMark) {
                             const mkObj = SimCursor._activeMark;
                             const readyToPlayNow = Boolean(isTurn && state.currentBestMove && nowMs >= (state.moveTargetTime || 0) - 140);
                             const ourMarkExpired = Boolean(!mkObj.allowDuringOpp && (!isTurn || readyToPlayNow));
                             const oppMarkCutByMove = Boolean(mkObj.allowDuringOpp && (state._playMoveInFlight || readyToPlayNow));
-                            if (document.hidden || !isSimMouseOn() || !settings.simThinkMarkings || state.isBrowsingHistory || state._panelResizeActive || ourMarkExpired || oppMarkCutByMove) {
+                            if (document.hidden || !isSimMouseOn() || !settings.simThinkMarkings || state.isBrowsingHistory || state._panelResizeActive || pmBusyNow || ourMarkExpired || oppMarkCutByMove) {
                                 SimCursor.abortMarkings();
                             }
                         }
@@ -870,7 +871,7 @@
                         ) {
                             const remPre = (state.moveTargetTime || 0) - nowMs;
                             const wantRepeatMark = settings.simThinkMarkings && remPre > 650 && nowMs >= (SimCursor._nextMarkAt || 0);
-                            if (settings.simThinkMarkings && remPre > 260 && (state._markedThinkFen !== state.lastSentFEN || wantRepeatMark)) {
+                            if (settings.simThinkMarkings && !pmBusyNow && remPre > 260 && (state._markedThinkFen !== state.lastSentFEN || wantRepeatMark)) {
                                 state._markedThinkFen = state.lastSentFEN;
                                 SimCursor.drawThinkMarking(state.currentBestMove, state.lastCandidates, remPre);
                             } else if (remPre >= 950 && !SimCursor._activeMark && SimCursor._attemptFen !== state.lastSentFEN) {
@@ -890,7 +891,7 @@
                         }
                         if (
                             !isTurn && !state.isBrowsingHistory && isLiveGameActive() && isSimMouseOn() && !document.hidden && !state._uiDragging && !state._panelResizeActive &&
-                            !state._hoverState && !state._premoveState && !SimCursor.active && !SimCursor.dragging && !SimCursor._attempt && !SimCursor._activeMark
+                            !state._hoverState && !pmBusyNow && !SimCursor.active && !SimCursor.dragging && !SimCursor._attempt && !SimCursor._activeMark
                         ) {
                             if (settings.simThinkMarkings && nowMs >= (SimCursor._nextOppMarkAt || 0)) {
                                 SimCursor.drawOppThinkMarking(clean);
@@ -1243,6 +1244,8 @@
                 hideModalOvImmediate(state.ui?.studioModalOv);
                 hideModalOvImmediate(state.ui?.hideItemsModalOv);
                 hideModalOvImmediate(state.ui?.hideUiConfirmModalOv);
+                hideModalOvImmediate(state.ui?.configSectionsModalOv);
+                hideModalOvImmediate(state.ui?.configPreviewModalOv);
                 hideModalOvImmediate(state.ui?.openingsModalOv);
                 if (state.ui?.replayModalOv && state.ui.replayModalOv.style.display === "flex" && typeof GameHistory !== "undefined") GameHistory.closeReplay(true);
                 if (state.ui?.discordToast) {
@@ -1282,6 +1285,8 @@
                         if (state.ui.replayModalOv?.style.display === "flex") { GameHistory.closeReplay(); e.stopImmediatePropagation(); return; }
                         if (state.ui.historyModalOv?.style.display === "flex") { closeModalOv(state.ui.historyModalOv); e.stopImmediatePropagation(); return; }
                         if (state.ui.openingsModalOv?.style.display === "flex") { closeModalOv(state.ui.openingsModalOv); e.stopImmediatePropagation(); return; }
+                        if (state.ui.configSectionsModalOv?.style.display === "flex") { closeModalOv(state.ui.configSectionsModalOv); e.stopImmediatePropagation(); return; }
+                        if (state.ui.configPreviewModalOv?.style.display === "flex") { closeModalOv(state.ui.configPreviewModalOv); e.stopImmediatePropagation(); return; }
                         if (state.ui.hideUiConfirmModalOv?.style.display === "flex") { closeModalOv(state.ui.hideUiConfirmModalOv); e.stopImmediatePropagation(); return; }
                         if (state.ui.hideItemsModalOv?.style.display === "flex") { closeModalOv(state.ui.hideItemsModalOv); e.stopImmediatePropagation(); return; }
 
@@ -1303,6 +1308,8 @@
                     if (state.ui.replayModalOv?.style.display === "flex") { GameHistory.closeReplay(); return; }
                     if (state.ui.historyModalOv?.style.display === "flex") { closeModalOv(state.ui.historyModalOv); return; }
                     if (state.ui.openingsModalOv?.style.display === "flex") { closeModalOv(state.ui.openingsModalOv); return; }
+                    if (state.ui.configSectionsModalOv?.style.display === "flex") { closeModalOv(state.ui.configSectionsModalOv); return; }
+                    if (state.ui.configPreviewModalOv?.style.display === "flex") { closeModalOv(state.ui.configPreviewModalOv); return; }
                     if (state.ui.hideUiConfirmModalOv?.style.display === "flex") { closeModalOv(state.ui.hideUiConfirmModalOv); return; }
                     if (state.ui.hideItemsModalOv?.style.display === "flex") { closeModalOv(state.ui.hideItemsModalOv); return; }
                     if (state.ui.studioModalOv?.style.display === "flex") { closeModalOv(state.ui.studioModalOv); return; }

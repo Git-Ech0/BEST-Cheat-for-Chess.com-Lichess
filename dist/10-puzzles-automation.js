@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.1.0 — 10-puzzles-automation.js
+// BEST Cheat for Chess.com & Lichess v18.2.0 — 10-puzzles-automation.js
 // Puzzle Solvers, Hover/Premove, Opp-Turn Precompute, Move Execution & Auto-Queue
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -2154,7 +2154,7 @@
 
             const pm = { move: uci, oppFen, boardEl, fromPt, toPt, fromSq, pressed: false, aborted: false, startedAt: performance.now(), stepTimer: 0, verifyTimer: 0 };
             state._premoveState = pm;
-            SimCursor.abortMarkings();
+            const hadPressedMark = SimCursor.abortMarkings();
             SimCursor.cancelCoast();
             SimCursor.cancelIdle();
 
@@ -2207,65 +2207,74 @@
                 SimCursor.active = false;
             };
 
-            // Always use a curved smooth trajectory when Sim Mouse is ON — even during fast scramble premoves (NO teleporting!).
-            SimCursor.setDragging(false);
-            dispatchCurvedMouseSteps(curStart, fromPt, preMs,
-                (x, y) => dispatchBoardHoverMove(boardEl, { x, y }, 0),
-                () => {
-                    if (state._premoveState !== pm || pm.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn()) {
-                        abortPm();
-                        return;
-                    }
-                    const prevSelPm = getBoardSelectedSq(boardEl);
-                    if (prevSelPm) deselectBoardSelection(boardEl, prevSelPm);
-                    const remSelPm = getBoardSelectedSq(boardEl);
-                    if (remSelPm && remSelPm !== fromSq && canPieceReachSqPm(liveB64Pm, remSelPm, fromSq)) {
-                        abortPm();
-                        return;
-                    }
-                    SimCursor.setDragging(true);
-                    state._maybeSelectedSq = fromSq;
-                    dispatchBoardHoverPress(boardEl, fromPt, fromSq);
-                    pm.pressed = true;
-                    pm.stepTimer = setTimeout(() => {
+            const startCurvedPm = () => {
+                if (state._premoveState !== pm || pm.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn()) {
+                    abortPm();
+                    return;
+                }
+                // Always use a curved smooth trajectory when Sim Mouse is ON — even during fast scramble premoves (NO teleporting!).
+                SimCursor.setDragging(false);
+                dispatchCurvedMouseSteps(SimCursor.getLivePt(boardEl), fromPt, preMs,
+                    (x, y) => dispatchBoardHoverMove(boardEl, { x, y }, 0),
+                    () => {
                         if (state._premoveState !== pm || pm.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn()) {
                             abortPm();
                             return;
                         }
-                        dispatchBoardHoverMove(boardEl, pmSlip, 1);
-                        dispatchCurvedMouseSteps(pmSlip, toPt, dragMs,
-                            (x, y) => dispatchBoardHoverMove(boardEl, { x, y }, 1),
-                            () => {
-                                if (state._premoveState !== pm || pm.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn()) {
-                                    abortPm();
-                                    return;
-                                }
-                                pm.stepTimer = setTimeout(() => {
+                        const prevSelPm = getBoardSelectedSq(boardEl);
+                        if (prevSelPm) deselectBoardSelection(boardEl, prevSelPm);
+                        const remSelPm = getBoardSelectedSq(boardEl);
+                        if (remSelPm && remSelPm !== fromSq && canPieceReachSqPm(liveB64Pm, remSelPm, fromSq)) {
+                            abortPm();
+                            return;
+                        }
+                        SimCursor.setDragging(true);
+                        state._maybeSelectedSq = fromSq;
+                        dispatchBoardHoverPress(boardEl, fromPt, fromSq);
+                        pm.pressed = true;
+                        pm.stepTimer = setTimeout(() => {
+                            if (state._premoveState !== pm || pm.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn()) {
+                                abortPm();
+                                return;
+                            }
+                            dispatchBoardHoverMove(boardEl, pmSlip, 1);
+                            dispatchCurvedMouseSteps(pmSlip, toPt, dragMs,
+                                (x, y) => dispatchBoardHoverMove(boardEl, { x, y }, 1),
+                                () => {
                                     if (state._premoveState !== pm || pm.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn()) {
                                         abortPm();
                                         return;
                                     }
-                                    const pmRelPt = { x: toPt.x + SimCursor._gauss() * 0.65, y: toPt.y + 0.4 + Math.random() * 0.7 };
-                                    pm.pressed = false;
-                                    state._maybeSelectedSq = null;
-                                    dispatchBoardHoverMove(boardEl, pmRelPt, 1);
-                                    dispatchBoardHoverRelease(boardEl, pmRelPt, uci, false, toSq);
-                                    state._premovePending = { move: uci, oppFen, at: performance.now() };
-                                    SimCursor.setDragging(false);
-                                    SimCursor.active = false;
-                                    SimCursor.coastFrom(pmRelPt, pmRelPt.x - fromPt.x, pmRelPt.y - fromPt.y, fastPm ? 1.25 : 0.9);
-                                    if (state._premoveState === pm) state._premoveState = null;
-                                    verifyPremovePlaced(pm, true);
-                                }, pmRelMs);
-                            },
-                            abortPm,
-                            { kind: "drag", noSettle: fastPm }
-                        );
-                    }, pmDwellMs);
-                },
-                abortPm,
-                { kind: "move", noSettle: fastPm }
-            );
+                                    pm.stepTimer = setTimeout(() => {
+                                        if (state._premoveState !== pm || pm.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn()) {
+                                            abortPm();
+                                            return;
+                                        }
+                                        const pmRelPt = { x: toPt.x + SimCursor._gauss() * 0.65, y: toPt.y + 0.4 + Math.random() * 0.7 };
+                                        pm.pressed = false;
+                                        state._maybeSelectedSq = null;
+                                        dispatchBoardHoverMove(boardEl, pmRelPt, 1);
+                                        dispatchBoardHoverRelease(boardEl, pmRelPt, uci, false, toSq);
+                                        state._premovePending = { move: uci, oppFen, at: performance.now() };
+                                        SimCursor.setDragging(false);
+                                        SimCursor.active = false;
+                                        SimCursor.coastFrom(pmRelPt, pmRelPt.x - fromPt.x, pmRelPt.y - fromPt.y, fastPm ? 1.25 : 0.9);
+                                        if (state._premoveState === pm) state._premoveState = null;
+                                        verifyPremovePlaced(pm, true);
+                                    }, pmRelMs);
+                                },
+                                abortPm,
+                                { kind: "drag", noSettle: fastPm }
+                            );
+                        }, pmDwellMs);
+                    },
+                    abortPm,
+                    { kind: "move", noSettle: fastPm }
+                );
+            };
+            // Give Chessground/Chess.com one short beat to settle an aborted right-drag before starting the premove drag.
+            if (hadPressedMark) pm.stepTimer = setTimeout(startCurvedPm, 35);
+            else startCurvedPm();
         }
 
         Object.assign(exports, {
@@ -3661,6 +3670,22 @@
             return r.width > 0 && r.height > 0;
         }
 
+        function shouldDeclineRematch(chanceVal, randFn = Math.random) {
+            const raw = (chanceVal !== undefined && chanceVal !== null) ? Number(chanceVal) : Number(settings.autoRematchDeclineChance);
+            const pct = Number.isFinite(raw) ? Math.min(100, Math.max(0, raw)) : 0;
+            if (pct <= 0) return false;
+            if (pct >= 100) return true;
+            return (randFn() * 100) < pct;
+        }
+
+        function decideRematchDecline(scopeKey) {
+            if (state._rematchDecisionKey !== scopeKey) {
+                state._rematchDecisionKey = scopeKey;
+                state._rematchShouldDecline = shouldDeclineRematch();
+            }
+            return Boolean(state._rematchShouldDecline);
+        }
+
         function aqLogNorm(medianMs, sigma = 0.28, randFn = Math.random) {
             const u1 = Math.max(1e-6, randFn());
             const u2 = randFn();
@@ -4046,17 +4071,28 @@
                 if (settings.autoRematch && state._lastAutoQueuedPath !== pathKey) {
                     const rmMode = settings.autoRematchMode || "accept";
                     const findCgRematchBtn = () => Array.from(document.querySelectorAll(".rcontrols .follow-up button.rematch, .rcontrols button.rematch")).find(el => isAutoQueueBtnReady(el) && !el.classList.contains("disabled"));
+                    const findCgDeclineBtn = () => Array.from(document.querySelectorAll(".rcontrols .rematch-decline, .rcontrols .follow-up .rematch-decline")).find(isAutoQueueBtnReady);
                     const hasCgOffer = () => Boolean(document.querySelector(".rcontrols .rematch-decline, .rcontrols button.rematch.glowing, .rcontrols .follow-up .rematch.glowing, .rcontrols .rematch-offer"));
 
                     if ((rmMode === "accept" || rmMode === "both") && hasCgOffer() && !state._rematchAccTimeout && state._rematchAcceptedKey !== pathKey) {
-                        const rmBtn = findCgRematchBtn();
-                        if (rmBtn) {
+                        const declineNow = decideRematchDecline(pathKey);
+                        const targetBtn = declineNow ? findCgDeclineBtn() : findCgRematchBtn();
+                        if (targetBtn || declineNow) {
                             state._rematchAccTimeout = setTimeout(() => {
                                 state._rematchAccTimeout = null;
                                 if (location.pathname !== pathKey || !settings.autoQueue || !settings.autoRematch || !isMultiplayerMode()) return;
                                 if (maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames) { stopAutoQueueLimitReached(); return; }
+                                if (state._rematchAcceptedKey === pathKey) return;
+                                if (declineNow) {
+                                    state._rematchAcceptedKey = pathKey;
+                                    state._pendingRematchGameKey = null;
+                                    gmSave("bot_pendingRematchPath", "");
+                                    const liveDec = findCgDeclineBtn();
+                                    if (liveDec) liveDec.click();
+                                    return;
+                                }
                                 const liveRm = findCgRematchBtn();
-                                if (liveRm && state._rematchAcceptedKey !== pathKey) {
+                                if (liveRm) {
                                     state._rematchAcceptedKey = pathKey;
                                     if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
                                     state._pendingRematchGameKey = null;
@@ -4080,11 +4116,16 @@
                                     if (rmMode === "both") {
                                         state._rematchAcceptedKey = pathKey;
                                         if (state._rematchAccTimeout) { clearTimeout(state._rematchAccTimeout); state._rematchAccTimeout = null; }
-                                        if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
                                         state._pendingRematchGameKey = null;
                                         gmSave("bot_pendingRematchPath", "");
-                                        liveRm.click();
-                                        recordQueuedMatch();
+                                        if (decideRematchDecline(pathKey)) {
+                                            const liveDec = findCgDeclineBtn();
+                                            if (liveDec) liveDec.click();
+                                        } else {
+                                            if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
+                                            liveRm.click();
+                                            recordQueuedMatch();
+                                        }
                                     }
                                     return;
                                 }
@@ -4181,15 +4222,20 @@
                 };
                 const rematchRe = /\b(rematch|revancha|revanche|реванш|rövanş|rövans|rivincita|rewanż|再戦|재대결|再来一局|إعادة)\b/i;
                 const acceptRe = /(accept.*rematch|rematch.*offer|aceptar.*revancha|accepter.*revanche|revancha.*ofrecida|revanche.*angeboten|принять.*реванш|rövanş.*kabul|接受再战)/i;
+                const declineRe = /decline|reject|rechazar|refuser|ablehnen|recusar|отклон|reddet/i;
                 const exclRmRe = /decline|cancel|cancelar|annuler|abbrechen|отмена|отменить|отклон|iptal|recusar|rechazar|refuser|ablehnen|reddet|review/i;
                 const findCcAcceptFrom = (list) => {
-                    const hasDec = list.some(b => /decline|reject|rechazar|refuser|ablehnen|recusar|отклон|reddet/i.test(`${b.innerText || ""} ${b.dataset?.cy || ""}`));
+                    const hasDec = list.some(b => declineRe.test(`${b.innerText || ""} ${b.dataset?.cy || ""}`));
                     return list.find(b => {
                         const m = `${b.innerText || ""} ${b.getAttribute("aria-label") || ""} ${b.dataset?.cy || ""}`;
                         if (exclRmRe.test(m)) return false;
                         return acceptRe.test(m) || (hasDec && rematchRe.test(m));
                     }) || null;
                 };
+                const findCcDeclineFrom = (list) => list.find(b => {
+                    const m = `${b.innerText || ""} ${b.getAttribute("aria-label") || ""} ${b.dataset?.cy || ""}`;
+                    return declineRe.test(m);
+                }) || null;
                 const findCcRequestFrom = (list) => list.find(b => {
                     const m = `${b.innerText || ""} ${b.getAttribute("aria-label") || ""} ${b.dataset?.cy || ""}`;
                     if (exclRmRe.test(m)) return false;
@@ -4201,12 +4247,22 @@
                 const reqNow = findCcRequestFrom(btns);
 
                 if ((rmMode === "accept" || rmMode === "both") && accNow && !state._rematchAccTimeout && state._rematchAcceptedKey !== gameKey) {
+                    const declineNow = decideRematchDecline(gameKey);
                     state._rematchAccTimeout = setTimeout(() => {
                         state._rematchAccTimeout = null;
                         if (!settings.autoQueue || !settings.autoRematch || !isMultiplayerMode()) return;
                         if (maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames) { stopAutoQueueLimitReached(); return; }
-                        const b2 = findCcAcceptFrom(getCcModalBtns());
-                        if (b2 && state._rematchAcceptedKey !== gameKey) {
+                        if (state._rematchAcceptedKey === gameKey) return;
+                        const listNow = getCcModalBtns();
+                        if (declineNow) {
+                            state._rematchAcceptedKey = gameKey;
+                            state._pendingRematchGameKey = null;
+                            const decBtn = findCcDeclineFrom(listNow);
+                            if (decBtn) decBtn.click();
+                            return;
+                        }
+                        const b2 = findCcAcceptFrom(listNow);
+                        if (b2) {
                             state._rematchAcceptedKey = gameKey;
                             if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
                             state._pendingRematchGameKey = null;
@@ -4226,10 +4282,15 @@
                             if (rmMode === "both") {
                                 state._rematchAcceptedKey = gameKey;
                                 if (state._rematchAccTimeout) { clearTimeout(state._rematchAccTimeout); state._rematchAccTimeout = null; }
-                                if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
                                 state._pendingRematchGameKey = null;
-                                offerNow.click();
-                                recordQueuedMatch();
+                                if (decideRematchDecline(gameKey)) {
+                                    const decBtn = findCcDeclineFrom(listNow);
+                                    if (decBtn) decBtn.click();
+                                } else {
+                                    if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
+                                    offerNow.click();
+                                    recordQueuedMatch();
+                                }
                             }
                             return;
                         }
@@ -4494,6 +4555,7 @@
 
         Object.assign(exports, {
             isAutoQueueBtnReady,
+            shouldDeclineRematch,
             computeHumanQueueDelay,
             getAutoQueueDelayMs,
             setAutoQueuePlayedCount,

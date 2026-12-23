@@ -134,12 +134,21 @@ function wrapPageCtor(OrigCtor, onConstruct) {
     }
 }
 
-function isMobileDevice() {
+function isIosDevice() {
     try {
         const ua = navigator.userAgent || "";
-        if (/Android|iPhone|iPad|iPod|Mobile|Kiwi/i.test(ua)) return true;
+        if (/iPhone|iPad|iPod/i.test(ua)) return true;
         // iPadOS Safari defaults to a desktop Macintosh UA string.
         if (/Macintosh/i.test(ua) && Number(navigator.maxTouchPoints) > 1) return true;
+    } catch (_) {}
+    return false;
+}
+
+function isMobileDevice() {
+    try {
+        if (isIosDevice()) return true;
+        const ua = navigator.userAgent || "";
+        if (/Android|Mobile|Kiwi/i.test(ua)) return true;
         if (window.matchMedia?.("(pointer: coarse)")?.matches && window.innerWidth <= 900) return true;
     } catch (_) {}
     return false;
@@ -222,6 +231,7 @@ function getActiveDepth() { return isPuzzlePage() ? Math.max(18, parseInt(settin
 function isAutoRunOn() { return isPuzzlePage() ? true : Boolean(settings.autoRun); }
 function isAutoMoveOn() { return isPuzzlePage() ? Boolean(settings.pzAutoMove) : Boolean(settings.autoMove); }
 function isSimMouseOn() { return !isPuzzlePage() && isAutoMoveOn() && Boolean(settings.simulateMouse); }
+function shouldLeadSimMouse() { return isSimMouseOn() && !isMobileDevice() && !document.hidden; }
 function isHumanModeActive() { return !isPuzzlePage() && Boolean(settings.humanMode); }
 function isSilentOn() { return Boolean(settings.streamerMode && settings.streamerHideOverlays); }
 function isEvalBarOn() { return isPuzzlePage() ? false : Boolean(settings.showEvalBar); }
@@ -294,6 +304,7 @@ Object.assign(exports, {
     exportPageFn,
     assignPageFn,
     wrapPageCtor,
+    isIosDevice,
     isMobileDevice,
     isMobileOrLowRam,
     isPuzzlePage,
@@ -308,6 +319,7 @@ Object.assign(exports, {
     isAutoRunOn,
     isAutoMoveOn,
     isSimMouseOn,
+    shouldLeadSimMouse,
     isHumanModeActive,
     isSilentOn,
     isEvalBarOn,

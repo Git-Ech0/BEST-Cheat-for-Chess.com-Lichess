@@ -1302,7 +1302,7 @@ function tryPremoveMove(uci, oppFen) {
 
     const pm = { move: uci, oppFen, boardEl, fromPt, toPt, fromSq, pressed: false, aborted: false, startedAt: performance.now(), stepTimer: 0, verifyTimer: 0 };
     state._premoveState = pm;
-    SimCursor.abortMarkings();
+    const hadPressedMark = SimCursor.abortMarkings();
     SimCursor.cancelCoast();
     SimCursor.cancelIdle();
 
@@ -1355,65 +1355,74 @@ function tryPremoveMove(uci, oppFen) {
         SimCursor.active = false;
     };
 
-    // Always use a curved smooth trajectory when Sim Mouse is ON — even during fast scramble premoves (NO teleporting!).
-    SimCursor.setDragging(false);
-    dispatchCurvedMouseSteps(curStart, fromPt, preMs,
-        (x, y) => dispatchBoardHoverMove(boardEl, { x, y }, 0),
-        () => {
-            if (state._premoveState !== pm || pm.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn()) {
-                abortPm();
-                return;
-            }
-            const prevSelPm = getBoardSelectedSq(boardEl);
-            if (prevSelPm) deselectBoardSelection(boardEl, prevSelPm);
-            const remSelPm = getBoardSelectedSq(boardEl);
-            if (remSelPm && remSelPm !== fromSq && canPieceReachSqPm(liveB64Pm, remSelPm, fromSq)) {
-                abortPm();
-                return;
-            }
-            SimCursor.setDragging(true);
-            state._maybeSelectedSq = fromSq;
-            dispatchBoardHoverPress(boardEl, fromPt, fromSq);
-            pm.pressed = true;
-            pm.stepTimer = setTimeout(() => {
+    const startCurvedPm = () => {
+        if (state._premoveState !== pm || pm.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn()) {
+            abortPm();
+            return;
+        }
+        // Always use a curved smooth trajectory when Sim Mouse is ON — even during fast scramble premoves (NO teleporting!).
+        SimCursor.setDragging(false);
+        dispatchCurvedMouseSteps(SimCursor.getLivePt(boardEl), fromPt, preMs,
+            (x, y) => dispatchBoardHoverMove(boardEl, { x, y }, 0),
+            () => {
                 if (state._premoveState !== pm || pm.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn()) {
                     abortPm();
                     return;
                 }
-                dispatchBoardHoverMove(boardEl, pmSlip, 1);
-                dispatchCurvedMouseSteps(pmSlip, toPt, dragMs,
-                    (x, y) => dispatchBoardHoverMove(boardEl, { x, y }, 1),
-                    () => {
-                        if (state._premoveState !== pm || pm.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn()) {
-                            abortPm();
-                            return;
-                        }
-                        pm.stepTimer = setTimeout(() => {
+                const prevSelPm = getBoardSelectedSq(boardEl);
+                if (prevSelPm) deselectBoardSelection(boardEl, prevSelPm);
+                const remSelPm = getBoardSelectedSq(boardEl);
+                if (remSelPm && remSelPm !== fromSq && canPieceReachSqPm(liveB64Pm, remSelPm, fromSq)) {
+                    abortPm();
+                    return;
+                }
+                SimCursor.setDragging(true);
+                state._maybeSelectedSq = fromSq;
+                dispatchBoardHoverPress(boardEl, fromPt, fromSq);
+                pm.pressed = true;
+                pm.stepTimer = setTimeout(() => {
+                    if (state._premoveState !== pm || pm.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn()) {
+                        abortPm();
+                        return;
+                    }
+                    dispatchBoardHoverMove(boardEl, pmSlip, 1);
+                    dispatchCurvedMouseSteps(pmSlip, toPt, dragMs,
+                        (x, y) => dispatchBoardHoverMove(boardEl, { x, y }, 1),
+                        () => {
                             if (state._premoveState !== pm || pm.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn()) {
                                 abortPm();
                                 return;
                             }
-                            const pmRelPt = { x: toPt.x + SimCursor._gauss() * 0.65, y: toPt.y + 0.4 + Math.random() * 0.7 };
-                            pm.pressed = false;
-                            state._maybeSelectedSq = null;
-                            dispatchBoardHoverMove(boardEl, pmRelPt, 1);
-                            dispatchBoardHoverRelease(boardEl, pmRelPt, uci, false, toSq);
-                            state._premovePending = { move: uci, oppFen, at: performance.now() };
-                            SimCursor.setDragging(false);
-                            SimCursor.active = false;
-                            SimCursor.coastFrom(pmRelPt, pmRelPt.x - fromPt.x, pmRelPt.y - fromPt.y, fastPm ? 1.25 : 0.9);
-                            if (state._premoveState === pm) state._premoveState = null;
-                            verifyPremovePlaced(pm, true);
-                        }, pmRelMs);
-                    },
-                    abortPm,
-                    { kind: "drag", noSettle: fastPm }
-                );
-            }, pmDwellMs);
-        },
-        abortPm,
-        { kind: "move", noSettle: fastPm }
-    );
+                            pm.stepTimer = setTimeout(() => {
+                                if (state._premoveState !== pm || pm.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn()) {
+                                    abortPm();
+                                    return;
+                                }
+                                const pmRelPt = { x: toPt.x + SimCursor._gauss() * 0.65, y: toPt.y + 0.4 + Math.random() * 0.7 };
+                                pm.pressed = false;
+                                state._maybeSelectedSq = null;
+                                dispatchBoardHoverMove(boardEl, pmRelPt, 1);
+                                dispatchBoardHoverRelease(boardEl, pmRelPt, uci, false, toSq);
+                                state._premovePending = { move: uci, oppFen, at: performance.now() };
+                                SimCursor.setDragging(false);
+                                SimCursor.active = false;
+                                SimCursor.coastFrom(pmRelPt, pmRelPt.x - fromPt.x, pmRelPt.y - fromPt.y, fastPm ? 1.25 : 0.9);
+                                if (state._premoveState === pm) state._premoveState = null;
+                                verifyPremovePlaced(pm, true);
+                            }, pmRelMs);
+                        },
+                        abortPm,
+                        { kind: "drag", noSettle: fastPm }
+                    );
+                }, pmDwellMs);
+            },
+            abortPm,
+            { kind: "move", noSettle: fastPm }
+        );
+    };
+    // Give Chessground/Chess.com one short beat to settle an aborted right-drag before starting the premove drag.
+    if (hadPressedMark) pm.stepTimer = setTimeout(startCurvedPm, 35);
+    else startCurvedPm();
 }
 
 Object.assign(exports, {

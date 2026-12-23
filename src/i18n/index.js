@@ -71,7 +71,13 @@ function applyLanguage() {
     if (typeof state._updateGradeVariantsBtn === "function") state._updateGradeVariantsBtn();
     require("../features/music-player").MusicPlayer.renderUI();
     require("../features/game-history").GameHistory.refreshSessionUI();
-    require("../chess/openings-repertoire").OpeningRepertoire.syncUi();
+    const opRep = require("../chess/openings-repertoire").OpeningRepertoire;
+    opRep.syncUi();
+    if (state.ui?.openingsModalOv?.style.display === "flex" && opRep.activeTab === "chains") {
+        opRep.renderChainsView();
+    }
+    const selF = sh.getElementById("selFocus");
+    if (selF) selF.dataset.focusMode = "";
 
     if (typeof state._applyHiddenPanelItems === "function") state._applyHiddenPanelItems();
     if (state.ui?.hideItemsModalOv?.style.display === "flex") {

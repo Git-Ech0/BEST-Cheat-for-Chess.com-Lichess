@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.1.0 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v18.2.0 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -50,7 +50,7 @@
     background: transparent;
 }
 
-#enginePanel, #modal, #localModal, #gradeVariantsModal, #musicModal, #historyModal, #replayModal, #studioModal, #hideItemsModal, #hideUiConfirmModal, #openingsModal, #configPreviewModal, #discordToast {
+#enginePanel, #modal, #localModal, #gradeVariantsModal, #musicModal, #historyModal, #replayModal, #studioModal, #hideItemsModal, #hideUiConfirmModal, #configSectionsModal, #openingsModal, #configPreviewModal, #discordToast {
 
 
     --bot-bg: {{THEME_BG}};
@@ -143,18 +143,81 @@
 #enginePanel.ui-hidden {
     display: none !important;
 }
-#enginePanel[data-compact="true"]:not(.minified) {
-    --bot-row-h: 22px;
-    --bot-gap: 4px;
+#enginePanel[data-compact="true"]:not(.minified),
+#enginePanel[data-ui="advanced"][data-compact="true"]:not(.minified) {
+    --bot-row-h: 20px;
+    --bot-gap: 3px;
+    --bot-pad: 5px 7px;
+    min-height: 0;
+    font-size: 11.5px;
+    line-height: 1.25;
 }
-#enginePanel[data-compact="true"] #panelHeader { min-height: 32px; height: auto; }
-#enginePanel[data-compact="true"] #panelContent { padding: 7px 10px; }
-#enginePanel[data-compact="true"] #panelInner { gap: 5px; }
-#enginePanel[data-compact="true"] .hero-card { height: 42px; min-height: 42px; max-height: 42px; padding: 3px 9px; }
-#enginePanel[data-compact="true"] .hero-card div[style*="font-size:20px"] { font-size: 16px !important; height: 19px !important; min-height: 19px !important; line-height: 19px !important; }
-#enginePanel[data-compact="true"] .btn-stack > button { height: 28px; }
-#enginePanel[data-compact="true"] .sect { padding-top: 5px; }
-#enginePanel[data-compact="true"] input, #enginePanel[data-compact="true"] select { height: 22px; font-size: 11px; }
+#enginePanel[data-compact="true"]:not(.minified) #panelHeader { min-height: 28px; padding: 4px 8px; }
+#enginePanel[data-compact="true"]:not(.minified) #panelHeader .icon-hdr-btn { height: 20px; min-width: 22px; font-size: 10px; padding: 0 6px !important; }
+#enginePanel[data-compact="true"]:not(.minified) #panelContent { padding: 5px 7px; }
+#enginePanel[data-compact="true"]:not(.minified) #panelInner { gap: 4px; }
+#enginePanel[data-compact="true"]:not(.minified) #heroGrid,
+#enginePanel[data-compact="true"]:not(.minified) #panelGrid,
+#enginePanel[data-compact="true"]:not(.minified) .btn-stack { gap: 4px; }
+#enginePanel[data-compact="true"]:not(.minified) .hero-card { height: 38px; min-height: 38px; max-height: 38px; padding: 2px 8px; }
+#enginePanel[data-compact="true"]:not(.minified) .hero-card div[style*="font-size:20px"] { font-size: 15px !important; height: 18px !important; min-height: 18px !important; line-height: 18px !important; }
+#enginePanel[data-compact="true"]:not(.minified) #sessionMiniBar { height: 20px !important; min-height: 20px !important; font-size: 10px !important; padding: 0 7px !important; }
+#enginePanel[data-compact="true"]:not(.minified) #gradeBanner { height: 26px !important; min-height: 26px !important; max-height: 26px !important; padding: 0 8px !important; font-size: 10.5px !important; }
+#enginePanel[data-compact="true"]:not(.minified) .sect { padding-top: 4px; }
+#enginePanel[data-compact="true"]:not(.minified) .mod-divider { padding-top: 4px; margin-top: 1px; gap: 3px; }
+#enginePanel[data-compact="true"]:not(.minified) .sect-title { font-size: 9.5px; margin-bottom: 0; }
+#enginePanel[data-compact="true"]:not(.minified) .sub-panel-card,
+#enginePanel[data-compact="true"]:not(.minified) .human-sub-wrap,
+#enginePanel[data-compact="true"]:not(.minified) #rowAutoSkillOpts,
+#enginePanel[data-compact="true"]:not(.minified) #rowSkillReduction,
+#enginePanel[data-compact="true"]:not(.minified) #rowFocusCustom,
+#enginePanel[data-compact="true"]:not(.minified) #rowMoveAudioOpts,
+#enginePanel[data-compact="true"]:not(.minified) #rowStreamerOpts { padding: 4px 6px !important; gap: 3px !important; }
+#enginePanel[data-compact="true"]:not(.minified) .sub-card-nested { padding: 2px 0 1px 6px; gap: 2px; }
+#enginePanel[data-compact="true"]:not(.minified) .row,
+#enginePanel[data-compact="true"]:not(.minified) .switch-row { min-height: 20px !important; font-size: 11px; gap: 5px; }
+#enginePanel[data-compact="true"]:not(.minified) .row label { font-size: 11px; }
+#enginePanel[data-compact="true"]:not(.minified) .seg-control { padding: 1px; }
+#enginePanel[data-compact="true"]:not(.minified) .seg-btn { padding: 2px 0; font-size: 10.5px; min-height: 0; }
+#enginePanel[data-compact="true"]:not(.minified) .switch-pill { width: 26px; height: 14px; }
+#enginePanel[data-compact="true"]:not(.minified) .switch-pill::after { width: 10px; height: 10px; }
+#enginePanel[data-compact="true"]:not(.minified) .switch-row input:checked + .switch-pill::after { transform: translateX(12px); }
+#enginePanel[data-compact="true"]:not(.minified) input,
+#enginePanel[data-compact="true"]:not(.minified) select { height: 20px; font-size: 10.5px; padding: 1px 5px; }
+#enginePanel[data-compact="true"]:not(.minified) input[type=range] { height: 12px; }
+#enginePanel[data-compact="true"]:not(.minified) button { height: 22px; font-size: 10.5px; }
+#enginePanel[data-compact="true"]:not(.minified) .btn-stack > button { height: 25px; font-size: 11px; }
+#enginePanel[data-compact="true"]:not(.minified) #delayDisplay,
+#enginePanel[data-compact="true"]:not(.minified) #clockDisplay,
+#enginePanel[data-compact="true"]:not(.minified) #pzPaceDisplay { height: 13px; line-height: 13px; font-size: 9.5px; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) {
+    --bot-row-h: 18px;
+    --bot-gap: 2px;
+    --bot-pad: 4px 6px;
+    min-height: 0;
+}
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) #panelHeader { min-height: 26px; padding: 3px 7px; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) #panelInner { gap: 3px; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) .hero-card { height: 34px; min-height: 34px; max-height: 34px; padding: 2px 7px; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) .hero-card div[style*="font-size:20px"] { font-size: 14px !important; height: 16px !important; min-height: 16px !important; line-height: 16px !important; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) .sect { padding-top: 3px; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) .mod-divider { padding-top: 3px; margin-top: 1px; gap: 2px; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) .sect-title { font-size: 9px; margin-bottom: 0; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) .sub-panel-card,
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) .human-sub-wrap,
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) #rowAutoSkillOpts,
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) #rowSkillReduction,
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) #rowFocusCustom,
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) #rowMoveAudioOpts,
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) #rowStreamerOpts { padding: 3px 5px !important; gap: 2px !important; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) .sub-card-nested { padding: 2px 0 1px 5px; gap: 2px; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) .row,
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) .switch-row { min-height: 18px !important; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) .seg-btn { padding: 1px 0; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) input,
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) select { height: 18px; padding: 0 4px; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) input[type=range] { height: 11px; }
+#enginePanel[data-ui="advanced"][data-density="ultra"]:not(.minified) .btn-stack > button { height: 24px; }
 #enginePanel.minified {
     /* A compact panel has its own fixed, viewport-safe geometry. Explicit
        dimensions prevent fixed-position intrinsic sizing from collapsing it. */
@@ -802,6 +865,54 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 #hideItemsModal { width: min(460px, calc(100vw - 16px)); max-height: 86vh; max-height: 86dvh; }
 #hideUiConfirmModal { width: min(420px, calc(100vw - 16px)); }
 #hideUiConfirmModalOv { z-index: 10007; background: rgba(0, 0, 0, 0.56) !important; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+#configSectionsModal { width: min(460px, calc(100vw - 16px)); max-height: 88dvh; }
+#configSectionsModalOv { z-index: 10008; background: rgba(0, 0, 0, 0.58) !important; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+.cfg-sec-group {
+    background: var(--bot-card-bg);
+    border: 1px solid var(--bot-card-b);
+    border-radius: 8px;
+    padding: 5px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+.cfg-sec-hdr {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 24px;
+}
+.cfg-sec-hdr label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex: 1;
+    gap: 8px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    user-select: none;
+}
+.cfg-sec-children {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-left: 20px;
+    padding-left: 8px;
+    border-left: 2px solid rgba(var(--adv-accent-rgb, 88, 166, 255), 0.3);
+}
+.cfg-sec-child {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--bot-t-sec);
+    min-height: 22px;
+    cursor: pointer;
+    user-select: none;
+}
+.cfg-sec-child input, .cfg-sec-hdr input { width: 14px; height: 14px; margin: 0; accent-color: var(--bot-p); flex-shrink: 0; }
 #configPreviewModal { width: min(1160px, calc(100vw - 24px)); height: min(860px, calc(100dvh - 24px)); max-height: calc(100dvh - 24px); }
 #configPreviewModalOv { z-index: 10006; background: rgba(0,0,0,0.62) !important; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
 .cpv-header { gap: 10px; padding: 10px 14px; }
@@ -1733,6 +1844,67 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     border-color: #58a6ff;
     box-shadow: 0 0 7px rgba(88, 166, 255, 0.55);
 }
+.op-force-bar {
+    padding: 7px 10px; border-radius: 9px;
+    background: rgba(88, 166, 255, 0.08);
+    border: 1px solid rgba(88, 166, 255, 0.28);
+}
+.op-builder-hint {
+    font-size: 11px; font-weight: 600; color: #58a6ff;
+    padding: 4px 8px; border-radius: 6px;
+    background: rgba(88, 166, 255, 0.1);
+}
+.op-builder-wrap {
+    display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap;
+}
+.op-mini-board {
+    display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr);
+    width: min(240px, 100%); aspect-ratio: 1 / 1; flex-shrink: 0;
+    border-radius: 7px; overflow: hidden; border: 1px solid var(--bot-b);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+.op-sq {
+    position: relative; padding: 0; margin: 0; border: none; border-radius: 0;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; background: transparent; line-height: 1;
+}
+.op-sq.light { background: #eeeed2; }
+.op-sq.dark { background: #769656; }
+.op-sq.last::before { content: ""; position: absolute; inset: 0; background: rgba(246, 246, 105, 0.48); pointer-events: none; }
+.op-sq.sel::before { content: ""; position: absolute; inset: 0; background: rgba(88, 166, 255, 0.55); pointer-events: none; }
+.op-sq svg { position: relative; z-index: 1; width: 88%; height: 88%; pointer-events: none; }
+.op-pc-txt { position: relative; z-index: 1; font-size: 14px; font-weight: 800; color: #111; }
+.op-legal-dot {
+    position: absolute; z-index: 2; width: 32%; height: 32%; border-radius: 50%;
+    background: rgba(16, 24, 32, 0.34); pointer-events: none;
+}
+.op-cap-ring {
+    position: absolute; z-index: 2; inset: 7%; border-radius: 50%;
+    border: 3px solid rgba(16, 24, 32, 0.4); pointer-events: none;
+}
+.op-coord-r { position: absolute; top: 1px; left: 2px; font-size: 7.5px; font-weight: 800; color: rgba(0,0,0,0.45); pointer-events: none; z-index: 1; }
+.op-coord-f { position: absolute; bottom: 0; right: 2px; font-size: 7.5px; font-weight: 800; color: rgba(0,0,0,0.45); pointer-events: none; z-index: 1; }
+.op-builder-side {
+    flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; gap: 6px;
+}
+.op-moves-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 3px;
+    min-height: 54px; max-height: 92px; overflow-y: auto;
+    padding: 5px 6px; border-radius: 7px;
+    background: var(--bot-input-bg); border: 1px solid var(--bot-b);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px;
+}
+.op-mv-num { color: var(--bot-t-sec); font-weight: 700; margin-left: 2px; }
+.op-mv-chip {
+    padding: 1px 5px; border-radius: 4px; font-size: 10.5px; font-weight: 700;
+    border: 1px solid var(--bot-b); background: var(--bot-card-bg); color: var(--bot-t);
+    cursor: pointer; height: auto; width: auto;
+}
+.op-mv-chip:hover { border-color: #58a6ff; color: #58a6ff; }
+.op-mv-empty, .op-chain-empty { font-size: 10.5px; color: var(--bot-t-sec); padding: 6px; }
+.op-paste-details summary { font-size: 10px; color: var(--bot-t-sec); cursor: pointer; user-select: none; }
+.op-chain-edit, .op-chain-del { width: 24px !important; height: 24px !important; padding: 0 !important; font-size: 11px !important; }
+.op-chain-del { color: #f85149 !important; border-color: rgba(248, 81, 73, 0.35) !important; }
 
 #langModal { width: min(320px, 92vw); }
 
@@ -2119,7 +2291,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         height: 100vh;
         height: 100dvh;
     }
-    .modal-window, #modal.modal-two-col, #localModal, #advUiModal, #studioModal, #openingsModal, #hideItemsModal, #hideUiConfirmModal, #gradeVariantsModal, #historyModal, #musicModal, #configPreviewModal {
+    .modal-window, #modal.modal-two-col, #localModal, #advUiModal, #studioModal, #openingsModal, #hideItemsModal, #hideUiConfirmModal, #configSectionsModal, #gradeVariantsModal, #historyModal, #musicModal, #configPreviewModal {
         width: min(460px, calc(100vw - 16px)) !important;
         max-height: 90dvh !important;
     }
@@ -2305,12 +2477,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
                     <div class="game-only-ctrl" id="wrapGameEngineExtras" style="display:flex; flex-direction:column; gap:var(--bot-gap, 7px);">
                     <div class="row" id="rowFocus" data-i18n-title="focus">
-                        <label class="switch-lbl-wrap">${foldBtn("focus", settings.engineFocus === "custom")}<span data-i18n="engineFocus">Engine Focus</span></label>
+                        <label class="switch-lbl-wrap">${foldBtn("focus", settings.engineFocus === "custom")}<span id="lblFocusTitle" data-i18n="engineFocus">Engine Focus</span></label>
                         <select id="selFocus" style="width:146px; font-size:11.5px;">
                             <option value="balanced" data-i18n="focusBalanced" ${settings.engineFocus==="balanced"?"selected":""}>Balanced (#1 Best)</option>
                             <option value="aggressive" data-i18n="focusAggressive" ${settings.engineFocus==="aggressive"?"selected":""}>Aggressive (Tactics)</option>
                             <option value="tal" data-i18n="focusTal" ${settings.engineFocus==="tal"?"selected":""}>Mikhail Tal (Attack/Sac)</option>
                             <option value="brilliant" data-i18n="focusBrilliant" ${settings.engineFocus==="brilliant"?"selected":""}>Brilliant Hunter (!!)</option>
+                            <option value="hyper_brilliant" data-i18n="focusHyperBrilliant" ${settings.engineFocus==="hyper_brilliant"?"selected":""}>Hyper-Brilliancy (Max Chaos)</option>
                             <option value="gambit" data-i18n="focusGambit" ${settings.engineFocus==="gambit"?"selected":""}>Gambits &amp; Sacrifices</option>
                             <option value="traps" data-i18n="focusTraps" ${settings.engineFocus==="traps"?"selected":""}>Traps &amp; Scholar's Mate</option>
                             <option value="initiative" data-i18n="focusInitiative" ${settings.engineFocus==="initiative"?"selected":""}>Initiative / Pressure</option>
@@ -2391,6 +2564,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="openingsLbl">Openings</label>
                             <button type="button" id="btnOpenings" class="btn-action-secondary" style="width:146px; height:26px; font-size:11px; padding:0 8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">All On (86)</button>
                         </div>
+                        <label class="switch-row" id="rowForceOpening" data-i18n-title="forceOpening">
+                            <span style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="forceOpeningLbl">Force Selected Opening</span>
+                            <input type="checkbox" id="chkForceOpening" ${settings.forceOpening ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
                     </div>
                     <label class="switch-row" id="rowPlayInsufDraw" data-i18n-title="playInsufficientDraw">
                         <span data-i18n="playInsufDrawLbl">Insuff. Material Draw Aim</span>
@@ -2760,6 +2938,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                 <div class="row" data-i18n-title="rematchDelay">
                                     <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="rematchDelay">Rematch Delay (s)</label>
                                     <input type="number" id="inpRematchDelay" style="width:52px;" min="0.3" max="60" step="0.5" value="${settings.autoRematchDelay ?? 1.5}">
+                                </div>
+                                <div id="rowRematchDecline" style="display:${(settings.autoRematchMode || "accept") !== "request" ? "flex" : "none"}; flex-direction:column; gap:2px;" data-i18n-title="rematchDeclineChance">
+                                    <div class="row">
+                                        <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="rematchDeclineLbl">Decline Chance</label>
+                                        <span id="lblRematchDecline" style="font-size:10px; color:#58a6ff; font-family:monospace; font-weight:600;">${Math.round(Number(settings.autoRematchDeclineChance ?? 0))}%</span>
+                                    </div>
+                                    <input type="range" id="inpRematchDecline" min="0" max="100" step="5" value="${settings.autoRematchDeclineChance ?? 0}">
                                 </div>
                             </div>
                         </div>
@@ -3293,6 +3478,21 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     <button id="openingsModalClose" class="modal-close-btn">×</button>
                 </div>
                 <div class="modal-body" style="gap:9px;">
+                    <div class="op-force-bar">
+                        <label class="switch-row" style="padding:0; border:none; background:transparent;" data-i18n-title="forceOpening">
+                            <span style="display:flex; flex-direction:column; gap:1px;">
+                                <span style="font-size:11.5px; font-weight:700;" data-i18n="forceOpeningLbl">Force Selected Opening</span>
+                                <span style="font-size:10px; color:var(--bot-t-sec);" data-i18n="forceOpeningHint">Picks the closest selected line to your opponent's moves until it runs out.</span>
+                            </span>
+                            <input type="checkbox" id="chkOpeningsForce" ${settings.forceOpening ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                    </div>
+                    <div class="seg-control seg-compact" id="opTabs" style="width:100%;">
+                        <button type="button" class="seg-btn active" id="opTabCatalog" data-i18n="opTabCatalog">Catalog &amp; Books</button>
+                        <button type="button" class="seg-btn" id="opTabChains" data-i18n="opTabChains">My Chains</button>
+                    </div>
+                    <div id="opPaneCatalog" style="display:flex; flex-direction:column; gap:9px;">
                     <div class="op-player-bar" data-i18n-title="playerBook">
                         <div style="display:flex; justify-content:space-between; align-items:center;">
                             <span class="sect-title" style="margin:0;" data-i18n="playerBook">Player Opening Book</span>
@@ -3308,6 +3508,17 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <button type="button" id="btnOpeningsPlayerMine" data-i18n="pbMine" data-i18n-title="pbMine" class="btn-action-secondary" style="width:auto; height:26px; padding:0 8px; font-size:10.5px;">Mine</button>
                             <button type="button" id="btnOpeningsPlayerScan" data-i18n="pbScan" class="btn-action-primary" style="width:auto; height:26px; padding:0 10px; font-size:10.5px;">Scan</button>
                             <button type="button" id="btnOpeningsPlayerClear" data-i18n="openingsClearPlayer" class="btn-action-secondary" style="display:none; width:auto; height:26px; padding:0 8px; font-size:10.5px; color:#f85149 !important; border-color:rgba(248,81,73,0.35) !important;">Clear</button>
+                        </div>
+                    </div>
+                    <div class="op-player-bar" data-i18n-title="customBook">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                            <span class="sect-title" style="margin:0;" data-i18n="customBookTitle">Custom Opening Book</span>
+                            <span id="lblCustomBookStatus" style="font-size:10px; color:var(--bot-t-sec); font-family:monospace; max-width:60%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${t("customBookNone")}</span>
+                        </div>
+                        <div class="op-player-controls">
+                            <button type="button" id="btnCustomBookUpload" data-i18n="customBookUpload" class="btn-action-primary" style="width:auto; height:26px; padding:0 10px; font-size:10.5px;">Upload (.pgn / .txt / .json)</button>
+                            <input type="file" id="inpCustomBookFile" accept=".pgn,.txt,.json,text/plain,application/json" style="position:fixed; left:-9999px; top:-9999px; width:1px; height:1px; opacity:0; pointer-events:none;">
+                            <button type="button" id="btnCustomBookClear" data-i18n="openingsClearPlayer" class="btn-action-secondary" style="display:none; width:auto; height:26px; padding:0 8px; font-size:10.5px; color:#f85149 !important; border-color:rgba(248,81,73,0.35) !important;">Clear</button>
                         </div>
                     </div>
                     <div class="op-toolbar">
@@ -3326,6 +3537,52 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         </div>
                     </div>
                     <div id="openingsCatalogList" class="op-list"></div>
+                    </div>
+                    <div id="opPaneChains" style="display:none; flex-direction:column; gap:8px;">
+                        <div class="op-player-bar" style="gap:7px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                                <span class="sect-title" style="margin:0;" data-i18n="opChainBuilderTitle">Opening Chain Builder</span>
+                                <button type="button" id="btnOpChainNew" class="btn-action-secondary" style="width:auto; height:22px; padding:0 8px; font-size:10px;" data-i18n="opChainNew">+ New</button>
+                            </div>
+                            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                                <input type="text" id="inpOpChainName" data-i18n-ph="opChainNamePh" placeholder="Name your opening (e.g. My London)" style="flex:1 1 150px; min-width:0; height:26px; font-size:11px;">
+                                <select id="selOpChainSide" style="width:128px; height:26px; font-size:11px;">
+                                    <option value="w" data-i18n="opChainSideW">Play as White</option>
+                                    <option value="b" data-i18n="opChainSideB">Play as Black</option>
+                                    <option value="both" data-i18n="opChainSideBoth">Both Sides</option>
+                                </select>
+                            </div>
+                            <div id="opBuilderHint" class="op-builder-hint"></div>
+                            <div class="op-builder-wrap">
+                                <div id="opBuilderBoard" class="op-mini-board"></div>
+                                <div class="op-builder-side">
+                                    <div style="display:flex; gap:4px; flex-wrap:wrap;">
+                                        <button type="button" class="help-chip" data-opstart="e4">1. e4</button>
+                                        <button type="button" class="help-chip" data-opstart="d4">1. d4</button>
+                                        <button type="button" class="help-chip" data-opstart="c4">1. c4</button>
+                                        <button type="button" class="help-chip" data-opstart="Nf3">1. Nf3</button>
+                                    </div>
+                                    <div id="opBuilderMoves" class="op-moves-bar"></div>
+                                    <div style="display:flex; gap:4px;">
+                                        <button type="button" id="btnOpBuilderUndo" class="btn-action-secondary" style="flex:1; height:25px; font-size:10.5px;" data-i18n="opBuilderUndo">Undo</button>
+                                        <button type="button" id="btnOpBuilderFlip" class="btn-action-secondary" style="flex:1; height:25px; font-size:10.5px;" data-i18n="rpFlip">Flip</button>
+                                        <button type="button" id="btnOpBuilderClear" class="btn-action-secondary" style="flex:1; height:25px; font-size:10.5px;" data-i18n="openingsClearPlayer">Clear</button>
+                                    </div>
+                                    <details class="op-paste-details">
+                                        <summary data-i18n="opBuilderPaste">Or paste moves (optional)</summary>
+                                        <div style="display:flex; gap:4px; margin-top:4px;">
+                                            <input type="text" id="inpOpChainText" placeholder="1. e4 e5 2. Nf3 Nc6" style="flex:1; min-width:0; height:24px; font-size:10.5px;">
+                                            <button type="button" id="btnOpChainLoadText" class="btn-action-secondary" style="width:auto; height:24px; padding:0 8px; font-size:10px;" data-i18n="opBuilderLoad">Load</button>
+                                        </div>
+                                    </details>
+                                    <button type="button" id="btnOpChainSave" class="btn-action-primary" style="width:100%; height:28px; font-size:11px;" data-i18n="opChainSave">Save Opening Chain</button>
+                                    <div id="opBuilderStatus" style="font-size:10px; min-height:13px; color:var(--bot-t-sec);"></div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="sect-title" style="margin:2px 0 0 2px;" data-i18n="opSavedChains">Saved Chains</div>
+                        <div id="opChainList" class="op-list" style="max-height:24vh;"></div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -3453,17 +3710,21 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
                     <div class="vis-card" id="sectConfigIO">
                         <div class="vis-card-title"><span>Config Backup</span></div>
-                        <div style="font-size:10px; color:var(--bot-t-sec); line-height:1.3;">Exports every setting, all 13 engine models, opening repertoire &amp; site layouts.</div>
+                        <div style="font-size:10px; color:var(--bot-t-sec); line-height:1.3;">Export or import all settings, or choose exact sections &amp; sub-sections.</div>
                         <div style="display:flex; gap:6px;">
-                            <button type="button" id="btnConfigExport" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;">Download Config</button>
+                            <button type="button" id="btnConfigExport" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;">Download All</button>
+                            <button type="button" id="btnConfigExportParts" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;">Download Parts...</button>
+                        </div>
+                        <div style="display:flex; gap:6px;">
                             <button type="button" id="btnConfigImport" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;">Upload Config</button>
                             <input type="file" id="inpConfigImport" accept=".json,application/json" style="position:fixed; left:-9999px; top:-9999px; width:1px; height:1px; opacity:0; pointer-events:none;">
                         </div>
                         <div id="configPendingBar" style="display:none; flex-direction:column; gap:6px; padding-top:6px; border-top:1px solid var(--bot-b);">
                             <div id="lblConfigPending" style="font-size:10.5px; color:#58a6ff; font-family:monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></div>
-                            <div style="display:flex; gap:6px;">
-                                <button type="button" id="btnConfigPreview" class="btn-action-secondary" style="flex:1; height:26px; font-size:11px;">Preview Config</button>
-                                <button type="button" id="btnConfigApply" class="btn-action-primary" style="flex:1; height:26px; font-size:11px;">Apply</button>
+                            <div style="display:flex; gap:5px;">
+                                <button type="button" id="btnConfigImportParts" class="btn-action-secondary" style="flex:1; height:26px; font-size:10.5px;">Select Parts</button>
+                                <button type="button" id="btnConfigPreview" class="btn-action-secondary" style="flex:1; height:26px; font-size:10.5px;">Preview</button>
+                                <button type="button" id="btnConfigApply" class="btn-action-primary" style="flex:1; height:26px; font-size:10.5px;">Apply</button>
                             </div>
                         </div>
                         <div id="lblConfigStatus" style="display:none; font-size:10.5px; line-height:1.3;"></div>
@@ -3627,6 +3888,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             <div id="configPreviewModal" class="modal-window"></div>
         </div>
 
+        <!-- Selective Config Sections Modal (Export & Import) -->
+        <div id="configSectionsModalOv" class="modal-overlay" style="z-index:10008;">
+            <div id="configSectionsModal" class="modal-window"></div>
+        </div>
+
         <!-- Advanced UI Customization Modal -->
         <div id="advUiModalOv" class="modal-overlay">
             <div id="advUiModal" class="modal-window">
@@ -3697,6 +3963,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         <div class="row">
                             <label data-i18n="advDensity">Row Density</label>
                             <select id="advDensity" style="width:146px;">
+                                <option value="ultra" data-i18n="advDensUltra">Very Compact</option>
                                 <option value="compact" data-i18n="advDensCompact">Compact</option>
                                 <option value="normal" data-i18n="advDensNormal">Normal</option>
                                 <option value="spacious" data-i18n="advDensSpacious">Spacious</option>
@@ -3997,7 +4264,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 Object.keys(themeVars).forEach(k => host.style.setProperty(k, themeVars[k]));
             }
 
-            const modals = [state.ui.panel, state.ui.modal, state.ui.localModal, state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal, state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.hideUiConfirmModal, state.ui.openingsModal, state.ui.configPreviewModal];
+            const modals = [state.ui.panel, state.ui.modal, state.ui.localModal, state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal, state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.hideUiConfirmModal, state.ui.configSectionsModal, state.ui.openingsModal, state.ui.configPreviewModal];
 
 
             modals.forEach(m => {
@@ -4031,7 +4298,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const targets = [
                 state.ui.panel, state.ui.modal, state.ui.localModal,
                 state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal,
-                state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.hideUiConfirmModal, state.ui.openingsModal,
+                state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.hideUiConfirmModal, state.ui.configSectionsModal, state.ui.openingsModal,
                 state.ui.configPreviewModal, state.ui.discordToast
 
             ];
@@ -4044,10 +4311,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 el.setAttribute("data-pill", settings.advScorePillStyle || "tinted");
                 el.setAttribute("data-anim", settings.advAnimations === false ? "off" : "on");
                 el.setAttribute("data-grad", settings.advGradientBg === false ? "off" : "on");
+                el.setAttribute("data-density", isAdv ? (settings.advDensity || "normal") : "normal");
             });
 
             const densityMap = {
-                compact:  { rowH: "24px", gap: "5px", pad: "9px 11px" },
+                ultra:    { rowH: "18px", gap: "2px", pad: "4px 6px" },
+                compact:  { rowH: "22px", gap: "4px", pad: "7px 9px" },
                 normal:   { rowH: "28px", gap: "7px", pad: "11px 13px" },
                 spacious: { rowH: "32px", gap: "9px", pad: "13px 15px" }
             };
@@ -4113,6 +4382,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state.ui.studioModal, state.ui.studioModalOv,
                 state.ui.hideItemsModal, state.ui.hideItemsModalOv,
                 state.ui.hideUiConfirmModal, state.ui.hideUiConfirmModalOv,
+                state.ui.configSectionsModal, state.ui.configSectionsModalOv,
                 state.ui.openingsModal, state.ui.openingsModalOv,
                 state.ui.configPreviewModal, state.ui.configPreviewModalOv,
                 state.ui.discordToast
@@ -4604,6 +4874,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 rowOpeningBookOpts: shadow.getElementById("rowOpeningBookOpts"),
                 rowOpeningsBtn: shadow.getElementById("rowOpeningsBtn"),
                 btnOpenings: shadow.getElementById("btnOpenings"),
+                rowForceOpening: shadow.getElementById("rowForceOpening"),
+                chkForceOpening: shadow.getElementById("chkForceOpening"),
 
                 chkGhostBoard: shadow.getElementById("chkGhostBoard"),
                 rowGhostPlies: shadow.getElementById("rowGhostPlies"),
@@ -4754,6 +5026,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 chkAutoRematch: shadow.getElementById("chkAutoRematch"),
                 rowRematchOpts: shadow.getElementById("rowRematchOpts"),
                 inpRematchDelay: shadow.getElementById("inpRematchDelay"),
+                rowRematchDecline: shadow.getElementById("rowRematchDecline"),
+                inpRematchDecline: shadow.getElementById("inpRematchDecline"),
+                lblRematchDecline: shadow.getElementById("lblRematchDecline"),
                 rowMoveKeybind: shadow.getElementById("rowMoveKeybind"),
                 btnMoveKeybind: shadow.getElementById("btnMoveKeybind"),
                 btnUiKeybind: shadow.getElementById("btnUiKeybind"),
@@ -4800,6 +5075,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 configPreviewModalOv: shadow.getElementById("configPreviewModalOv"),
                 configPreviewModal: shadow.getElementById("configPreviewModal"),
                 configPreviewClose: shadow.getElementById("configPreviewClose"),
+                configSectionsModalOv: shadow.getElementById("configSectionsModalOv"),
+                configSectionsModal: shadow.getElementById("configSectionsModal"),
                 langModalOv: shadow.getElementById("langModalOv"),
                 langModal: shadow.getElementById("langModal"),
                 langModalClose: shadow.getElementById("langModalClose"),
@@ -7068,17 +7345,17 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
         const TAB_KEYS = {
             main: new Set([
-                "engineMode", "depth", "autoFallback", "humanMode", "humanPreset", "humanTimingMode", "skillReduction",
-                "openingBook", "scrambleMode", "scrambleThresholdSec", "scrambleMinDelay", "scrambleMaxDelay",
+                "engineMode", "depth", "autoFallback", "humanMode", "humanPreset", "humanTimingMode", "humanTimeScale", "skillReduction",
+                "openingBook", "forceOpening", "customOpeningChains", "customBookEnabled", "scrambleMode", "scrambleThresholdSec", "scrambleMinDelay", "scrambleMaxDelay",
                 "scramblePremoveMode", "moveKeybind", "uiKeybind", "panelLayout", "compactMode", "streamerMousePreset",
                 "moveAudio", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume",
                 "autoQueue", "autoQueueHumanDelay", "autoQueueDelay", "autoQueueMinDelay", "autoQueueMaxDelay", "autoQueueMaxGames",
-                "autoRematch", "autoRematchMode", "autoRematchDelay", "maxThinkingTime", "searchMoves", "autoRun",
-                "streamerMode", "streamerStyle", "streamerHideOverlays", "uiHidden", "saveGameHistory",
+                "autoRematch", "autoRematchMode", "autoRematchDelay", "autoRematchDeclineChance", "maxThinkingTime", "searchMoves", "autoRun",
+                "streamerMode", "streamerStyle", "streamerHideOverlays", "uiHidden", "hideUiConfirmed", "saveGameHistory",
                 "moveGrading", "gradeDepth", "gradeOrder", "gradeDisplay", "gradeEngine",
                 "autoMove", "autoPremove", "premoveScrambleOnly", "autoHover", "autoAbortLowGames", "autoAbortMinGames",
                 "autoDrawEnabled", "playInsufficientDraw", "showEvalBar", "simulateMouse", "simThinkMarkings", "simCuriosity",
-                "engineFocus", "focusAttack", "focusSafety", "focusSimplify", "focusTolerance",
+                "engineFocus", "maiaFocus", "focusAttack", "focusSafety", "focusSimplify", "focusTolerance",
                 "autoSkill", "autoSkillFatigue", "autoSkillEndurance", "autoSkillMin", "autoSkillAvg", "autoSkillMax", "minDelay", "maxDelay", "language",
                 "hiddenPanelItems"
             ]),
@@ -7105,7 +7382,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 ...Object.keys(DEFAULT_SETTINGS).filter((k) => /^adv[A-Z]/.test(k))
             ]),
             openings: new Set([
-                "openingBook", "playerBookEnabled", "playerBookSite", "playerBookUser",
+                "openingBook", "forceOpening", "customOpeningChains", "customBookEnabled", "playerBookEnabled", "playerBookSite", "playerBookUser",
                 "openingToggles", "openingPlayerStats", "customGrades", "streamerHideTargets", "hiddenPanelItems"
             ]),
             layout: new Set([
@@ -7174,7 +7451,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const rgb = hexToRgb(/^#[0-9a-f]{6}$/i.test(acc) ? acc : "#58a6ff");
             const isAdv = s.uiPreset === "advanced";
             const densMap = {
-                compact:  ["22px", "4px", "8px 10px"],
+                ultra:    ["18px", "2px", "4px 6px"],
+                compact:  ["22px", "4px", "7px 9px"],
                 normal:   ["26px", "6px", "10px 12px"],
                 spacious: ["30px", "8px", "12px 14px"]
             };
@@ -7675,6 +7953,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                         ${swRow("Auto-Analyze", "autoRun", s)}
                                         ${numRow("Search Depth", "depth", s)}
                                         ${selRow("Engine Focus", "engineFocus", s)}
+                                        ${selRow("Maia-3 Human Focus", "maiaFocus", s)}
                                         ${rngRow("Focus Attack", "focusAttack", s, 0, 100)}
                                         ${rngRow("Focus Safety", "focusSafety", s, 0, 100)}
                                         ${rngRow("Focus Simplify", "focusSimplify", s, 0, 100)}
@@ -7684,6 +7963,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                         ${rngRow("Endurance", "autoSkillEndurance", s, 0, 100, "%")}
                                         ${kvRow("Auto-Skill Elo", "autoSkillAvg", `<span>${s.autoSkillMin} – <b>${s.autoSkillAvg}</b> – ${s.autoSkillMax}</span>`)}
                                         ${swRow("Opening Book", "openingBook", s)}
+                                        ${swRow("Force Selected Opening", "forceOpening", s)}
                                         ${kvRow("Openings", "openingToggles", `<span>${opOnCount.w}W / ${opOnCount.b}B</span>`)}
                                         ${swRow("Insuff. Draw Aim", "playInsufficientDraw", s)}
                                         ${swRow("Move Grading", "moveGrading", s)}
@@ -7710,6 +7990,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                         ${swRow("Piece Hovering", "autoHover", s)}
                                         ${swRow("Human Timing", "humanMode", s)}
                                         ${selRow("Human Profile", "humanPreset", s)}
+                                        ${rngRow("Time Scale", "humanTimeScale", s, 0.25, 2.5, "x")}
                                         ${rngRow("Skill Reduction", "skillReduction", s, 0, 100, "%")}
                                         ${kvRow("Delay Window", "minDelay", `<span>${s.minDelay}s – ${s.maxDelay}s</span>`)}
                                         ${swRow("Scramble Mode", "scrambleMode", s)}
@@ -7723,6 +8004,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                         ${swRow("Auto-Rematch", "autoRematch", s)}
                                         ${selRow("Rematch Mode", "autoRematchMode", s)}
                                         ${numRow("Rematch Delay", "autoRematchDelay", s, "s")}
+                                        ${rngRow("Decline Chance", "autoRematchDeclineChance", s, 0, 100, "%")}
                                         ${swRow("Auto-Abort Low Games", "autoAbortLowGames", s)}
                                         ${numRow("Min Games Threshold", "autoAbortMinGames", s)}
                                         ${swRow("Auto-Draw (Unwinnable)", "autoDrawEnabled", s)}
@@ -8025,6 +8307,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <div class="cpv-card">
                                 <div class="cpv-section-h">Opening Book &amp; Player Stats</div>
                                 ${swRow("Opening Book", "openingBook", s)}
+                                ${swRow("Force Selected Opening", "forceOpening", s)}
+                                ${kvRow("Custom Chains", "customOpeningChains", `<span>${Array.isArray(s.customOpeningChains) ? s.customOpeningChains.length : 0} saved</span>`)}
+                                ${swRow("Custom Book Enabled", "customBookEnabled", s)}
                                 ${swRow("Player Book Enabled", "playerBookEnabled", s)}
                                 ${selRow("Player Book Site", "playerBookSite", s)}
                                 ${kvRow("Player Username", "playerBookUser", `<span>${escapeHtml(s.playerBookUser || "(none)")}</span>`)}
@@ -8234,7 +8519,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { state, settings } = require("core/state.js");
         const { hexToRgb, rgbToHsl } = require("core/colors.js");
         const { getScriptVersion, getActiveDepth, isSimMouseOn, isSilentOn, isPuzzlePage, isSupportedScriptPage, getActiveGame } = require("core/config.js");
-        const { getSiteKey, gmSave, saveSetting, exportConfigPayload, parseImportedConfig, diffImportedConfig, applyImportedConfig } = require("core/storage.js");
+        const { getSiteKey, gmSave, saveSetting, CONFIG_SECTIONS, getAllConfigSectionIds, filterConfigBySections, getAvailableSectionsForConfig, exportConfigPayload, parseImportedConfig, diffImportedConfig, applyImportedConfig } = require("core/storage.js");
         const { isOverlayHidden, applyStreamerMode, applyCosmetics } = require("features/cosmetics-streamer.js");
         const { PieceMods, BoardMods, MouseMods } = require("features/studio-mods.js");
         const { MoveAudio } = require("features/move-audio.js");
@@ -8701,9 +8986,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 }
             };
 
-            // --- Config Backup: Export / Import / Diff Preview ---
+            // --- Config Backup: Full & Selective Export / Import / Diff Preview ---
             const btnCfgExport = shadow.getElementById("btnConfigExport");
+            const btnCfgExportParts = shadow.getElementById("btnConfigExportParts");
             const btnCfgImport = shadow.getElementById("btnConfigImport");
+            const btnCfgImportParts = shadow.getElementById("btnConfigImportParts");
             const inpCfgImport = shadow.getElementById("inpConfigImport");
             const cfgPendingBar = shadow.getElementById("configPendingBar");
             const lblCfgPending = shadow.getElementById("lblConfigPending");
@@ -8712,6 +8999,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const lblCfgStatus = shadow.getElementById("lblConfigStatus");
             const cfgPreviewOv = state.ui.configPreviewModalOv;
             const cfgPreviewModal = state.ui.configPreviewModal;
+            const cfgSecOv = shadow.getElementById("configSectionsModalOv");
+            const cfgSecModal = shadow.getElementById("configSectionsModal");
 
             let pendingCfg = null;
 
@@ -8726,6 +9015,151 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 lblCfgStatus.style.color = col;
                 lblCfgStatus.textContent = msg;
             };
+
+            const syncPendingBar = () => {
+                if (!pendingCfg) {
+                    if (cfgPendingBar) cfgPendingBar.style.display = "none";
+                    return;
+                }
+                const filtered = filterConfigBySections(pendingCfg.rawParsed, pendingCfg.selectedSections);
+                pendingCfg.parsed = filtered;
+                pendingCfg.diffs = diffImportedConfig(filtered);
+                const partTag = pendingCfg.selectedSections && pendingCfg.selectedSections.size < pendingCfg.availableSections.size
+                    ? ` · ${pendingCfg.selectedSections.size}/${pendingCfg.availableSections.size} parts`
+                    : "";
+                if (lblCfgPending) {
+                    lblCfgPending.textContent = `${pendingCfg.fileName} · ${pendingCfg.diffs.length} change${pendingCfg.diffs.length === 1 ? "" : "s"}${partTag}`;
+                }
+                if (cfgPendingBar) cfgPendingBar.style.display = "flex";
+                if (btnCfgApply) {
+                    btnCfgApply.disabled = pendingCfg.diffs.length === 0;
+                    btnCfgApply.textContent = pendingCfg.diffs.length === 0 ? "No Changes" : "Apply";
+                }
+            };
+
+            const downloadConfigJson = (payload, suffix = "") => {
+                const json = JSON.stringify(payload, null, 2);
+                const ver = getScriptVersion().replace(/[^a-zA-Z0-9._-]/g, "");
+                const date = new Date().toISOString().slice(0, 10);
+                const fileName = `best-cheat-config-${ver}${suffix}-${date}.json`;
+                const blob = new Blob([json], { type: "application/json" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = fileName;
+                a.style.display = "none";
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1500);
+                return fileName;
+            };
+
+            const openConfigSectionsPicker = ({ mode, availableIds, initialSelected, onConfirm }) => {
+                if (!cfgSecOv || !cfgSecModal) return;
+                const avail = availableIds instanceof Set ? availableIds : new Set(getAllConfigSectionIds());
+                const sel = new Set(Array.from(initialSelected || avail).filter((id) => avail.has(id)));
+                let detailed = false;
+                const expanded = new Set();
+
+                const render = () => {
+                    const groups = CONFIG_SECTIONS.map((sec) => {
+                        const kids = sec.children.filter((ch) => avail.has(ch.id));
+                        if (!kids.length) return "";
+                        const onCount = kids.filter((ch) => sel.has(ch.id)).length;
+                        const allOn = onCount === kids.length;
+                        const isOpen = detailed || expanded.has(sec.id);
+                        return `
+                            <div class="cfg-sec-group">
+                                <div class="cfg-sec-hdr">
+                                    <button type="button" class="sub-fold-btn" data-csfold="${sec.id}" aria-expanded="${isOpen ? "true" : "false"}">▾</button>
+                                    <label>
+                                        <span style="display:flex;align-items:center;gap:6px;"><input type="checkbox" data-csgrp="${sec.id}" ${allOn ? "checked" : ""}><span>${escapeHtml(sec.label)}</span></span>
+                                        <span style="font-size:10px;color:var(--bot-t-sec);font-family:monospace;">${onCount}/${kids.length}</span>
+                                    </label>
+                                </div>
+                                <div class="cfg-sec-children" style="display:${isOpen ? "flex" : "none"};">
+                                    ${kids.map((ch) => `
+                                        <label class="cfg-sec-child">
+                                            <span>${escapeHtml(ch.label)}</span>
+                                            <input type="checkbox" data-csch="${ch.id}" ${sel.has(ch.id) ? "checked" : ""}>
+                                        </label>
+                                    `).join("")}
+                                </div>
+                            </div>
+                        `;
+                    }).join("");
+
+                    const title = mode === "export" ? "Download Config Parts" : "Select Config Parts to Import";
+                    const actionLbl = mode === "export" ? `Download (${sel.size})` : `Use Selected (${sel.size})`;
+                    cfgSecModal.innerHTML = `
+                        <div class="modal-header">
+                            <h3>${title}</h3>
+                            <button type="button" id="cfgSecClose" class="modal-close-btn">×</button>
+                        </div>
+                        <div class="modal-body" style="gap:7px;">
+                            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                                <div class="seg-control seg-compact" style="width:152px;">
+                                    <button type="button" class="seg-btn ${!detailed ? "active" : ""}" id="cfgSecBasic">Sections</button>
+                                    <button type="button" class="seg-btn ${detailed ? "active" : ""}" id="cfgSecDetailed">Detailed</button>
+                                </div>
+                                <div style="display:flex;gap:5px;">
+                                    <button type="button" id="cfgSecAll" class="btn-action-secondary" style="width:auto;height:24px;padding:0 8px;font-size:10.5px;">All</button>
+                                    <button type="button" id="cfgSecNone" class="btn-action-secondary" style="width:auto;height:24px;padding:0 8px;font-size:10.5px;">None</button>
+                                </div>
+                            </div>
+                            <div style="display:flex;flex-direction:column;gap:5px;max-height:54vh;overflow-y:auto;">${groups}</div>
+                            <div style="display:flex;gap:8px;margin-top:2px;">
+                                <button type="button" id="cfgSecCancel" class="btn-action-secondary" style="flex:1;height:30px;">Cancel</button>
+                                <button type="button" id="cfgSecConfirm" class="btn-action-primary" style="flex:1.4;height:30px;" ${sel.size === 0 ? "disabled" : ""}>${actionLbl}</button>
+                            </div>
+                        </div>
+                    `;
+                    cfgSecModal.querySelector("#cfgSecClose").onclick = () => closeModalOv(cfgSecOv);
+                    cfgSecModal.querySelector("#cfgSecCancel").onclick = () => closeModalOv(cfgSecOv);
+                    cfgSecModal.querySelector("#cfgSecBasic").onclick = () => { detailed = false; expanded.clear(); render(); };
+                    cfgSecModal.querySelector("#cfgSecDetailed").onclick = () => { detailed = true; render(); };
+                    cfgSecModal.querySelector("#cfgSecAll").onclick = () => { avail.forEach((id) => sel.add(id)); render(); };
+                    cfgSecModal.querySelector("#cfgSecNone").onclick = () => { sel.clear(); render(); };
+                    cfgSecModal.querySelectorAll("[data-csfold]").forEach((btn) => {
+                        btn.onclick = (e) => {
+                            e.stopPropagation();
+                            const sid = btn.dataset.csfold;
+                            if (detailed) { detailed = false; CONFIG_SECTIONS.forEach((s) => { if (s.id !== sid) expanded.add(s.id); }); }
+                            else if (expanded.has(sid)) expanded.delete(sid);
+                            else expanded.add(sid);
+                            render();
+                        };
+                    });
+                    cfgSecModal.querySelectorAll("[data-csgrp]").forEach((inp) => {
+                        inp.onchange = (e) => {
+                            const sec = CONFIG_SECTIONS.find((s) => s.id === inp.dataset.csgrp);
+                            if (!sec) return;
+                            for (const ch of sec.children) {
+                                if (!avail.has(ch.id)) continue;
+                                if (e.target.checked) sel.add(ch.id);
+                                else sel.delete(ch.id);
+                            }
+                            render();
+                        };
+                    });
+                    cfgSecModal.querySelectorAll("[data-csch]").forEach((inp) => {
+                        inp.onchange = (e) => {
+                            if (e.target.checked) sel.add(inp.dataset.csch);
+                            else sel.delete(inp.dataset.csch);
+                            render();
+                        };
+                    });
+                    cfgSecModal.querySelector("#cfgSecConfirm").onclick = () => {
+                        if (sel.size === 0) return;
+                        closeModalOv(cfgSecOv);
+                        onConfirm(new Set(sel));
+                    };
+                };
+
+                openModalOv(cfgSecOv, render);
+            };
+            if (cfgSecOv) cfgSecOv.onclick = (e) => { if (e.target === cfgSecOv) closeModalOv(cfgSecOv); };
 
             const applyPendingCfg = () => {
                 if (!pendingCfg) return;
@@ -8782,25 +9216,44 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (btnCfgExport) {
                 btnCfgExport.onclick = () => {
                     try {
-                        const payload = exportConfigPayload();
-                        const json = JSON.stringify(payload, null, 2);
-                        const ver = getScriptVersion().replace(/[^a-zA-Z0-9._-]/g, "");
-                        const date = new Date().toISOString().slice(0, 10);
-                        const fileName = `best-cheat-config-${ver}-${date}.json`;
-                        const blob = new Blob([json], { type: "application/json" });
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement("a");
-                        a.href = url;
-                        a.download = fileName;
-                        a.style.display = "none";
-                        document.body.appendChild(a);
-                        a.click();
-                        a.remove();
-                        setTimeout(() => URL.revokeObjectURL(url), 1500);
+                        const fileName = downloadConfigJson(exportConfigPayload());
                         setCfgStatus(`Downloaded ${fileName}`, "#3fb950");
                     } catch (err) {
                         setCfgStatus(`Export failed: ${err?.message || err}`, "#f85149");
                     }
+                };
+            }
+            if (btnCfgExportParts) {
+                btnCfgExportParts.onclick = () => {
+                    const allIds = new Set(getAllConfigSectionIds());
+                    openConfigSectionsPicker({
+                        mode: "export",
+                        availableIds: allIds,
+                        initialSelected: allIds,
+                        onConfirm: (selectedSet) => {
+                            try {
+                                const fileName = downloadConfigJson(exportConfigPayload({ sections: selectedSet }), "-partial");
+                                setCfgStatus(`Downloaded ${selectedSet.size} part${selectedSet.size === 1 ? "" : "s"}: ${fileName}`, "#3fb950");
+                            } catch (err) {
+                                setCfgStatus(`Export failed: ${err?.message || err}`, "#f85149");
+                            }
+                        }
+                    });
+                };
+            }
+            if (btnCfgImportParts) {
+                btnCfgImportParts.onclick = () => {
+                    if (!pendingCfg) return;
+                    openConfigSectionsPicker({
+                        mode: "import",
+                        availableIds: pendingCfg.availableSections,
+                        initialSelected: pendingCfg.selectedSections,
+                        onConfirm: (selectedSet) => {
+                            pendingCfg.selectedSections = selectedSet;
+                            syncPendingBar();
+                            setCfgStatus(`Selected ${selectedSet.size}/${pendingCfg.availableSections.size} part(s). Click Preview or Apply.`, "#58a6ff");
+                        }
+                    });
                 };
             }
             if (btnCfgImport && inpCfgImport) {
@@ -8825,17 +9278,17 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             setCfgStatus(parsed.error || "Invalid config file.", "#f85149");
                             return;
                         }
-                        const diffs = diffImportedConfig(parsed);
-                        pendingCfg = { fileName: file.name || "config.json", parsed, diffs };
-                        if (lblCfgPending) {
-                            lblCfgPending.textContent = `${pendingCfg.fileName} · ${diffs.length} change${diffs.length === 1 ? "" : "s"}`;
-                        }
-                        if (cfgPendingBar) cfgPendingBar.style.display = "flex";
-                        if (btnCfgApply) {
-                            btnCfgApply.disabled = diffs.length === 0;
-                            btnCfgApply.textContent = diffs.length === 0 ? "No Changes" : "Apply";
-                        }
-                        setCfgStatus(diffs.length ? "Loaded. Click Preview Config or Apply." : "Config matches your current settings.", "#58a6ff");
+                        const availableSections = getAvailableSectionsForConfig(parsed);
+                        pendingCfg = {
+                            fileName: file.name || "config.json",
+                            rawParsed: parsed,
+                            parsed,
+                            availableSections,
+                            selectedSections: new Set(availableSections),
+                            diffs: []
+                        };
+                        syncPendingBar();
+                        setCfgStatus(pendingCfg.diffs.length ? "Loaded. Use Select Parts, Preview, or Apply." : "Config matches your current settings.", "#58a6ff");
                     } catch (err) {
                         pendingCfg = null;
                         if (cfgPendingBar) cfgPendingBar.style.display = "none";
@@ -9313,6 +9766,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     if (e.target.checked) OpeningBook.ensureLoaded();
                 });
             }
+            bind(state.ui.chkForceOpening, "forceOpening", "chk");
+            if (state.ui.chkForceOpening) {
+                state.ui.chkForceOpening.addEventListener("change", (e) => {
+                    const modalChk = state.shadow?.getElementById("chkOpeningsForce");
+                    if (modalChk) modalChk.checked = e.target.checked;
+                });
+            }
             shadow.querySelectorAll(".sub-fold-btn[data-fold]").forEach((btn) => {
                 btn.addEventListener("click", (e) => {
                     e.preventDefault();
@@ -9496,7 +9956,19 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     }
                 };
             }
-            bind(state.ui.selFocus, "engineFocus", "val");
+            if (state.ui.selFocus) {
+                state.ui.selFocus.onchange = (e) => {
+                    const val = e.target.value || "balanced";
+                    const isMaiaNow = (settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx");
+                    if (isMaiaNow) {
+                        saveSetting("maiaFocus", val);
+                        if (val === "hyper_brilliant") initGraderEngine();
+                    } else {
+                        saveSetting("engineFocus", val);
+                    }
+                    updateUI();
+                };
+            }
             const bindFocusRange = (el, lbl, key, minV, maxV) => {
                 if (!el) return;
                 el.oninput = (e) => {
@@ -9770,6 +10242,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     const m = ["accept", "request", "both"].includes(btn.dataset.rmmode) ? btn.dataset.rmmode : "accept";
                     saveSetting("autoRematchMode", m);
                     shadow.querySelectorAll("#segRematchMode .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.rmmode === m));
+                    if (state.ui.rowRematchDecline) state.ui.rowRematchDecline.style.display = m !== "request" ? "flex" : "none";
                 };
             });
             if (state.ui.inpRematchDelay) {
@@ -9779,6 +10252,16 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     e.target.value = v;
                     saveSetting("autoRematchDelay", v);
                 });
+            }
+            if (state.ui.inpRematchDecline) {
+                const applyDecline = (raw) => {
+                    const v = Math.min(100, Math.max(0, Math.round(Number(raw))));
+                    const safe = Number.isFinite(v) ? v : 0;
+                    saveSetting("autoRematchDeclineChance", safe);
+                    if (state.ui.lblRematchDecline) state.ui.lblRematchDecline.textContent = `${safe}%`;
+                };
+                state.ui.inpRematchDecline.addEventListener("input", (e) => applyDecline(e.target.value));
+                state.ui.inpRematchDecline.addEventListener("change", (e) => applyDecline(e.target.value));
             }
             const syncDelayInputs = () => {
                 if (state.ui.inpMin) state.ui.inpMin.value = settings.minDelay;
@@ -10328,6 +10811,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 g("btnGradeVariants").textContent = cnt === 0 ? t("gvStandard") : `${t("gvCustom")} (${cnt}/${CUSTOM_GRADE_DEFS.length})`;
             }
             setChk("chkOpeningBook", settings.openingBook);
+            setChk("chkForceOpening", settings.forceOpening);
             if (g("rowAutoFallback")) g("rowAutoFallback").style.display = settings.engineMode !== "local" ? "flex" : "none";
             if (g("rowOpeningBookOpts")) g("rowOpeningBookOpts").style.display = settings.openingBook ? "flex" : "none";
             if (typeof OpeningRepertoire !== "undefined") OpeningRepertoire.syncUi();
@@ -10377,7 +10861,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setVal("inpScrambleMax", settings.scrambleMaxDelay ?? 0.7);
             setChk("chkEvalBar",   settings.showEvalBar);
             setChk("chkSaveHistory", settings.saveGameHistory);
-            setVal("selFocus",     settings.engineFocus || "balanced");
+            const isMaiaSync = (settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx");
+            setVal("selFocus",     isMaiaSync ? (settings.maiaFocus || "balanced") : (settings.engineFocus || "balanced"));
             setVal("inpFocusAtk",  settings.focusAttack ?? 50);
             if (g("lblFocusAtk")) g("lblFocusAtk").textContent = settings.focusAttack ?? 50;
             setVal("inpFocusSaf",  settings.focusSafety ?? 50);
@@ -10420,6 +10905,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (g("rowRematchOpts")) g("rowRematchOpts").style.display = settings.autoRematch ? "flex" : "none";
             state.shadow.querySelectorAll("#segRematchMode .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.rmmode === (settings.autoRematchMode || "accept")));
             setVal("inpRematchDelay", settings.autoRematchDelay ?? 1.5);
+            setVal("inpRematchDecline", settings.autoRematchDeclineChance ?? 0);
+            if (g("lblRematchDecline")) g("lblRematchDecline").textContent = `${Math.round(Number(settings.autoRematchDeclineChance ?? 0))}%`;
+            if (g("rowRematchDecline")) g("rowRematchDecline").style.display = (settings.autoRematchMode || "accept") !== "request" ? "flex" : "none";
             if (g("rowQueueDelay")) g("rowQueueDelay").style.display = (settings.autoQueue && !isFolded("queue")) ? "flex" : "none";
             setVal("inpLocalServerUrl", settings.localServerUrl || "");
             setChk("chkLocalServerDirect", settings.localServerDirect !== false);
@@ -10631,19 +11119,59 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setDisp(state.ui.rowScrambleOpts, (settings.scrambleMode && !isFolded("scramble")) ? "flex" : "none");
                 setDisp(state.ui.rowDelayWindow, !settings.humanMode ? "flex" : "none");
                 if (state.ui.rowFocus) {
+                    const titleEl = state.shadow?.getElementById("lblFocusTitle");
+                    const wantTitle = isMaiaLocal ? t("humanFocus") : t("engineFocus");
+                    if (titleEl && titleEl.textContent !== wantTitle) titleEl.textContent = wantTitle;
+
+                    const selF = state.ui.selFocus;
+                    const wantMode = isMaiaLocal ? "maia" : "engine";
+                    if (selF && selF.dataset.focusMode !== wantMode) {
+                        selF.dataset.focusMode = wantMode;
+                        const opts = isMaiaLocal
+                            ? [
+                                ["balanced", t("focusBalanced")],
+                                ["aggressive", t("focusAggressive")],
+                                ["tal", t("focusTal")],
+                                ["brilliant", t("focusBrilliant")],
+                                ["hyper_brilliant", t("focusHyperBrilliant")],
+                                ["gambit", t("focusGambit")],
+                                ["initiative", t("focusInitiative")],
+                                ["safety", t("focusSafety")],
+                                ["conversion", t("focusConversion")],
+                                ["custom", t("focusCustom")]
+                            ]
+                            : [
+                                ["balanced", t("focusBalanced")],
+                                ["aggressive", t("focusAggressive")],
+                                ["tal", t("focusTal")],
+                                ["brilliant", t("focusBrilliant")],
+                                ["hyper_brilliant", t("focusHyperBrilliant")],
+                                ["gambit", t("focusGambit")],
+                                ["traps", t("focusTraps")],
+                                ["initiative", t("focusInitiative")],
+                                ["safety", t("focusSafety")],
+                                ["conversion", t("focusConversion")],
+                                ["custom", t("focusCustom")]
+                            ];
+                        selF.innerHTML = opts.map(([v, lbl]) => `<option value="${v}">${escapeHtml(lbl)}</option>`).join("");
+                    }
+                    const activeFocusVal = isMaiaLocal ? (settings.maiaFocus || "balanced") : (settings.engineFocus || "balanced");
+                    if (selF && selF.value !== activeFocusVal) selF.value = activeFocusVal;
+
                     let reason = "";
-                    if (humanActive) reason = t("focusOffHuman");
-                    else if (settings.autoSkill) reason = t("focusOffAutoSkill");
-                    else if (isMaiaLocal) reason = t("focusOffMaia");
+                    if (!isMaiaLocal) {
+                        if (humanActive) reason = t("focusOffHuman");
+                        else if (settings.autoSkill) reason = t("focusOffAutoSkill");
+                    }
                     const focusDisabled = Boolean(reason);
                     setDisp(state.ui.rowFocus, "flex");
                     setOp(state.ui.rowFocus, focusDisabled ? "0.45" : "1");
-                    setDis(state.ui.selFocus, focusDisabled);
+                    setDis(selF, focusDisabled);
                     if (state.ui.lblFocusNote) {
                         setDisp(state.ui.lblFocusNote, focusDisabled ? "block" : "none");
                         if (focusDisabled && state.ui.lblFocusNote.textContent !== reason) state.ui.lblFocusNote.textContent = reason;
                     }
-                    const showFocusCustom = Boolean(!focusDisabled && settings.engineFocus === "custom");
+                    const showFocusCustom = Boolean(!focusDisabled && activeFocusVal === "custom");
                     syncFoldBtn("focus", showFocusCustom);
                     setDisp(state.ui.rowFocusCustom, (showFocusCustom && !isFolded("focus")) ? "flex" : "none");
                 }
@@ -10890,9 +11418,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 const max = Math.max(min, parseFloat(settings.maxDelay) || 0);
                 const humanTimingActive = Boolean(settings.humanMode);
                 const tagTxt = state.lastTelemetryTag ? ` [${state.lastTelemetryTag}]` : "";
+                const calcVal = state.calculatedDelay || "0.0";
+                const humanDisp = calcVal === "..." ? "..." : `${calcVal}s`;
                 const txt = humanTimingActive
-                    ? `${t("humanPaceLbl")} ${state.calculatedDelay || "0.0"}s${tagTxt}`
-                    : (((min === 0 && max === 0) ? t("delayInstant") : `${t("nextDelayLbl")} ${state.calculatedDelay}s`) + tagTxt);
+                    ? `${t("humanPaceLbl")} ${humanDisp}${tagTxt}`
+                    : (((min === 0 && max === 0) ? t("delayInstant") : `${t("nextDelayLbl")} ${calcVal}s`) + tagTxt);
                 if (state.ui.delayDisplay.textContent !== txt) state.ui.delayDisplay.textContent = txt;
             }
             if (state.ui.miniHud && state.ui.panel.classList.contains("minified")) {
@@ -10909,7 +11439,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 } else if (isAutoMoveOn() && state.currentBestMove && state.moveTargetTime > nowMs) {
                     hudTimeTxt = `${Math.max(0, (state.moveTargetTime - nowMs) / 1000).toFixed(1)}s`;
                 } else {
-                    hudTimeTxt = `${state.calculatedDelay || "0.0"}s`;
+                    hudTimeTxt = state.calculatedDelay === "..." ? "..." : `${state.calculatedDelay || "0.0"}s`;
                 }
 
                 if (state.ui.hudScore && state.ui.hudScore.textContent !== hudScoreTxt) state.ui.hudScore.textContent = hudScoreTxt;

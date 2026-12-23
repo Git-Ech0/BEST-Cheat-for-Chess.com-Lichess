@@ -1,6 +1,6 @@
 const { getEngineById } = require("../engines/registry.js");
 const { state, HUMAN_PRESETS, settings } = require("../core/state.js");
-const { isCgSite, isSimMouseOn, isHumanModeActive } = require("../core/config.js");
+const { isCgSite, shouldLeadSimMouse, isHumanModeActive } = require("../core/config.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { PV } = require("../visuals/pv-multibest.js");
@@ -906,7 +906,7 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
         return ms;
     };
 
-    const traj = (isSimMouseOn() && !document.hidden) ? estimateCursorTrajectoryMs(chosenMove, isScramble) : null;
+    const traj = shouldLeadSimMouse() ? estimateCursorTrajectoryMs(chosenMove, isScramble) : null;
     state._lastPlannedTrajMs = traj ? traj.totalMs : 0;
 
     if (isScramble) {
@@ -1111,7 +1111,10 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
     } else if (state.timingRegime === "FLOW") {
         state.flowStreak = Math.min(6, (state.flowStreak || 0) + 1);
     }
-    const flowDecay = state.timingRegime === "FLOW" ? Math.max(0.38, 0.52 - Math.min(3, state.flowStreak || 0) * 0.04) : 1.0;
+    const isLongerTc = !isBulletTc && !isBlitzTc;
+    const flowDecay = state.timingRegime === "FLOW"
+        ? (isLongerTc ? Math.max(0.62, 0.74 - Math.min(3, state.flowStreak || 0) * 0.03) : Math.max(0.38, 0.52 - Math.min(3, state.flowStreak || 0) * 0.04))
+        : 1.0;
     const regimeMult = state.timingRegime === "FLOW" ? flowDecay : (state.timingRegime === "CAUTIOUS" ? 1.38 : 0.94);
 
     // --- 1) T_saccade ---
@@ -1152,16 +1155,16 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
         (pvArr.length >= 4 && chosenFeat.givesCheck && landscape.gap12 >= 80 && landscape.extRatio >= 1.42)
     );
     const wasInTacticalSeq = (state.tacticalChainLeft || 0) > 0;
-    const isTacticalStart = Boolean(!isScramble && !isLowCrunch && ply >= 18 && isHardTactic && !wasInTacticalSeq && (ply - (state.lastTankPly ?? -12)) >= 9);
+    const isTacticalStart = Boolean(!isScramble && !isLowCrunch && ply >= 14 && isHardTactic && !wasInTacticalSeq && (ply - (state.lastTankPly ?? -12)) >= 8);
     if (isTacticalStart) {
-        state.tacticalChainLeft = (chosenFeat.isSacrifice || chosenInv?.isHiddenEngineTactic || mateVal >= 3) ? 3 : 2;
+        state.tacticalChainLeft = (chosenFeat.isSacrifice || chosenInv?.isHiddenEngineTactic || mateVal >= 3) ? 4 : 3;
     } else if (wasInTacticalSeq) {
         state.tacticalChainLeft = isLowCrunch ? 0 : Math.max(0, (state.tacticalChainLeft || 0) - 1);
         if (!isLowCrunch && isHardTactic && (chosenFeat.isSacrifice || landscape.gap12 >= 90)) {
-            state.tacticalChainLeft = Math.max(state.tacticalChainLeft, 1);
+            state.tacticalChainLeft = Math.max(state.tacticalChainLeft, 2);
         }
     }
-    const inTacticalSeq = isTacticalStart || (!isLowCrunch && wasInTacticalSeq && ply >= 18);
+    const inTacticalSeq = isTacticalStart || (!isLowCrunch && wasInTacticalSeq && ply >= 14);
 
     // Smooth opening-to-middlegame complexity ramp (0.0 at ply<=5, smoothly 1.0 at ply>=19)
     const openingRamp = Math.min(1, Math.max(0, (ply - 5) / 14));
@@ -1195,17 +1198,20 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
         tag = mateVal <= 2 ? "MATE2" : "WIN-CONV";
     } else if (isPlannedFollow && !bigSurprise && !inTacticalSeq) {
         const seqDrop = Math.min(95, (state.plannedStreak || 1) * 32);
-        const snapScale = isOpeningPhase ? 1.05 : Math.min(1.5, Math.max(0.8, paceMs / 2800));
-        T_recognition = Math.max(70, (185 - seqDrop + Math.random() * 240) * snapScale);
+        const snapScale = isOpeningPhase ? 1.05 : Math.min(1.8, Math.max(0.8, paceMs / (isLongerTc ? 2300 : 2800)));
+        const pvBase = isLongerTc ? 340 : 185;
+        T_recognition = Math.max(isLongerTc ? 280 : 70, (pvBase - seqDrop + Math.random() * 300) * snapScale);
         tag = chosenFeat.givesCheck ? "CHK-FLOW" : "PV-SNAP";
     } else if (expectedTrapHit) {
         T_recognition = (360 + Math.random() * 520) * Math.min(1.55, midPaceScale);
         tag = "TRAP-HIT";
     } else if (chosenFeat.isRecapture && !bigSurprise && !inTacticalSeq) {
-        T_recognition = (85 + Math.random() * 220) * Math.min(1.45, Math.max(0.8, paceMs / 3200));
+        const recapBase = isLongerTc ? 260 : 85;
+        T_recognition = (recapBase + Math.random() * (isLongerTc ? 340 : 220)) * Math.min(1.6, Math.max(0.8, paceMs / 3200));
         tag = "RECAP";
     } else if (isNaturalCastle) {
-        T_recognition = (180 + Math.random() * 340) * Math.min(1.45, Math.max(0.8, paceMs / 3000));
+        const castleBase = isLongerTc ? 360 : 180;
+        T_recognition = (castleBase + Math.random() * 380) * Math.min(1.6, Math.max(0.8, paceMs / 3000));
         tag = "CASTLE";
     } else if (isMaiaConfident) {
         const confDrop = Math.min(0.45, Math.max(0, (tr.maiaTopProb - 0.55) * 1.1));
@@ -1219,7 +1225,8 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
         T_recognition = (240 + Math.random() * 520) * Math.min(1.8, midPaceScale);
         tag = "ATK-FLOW";
     } else if (isClearOnlyChoice) {
-        T_recognition = (240 + Math.random() * 420) * Math.min(1.5, Math.max(0.8, paceMs / 3200));
+        const clearBase = isLongerTc ? 380 : 240;
+        T_recognition = (clearBase + Math.random() * 440) * Math.min(1.6, Math.max(0.8, paceMs / 3200));
         tag = "CLEAR-BEST";
     } else if ((isEasyWinningConvert || isDecidedPos) && !inTacticalSeq && (!dueForConvCheck || isLowCrunch || cpNow >= 500 || cpNow <= -600) && (isDecidedPos || state.timingRegime === "FLOW" || isLowCrunch || Math.random() < 0.78)) {
         T_recognition = ((isQuietNonForcing ? 220 : 120) + Math.random() * 280) * (isLowCrunch ? 0.65 : Math.min(1.45, Math.max(0.75, midPaceScale)));
@@ -1249,7 +1256,8 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
         const tierMultMap = { quick: 0.48, settled_early: 0.68, deliberate: 0.96, volatile: 1.32 };
         const tierMult = tierMultMap[tr?.tier] || 0.80;
         const calcFade = (1 - 0.82 * taper);
-        T_calc = paceMs * 0.56 * tierMult * regimeMult * phaseCalcMult * calcFade * (0.46 + Math.pow(load, 1.15) * 1.05);
+        const calcBaseMult = isLongerTc ? 0.88 : 0.56;
+        T_calc = paceMs * calcBaseMult * tierMult * regimeMult * phaseCalcMult * calcFade * ((isLongerTc ? 0.62 : 0.46) + Math.pow(load, 1.15) * 1.05);
 
         if (ctx.moveSaliency < 0.35) T_calc *= (1.15 + (0.35 - ctx.moveSaliency) * 0.70);
         if (ctx.expectationScore < 0.40) T_calc *= (1.12 + (0.40 - ctx.expectationScore) * 0.65);
@@ -1278,15 +1286,15 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
             tag = "MATE-CALC";
         }
 
-        if (!isDecidedPos && ply >= 18 && !isLowCrunch && !isBulletTc && (isTacticalStart || tr?.isTank) && taper < 0.40 && myMs > 42000) {
+        if (!isDecidedPos && ply >= 14 && !isLowCrunch && !isBulletTc && (isTacticalStart || tr?.isTank) && taper < 0.40 && myMs > 42000) {
             state.lastTankPly = ply;
             const actualElapsed = performance.now() - state.analysisStartTime;
-            const minTankMs = Math.min(7500, Math.max(1100, Math.min(paceMs * 1.35, Math.max(2600 * fastScale, paceMs * (isTacticalStart ? 1.10 : (matPhase < 0.70 ? 0.96 : 0.76))))));
-            T_calc = Math.max(T_calc, actualElapsed + 200, (minTankMs + Math.random() * 1600 * fastScale) * calcFade);
+            const minTankMs = Math.min(10500, Math.max(1500, Math.min(paceMs * 1.85, Math.max(3600 * fastScale, paceMs * (isTacticalStart ? 1.45 : (matPhase < 0.70 ? 1.18 : 0.92))))));
+            T_calc = Math.max(T_calc, actualElapsed + 250, (minTankMs + Math.random() * 2400 * fastScale) * calcFade);
             tag = isTacticalStart ? "TACTIC-START" : "TANK";
-        } else if (!isDecidedPos && wasInTacticalSeq && !isLowCrunch && ply >= 18 && taper < 0.50 && myMs > 25000) {
-            const seqFloor = Math.max(450, Math.max(1200 * fastScale, paceMs * (0.58 + 0.22 * load)));
-            T_calc = Math.max(T_calc, (seqFloor + Math.random() * 1200 * fastScale) * calcFade);
+        } else if (!isDecidedPos && wasInTacticalSeq && !isLowCrunch && ply >= 14 && taper < 0.50 && myMs > 25000) {
+            const seqFloor = Math.max(700, Math.max(2200 * fastScale, paceMs * (0.95 + 0.30 * load)));
+            T_calc = Math.max(T_calc, (seqFloor + Math.random() * 2200 * fastScale) * calcFade);
             tag = "TACTIC-SEQ";
         }
     }
@@ -1356,7 +1364,7 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
     const sigmaJit = (!isOpeningPhase && !isScramble && !isLowCrunch && paceMs >= 3200) ? 0.30 : (isLowCrunch ? 0.22 : 0.28);
     rawTotal *= Math.exp(z * sigmaJit);
 
-    const normalMinBase = Math.round((isBulletTc ? 150 : (isBlitzTc ? 240 : 360)) * Math.min(1.8, Math.max(0.4, timeScale)));
+    const normalMinBase = Math.round((isBulletTc ? 150 : (isBlitzTc ? 240 : 780)) * Math.min(1.8, Math.max(0.4, timeScale)));
     let minFloorMs = ply === 0
         ? (!isCgSite() && !isScramble ? (isBulletTc ? 340 + Math.random() * 190 : 540 + Math.random() * 280) : (isBulletTc ? 190 : 280))
         : (isLowCrunch ? (isBulletTc ? 120 : 180) : normalMinBase);
@@ -1420,7 +1428,7 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
     }
 
     const overhead = Math.max(100, settings.localMoveOverhead || 120);
-    const isLongThinkTag = (tag === "TANK" || tag === "TACTIC-START" || tag === "EUREKA" || tag === "COLLAPSE!" || tag === "SURPRISE!");
+    const isLongThinkTag = (tag === "TANK" || tag === "TACTIC-START" || tag === "TACTIC-SEQ" || tag === "EUREKA" || tag === "COLLAPSE!" || tag === "SURPRISE!");
     const baseNormalCap = isBulletTc ? 2600 : (isBlitzTc ? (isLongThinkTag ? 8500 : 4800) : (isLongThinkTag ? 14000 : 7500));
     const normalCap = Math.round(baseNormalCap * Math.max(0.5, timeScale));
     const safeMyMs = Number.isFinite(myMs) && myMs > 0 ? myMs : 60000;

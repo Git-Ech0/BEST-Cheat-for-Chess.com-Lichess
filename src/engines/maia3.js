@@ -850,7 +850,7 @@ if (d.type === "predict") {
         if (!cands.length && res?.moves && typeof res.moves.entries === "function") {
             cands = Array.from(res.moves.entries())
                 .sort((a, b) => b[1] - a[1])
-                .slice(0, 8)
+                .slice(0, 24)
                 .map(([uci, probability]) => ({ uci, probability }));
         }
         self.postMessage({

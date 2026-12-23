@@ -7,7 +7,10 @@ const { PlayerOpeningBook } = require("./player-openings.js");
 const eloToHumanPreset = (...args) => require("../analysis/human-gradient.js").eloToHumanPreset(...args);
 const openModalOv = (...args) => require("../ui/theme.js").openModalOv(...args);
 const closeModalOv = (...args) => require("../ui/theme.js").closeModalOv(...args);
+const getPieceSvgs = () => require("../features/game-history.js").PIECE_SVGS || {};
 const { t, escapeHtml } = require("../i18n/index.js");
+
+const START_BOARD64 = new ChessMini().b.slice();
 
 // --- COMPREHENSIVE OPENING REPERTOIRE & PLAYER OPENING BOOK ---
 const OPENING_CATALOG = [
@@ -120,16 +123,36 @@ const OPENING_CATALOG = [
 const OpeningRepertoire = {
     _built: false,
     movesByOp: {},
+    seqsByOp: {},
     epdToOps: {},
     epdToMoveOps: {},
+    _customSig: "",
+    _customChainsIdx: [],
+    _customEpdMap: {},
     activeCat: "all",
-
+    activeTab: "catalog",
+    _builder: {
+        editingId: null,
+        name: "",
+        side: "w",
+        flipped: false,
+        moves: [],
+        selectedSq: null,
+        status: "",
+        statusTone: ""
+    },
 
     stripTokens(str) {
-        return String(str || "")
+        let s = String(str || "")
             .replace(/\[[^\]]*\]\s*/g, " ")
             .replace(/\{[\s\S]*?\}/g, " ")
-            .replace(/\([^)]*\)/g, " ")
+            .replace(/;[^\r\n]*/g, " ");
+        let prev;
+        do {
+            prev = s;
+            s = s.replace(/\([^()]*\)/g, " ");
+        } while (s !== prev);
+        return s
             .replace(/\$\d+/g, " ")
             .replace(/\d+\.+/g, " ")
             .trim()
@@ -137,56 +160,177 @@ const OpeningRepertoire = {
             .filter(tok => tok && !/^(1-0|0-1|1\/2-1\/2|½-½|\*)$/.test(tok));
     },
 
+    _compileLineSteps(lineStr, maxPlies = 40) {
+        const toks = this.stripTokens(lineStr);
+        const cm = new ChessMini();
+        const steps = [];
+        for (let ply = 0; ply < toks.length && ply < maxPlies; ply++) {
+            const tok = toks[ply];
+            const beforeFen = cm.fen();
+            const beforeKey = OpeningBook.epdKey(beforeFen);
+            const beforeBoard = cm.b.slice();
+            const side = cm.turn;
+            const legals = cm.genLegalMoves();
+            const ok = /^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(tok)
+                ? cm.moveUCI(tok.toLowerCase())
+                : cm.moveSAN(tok);
+            if (!ok) break;
+            const afterFen = cm.fen();
+            const afterBoard = afterFen.split(" ")[0];
+            let matchedMove = null;
+            for (const lm of legals) {
+                const probe = new ChessMini(beforeFen);
+                probe.commitMove(lm);
+                if (probe.fen().split(" ")[0] === afterBoard) {
+                    matchedMove = lm;
+                    break;
+                }
+            }
+            if (!matchedMove) break;
+            const uci = matchedMove.from + matchedMove.to + (matchedMove.promotion || "");
+            let san = tok;
+            if (/^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(tok)) {
+                try { san = new ChessMini(beforeFen).uciToSAN(uci); } catch (_) { san = tok; }
+            }
+            steps.push({
+                ply,
+                side,
+                uci,
+                san,
+                fromIdx: matchedMove.fromIdx,
+                toIdx: matchedMove.toIdx,
+                pieceChar: beforeBoard[matchedMove.fromIdx],
+                beforeKey,
+                beforeBoard,
+                afterKey: OpeningBook.epdKey(afterFen)
+            });
+        }
+        return steps;
+    },
+
     initIndex() {
         if (this._built) return;
         this._built = true;
         this.movesByOp = {};
+        this.seqsByOp = {};
         this.epdToOps = {};
         this.epdToMoveOps = {};
 
         for (const op of OPENING_CATALOG) {
-
             const opMap = {};
+            const opSeqs = [];
             this.movesByOp[op.id] = opMap;
+            this.seqsByOp[op.id] = opSeqs;
             for (const line of op.lines) {
-                const toks = this.stripTokens(line);
-                const cm = new ChessMini();
-                for (let ply = 0; ply < toks.length; ply++) {
-                    const tok = toks[ply];
-                    const beforeFen = cm.fen();
-                    const beforeKey = OpeningBook.epdKey(beforeFen);
-                    const legals = cm.genLegalMoves();
-                    if (!cm.moveSAN(tok)) break;
-                    const afterFen = cm.fen();
-                    const afterBoard = afterFen.split(" ")[0];
-                    let uci = "";
-                    for (const lm of legals) {
-                        const probe = new ChessMini(beforeFen);
-                        probe.commitMove(lm);
-                        if (probe.fen().split(" ")[0] === afterBoard) {
-                            uci = lm.from + lm.to + (lm.promotion || "");
-                            break;
+                const steps = this._compileLineSteps(line, 40);
+                if (!steps.length) continue;
+                opSeqs.push(steps);
+                for (const st of steps) {
+                    if (st.beforeKey) {
+                        if (!opMap[st.beforeKey]) opMap[st.beforeKey] = [];
+                        if (!opMap[st.beforeKey].some(m => m.uci === st.uci)) {
+                            opMap[st.beforeKey].push({ uci: st.uci, san: st.san });
                         }
+                        if (!this.epdToMoveOps[st.beforeKey]) this.epdToMoveOps[st.beforeKey] = new Set();
+                        this.epdToMoveOps[st.beforeKey].add(op);
                     }
-                    if (uci && beforeKey) {
-                        if (!opMap[beforeKey]) opMap[beforeKey] = [];
-                        if (!opMap[beforeKey].some(m => m.uci === uci)) {
-                            opMap[beforeKey].push({ uci, san: tok });
-                        }
-                        if (!this.epdToMoveOps[beforeKey]) this.epdToMoveOps[beforeKey] = new Set();
-                        this.epdToMoveOps[beforeKey].add(op);
-                    }
-
-                    const afterKey = OpeningBook.epdKey(afterFen);
-                    if (afterKey) {
-                        if (!this.epdToOps[afterKey]) this.epdToOps[afterKey] = [];
-                        const existing = this.epdToOps[afterKey].find(x => x.opId === op.id);
-                        if (!existing) this.epdToOps[afterKey].push({ opId: op.id, ply: ply + 1 });
-                        else if (ply + 1 > existing.ply) existing.ply = ply + 1;
+                    if (st.afterKey) {
+                        if (!this.epdToOps[st.afterKey]) this.epdToOps[st.afterKey] = [];
+                        const existing = this.epdToOps[st.afterKey].find(x => x.opId === op.id);
+                        if (!existing) this.epdToOps[st.afterKey].push({ opId: op.id, ply: st.ply + 1 });
+                        else if (st.ply + 1 > existing.ply) existing.ply = st.ply + 1;
                     }
                 }
             }
         }
+    },
+
+    getCustomChains() {
+        return Array.isArray(settings.customOpeningChains) ? settings.customOpeningChains : [];
+    },
+
+    ensureCustomChainsIndex() {
+        const chains = this.getCustomChains();
+        const sig = JSON.stringify(chains.map(c => [c.id, c.name, c.line, c.w !== false, c.b !== false]));
+        if (sig === this._customSig) return;
+        this._customSig = sig;
+        this._customChainsIdx = [];
+        this._customEpdMap = {};
+        for (const ch of chains) {
+            if (!ch || !ch.line) continue;
+            const steps = this._compileLineSteps(ch.line, 40);
+            if (!steps.length) continue;
+            const entry = {
+                id: ch.id,
+                name: ch.name || "Custom Chain",
+                line: ch.line,
+                w: ch.w !== false,
+                b: ch.b !== false,
+                maxPly: steps.length,
+                seqs: [steps]
+            };
+            this._customChainsIdx.push(entry);
+            for (const st of steps) {
+                if (!st.beforeKey) continue;
+                if (!this._customEpdMap[st.beforeKey]) this._customEpdMap[st.beforeKey] = [];
+                this._customEpdMap[st.beforeKey].push({ chain: entry, uci: st.uci, san: st.san });
+            }
+        }
+    },
+
+    _pickClosestFromSources(sources, side, ply, curBoard, legalSet) {
+        let bestScore = -Infinity;
+        let tied = [];
+        for (const src of sources) {
+            const seqList = src.seqs || [];
+            for (const steps of seqList) {
+                if (!steps.length || ply >= steps.length + 2) continue;
+                const candPlies = [];
+                if (ply < steps.length && steps[ply].side === side && legalSet.has(steps[ply].uci)) {
+                    candPlies.push(ply);
+                } else {
+                    for (let delta = 1; delta <= 2; delta++) {
+                        for (const p of [ply + delta, ply - delta]) {
+                            if (p < 0 || p >= steps.length) continue;
+                            const st = steps[p];
+                            if (st.side !== side || !legalSet.has(st.uci)) continue;
+                            if (curBoard[st.fromIdx] !== st.pieceChar) continue;
+                            if (p < ply && curBoard[st.toIdx] === st.pieceChar) continue;
+                            candPlies.push(p);
+                        }
+                        if (candPlies.length) break;
+                    }
+                }
+                for (const p of candPlies) {
+                    const st = steps[p];
+                    const refB = st.beforeBoard;
+                    let score = 0;
+                    for (let sq = 0; sq < 64; sq++) {
+                        const c = curBoard[sq];
+                        const r = refB[sq];
+                        if (c !== "." && c === r) {
+                            if (START_BOARD64[sq] === c) score += 1;
+                            else {
+                                const isOurs = side === "w" ? (c === c.toUpperCase()) : (c === c.toLowerCase());
+                                score += isOurs ? 6 : 7;
+                            }
+                        } else if (c !== r && r !== "." && START_BOARD64[sq] === r) {
+                            score -= 1;
+                        }
+                    }
+                    score -= Math.abs(p - ply) * 4;
+                    score += Math.min(4, steps.length - 1 - p) * 0.4;
+                    if (score > bestScore + 0.5) {
+                        bestScore = score;
+                        tied = [{ uci: st.uci, san: st.san, name: src.name, isCustom: Boolean(src.isCustom), score }];
+                    } else if (Math.abs(score - bestScore) <= 0.5) {
+                        tied.push({ uci: st.uci, san: st.san, name: src.name, isCustom: Boolean(src.isCustom), score });
+                    }
+                }
+            }
+        }
+        if (!tied.length) return null;
+        return tied[Math.floor(Math.random() * tied.length)];
     },
 
     classifyGame(tokens, eco = "", openingName = "") {
@@ -289,13 +433,18 @@ const OpeningRepertoire = {
     },
 
     getCounts() {
-        let wOn = 0, bOn = 0;
+        let wOn = 0, bOn = 0, cwOn = 0, cbOn = 0;
         for (const op of OPENING_CATALOG) {
             const tg = this.getToggle(op.id);
             if (tg.w) wOn++;
             if (tg.b) bOn++;
         }
-        return { wOn, bOn, total: OPENING_CATALOG.length };
+        const chains = this.getCustomChains();
+        for (const ch of chains) {
+            if (ch.w !== false) cwOn++;
+            if (ch.b !== false) cbOn++;
+        }
+        return { wOn, bOn, total: OPENING_CATALOG.length, cwOn, cbOn, cTotal: chains.length };
     },
 
     fmtPct(pct) {
@@ -307,15 +456,30 @@ const OpeningRepertoire = {
 
     pickMove(fen) {
         if (!fen || !settings.openingBook || settings.searchMoves?.trim()) return null;
+        if (settings.customBookEnabled) {
+            if (!OpeningBook.customLoaded) OpeningBook.ensureCustomLoaded();
+            const customHit = OpeningBook.pickCustomMove(fen);
+            if (customHit && customHit.uci) {
+                return {
+                    uci: customHit.uci,
+                    san: customHit.san,
+                    label: `${t("customBookShort")} (${customHit.san})`,
+                    sourceKey: "__book__",
+                    tag: "CUSTOM-BOOK"
+                };
+            }
+        }
         this.initIndex();
+        this.ensureCustomChainsIndex();
 
         const parts = String(fen).trim().split(/\s+/);
         const side = parts[1] || "w";
         const moveNum = parseInt(parts[5], 10) || 1;
         const ply = (moveNum - 1) * 2 + (side === "b" ? 1 : 0);
+        const forceOn = Boolean(settings.forceOpening);
 
-        let maxBookPly = 16;
-        if (isHumanModeActive()) {
+        let maxBookPly = forceOn ? 40 : 16;
+        if (!forceOn && isHumanModeActive()) {
             const hp = settings.autoSkill
                 ? (eloToHumanPreset(state._activeAutoSkillElo || settings.autoSkillAvg).name)
                 : (settings.humanPreset || "master");
@@ -336,19 +500,42 @@ const OpeningRepertoire = {
                 }
             }
         }
+        const enabledChains = this._customChainsIdx.filter(ch => ch[side]);
+        if (enabledChains.length && !forceOn) {
+            const maxChainPly = Math.max(...enabledChains.map(c => c.maxPly || 0));
+            if (maxChainPly > maxBookPly) maxBookPly = maxChainPly;
+        }
         if (ply > maxBookPly) return null;
 
         let cm;
         try { cm = new ChessMini(fen); } catch (_) { return null; }
         const legals = cm.genLegalMoves();
-        const isLegal = (uci) => uci && uci.length >= 4 && legals.some(m => (m.from + m.to + (m.promotion || "")) === uci);
+        const legalSet = new Set(legals.map(m => m.from + m.to + (m.promotion || "")));
+        const isLegal = (uci) => uci && uci.length >= 4 && legalSet.has(uci);
+
+        // 1) Exact match in enabled Custom Opening Chains takes priority over catalog openings.
+        const chainHits = this._customEpdMap[k];
+        if (chainHits && chainHits.length) {
+            const validChainHits = chainHits.filter(h => h.chain[side] && isLegal(h.uci));
+            if (validChainHits.length) {
+                const picked = validChainHits[Math.floor(Math.random() * validChainHits.length)];
+                state._enteredEnabledOpening = true;
+                return {
+                    uci: picked.uci,
+                    san: picked.san,
+                    label: `${picked.chain.name} (${picked.san})`,
+                    sourceKey: "__book__",
+                    tag: "CHAIN"
+                };
+            }
+        }
 
         const playerActive = this.isPlayerModeActive();
         const pStats = settings.openingPlayerStats?.byId || {};
         const pMovesByOp = PlayerOpeningBook.movesByOp || {};
         const counts = this.getCounts();
         const enabledSideCount = side === "w" ? counts.wOn : counts.bOn;
-        if (enabledSideCount === 0) return null;
+        if (enabledSideCount === 0 && enabledChains.length === 0) return null;
 
         const moveAcc = {};
         const addWeight = (uci, san, w, opObj, pctVal) => {
@@ -419,6 +606,41 @@ const OpeningRepertoire = {
                 sourceKey: "__book__",
                 tag: playerActive ? "PLAYER-BOOK" : "BOOK"
             };
+        }
+
+        // Force Opening mode: stay in the closest matching enabled chain/opening until it runs out or becomes illegal.
+        if (forceOn) {
+            if (enabledChains.length) {
+                const chainSrcs = enabledChains.map(c => ({ name: c.name, seqs: c.seqs, isCustom: true }));
+                const closestChain = this._pickClosestFromSources(chainSrcs, side, ply, cm.b, legalSet);
+                if (closestChain) {
+                    state._enteredEnabledOpening = true;
+                    return {
+                        uci: closestChain.uci,
+                        san: closestChain.san,
+                        label: `${closestChain.name} (${closestChain.san})`,
+                        sourceKey: "__book__",
+                        tag: "CHAIN*"
+                    };
+                }
+            }
+            if (enabledSideCount > 0) {
+                const opSrcs = OPENING_CATALOG
+                    .filter(op => this.getToggle(op.id)[side] && this.seqsByOp[op.id]?.length)
+                    .map(op => ({ name: op.name, seqs: this.seqsByOp[op.id], isCustom: false }));
+                const closestOp = this._pickClosestFromSources(opSrcs, side, ply, cm.b, legalSet);
+                if (closestOp) {
+                    state._enteredEnabledOpening = true;
+                    return {
+                        uci: closestOp.uci,
+                        san: closestOp.san,
+                        label: `${closestOp.name} (${closestOp.san})`,
+                        sourceKey: "__book__",
+                        tag: "FORCE-OPEN"
+                    };
+                }
+            }
+            return null;
         }
 
         if (playerActive && PlayerOpeningBook.moves && !this.epdToOps[k] && (ply >= 5 || state._enteredEnabledOpening)) {
@@ -542,6 +764,7 @@ const OpeningRepertoire = {
     },
 
     syncUi() {
+        this.ensureCustomChainsIndex();
         const sh = state.shadow;
         if (!sh) return;
         const counts = this.getCounts();
@@ -550,14 +773,31 @@ const OpeningRepertoire = {
 
         const btn = sh.getElementById("btnOpenings");
         if (btn) {
+            const cSuffix = counts.cTotal > 0 ? ` +${counts.cTotal}C` : "";
             if (playerActive && pStats?.user) {
-                btn.textContent = `${pStats.user} (${counts.wOn}W/${counts.bOn}B)`;
+                btn.textContent = `${pStats.user} (${counts.wOn}W/${counts.bOn}B${cSuffix})`;
             } else if (counts.wOn === counts.total && counts.bOn === counts.total) {
-                btn.textContent = `${t("openingsAllOn")} (${counts.total})`;
+                btn.textContent = `${t("openingsAllOn")} (${counts.total})${cSuffix}`;
             } else {
-                btn.textContent = `${counts.wOn}W / ${counts.bOn}B`;
+                btn.textContent = `${counts.wOn}W / ${counts.bOn}B${cSuffix}`;
             }
         }
+        const chkForcePanel = sh.getElementById("chkForceOpening");
+        if (chkForcePanel) chkForcePanel.checked = Boolean(settings.forceOpening);
+        const chkForceModal = sh.getElementById("chkOpeningsForce");
+        if (chkForceModal) chkForceModal.checked = Boolean(settings.forceOpening);
+        const tabCat = sh.getElementById("opTabCatalog");
+        const tabCh = sh.getElementById("opTabChains");
+        const paneCat = sh.getElementById("opPaneCatalog");
+        const paneCh = sh.getElementById("opPaneChains");
+        const onChainsTab = this.activeTab === "chains";
+        if (tabCat) tabCat.classList.toggle("active", !onChainsTab);
+        if (tabCh) {
+            tabCh.classList.toggle("active", onChainsTab);
+            tabCh.textContent = counts.cTotal > 0 ? `${t("opTabChains")} (${counts.cTotal})` : t("opTabChains");
+        }
+        if (paneCat) paneCat.style.display = onChainsTab ? "none" : "flex";
+        if (paneCh) paneCh.style.display = onChainsTab ? "flex" : "none";
 
         const siteSel = sh.getElementById("selOpeningsPlayerSite");
         const userInp = sh.getElementById("inpOpeningsPlayerUser");
@@ -596,6 +836,23 @@ const OpeningRepertoire = {
             statusLbl.style.color = playerActive ? "#3fb950" : "var(--bot-t-sec)";
         }
 
+        const cbStatus = sh.getElementById("lblCustomBookStatus");
+        const cbClear = sh.getElementById("btnCustomBookClear");
+        const cbActive = Boolean(settings.customBookEnabled && OpeningBook.customMeta?.posCount > 0);
+        if (cbClear) cbClear.style.display = cbActive ? "inline-flex" : "none";
+        if (cbStatus) {
+            if (this._customBookError) {
+                cbStatus.textContent = this._customBookError;
+                cbStatus.style.color = "#f85149";
+            } else if (cbActive && OpeningBook.customMeta) {
+                cbStatus.textContent = `${OpeningBook.customMeta.name} (${OpeningBook.customMeta.posCount} ${t("pbPosShort")})`;
+                cbStatus.style.color = "#3fb950";
+            } else {
+                cbStatus.textContent = t("customBookNone");
+                cbStatus.style.color = "var(--bot-t-sec)";
+            }
+        }
+
         sh.querySelectorAll("#openingsCats .help-chip").forEach(chip => {
             chip.classList.toggle("active", chip.dataset.opcat === (this.activeCat || "all"));
         });
@@ -607,16 +864,46 @@ const OpeningRepertoire = {
         const g = (id) => sh.getElementById(id);
         const ov = g("openingsModalOv");
 
+        if (settings.customBookEnabled) OpeningBook.ensureCustomLoaded(() => this.syncUi());
         if (g("btnOpenings") && ov) {
             g("btnOpenings").onclick = () => {
+                OpeningBook.ensureCustomLoaded(() => this.syncUi());
                 openModalOv(ov, () => {
                     this.renderList();
+                    this.renderChainsView();
                     this.syncUi();
                 });
             };
         }
         if (g("openingsModalClose") && ov) g("openingsModalClose").onclick = () => closeModalOv(ov);
         if (ov) ov.onclick = (e) => { if (e.target === ov) closeModalOv(ov); };
+
+        if (g("chkOpeningsForce")) {
+            g("chkOpeningsForce").onchange = (e) => {
+                const on = Boolean(e.target.checked);
+                saveSetting("forceOpening", on);
+                if (on && !settings.openingBook) {
+                    saveSetting("openingBook", true);
+                    if (state.ui?.chkOpeningBook) state.ui.chkOpeningBook.checked = true;
+                    if (state.ui?.rowOpeningBookOpts) state.ui.rowOpeningBookOpts.style.display = "flex";
+                }
+                this.syncUi();
+            };
+        }
+        if (g("opTabCatalog")) {
+            g("opTabCatalog").onclick = () => {
+                this.activeTab = "catalog";
+                this.syncUi();
+            };
+        }
+        if (g("opTabChains")) {
+            g("opTabChains").onclick = () => {
+                this.activeTab = "chains";
+                this.renderChainsView();
+                this.syncUi();
+            };
+        }
+        this._bindChainBuilderUI();
 
         sh.querySelectorAll("#openingsCats .help-chip").forEach(btn => {
             btn.onclick = () => {
@@ -694,7 +981,356 @@ const OpeningRepertoire = {
                 this.syncUi();
             };
         }
+        if (g("btnCustomBookUpload") && g("inpCustomBookFile")) {
+            g("btnCustomBookUpload").onclick = () => g("inpCustomBookFile").click();
+            g("inpCustomBookFile").onchange = async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (!file) return;
+                this._customBookError = "";
+                try {
+                    const text = typeof file.text === "function"
+                        ? await file.text()
+                        : await new Promise((resolve, reject) => {
+                            const fr = new FileReader();
+                            fr.onload = () => resolve(String(fr.result || ""));
+                            fr.onerror = () => reject(fr.error || new Error("Read failed"));
+                            fr.readAsText(file);
+                        });
+                    const parsed = OpeningBook.parseCustomBook(text, file.name || "custom-book");
+                    if (!parsed.ok) {
+                        this._customBookError = parsed.error || t("customBookFail");
+                        this.syncUi();
+                        return;
+                    }
+                    saveSetting("customBookEnabled", true);
+                    saveSetting("openingBook", true);
+                    if (state.ui?.chkOpeningBook) state.ui.chkOpeningBook.checked = true;
+                    OpeningBook.saveCustomBook(parsed, () => this.syncUi());
+                } catch (err) {
+                    this._customBookError = `${t("customBookFail")} (${err?.message || "err"})`;
+                    this.syncUi();
+                }
+            };
+        }
+        if (g("btnCustomBookClear")) {
+            g("btnCustomBookClear").onclick = () => {
+                this._customBookError = "";
+                saveSetting("customBookEnabled", false);
+                OpeningBook.clearCustomBook(() => this.syncUi());
+            };
+        }
         this.syncUi();
+    },
+
+    _formatMovesLine(moves) {
+        if (!Array.isArray(moves) || !moves.length) return "";
+        const parts = [];
+        for (let i = 0; i < moves.length; i++) {
+            const m = moves[i];
+            const san = typeof m === "string" ? m : (m.san || m.uci);
+            if (i % 2 === 0) parts.push(`${Math.floor(i / 2) + 1}. ${san}`);
+            else parts.push(san);
+        }
+        return parts.join(" ");
+    },
+
+    _loadBuilderFromLine(rawStr) {
+        const steps = this._compileLineSteps(rawStr, 40);
+        if (!steps.length) {
+            this._builder.status = t("opChainLoadFail");
+            this._builder.statusTone = "err";
+            this.renderChainsView();
+            return false;
+        }
+        this._builder.moves = steps.map(s => ({ uci: s.uci, san: s.san }));
+        this._builder.selectedSq = null;
+        this._builder.status = `${t("opChainLoaded")} ${steps.length} ${t("ghMoves")}.`;
+        this._builder.statusTone = "ok";
+        this.renderChainsView();
+        return true;
+    },
+
+    renderChainsView() {
+        const sh = state.shadow;
+        if (!sh) return;
+        const listEl = sh.getElementById("opChainList");
+        const boardEl = sh.getElementById("opBuilderBoard");
+        const hintEl = sh.getElementById("opBuilderHint");
+        const movesEl = sh.getElementById("opBuilderMoves");
+        const statusEl = sh.getElementById("opBuilderStatus");
+        const nameInp = sh.getElementById("inpOpChainName");
+        const saveBtn = sh.getElementById("btnOpChainSave");
+        const sideSel = sh.getElementById("selOpChainSide");
+        const b = this._builder;
+
+        if (listEl) {
+            const chains = this.getCustomChains();
+            if (!chains.length) {
+                listEl.innerHTML = `<div class="op-chain-empty">${escapeHtml(t("opChainEmpty"))}</div>`;
+            } else {
+                listEl.innerHTML = chains.map(ch => {
+                    const anyOn = ch.w !== false || ch.b !== false;
+                    return `
+                        <div class="op-row ${anyOn ? "on" : "off"}" data-cid="${escapeHtml(ch.id)}">
+                            <div class="op-info">
+                                <div class="op-name">${escapeHtml(ch.name)}</div>
+                                <div class="op-meta">${escapeHtml(ch.line)}</div>
+                            </div>
+                            <div class="op-right">
+                                <button type="button" class="op-ctog op-wtog ${ch.w !== false ? "on" : ""}" data-cside="w" data-cid="${escapeHtml(ch.id)}" title="Play as White">W</button>
+                                <button type="button" class="op-ctog op-btog ${ch.b !== false ? "on" : ""}" data-cside="b" data-cid="${escapeHtml(ch.id)}" title="Play as Black">B</button>
+                                <button type="button" class="btn-action-secondary op-chain-edit" data-cedit="${escapeHtml(ch.id)}" title="Edit">✎</button>
+                                <button type="button" class="btn-action-secondary op-chain-del" data-cdel="${escapeHtml(ch.id)}" title="Delete">×</button>
+                            </div>
+                        </div>
+                    `;
+                }).join("");
+                listEl.querySelectorAll("[data-cside]").forEach(btn => {
+                    btn.onclick = () => {
+                        const cid = btn.dataset.cid;
+                        const sKey = btn.dataset.cside;
+                        const next = this.getCustomChains().map(c => c.id === cid ? { ...c, [sKey]: c[sKey] === false } : c);
+                        saveSetting("customOpeningChains", next);
+                        this.ensureCustomChainsIndex();
+                        this.renderChainsView();
+                        this.syncUi();
+                    };
+                });
+                listEl.querySelectorAll("[data-cedit]").forEach(btn => {
+                    btn.onclick = () => {
+                        const ch = this.getCustomChains().find(c => c.id === btn.dataset.cedit);
+                        if (!ch) return;
+                        b.editingId = ch.id;
+                        b.name = ch.name;
+                        b.side = (ch.w !== false && ch.b === false) ? "w" : ((ch.b !== false && ch.w === false) ? "b" : "both");
+                        b.flipped = b.side === "b";
+                        b.moves = this._compileLineSteps(ch.line, 40).map(s => ({ uci: s.uci, san: s.san }));
+                        b.selectedSq = null;
+                        b.status = `${t("opChainEditing")} "${ch.name}"`;
+                        b.statusTone = "info";
+                        this.renderChainsView();
+                    };
+                });
+                listEl.querySelectorAll("[data-cdel]").forEach(btn => {
+                    btn.onclick = () => {
+                        const cid = btn.dataset.cdel;
+                        const next = this.getCustomChains().filter(c => c.id !== cid);
+                        saveSetting("customOpeningChains", next);
+                        if (b.editingId === cid) { b.editingId = null; b.name = ""; b.moves = []; b.selectedSq = null; }
+                        this.ensureCustomChainsIndex();
+                        this.renderChainsView();
+                        this.syncUi();
+                    };
+                });
+            }
+        }
+
+        if (nameInp && document.activeElement !== nameInp && sh.activeElement !== nameInp) {
+            nameInp.value = b.name || "";
+        }
+        if (sideSel && sideSel.value !== b.side) sideSel.value = b.side;
+        if (saveBtn) saveBtn.textContent = b.editingId ? t("opChainUpdate") : t("opChainSave");
+        if (statusEl) {
+            statusEl.textContent = b.status || "";
+            statusEl.style.color = b.statusTone === "err" ? "#f85149" : (b.statusTone === "ok" ? "#3fb950" : "var(--bot-t-sec)");
+        }
+
+        const cm = new ChessMini();
+        for (const m of b.moves) { if (!cm.moveUCI(m.uci)) break; }
+        const legals = cm.genLegalMoves();
+        const turnLbl = cm.turn === "w" ? t("white") : t("black");
+        const moveNo = Math.floor(b.moves.length / 2) + 1;
+        if (hintEl) {
+            if (b.selectedSq) {
+                const count = legals.filter(m => m.from === b.selectedSq).length;
+                hintEl.textContent = `${turnLbl} · ${b.selectedSq.toUpperCase()} (${count} move${count === 1 ? "" : "s"}) — ${t("opBuilderTapDest")}`;
+            } else {
+                const pieceCol = cm.turn === "w" ? t("white").toLowerCase() : t("black").toLowerCase();
+                hintEl.textContent = `${turnLbl} (${moveNo}) — ${t("opBuilderTapPiece").replace("{color}", pieceCol)}`;
+            }
+        }
+
+        if (movesEl) {
+            if (!b.moves.length) {
+                movesEl.innerHTML = `<span class="op-mv-empty">${escapeHtml(t("opBuilderNoMoves"))}</span>`;
+            } else {
+                movesEl.innerHTML = b.moves.map((m, idx) => {
+                    const num = idx % 2 === 0 ? `<span class="op-mv-num">${Math.floor(idx / 2) + 1}.</span>` : "";
+                    return `${num}<button type="button" class="op-mv-chip" data-rew="${idx + 1}" title="Rewind to this move">${escapeHtml(m.san)}</button>`;
+                }).join("");
+                movesEl.querySelectorAll("[data-rew]").forEach(btn => {
+                    btn.onclick = () => {
+                        const keep = parseInt(btn.dataset.rew, 10) || 0;
+                        b.moves = b.moves.slice(0, keep);
+                        b.selectedSq = null;
+                        b.status = "";
+                        this.renderChainsView();
+                    };
+                });
+            }
+        }
+
+        if (boardEl) {
+            const svgs = getPieceSvgs();
+            const targetMap = new Map();
+            if (b.selectedSq) {
+                for (const lm of legals) {
+                    if (lm.from !== b.selectedSq) continue;
+                    // Prefer queen promotion for one-click beginner flow
+                    if (!targetMap.has(lm.to) || lm.promotion === "q") targetMap.set(lm.to, lm);
+                }
+            }
+            const lastMv = b.moves.length ? b.moves[b.moves.length - 1].uci : "";
+            const lastFrom = lastMv.slice(0, 2), lastTo = lastMv.slice(2, 4);
+            let html = "";
+            for (let row = 0; row < 8; row++) {
+                for (let col = 0; col < 8; col++) {
+                    const r = b.flipped ? (7 - row) : row;
+                    const f = b.flipped ? (7 - col) : col;
+                    const idx = r * 8 + f;
+                    const sq = String.fromCharCode(97 + f) + (8 - r);
+                    const ch = cm.b[idx];
+                    const isLight = (r + f) % 2 === 0;
+                    const isSel = sq === b.selectedSq;
+                    const isLast = sq === lastFrom || sq === lastTo;
+                    const mv = targetMap.get(sq);
+                    const isCap = Boolean(mv && (ch !== "." || (mv.piece === "p" && mv.toIdx === cm.ep)));
+                    const rankC = col === 0 ? `<span class="op-coord-r">${8 - r}</span>` : "";
+                    const fileC = row === 7 ? `<span class="op-coord-f">${String.fromCharCode(97 + f)}</span>` : "";
+                    const dot = mv ? `<span class="${isCap ? "op-cap-ring" : "op-legal-dot"}"></span>` : "";
+                    const pc = ch !== "." ? (svgs[ch] || `<span class="op-pc-txt">${ch}</span>`) : "";
+                    html += `<button type="button" class="op-sq ${isLight ? "light" : "dark"}${isSel ? " sel" : ""}${isLast ? " last" : ""}${mv ? " dest" : ""}" data-sq="${sq}">${rankC}${fileC}${pc}${dot}</button>`;
+                }
+            }
+            boardEl.innerHTML = html;
+            boardEl.querySelectorAll(".op-sq").forEach(btn => {
+                btn.onclick = () => {
+                    const sq = btn.dataset.sq;
+                    if (!sq) return;
+                    const hitMv = targetMap.get(sq);
+                    if (hitMv) {
+                        const uci = hitMv.from + hitMv.to + (hitMv.promotion || "");
+                        const san = cm.uciToSAN(uci);
+                        b.moves.push({ uci, san });
+                        b.selectedSq = null;
+                        b.status = "";
+                        this.renderChainsView();
+                        return;
+                    }
+                    if (b.selectedSq === sq) {
+                        b.selectedSq = null;
+                        this.renderChainsView();
+                        return;
+                    }
+                    if (legals.some(m => m.from === sq)) {
+                        b.selectedSq = sq;
+                        this.renderChainsView();
+                    }
+                };
+            });
+        }
+    },
+
+    _bindChainBuilderUI() {
+        const sh = state.shadow;
+        if (!sh) return;
+        const g = (id) => sh.getElementById(id);
+        const b = this._builder;
+
+        if (g("inpOpChainName")) g("inpOpChainName").oninput = (e) => { b.name = e.target.value; };
+        if (g("selOpChainSide")) {
+            g("selOpChainSide").onchange = (e) => {
+                b.side = e.target.value;
+                b.flipped = b.side === "b";
+                this.renderChainsView();
+            };
+        }
+        if (g("btnOpBuilderUndo")) {
+            g("btnOpBuilderUndo").onclick = () => {
+                if (b.moves.length) b.moves.pop();
+                b.selectedSq = null;
+                b.status = "";
+                this.renderChainsView();
+            };
+        }
+        if (g("btnOpBuilderFlip")) {
+            g("btnOpBuilderFlip").onclick = () => {
+                b.flipped = !b.flipped;
+                this.renderChainsView();
+            };
+        }
+        if (g("btnOpBuilderClear")) {
+            g("btnOpBuilderClear").onclick = () => {
+                b.moves = [];
+                b.selectedSq = null;
+                b.status = "";
+                this.renderChainsView();
+            };
+        }
+        if (g("btnOpChainNew")) {
+            g("btnOpChainNew").onclick = () => {
+                b.editingId = null;
+                b.name = "";
+                b.moves = [];
+                b.selectedSq = null;
+                b.status = "";
+                this.renderChainsView();
+            };
+        }
+        sh.querySelectorAll("[data-opstart]").forEach(btn => {
+            btn.onclick = () => {
+                const mv = btn.dataset.opstart || "";
+                if (!mv) { b.moves = []; b.selectedSq = null; b.status = ""; this.renderChainsView(); return; }
+                this._loadBuilderFromLine(`1. ${mv}`);
+            };
+        });
+        if (g("btnOpChainLoadText") && g("inpOpChainText")) {
+            g("btnOpChainLoadText").onclick = () => {
+                const raw = g("inpOpChainText").value.trim();
+                if (!raw) return;
+                if (this._loadBuilderFromLine(raw)) g("inpOpChainText").value = "";
+            };
+        }
+        if (g("btnOpChainSave")) {
+            g("btnOpChainSave").onclick = () => {
+                if (!b.moves.length) {
+                    b.status = t("opChainNeedMove");
+                    b.statusTone = "err";
+                    this.renderChainsView();
+                    return;
+                }
+                const nameInp = g("inpOpChainName");
+                const rawName = (nameInp ? nameInp.value : b.name).trim();
+                const name = rawName.slice(0, 60) || `My Opening ${this.getCustomChains().length + 1}`;
+                const line = this._formatMovesLine(b.moves);
+                const wOn = b.side !== "b";
+                const bOn = b.side !== "w";
+                const cur = this.getCustomChains().slice();
+                if (b.editingId) {
+                    const idx = cur.findIndex(c => c.id === b.editingId);
+                    if (idx >= 0) cur[idx] = { ...cur[idx], name, line, w: wOn, b: bOn };
+                    else cur.push({ id: b.editingId, name, line, w: wOn, b: bOn });
+                } else {
+                    cur.push({ id: `chain_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`, name, line, w: wOn, b: bOn });
+                }
+                saveSetting("customOpeningChains", cur);
+                if (!settings.openingBook) {
+                    saveSetting("openingBook", true);
+                    if (state.ui?.chkOpeningBook) state.ui.chkOpeningBook.checked = true;
+                    if (state.ui?.rowOpeningBookOpts) state.ui.rowOpeningBookOpts.style.display = "flex";
+                }
+                this.ensureCustomChainsIndex();
+                b.editingId = null;
+                b.name = "";
+                b.moves = [];
+                b.selectedSq = null;
+                b.status = `${t("opChainSaved")} "${name}"`;
+                b.statusTone = "ok";
+                this.renderChainsView();
+                this.syncUi();
+            };
+        }
     }
 };
 

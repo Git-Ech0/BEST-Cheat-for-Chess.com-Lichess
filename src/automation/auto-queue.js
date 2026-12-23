@@ -44,6 +44,22 @@ function isAutoQueueBtnReady(el) {
     return r.width > 0 && r.height > 0;
 }
 
+function shouldDeclineRematch(chanceVal, randFn = Math.random) {
+    const raw = (chanceVal !== undefined && chanceVal !== null) ? Number(chanceVal) : Number(settings.autoRematchDeclineChance);
+    const pct = Number.isFinite(raw) ? Math.min(100, Math.max(0, raw)) : 0;
+    if (pct <= 0) return false;
+    if (pct >= 100) return true;
+    return (randFn() * 100) < pct;
+}
+
+function decideRematchDecline(scopeKey) {
+    if (state._rematchDecisionKey !== scopeKey) {
+        state._rematchDecisionKey = scopeKey;
+        state._rematchShouldDecline = shouldDeclineRematch();
+    }
+    return Boolean(state._rematchShouldDecline);
+}
+
 function aqLogNorm(medianMs, sigma = 0.28, randFn = Math.random) {
     const u1 = Math.max(1e-6, randFn());
     const u2 = randFn();
@@ -429,17 +445,28 @@ function checkAutoQueue() {
         if (settings.autoRematch && state._lastAutoQueuedPath !== pathKey) {
             const rmMode = settings.autoRematchMode || "accept";
             const findCgRematchBtn = () => Array.from(document.querySelectorAll(".rcontrols .follow-up button.rematch, .rcontrols button.rematch")).find(el => isAutoQueueBtnReady(el) && !el.classList.contains("disabled"));
+            const findCgDeclineBtn = () => Array.from(document.querySelectorAll(".rcontrols .rematch-decline, .rcontrols .follow-up .rematch-decline")).find(isAutoQueueBtnReady);
             const hasCgOffer = () => Boolean(document.querySelector(".rcontrols .rematch-decline, .rcontrols button.rematch.glowing, .rcontrols .follow-up .rematch.glowing, .rcontrols .rematch-offer"));
 
             if ((rmMode === "accept" || rmMode === "both") && hasCgOffer() && !state._rematchAccTimeout && state._rematchAcceptedKey !== pathKey) {
-                const rmBtn = findCgRematchBtn();
-                if (rmBtn) {
+                const declineNow = decideRematchDecline(pathKey);
+                const targetBtn = declineNow ? findCgDeclineBtn() : findCgRematchBtn();
+                if (targetBtn || declineNow) {
                     state._rematchAccTimeout = setTimeout(() => {
                         state._rematchAccTimeout = null;
                         if (location.pathname !== pathKey || !settings.autoQueue || !settings.autoRematch || !isMultiplayerMode()) return;
                         if (maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames) { stopAutoQueueLimitReached(); return; }
+                        if (state._rematchAcceptedKey === pathKey) return;
+                        if (declineNow) {
+                            state._rematchAcceptedKey = pathKey;
+                            state._pendingRematchGameKey = null;
+                            gmSave("bot_pendingRematchPath", "");
+                            const liveDec = findCgDeclineBtn();
+                            if (liveDec) liveDec.click();
+                            return;
+                        }
                         const liveRm = findCgRematchBtn();
-                        if (liveRm && state._rematchAcceptedKey !== pathKey) {
+                        if (liveRm) {
                             state._rematchAcceptedKey = pathKey;
                             if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
                             state._pendingRematchGameKey = null;
@@ -463,11 +490,16 @@ function checkAutoQueue() {
                             if (rmMode === "both") {
                                 state._rematchAcceptedKey = pathKey;
                                 if (state._rematchAccTimeout) { clearTimeout(state._rematchAccTimeout); state._rematchAccTimeout = null; }
-                                if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
                                 state._pendingRematchGameKey = null;
                                 gmSave("bot_pendingRematchPath", "");
-                                liveRm.click();
-                                recordQueuedMatch();
+                                if (decideRematchDecline(pathKey)) {
+                                    const liveDec = findCgDeclineBtn();
+                                    if (liveDec) liveDec.click();
+                                } else {
+                                    if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
+                                    liveRm.click();
+                                    recordQueuedMatch();
+                                }
                             }
                             return;
                         }
@@ -564,15 +596,20 @@ function checkAutoQueue() {
         };
         const rematchRe = /\b(rematch|revancha|revanche|реванш|rövanş|rövans|rivincita|rewanż|再戦|재대결|再来一局|إعادة)\b/i;
         const acceptRe = /(accept.*rematch|rematch.*offer|aceptar.*revancha|accepter.*revanche|revancha.*ofrecida|revanche.*angeboten|принять.*реванш|rövanş.*kabul|接受再战)/i;
+        const declineRe = /decline|reject|rechazar|refuser|ablehnen|recusar|отклон|reddet/i;
         const exclRmRe = /decline|cancel|cancelar|annuler|abbrechen|отмена|отменить|отклон|iptal|recusar|rechazar|refuser|ablehnen|reddet|review/i;
         const findCcAcceptFrom = (list) => {
-            const hasDec = list.some(b => /decline|reject|rechazar|refuser|ablehnen|recusar|отклон|reddet/i.test(`${b.innerText || ""} ${b.dataset?.cy || ""}`));
+            const hasDec = list.some(b => declineRe.test(`${b.innerText || ""} ${b.dataset?.cy || ""}`));
             return list.find(b => {
                 const m = `${b.innerText || ""} ${b.getAttribute("aria-label") || ""} ${b.dataset?.cy || ""}`;
                 if (exclRmRe.test(m)) return false;
                 return acceptRe.test(m) || (hasDec && rematchRe.test(m));
             }) || null;
         };
+        const findCcDeclineFrom = (list) => list.find(b => {
+            const m = `${b.innerText || ""} ${b.getAttribute("aria-label") || ""} ${b.dataset?.cy || ""}`;
+            return declineRe.test(m);
+        }) || null;
         const findCcRequestFrom = (list) => list.find(b => {
             const m = `${b.innerText || ""} ${b.getAttribute("aria-label") || ""} ${b.dataset?.cy || ""}`;
             if (exclRmRe.test(m)) return false;
@@ -584,12 +621,22 @@ function checkAutoQueue() {
         const reqNow = findCcRequestFrom(btns);
 
         if ((rmMode === "accept" || rmMode === "both") && accNow && !state._rematchAccTimeout && state._rematchAcceptedKey !== gameKey) {
+            const declineNow = decideRematchDecline(gameKey);
             state._rematchAccTimeout = setTimeout(() => {
                 state._rematchAccTimeout = null;
                 if (!settings.autoQueue || !settings.autoRematch || !isMultiplayerMode()) return;
                 if (maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames) { stopAutoQueueLimitReached(); return; }
-                const b2 = findCcAcceptFrom(getCcModalBtns());
-                if (b2 && state._rematchAcceptedKey !== gameKey) {
+                if (state._rematchAcceptedKey === gameKey) return;
+                const listNow = getCcModalBtns();
+                if (declineNow) {
+                    state._rematchAcceptedKey = gameKey;
+                    state._pendingRematchGameKey = null;
+                    const decBtn = findCcDeclineFrom(listNow);
+                    if (decBtn) decBtn.click();
+                    return;
+                }
+                const b2 = findCcAcceptFrom(listNow);
+                if (b2) {
                     state._rematchAcceptedKey = gameKey;
                     if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
                     state._pendingRematchGameKey = null;
@@ -609,10 +656,15 @@ function checkAutoQueue() {
                     if (rmMode === "both") {
                         state._rematchAcceptedKey = gameKey;
                         if (state._rematchAccTimeout) { clearTimeout(state._rematchAccTimeout); state._rematchAccTimeout = null; }
-                        if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
                         state._pendingRematchGameKey = null;
-                        offerNow.click();
-                        recordQueuedMatch();
+                        if (decideRematchDecline(gameKey)) {
+                            const decBtn = findCcDeclineFrom(listNow);
+                            if (decBtn) decBtn.click();
+                        } else {
+                            if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
+                            offerNow.click();
+                            recordQueuedMatch();
+                        }
                     }
                     return;
                 }
@@ -877,6 +929,7 @@ function resetSettings() {
 
 Object.assign(exports, {
     isAutoQueueBtnReady,
+    shouldDeclineRematch,
     computeHumanQueueDelay,
     getAutoQueueDelayMs,
     setAutoQueuePlayedCount,

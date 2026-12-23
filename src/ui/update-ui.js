@@ -130,6 +130,7 @@ function syncAllUI() {
         g("btnGradeVariants").textContent = cnt === 0 ? t("gvStandard") : `${t("gvCustom")} (${cnt}/${CUSTOM_GRADE_DEFS.length})`;
     }
     setChk("chkOpeningBook", settings.openingBook);
+    setChk("chkForceOpening", settings.forceOpening);
     if (g("rowAutoFallback")) g("rowAutoFallback").style.display = settings.engineMode !== "local" ? "flex" : "none";
     if (g("rowOpeningBookOpts")) g("rowOpeningBookOpts").style.display = settings.openingBook ? "flex" : "none";
     if (typeof OpeningRepertoire !== "undefined") OpeningRepertoire.syncUi();
@@ -179,7 +180,8 @@ function syncAllUI() {
     setVal("inpScrambleMax", settings.scrambleMaxDelay ?? 0.7);
     setChk("chkEvalBar",   settings.showEvalBar);
     setChk("chkSaveHistory", settings.saveGameHistory);
-    setVal("selFocus",     settings.engineFocus || "balanced");
+    const isMaiaSync = (settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx");
+    setVal("selFocus",     isMaiaSync ? (settings.maiaFocus || "balanced") : (settings.engineFocus || "balanced"));
     setVal("inpFocusAtk",  settings.focusAttack ?? 50);
     if (g("lblFocusAtk")) g("lblFocusAtk").textContent = settings.focusAttack ?? 50;
     setVal("inpFocusSaf",  settings.focusSafety ?? 50);
@@ -222,6 +224,9 @@ function syncAllUI() {
     if (g("rowRematchOpts")) g("rowRematchOpts").style.display = settings.autoRematch ? "flex" : "none";
     state.shadow.querySelectorAll("#segRematchMode .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.rmmode === (settings.autoRematchMode || "accept")));
     setVal("inpRematchDelay", settings.autoRematchDelay ?? 1.5);
+    setVal("inpRematchDecline", settings.autoRematchDeclineChance ?? 0);
+    if (g("lblRematchDecline")) g("lblRematchDecline").textContent = `${Math.round(Number(settings.autoRematchDeclineChance ?? 0))}%`;
+    if (g("rowRematchDecline")) g("rowRematchDecline").style.display = (settings.autoRematchMode || "accept") !== "request" ? "flex" : "none";
     if (g("rowQueueDelay")) g("rowQueueDelay").style.display = (settings.autoQueue && !isFolded("queue")) ? "flex" : "none";
     setVal("inpLocalServerUrl", settings.localServerUrl || "");
     setChk("chkLocalServerDirect", settings.localServerDirect !== false);
@@ -433,19 +438,59 @@ function updateUI() {
         setDisp(state.ui.rowScrambleOpts, (settings.scrambleMode && !isFolded("scramble")) ? "flex" : "none");
         setDisp(state.ui.rowDelayWindow, !settings.humanMode ? "flex" : "none");
         if (state.ui.rowFocus) {
+            const titleEl = state.shadow?.getElementById("lblFocusTitle");
+            const wantTitle = isMaiaLocal ? t("humanFocus") : t("engineFocus");
+            if (titleEl && titleEl.textContent !== wantTitle) titleEl.textContent = wantTitle;
+
+            const selF = state.ui.selFocus;
+            const wantMode = isMaiaLocal ? "maia" : "engine";
+            if (selF && selF.dataset.focusMode !== wantMode) {
+                selF.dataset.focusMode = wantMode;
+                const opts = isMaiaLocal
+                    ? [
+                        ["balanced", t("focusBalanced")],
+                        ["aggressive", t("focusAggressive")],
+                        ["tal", t("focusTal")],
+                        ["brilliant", t("focusBrilliant")],
+                        ["hyper_brilliant", t("focusHyperBrilliant")],
+                        ["gambit", t("focusGambit")],
+                        ["initiative", t("focusInitiative")],
+                        ["safety", t("focusSafety")],
+                        ["conversion", t("focusConversion")],
+                        ["custom", t("focusCustom")]
+                    ]
+                    : [
+                        ["balanced", t("focusBalanced")],
+                        ["aggressive", t("focusAggressive")],
+                        ["tal", t("focusTal")],
+                        ["brilliant", t("focusBrilliant")],
+                        ["hyper_brilliant", t("focusHyperBrilliant")],
+                        ["gambit", t("focusGambit")],
+                        ["traps", t("focusTraps")],
+                        ["initiative", t("focusInitiative")],
+                        ["safety", t("focusSafety")],
+                        ["conversion", t("focusConversion")],
+                        ["custom", t("focusCustom")]
+                    ];
+                selF.innerHTML = opts.map(([v, lbl]) => `<option value="${v}">${escapeHtml(lbl)}</option>`).join("");
+            }
+            const activeFocusVal = isMaiaLocal ? (settings.maiaFocus || "balanced") : (settings.engineFocus || "balanced");
+            if (selF && selF.value !== activeFocusVal) selF.value = activeFocusVal;
+
             let reason = "";
-            if (humanActive) reason = t("focusOffHuman");
-            else if (settings.autoSkill) reason = t("focusOffAutoSkill");
-            else if (isMaiaLocal) reason = t("focusOffMaia");
+            if (!isMaiaLocal) {
+                if (humanActive) reason = t("focusOffHuman");
+                else if (settings.autoSkill) reason = t("focusOffAutoSkill");
+            }
             const focusDisabled = Boolean(reason);
             setDisp(state.ui.rowFocus, "flex");
             setOp(state.ui.rowFocus, focusDisabled ? "0.45" : "1");
-            setDis(state.ui.selFocus, focusDisabled);
+            setDis(selF, focusDisabled);
             if (state.ui.lblFocusNote) {
                 setDisp(state.ui.lblFocusNote, focusDisabled ? "block" : "none");
                 if (focusDisabled && state.ui.lblFocusNote.textContent !== reason) state.ui.lblFocusNote.textContent = reason;
             }
-            const showFocusCustom = Boolean(!focusDisabled && settings.engineFocus === "custom");
+            const showFocusCustom = Boolean(!focusDisabled && activeFocusVal === "custom");
             syncFoldBtn("focus", showFocusCustom);
             setDisp(state.ui.rowFocusCustom, (showFocusCustom && !isFolded("focus")) ? "flex" : "none");
         }
@@ -692,9 +737,11 @@ function updateUI() {
         const max = Math.max(min, parseFloat(settings.maxDelay) || 0);
         const humanTimingActive = Boolean(settings.humanMode);
         const tagTxt = state.lastTelemetryTag ? ` [${state.lastTelemetryTag}]` : "";
+        const calcVal = state.calculatedDelay || "0.0";
+        const humanDisp = calcVal === "..." ? "..." : `${calcVal}s`;
         const txt = humanTimingActive
-            ? `${t("humanPaceLbl")} ${state.calculatedDelay || "0.0"}s${tagTxt}`
-            : (((min === 0 && max === 0) ? t("delayInstant") : `${t("nextDelayLbl")} ${state.calculatedDelay}s`) + tagTxt);
+            ? `${t("humanPaceLbl")} ${humanDisp}${tagTxt}`
+            : (((min === 0 && max === 0) ? t("delayInstant") : `${t("nextDelayLbl")} ${calcVal}s`) + tagTxt);
         if (state.ui.delayDisplay.textContent !== txt) state.ui.delayDisplay.textContent = txt;
     }
     if (state.ui.miniHud && state.ui.panel.classList.contains("minified")) {
@@ -711,7 +758,7 @@ function updateUI() {
         } else if (isAutoMoveOn() && state.currentBestMove && state.moveTargetTime > nowMs) {
             hudTimeTxt = `${Math.max(0, (state.moveTargetTime - nowMs) / 1000).toFixed(1)}s`;
         } else {
-            hudTimeTxt = `${state.calculatedDelay || "0.0"}s`;
+            hudTimeTxt = state.calculatedDelay === "..." ? "..." : `${state.calculatedDelay || "0.0"}s`;
         }
 
         if (state.ui.hudScore && state.ui.hudScore.textContent !== hudScoreTxt) state.ui.hudScore.textContent = hudScoreTxt;
