@@ -13,7 +13,7 @@ const { setEngineStatus, sendEngineInitCommands, revokeEngineBlobUrls, isWasmCsp
 const { readCache, deleteCache, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, registerLocalDlHandle, xhrBinary, updateProgressUI } = require("../engines/cache-download.js");
 const { initGraderEngine, pumpGraderQueue } = require("../engines/grader.js");
 const { loadLocalEngine } = require("../engines/loader.js");
-const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, computeOpponentFingerprint, computePositionLandscape, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, eloToHumanPreset, pickAutoSkillMove, computeHumanTiming, computeHumanGradientDecision, avoidUnnecessaryRepetition, pickMaiaCandidate, isCheckmateMove } = require("./human-gradient.js");
+const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, computeOpponentFingerprint, computePositionLandscape, computeNarrativeAffect, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, eloToHumanPreset, pickAutoSkillMove, computeHumanTiming, computeHumanGradientDecision, avoidUnnecessaryRepetition, pickMaiaCandidate, isCheckmateMove } = require("./human-gradient.js");
 const { prepareCloudHumanContext } = require("./cloud-apis.js");
 const getScrambleConfig = (...args) => require("./dispatch.js").getScrambleConfig(...args);
 const computeClockPacing = (...args) => require("./dispatch.js").computeClockPacing(...args);
@@ -268,7 +268,7 @@ function analyzeLocal(fen, depth) {
         : Math.max(baseFloorD, Math.min(tankMaxD, taperedBaseD));
     const tankCooldown = myMs > 180000 ? 8 : 12;
     const canTank = useHuman && !isScramble && taper < 0.32 && !onPlannedLine && myMs > Math.max(45000, scr.threshMs + 16000) && effectiveMs > 55000 && fPly >= 18 && (fPly - (state.lastTankPly ?? -12)) >= tankCooldown;
-    const tankCapMs = Math.round(Math.min(13000, Math.min(myMs * 0.09, effectiveMs * 0.042 * (0.55 + 0.45 * fastScale) * preset.tankScale * (0.75 + Math.random() * 0.55))));
+    const tankCapMs = Math.round(Math.min(9500, Math.min(myMs * 0.09, effectiveMs * 0.042 * (0.55 + 0.45 * fastScale) * preset.tankScale * (0.75 + Math.random() * 0.55))));
 
     let useHistory = false;
     if (!isPz && state.uciHistoryValid && Array.isArray(state.uciHistory) && state.uciHistory.length === fPly) {
@@ -725,6 +725,7 @@ function handleLocalMessage(e) {
             }
             if (d.reqId == null || d.reqId !== state._maiaReqId) return;
             state._maiaReqId = null;
+            state._maiaTimeoutCount = 0;
             if (state._maiaSentFen !== state.lastSentFEN) return;
             state.isThinking = false;
             const res = d.result || {};
@@ -745,7 +746,7 @@ function handleLocalMessage(e) {
             }
             const pWhite = Math.min(0.99, Math.max(0.01, sideToMove === "b" ? (1 - winMover) : winMover));
             const evalWhitePawns = (-Math.log(1 / pWhite - 1) / 0.368208).toFixed(2);
-            state.lastExpectedWhiteCp = Math.round(parseFloat(evalWhitePawns) * 100);
+            const cpWhiteNow = Math.round(parseFloat(evalWhitePawns) * 100);
             const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
 
             if (isHumanModeActive()) {
@@ -756,28 +757,39 @@ function handleLocalMessage(e) {
                 const myMs = clocks ? (sideToMove === "w" ? clocks.wMs : clocks.bMs) : 60000;
                 const oppMs = clocks ? (sideToMove === "w" ? clocks.bMs : clocks.wMs) : 60000;
                 const incMs = clocks ? clocks.incMs : 0;
-                const panic = 1 / (1 + Math.exp(((myMs + incMs * 16) - 16000) / 5500));
-                const cpWhite = Math.round(parseFloat(evalWhitePawns) * 100);
-                const cpMover = sideToMove === "w" ? cpWhite : -cpWhite;
-                const chosenObj = { depth: 1, seldepth: 1, type: "cp", rawVal: cpMover, whiteVal: cpWhite, cpMover, move: chosenMove };
+                const panic = (clocks && myMs <= getScrambleConfig().threshMs)
+                    ? Math.max(0.55, Math.min(1.0, 0.55 + 0.45 * (1 - myMs / Math.max(1000, getScrambleConfig().threshMs))))
+                    : (1 / (1 + Math.exp(((myMs + incMs * 16) - 16000) / 5500)));
+                const cpMover = sideToMove === "w" ? cpWhiteNow : -cpWhiteNow;
+                const chosenObj = { depth: 1, seldepth: 1, type: "cp", rawVal: cpMover, whiteVal: cpWhiteNow, cpMover, move: chosenMove };
                 const landscape = computePositionLandscape({ 1: chosenObj }, tr);
+                if (cands.length > 1) {
+                    const pNorm = cands.slice(0, 6).map(c => Math.max(1e-6, c.probability || 0));
+                    const pSum = pNorm.reduce((a, b) => a + b, 0) || 1;
+                    let ent = 0;
+                    for (const pv of pNorm) {
+                        const pr = pv / pSum;
+                        ent -= pr * Math.log(pr);
+                    }
+                    landscape.entropy = ent;
+                }
+                const topProb = (typeof picked?.probability === "number") ? picked.probability : (cands[0]?.probability ?? 0);
+                tr.maiaTopProb = topProb;
+                tr.tier = topProb >= 0.55 ? "quick" : (topProb >= 0.32 ? "settled_early" : "deliberate");
                 const oppProfile = computeOpponentFingerprint();
-                const affect = {
-                    bailoutShock: false, blunderGain: 0, missedWinTilt: false,
-                    conversionBias: cpMover >= 180,
-                    flagMode: ((myMs - oppMs) >= 20000 && oppMs <= 25000 && cpMover >= -180)
-                };
+                const affect = computeNarrativeAffect(chosenObj, sideToMove, tr, myMs, oppMs, state.lastSentFEN);
                 const ctx = computeCognitiveContext(chosenMove, chosenObj, feat, landscape, affect, tr);
                 const targetTotalMs = computeHumanTiming(
                     chosenMove, chosenObj, feat, { shallowRank: 1, rankJump: 0, cpGainFromShallow: 0, isHiddenEngineTactic: false, isPoisonedTrap: false },
                     landscape, affect, oppProfile, ctx, tr, myMs, incMs, panic
                 );
+                const safeTargetMs = Number.isFinite(targetTotalMs) ? Math.max(0, targetTotalMs) : 500;
                 state.lastOurTo = chosenMove.slice(2, 4);
-                state.lastExpectedWhiteCp = cpWhite;
                 const simLeadMs = (isSimMouseOn() && !document.hidden) ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
-                state.moveTargetTime = state.analysisStartTime + Math.max(0, targetTotalMs - simLeadMs);
-                state.calculatedDelay = (Math.max(0, targetTotalMs) / 1000).toFixed(2);
+                state.moveTargetTime = state.analysisStartTime + Math.max(0, safeTargetMs - simLeadMs);
+                state.calculatedDelay = (safeTargetMs / 1000).toFixed(2);
             }
+            state.lastExpectedWhiteCp = cpWhiteNow;
 
             const cpMaia = Math.round(parseFloat(evalWhitePawns) * 100) * (sideToMove === "b" ? -1 : 1);
             const maiaList = [];

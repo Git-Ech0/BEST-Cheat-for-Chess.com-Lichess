@@ -1168,3 +1168,57 @@ test("Safari/WebKit omits blob Worker #fragment, detects iPadOS desktop UA, and 
   assert.equal("view" in seenInits[1], false);
   sb.ctx.navigator = prevNav;
 });
+
+test("Humanized timing stays bounded on long time controls and snaps trivial Maia-3 / castling / minor-piece moves", () => {
+  const sb = createTestSandbox({ pathname: "/game8888" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { computeClockPacing } = sb.reg.require("analysis/dispatch.js");
+  const { computeHumanTiming, computeNarrativeAffect } = sb.reg.require("analysis/human-gradient.js");
+
+  const scr = { threshMs: 13000, minMs: 200, maxMs: 700 };
+  const pBlitz = computeClockPacing(180000, 180000, 0.25, scr, true).paceMs;
+  const pRapid = computeClockPacing(600000, 600000, 0.25, scr, true).paceMs;
+  const pClassical = computeClockPacing(1800000, 1800000, 0.25, scr, true).paceMs;
+  const pHuge = computeClockPacing(7200000, 7200000, 0.25, scr, true).paceMs;
+  assert.ok(pBlitz < pRapid && pRapid <= pClassical, `pacing should scale smoothly: ${pBlitz} < ${pRapid} <= ${pClassical}`);
+  assert.ok(pRapid <= 4600 && pClassical <= 4600 && pHuge <= 4600, `long time controls must stay capped <=4.6s, got ${pRapid}/${pClassical}/${pHuge}`);
+
+  settings.humanMode = true;
+  settings.minDelay = 120;
+  settings.maxDelay = 180;
+  state.analysisStartTime = 1000;
+  state.timingRegime = "EVAL";
+  state.regimeMovesLeft = 3;
+
+  const baseCtx = { wasOurThreatSetup: false, oppCreatedThreat: false, moveSaliency: 0.45, expectationScore: 0.55, suddenReversal: false, forcedCheckTension: false };
+  const baseLand = { sharpness: 0.25, entropy: 0.4, gap12: 20, extRatio: 1.0, cliffType: "NORMAL" };
+  const baseTr = { fen: "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4", ply: 22, side: "w", legalCount: 28, paceMs: pClassical, hasClock: true, matPhase: 0.25, openingFactor: 0, isScramble: false };
+
+  // Worst-case positive Box-Muller tail (u1=0.2, u2=0.0)
+  const origRand = sb.ctx.Math.random;
+  let rIdx = 0;
+  sb.ctx.Math.random = () => (rIdx++ % 2 === 0 ? 0.2 : 0.0);
+  try {
+    const maiaMs = computeHumanTiming("e1g1", { type: "cp", rawVal: 30, cpMover: 30 }, { piece: "p", isCapture: false, isRecapture: false, givesCheck: false, isFreeCapture: false, capVal: 0, isEndgamePawnPush: false }, {}, baseLand, {}, {}, baseCtx, { ...baseTr, maiaTopProb: 0.78 }, 1800000, 0, 0);
+    assert.match(state.lastTelemetryTag, /^MAIA-SNAP\*?$/);
+    assert.ok(maiaMs <= 1600, `confident Maia-3 move must stay brisk even in 30+0, got ${maiaMs}ms`);
+
+    const freeMinorMs = computeHumanTiming("f3e5", { type: "cp", rawVal: 320, cpMover: 320 }, { piece: "n", isCapture: true, isRecapture: false, givesCheck: false, isFreeCapture: true, capVal: 3, isEndgamePawnPush: false }, {}, baseLand, {}, {}, baseCtx, baseTr, 1800000, 0, 0);
+    assert.match(state.lastTelemetryTag, /^SNAP-WIN\*?$/);
+    assert.ok(freeMinorMs <= 1000, `undefended minor piece capture must snap fast, got ${freeMinorMs}ms`);
+
+    const decidedMs = computeHumanTiming("d2d4", { type: "cp", rawVal: 720, cpMover: 720 }, { piece: "p", isCapture: false, isRecapture: false, givesCheck: false, isFreeCapture: false, capVal: 0, isEndgamePawnPush: false }, {}, baseLand, {}, {}, baseCtx, { ...baseTr, isTank: true }, 1800000, 0, 0);
+    assert.ok(decidedMs <= 2200, `decided +7.20 position must not tank in 30+0, got ${decidedMs}ms`);
+
+    const shockObj = { type: "cp", rawVal: -250, cpMover: -250 };
+    state.lastExpectedWhiteCp = 300;
+    state.winningStreakPlies = 5;
+    state.sustainedWinPeakCp = 320;
+    const affect = computeNarrativeAffect(shockObj, "w", { ...baseTr }, 1800000, 1800000, baseTr.fen);
+    assert.equal(affect.winToLossShock, true, "shared computeNarrativeAffect must detect win-to-loss shock");
+    const longMs = computeHumanTiming("d2d4", shockObj, { piece: "p", isCapture: false, isRecapture: false, givesCheck: false, isFreeCapture: false, capVal: 0, isEndgamePawnPush: false }, {}, baseLand, affect, {}, baseCtx, { ...baseTr, isTank: true }, 1800000, 0, 0);
+    assert.ok(longMs <= 14000, `long human think must stay capped <=14s even with worst-case jitter and manual 180s delay set, got ${longMs}ms`);
+  } finally {
+    sb.ctx.Math.random = origRand;
+  }
+});

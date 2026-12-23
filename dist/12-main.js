@@ -807,9 +807,18 @@
                         );
                         const localDownloadingNow = Boolean(settings.engineMode === "local" && (state.engineStatus === "loading" || state.engineLoadingInProgress));
                         if (state.isThinking && !localDownloadingNow && (stopStalled || (nowMs - (state.analysisStartTime || nowMs)) > maxThinkWatchdogMs)) {
-                            if (stopStalled) {
-                                recoverLocalEngineCrash("Engine search stalled");
+                            const maiaStalled = Boolean(state._maiaReqId != null);
+                            if (stopStalled || (maiaStalled && (state._maiaTimeoutCount || 0) >= 1)) {
+                                state._maiaReqId = null;
+                                state._maiaSentFen = null;
+                                state._maiaTimeoutCount = 0;
+                                recoverLocalEngineCrash(stopStalled ? "Engine search stalled" : "Maia-3 inference stalled");
                             } else {
+                                if (maiaStalled) {
+                                    state._maiaTimeoutCount = (state._maiaTimeoutCount || 0) + 1;
+                                    state._maiaReqId = null;
+                                    state._maiaSentFen = null;
+                                }
                                 if (state.currentCloudRequest) {
                                     try { state.currentCloudRequest.abort(); } catch (_) {}
                                     state.currentCloudRequest = null;

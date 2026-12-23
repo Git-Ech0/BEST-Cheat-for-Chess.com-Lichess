@@ -66,6 +66,10 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
         state._chosenDelayMs = 0;
         state.moveTargetTime = performance.now();
         state.calculatedDelay = "0.00";
+    } else if (settings.humanMode) {
+        state._chosenDelayMs = 0;
+        state.moveTargetTime = performance.now();
+        state.calculatedDelay = "0.00";
     } else {
         const minSec = Math.min(180, Math.max(0, parseFloat(settings.minDelay) || 0));
         const maxSec = Math.min(180, Math.max(minSec, parseFloat(settings.maxDelay) || 0));
@@ -337,12 +341,12 @@ function computeClockPacing(effectiveMs, myMs, matPhase, scr, hasClock) {
     }
     const fastScale = hasClock ? Math.min(1, Math.max(0.28, effectiveMs / 180000)) : 0.75;
     // Calibrated human per-move medians:
-    // ~60s (1+0 bullet) -> ~850ms | ~180s (3+0 blitz) -> ~2100ms | ~300s (5+0) -> ~3100ms | ~600s (10+0) -> ~5200ms
+    // ~60s (1+0 bullet) -> ~970ms | ~180s (3+0 blitz) -> ~2300ms | ~300s (5+0) -> ~3100ms | ~600s (10+0) -> ~4000ms | >=15+10 -> ~4600ms cap
     const secEff = Math.max(10, effectiveMs / 1000);
-    const smoothPaceMs = Math.min(7800, Math.max(380, Math.pow(secEff, 0.72) * 44));
-    const estMovesLeft = Math.max(18, Math.round(38 - Math.min(0.65, matPhase) * 20));
-    const reservePace = Math.max(300, (effectiveMs * 0.78) / estMovesLeft);
-    const rawPaceMs = Math.min(8200, Math.max(360, smoothPaceMs * 0.58 + reservePace * 0.42));
+    const smoothPaceMs = Math.min(4500, Math.max(360, Math.pow(secEff, 0.62) * 68));
+    const estMovesLeft = Math.max(22, Math.round(40 - Math.min(0.65, matPhase) * 18));
+    const reservePace = Math.max(300, Math.min(4800, (effectiveMs * 0.72) / estMovesLeft));
+    const rawPaceMs = Math.min(4600, Math.max(360, smoothPaceMs * 0.68 + reservePace * 0.32));
     const scrMidMs = (scr.minMs + scr.maxMs) * 0.5;
     let paceMs = Math.max(scr.minMs <= 0 ? 120 : 200, rawPaceMs * (1 - 0.65 * taper) + scrMidMs * (0.65 * taper));
     if (hasClock && myMs < 35000 && effectiveMs < 55000) {
