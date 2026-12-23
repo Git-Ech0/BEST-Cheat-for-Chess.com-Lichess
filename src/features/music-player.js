@@ -516,11 +516,22 @@ const MusicPlayer = {
             this.gainNode.connect(this.ctx.destination);
         }
         if (this.ctx.state === "suspended") {
-            try { this.ctx.resume(); } catch (_) {}
+            try { Promise.resolve(this.ctx.resume()).catch(() => {}); } catch (_) {}
         }
         const vol = this.muted ? 0 : Math.min(1, Math.max(0, parseFloat(settings.musicVolume) ?? 0.45));
         this.gainNode.gain.setValueAtTime(vol, this.ctx.currentTime);
         return this.ctx;
+    },
+
+    decodeAudio(ctx, buf) {
+        return new Promise((resolve, reject) => {
+            try {
+                const ret = ctx.decodeAudioData(buf, resolve, reject);
+                if (ret && typeof ret.then === "function") ret.then(resolve, reject);
+            } catch (err) {
+                reject(err);
+            }
+        });
     },
 
     gmJson(url, timeoutMs = 9000) {
@@ -989,7 +1000,7 @@ const MusicPlayer = {
             const ctx = this.ensureCtx();
             const ab = await this.fetchAudioBuffer(streamUrl, loadGen);
             if (loadGen !== this._loadGen) return;
-            const decoded = await ctx.decodeAudioData(ab.slice(0));
+            const decoded = await this.decodeAudio(ctx, ab.slice(0));
             if (loadGen !== this._loadGen) return;
             this.buffer = decoded;
             this.durationSec = decoded.duration || item.durationSec || 0;
@@ -1256,7 +1267,7 @@ const MusicPlayer = {
                         const slice = pending.slice(first, last);
                         pending = pending.slice(last);
                         try {
-                            const decoded = await ctx.decodeAudioData(slice.buffer);
+                            const decoded = await this.decodeAudio(ctx, slice.buffer);
                             if (loadGen !== this._loadGen || ctx.state === "closed" || !this.gainNode) break;
                             const src = ctx.createBufferSource();
                             src.buffer = decoded;
@@ -1432,7 +1443,7 @@ const MusicPlayer = {
             if (loadGen !== this._loadGen) return;
             this.statusText = "Decoding...";
             this.updateProgressOnly();
-            const decoded = await ctx.decodeAudioData(ab.slice(0));
+            const decoded = await this.decodeAudio(ctx, ab.slice(0));
             if (loadGen !== this._loadGen) return;
             this.buffer = decoded;
             this.durationSec = decoded.duration || item.durationSec || 0;

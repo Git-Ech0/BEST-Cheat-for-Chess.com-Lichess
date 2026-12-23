@@ -83,7 +83,10 @@ const SITE_ONLY_KEYS = new Set(["menuPosition"]);
 function gmSave(storageKey, val) {
     let gmOk = false;
     try { if (typeof GM_setValue === "function") { GM_setValue(storageKey, val); gmOk = true; } } catch(_) {}
-    if (!gmOk) lsSet(storageKey, val);
+    if (!gmOk) {
+        try { if (typeof GM !== "undefined" && typeof GM.setValue === "function") { Promise.resolve(GM.setValue(storageKey, val)).catch(() => {}); } } catch(_) {}
+        lsSet(storageKey, val);
+    }
 }
 
 function saveSetting(key, val) {
@@ -190,7 +193,9 @@ function loadSettings() {
     try { legPzSilent = GM_getValue("bot_pzSilentMode"); } catch (_) {}
     if (legPzSilent === undefined || legPzSilent === null) legPzSilent = lsGet("bot_pzSilentMode", false);
     try { hasStreamerSaved = GM_getValue("bot_streamerMode"); } catch (_) {}
-    if ((hasStreamerSaved === undefined || hasStreamerSaved === null) && localStorage.getItem("bot_streamerMode") === null && (legSilent === true || legPzSilent === true)) {
+    let lsStreamer = null;
+    try { lsStreamer = localStorage.getItem("bot_streamerMode"); } catch (_) {}
+    if ((hasStreamerSaved === undefined || hasStreamerSaved === null) && lsStreamer === null && (legSilent === true || legPzSilent === true)) {
         settings.streamerMode = true;
         settings.streamerHideOverlays = true;
         gmSave("bot_streamerMode", true);

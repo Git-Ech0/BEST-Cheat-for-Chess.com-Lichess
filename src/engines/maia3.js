@@ -512,7 +512,9 @@ function spawnMaia3Worker(bundle, model, db) {
         return out;
     };
 
-    const rawWasm = bundle.ortWasm instanceof Uint8Array ? bundle.ortWasm : new Uint8Array(bundle.ortWasm || 0);
+    const rawWasm = ArrayBuffer.isView(bundle.ortWasm)
+        ? new Uint8Array(bundle.ortWasm.buffer, bundle.ortWasm.byteOffset, bundle.ortWasm.byteLength)
+        : new Uint8Array(bundle.ortWasm || 0);
     const parts = [];
     parts.push(
 `function _fmtMaiaErr(e) {
@@ -551,7 +553,7 @@ const _noopCaches = {
 Object.defineProperty(self, "caches", { value: _noopCaches, configurable: true });
 } catch (_) {}
 
-const _origFetch = self.fetch.bind(self);
+const _origFetch = typeof self.fetch === "function" ? self.fetch.bind(self) : null;
 const _gmPending = new Map();
 let _gmSeq = 0;
 let _ortWasmBytes = null;
@@ -582,6 +584,7 @@ if (url.startsWith("blob:") || url.startsWith("data:")) {
             x.send();
         } catch (err) { reject(err); }
     });
+    if (!_origFetch) return _xhrFallback();
     return _origFetch(input, init).then((r) => {
         if (!r || !r.ok) return _xhrFallback();
         if (url.includes(".wasm")) {
@@ -750,7 +753,11 @@ if (d.type === "init") {
         await __initPromise;
         self.postMessage({ type: "ready" });
     } catch (err) {
-        self.postMessage({ type: "error", message: err?.message || String(err) });
+        const em = err?.message || String(err);
+        const hint = (typeof WebAssembly === "undefined" || /simd|CompileError|WebAssembly/i.test(em))
+            ? " (WebAssembly SIMD is required for Maia-3 — unavailable in older WebKit or iOS Lockdown Mode. Use Stockfish 19 asm.js or Cloud mode.)"
+            : "";
+        self.postMessage({ type: "error", message: em + hint });
     }
     return;
 }

@@ -337,7 +337,7 @@ const SimCursor = {
     },
 
     ensureLayer: () => {
-        const hostParent = document.fullscreenElement || document.body || document.documentElement;
+        const hostParent = document.fullscreenElement || document.webkitFullscreenElement || document.body || document.documentElement;
         if (!hostParent) return null;
         if (state._simCursorMount && state._simCursorMount.isConnected && state._simCursorShadow) {
             if (state._simCursorMount.parentNode !== hostParent) {

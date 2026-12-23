@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.10.1 — 10-puzzles-automation.js
+// BEST Cheat for Chess.com & Lichess v17.11.0 — 10-puzzles-automation.js
 // Puzzle Solvers, Hover/Premove, Opp-Turn Precompute, Move Execution & Auto-Queue
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -852,7 +852,7 @@
     __BC.define("automation/hover-premove.js", function (module, exports, require) {
         const { RT } = require("core/runtime.js");
         const { state, settings } = require("core/state.js");
-        const { _pageWin, isCgSite, isPuzzlePage, isAutoMoveOn, isSimMouseOn, getActiveGame, isBoardFlipped } = require("core/config.js");
+        const { _pageWin, isCgSite, isMobileDevice, isPuzzlePage, isAutoMoveOn, isSimMouseOn, getActiveGame, isBoardFlipped } = require("core/config.js");
         const { _wsState, _cgDocMoves, _cgDocUps } = require("hooks/ws-capture.js");
         const { getRawBoardFEN, sanitizeFEN, fenToBoard64 } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
@@ -1785,7 +1785,7 @@
         }
 
         function startHoverMove(uci, oppFen, opts = {}) {
-            if (!settings.autoHover || state._hoverState || state._premoveState || state._premovePlaced || SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || !isLiveGameActive() || !isSimMouseOn() || isUserTurn(getActiveGame()) || document.hidden) return;
+            if (isMobileDevice() || !settings.autoHover || state._hoverState || state._premoveState || state._premovePlaced || SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || !isLiveGameActive() || !isSimMouseOn() || isUserTurn(getActiveGame()) || document.hidden) return;
             const boardEl = getActiveBoardEl();
             if (!boardEl || hasActivePremove(boardEl)) return;
             const rect = boardEl.getBoundingClientRect();

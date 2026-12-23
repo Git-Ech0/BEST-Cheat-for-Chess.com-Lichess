@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.10.1 — 01-core.js
+// BEST Cheat for Chess.com & Lichess v17.11.0 — 01-core.js
 // Core Runtime, Engine Registry, State, Settings & Storage
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -855,7 +855,7 @@
             try {
                 const ua = navigator.userAgent || "";
                 if (/iPhone|iPad|iPod/i.test(ua)) return true;
-                if (/Safari/i.test(ua) && !/Chrome|Chromium|CriOS|Edg|EdgiOS|OPR|Firefox|FxiOS|Brave/i.test(ua)) return true;
+                if (/AppleWebKit/i.test(ua) && !/Chrome|Chromium|CriOS|Edg|EdgiOS|OPR|Firefox|FxiOS|Brave/i.test(ua)) return true;
             } catch (_) {}
             return false;
         }
@@ -1202,7 +1202,10 @@
         function gmSave(storageKey, val) {
             let gmOk = false;
             try { if (typeof GM_setValue === "function") { GM_setValue(storageKey, val); gmOk = true; } } catch(_) {}
-            if (!gmOk) lsSet(storageKey, val);
+            if (!gmOk) {
+                try { if (typeof GM !== "undefined" && typeof GM.setValue === "function") { Promise.resolve(GM.setValue(storageKey, val)).catch(() => {}); } } catch(_) {}
+                lsSet(storageKey, val);
+            }
         }
 
         function saveSetting(key, val) {
@@ -1309,7 +1312,9 @@
             try { legPzSilent = GM_getValue("bot_pzSilentMode"); } catch (_) {}
             if (legPzSilent === undefined || legPzSilent === null) legPzSilent = lsGet("bot_pzSilentMode", false);
             try { hasStreamerSaved = GM_getValue("bot_streamerMode"); } catch (_) {}
-            if ((hasStreamerSaved === undefined || hasStreamerSaved === null) && localStorage.getItem("bot_streamerMode") === null && (legSilent === true || legPzSilent === true)) {
+            let lsStreamer = null;
+            try { lsStreamer = localStorage.getItem("bot_streamerMode"); } catch (_) {}
+            if ((hasStreamerSaved === undefined || hasStreamerSaved === null) && lsStreamer === null && (legSilent === true || legPzSilent === true)) {
                 settings.streamerMode = true;
                 settings.streamerHideOverlays = true;
                 gmSave("bot_streamerMode", true);

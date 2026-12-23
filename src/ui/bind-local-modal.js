@@ -119,7 +119,10 @@ function bindLocalModal(shadow) {
                     const blob = new Blob([data], { type: "application/octet-stream" });
                     const url = URL.createObjectURL(blob);
                     const a = document.createElement("a");
-                    a.href = url; a.download = fname; a.click();
+                    a.href = url; a.download = fname; a.style.display = "none";
+                    (document.body || document.documentElement)?.appendChild(a);
+                    a.click();
+                    a.remove();
                     setTimeout(() => URL.revokeObjectURL(url), 2500);
                 });
             });

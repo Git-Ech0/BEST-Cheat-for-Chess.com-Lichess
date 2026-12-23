@@ -253,40 +253,42 @@ function bindMainControls(shadow) {
     );
 
     if (typeof state._destroyPanelControlsRo === "function") state._destroyPanelControlsRo();
-    const panelControlsRo = new ResizeObserver((entries) => {
-        if (state._panelResizeActive || state._uiDragging) return;
-        if (state._lastPanelResizeEndAt && (performance.now() - state._lastPanelResizeEndAt) < 600) return;
-        const p = state.ui?.panel;
-        if (!p || p.classList.contains("minified") || ["sf-startup-anim", "sf-panel-expand", "sf-hud-pop", "sf-preview-pop"].some((c) => p.classList.contains(c))) return;
-        const entry = entries?.[0];
-        const bb = entry?.borderBoxSize;
-        const box = Array.isArray(bb) ? bb[0] : bb;
-        const rawW = Number(box?.inlineSize);
-        const rawH = Number(box?.blockSize);
-        const curW = Math.round((Number.isFinite(rawW) && rawW > 0) ? rawW : (p.offsetWidth || entry?.contentRect?.width || 0));
-        const curH = Math.round((Number.isFinite(rawH) && rawH > 0) ? rawH : (p.offsetHeight || entry?.contentRect?.height || 0));
-        if (
-            typeof state._lastPanelObsW === "number" &&
-            typeof state._lastPanelObsH === "number" &&
-            Math.abs(state._lastPanelObsW - curW) <= 2 &&
-            Math.abs(state._lastPanelObsH - curH) <= 2
-        ) return;
-        state._lastPanelObsW = curW;
-        state._lastPanelObsH = curH;
-        // Only trigger bounds correction if an edge genuinely protrudes outside the viewport.
-        const r = p.getBoundingClientRect();
-        const docEl = document.documentElement;
-        const vw = docEl?.clientWidth || window.innerWidth;
-        const vh = docEl?.clientHeight || window.innerHeight;
-        if (r.left < 4 || r.top < 4 || r.right > vw - 4 || r.bottom > vh - 4) {
-            scheduleEnforceBounds();
-        }
-    });
-    panelControlsRo.observe(state.ui.panel);
-    state._destroyPanelControlsRo = () => {
-        try { panelControlsRo.disconnect(); } catch (_) {}
-        state._destroyPanelControlsRo = null;
-    };
+    if (typeof ResizeObserver === "function") {
+        const panelControlsRo = new ResizeObserver((entries) => {
+            if (state._panelResizeActive || state._uiDragging) return;
+            if (state._lastPanelResizeEndAt && (performance.now() - state._lastPanelResizeEndAt) < 600) return;
+            const p = state.ui?.panel;
+            if (!p || p.classList.contains("minified") || ["sf-startup-anim", "sf-panel-expand", "sf-hud-pop", "sf-preview-pop"].some((c) => p.classList.contains(c))) return;
+            const entry = entries?.[0];
+            const bb = entry?.borderBoxSize;
+            const box = Array.isArray(bb) ? bb[0] : bb;
+            const rawW = Number(box?.inlineSize);
+            const rawH = Number(box?.blockSize);
+            const curW = Math.round((Number.isFinite(rawW) && rawW > 0) ? rawW : (p.offsetWidth || entry?.contentRect?.width || 0));
+            const curH = Math.round((Number.isFinite(rawH) && rawH > 0) ? rawH : (p.offsetHeight || entry?.contentRect?.height || 0));
+            if (
+                typeof state._lastPanelObsW === "number" &&
+                typeof state._lastPanelObsH === "number" &&
+                Math.abs(state._lastPanelObsW - curW) <= 2 &&
+                Math.abs(state._lastPanelObsH - curH) <= 2
+            ) return;
+            state._lastPanelObsW = curW;
+            state._lastPanelObsH = curH;
+            // Only trigger bounds correction if an edge genuinely protrudes outside the viewport.
+            const r = p.getBoundingClientRect();
+            const docEl = document.documentElement;
+            const vw = docEl?.clientWidth || window.innerWidth;
+            const vh = docEl?.clientHeight || window.innerHeight;
+            if (r.left < 4 || r.top < 4 || r.right > vw - 4 || r.bottom > vh - 4) {
+                scheduleEnforceBounds();
+            }
+        });
+        panelControlsRo.observe(state.ui.panel);
+        state._destroyPanelControlsRo = () => {
+            try { panelControlsRo.disconnect(); } catch (_) {}
+            state._destroyPanelControlsRo = null;
+        };
+    }
 
     if (state.ui.selFakeTitle) {
         state.ui.selFakeTitle.onchange = (e) => {

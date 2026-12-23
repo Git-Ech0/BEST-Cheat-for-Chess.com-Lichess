@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.10.1 — 07-visuals.js
+// BEST Cheat for Chess.com & Lichess v17.11.0 — 07-visuals.js
 // Visual Overlays, Simulated Cursor, Tactical Pins, Ghost Board, PV & Eval Bar
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -584,7 +584,7 @@
             },
 
             ensureLayer: () => {
-                const hostParent = document.fullscreenElement || document.body || document.documentElement;
+                const hostParent = document.fullscreenElement || document.webkitFullscreenElement || document.body || document.documentElement;
                 if (!hostParent) return null;
                 if (state._simCursorMount && state._simCursorMount.isConnected && state._simCursorShadow) {
                     if (state._simCursorMount.parentNode !== hostParent) {

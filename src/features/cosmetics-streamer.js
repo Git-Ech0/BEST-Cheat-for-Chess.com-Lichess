@@ -70,9 +70,12 @@ function loadFlagDataUri(rawCode, onReady) {
         _flagDataUriCache.set(code, dataUri);
         if (onReady) onReady(dataUri);
     };
-    if (typeof GM_xmlhttpRequest === "function") {
+    const gmXhr = (typeof GM_xmlhttpRequest === "function")
+        ? GM_xmlhttpRequest
+        : ((typeof GM !== "undefined" && typeof GM.xmlHttpRequest === "function") ? GM.xmlHttpRequest.bind(GM) : null);
+    if (gmXhr) {
         try {
-            GM_xmlhttpRequest({
+            const ret = gmXhr({
                 method: "GET",
                 url,
                 timeout: 8000,
@@ -80,6 +83,11 @@ function loadFlagDataUri(rawCode, onReady) {
                 onerror: () => _flagFetchInflight.delete(code),
                 ontimeout: () => _flagFetchInflight.delete(code)
             });
+            if (ret && typeof ret.then === "function") {
+                Promise.resolve(ret).then((r) => {
+                    if (r) finish(r.status >= 200 && r.status < 300 ? r.responseText : "");
+                }, () => _flagFetchInflight.delete(code));
+            }
             return "";
         } catch (_) {}
     }

@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.10.1 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v17.11.0 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -22,9 +22,11 @@
 }
 
 /* Sleek Custom Scrollbars */
-* {
-    scrollbar-width: thin;
-    scrollbar-color: rgba(255, 255, 255, 0.22) rgba(0, 0, 0, 0.2);
+@supports not selector(::-webkit-scrollbar) {
+    * {
+        scrollbar-width: thin;
+        scrollbar-color: rgba(255, 255, 255, 0.22) rgba(0, 0, 0, 0.2);
+    }
 }
 ::-webkit-scrollbar {
     width: 6px;
@@ -83,6 +85,7 @@
     opacity: {{MENU_OPACITY}};
     border-radius: 14px;
     backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     contain: layout style;
 }
 #enginePanel.sf-resizing,
@@ -752,7 +755,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 #studioModal { width: min(540px, calc(100vw - 16px)); max-height: 90vh; max-height: 90dvh; }
 #hideItemsModal { width: min(460px, calc(100vw - 16px)); max-height: 86vh; max-height: 86dvh; }
 #configPreviewModal { width: min(1160px, calc(100vw - 24px)); height: min(860px, calc(100dvh - 24px)); max-height: calc(100dvh - 24px); }
-#configPreviewModalOv { z-index: 10006; background: rgba(0,0,0,0.62) !important; backdrop-filter: blur(4px); }
+#configPreviewModalOv { z-index: 10006; background: rgba(0,0,0,0.62) !important; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
 .cpv-header { gap: 10px; padding: 10px 14px; }
 .cpv-hdr-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
 .cpv-meta-pill { font-size: 10.5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--bot-t-sec); padding: 2px 8px; border-radius: 999px; background: var(--bot-card-bg); border: 1px solid var(--bot-card-b); }
@@ -1794,6 +1797,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     overflow: hidden;
     contain: layout style;
     backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     opacity: {{MENU_OPACITY}};
 }
 
@@ -1821,6 +1825,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     border-radius: 14px;
     box-shadow: 0 20px 48px -8px rgba(0,0,0,0.75), 0 0 0 1px rgba(255,255,255,0.06) inset;
     backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     z-index: 10002;
 
     padding: 12px 14px;
@@ -1897,7 +1902,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
 
 .modal-overlay {
-    position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+    position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; height: 100dvh;
     background: rgba(0, 0, 0, 0.28) !important;
     z-index: 10000;
     display: none;
@@ -3299,7 +3304,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         <div style="display:flex; gap:6px;">
                             <button type="button" id="btnConfigExport" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;">Download Config</button>
                             <button type="button" id="btnConfigImport" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;">Upload Config</button>
-                            <input type="file" id="inpConfigImport" accept=".json,application/json" style="display:none;">
+                            <input type="file" id="inpConfigImport" accept=".json,application/json" style="position:fixed; left:-9999px; top:-9999px; width:1px; height:1px; opacity:0; pointer-events:none;">
                         </div>
                         <div id="configPendingBar" style="display:none; flex-direction:column; gap:6px; padding-top:6px; border-top:1px solid var(--bot-b);">
                             <div id="lblConfigPending" style="font-size:10.5px; color:#58a6ff; font-family:monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></div>
@@ -3655,7 +3660,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <div style="display:flex; gap:6px;">
                                 <button type="button" id="btnLocalExportFile" class="btn-action-secondary" style="flex:1; height:26px; font-size:11px;" data-i18n="localExportBtn">Save Model File</button>
                                 <button type="button" id="btnLocalImportFile" class="btn-action-secondary" style="flex:1; height:26px; font-size:11px;" data-i18n="localImportBtn">Load File</button>
-                                <input type="file" id="inpLocalImportFile" accept=".onnx,.wasm,.js" style="display:none;">
+                                <input type="file" id="inpLocalImportFile" accept=".onnx,.wasm,.js" style="position:fixed; left:-9999px; top:-9999px; width:1px; height:1px; opacity:0; pointer-events:none;">
                             </div>
                             <div id="lblSharedServerHint" style="font-size:10px; color:var(--bot-t-sec); line-height:1.3;" data-i18n="sharedFolderHint">Firefox isolates IndexedDB per container &amp; blocks file://. Put your .onnx/.wasm in one folder, run "python -m http.server 8765" there, and enter http://127.0.0.1:8765 above.</div>
                         </div>
@@ -6032,7 +6037,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             const blob = new Blob([data], { type: "application/octet-stream" });
                             const url = URL.createObjectURL(blob);
                             const a = document.createElement("a");
-                            a.href = url; a.download = fname; a.click();
+                            a.href = url; a.download = fname; a.style.display = "none";
+                            (document.body || document.documentElement)?.appendChild(a);
+                            a.click();
+                            a.remove();
                             setTimeout(() => URL.revokeObjectURL(url), 2500);
                         });
                     });
@@ -8472,14 +8480,16 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         gmSave(`bot_${sKey}_tallyY`, y);
                     }
                 );
-                new ResizeObserver(() => {
-                    const tp = state.ui?.tallyPanel;
-                    if (!tp || tp.style.display !== "flex") return;
-                    const sKey = getSiteKey();
-                    if (tp.style.width) gmSave(`bot_${sKey}_tallyW`, tp.style.width);
-                    if (tp.style.height) gmSave(`bot_${sKey}_tallyH`, tp.style.height);
-                    scheduleEnforceBounds();
-                }).observe(state.ui.tallyPanel);
+                if (typeof ResizeObserver === "function") {
+                    new ResizeObserver(() => {
+                        const tp = state.ui?.tallyPanel;
+                        if (!tp || tp.style.display !== "flex") return;
+                        const sKey = getSiteKey();
+                        if (tp.style.width) gmSave(`bot_${sKey}_tallyW`, tp.style.width);
+                        if (tp.style.height) gmSave(`bot_${sKey}_tallyH`, tp.style.height);
+                        scheduleEnforceBounds();
+                    }).observe(state.ui.tallyPanel);
+                }
             }
 
             [state.ui.sliderH, state.ui.sliderS, state.ui.sliderL].forEach(el => {
@@ -8933,40 +8943,42 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             );
 
             if (typeof state._destroyPanelControlsRo === "function") state._destroyPanelControlsRo();
-            const panelControlsRo = new ResizeObserver((entries) => {
-                if (state._panelResizeActive || state._uiDragging) return;
-                if (state._lastPanelResizeEndAt && (performance.now() - state._lastPanelResizeEndAt) < 600) return;
-                const p = state.ui?.panel;
-                if (!p || p.classList.contains("minified") || ["sf-startup-anim", "sf-panel-expand", "sf-hud-pop", "sf-preview-pop"].some((c) => p.classList.contains(c))) return;
-                const entry = entries?.[0];
-                const bb = entry?.borderBoxSize;
-                const box = Array.isArray(bb) ? bb[0] : bb;
-                const rawW = Number(box?.inlineSize);
-                const rawH = Number(box?.blockSize);
-                const curW = Math.round((Number.isFinite(rawW) && rawW > 0) ? rawW : (p.offsetWidth || entry?.contentRect?.width || 0));
-                const curH = Math.round((Number.isFinite(rawH) && rawH > 0) ? rawH : (p.offsetHeight || entry?.contentRect?.height || 0));
-                if (
-                    typeof state._lastPanelObsW === "number" &&
-                    typeof state._lastPanelObsH === "number" &&
-                    Math.abs(state._lastPanelObsW - curW) <= 2 &&
-                    Math.abs(state._lastPanelObsH - curH) <= 2
-                ) return;
-                state._lastPanelObsW = curW;
-                state._lastPanelObsH = curH;
-                // Only trigger bounds correction if an edge genuinely protrudes outside the viewport.
-                const r = p.getBoundingClientRect();
-                const docEl = document.documentElement;
-                const vw = docEl?.clientWidth || window.innerWidth;
-                const vh = docEl?.clientHeight || window.innerHeight;
-                if (r.left < 4 || r.top < 4 || r.right > vw - 4 || r.bottom > vh - 4) {
-                    scheduleEnforceBounds();
-                }
-            });
-            panelControlsRo.observe(state.ui.panel);
-            state._destroyPanelControlsRo = () => {
-                try { panelControlsRo.disconnect(); } catch (_) {}
-                state._destroyPanelControlsRo = null;
-            };
+            if (typeof ResizeObserver === "function") {
+                const panelControlsRo = new ResizeObserver((entries) => {
+                    if (state._panelResizeActive || state._uiDragging) return;
+                    if (state._lastPanelResizeEndAt && (performance.now() - state._lastPanelResizeEndAt) < 600) return;
+                    const p = state.ui?.panel;
+                    if (!p || p.classList.contains("minified") || ["sf-startup-anim", "sf-panel-expand", "sf-hud-pop", "sf-preview-pop"].some((c) => p.classList.contains(c))) return;
+                    const entry = entries?.[0];
+                    const bb = entry?.borderBoxSize;
+                    const box = Array.isArray(bb) ? bb[0] : bb;
+                    const rawW = Number(box?.inlineSize);
+                    const rawH = Number(box?.blockSize);
+                    const curW = Math.round((Number.isFinite(rawW) && rawW > 0) ? rawW : (p.offsetWidth || entry?.contentRect?.width || 0));
+                    const curH = Math.round((Number.isFinite(rawH) && rawH > 0) ? rawH : (p.offsetHeight || entry?.contentRect?.height || 0));
+                    if (
+                        typeof state._lastPanelObsW === "number" &&
+                        typeof state._lastPanelObsH === "number" &&
+                        Math.abs(state._lastPanelObsW - curW) <= 2 &&
+                        Math.abs(state._lastPanelObsH - curH) <= 2
+                    ) return;
+                    state._lastPanelObsW = curW;
+                    state._lastPanelObsH = curH;
+                    // Only trigger bounds correction if an edge genuinely protrudes outside the viewport.
+                    const r = p.getBoundingClientRect();
+                    const docEl = document.documentElement;
+                    const vw = docEl?.clientWidth || window.innerWidth;
+                    const vh = docEl?.clientHeight || window.innerHeight;
+                    if (r.left < 4 || r.top < 4 || r.right > vw - 4 || r.bottom > vh - 4) {
+                        scheduleEnforceBounds();
+                    }
+                });
+                panelControlsRo.observe(state.ui.panel);
+                state._destroyPanelControlsRo = () => {
+                    try { panelControlsRo.disconnect(); } catch (_) {}
+                    state._destroyPanelControlsRo = null;
+                };
+            }
 
             if (state.ui.selFakeTitle) {
                 state.ui.selFakeTitle.onchange = (e) => {
@@ -9740,7 +9752,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 shadowMount.style.cssText = "position:absolute; top:0; left:0; width:0; height:0; border:none; padding:0; margin:0; z-index:2147483647; pointer-events:none;";
                 state._shadowMount = shadowMount;
                 state.shadow = shadowMount.attachShadow({ mode: "closed" });
-                (document.fullscreenElement || document.body || document.documentElement).appendChild(shadowMount);
+                (document.fullscreenElement || document.webkitFullscreenElement || document.body || document.documentElement).appendChild(shadowMount);
                 const _stopUiLeak = (ev) => {
                     if (ev.isTrusted && !ev._sfSim && isLiveGameActive() && isSimMouseOn()) {
                         ev.stopPropagation();

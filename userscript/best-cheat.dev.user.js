@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name          BEST Cheat for Chess.com & Lichess (NEW Stockfish 19, Maia-3 & Humanization)
 // @namespace     http://tampermonkey.net/
-// @version       17.10.1-dev
+// @version       17.11.0-dev
 // @description   Live loader for bugtesters — works across all browsers/managers (MV2/MV3 & strict CSP via @require from main, plus live refresh on every reload when eval is allowed).
 // @author        Ech0
 // @copyright     2026, Ech0
@@ -15,6 +15,8 @@
 // @connect       unpkg.com
 // @connect       cdnjs.cloudflare.com
 // @connect       cdn.jsdelivr.net
+// @connect       fastly.jsdelivr.net
+// @connect       gcore.jsdelivr.net
 // @connect       raw.githubusercontent.com
 // @connect       github.com
 // @connect       release-assets.githubusercontent.com
@@ -43,6 +45,10 @@
 // @grant         GM_getValue
 // @grant         GM_setValue
 // @grant         GM_xmlhttpRequest
+// @grant         GM.getResourceText
+// @grant         GM.getValue
+// @grant         GM.setValue
+// @grant         GM.xmlHttpRequest
 // @grant         unsafeWindow
 // @resource      stockfish.js https://unpkg.com/stockfish@19.0.1/bin/stockfish-19-lite-single.js
 // @require       https://raw.githubusercontent.com/Git-Ech0/BEST-Cheat-for-Chess.com-Lichess/main/dist/01-core.js

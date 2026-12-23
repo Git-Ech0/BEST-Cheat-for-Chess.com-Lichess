@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.10.1 — 12-main.js
+// BEST Cheat for Chess.com & Lichess v17.11.0 — 12-main.js
 // Main Tick Loop, Input Capture, Live Presence & Bootstrap Entrypoint
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -1078,7 +1078,7 @@
             if (!state.ui?.panel || !state.shadow) {
                 createUI(); syncAllUI();
             } else if (state._shadowMount && !state._shadowMount.isConnected) {
-                (document.fullscreenElement || document.body || document.documentElement)?.appendChild(state._shadowMount);
+                (document.fullscreenElement || document.webkitFullscreenElement || document.body || document.documentElement)?.appendChild(state._shadowMount);
                 applyMenuPosition();
             }
 

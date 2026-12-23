@@ -9,9 +9,11 @@
 }
 
 /* Sleek Custom Scrollbars */
-* {
-    scrollbar-width: thin;
-    scrollbar-color: rgba(255, 255, 255, 0.22) rgba(0, 0, 0, 0.2);
+@supports not selector(::-webkit-scrollbar) {
+    * {
+        scrollbar-width: thin;
+        scrollbar-color: rgba(255, 255, 255, 0.22) rgba(0, 0, 0, 0.2);
+    }
 }
 ::-webkit-scrollbar {
     width: 6px;
@@ -70,6 +72,7 @@
     opacity: {{MENU_OPACITY}};
     border-radius: 14px;
     backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     contain: layout style;
 }
 #enginePanel.sf-resizing,
@@ -739,7 +742,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 #studioModal { width: min(540px, calc(100vw - 16px)); max-height: 90vh; max-height: 90dvh; }
 #hideItemsModal { width: min(460px, calc(100vw - 16px)); max-height: 86vh; max-height: 86dvh; }
 #configPreviewModal { width: min(1160px, calc(100vw - 24px)); height: min(860px, calc(100dvh - 24px)); max-height: calc(100dvh - 24px); }
-#configPreviewModalOv { z-index: 10006; background: rgba(0,0,0,0.62) !important; backdrop-filter: blur(4px); }
+#configPreviewModalOv { z-index: 10006; background: rgba(0,0,0,0.62) !important; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
 .cpv-header { gap: 10px; padding: 10px 14px; }
 .cpv-hdr-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
 .cpv-meta-pill { font-size: 10.5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--bot-t-sec); padding: 2px 8px; border-radius: 999px; background: var(--bot-card-bg); border: 1px solid var(--bot-card-b); }
@@ -1781,6 +1784,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     overflow: hidden;
     contain: layout style;
     backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     opacity: {{MENU_OPACITY}};
 }
 
@@ -1808,6 +1812,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     border-radius: 14px;
     box-shadow: 0 20px 48px -8px rgba(0,0,0,0.75), 0 0 0 1px rgba(255,255,255,0.06) inset;
     backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     z-index: 10002;
 
     padding: 12px 14px;
@@ -1884,7 +1889,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
 
 .modal-overlay {
-    position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+    position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; height: 100dvh;
     background: rgba(0, 0, 0, 0.28) !important;
     z-index: 10000;
     display: none;

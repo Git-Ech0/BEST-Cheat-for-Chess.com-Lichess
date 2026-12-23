@@ -32,7 +32,7 @@ function createUI() {
         shadowMount.style.cssText = "position:absolute; top:0; left:0; width:0; height:0; border:none; padding:0; margin:0; z-index:2147483647; pointer-events:none;";
         state._shadowMount = shadowMount;
         state.shadow = shadowMount.attachShadow({ mode: "closed" });
-        (document.fullscreenElement || document.body || document.documentElement).appendChild(shadowMount);
+        (document.fullscreenElement || document.webkitFullscreenElement || document.body || document.documentElement).appendChild(shadowMount);
         const _stopUiLeak = (ev) => {
             if (ev.isTrusted && !ev._sfSim && isLiveGameActive() && isSimMouseOn()) {
                 ev.stopPropagation();

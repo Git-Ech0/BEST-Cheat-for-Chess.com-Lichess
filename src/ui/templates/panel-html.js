@@ -1166,7 +1166,7 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 <div style="display:flex; gap:6px;">
                     <button type="button" id="btnConfigExport" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;">Download Config</button>
                     <button type="button" id="btnConfigImport" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;">Upload Config</button>
-                    <input type="file" id="inpConfigImport" accept=".json,application/json" style="display:none;">
+                    <input type="file" id="inpConfigImport" accept=".json,application/json" style="position:fixed; left:-9999px; top:-9999px; width:1px; height:1px; opacity:0; pointer-events:none;">
                 </div>
                 <div id="configPendingBar" style="display:none; flex-direction:column; gap:6px; padding-top:6px; border-top:1px solid var(--bot-b);">
                     <div id="lblConfigPending" style="font-size:10.5px; color:#58a6ff; font-family:monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></div>
@@ -1522,7 +1522,7 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     <div style="display:flex; gap:6px;">
                         <button type="button" id="btnLocalExportFile" class="btn-action-secondary" style="flex:1; height:26px; font-size:11px;" data-i18n="localExportBtn">Save Model File</button>
                         <button type="button" id="btnLocalImportFile" class="btn-action-secondary" style="flex:1; height:26px; font-size:11px;" data-i18n="localImportBtn">Load File</button>
-                        <input type="file" id="inpLocalImportFile" accept=".onnx,.wasm,.js" style="display:none;">
+                        <input type="file" id="inpLocalImportFile" accept=".onnx,.wasm,.js" style="position:fixed; left:-9999px; top:-9999px; width:1px; height:1px; opacity:0; pointer-events:none;">
                     </div>
                     <div id="lblSharedServerHint" style="font-size:10px; color:var(--bot-t-sec); line-height:1.3;" data-i18n="sharedFolderHint">Firefox isolates IndexedDB per container &amp; blocks file://. Put your .onnx/.wasm in one folder, run "python -m http.server 8765" there, and enter http://127.0.0.1:8765 above.</div>
                 </div>

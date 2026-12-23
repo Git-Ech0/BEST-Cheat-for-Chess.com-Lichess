@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.10.1 — 05-features.js
+// BEST Cheat for Chess.com & Lichess v17.11.0 — 05-features.js
 // Streamer Cosmetics, Studio Mods, Background Music & Game History Replay
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -83,9 +83,12 @@
                 _flagDataUriCache.set(code, dataUri);
                 if (onReady) onReady(dataUri);
             };
-            if (typeof GM_xmlhttpRequest === "function") {
+            const gmXhr = (typeof GM_xmlhttpRequest === "function")
+                ? GM_xmlhttpRequest
+                : ((typeof GM !== "undefined" && typeof GM.xmlHttpRequest === "function") ? GM.xmlHttpRequest.bind(GM) : null);
+            if (gmXhr) {
                 try {
-                    GM_xmlhttpRequest({
+                    const ret = gmXhr({
                         method: "GET",
                         url,
                         timeout: 8000,
@@ -93,6 +96,11 @@
                         onerror: () => _flagFetchInflight.delete(code),
                         ontimeout: () => _flagFetchInflight.delete(code)
                     });
+                    if (ret && typeof ret.then === "function") {
+                        Promise.resolve(ret).then((r) => {
+                            if (r) finish(r.status >= 200 && r.status < 300 ? r.responseText : "");
+                        }, () => _flagFetchInflight.delete(code));
+                    }
                     return "";
                 } catch (_) {}
             }
@@ -1065,7 +1073,7 @@
                     this._ctx = new AC();
                 }
                 if (this._ctx.state === "suspended") {
-                    try { this._ctx.resume(); } catch (_) {}
+                    try { Promise.resolve(this._ctx.resume()).catch(() => {}); } catch (_) {}
                 }
                 return this._ctx;
             },
@@ -1741,11 +1749,22 @@
                     this.gainNode.connect(this.ctx.destination);
                 }
                 if (this.ctx.state === "suspended") {
-                    try { this.ctx.resume(); } catch (_) {}
+                    try { Promise.resolve(this.ctx.resume()).catch(() => {}); } catch (_) {}
                 }
                 const vol = this.muted ? 0 : Math.min(1, Math.max(0, parseFloat(settings.musicVolume) ?? 0.45));
                 this.gainNode.gain.setValueAtTime(vol, this.ctx.currentTime);
                 return this.ctx;
+            },
+
+            decodeAudio(ctx, buf) {
+                return new Promise((resolve, reject) => {
+                    try {
+                        const ret = ctx.decodeAudioData(buf, resolve, reject);
+                        if (ret && typeof ret.then === "function") ret.then(resolve, reject);
+                    } catch (err) {
+                        reject(err);
+                    }
+                });
             },
 
             gmJson(url, timeoutMs = 9000) {
@@ -2214,7 +2233,7 @@
                     const ctx = this.ensureCtx();
                     const ab = await this.fetchAudioBuffer(streamUrl, loadGen);
                     if (loadGen !== this._loadGen) return;
-                    const decoded = await ctx.decodeAudioData(ab.slice(0));
+                    const decoded = await this.decodeAudio(ctx, ab.slice(0));
                     if (loadGen !== this._loadGen) return;
                     this.buffer = decoded;
                     this.durationSec = decoded.duration || item.durationSec || 0;
@@ -2481,7 +2500,7 @@
                                 const slice = pending.slice(first, last);
                                 pending = pending.slice(last);
                                 try {
-                                    const decoded = await ctx.decodeAudioData(slice.buffer);
+                                    const decoded = await this.decodeAudio(ctx, slice.buffer);
                                     if (loadGen !== this._loadGen || ctx.state === "closed" || !this.gainNode) break;
                                     const src = ctx.createBufferSource();
                                     src.buffer = decoded;
@@ -2657,7 +2676,7 @@
                     if (loadGen !== this._loadGen) return;
                     this.statusText = "Decoding...";
                     this.updateProgressOnly();
-                    const decoded = await ctx.decodeAudioData(ab.slice(0));
+                    const decoded = await this.decodeAudio(ctx, ab.slice(0));
                     if (loadGen !== this._loadGen) return;
                     this.buffer = decoded;
                     this.durationSec = decoded.duration || item.durationSec || 0;
@@ -3314,7 +3333,20 @@
 
             openDb(cb) {
                 if (this._db) { cb(this._db); return; }
+                if (!Array.isArray(this._openWaiters)) this._openWaiters = [];
+                this._openWaiters.push(cb);
+                if (this._openInFlight) return;
+                this._openInFlight = true;
+                const flush = (db) => {
+                    this._openInFlight = false;
+                    const waiters = this._openWaiters;
+                    this._openWaiters = [];
+                    for (const fn of waiters) {
+                        try { fn(db); } catch (_) {}
+                    }
+                };
                 try {
+                    if (typeof indexedDB === "undefined" || !indexedDB?.open) { flush(null); return; }
                     const req = indexedDB.open(this.DB_NAME, this.DB_VER);
                     req.onupgradeneeded = (ev) => {
                         const db = ev.target.result;
@@ -3324,12 +3356,21 @@
                         }
                     };
                     req.onsuccess = (ev) => {
-                        this._db = ev.target.result;
-                        cb(this._db);
+                        const db = ev.target.result;
+                        this._db = db;
+                        try {
+                            db.onclose = () => { if (this._db === db) this._db = null; };
+                            db.onversionchange = () => {
+                                try { db.close(); } catch (_) {}
+                                if (this._db === db) this._db = null;
+                            };
+                        } catch (_) {}
+                        flush(db);
                     };
-                    req.onerror = () => cb(null);
+                    req.onerror = () => flush(null);
+                    req.onblocked = () => flush(null);
                 } catch (_) {
-                    cb(null);
+                    flush(null);
                 }
             },
 
@@ -5040,8 +5081,11 @@
                     const a = document.createElement("a");
                     a.href = url;
                     a.download = `chess-game-history-${Date.now()}.json`;
+                    a.style.display = "none";
+                    (document.body || document.documentElement)?.appendChild(a);
                     a.click();
-                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                    a.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 2500);
                 };
 
                 if (g("replayModalClose")) g("replayModalClose").onclick = () => this.closeReplay();
@@ -5110,8 +5154,11 @@
                     const a = document.createElement("a");
                     a.href = url;
                     a.download = `game-${state.replayGame.gameId || state.replayGame.id}.json`;
+                    a.style.display = "none";
+                    (document.body || document.documentElement)?.appendChild(a);
                     a.click();
-                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                    a.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 2500);
                 };
             }
         };

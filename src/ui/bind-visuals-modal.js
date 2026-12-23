@@ -426,14 +426,16 @@ function bindVisualsModal(shadow) {
                 gmSave(`bot_${sKey}_tallyY`, y);
             }
         );
-        new ResizeObserver(() => {
-            const tp = state.ui?.tallyPanel;
-            if (!tp || tp.style.display !== "flex") return;
-            const sKey = getSiteKey();
-            if (tp.style.width) gmSave(`bot_${sKey}_tallyW`, tp.style.width);
-            if (tp.style.height) gmSave(`bot_${sKey}_tallyH`, tp.style.height);
-            scheduleEnforceBounds();
-        }).observe(state.ui.tallyPanel);
+        if (typeof ResizeObserver === "function") {
+            new ResizeObserver(() => {
+                const tp = state.ui?.tallyPanel;
+                if (!tp || tp.style.display !== "flex") return;
+                const sKey = getSiteKey();
+                if (tp.style.width) gmSave(`bot_${sKey}_tallyW`, tp.style.width);
+                if (tp.style.height) gmSave(`bot_${sKey}_tallyH`, tp.style.height);
+                scheduleEnforceBounds();
+            }).observe(state.ui.tallyPanel);
+        }
     }
 
     [state.ui.sliderH, state.ui.sliderS, state.ui.sliderL].forEach(el => {

@@ -121,20 +121,27 @@ function installSyntheticTrustHook() {
         };
         const xray = isXraySandbox();
         const makeEventProxy = (ev) => {
-            const getter = function (t, p) {
-                if (p === "isTrusted") return true;
-                const v = Reflect.get(t, p, t);
-                return typeof v === "function" ? v.bind(t) : v;
-            };
-            if (xray) {
-                if (typeof cloneInto === "function" && typeof exportFunction === "function") {
-                    const handler = cloneInto({}, _pageWin);
-                    exportFunction(getter, handler, { defineAs: "get" });
-                    return new PageProxy(ev, handler);
+            try {
+                const getter = function (t, p) {
+                    if (p === "isTrusted") return true;
+                    const v = Reflect.get(t, p, t);
+                    if (typeof v === "function") {
+                        try { return v.bind(t); } catch (_) { return v; }
+                    }
+                    return v;
+                };
+                if (xray) {
+                    if (typeof cloneInto === "function" && typeof exportFunction === "function") {
+                        const handler = cloneInto({}, _pageWin);
+                        exportFunction(getter, handler, { defineAs: "get" });
+                        return new PageProxy(ev, handler);
+                    }
+                    return ev;
                 }
+                return new PageProxy(ev, { get: getter });
+            } catch (_) {
                 return ev;
             }
-            return new PageProxy(ev, { get: getter });
         };
         assignPageFn(proto, "addEventListener", function (...args) {
             const type = args[0];

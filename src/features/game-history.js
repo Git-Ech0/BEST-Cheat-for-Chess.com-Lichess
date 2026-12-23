@@ -130,7 +130,20 @@ const GameHistory = {
 
     openDb(cb) {
         if (this._db) { cb(this._db); return; }
+        if (!Array.isArray(this._openWaiters)) this._openWaiters = [];
+        this._openWaiters.push(cb);
+        if (this._openInFlight) return;
+        this._openInFlight = true;
+        const flush = (db) => {
+            this._openInFlight = false;
+            const waiters = this._openWaiters;
+            this._openWaiters = [];
+            for (const fn of waiters) {
+                try { fn(db); } catch (_) {}
+            }
+        };
         try {
+            if (typeof indexedDB === "undefined" || !indexedDB?.open) { flush(null); return; }
             const req = indexedDB.open(this.DB_NAME, this.DB_VER);
             req.onupgradeneeded = (ev) => {
                 const db = ev.target.result;
@@ -140,12 +153,21 @@ const GameHistory = {
                 }
             };
             req.onsuccess = (ev) => {
-                this._db = ev.target.result;
-                cb(this._db);
+                const db = ev.target.result;
+                this._db = db;
+                try {
+                    db.onclose = () => { if (this._db === db) this._db = null; };
+                    db.onversionchange = () => {
+                        try { db.close(); } catch (_) {}
+                        if (this._db === db) this._db = null;
+                    };
+                } catch (_) {}
+                flush(db);
             };
-            req.onerror = () => cb(null);
+            req.onerror = () => flush(null);
+            req.onblocked = () => flush(null);
         } catch (_) {
-            cb(null);
+            flush(null);
         }
     },
 
@@ -1856,8 +1878,11 @@ const GameHistory = {
             const a = document.createElement("a");
             a.href = url;
             a.download = `chess-game-history-${Date.now()}.json`;
+            a.style.display = "none";
+            (document.body || document.documentElement)?.appendChild(a);
             a.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 2500);
         };
 
         if (g("replayModalClose")) g("replayModalClose").onclick = () => this.closeReplay();
@@ -1926,8 +1951,11 @@ const GameHistory = {
             const a = document.createElement("a");
             a.href = url;
             a.download = `game-${state.replayGame.gameId || state.replayGame.id}.json`;
+            a.style.display = "none";
+            (document.body || document.documentElement)?.appendChild(a);
             a.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 2500);
         };
     }
 };

@@ -494,7 +494,7 @@ const SoundMods = {
             this._ctx = new AC();
         }
         if (this._ctx.state === "suspended") {
-            try { this._ctx.resume(); } catch (_) {}
+            try { Promise.resolve(this._ctx.resume()).catch(() => {}); } catch (_) {}
         }
         return this._ctx;
     },

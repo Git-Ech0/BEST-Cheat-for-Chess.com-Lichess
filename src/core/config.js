@@ -60,7 +60,7 @@ function isSafariOrWebKit() {
     try {
         const ua = navigator.userAgent || "";
         if (/iPhone|iPad|iPod/i.test(ua)) return true;
-        if (/Safari/i.test(ua) && !/Chrome|Chromium|CriOS|Edg|EdgiOS|OPR|Firefox|FxiOS|Brave/i.test(ua)) return true;
+        if (/AppleWebKit/i.test(ua) && !/Chrome|Chromium|CriOS|Edg|EdgiOS|OPR|Firefox|FxiOS|Brave/i.test(ua)) return true;
     } catch (_) {}
     return false;
 }

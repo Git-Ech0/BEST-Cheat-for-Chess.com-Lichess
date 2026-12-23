@@ -281,8 +281,19 @@ async function normalizeBinaryResponse(value) {
         if (ArrayBuffer.isView(value)) {
             return new Uint8Array(value.buffer, value.byteOffset, value.byteLength).slice().buffer;
         }
-        if (Object.prototype.toString.call(value) === "[object Blob]" && typeof value.arrayBuffer === "function") {
-            return normalizeBinaryResponse(await value.arrayBuffer());
+        if (Object.prototype.toString.call(value) === "[object Blob]") {
+            if (typeof value.arrayBuffer === "function") {
+                return normalizeBinaryResponse(await value.arrayBuffer());
+            }
+            if (typeof FileReader === "function") {
+                const frBuf = await new Promise((resolve, reject) => {
+                    const fr = new FileReader();
+                    fr.onload = () => resolve(fr.result);
+                    fr.onerror = () => reject(fr.error || new Error("Blob read failed"));
+                    fr.readAsArrayBuffer(value);
+                });
+                return normalizeBinaryResponse(frBuf);
+            }
         }
         if (Array.isArray(value)) {
             for (let i = 0; i < value.length; i++) {
@@ -706,6 +717,7 @@ function xhrText(url, cb, errCb, progCb, aliasNames = [], opts = {}) {
         };
 
         stallTid = setInterval(() => {
+            if (typeof document !== "undefined" && document.hidden) { lastActivity = performance.now(); return; }
             if (!settled && !aborted && (performance.now() - lastActivity) > stallLimitMs) {
                 try { activeReq?.abort(); } catch (_) {}
                 failAttempt(new Error("Download stalled: " + targetUrl));
@@ -796,6 +808,7 @@ function xhrBinaryViaFetch(url, cb, errCb, progCb) {
     let lastActivity = performance.now();
     const timer = setTimeout(() => { try { ctrl?.abort(); } catch (_) {} }, 240000);
     const stallTid = setInterval(() => {
+        if (typeof document !== "undefined" && document.hidden) { lastActivity = performance.now(); return; }
         if (!aborted && (performance.now() - lastActivity) > 25000) {
             try { ctrl?.abort(); } catch (_) {}
         }
@@ -885,6 +898,7 @@ function xhrBinaryChunked(url, cb, errCb, progCb, opts = {}) {
         const stallLimitMs = isProbe ? 15000 : 40000;
         let reqHandle = null;
         const stallTid = setInterval(() => {
+            if (typeof document !== "undefined" && document.hidden) { lastActivity = performance.now(); return; }
             if (!settled && !aborted && (performance.now() - lastActivity) > stallLimitMs) {
                 settled = true;
                 clearInterval(stallTid);
@@ -1308,6 +1322,7 @@ function xhrBinary(url, cb, errCb, progCb, aliasNames = [], opts = {}) {
         };
 
         stallTid = setInterval(() => {
+            if (typeof document !== "undefined" && document.hidden) { lastActivity = performance.now(); return; }
             if (!settled && !aborted && (performance.now() - lastActivity) > 40000) {
                 try { activeHandle?.abort(); } catch (_) {}
                 failAttempt(new Error("Download stalled: " + targetUrl));

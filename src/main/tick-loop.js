@@ -1065,7 +1065,7 @@ function mainLoop() {
     if (!state.ui?.panel || !state.shadow) {
         createUI(); syncAllUI();
     } else if (state._shadowMount && !state._shadowMount.isConnected) {
-        (document.fullscreenElement || document.body || document.documentElement)?.appendChild(state._shadowMount);
+        (document.fullscreenElement || document.webkitFullscreenElement || document.body || document.documentElement)?.appendChild(state._shadowMount);
         applyMenuPosition();
     }
 

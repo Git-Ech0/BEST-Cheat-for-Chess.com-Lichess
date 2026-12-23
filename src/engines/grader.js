@@ -272,11 +272,11 @@ function _fetchWasmWithFallback(targetUrl, opts) {
     });
 }
 self.fetch = function(url, opts) {
-var uStr = (typeof url === "string") ? url : (url && url.url ? url.url : "");
+var uStr = (typeof url === "string") ? url : (url && typeof url.url === "string" ? url.url : (url && typeof url.href === "string" ? url.href : String(url || "")));
 var basePath = uStr.split(/[?#]/)[0];
-var isWasmBlobTarget = (basePath.slice(-5) === ".wasm" || uStr.indexOf("://") === -1);
-if (uStr.indexOf("blob:") === 0) return _fetchWasmWithFallback(uStr, opts);
+var isWasmBlobTarget = (basePath.slice(-5) === ".wasm" || (uStr && uStr.indexOf("://") === -1 && uStr.indexOf("blob:") !== 0 && uStr.indexOf("data:") !== 0));
 if (isWasmBlobTarget) return _fetchWasmWithFallback(_wasmBlobUrl, opts);
+if (uStr.indexOf("blob:") === 0) return _fetchWasmWithFallback(uStr, opts);
 if (_origFetch) return _origFetch.apply(self, arguments);
 return Promise.reject(new Error("fetch unavailable"));
 };
