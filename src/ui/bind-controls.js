@@ -726,7 +726,6 @@ function bindMainControls(shadow) {
                 ? state._activeAutoSkillEval
                 : getLatestEvalForYou(state.lastSeenFEN);
             state._activeAutoSkillElo = settings.autoSkill ? computeAutoSkillElo(evNow) : null;
-            if (state.ui.lblAutoSkillEndurance) state.ui.lblAutoSkillEndurance.textContent = `${settings.autoSkillEndurance}%`;
             updateUI();
         };
         state.ui.inpAutoSkillEndurance.addEventListener("input", (e) => applyEndurance(e.target.value));

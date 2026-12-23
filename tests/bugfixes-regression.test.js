@@ -1058,6 +1058,21 @@ test("Auto-Skill Fatigue gradually lowers effective Min/Avg/Max over games, reco
   assert.ok(eLow.warmupGames < eMid.warmupGames && eMid.warmupGames < eHigh.warmupGames);
   assert.ok(eLow.dropElo > eMid.dropElo && eMid.dropElo > eHigh.dropElo, `expected monotonic endurance protection: ${eLow.dropElo} > ${eMid.dropElo} > ${eHigh.dropElo}`);
   assert.equal(eHigh.dropElo, 0, "100% endurance should still be fresh at 5 games");
+
+  // Inline Endurance readout replaces the separate yellow fatigue status row with self-explanatory labels.
+  const { buildPanelHtml } = sb.reg.require("ui/templates/panel-html.js");
+  const panelHtml = buildPanelHtml({
+    STOCKFISH_ICON: "<svg></svg>",
+    initLayout: "double",
+    savedW: "560px",
+    savedH: "auto",
+    initSize: { w: "560px", h: "auto", minW: 500 },
+    reportGeom: { x: "auto", y: 64, w: "276px", h: "auto", minW: 240, minH: 180, right: 340 },
+    isMini: false
+  });
+  assert.equal(panelHtml.includes('id="lblAutoSkillFatigue"'), false, "extra yellow lblAutoSkillFatigue row must be removed");
+  assert.ok(panelHtml.includes('data-i18n="endScaleLow"') && panelHtml.includes('data-i18n="endScaleMid"') && panelHtml.includes('data-i18n="endScaleHigh"'), "Endurance scale labels must render without hover tooltips");
+  assert.match(state.ui.lblAutoSkillEndurance.textContent, /^50% · (-\d+ Elo|\d+\/2 games)$/);
 });
 
 test("Collapsible subpanels hide option cards without turning features off and mobile streamer unhide hotspot sits outside #enginePanel", () => {

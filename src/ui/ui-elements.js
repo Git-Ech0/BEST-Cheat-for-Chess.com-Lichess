@@ -71,7 +71,6 @@ function collectUiRefs(shadow, panel) {
         rowAutoSkillEndurance: shadow.getElementById("rowAutoSkillEndurance"),
         inpAutoSkillEndurance: shadow.getElementById("inpAutoSkillEndurance"),
         lblAutoSkillEndurance: shadow.getElementById("lblAutoSkillEndurance"),
-        lblAutoSkillFatigue: shadow.getElementById("lblAutoSkillFatigue"),
         lblAutoSkillMode: shadow.getElementById("lblAutoSkillMode"),
         lblAutoSkillLive: shadow.getElementById("lblAutoSkillLive"),
         inpAutoSkillAvg: shadow.getElementById("inpAutoSkillAvg"),

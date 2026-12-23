@@ -9,7 +9,7 @@ const { isUiTargetHidden, isOverlayHidden } = require("../features/cosmetics-str
 const { OpeningRepertoire } = require("../chess/openings-repertoire.js");
 const { getTargetGradeDepth, GRADE_META, CUSTOM_GRADE_DEFS, isCustomGradeOn, getCustomGradeCount, gradeBadgeInnerHtml } = require("../visuals/grade-promo-visuals.js");
 const { resetGradeTally, getTallyAccText } = require("../visuals/pv-multibest.js");
-const { getLatestEvalForYou, getAutoSkillFatigueInfo, getAutoSkillRange, computeAutoSkillElo, getSkillReductionProfile } = require("../analysis/human-gradient.js");
+const { getLatestEvalForYou, getAutoSkillFatigueInfo, computeAutoSkillElo, getSkillReductionProfile } = require("../analysis/human-gradient.js");
 const { getActiveModelTitle, formatMoveResult, formatLiveResult } = require("../analysis/dispatch.js");
 const { getChessComTempPuzzleSolution } = require("../puzzles/solution-reader.js");
 const { updateAutoQueueProgressUI } = require("../automation/auto-queue.js");
@@ -440,20 +440,12 @@ function updateUI() {
         if (state.ui.rowAutoSkillEndurance) {
             setDisp(state.ui.rowAutoSkillEndurance, (settings.autoSkill && settings.autoSkillFatigue) ? "flex" : "none");
         }
-        if (state.ui.lblAutoSkillEndurance && settings.autoSkill && settings.autoSkillFatigue) {
-            const endTxt = `${Math.round(Number(settings.autoSkillEndurance ?? 50))}%`;
+        if (state.ui.lblAutoSkillEndurance && settings.autoSkill && settings.autoSkillFatigue && fatInfo) {
+            const pct = Math.round(Number(settings.autoSkillEndurance ?? 50));
+            const endTxt = fatInfo.dropElo > 0
+                ? `${pct}% · -${fatInfo.dropElo} Elo`
+                : `${pct}% · ${fatInfo.gamesPlayed}/${fatInfo.warmupGames ?? 2} ${t("ghGames")}`;
             if (state.ui.lblAutoSkillEndurance.textContent !== endTxt) state.ui.lblAutoSkillEndurance.textContent = endTxt;
-        }
-        if (state.ui.lblAutoSkillFatigue) {
-            const showFat = Boolean(settings.autoSkill && settings.autoSkillFatigue);
-            setDisp(state.ui.lblAutoSkillFatigue, showFat ? "block" : "none");
-            if (showFat && fatInfo) {
-                const effR = getAutoSkillRange({ includeFatigue: true });
-                const fTxt = fatInfo.dropElo > 0
-                    ? `${effR.minE}–${effR.avgE}–${effR.maxE} (-${fatInfo.dropElo} · ${fatInfo.gamesPlayed}g)`
-                    : `${t("fatigueFresh")} (${fatInfo.gamesPlayed}/${fatInfo.warmupGames ?? 2}g)`;
-                if (state.ui.lblAutoSkillFatigue.textContent !== fTxt) state.ui.lblAutoSkillFatigue.textContent = fTxt;
-            }
         }
         if (state.ui.lblAutoSkillLive) {
             setDisp(state.ui.lblAutoSkillLive, settings.autoSkill ? "inline" : "none");

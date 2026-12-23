@@ -2350,14 +2350,18 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <input type="checkbox" id="chkAutoSkillFatigue" ${settings.autoSkillFatigue ? "checked" : ""}>
                             <span class="switch-pill"></span>
                         </label>
-                        <div id="rowAutoSkillEndurance" style="display:${settings.autoSkillFatigue ? "flex" : "none"}; flex-direction:column; gap:2px; padding-left:4px;" data-i18n-title="autoSkillEndurance">
+                        <div id="rowAutoSkillEndurance" style="display:${settings.autoSkillFatigue ? "flex" : "none"}; flex-direction:column; gap:2px; padding:2px 0 0 4px;" data-i18n-title="autoSkillEndurance">
                             <div class="row">
                                 <label style="color:var(--bot-t-sec); font-size:10.5px;" data-i18n="autoSkillEndurance">Endurance</label>
-                                <span id="lblAutoSkillEndurance" style="font-size:10px; color:#58a6ff; font-family:monospace;">${Math.round(Number(settings.autoSkillEndurance ?? 50))}%</span>
+                                <span id="lblAutoSkillEndurance" style="font-size:10px; color:#58a6ff; font-family:monospace; font-weight:600; white-space:nowrap;">${Math.round(Number(settings.autoSkillEndurance ?? 50))}%</span>
                             </div>
                             <input type="range" id="inpAutoSkillEndurance" min="0" max="100" step="5" value="${settings.autoSkillEndurance ?? 50}">
+                            <div style="display:flex; justify-content:space-between; gap:4px; font-size:9.5px; color:var(--bot-t-sub); font-family:monospace;">
+                                <span data-i18n="endScaleLow">0% Fast drop</span>
+                                <span data-i18n="endScaleMid">50% Normal</span>
+                                <span data-i18n="endScaleHigh">100% Slow drop</span>
+                            </div>
                         </div>
-                        <div id="lblAutoSkillFatigue" style="display:${settings.autoSkillFatigue ? "block" : "none"}; font-size:10px; color:#d29922; font-family:monospace; text-align:right;"></div>
                     </div>
                     <label class="switch-row" id="rowOpeningBook" data-i18n-title="openingBook">
                         <span data-i18n="openingBook">Opening Book (Varied)</span>
@@ -4555,7 +4559,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 rowAutoSkillEndurance: shadow.getElementById("rowAutoSkillEndurance"),
                 inpAutoSkillEndurance: shadow.getElementById("inpAutoSkillEndurance"),
                 lblAutoSkillEndurance: shadow.getElementById("lblAutoSkillEndurance"),
-                lblAutoSkillFatigue: shadow.getElementById("lblAutoSkillFatigue"),
                 lblAutoSkillMode: shadow.getElementById("lblAutoSkillMode"),
                 lblAutoSkillLive: shadow.getElementById("lblAutoSkillLive"),
                 inpAutoSkillAvg: shadow.getElementById("inpAutoSkillAvg"),
@@ -9503,7 +9506,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         ? state._activeAutoSkillEval
                         : getLatestEvalForYou(state.lastSeenFEN);
                     state._activeAutoSkillElo = settings.autoSkill ? computeAutoSkillElo(evNow) : null;
-                    if (state.ui.lblAutoSkillEndurance) state.ui.lblAutoSkillEndurance.textContent = `${settings.autoSkillEndurance}%`;
                     updateUI();
                 };
                 state.ui.inpAutoSkillEndurance.addEventListener("input", (e) => applyEndurance(e.target.value));
@@ -9999,7 +10001,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { OpeningRepertoire } = require("chess/openings-repertoire.js");
         const { getTargetGradeDepth, GRADE_META, CUSTOM_GRADE_DEFS, isCustomGradeOn, getCustomGradeCount, gradeBadgeInnerHtml } = require("visuals/grade-promo-visuals.js");
         const { resetGradeTally, getTallyAccText } = require("visuals/pv-multibest.js");
-        const { getLatestEvalForYou, getAutoSkillFatigueInfo, getAutoSkillRange, computeAutoSkillElo, getSkillReductionProfile } = require("analysis/human-gradient.js");
+        const { getLatestEvalForYou, getAutoSkillFatigueInfo, computeAutoSkillElo, getSkillReductionProfile } = require("analysis/human-gradient.js");
         const { getActiveModelTitle, formatMoveResult, formatLiveResult } = require("analysis/dispatch.js");
         const { getChessComTempPuzzleSolution } = require("puzzles/solution-reader.js");
         const { updateAutoQueueProgressUI } = require("automation/auto-queue.js");
@@ -10430,20 +10432,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (state.ui.rowAutoSkillEndurance) {
                     setDisp(state.ui.rowAutoSkillEndurance, (settings.autoSkill && settings.autoSkillFatigue) ? "flex" : "none");
                 }
-                if (state.ui.lblAutoSkillEndurance && settings.autoSkill && settings.autoSkillFatigue) {
-                    const endTxt = `${Math.round(Number(settings.autoSkillEndurance ?? 50))}%`;
+                if (state.ui.lblAutoSkillEndurance && settings.autoSkill && settings.autoSkillFatigue && fatInfo) {
+                    const pct = Math.round(Number(settings.autoSkillEndurance ?? 50));
+                    const endTxt = fatInfo.dropElo > 0
+                        ? `${pct}% · -${fatInfo.dropElo} Elo`
+                        : `${pct}% · ${fatInfo.gamesPlayed}/${fatInfo.warmupGames ?? 2} ${t("ghGames")}`;
                     if (state.ui.lblAutoSkillEndurance.textContent !== endTxt) state.ui.lblAutoSkillEndurance.textContent = endTxt;
-                }
-                if (state.ui.lblAutoSkillFatigue) {
-                    const showFat = Boolean(settings.autoSkill && settings.autoSkillFatigue);
-                    setDisp(state.ui.lblAutoSkillFatigue, showFat ? "block" : "none");
-                    if (showFat && fatInfo) {
-                        const effR = getAutoSkillRange({ includeFatigue: true });
-                        const fTxt = fatInfo.dropElo > 0
-                            ? `${effR.minE}–${effR.avgE}–${effR.maxE} (-${fatInfo.dropElo} · ${fatInfo.gamesPlayed}g)`
-                            : `${t("fatigueFresh")} (${fatInfo.gamesPlayed}/${fatInfo.warmupGames ?? 2}g)`;
-                        if (state.ui.lblAutoSkillFatigue.textContent !== fTxt) state.ui.lblAutoSkillFatigue.textContent = fTxt;
-                    }
                 }
                 if (state.ui.lblAutoSkillLive) {
                     setDisp(state.ui.lblAutoSkillLive, settings.autoSkill ? "inline" : "none");
