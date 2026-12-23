@@ -130,6 +130,8 @@ function syncAllUI() {
         g("btnGradeVariants").textContent = cnt === 0 ? t("gvStandard") : `${t("gvCustom")} (${cnt}/${CUSTOM_GRADE_DEFS.length})`;
     }
     setChk("chkOpeningBook", settings.openingBook);
+    if (g("rowAutoFallback")) g("rowAutoFallback").style.display = settings.engineMode !== "local" ? "flex" : "none";
+    if (g("rowOpeningBookOpts")) g("rowOpeningBookOpts").style.display = settings.openingBook ? "flex" : "none";
     if (typeof OpeningRepertoire !== "undefined") OpeningRepertoire.syncUi();
 
     state.shadow.querySelectorAll("#segScramblePm .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.scrpm === (settings.scramblePremoveMode || "smart")));
@@ -141,6 +143,7 @@ function syncAllUI() {
     setVal("inpGhostOpacity", settings.ghostBoardOpacity ?? 0.65);
     if (g("lblGhostOpacity")) g("lblGhostOpacity").textContent = Math.round((settings.ghostBoardOpacity ?? 0.65) * 100) + "%";
     setChk("chkMove",          settings.autoMove);
+    if (g("rowAutoMoveOpts")) g("rowAutoMoveOpts").style.display = (settings.autoMove && !isFolded("autoMove")) ? "flex" : "none";
     setChk("chkSimulateMouse", settings.simulateMouse);
     if (g("rowSimulateMouse")) g("rowSimulateMouse").style.display = settings.autoMove ? "flex" : "none";
     if (g("rowSimMouseOpts")) g("rowSimMouseOpts").style.display = (settings.autoMove && settings.simulateMouse && !isFolded("simMouse")) ? "flex" : "none";
@@ -377,14 +380,19 @@ function updateUI() {
     }
     if (!isPz) {
         const humanActive = isHumanModeActive();
+        setDisp(state.ui.rowAutoFallback, settings.engineMode !== "local" ? "flex" : "none");
+        syncFoldBtn("autoMove", Boolean(settings.autoMove));
+        setDisp(state.ui.rowAutoMoveOpts, (settings.autoMove && !isFolded("autoMove")) ? "flex" : "none");
         setDisp(state.ui.rowSimulateMouse, settings.autoMove ? "flex" : "none");
         syncFoldBtn("simMouse", Boolean(settings.autoMove && settings.simulateMouse));
         setDisp(state.ui.rowSimMouseOpts, (settings.autoMove && settings.simulateMouse && !isFolded("simMouse")) ? "flex" : "none");
         setDisp(state.ui.rowPremoveScrOnly, settings.autoPremove ? "flex" : "none");
+        setOp(state.ui.rowPremoveScrOnly, settings.scrambleMode ? "1" : "0.45");
         setDisp(state.ui.rowAutoAbortGames, settings.autoAbortLowGames ? "flex" : "none");
         setOp(state.ui.rowHover, isSimMouseOn() ? "1" : "0.45");
         setDisp(state.ui.rowHumanSubWrap, "flex");
         setDisp(state.ui.rowOpeningBook, "flex");
+        setDisp(state.ui.rowOpeningBookOpts, settings.openingBook ? "flex" : "none");
         syncFoldBtn("human", Boolean(settings.humanMode));
         if (state.ui.rowHumanPreset) {
             const hControlled = Boolean(humanActive && settings.autoSkill);

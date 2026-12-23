@@ -41,6 +41,7 @@ function collectUiRefs(shadow, panel) {
         clockDisplay: shadow.getElementById("clockDisplay"),
         rowOpeningBook: shadow.getElementById("rowOpeningBook"),
         chkOpeningBook: shadow.getElementById("chkOpeningBook"),
+        rowOpeningBookOpts: shadow.getElementById("rowOpeningBookOpts"),
         rowOpeningsBtn: shadow.getElementById("rowOpeningsBtn"),
         btnOpenings: shadow.getElementById("btnOpenings"),
 
@@ -124,6 +125,7 @@ function collectUiRefs(shadow, panel) {
         gradeVariantsModal: shadow.getElementById("gradeVariantsModal"),
         gradeVariantsModalClose: shadow.getElementById("gradeVariantsModalClose"),
         chkMove: shadow.getElementById("chkMove"),
+        rowAutoMoveOpts: shadow.getElementById("rowAutoMoveOpts"),
         rowSimulateMouse: shadow.getElementById("rowSimulateMouse"),
         chkSimulateMouse: shadow.getElementById("chkSimulateMouse"),
         rowSimMouseOpts: shadow.getElementById("rowSimMouseOpts"),

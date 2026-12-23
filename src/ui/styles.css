@@ -594,6 +594,22 @@ input[type="number"] { width: 56px; text-align: center; }
     background: var(--bot-card-bg);
     border: 1px solid var(--bot-card-b);
 }
+.sub-card-nested {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-left: 4px;
+    padding: 4px 0 2px 8px;
+    border-left: 2px solid rgba(var(--adv-accent-rgb, 88, 166, 255), 0.3);
+}
+.mod-divider {
+    border-top: 1px solid var(--bot-b);
+    padding-top: 7px;
+    margin-top: 2px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--bot-gap, 7px);
+}
 #mobileUnhideSpot {
     position: fixed;
     top: max(10px, env(safe-area-inset-top));

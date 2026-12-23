@@ -441,6 +441,7 @@ function bindMainControls(shadow) {
     bind(state.ui.chkOpeningBook, "openingBook", "chk");
     if (state.ui.chkOpeningBook) {
         state.ui.chkOpeningBook.addEventListener("change", (e) => {
+            if (state.ui.rowOpeningBookOpts) state.ui.rowOpeningBookOpts.style.display = e.target.checked ? "flex" : "none";
             if (e.target.checked) OpeningBook.ensureLoaded();
         });
     }
@@ -505,6 +506,7 @@ function bindMainControls(shadow) {
     }
     if (state.ui.chkMove) {
         state.ui.chkMove.addEventListener("change", (e) => {
+            if (state.ui.rowAutoMoveOpts) state.ui.rowAutoMoveOpts.style.display = (e.target.checked && !settings.collapsedSubpanels?.autoMove) ? "flex" : "none";
             if (state.ui.rowSimulateMouse) state.ui.rowSimulateMouse.style.display = e.target.checked ? "flex" : "none";
             if (state.ui.rowSimMouseOpts) state.ui.rowSimMouseOpts.style.display = (e.target.checked && settings.simulateMouse) ? "flex" : "none";
             if (!e.target.checked) {

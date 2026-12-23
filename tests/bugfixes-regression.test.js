@@ -1479,3 +1479,45 @@ test("Human Timing Time Scale linearly scales clock pacing and opening delays ar
   assert.ok(html.includes('id="rowHumanTimeScale"') && html.includes('id="inpHumanTimeScale"') && html.includes('id="lblHumanTimeScale"'));
   assert.ok(html.includes('data-i18n="htsScaleLow"') && html.includes('data-i18n="htsScaleMid"') && html.includes('data-i18n="htsScaleHigh"'));
 });
+
+test("Main panel modularly nests dependent settings inside their parent toggles", () => {
+  const sb = createTestSandbox({ pathname: "/game9595" });
+  const { settings } = sb.reg.require("core/state.js");
+  const { buildPanelHtml } = sb.reg.require("ui/templates/panel-html.js");
+
+  const render = () => buildPanelHtml({
+    STOCKFISH_ICON: "<svg></svg>",
+    initLayout: "double",
+    savedW: "560px",
+    savedH: "auto",
+    initSize: { w: "560px", h: "auto", minW: 500 },
+    reportGeom: { x: "auto", y: 64, w: "276px", h: "auto", minW: 240, minH: 180, right: 340 },
+    isMini: false
+  });
+
+  settings.engineMode = "local";
+  settings.openingBook = false;
+  settings.autoMove = false;
+  const offHtml = render();
+  assert.match(offHtml, /id="rowAutoFallback"[^>]*display:none;/, "Auto-Switch must hide in Local mode");
+  assert.match(offHtml, /id="rowOpeningBookOpts"[^>]*display:none;/, "Openings button must hide when Opening Book is off");
+  assert.match(offHtml, /id="rowAutoMoveOpts"[^>]*display:none;/, "Auto-Move subpanel must hide when Auto-Move is off");
+  assert.ok(offHtml.includes('data-fold="autoMove"'), "Auto-Move subpanel should have a fold chevron");
+
+  // Verify exact structural nesting order inside parent groups.
+  assert.ok(offHtml.indexOf('id="rowAutoMoveOpts"') < offHtml.indexOf('id="rowSimulateMouse"'));
+  assert.ok(offHtml.indexOf('id="rowSimMouseOpts"') < offHtml.indexOf('id="rowHover"'));
+  assert.ok(offHtml.indexOf('id="rowHover"') < offHtml.indexOf('id="rowPremove"'));
+  assert.ok(offHtml.indexOf('id="rowPremove"') < offHtml.indexOf('id="rowDelayWindow"'));
+  assert.ok(offHtml.indexOf('id="rowHumanSubWrap"') < offHtml.indexOf('id="clockDisplay"'));
+  assert.ok(offHtml.indexOf('id="clockDisplay"') < offHtml.indexOf('id="rowScrambleMode"'));
+  assert.ok(offHtml.includes('data-i18n="sectMoveExec"') && offHtml.includes('data-i18n="sectHumanTiming"') && offHtml.includes('data-i18n="sectMatchAuto"'));
+
+  settings.engineMode = "cloud";
+  settings.openingBook = true;
+  settings.autoMove = true;
+  const onHtml = render();
+  assert.match(onHtml, /id="rowAutoFallback"[^>]*display:flex;/);
+  assert.match(onHtml, /id="rowOpeningBookOpts"[^>]*display:flex;/);
+  assert.match(onHtml, /id="rowAutoMoveOpts"[^>]*display:flex;/);
+});

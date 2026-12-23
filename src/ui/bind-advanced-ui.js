@@ -23,7 +23,7 @@ function bindAdvancedUi(shadow) {
         { id: "gradeBanner",  k: "hpGradeBanner",  sel: "#gradeBanner" },
         { id: "delayLabel",   k: "hpDelayLabel",   sel: "#delayDisplay" },
         { id: "autoFallback", k: "autoSwitch",     sel: "#rowAutoFallback" },
-        { id: "openingBook",  k: "openingBook",    sel: "#rowOpeningBook" },
+        { id: "openingBook",  k: "openingBook",    sel: "#rowOpeningBook, #rowOpeningBookOpts" },
         { id: "openingsBtn",  k: "openingsLbl",    sel: "#rowOpeningsBtn" },
 
         { id: "scrambleMode", k: "scrambleMode",   sel: "#rowScrambleMode, #rowScrambleOpts" },
