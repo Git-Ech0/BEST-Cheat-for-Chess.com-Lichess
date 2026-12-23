@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.0.0 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v18.0.1 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -8165,7 +8165,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { toggleAutoQueue } = require("automation/auto-queue.js");
         const { syncColor, applyTheme, openModalOv, closeModalOv, applyMenuPosition, applyTallyPositionAndSize } = require("ui/theme.js");
         const { scheduleEnforceBounds, syncAllUI, updateUI } = require("ui/update-ui.js");
-        const { t, applyLanguage } = require("i18n/index.js");
+        const { t, escapeHtml, applyLanguage } = require("i18n/index.js");
         const { bindUnifiedDrag, bindSettingControl: bind } = require("ui/bind-helpers.js");
         const { checkPerfPresetDeviation } = require("ui/bind-local-modal.js");
         const { openConfigPreview } = require("ui/config-preview.js");

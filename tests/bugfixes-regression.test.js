@@ -1332,3 +1332,22 @@ test("Skill Reduction slider scales move modification from pure (0%) through bas
   });
   assert.ok(html.includes('id="inpSkillReduction"') && html.includes('id="lblSkillReduction"'));
 });
+
+test("Move Grade Variants modal renders all custom grade cards without missing escapeHtml ReferenceError", () => {
+  const sb = createTestSandbox({ pathname: "/game9191" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { CUSTOM_GRADE_DEFS } = sb.reg.require("visuals/grade-promo-visuals.js");
+  const { createUI } = sb.reg.require("ui/create-ui.js");
+
+  settings.moveGrading = true;
+  settings.customGrades = { genius: true };
+  createUI();
+  assert.equal(typeof state._renderGradeVariantsModal, "function");
+  state._renderGradeVariantsModal();
+  const list = state.shadow.getElementById("gradeVariantsList");
+  assert.ok(list && list.innerHTML.length > 0, "gradeVariantsList must render cards");
+  for (const def of CUSTOM_GRADE_DEFS) {
+    assert.ok(list.innerHTML.includes(`data-gv="${def.code}"`), `missing grade variant card: ${def.code}`);
+  }
+  assert.ok(list.innerHTML.includes('class="gv-card active" data-gv="genius"'));
+});
