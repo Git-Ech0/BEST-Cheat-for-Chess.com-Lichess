@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.11.2 — 03-i18n.js
+// BEST Cheat for Chess.com & Lichess v17.12.0 — 03-i18n.js
 // Localization Dictionaries (11 Languages) & Translation Helpers
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -211,6 +211,17 @@
           "autoHover": "Piece Hovering",
           "humanMode": "Human Timing",
           "humanProfile": "Human Profile",
+          "skillReduction": "Skill Reduction",
+          "srOff": "Off (Pure)",
+          "srVeryLow": "Very Low",
+          "srLow": "Low",
+          "srNormal": "Normal",
+          "srHigh": "High",
+          "srVeryHigh": "Very High",
+          "srExtreme": "Extreme",
+          "srScaleLow": "0% Pure",
+          "srScaleMid": "50% Normal",
+          "srScaleHigh": "100% Extreme",
           "autoQueue": "Auto-Queue",
           "queueDelay": "Queue Delay (s)",
           "evalBar": "Evaluation Bar",
@@ -805,7 +816,8 @@
             "streamerHideUiCfg": "Open the 2-tab Hide UI modal to choose which elements hide.",
             "moveAudio": "Speaks move notation aloud using your browser's built-in text-to-speech engine (zero setup).",
             "toggleSubpanel": "Collapse or expand this feature's options without turning it off.",
-            "mobileUnhideSpot": "Invisible mobile hotspot in the top-right corner. Double-tap it to restore the hidden UI."
+            "mobileUnhideSpot": "Invisible mobile hotspot in the top-right corner. Double-tap it to restore the hidden UI.",
+            "skillReduction": "Scales how strongly internal move modifications reduce engine/Maia-3 strength. 0% = pure engine moves, 50% = current default baseline, 51–100% = progressively weaker play including dropping below Maia-3/Stockfish rating floors."
           }
         };
     });
@@ -981,6 +993,17 @@
           "autoHover": "Flotar Piezas",
           "humanMode": "Ritmo Humano",
           "humanProfile": "Perfil Humano",
+          "skillReduction": "Reducción de Nivel",
+          "srOff": "Off (Puro)",
+          "srVeryLow": "Muy Bajo",
+          "srLow": "Bajo",
+          "srNormal": "Normal",
+          "srHigh": "Alto",
+          "srVeryHigh": "Muy Alto",
+          "srExtreme": "Extremo",
+          "srScaleLow": "0% Puro",
+          "srScaleMid": "50% Normal",
+          "srScaleHigh": "100% Extremo",
           "autoQueue": "Auto-Cola",
           "queueDelay": "Espera Cola (s)",
           "evalBar": "Barra de Evaluación",
@@ -1587,7 +1610,8 @@
             "streamerHideUiCfg": "Abre el diálogo de 2 pestañas para elegir qué elementos ocultar.",
             "moveAudio": "Lee la notación de jugadas en voz alta usando el sintetizador de voz integrado del navegador.",
             "toggleSubpanel": "Contraer o expandir las opciones de esta función sin desactivarla.",
-            "mobileUnhideSpot": "Zona táctil invisible en la esquina superior derecha para móviles. Toca dos veces para restaurar la UI oculta."
+            "mobileUnhideSpot": "Zona táctil invisible en la esquina superior derecha para móviles. Toca dos veces para restaurar la UI oculta.",
+            "skillReduction": "Ajusta cuánto reducen las modificaciones internas la fuerza del motor y Maia-3. 0% = jugadas puras, 50% = valor base actual, 51–100% = juego progresivamente más débil incluso por debajo del mínimo de Maia-3/Stockfish."
           }
         };
     });
@@ -1763,6 +1787,17 @@
           "autoHover": "Survol de Pièces",
           "humanMode": "Timing Humain",
           "humanProfile": "Profil Humain",
+          "skillReduction": "Réduction de Niveau",
+          "srOff": "Off (Pur)",
+          "srVeryLow": "Très Bas",
+          "srLow": "Bas",
+          "srNormal": "Normal",
+          "srHigh": "Élevé",
+          "srVeryHigh": "Très Élevé",
+          "srExtreme": "Extrême",
+          "srScaleLow": "0% Pur",
+          "srScaleMid": "50% Normal",
+          "srScaleHigh": "100% Extrême",
           "autoQueue": "File Auto",
           "queueDelay": "Délai File (s)",
           "evalBar": "Barre d'Éval",
@@ -2369,7 +2404,8 @@
             "streamerHideUiCfg": "Ouvre la fenêtre à 2 onglets pour choisir les éléments à masquer.",
             "moveAudio": "Lit la notation des coups à voix haute via la synthèse vocale intégrée du navigateur.",
             "toggleSubpanel": "Réduire ou déplier les options de cette fonctionnalité sans la désactiver.",
-            "mobileUnhideSpot": "Zone tactile invisible en haut à droite sur mobile. Touchez deux fois pour réafficher l'interface masquée."
+            "mobileUnhideSpot": "Zone tactile invisible en haut à droite sur mobile. Touchez deux fois pour réafficher l'interface masquée.",
+            "skillReduction": "Règle l'intensité de la réduction interne de force du moteur et de Maia-3. 0% = coups purs, 50% = base actuelle, 51–100% = jeu progressivement plus faible même sous le plancher Elo de Maia-3/Stockfish."
           }
         };
     });
@@ -2545,6 +2581,17 @@
           "autoHover": "Figuren-Schweben",
           "humanMode": "Menschliches Timing",
           "humanProfile": "Human-Profil",
+          "skillReduction": "Stärke-Reduzierung",
+          "srOff": "Aus (Pur)",
+          "srVeryLow": "Sehr niedrig",
+          "srLow": "Niedrig",
+          "srNormal": "Normal",
+          "srHigh": "Hoch",
+          "srVeryHigh": "Sehr hoch",
+          "srExtreme": "Extrem",
+          "srScaleLow": "0% Pur",
+          "srScaleMid": "50% Normal",
+          "srScaleHigh": "100% Extrem",
           "autoQueue": "Auto-Suche",
           "queueDelay": "Suche-Pause (s)",
           "evalBar": "Bewertungsbalken",
@@ -3151,7 +3198,8 @@
             "streamerHideUiCfg": "Öffnet das 2-Tab-Fenster zum Auswählen ausgeblendeter Elemente.",
             "moveAudio": "Liest Zugnotation über die integrierte Sprachausgabe deines Browsers vor (ohne Einrichtung).",
             "toggleSubpanel": "Optionen dieser Funktion ein- oder ausklappen, ohne sie auszuschalten.",
-            "mobileUnhideSpot": "Unsichtbare Touch-Fläche oben rechts für Mobilgeräte. Doppeltippen, um die versteckte UI wieder anzuzeigen."
+            "mobileUnhideSpot": "Unsichtbare Touch-Fläche oben rechts für Mobilgeräte. Doppeltippen, um die versteckte UI wieder anzuzeigen.",
+            "skillReduction": "Skaliert, wie stark interne Zuganpassungen die Stärke von Engine und Maia-3 reduzieren. 0% = reine Engine-Züge, 50% = aktueller Standard, 51–100% = deutlich schwächeres Spiel bis unter die Elo-Untergrenzen von Maia-3/Stockfish."
           }
         };
     });
@@ -3327,6 +3375,17 @@
           "autoHover": "Pairar Peças",
           "humanMode": "Tempo Humano",
           "humanProfile": "Perfil Humano",
+          "skillReduction": "Redução de Nível",
+          "srOff": "Off (Puro)",
+          "srVeryLow": "Muito Baixo",
+          "srLow": "Baixo",
+          "srNormal": "Normal",
+          "srHigh": "Alto",
+          "srVeryHigh": "Muito Alto",
+          "srExtreme": "Extremo",
+          "srScaleLow": "0% Puro",
+          "srScaleMid": "50% Normal",
+          "srScaleHigh": "100% Extremo",
           "autoQueue": "Auto-Fila",
           "queueDelay": "Espera Fila (s)",
           "evalBar": "Barra de Avaliação",
@@ -3933,7 +3992,8 @@
             "streamerHideUiCfg": "Abre a janela de 2 abas para escolher quais elementos ocultar.",
             "moveAudio": "Lê a notação dos lances em voz alta usando a síntese de voz integrada do navegador.",
             "toggleSubpanel": "Recolher ou expandir as opções deste recurso sem desativá-lo.",
-            "mobileUnhideSpot": "Área invisível no canto superior direito para celular. Toque duas vezes para restaurar a UI oculta."
+            "mobileUnhideSpot": "Área invisível no canto superior direito para celular. Toque duas vezes para restaurar a UI oculta.",
+            "skillReduction": "Ajusta o quanto as modificações internas reduzem a força do motor e do Maia-3. 0% = lances puros, 50% = padrão atual, 51–100% = jogo progressivamente mais fraco até abaixo do piso de Elo do Maia-3/Stockfish."
           }
         };
     });
@@ -4109,6 +4169,17 @@
           "autoHover": "Удержание фигур",
           "humanMode": "Человеческий тайминг",
           "humanProfile": "Профиль",
+          "skillReduction": "Снижение силы",
+          "srOff": "Выкл (чистый)",
+          "srVeryLow": "Очень низкое",
+          "srLow": "Низкое",
+          "srNormal": "Обычное",
+          "srHigh": "Высокое",
+          "srVeryHigh": "Очень высокое",
+          "srExtreme": "Максимум",
+          "srScaleLow": "0% чистый",
+          "srScaleMid": "50% норма",
+          "srScaleHigh": "100% макс",
           "autoQueue": "Авто-поиск",
           "queueDelay": "Пауза поиска (с)",
           "evalBar": "Шкала оценки",
@@ -4733,7 +4804,8 @@
             "streamerHideUiCfg": "Открывает окно с 2 вкладками для выбора скрываемых элементов.",
             "moveAudio": "Произносит нотацию ходов вслух через встроенный синтезатор речи браузера (без настройки).",
             "toggleSubpanel": "Свернуть или развернуть настройки этой функции без её отключения.",
-            "mobileUnhideSpot": "Невидимая зона в правом верхнем углу для мобильных устройств. Дважды нажмите, чтобы вернуть скрытый интерфейс."
+            "mobileUnhideSpot": "Невидимая зона в правом верхнем углу для мобильных устройств. Дважды нажмите, чтобы вернуть скрытый интерфейс.",
+            "skillReduction": "Масштабирует, насколько сильно внутренние модификации ходов снижают силу движка и Maia-3. 0% — чистые ходы, 50% — текущая база, 51–100% — всё более слабая игра ниже минимального Эло Maia-3/Stockfish."
           }
         };
     });
@@ -4909,6 +4981,17 @@
           "autoHover": "悬停棋子",
           "humanMode": "拟人计时",
           "humanProfile": "拟人水平",
+          "skillReduction": "棋力削弱",
+          "srOff": "关闭 (纯引擎)",
+          "srVeryLow": "极低",
+          "srLow": "低",
+          "srNormal": "正常",
+          "srHigh": "高",
+          "srVeryHigh": "极高",
+          "srExtreme": "极限",
+          "srScaleLow": "0% 纯净",
+          "srScaleMid": "50% 正常",
+          "srScaleHigh": "100% 极限",
           "autoQueue": "自动匹配",
           "queueDelay": "匹配延迟 (秒)",
           "evalBar": "评估条",
@@ -5515,7 +5598,8 @@
             "streamerHideUiCfg": "打开双标签隐藏界面窗口，选择隐藏项目。",
             "moveAudio": "使用浏览器内置语音合成引擎朗读着法记号（无需额外配置）。",
             "toggleSubpanel": "在不关闭此功能的情况下折叠或展开其选项。",
-            "mobileUnhideSpot": "移动端右上角隐形触控区，双击即可恢复已隐藏的界面。"
+            "mobileUnhideSpot": "移动端右上角隐形触控区，双击即可恢复已隐藏的界面。",
+            "skillReduction": "调节内部走法修改对引擎和 Maia-3 棋力的削弱程度。0% = 纯引擎走法，50% = 当前默认基准，51–100% = 进一步大幅降级，甚至低于 Maia-3/Stockfish 最低 Elo 限制。"
           }
         };
     });
@@ -5691,6 +5775,17 @@
           "autoHover": "मोहरा होवरिंग",
           "humanMode": "ह्यूमन टाइमिंग",
           "humanProfile": "ह्यूमन प्रोफ़ाइल",
+          "skillReduction": "कौशल कमी",
+          "srOff": "बंद (शुद्ध)",
+          "srVeryLow": "बहुत कम",
+          "srLow": "कम",
+          "srNormal": "सामान्य",
+          "srHigh": "उच्च",
+          "srVeryHigh": "बहुत उच्च",
+          "srExtreme": "अधिकतम",
+          "srScaleLow": "0% शुद्ध",
+          "srScaleMid": "50% सामान्य",
+          "srScaleHigh": "100% अधिकतम",
           "autoQueue": "ऑटो-क्यू",
           "queueDelay": "क्यू देरी (से.)",
           "evalBar": "मूल्यांकन बार",
@@ -6297,7 +6392,8 @@
             "streamerHideUiCfg": "छिपाने वाले तत्व चुनने के लिए 2-टैब विंडो खोलता है।",
             "moveAudio": "ब्राउज़र के इनबिल्ट टेक्स्ट-टू-स्पीच इंजन से चाल नोटेशन बोलकर सुनाता है (बिना सेटअप)।",
             "toggleSubpanel": "इस फ़ीचर को बंद किए बिना इसके विकल्पों को छोटा या बड़ा करें।",
-            "mobileUnhideSpot": "मोबाइल के लिए ऊपर दाईं ओर अदृश्य टच क्षेत्र। छिपा हुआ UI वापस लाने के लिए दो बार टैप करें।"
+            "mobileUnhideSpot": "मोबाइल के लिए ऊपर दाईं ओर अदृश्य टच क्षेत्र। छिपा हुआ UI वापस लाने के लिए दो बार टैप करें।",
+            "skillReduction": "इंजन/Maia-3 की चालों में आंतरिक बदलाव से ताकत कितनी कम हो, इसे नियंत्रित करता है। 0% = शुद्ध चालें, 50% = वर्तमान डिफ़ॉल्ट, 51–100% = Maia-3/Stockfish की न्यूनतम रेटिंग से भी कम कमजोर खेल।"
           }
         };
     });
@@ -6473,6 +6569,17 @@
           "autoHover": "تعليق القطع",
           "humanMode": "التوقيت البشري",
           "humanProfile": "المستوى البشري",
+          "skillReduction": "خفض المهارة",
+          "srOff": "إيقاف (نقي)",
+          "srVeryLow": "منخفض جداً",
+          "srLow": "منخفض",
+          "srNormal": "عادي",
+          "srHigh": "مرتفع",
+          "srVeryHigh": "مرتفع جداً",
+          "srExtreme": "أقصى",
+          "srScaleLow": "0% نقي",
+          "srScaleMid": "50% عادي",
+          "srScaleHigh": "100% أقصى",
           "autoQueue": "طابور تلقائي",
           "queueDelay": "تأخير الطابور (ث)",
           "evalBar": "شريط التقييم",
@@ -7079,7 +7186,8 @@
             "streamerHideUiCfg": "يفتح نافذة إخفاء الواجهة من تبويبين لاختيار العناصر المخفية.",
             "moveAudio": "ينطق تدوين النقلات بصوت مسموع عبر محرك تحويل النص إلى كلام المدمج في المتصفح (دون إعداد).",
             "toggleSubpanel": "طي أو توسيع خيارات هذه الميزة دون إيقافها.",
-            "mobileUnhideSpot": "منطقة لمس مخفية في الزاوية العلوية اليمنى للهواتف. انقر نقراً مزدوجاً لإظهار الواجهة المخفية."
+            "mobileUnhideSpot": "منطقة لمس مخفية في الزاوية العلوية اليمنى للهواتف. انقر نقراً مزدوجاً لإظهار الواجهة المخفية.",
+            "skillReduction": "يتحكم في مدى إضعاف تعديلات النقلات الداخلية لقوة المحرك وMaia-3. ‏0% = نقلات نقية، ‏50% = الوضع الافتراضي الحالي، ‏51–100% = لعب أضعف تدريجياً حتى أقل من الحد الأدنى لتقييم Maia-3/Stockfish."
           }
         };
     });
@@ -7255,6 +7363,17 @@
           "autoHover": "Taş Havada Tutma",
           "humanMode": "İnsan Zamanlaması",
           "humanProfile": "İnsan Profili",
+          "skillReduction": "Güç Azaltma",
+          "srOff": "Kapalı (Saf)",
+          "srVeryLow": "Çok Düşük",
+          "srLow": "Düşük",
+          "srNormal": "Normal",
+          "srHigh": "Yüksek",
+          "srVeryHigh": "Çok Yüksek",
+          "srExtreme": "Aşırı",
+          "srScaleLow": "%0 Saf",
+          "srScaleMid": "%50 Normal",
+          "srScaleHigh": "%100 Aşırı",
           "autoQueue": "Oto-Sıra",
           "queueDelay": "Sıra Bekleme (sn)",
           "evalBar": "Değerlendirme Çubuğu",
@@ -7861,7 +7980,8 @@
             "streamerHideUiCfg": "Gizlenecek öğeleri seçmek için 2 sekmeli pencereyi açar.",
             "moveAudio": "Tarayıcınızın yerleşik metinden sese motoruyla hamle notasyonunu sesli okur (kurulum gerektirmez).",
             "toggleSubpanel": "Bu özelliği kapatmadan seçeneklerini daraltın veya genişletin.",
-            "mobileUnhideSpot": "Mobil cihazlar için sağ üst köşede görünmez alan. Gizli arayüzü geri getirmek için çift dokunun."
+            "mobileUnhideSpot": "Mobil cihazlar için sağ üst köşede görünmez alan. Gizli arayüzü geri getirmek için çift dokunun.",
+            "skillReduction": "İç hamle değişikliklerinin motor ve Maia-3 gücünü ne kadar düşüreceğini ayarlar. %0 = saf hamleler, %50 = mevcut varsayılan, %51–100 = Maia-3/Stockfish alt sınırının bile altına inen çok daha zayıf oyun."
           }
         };
     });
@@ -8046,6 +8166,17 @@
           "autoHover": "Nhấc quân chờ",
           "humanMode": "Canh giờ Người",
           "humanProfile": "Trình độ Người",
+          "skillReduction": "Giảm sức mạnh",
+          "srOff": "Tắt (Thuần)",
+          "srVeryLow": "Rất thấp",
+          "srLow": "Thấp",
+          "srNormal": "Bình thường",
+          "srHigh": "Cao",
+          "srVeryHigh": "Rất cao",
+          "srExtreme": "Cực đại",
+          "srScaleLow": "0% Thuần",
+          "srScaleMid": "50% Chuẩn",
+          "srScaleHigh": "100% Cực đại",
           "autoQueue": "Tự tìm trận",
           "queueDelay": "Chờ tìm trận (s)",
           "evalBar": "Thanh đánh giá",
@@ -8643,7 +8774,8 @@
             "streamerHideUiCfg": "Mở hộp thoại 2 tab để chọn các mục sẽ ẩn.",
             "moveAudio": "Đọc to ký hiệu nước đi bằng giọng đọc tích hợp sẵn của trình duyệt (không cần cài đặt).",
             "toggleSubpanel": "Thu gọn hoặc mở rộng tùy chọn của tính năng này mà không tắt nó.",
-            "mobileUnhideSpot": "Vùng ẩn ở góc trên bên phải cho di động. Chạm đúp để hiện lại giao diện đã ẩn."
+            "mobileUnhideSpot": "Vùng ẩn ở góc trên bên phải cho di động. Chạm đúp để hiện lại giao diện đã ẩn.",
+            "skillReduction": "Điều chỉnh mức độ sửa đổi nước đi nội bộ làm giảm sức mạnh engine/Maia-3. 0% = nước đi thuần, 50% = mức mặc định hiện tại, 51–100% = chơi yếu dần kể cả dưới ngưỡng Elo tối thiểu của Maia-3/Stockfish."
           }
         };
     });

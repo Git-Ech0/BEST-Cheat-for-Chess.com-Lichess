@@ -179,6 +179,17 @@
   "autoHover": "Piece Hovering",
   "humanMode": "Human Timing",
   "humanProfile": "Human Profile",
+  "skillReduction": "Skill Reduction",
+  "srOff": "Off (Pure)",
+  "srVeryLow": "Very Low",
+  "srLow": "Low",
+  "srNormal": "Normal",
+  "srHigh": "High",
+  "srVeryHigh": "Very High",
+  "srExtreme": "Extreme",
+  "srScaleLow": "0% Pure",
+  "srScaleMid": "50% Normal",
+  "srScaleHigh": "100% Extreme",
   "autoQueue": "Auto-Queue",
   "queueDelay": "Queue Delay (s)",
   "evalBar": "Evaluation Bar",
@@ -773,6 +784,7 @@
     "streamerHideUiCfg": "Open the 2-tab Hide UI modal to choose which elements hide.",
     "moveAudio": "Speaks move notation aloud using your browser's built-in text-to-speech engine (zero setup).",
     "toggleSubpanel": "Collapse or expand this feature's options without turning it off.",
-    "mobileUnhideSpot": "Invisible mobile hotspot in the top-right corner. Double-tap it to restore the hidden UI."
+    "mobileUnhideSpot": "Invisible mobile hotspot in the top-right corner. Double-tap it to restore the hidden UI.",
+    "skillReduction": "Scales how strongly internal move modifications reduce engine/Maia-3 strength. 0% = pure engine moves, 50% = current default baseline, 51–100% = progressively weaker play including dropping below Maia-3/Stockfish rating floors."
   }
 }

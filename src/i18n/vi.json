@@ -176,6 +176,17 @@
   "autoHover": "Nhấc quân chờ",
   "humanMode": "Canh giờ Người",
   "humanProfile": "Trình độ Người",
+  "skillReduction": "Giảm sức mạnh",
+  "srOff": "Tắt (Thuần)",
+  "srVeryLow": "Rất thấp",
+  "srLow": "Thấp",
+  "srNormal": "Bình thường",
+  "srHigh": "Cao",
+  "srVeryHigh": "Rất cao",
+  "srExtreme": "Cực đại",
+  "srScaleLow": "0% Thuần",
+  "srScaleMid": "50% Chuẩn",
+  "srScaleHigh": "100% Cực đại",
   "autoQueue": "Tự tìm trận",
   "queueDelay": "Chờ tìm trận (s)",
   "evalBar": "Thanh đánh giá",
@@ -773,6 +784,7 @@
     "streamerHideUiCfg": "Mở hộp thoại 2 tab để chọn các mục sẽ ẩn.",
     "moveAudio": "Đọc to ký hiệu nước đi bằng giọng đọc tích hợp sẵn của trình duyệt (không cần cài đặt).",
     "toggleSubpanel": "Thu gọn hoặc mở rộng tùy chọn của tính năng này mà không tắt nó.",
-    "mobileUnhideSpot": "Vùng ẩn ở góc trên bên phải cho di động. Chạm đúp để hiện lại giao diện đã ẩn."
+    "mobileUnhideSpot": "Vùng ẩn ở góc trên bên phải cho di động. Chạm đúp để hiện lại giao diện đã ẩn.",
+    "skillReduction": "Điều chỉnh mức độ sửa đổi nước đi nội bộ làm giảm sức mạnh engine/Maia-3. 0% = nước đi thuần, 50% = mức mặc định hiện tại, 51–100% = chơi yếu dần kể cả dưới ngưỡng Elo tối thiểu của Maia-3/Stockfish."
   }
 }

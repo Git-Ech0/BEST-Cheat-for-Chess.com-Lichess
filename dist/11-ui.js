@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v17.11.2 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v17.12.0 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -2606,6 +2606,18 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             </div>
                             <div id="lblHumanNote" style="display:none; font-size:10.5px; color:#58a6ff; text-align:right;"></div>
                         </div>
+                        <div id="rowSkillReduction" class="game-only-ctrl" style="display:flex; flex-direction:column; gap:3px; padding:5px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);" data-i18n-title="skillReduction">
+                            <div class="row">
+                                <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="skillReduction">Skill Reduction</label>
+                                <span id="lblSkillReduction" style="font-size:10.5px; color:#58a6ff; font-family:monospace; font-weight:600;">Normal (${settings.skillReduction ?? 50}%)</span>
+                            </div>
+                            <input type="range" id="inpSkillReduction" min="0" max="100" step="5" value="${settings.skillReduction ?? 50}">
+                            <div style="display:flex; justify-content:space-between; font-size:9.5px; color:var(--bot-t-sub); font-family:monospace;">
+                                <span data-i18n="srScaleLow">0% Pure</span>
+                                <span data-i18n="srScaleMid">50% Normal</span>
+                                <span data-i18n="srScaleHigh">100% Extreme</span>
+                            </div>
+                        </div>
                         <div id="clockDisplay" class="game-only-ctrl" style="display:none; font-size:11px; color:#58a6ff; font-family:monospace; font-variant-numeric:tabular-nums; text-align:right; height:16px; line-height:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${t("clockDetecting")}</div>
                         <div class="row" id="rowDelayWindow" style="display:${!settings.humanMode ? "flex" : "none"};" data-i18n-title="delayWindow">
                             <label data-i18n="delayWindow">Delay Window (s)</label>
@@ -4611,6 +4623,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 rowHumanPreset: shadow.getElementById("rowHumanPreset"),
                 selHumanPreset: shadow.getElementById("selHumanPreset"),
                 lblHumanNote: shadow.getElementById("lblHumanNote"),
+                rowSkillReduction: shadow.getElementById("rowSkillReduction"),
+                inpSkillReduction: shadow.getElementById("inpSkillReduction"),
+                lblSkillReduction: shadow.getElementById("lblSkillReduction"),
                 chkScrambleMode: shadow.getElementById("chkScrambleMode"),
                 rowScrambleOpts: shadow.getElementById("rowScrambleOpts"),
                 inpScrambleSec: shadow.getElementById("inpScrambleSec"),
@@ -6952,7 +6967,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
         const TAB_KEYS = {
             main: new Set([
-                "engineMode", "depth", "autoFallback", "humanMode", "humanPreset", "humanTimingMode",
+                "engineMode", "depth", "autoFallback", "humanMode", "humanPreset", "humanTimingMode", "skillReduction",
                 "openingBook", "scrambleMode", "scrambleThresholdSec", "scrambleMinDelay", "scrambleMaxDelay",
                 "scramblePremoveMode", "moveKeybind", "uiKeybind", "panelLayout", "compactMode", "streamerMousePreset",
                 "moveAudio", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume",
@@ -7593,6 +7608,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                         ${swRow("Piece Hovering", "autoHover", s)}
                                         ${swRow("Human Timing", "humanMode", s)}
                                         ${selRow("Human Profile", "humanPreset", s)}
+                                        ${rngRow("Skill Reduction", "skillReduction", s, 0, 100, "%")}
                                         ${kvRow("Delay Window", "minDelay", `<span>${s.minDelay}s – ${s.maxDelay}s</span>`)}
                                         ${swRow("Scramble Mode", "scrambleMode", s)}
                                         ${numRow("Scramble Below (s)", "scrambleThresholdSec", s, "s")}
@@ -8768,7 +8784,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { sendEngineInitCommands } = require("engines/engine-core.js");
         const { destroyGraderEngine, initGraderEngine, enqueueGraderFen } = require("engines/grader.js");
         const { loadLocalEngine, cancelLocalDownload } = require("engines/loader.js");
-        const { getAutoSkillBounds, getAutoSkillRange } = require("analysis/human-gradient.js");
+        const { getAutoSkillBounds, getAutoSkillRange, getSkillReductionProfile } = require("analysis/human-gradient.js");
         const { analyze, updateCalculatedDelay, isUserTurn, triggerAutoMove } = require("analysis/dispatch.js");
         const { cancelHoverMove, tryPremoveMove } = require("automation/hover-premove.js");
         const { cancelOppTurnPrecompute } = require("automation/precompute.js");
@@ -9301,6 +9317,19 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             }
             bind(state.ui.chkHumanMode, "humanMode", "chk");
             bind(state.ui.selHumanPreset, "humanPreset", "val");
+            if (state.ui.inpSkillReduction) {
+                const applySr = (raw) => {
+                    const v = Math.min(100, Math.max(0, Math.round(Number(raw))));
+                    saveSetting("skillReduction", Number.isFinite(v) ? v : 50);
+                    if (state.ui.lblSkillReduction) {
+                        const sr = getSkillReductionProfile(settings.skillReduction);
+                        const trLbl = t(sr.tierKey);
+                        state.ui.lblSkillReduction.textContent = `${(trLbl && trLbl !== sr.tierKey) ? trLbl : sr.label} (${sr.level}%)`;
+                    }
+                };
+                state.ui.inpSkillReduction.addEventListener("input", (e) => applySr(e.target.value));
+                state.ui.inpSkillReduction.addEventListener("change", (e) => applySr(e.target.value));
+            }
             bind(state.ui.chkScrambleMode, "scrambleMode", "chk");
             if (state.ui.inpScrambleSec) {
                 state.ui.inpScrambleSec.addEventListener("change", (e) => {
@@ -9933,7 +9962,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { OpeningRepertoire } = require("chess/openings-repertoire.js");
         const { getTargetGradeDepth, GRADE_META, CUSTOM_GRADE_DEFS, isCustomGradeOn, getCustomGradeCount, gradeBadgeInnerHtml } = require("visuals/grade-promo-visuals.js");
         const { resetGradeTally, getTallyAccText } = require("visuals/pv-multibest.js");
-        const { getLatestEvalForYou, getAutoSkillFatigueInfo, getAutoSkillRange, computeAutoSkillElo } = require("analysis/human-gradient.js");
+        const { getLatestEvalForYou, getAutoSkillFatigueInfo, getAutoSkillRange, computeAutoSkillElo, getSkillReductionProfile } = require("analysis/human-gradient.js");
         const { getActiveModelTitle, formatMoveResult, formatLiveResult } = require("analysis/dispatch.js");
         const { getChessComTempPuzzleSolution } = require("puzzles/solution-reader.js");
         const { updateAutoQueueProgressUI } = require("automation/auto-queue.js");
@@ -10087,6 +10116,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setChk("chkHover",         settings.autoHover);
             setChk("chkHumanMode", settings.humanMode);
             setVal("selHumanPreset", settings.humanPreset || "master");
+            setVal("inpSkillReduction", settings.skillReduction ?? 50);
+            if (g("lblSkillReduction")) {
+                const sr = getSkillReductionProfile(settings.skillReduction);
+                const trLbl = t(sr.tierKey);
+                g("lblSkillReduction").textContent = `${(trLbl && trLbl !== sr.tierKey) ? trLbl : sr.label} (${sr.level}%)`;
+            }
             setChk("chkScrambleMode", settings.scrambleMode);
             setVal("inpScrambleSec", settings.scrambleThresholdSec ?? 13);
             setVal("inpScrambleMin", settings.scrambleMinDelay ?? 0.2);
@@ -10313,6 +10348,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             if (state.ui.lblHumanNote.textContent !== hnTxt) state.ui.lblHumanNote.textContent = hnTxt;
                         }
                     }
+                }
+                if (state.ui.lblSkillReduction) {
+                    const sr = getSkillReductionProfile(settings.skillReduction);
+                    const trLbl = t(sr.tierKey);
+                    const srTxt = `${(trLbl && trLbl !== sr.tierKey) ? trLbl : sr.label} (${sr.level}%)`;
+                    if (state.ui.lblSkillReduction.textContent !== srTxt) state.ui.lblSkillReduction.textContent = srTxt;
                 }
                 syncFoldBtn("scramble", Boolean(settings.scrambleMode));
                 setDisp(state.ui.rowScrambleOpts, (settings.scrambleMode && !isFolded("scramble")) ? "flex" : "none");

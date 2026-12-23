@@ -18,7 +18,7 @@ const { EvalBar } = require("../visuals/eval-bar.js");
 const { sendEngineInitCommands } = require("../engines/engine-core.js");
 const { destroyGraderEngine, initGraderEngine, enqueueGraderFen } = require("../engines/grader.js");
 const { loadLocalEngine, cancelLocalDownload } = require("../engines/loader.js");
-const { getAutoSkillBounds, getAutoSkillRange } = require("../analysis/human-gradient.js");
+const { getAutoSkillBounds, getAutoSkillRange, getSkillReductionProfile } = require("../analysis/human-gradient.js");
 const { analyze, updateCalculatedDelay, isUserTurn, triggerAutoMove } = require("../analysis/dispatch.js");
 const { cancelHoverMove, tryPremoveMove } = require("../automation/hover-premove.js");
 const { cancelOppTurnPrecompute } = require("../automation/precompute.js");
@@ -551,6 +551,19 @@ function bindMainControls(shadow) {
     }
     bind(state.ui.chkHumanMode, "humanMode", "chk");
     bind(state.ui.selHumanPreset, "humanPreset", "val");
+    if (state.ui.inpSkillReduction) {
+        const applySr = (raw) => {
+            const v = Math.min(100, Math.max(0, Math.round(Number(raw))));
+            saveSetting("skillReduction", Number.isFinite(v) ? v : 50);
+            if (state.ui.lblSkillReduction) {
+                const sr = getSkillReductionProfile(settings.skillReduction);
+                const trLbl = t(sr.tierKey);
+                state.ui.lblSkillReduction.textContent = `${(trLbl && trLbl !== sr.tierKey) ? trLbl : sr.label} (${sr.level}%)`;
+            }
+        };
+        state.ui.inpSkillReduction.addEventListener("input", (e) => applySr(e.target.value));
+        state.ui.inpSkillReduction.addEventListener("change", (e) => applySr(e.target.value));
+    }
     bind(state.ui.chkScrambleMode, "scrambleMode", "chk");
     if (state.ui.inpScrambleSec) {
         state.ui.inpScrambleSec.addEventListener("change", (e) => {

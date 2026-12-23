@@ -1222,3 +1222,61 @@ test("Humanized timing stays bounded on long time controls and snaps trivial Mai
     sb.ctx.Math.random = origRand;
   }
 });
+
+test("Skill Reduction slider scales move modification from pure (0%) through baseline (50%) to extreme sub-600 degradation (100%)", () => {
+  const sb = createTestSandbox({ pathname: "/game9090" });
+  const { settings, DEFAULT_SETTINGS, HUMAN_PRESETS } = sb.reg.require("core/state.js");
+  const { getSkillReductionProfile, applySkillReductionToPreset, pickMaiaCandidate, pickAutoSkillMove } = sb.reg.require("analysis/human-gradient.js");
+  const { buildPanelHtml } = sb.reg.require("ui/templates/panel-html.js");
+
+  assert.equal(DEFAULT_SETTINGS.skillReduction, 50);
+  const sr0 = getSkillReductionProfile(0);
+  const sr50 = getSkillReductionProfile(50);
+  const sr100 = getSkillReductionProfile(100);
+  assert.equal(sr0.skipMoveMod, true);
+  assert.equal(sr0.modScale, 0);
+  assert.equal(sr50.modScale, 1);
+  assert.equal(sr50.eloDrop, 0);
+  assert.equal(sr50.maiaBadBias, 0);
+  assert.ok(sr100.modScale > 3 && sr100.eloDrop >= 400 && sr100.depthDrop >= 4 && sr100.maiaBadBias === 1);
+
+  assert.strictEqual(applySkillReductionToPreset(HUMAN_PRESETS.master, sr50), HUMAN_PRESETS.master);
+  const pLow = applySkillReductionToPreset(HUMAN_PRESETS.master, getSkillReductionProfile(20));
+  const pHigh = applySkillReductionToPreset(HUMAN_PRESETS.master, sr100);
+  assert.ok(pLow.baseBudget < HUMAN_PRESETS.master.baseBudget);
+  assert.ok(pHigh.baseBudget > HUMAN_PRESETS.master.baseBudget * 3);
+
+  const maiaCands = [
+    { uci: "e2e4", probability: 0.60 },
+    { uci: "d2d4", probability: 0.25 },
+    { uci: "a2a3", probability: 0.15 }
+  ];
+  assert.equal(pickMaiaCandidate(maiaCands, 1.2, 1.0, 0).uci, "e2e4");
+  assert.equal(pickMaiaCandidate(maiaCands, 0.0, 0.5, 50).uci, "e2e4");
+  const origRand = sb.ctx.Math.random;
+  sb.ctx.Math.random = () => 0.99;
+  try {
+    assert.equal(pickMaiaCandidate(maiaCands, 0.0, 0.5, 100).uci, "a2a3");
+  } finally {
+    sb.ctx.Math.random = origRand;
+  }
+
+  settings.skillReduction = 0;
+  const mpv = {
+    1: { move: "e2e4", cpMover: 50, type: "cp", rawVal: 50 },
+    2: { move: "a2a3", cpMover: -90, type: "cp", rawVal: -90 }
+  };
+  assert.equal(pickAutoSkillMove("e2e4", mpv, "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 900).move, "e2e4");
+
+  settings.skillReduction = 50;
+  const html = buildPanelHtml({
+    STOCKFISH_ICON: "<svg></svg>",
+    initLayout: "double",
+    savedW: "560px",
+    savedH: "auto",
+    initSize: { w: "560px", h: "auto", minW: 500 },
+    reportGeom: { x: "auto", y: 64, w: "276px", h: "auto", minW: 240, minH: 180, right: 340 },
+    isMini: false
+  });
+  assert.ok(html.includes('id="inpSkillReduction"') && html.includes('id="lblSkillReduction"'));
+});

@@ -13,7 +13,7 @@ const { setEngineStatus, sendEngineInitCommands, revokeEngineBlobUrls, isWasmCsp
 const { readCache, deleteCache, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, registerLocalDlHandle, xhrBinary, updateProgressUI } = require("../engines/cache-download.js");
 const { initGraderEngine, pumpGraderQueue } = require("../engines/grader.js");
 const { loadLocalEngine } = require("../engines/loader.js");
-const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, computeOpponentFingerprint, computePositionLandscape, computeNarrativeAffect, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, eloToHumanPreset, pickAutoSkillMove, computeHumanTiming, computeHumanGradientDecision, avoidUnnecessaryRepetition, pickMaiaCandidate, isCheckmateMove } = require("./human-gradient.js");
+const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, computeOpponentFingerprint, computePositionLandscape, computeNarrativeAffect, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, getSkillReductionProfile, eloToHumanPreset, pickAutoSkillMove, computeHumanTiming, computeHumanGradientDecision, avoidUnnecessaryRepetition, pickMaiaCandidate, isCheckmateMove } = require("./human-gradient.js");
 const { prepareCloudHumanContext } = require("./cloud-apis.js");
 const getScrambleConfig = (...args) => require("./dispatch.js").getScrambleConfig(...args);
 const computeClockPacing = (...args) => require("./dispatch.js").computeClockPacing(...args);
@@ -147,8 +147,12 @@ function analyzeLocal(fen, depth) {
         stopSent: false,
         tier: null
     };
+    const srLocal = getSkillReductionProfile();
     const effMaxD = settings.localPerfPreset === "low" ? Math.min(15, m.maxDepth) : m.maxDepth;
     let actualDepth = Math.min(depth, effMaxD);
+    if (!isPuzzlePage() && srLocal.depthDrop > 0) {
+        actualDepth = Math.max(1, actualDepth - srLocal.depthDrop);
+    }
 
     // Clear and stop any lingering opp-turn precompute job so it can NEVER swallow the foreground bestmove.
     if (state._precomputeLocalJob) {
@@ -307,9 +311,10 @@ function analyzeLocal(fen, depth) {
         actualDepth = Math.min(actualDepth, isScramble ? scrCapD : 8);
     }
     const mbWant = (!isPz && !isSilentOn() && settings.showMultiBest) ? getMultiBestCount() : 1;
+    const srMultiActive = Boolean(!isPz && srLocal.level > 50);
     const focusActive = Boolean(!isPz && ((settings.engineFocus && settings.engineFocus !== "balanced") || settings.playInsufficientDraw));
-    const needFocusMulti = !useHuman && ((!isPz && settings.autoSkill) || mbWant > 1 || focusActive);
-    const nonHumanPV = (!isPz && (settings.autoSkill || focusActive)) ? 5 : mbWant;
+    const needFocusMulti = !useHuman && ((!isPz && settings.autoSkill) || srMultiActive || mbWant > 1 || focusActive);
+    const nonHumanPV = (!isPz && (settings.autoSkill || srMultiActive || focusActive)) ? 5 : mbWant;
     const crunchLowClock = Boolean(useHuman && clocks && myMs <= 22000 && incMs < 2000);
     const midCrunch = Boolean(useHuman && clocks && myMs <= 35000 && incMs < 2000);
     const humanScrPV = (useHuman && myMs > 3500 && preset.critMissRate > 0) ? Math.min(3, maxPVForPreset) : 1;
@@ -470,7 +475,8 @@ function analyzeLocal(fen, depth) {
         const autoElo = computeAutoSkillElo(evForYou);
         state._activeAutoSkillElo = autoElo;
         state._activeAutoSkillEval = evForYou;
-        const sfCalElo = autoElo >= 2600 ? autoElo : Math.round(Math.max(1000, autoElo - 340));
+        const effAutoElo = Math.max(150, autoElo - srLocal.eloDrop);
+        const sfCalElo = effAutoElo >= 2600 ? effAutoElo : Math.round(Math.max(1000, effAutoElo - 340));
         if (m.hasNNUE && sfCalElo >= 1320) {
             cmds.push("setoption name UCI_LimitStrength value true");
             cmds.push(`setoption name UCI_Elo value ${Math.min(3190, Math.max(1320, sfCalElo))}`);
@@ -734,7 +740,7 @@ function handleLocalMessage(e) {
             let winMover = (typeof res.winProbability === "number") ? res.winProbability : 0.5;
             // Honor the documented temperature/top-p settings. A reversal alone
             // does not establish that a candidate is an invalid repetition.
-            const picked = pickMaiaCandidate(cands, settings.localMaiaTemp, settings.localMaiaTopP) || (res.bestMove ? { uci: res.bestMove, probability: 1 } : null);
+            const picked = pickMaiaCandidate(cands, settings.localMaiaTemp, settings.localMaiaTopP, settings.skillReduction) || (res.bestMove ? { uci: res.bestMove, probability: 1 } : null);
             const chosenMove = picked?.uci || res.bestMove;
             if (!chosenMove) {
                 state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Done", "None");
@@ -1287,17 +1293,23 @@ function handleLocalMessage(e) {
                 }
                 if (useHumanTiming) applyHumanTiming(decision.targetTotalMs);
             } else if (!isPuzzlePage()) {
+                const srCur = getSkillReductionProfile();
                 let picked = null;
-                if (settings.autoSkill) {
+                if (srCur.skipMoveMod) {
+                    picked = state.localMultiPV?.[1] || null;
+                } else if (settings.autoSkill) {
                     const pv1 = state.localMultiPV?.[1];
                     const evForYou = getEvalForYouFromPV(pv1, state.lastSentFEN);
                     const autoElo = computeAutoSkillElo(evForYou);
                     state._activeAutoSkillElo = autoElo;
                     state._activeAutoSkillEval = evForYou;
                     const mCur = getEngineById(settings.localModelId || "sf19_lite");
-                    if (!mCur.hasNNUE && !mCur.hasSkillLevel && Object.keys(state.localMultiPV || {}).length > 1) {
+                    const needsSubFloorPick = srCur.level > 50 && (autoElo - srCur.eloDrop) < 1320;
+                    if ((needsSubFloorPick || (!mCur.hasNNUE && !mCur.hasSkillLevel)) && Object.keys(state.localMultiPV || {}).length > 1) {
                         picked = pickAutoSkillMove(bestMove, state.localMultiPV, state.lastSentFEN, autoElo);
                     }
+                } else if (srCur.level > 50 && Object.keys(state.localMultiPV || {}).length > 1) {
+                    picked = pickAutoSkillMove(bestMove, state.localMultiPV, state.lastSentFEN, Math.max(600, 1800 - srCur.eloDrop * 2));
                 } else if (settings.engineFocus && settings.engineFocus !== "balanced") {
                     picked = pickFocusMove(bestMove, state.localMultiPV, state.lastSentFEN);
                 } else {

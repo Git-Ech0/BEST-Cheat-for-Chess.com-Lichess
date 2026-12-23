@@ -111,6 +111,7 @@ const DEFAULT_SETTINGS = {
     humanMode: false,
     humanPreset: "master",
     humanTimingMode: "auto",
+    skillReduction: 50,
     openingBook: true,
     playerBookEnabled: false,
     playerBookSite: "chesscom",

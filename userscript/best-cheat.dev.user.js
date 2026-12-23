@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name          BEST Cheat for Chess.com & Lichess (NEW Stockfish 19, Maia-3 & Humanization)
 // @namespace     http://tampermonkey.net/
-// @version       17.11.2-dev
+// @version       17.12.0-dev
 // @description   Live loader for bugtesters — works across all browsers/managers (MV2/MV3 & strict CSP via @require from main, plus live refresh on every reload when eval is allowed).
 // @author        Ech0
 // @copyright     2026, Ech0

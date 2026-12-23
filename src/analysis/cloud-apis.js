@@ -6,7 +6,7 @@ const { getClockTimesMs } = require("./clocks.js");
 const { getMultiBestCount, buildCandidatesFromMultiPV, pickFocusMove } = require("../visuals/pv-multibest.js");
 const { gmRequest } = require("../engines/cache-download.js");
 const { triggerFallback } = require("../engines/loader.js");
-const { analyzeBoardGeometry, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, eloToHumanPreset, pickAutoSkillMove, computeHumanGradientDecision, avoidUnnecessaryRepetition, isCheckmateMove } = require("./human-gradient.js");
+const { analyzeBoardGeometry, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, getSkillReductionProfile, eloToHumanPreset, pickAutoSkillMove, computeHumanGradientDecision, avoidUnnecessaryRepetition, isCheckmateMove } = require("./human-gradient.js");
 const analyze = (...args) => require("./dispatch.js").analyze(...args);
 const getScrambleConfig = (...args) => require("./dispatch.js").getScrambleConfig(...args);
 const computeClockPacing = (...args) => require("./dispatch.js").computeClockPacing(...args);
@@ -129,10 +129,15 @@ function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
     if ((isScramble || (clocks && myMs <= 22000 && incMs < 2000)) && actualDepth > 8) {
         actualDepth = Math.min(actualDepth, isScramble ? scrCapD : 8);
     }
+    const srCloud = getSkillReductionProfile();
+    if (!isPz && srCloud.depthDrop > 0) {
+        actualDepth = Math.max(1, actualDepth - srCloud.depthDrop);
+    }
     const mbWant = (!isPz && !isSilentOn() && settings.showMultiBest) ? getMultiBestCount() : 1;
+    const srMultiCloud = Boolean(!isPz && srCloud.level > 50);
     const focusActive = Boolean(!isPz && ((settings.engineFocus && settings.engineFocus !== "balanced") || settings.playInsufficientDraw));
-    const needFocusMulti = !useHuman && ((!isPz && settings.autoSkill) || mbWant > 1 || focusActive);
-    const nonHumanPV = (!isPz && (settings.autoSkill || focusActive)) ? 5 : mbWant;
+    const needFocusMulti = !useHuman && ((!isPz && settings.autoSkill) || srMultiCloud || mbWant > 1 || focusActive);
+    const nonHumanPV = (!isPz && (settings.autoSkill || srMultiCloud || focusActive)) ? 5 : mbWant;
     const crunchLowClock = Boolean(useHuman && clocks && myMs <= 22000 && incMs < 2000);
     const midCrunch = Boolean(useHuman && clocks && myMs <= 35000 && incMs < 2000);
     const humanScrPV = (useHuman && myMs > 3500 && preset.critMissRate > 0) ? Math.min(3, maxPVForPreset) : 1;
@@ -290,13 +295,18 @@ function finalizeCloudHumanMove(fallbackObj, sentFEN, depth, duration) {
         }
         if (useHumanTiming) applyHumanTiming(decision.targetTotalMs);
     } else if (!isPuzzlePage() && !useHuman && chosenMove) {
+        const srCur = getSkillReductionProfile();
         let picked = null;
-        if (settings.autoSkill) {
+        if (srCur.skipMoveMod) {
+            picked = pv1 || null;
+        } else if (settings.autoSkill) {
             const evForYou = getEvalForYouFromPV(pv1, sentFEN);
             const autoElo = computeAutoSkillElo(evForYou);
             state._activeAutoSkillElo = autoElo;
             state._activeAutoSkillEval = evForYou;
             picked = pickAutoSkillMove(chosenMove, mpv, sentFEN, autoElo);
+        } else if (srCur.level > 50 && Object.keys(mpv).length > 1) {
+            picked = pickAutoSkillMove(chosenMove, mpv, sentFEN, Math.max(600, 1800 - srCur.eloDrop * 2));
         } else if ((settings.engineFocus && settings.engineFocus !== "balanced") || settings.playInsufficientDraw) {
             picked = pickFocusMove(chosenMove, mpv, sentFEN);
         } else {

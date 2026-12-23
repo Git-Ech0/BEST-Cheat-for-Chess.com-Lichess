@@ -9,7 +9,7 @@ const { isUiTargetHidden, isOverlayHidden } = require("../features/cosmetics-str
 const { OpeningRepertoire } = require("../chess/openings-repertoire.js");
 const { getTargetGradeDepth, GRADE_META, CUSTOM_GRADE_DEFS, isCustomGradeOn, getCustomGradeCount, gradeBadgeInnerHtml } = require("../visuals/grade-promo-visuals.js");
 const { resetGradeTally, getTallyAccText } = require("../visuals/pv-multibest.js");
-const { getLatestEvalForYou, getAutoSkillFatigueInfo, getAutoSkillRange, computeAutoSkillElo } = require("../analysis/human-gradient.js");
+const { getLatestEvalForYou, getAutoSkillFatigueInfo, getAutoSkillRange, computeAutoSkillElo, getSkillReductionProfile } = require("../analysis/human-gradient.js");
 const { getActiveModelTitle, formatMoveResult, formatLiveResult } = require("../analysis/dispatch.js");
 const { getChessComTempPuzzleSolution } = require("../puzzles/solution-reader.js");
 const { updateAutoQueueProgressUI } = require("../automation/auto-queue.js");
@@ -163,6 +163,12 @@ function syncAllUI() {
     setChk("chkHover",         settings.autoHover);
     setChk("chkHumanMode", settings.humanMode);
     setVal("selHumanPreset", settings.humanPreset || "master");
+    setVal("inpSkillReduction", settings.skillReduction ?? 50);
+    if (g("lblSkillReduction")) {
+        const sr = getSkillReductionProfile(settings.skillReduction);
+        const trLbl = t(sr.tierKey);
+        g("lblSkillReduction").textContent = `${(trLbl && trLbl !== sr.tierKey) ? trLbl : sr.label} (${sr.level}%)`;
+    }
     setChk("chkScrambleMode", settings.scrambleMode);
     setVal("inpScrambleSec", settings.scrambleThresholdSec ?? 13);
     setVal("inpScrambleMin", settings.scrambleMinDelay ?? 0.2);
@@ -389,6 +395,12 @@ function updateUI() {
                     if (state.ui.lblHumanNote.textContent !== hnTxt) state.ui.lblHumanNote.textContent = hnTxt;
                 }
             }
+        }
+        if (state.ui.lblSkillReduction) {
+            const sr = getSkillReductionProfile(settings.skillReduction);
+            const trLbl = t(sr.tierKey);
+            const srTxt = `${(trLbl && trLbl !== sr.tierKey) ? trLbl : sr.label} (${sr.level}%)`;
+            if (state.ui.lblSkillReduction.textContent !== srTxt) state.ui.lblSkillReduction.textContent = srTxt;
         }
         syncFoldBtn("scramble", Boolean(settings.scrambleMode));
         setDisp(state.ui.rowScrambleOpts, (settings.scrambleMode && !isFolded("scramble")) ? "flex" : "none");

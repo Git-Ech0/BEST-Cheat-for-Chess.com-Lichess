@@ -167,6 +167,17 @@
   "autoHover": "Pairar Peças",
   "humanMode": "Tempo Humano",
   "humanProfile": "Perfil Humano",
+  "skillReduction": "Redução de Nível",
+  "srOff": "Off (Puro)",
+  "srVeryLow": "Muito Baixo",
+  "srLow": "Baixo",
+  "srNormal": "Normal",
+  "srHigh": "Alto",
+  "srVeryHigh": "Muito Alto",
+  "srExtreme": "Extremo",
+  "srScaleLow": "0% Puro",
+  "srScaleMid": "50% Normal",
+  "srScaleHigh": "100% Extremo",
   "autoQueue": "Auto-Fila",
   "queueDelay": "Espera Fila (s)",
   "evalBar": "Barra de Avaliação",
@@ -773,6 +784,7 @@
     "streamerHideUiCfg": "Abre a janela de 2 abas para escolher quais elementos ocultar.",
     "moveAudio": "Lê a notação dos lances em voz alta usando a síntese de voz integrada do navegador.",
     "toggleSubpanel": "Recolher ou expandir as opções deste recurso sem desativá-lo.",
-    "mobileUnhideSpot": "Área invisível no canto superior direito para celular. Toque duas vezes para restaurar a UI oculta."
+    "mobileUnhideSpot": "Área invisível no canto superior direito para celular. Toque duas vezes para restaurar a UI oculta.",
+    "skillReduction": "Ajusta o quanto as modificações internas reduzem a força do motor e do Maia-3. 0% = lances puros, 50% = padrão atual, 51–100% = jogo progressivamente mais fraco até abaixo do piso de Elo do Maia-3/Stockfish."
   }
 }

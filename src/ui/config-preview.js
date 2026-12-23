@@ -67,7 +67,7 @@ const fmtValHtml = (v) => {
 
 const TAB_KEYS = {
     main: new Set([
-        "engineMode", "depth", "autoFallback", "humanMode", "humanPreset", "humanTimingMode",
+        "engineMode", "depth", "autoFallback", "humanMode", "humanPreset", "humanTimingMode", "skillReduction",
         "openingBook", "scrambleMode", "scrambleThresholdSec", "scrambleMinDelay", "scrambleMaxDelay",
         "scramblePremoveMode", "moveKeybind", "uiKeybind", "panelLayout", "compactMode", "streamerMousePreset",
         "moveAudio", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume",
@@ -708,6 +708,7 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                                 ${swRow("Piece Hovering", "autoHover", s)}
                                 ${swRow("Human Timing", "humanMode", s)}
                                 ${selRow("Human Profile", "humanPreset", s)}
+                                ${rngRow("Skill Reduction", "skillReduction", s, 0, 100, "%")}
                                 ${kvRow("Delay Window", "minDelay", `<span>${s.minDelay}s – ${s.maxDelay}s</span>`)}
                                 ${swRow("Scramble Mode", "scrambleMode", s)}
                                 ${numRow("Scramble Below (s)", "scrambleThresholdSec", s, "s")}

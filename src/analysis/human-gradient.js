@@ -635,6 +635,86 @@ function computeAutoSkillElo(evalForYou = 0) {
     return Math.round(Math.min(maxE, Math.max(minE, minE + (maxE - minE) * shaped)));
 }
 
+function getSkillReductionProfile(rawVal) {
+    const raw = rawVal !== undefined && rawVal !== null ? Number(rawVal) : Number(settings.skillReduction);
+    const level = Number.isFinite(raw) ? Math.max(0, Math.min(100, Math.round(raw))) : 50;
+    if (level <= 0) {
+        return {
+            level: 0, tierKey: "srOff", label: "Off (Pure)",
+            modScale: 0, extraLossCp: 0, eloDrop: 0, depthDrop: 0,
+            maiaTempBoost: 0, maiaBadBias: 0, skipMoveMod: true
+        };
+    }
+    if (level <= 50) {
+        const t = level / 50;
+        const tierKey = level <= 24 ? "srVeryLow" : (level <= 44 ? "srLow" : "srNormal");
+        const label = level <= 24 ? "Very Low" : (level <= 44 ? "Low" : "Normal");
+        return {
+            level, tierKey, label,
+            modScale: t, extraLossCp: 0, eloDrop: 0, depthDrop: 0,
+            maiaTempBoost: 0, maiaBadBias: 0, skipMoveMod: false
+        };
+    }
+    const u = (level - 50) / 50;
+    const tierKey = level <= 55 ? "srNormal" : (level <= 79 ? "srHigh" : (level <= 99 ? "srVeryHigh" : "srExtreme"));
+    const label = level <= 55 ? "Normal" : (level <= 79 ? "High" : (level <= 99 ? "Very High" : "Extreme"));
+    return {
+        level, tierKey, label,
+        modScale: 1 + u * 2.2,
+        extraLossCp: Math.round(u * 260),
+        eloDrop: Math.round(u * 450),
+        depthDrop: Math.round(u * 5),
+        maiaTempBoost: u * 1.65,
+        maiaBadBias: u,
+        skipMoveMod: false
+    };
+}
+
+function applySkillReductionToPreset(basePreset, sr = getSkillReductionProfile()) {
+    if (!basePreset || sr.level === 50) return basePreset;
+    if (sr.skipMoveMod) {
+        return {
+            ...basePreset,
+            targetTop1: 1.0,
+            targetAcpl: 0,
+            temp: 1,
+            critMissRate: 0,
+            maxCritLoss: 0,
+            baseBudget: 0,
+            minEvenFloor: 0,
+            minDepthAdj: 0
+        };
+    }
+    if (sr.level < 50) {
+        const s = sr.modScale;
+        return {
+            ...basePreset,
+            targetTop1: Math.min(0.99, basePreset.targetTop1 + (1 - basePreset.targetTop1) * (1 - s) * 0.85),
+            targetAcpl: Math.max(1, Math.round((basePreset.targetAcpl || 15) * Math.max(0.15, s))),
+            temp: Math.max(2, (basePreset.temp || 12) * Math.max(0.25, s)),
+            critMissRate: Math.max(0, (basePreset.critMissRate || 0) * s),
+            maxCritLoss: Math.max(0, Math.round((basePreset.maxCritLoss || 0) * (0.4 + 0.6 * s))),
+            baseBudget: Math.max(0, Math.round((basePreset.baseBudget || 0) * s)),
+            minEvenFloor: Math.round((basePreset.minEvenFloor || -65) * (0.35 + 0.65 * s)),
+            minDepthAdj: Math.round((basePreset.minDepthAdj || 0) * s)
+        };
+    }
+    const u = (sr.level - 50) / 50;
+    const s = sr.modScale;
+    return {
+        ...basePreset,
+        targetTop1: Math.max(0.03, (basePreset.targetTop1 || 0.4) * Math.max(0.18, 1 - u * 0.82)),
+        targetAcpl: Math.min(380, Math.round((basePreset.targetAcpl || 15) * s + sr.extraLossCp * 0.45)),
+        temp: Math.min(160, (basePreset.temp || 12) * (1 + u * 2.4)),
+        critMissRate: Math.min(0.96, (basePreset.critMissRate || 0.08) + u * (0.92 - (basePreset.critMissRate || 0.08))),
+        maxCritLoss: Math.min(900, Math.round((basePreset.maxCritLoss || 60) * (1 + u * 1.4) + sr.extraLossCp)),
+        baseBudget: Math.min(850, Math.round((basePreset.baseBudget || 30) * s + sr.extraLossCp)),
+        minEvenFloor: Math.max(-950, Math.round((basePreset.minEvenFloor || -65) - sr.extraLossCp * 1.8)),
+        minDepthAdj: Math.max(-12, (basePreset.minDepthAdj || 0) - sr.depthDrop),
+        maxHumanDepth: Math.max(1, (basePreset.maxHumanDepth || 18) - sr.depthDrop)
+    };
+}
+
 function eloToHumanPreset(elo) {
     const e = Math.min(3190, Math.max(600, Number(elo) || 1500));
     const anchors = [
@@ -678,10 +758,13 @@ function eloToHumanPreset(elo) {
 function pickAutoSkillMove(bestMove, mpv, fen, targetElo) {
     const pv1 = mpv?.[1];
     if (!pv1 || !pv1.move) return { move: bestMove };
-    if (targetElo >= 2850) return pv1;
-    if (pv1.type === "mate" && pv1.rawVal > 0 && (pv1.rawVal === 1 || (pv1.rawVal === 2 && targetElo >= 900))) return pv1;
+    const sr = getSkillReductionProfile();
+    if (sr.skipMoveMod) return pv1;
+    const effElo = Math.max(150, (Number(targetElo) || 1500) - sr.eloDrop);
+    if (sr.level <= 50 && effElo >= 2850) return pv1;
+    if (pv1.type === "mate" && pv1.rawVal > 0 && sr.level < 80 && (pv1.rawVal === 1 || (pv1.rawVal === 2 && effElo >= 900))) return pv1;
 
-    const p = eloToHumanPreset(targetElo);
+    const p = applySkillReductionToPreset(eloToHumanPreset(Math.max(600, effElo)), sr);
     const side = (fen?.split(" ")[1] || "w");
     const b64 = fenToBoard64(fen);
     const cands = [1, 2, 3, 4, 5].map(i => mpv?.[i]).filter(x =>
@@ -1401,6 +1484,7 @@ function computeHumanGradientDecision(bestMove, mpv, fen, clocks, opts = {}) {
     }
     const depthOk = (p) => p && p.move && Math.abs((p.depth || 0) - (pv1?.depth || 0)) <= 2;
 
+    const sr = getSkillReductionProfile();
     let activePresetName = settings.humanPreset || "master";
     let preset = HUMAN_PRESETS[activePresetName] || HUMAN_PRESETS.master;
     const suspWeightMap = { beginner: 1.50, novice: 1.40, casual: 1.30, intermediate: 1.22, club: 1.15, expert: 0.95, master: 0.65, tal: 0.55, hikaru: 0.38, gm: 0.22, stealth: 0.10 };
@@ -1410,18 +1494,20 @@ function computeHumanGradientDecision(bestMove, mpv, fen, clocks, opts = {}) {
         const autoElo = computeAutoSkillElo(evForYou);
         state._activeAutoSkillElo = autoElo;
         state._activeAutoSkillEval = evForYou;
-        const dyn = eloToHumanPreset(autoElo);
+        const dyn = eloToHumanPreset(Math.max(600, autoElo - sr.eloDrop));
         preset = dyn;
         activePresetName = dyn.name;
         suspWeight = dyn.suspWeight;
     }
-    const isHighTier = (activePresetName === "hikaru" || activePresetName === "gm" || activePresetName === "stealth");
-    const isLowTier = (activePresetName === "beginner" || activePresetName === "novice" || activePresetName === "casual" || activePresetName === "intermediate");
-    const isHikaru = (activePresetName === "hikaru");
+    preset = applySkillReductionToPreset(preset, sr);
+    suspWeight = suspWeight * Math.min(2.2, sr.modScale);
+    const isHighTier = sr.level <= 55 && (activePresetName === "hikaru" || activePresetName === "gm" || activePresetName === "stealth");
+    const isLowTier = sr.level >= 75 || (activePresetName === "beginner" || activePresetName === "novice" || activePresetName === "casual" || activePresetName === "intermediate");
+    const isHikaru = (activePresetName === "hikaru" && sr.level <= 55);
     const isImmediateMate = Boolean(
-        pv1 && (
-            isCheckmateMove(fen, pv1.move) ||
-            (pv1.type === "mate" && pv1.rawVal > 0 && (
+        sr.level < 95 && pv1 && (
+            (isCheckmateMove(fen, pv1.move) && sr.level < 90) ||
+            (pv1.type === "mate" && pv1.rawVal > 0 && sr.level < 80 && (
                 pv1.rawVal === 1 ||
                 (pv1.rawVal === 2 && activePresetName !== "beginner" && activePresetName !== "novice")
             ))
@@ -1540,7 +1626,7 @@ function computeHumanGradientDecision(bestMove, mpv, fen, clocks, opts = {}) {
         return (seeCapture(nb, trIdx * 8 + tf, side !== "w") - (feat.capVal || 0)) >= 6;
     };
 
-    if (pickMove && pv1 && pv2 && legalCount > 2 && !isImmediateMate && myMs > 3500) {
+    if (pickMove && !sr.skipMoveMod && pv1 && pv2 && legalCount > 2 && !isImmediateMate && myMs > 3500) {
         const cp = pv1.cpMover;
         let pickedCritMiss = false;
 
@@ -1562,30 +1648,33 @@ function computeHumanGradientDecision(bestMove, mpv, fen, clocks, opts = {}) {
         const acplBoost = acplDeficit > 4 ? Math.min(0.24, acplDeficit / 85) : (acplSurplus > 10 ? -Math.min(0.18, acplSurplus / 100) : 0);
         if (!pickedCritMiss && gap12Live >= 40 && !pv1Feat.isRecapture && !isFreeBigPiece && !skipCritMissInOpening && preset.critMissRate > 0) {
             let safeFloor, maxLoss, missChance;
+            const maxLossCap = Math.min(900, 320 + sr.extraLossCp);
+            const missCap = Math.min(0.96, 0.84 + (sr.level > 50 ? 0.12 : 0));
             if (cp >= 140) {
-                safeFloor = isHighTier ? Math.max(95, cp - preset.maxCritLoss) : (cp >= 250 ? 60 : Math.max(15, cp - preset.maxCritLoss));
-                maxLoss = Math.min(320, isHighTier ? preset.maxCritLoss : (isUncertain ? (preset.maxCritLoss + 70) : (preset.maxCritLoss + 35)));
-                missChance = isHotMomentum ? preset.critMissRate * 0.72 : Math.min(isLowTier ? 0.78 : 0.65, preset.critMissRate + (isHighTier ? 0.02 : 0.10));
+                safeFloor = sr.level >= 75 ? Math.max(-650, cp - preset.maxCritLoss) : (isHighTier ? Math.max(95, cp - preset.maxCritLoss) : (cp >= 250 ? 60 : Math.max(15, cp - preset.maxCritLoss)));
+                maxLoss = Math.min(maxLossCap, isHighTier ? preset.maxCritLoss : (isUncertain ? (preset.maxCritLoss + 70) : (preset.maxCritLoss + 35)));
+                missChance = isHotMomentum ? preset.critMissRate * 0.72 : Math.min(missCap, preset.critMissRate + (isHighTier ? 0.02 : 0.10));
             } else if (cp <= -100) {
                 safeFloor = cp - preset.maxCritLoss;
-                maxLoss = Math.min(320, preset.maxCritLoss);
-                missChance = Math.min(0.75, preset.critMissRate + (isHighTier ? 0.03 : 0.08));
+                maxLoss = Math.min(maxLossCap, preset.maxCritLoss);
+                missChance = Math.min(missCap, preset.critMissRate + (isHighTier ? 0.03 : 0.08));
             } else {
-                safeFloor = isHighTier ? preset.minEvenFloor : Math.max(-280, preset.minEvenFloor);
-                maxLoss = Math.min(320, isHighTier ? preset.maxCritLoss : (isUncertain ? (preset.maxCritLoss + 55) : preset.maxCritLoss));
+                safeFloor = sr.level >= 75 ? preset.minEvenFloor : (isHighTier ? preset.minEvenFloor : Math.max(-280, preset.minEvenFloor));
+                maxLoss = Math.min(maxLossCap, isHighTier ? preset.maxCritLoss : (isUncertain ? (preset.maxCritLoss + 55) : preset.maxCritLoss));
                 missChance = (isUncertain && !isHighTier)
-                    ? Math.min(isLowTier ? 0.80 : 0.68, preset.critMissRate + 0.14)
+                    ? Math.min(missCap, preset.critMissRate + 0.14)
                     : (isHotMomentum ? preset.critMissRate * 0.68 : preset.critMissRate);
             }
-            if (landscape.sharpness >= 0.55 && !isHighTier) missChance = Math.min(isLowTier ? 0.82 : 0.72, missChance + 0.06);
-            if (panic >= 0.74) missChance *= 0.65;
-            missChance = Math.max(0.01, Math.min(0.84, missChance + acplBoost));
+            if (landscape.sharpness >= 0.55 && !isHighTier) missChance = Math.min(missCap, missChance + 0.06);
+            if (panic >= 0.74 && sr.level < 80) missChance *= 0.65;
+            missChance = Math.max(0.0, Math.min(missCap, missChance + acplBoost));
 
+            const allowQueenDrop = sr.level >= 80;
             const critAlts = [pv2, pv3, pv4, pv5, pv6, pv7]
                 .map((p, i) => ({ p, rank: i + 2 }))
                 .filter(x => depthOk(x.p))
                 .map(x => ({ p: x.p, ...scoreHumanIntent(x.p, x.rank, cp), loss: pv1.cpMover - x.p.cpMover }))
-                .filter(x => x.loss >= 35 && x.loss <= maxLoss && x.p.cpMover >= safeFloor && !hangsQueenMove(x.p.move, x.feat) && x.feat.score >= (isLowTier ? -30 : -16) && !(cp >= -60 && x.feat.repCount >= 1));
+                .filter(x => x.loss >= 35 && x.loss <= maxLoss && x.p.cpMover >= safeFloor && (allowQueenDrop || !hangsQueenMove(x.p.move, x.feat)) && x.feat.score >= (sr.level >= 75 ? -80 : (isLowTier ? -30 : -16)) && !(cp >= -60 && x.feat.repCount >= 1));
 
             if (critAlts.length > 0 && Math.random() < missChance) {
                 critAlts.sort((a, b) => b.h - a.h);
@@ -1627,7 +1716,7 @@ function computeHumanGradientDecision(bestMove, mpv, fen, clocks, opts = {}) {
             if (cp >= -90 && cands.some(c => c.feat.repCount < 2 && c.p.cpMover >= -90)) {
                 cands = cands.filter(c => c.feat.repCount < 2);
             }
-            if (!hangsQueenMove(pv1.move, pv1Feat) && cands.some(c => !hangsQueenMove(c.p.move, c.feat))) {
+            if (sr.level < 80 && !hangsQueenMove(pv1.move, pv1Feat) && cands.some(c => !hangsQueenMove(c.p.move, c.feat))) {
                 cands = cands.filter(c => !hangsQueenMove(c.p.move, c.feat));
             }
 
@@ -1721,23 +1810,35 @@ function avoidUnnecessaryRepetition(bestMove, mpv, fen) {
     return pv1;
 }
 
-function pickMaiaCandidate(cands, temp, topP = 0.95) {
+function pickMaiaCandidate(cands, temp, topP = 0.95, skillReductionVal = null) {
     if (!Array.isArray(cands) || !cands.length) return null;
     const sorted = cands.slice().sort((a, b) => (b?.probability || 0) - (a?.probability || 0));
-    if (!temp || temp <= 0.05) return sorted[0];
+    const sr = skillReductionVal === null ? { level: 50, skipMoveMod: false, maiaTempBoost: 0, maiaBadBias: 0 } : getSkillReductionProfile(skillReductionVal);
+    if (sr.skipMoveMod) return sorted[0];
+    const effTemp = (Number(temp) || 0) + sr.maiaTempBoost;
+    if ((!effTemp || effTemp <= 0.05) && sr.maiaBadBias <= 0) return sorted[0];
+    const baseTopP = (typeof topP === "number" && topP > 0 && topP < 1.0) ? topP : 1.0;
+    const effTopP = sr.maiaBadBias > 0 ? Math.min(1.0, baseTopP + (1.0 - baseTopP) * sr.maiaBadBias) : baseTopP;
     let pool = sorted;
-    if (typeof topP === "number" && topP > 0 && topP < 1.0) {
+    if (effTopP < 1.0) {
         let acc = 0;
         pool = [];
         for (const c of sorted) {
             pool.push(c);
             acc += (c.probability || 0);
-            if (acc >= topP) break;
+            if (acc >= effTopP) break;
         }
     }
     if (!pool.length) pool = cands;
-    const invT = 1 / Math.max(0.05, temp);
-    const weights = pool.map(c => Math.pow(Math.max(1e-7, c.probability || 0), invT));
+    const invT = 1 / Math.max(0.05, effTemp);
+    const maxRank = Math.max(1, pool.length - 1);
+    const weights = pool.map((c, idx) => {
+        const baseW = Math.pow(Math.max(1e-7, c.probability || 0), invT);
+        if (sr.maiaBadBias <= 0) return baseW;
+        // Shift weight toward lower-ranked candidates so Skill Reduction > 50% can drop Maia-3 well below Elo 600.
+        const rankTilt = 1 + sr.maiaBadBias * 3.0 * (idx / maxRank);
+        return baseW * rankTilt;
+    });
     const sum = weights.reduce((a, b) => a + b, 0) || 1;
     let r = Math.random() * sum;
     for (let i = 0; i < pool.length; i++) {
@@ -1762,6 +1863,8 @@ Object.assign(exports, {
     getLatestEvalForYou,
     getEvalForYouFromPV,
     computeAutoSkillElo,
+    getSkillReductionProfile,
+    applySkillReductionToPreset,
     eloToHumanPreset,
     pickAutoSkillMove,
     computeNarrativeAffect,

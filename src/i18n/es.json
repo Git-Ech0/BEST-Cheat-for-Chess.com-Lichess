@@ -167,6 +167,17 @@
   "autoHover": "Flotar Piezas",
   "humanMode": "Ritmo Humano",
   "humanProfile": "Perfil Humano",
+  "skillReduction": "Reducción de Nivel",
+  "srOff": "Off (Puro)",
+  "srVeryLow": "Muy Bajo",
+  "srLow": "Bajo",
+  "srNormal": "Normal",
+  "srHigh": "Alto",
+  "srVeryHigh": "Muy Alto",
+  "srExtreme": "Extremo",
+  "srScaleLow": "0% Puro",
+  "srScaleMid": "50% Normal",
+  "srScaleHigh": "100% Extremo",
   "autoQueue": "Auto-Cola",
   "queueDelay": "Espera Cola (s)",
   "evalBar": "Barra de Evaluación",
@@ -773,6 +784,7 @@
     "streamerHideUiCfg": "Abre el diálogo de 2 pestañas para elegir qué elementos ocultar.",
     "moveAudio": "Lee la notación de jugadas en voz alta usando el sintetizador de voz integrado del navegador.",
     "toggleSubpanel": "Contraer o expandir las opciones de esta función sin desactivarla.",
-    "mobileUnhideSpot": "Zona táctil invisible en la esquina superior derecha para móviles. Toca dos veces para restaurar la UI oculta."
+    "mobileUnhideSpot": "Zona táctil invisible en la esquina superior derecha para móviles. Toca dos veces para restaurar la UI oculta.",
+    "skillReduction": "Ajusta cuánto reducen las modificaciones internas la fuerza del motor y Maia-3. 0% = jugadas puras, 50% = valor base actual, 51–100% = juego progresivamente más débil incluso por debajo del mínimo de Maia-3/Stockfish."
   }
 }

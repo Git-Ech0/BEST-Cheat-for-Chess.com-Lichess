@@ -167,6 +167,17 @@
   "autoHover": "Taş Havada Tutma",
   "humanMode": "İnsan Zamanlaması",
   "humanProfile": "İnsan Profili",
+  "skillReduction": "Güç Azaltma",
+  "srOff": "Kapalı (Saf)",
+  "srVeryLow": "Çok Düşük",
+  "srLow": "Düşük",
+  "srNormal": "Normal",
+  "srHigh": "Yüksek",
+  "srVeryHigh": "Çok Yüksek",
+  "srExtreme": "Aşırı",
+  "srScaleLow": "%0 Saf",
+  "srScaleMid": "%50 Normal",
+  "srScaleHigh": "%100 Aşırı",
   "autoQueue": "Oto-Sıra",
   "queueDelay": "Sıra Bekleme (sn)",
   "evalBar": "Değerlendirme Çubuğu",
@@ -773,6 +784,7 @@
     "streamerHideUiCfg": "Gizlenecek öğeleri seçmek için 2 sekmeli pencereyi açar.",
     "moveAudio": "Tarayıcınızın yerleşik metinden sese motoruyla hamle notasyonunu sesli okur (kurulum gerektirmez).",
     "toggleSubpanel": "Bu özelliği kapatmadan seçeneklerini daraltın veya genişletin.",
-    "mobileUnhideSpot": "Mobil cihazlar için sağ üst köşede görünmez alan. Gizli arayüzü geri getirmek için çift dokunun."
+    "mobileUnhideSpot": "Mobil cihazlar için sağ üst köşede görünmez alan. Gizli arayüzü geri getirmek için çift dokunun.",
+    "skillReduction": "İç hamle değişikliklerinin motor ve Maia-3 gücünü ne kadar düşüreceğini ayarlar. %0 = saf hamleler, %50 = mevcut varsayılan, %51–100 = Maia-3/Stockfish alt sınırının bile altına inen çok daha zayıf oyun."
   }
 }

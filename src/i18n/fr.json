@@ -167,6 +167,17 @@
   "autoHover": "Survol de Pièces",
   "humanMode": "Timing Humain",
   "humanProfile": "Profil Humain",
+  "skillReduction": "Réduction de Niveau",
+  "srOff": "Off (Pur)",
+  "srVeryLow": "Très Bas",
+  "srLow": "Bas",
+  "srNormal": "Normal",
+  "srHigh": "Élevé",
+  "srVeryHigh": "Très Élevé",
+  "srExtreme": "Extrême",
+  "srScaleLow": "0% Pur",
+  "srScaleMid": "50% Normal",
+  "srScaleHigh": "100% Extrême",
   "autoQueue": "File Auto",
   "queueDelay": "Délai File (s)",
   "evalBar": "Barre d'Éval",
@@ -773,6 +784,7 @@
     "streamerHideUiCfg": "Ouvre la fenêtre à 2 onglets pour choisir les éléments à masquer.",
     "moveAudio": "Lit la notation des coups à voix haute via la synthèse vocale intégrée du navigateur.",
     "toggleSubpanel": "Réduire ou déplier les options de cette fonctionnalité sans la désactiver.",
-    "mobileUnhideSpot": "Zone tactile invisible en haut à droite sur mobile. Touchez deux fois pour réafficher l'interface masquée."
+    "mobileUnhideSpot": "Zone tactile invisible en haut à droite sur mobile. Touchez deux fois pour réafficher l'interface masquée.",
+    "skillReduction": "Règle l'intensité de la réduction interne de force du moteur et de Maia-3. 0% = coups purs, 50% = base actuelle, 51–100% = jeu progressivement plus faible même sous le plancher Elo de Maia-3/Stockfish."
   }
 }

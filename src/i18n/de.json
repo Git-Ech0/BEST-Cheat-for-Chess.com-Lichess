@@ -167,6 +167,17 @@
   "autoHover": "Figuren-Schweben",
   "humanMode": "Menschliches Timing",
   "humanProfile": "Human-Profil",
+  "skillReduction": "Stärke-Reduzierung",
+  "srOff": "Aus (Pur)",
+  "srVeryLow": "Sehr niedrig",
+  "srLow": "Niedrig",
+  "srNormal": "Normal",
+  "srHigh": "Hoch",
+  "srVeryHigh": "Sehr hoch",
+  "srExtreme": "Extrem",
+  "srScaleLow": "0% Pur",
+  "srScaleMid": "50% Normal",
+  "srScaleHigh": "100% Extrem",
   "autoQueue": "Auto-Suche",
   "queueDelay": "Suche-Pause (s)",
   "evalBar": "Bewertungsbalken",
@@ -773,6 +784,7 @@
     "streamerHideUiCfg": "Öffnet das 2-Tab-Fenster zum Auswählen ausgeblendeter Elemente.",
     "moveAudio": "Liest Zugnotation über die integrierte Sprachausgabe deines Browsers vor (ohne Einrichtung).",
     "toggleSubpanel": "Optionen dieser Funktion ein- oder ausklappen, ohne sie auszuschalten.",
-    "mobileUnhideSpot": "Unsichtbare Touch-Fläche oben rechts für Mobilgeräte. Doppeltippen, um die versteckte UI wieder anzuzeigen."
+    "mobileUnhideSpot": "Unsichtbare Touch-Fläche oben rechts für Mobilgeräte. Doppeltippen, um die versteckte UI wieder anzuzeigen.",
+    "skillReduction": "Skaliert, wie stark interne Zuganpassungen die Stärke von Engine und Maia-3 reduzieren. 0% = reine Engine-Züge, 50% = aktueller Standard, 51–100% = deutlich schwächeres Spiel bis unter die Elo-Untergrenzen von Maia-3/Stockfish."
   }
 }

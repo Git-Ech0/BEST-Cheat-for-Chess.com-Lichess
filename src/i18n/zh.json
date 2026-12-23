@@ -167,6 +167,17 @@
   "autoHover": "悬停棋子",
   "humanMode": "拟人计时",
   "humanProfile": "拟人水平",
+  "skillReduction": "棋力削弱",
+  "srOff": "关闭 (纯引擎)",
+  "srVeryLow": "极低",
+  "srLow": "低",
+  "srNormal": "正常",
+  "srHigh": "高",
+  "srVeryHigh": "极高",
+  "srExtreme": "极限",
+  "srScaleLow": "0% 纯净",
+  "srScaleMid": "50% 正常",
+  "srScaleHigh": "100% 极限",
   "autoQueue": "自动匹配",
   "queueDelay": "匹配延迟 (秒)",
   "evalBar": "评估条",
@@ -773,6 +784,7 @@
     "streamerHideUiCfg": "打开双标签隐藏界面窗口，选择隐藏项目。",
     "moveAudio": "使用浏览器内置语音合成引擎朗读着法记号（无需额外配置）。",
     "toggleSubpanel": "在不关闭此功能的情况下折叠或展开其选项。",
-    "mobileUnhideSpot": "移动端右上角隐形触控区，双击即可恢复已隐藏的界面。"
+    "mobileUnhideSpot": "移动端右上角隐形触控区，双击即可恢复已隐藏的界面。",
+    "skillReduction": "调节内部走法修改对引擎和 Maia-3 棋力的削弱程度。0% = 纯引擎走法，50% = 当前默认基准，51–100% = 进一步大幅降级，甚至低于 Maia-3/Stockfish 最低 Elo 限制。"
   }
 }
