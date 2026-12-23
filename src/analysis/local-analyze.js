@@ -548,7 +548,11 @@ function handleLocalMessage(e) {
                     const ab = (buf instanceof Uint8Array)
                         ? ((buf.byteOffset === 0 && buf.byteLength === buf.buffer.byteLength) ? buf.buffer : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength))
                         : buf;
-                    worker.postMessage({ type: "gm_fetch_res", id: d.id, ok: true, status, buffer: ab }, [ab]);
+                    try {
+                        worker.postMessage({ type: "gm_fetch_res", id: d.id, ok: true, status, buffer: ab }, [ab]);
+                    } catch (_) {
+                        worker.postMessage({ type: "gm_fetch_res", id: d.id, ok: true, status, buffer: ab });
+                    }
                 } catch (postErr) {
                     try { worker.postMessage({ type: "gm_fetch_res", id: d.id, ok: false, error: postErr?.message || "Worker transfer failed" }); } catch (_) {}
                 }

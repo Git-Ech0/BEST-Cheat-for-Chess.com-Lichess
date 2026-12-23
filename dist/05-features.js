@@ -3167,8 +3167,14 @@
                 if (g("musicVolRange")) g("musicVolRange").oninput = (e) => this.setVolume((parseFloat(e.target.value) || 0) / 100);
                 if (g("musicSeek")) {
                     const sk = g("musicSeek");
+                    const endSeek = () => { this._seeking = false; };
                     sk.onmousedown = () => { this._seeking = true; };
                     sk.ontouchstart = () => { this._seeking = true; };
+                    sk.onmouseup = endSeek;
+                    sk.ontouchend = endSeek;
+                    sk.ontouchcancel = endSeek;
+                    sk.onpointerup = endSeek;
+                    sk.onpointercancel = endSeek;
                     sk.oninput = (e) => {
                         const curEl = g("musicCurTime");
                         if (curEl) curEl.textContent = this.fmtTime(parseFloat(e.target.value) || 0);
@@ -5128,7 +5134,11 @@
                     if (this._curveUpFn) window.removeEventListener("mouseup", this._curveUpFn, true);
                     let curveDragging = false;
                     curve.onmousedown = (e) => { curveDragging = true; jumpFromClientX(e.clientX); };
-                    const onCurveMove = (e) => { if (curveDragging) jumpFromClientX(e.clientX); };
+                    const onCurveMove = (e) => {
+                        if (!curveDragging) return;
+                        if (e.buttons === 0) { curveDragging = false; return; }
+                        jumpFromClientX(e.clientX);
+                    };
                     const onCurveUp = () => { curveDragging = false; };
                     onCurveMove._sfOwn = true;
                     onCurveUp._sfOwn = true;

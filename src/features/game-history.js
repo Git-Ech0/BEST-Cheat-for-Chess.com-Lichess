@@ -1925,7 +1925,11 @@ const GameHistory = {
             if (this._curveUpFn) window.removeEventListener("mouseup", this._curveUpFn, true);
             let curveDragging = false;
             curve.onmousedown = (e) => { curveDragging = true; jumpFromClientX(e.clientX); };
-            const onCurveMove = (e) => { if (curveDragging) jumpFromClientX(e.clientX); };
+            const onCurveMove = (e) => {
+                if (!curveDragging) return;
+                if (e.buttons === 0) { curveDragging = false; return; }
+                jumpFromClientX(e.clientX);
+            };
             const onCurveUp = () => { curveDragging = false; };
             onCurveMove._sfOwn = true;
             onCurveUp._sfOwn = true;

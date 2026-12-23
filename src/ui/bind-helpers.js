@@ -41,6 +41,7 @@ const bindUnifiedDrag = (el, onStart, onDrag, onEnd) => {
         const cnEv = isTouch ? "touchcancel" : null;
         const moveFn = (mv) => {
             if (!mv.isTrusted || mv._sfSim) return;
+            if (!isTouch && mv.buttons === 0) { endFn(mv); return; }
             if (isTouch && mv.cancelable) mv.preventDefault();
             onDrag(mv, getEvtXY(mv));
         };

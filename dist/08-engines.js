@@ -4678,7 +4678,11 @@
                             : null;
                         w._ortWasmBytes = null;
                         if (wasmCopy) {
-                            w.postMessage({ type: "init", variant: targetModel.maiaVariant || "5m", ortWasm: wasmCopy }, [wasmCopy]);
+                            try {
+                                w.postMessage({ type: "init", variant: targetModel.maiaVariant || "5m", ortWasm: wasmCopy }, [wasmCopy]);
+                            } catch (_) {
+                                w.postMessage({ type: "init", variant: targetModel.maiaVariant || "5m", ortWasm: wasmCopy });
+                            }
                         } else {
                             w.postMessage({ type: "init", variant: targetModel.maiaVariant || "5m" });
                         }

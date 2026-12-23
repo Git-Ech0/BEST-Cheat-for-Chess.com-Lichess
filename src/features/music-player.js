@@ -1934,8 +1934,14 @@ const MusicPlayer = {
         if (g("musicVolRange")) g("musicVolRange").oninput = (e) => this.setVolume((parseFloat(e.target.value) || 0) / 100);
         if (g("musicSeek")) {
             const sk = g("musicSeek");
+            const endSeek = () => { this._seeking = false; };
             sk.onmousedown = () => { this._seeking = true; };
             sk.ontouchstart = () => { this._seeking = true; };
+            sk.onmouseup = endSeek;
+            sk.ontouchend = endSeek;
+            sk.ontouchcancel = endSeek;
+            sk.onpointerup = endSeek;
+            sk.onpointercancel = endSeek;
             sk.oninput = (e) => {
                 const curEl = g("musicCurTime");
                 if (curEl) curEl.textContent = this.fmtTime(parseFloat(e.target.value) || 0);
