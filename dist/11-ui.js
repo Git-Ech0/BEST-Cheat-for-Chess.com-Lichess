@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.0.1 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v18.0.2 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -50,7 +50,7 @@
     background: transparent;
 }
 
-#enginePanel, #modal, #localModal, #gradeVariantsModal, #musicModal, #historyModal, #replayModal, #studioModal, #hideItemsModal, #openingsModal, #configPreviewModal, #discordToast {
+#enginePanel, #modal, #localModal, #gradeVariantsModal, #musicModal, #historyModal, #replayModal, #studioModal, #hideItemsModal, #hideUiConfirmModal, #openingsModal, #configPreviewModal, #discordToast {
 
 
     --bot-bg: {{THEME_BG}};
@@ -784,6 +784,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 #musicModal { width: min(456px, calc(100vw - 16px)); }
 #studioModal { width: min(540px, calc(100vw - 16px)); max-height: 90vh; max-height: 90dvh; }
 #hideItemsModal { width: min(460px, calc(100vw - 16px)); max-height: 86vh; max-height: 86dvh; }
+#hideUiConfirmModal { width: min(420px, calc(100vw - 16px)); }
+#hideUiConfirmModalOv { z-index: 10007; background: rgba(0, 0, 0, 0.56) !important; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
 #configPreviewModal { width: min(1160px, calc(100vw - 24px)); height: min(860px, calc(100dvh - 24px)); max-height: calc(100dvh - 24px); }
 #configPreviewModalOv { z-index: 10006; background: rgba(0,0,0,0.62) !important; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
 .cpv-header { gap: 10px; padding: 10px 14px; }
@@ -2101,7 +2103,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         height: 100vh;
         height: 100dvh;
     }
-    .modal-window, #modal.modal-two-col, #localModal, #advUiModal, #studioModal, #openingsModal, #hideItemsModal, #gradeVariantsModal, #historyModal, #musicModal, #configPreviewModal {
+    .modal-window, #modal.modal-two-col, #localModal, #advUiModal, #studioModal, #openingsModal, #hideItemsModal, #hideUiConfirmModal, #gradeVariantsModal, #historyModal, #musicModal, #configPreviewModal {
         width: min(460px, calc(100vw - 16px)) !important;
         max-height: 90dvh !important;
     }
@@ -3214,6 +3216,30 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             </div>
         </div>
 
+        <!-- One-Time Hide Main UI Confirmation Modal -->
+        <div id="hideUiConfirmModalOv" class="modal-overlay" style="z-index:10007;">
+            <div id="hideUiConfirmModal" class="modal-window">
+                <div class="modal-header">
+                    <h3 data-i18n="hideConfirmTitle">Before You Hide the UI</h3>
+                    <button type="button" id="hideUiConfirmClose" class="modal-close-btn" data-i18n-title="close" title="Close">×</button>
+                </div>
+                <div class="modal-body" style="gap:9px;">
+                    <div data-i18n="hideConfirmDesc" style="font-size:11.5px; color:var(--bot-t); line-height:1.45;">Set a backup shortcut to show or hide the UI before continuing. Alt+H can fail on some systems, so a custom shortcut is required — Alt+H will still work too.</div>
+                    <div class="vis-card" style="padding:8px 10px;">
+                        <div class="row">
+                            <label data-i18n="hideConfirmKeyLbl" style="font-size:11.5px; font-weight:600;">New Shortcut</label>
+                            <button type="button" id="btnHideConfirmKey" style="min-width:118px; height:28px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.16); font-size:11.5px;" data-i18n="hideConfirmSetBtn">Click to set...</button>
+                        </div>
+                        <div id="lblHideConfirmStatus" data-i18n="hideConfirmHint" style="font-size:10.5px; color:var(--bot-t-sec); line-height:1.35;">Click the button above and press a key or combo other than Alt+H.</div>
+                    </div>
+                    <div style="display:flex; gap:8px;">
+                        <button type="button" id="btnHideConfirmCancel" class="btn-action-secondary" style="flex:1; height:32px;" data-i18n="hideConfirmCancel">Cancel</button>
+                        <button type="button" id="btnHideConfirmOk" class="btn-action-primary" style="flex:1.4; height:32px;" data-i18n="hideConfirmOk" disabled>Confirm &amp; Hide UI</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- Openings Repertoire & Player Book Popup Modal -->
         <div id="openingsModalOv" class="modal-overlay">
             <div id="openingsModal" class="modal-window">
@@ -3926,7 +3952,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 Object.keys(themeVars).forEach(k => host.style.setProperty(k, themeVars[k]));
             }
 
-            const modals = [state.ui.panel, state.ui.modal, state.ui.localModal, state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal, state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.openingsModal, state.ui.configPreviewModal];
+            const modals = [state.ui.panel, state.ui.modal, state.ui.localModal, state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal, state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.hideUiConfirmModal, state.ui.openingsModal, state.ui.configPreviewModal];
 
 
             modals.forEach(m => {
@@ -3960,7 +3986,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const targets = [
                 state.ui.panel, state.ui.modal, state.ui.localModal,
                 state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal,
-                state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.openingsModal,
+                state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.hideUiConfirmModal, state.ui.openingsModal,
                 state.ui.configPreviewModal, state.ui.discordToast
 
             ];
@@ -4041,6 +4067,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state.ui.replayModal, state.ui.replayModalOv,
                 state.ui.studioModal, state.ui.studioModalOv,
                 state.ui.hideItemsModal, state.ui.hideItemsModalOv,
+                state.ui.hideUiConfirmModal, state.ui.hideUiConfirmModalOv,
                 state.ui.openingsModal, state.ui.openingsModalOv,
                 state.ui.configPreviewModal, state.ui.configPreviewModalOv,
                 state.ui.discordToast
@@ -4741,6 +4768,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 studioModal: shadow.getElementById("studioModal"),
                 hideItemsModalOv: shadow.getElementById("hideItemsModalOv"),
                 hideItemsModal: shadow.getElementById("hideItemsModal"),
+                hideUiConfirmModalOv: shadow.getElementById("hideUiConfirmModalOv"),
+                hideUiConfirmModal: shadow.getElementById("hideUiConfirmModal"),
+                hideUiConfirmClose: shadow.getElementById("hideUiConfirmClose"),
+                btnHideConfirmKey: shadow.getElementById("btnHideConfirmKey"),
+                lblHideConfirmStatus: shadow.getElementById("lblHideConfirmStatus"),
+                btnHideConfirmCancel: shadow.getElementById("btnHideConfirmCancel"),
+                btnHideConfirmOk: shadow.getElementById("btnHideConfirmOk"),
                 openingsModalOv: shadow.getElementById("openingsModalOv"),
                 openingsModal: shadow.getElementById("openingsModal"),
                 openingsModalClose: shadow.getElementById("openingsModalClose"),
@@ -6688,6 +6722,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (!state.uiVisible && typeof state._applyUiVisibility === "function") state._applyUiVisibility();
             };
             if (shadow.getElementById("btnHiToggleNow")) shadow.getElementById("btnHiToggleNow").onclick = () => {
+                if (state.uiVisible && !settings.hideUiConfirmed && typeof state._requestHideMainUi === "function") {
+                    state._requestHideMainUi();
+                    return;
+                }
                 state.uiVisible = !state.uiVisible;
                 saveSetting("uiHidden", !state.uiVisible);
                 if (typeof state._applyUiVisibility === "function") state._applyUiVisibility();
@@ -9157,6 +9195,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             }
             if (state.ui.chkHideMainUi) {
                 state.ui.chkHideMainUi.onchange = (e) => {
+                    if (e.target.checked && !settings.hideUiConfirmed) {
+                        e.target.checked = false;
+                        if (typeof state._requestHideMainUi === "function") state._requestHideMainUi();
+                        return;
+                    }
                     state.uiVisible = !e.target.checked;
                     saveSetting("uiHidden", !state.uiVisible);
                     if (typeof state._applyUiVisibility === "function") state._applyUiVisibility();
@@ -9775,6 +9818,109 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             bindKeyButton(state.ui.btnMoveKeybind, "moveKeybind");
             bindKeyButton(state.ui.btnPzMoveKeybind, "pzMoveKeybind");
             bindKeyButton(state.ui.btnUiKeybind, "uiKeybind");
+
+            let pendingHideKey = "";
+            const setHideConfirmStatus = (msg, col = "var(--bot-t-sec)") => {
+                const el = state.ui.lblHideConfirmStatus;
+                if (!el) return;
+                el.textContent = msg;
+                el.style.color = col;
+            };
+            const closeHideConfirm = () => {
+                if (typeof state._cancelKeybindCapture === "function") state._cancelKeybindCapture();
+                pendingHideKey = "";
+                if (state.ui.chkHideMainUi) state.ui.chkHideMainUi.checked = !state.uiVisible;
+                closeModalOv(state.ui.hideUiConfirmModalOv);
+            };
+            const openHideConfirm = () => {
+                if (typeof state._cancelKeybindCapture === "function") state._cancelKeybindCapture();
+                pendingHideKey = "";
+                if (state.ui.btnHideConfirmKey) state.ui.btnHideConfirmKey.innerText = t("hideConfirmSetBtn");
+                if (state.ui.btnHideConfirmOk) state.ui.btnHideConfirmOk.disabled = true;
+                setHideConfirmStatus(t("hideConfirmHint"), "var(--bot-t-sec)");
+                openModalOv(state.ui.hideUiConfirmModalOv);
+            };
+            const requestHideMainUi = () => {
+                if (settings.hideUiConfirmed) {
+                    state.uiVisible = false;
+                    saveSetting("uiHidden", true);
+                    if (typeof state._applyUiVisibility === "function") state._applyUiVisibility();
+                    return;
+                }
+                openHideConfirm();
+            };
+            state._requestHideMainUi = requestHideMainUi;
+            state._applyHideConfirmCapturedKey = (captured) => {
+                const val = String(captured || "").trim();
+                if (!val || val.toLowerCase() === "none") {
+                    pendingHideKey = "";
+                    if (state.ui.btnHideConfirmKey) state.ui.btnHideConfirmKey.innerText = t("hideConfirmSetBtn");
+                    if (state.ui.btnHideConfirmOk) state.ui.btnHideConfirmOk.disabled = true;
+                    setHideConfirmStatus(t("hideConfirmNeedKey"), "#d29922");
+                    return false;
+                }
+                if (val.toLowerCase() === "alt+h") {
+                    pendingHideKey = "";
+                    if (state.ui.btnHideConfirmKey) state.ui.btnHideConfirmKey.innerText = t("hideConfirmSetBtn");
+                    if (state.ui.btnHideConfirmOk) state.ui.btnHideConfirmOk.disabled = true;
+                    setHideConfirmStatus(t("hideConfirmSameAltH"), "#d29922");
+                    return false;
+                }
+                pendingHideKey = val;
+                if (state.ui.btnHideConfirmKey) state.ui.btnHideConfirmKey.innerText = pendingHideKey;
+                if (state.ui.btnHideConfirmOk) state.ui.btnHideConfirmOk.disabled = false;
+                setHideConfirmStatus(t("hideConfirmReady"), "#3fb950");
+                return true;
+            };
+            if (state.ui.btnHideConfirmKey) {
+                state.ui.btnHideConfirmKey.onclick = (e) => {
+                    e.stopPropagation();
+                    if (typeof state._cancelKeybindCapture === "function") state._cancelKeybindCapture();
+                    state._capturingKeybind = true;
+                    state.ui.btnHideConfirmKey.innerText = t("pressKey");
+                    const cleanup = () => {
+                        window.removeEventListener("keydown", keyHandler, true);
+                        state._capturingKeybind = false;
+                        if (state._cancelKeybindCapture === cleanup) state._cancelKeybindCapture = null;
+                    };
+                    const restoreLabel = () => {
+                        if (state.ui.btnHideConfirmKey) state.ui.btnHideConfirmKey.innerText = pendingHideKey || t("hideConfirmSetBtn");
+                    };
+                    state._cancelKeybindCapture = () => { cleanup(); restoreLabel(); };
+                    const keyHandler = (ev) => {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+                        if (["Alt", "Control", "Shift", "Meta", "AltGraph"].includes(ev.key)) return;
+                        cleanup();
+                        state._applyHideConfirmCapturedKey(formatCapturedKey(ev));
+                        try { state.ui.btnHideConfirmKey.blur(); } catch (_) {}
+                    };
+                    window.addEventListener("keydown", keyHandler, true);
+                };
+            }
+            if (state.ui.btnHideConfirmOk) {
+                state.ui.btnHideConfirmOk.onclick = () => {
+                    if (!pendingHideKey || pendingHideKey.toLowerCase() === "none" || pendingHideKey.toLowerCase() === "alt+h") {
+                        setHideConfirmStatus(t("hideConfirmNeedKey"), "#d29922");
+                        return;
+                    }
+                    if (typeof state._cancelKeybindCapture === "function") state._cancelKeybindCapture();
+                    saveSetting("uiKeybind", pendingHideKey);
+                    saveSetting("hideUiConfirmed", true);
+                    syncKeybindLabels("uiKeybind");
+                    pendingHideKey = "";
+                    closeModalOv(state.ui.hideUiConfirmModalOv);
+                    state.uiVisible = false;
+                    saveSetting("uiHidden", true);
+                    if (typeof state._applyUiVisibility === "function") state._applyUiVisibility();
+                };
+            }
+            if (state.ui.btnHideConfirmCancel) state.ui.btnHideConfirmCancel.onclick = closeHideConfirm;
+            if (state.ui.hideUiConfirmClose) state.ui.hideUiConfirmClose.onclick = closeHideConfirm;
+            if (state.ui.hideUiConfirmModalOv) state.ui.hideUiConfirmModalOv.onclick = (e) => {
+                if (e.target === state.ui.hideUiConfirmModalOv) closeHideConfirm();
+            };
 
             if (state.ui.chkPzMove) state.ui.chkPzMove.onchange = (e) => {
                 saveSetting("pzAutoMove", e.target.checked);

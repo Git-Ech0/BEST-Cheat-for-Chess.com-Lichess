@@ -1043,6 +1043,30 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
     </div>
 </div>
 
+<!-- One-Time Hide Main UI Confirmation Modal -->
+<div id="hideUiConfirmModalOv" class="modal-overlay" style="z-index:10007;">
+    <div id="hideUiConfirmModal" class="modal-window">
+        <div class="modal-header">
+            <h3 data-i18n="hideConfirmTitle">Before You Hide the UI</h3>
+            <button type="button" id="hideUiConfirmClose" class="modal-close-btn" data-i18n-title="close" title="Close">×</button>
+        </div>
+        <div class="modal-body" style="gap:9px;">
+            <div data-i18n="hideConfirmDesc" style="font-size:11.5px; color:var(--bot-t); line-height:1.45;">Set a backup shortcut to show or hide the UI before continuing. Alt+H can fail on some systems, so a custom shortcut is required — Alt+H will still work too.</div>
+            <div class="vis-card" style="padding:8px 10px;">
+                <div class="row">
+                    <label data-i18n="hideConfirmKeyLbl" style="font-size:11.5px; font-weight:600;">New Shortcut</label>
+                    <button type="button" id="btnHideConfirmKey" style="min-width:118px; height:28px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.16); font-size:11.5px;" data-i18n="hideConfirmSetBtn">Click to set...</button>
+                </div>
+                <div id="lblHideConfirmStatus" data-i18n="hideConfirmHint" style="font-size:10.5px; color:var(--bot-t-sec); line-height:1.35;">Click the button above and press a key or combo other than Alt+H.</div>
+            </div>
+            <div style="display:flex; gap:8px;">
+                <button type="button" id="btnHideConfirmCancel" class="btn-action-secondary" style="flex:1; height:32px;" data-i18n="hideConfirmCancel">Cancel</button>
+                <button type="button" id="btnHideConfirmOk" class="btn-action-primary" style="flex:1.4; height:32px;" data-i18n="hideConfirmOk" disabled>Confirm &amp; Hide UI</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Openings Repertoire & Player Book Popup Modal -->
 <div id="openingsModalOv" class="modal-overlay">
     <div id="openingsModal" class="modal-window">

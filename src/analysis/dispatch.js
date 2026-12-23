@@ -15,7 +15,7 @@ const { PV, MultiBest } = require("../visuals/pv-multibest.js");
 const { EvalBar, getEvalStatusData } = require("../visuals/eval-bar.js");
 const { getEffectiveLocalModelId } = require("../engines/engine-core.js");
 const { computeGap12WinPct, pumpGraderQueue, recordGradeSnapshot } = require("../engines/grader.js");
-const { computeWhiteFirstMoveDelayMs } = require("./human-gradient.js");
+const { computeWhiteFirstMoveDelayMs, computeOpeningMoveDelayMs } = require("./human-gradient.js");
 const { analyzeCloud } = require("./cloud-apis.js");
 const { analyzeLocal } = require("./local-analyze.js");
 const getPuzzleSolutionObj = (...args) => require("../puzzles/solution-reader.js").getPuzzleSolutionObj(...args);
@@ -199,13 +199,21 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
         state.isThinking = false;
         if (settings.engineMode !== "local") state.lastCloudSource = "__trap__";
         state.lastCandidates = [{ move: trapHit.uci, evalWhite: 0, mate: null, cpMover: 0, rank: 0, side: sideDisp, evalPending: true }];
-        if (settings.humanMode && isWhiteMove1) {
+        if (settings.humanMode) {
             const trapClks = getClockTimesMs(getActiveGame(), finalFEN);
-            const trapWait = computeWhiteFirstMoveDelayMs(trapClks, false);
-            const simLead = (isSimMouseOn() && !document.hidden) ? estimateCursorTrajectoryMs(trapHit.uci, false).totalMs : 0;
-            state._chosenDelayMs = Math.max(650, trapWait - simLead);
-            state.moveTargetTime = performance.now() + state._chosenDelayMs;
-            state.lastTelemetryTag = "START-WAIT";
+            const myMsTrap = trapClks ? (sideDisp === "w" ? trapClks.wMs : trapClks.bMs) : 60000;
+            const scrTrap = getScrambleConfig();
+            const isTrapScr = Boolean(settings.scrambleMode && trapClks && myMsTrap <= scrTrap.threshMs);
+            const trapWait = isTrapScr
+                ? (settings.scramblePremoveMode === "fullsend" ? 0 : Math.round(scrTrap.minMs + Math.random() * (scrTrap.maxMs - scrTrap.minMs)))
+                : (isWhiteMove1 ? computeWhiteFirstMoveDelayMs(trapClks, false) : computeOpeningMoveDelayMs(plyDisp, trapClks, { isTrap: true }));
+            const simLead = (isSimMouseOn() && !document.hidden && !isTrapScr) ? estimateCursorTrajectoryMs(trapHit.uci, false).totalMs : 0;
+            const effTrapDelay = isTrapScr ? trapWait : Math.max(isWhiteMove1 ? 650 : 120, trapWait - simLead);
+            state._chosenDelayMs = effTrapDelay;
+            state.moveTargetTime = performance.now() + effTrapDelay;
+            state.lastTelemetryTag = isTrapScr
+                ? (settings.scramblePremoveMode === "fullsend" ? "FULL-SEND" : "SCRAMBLE")
+                : (isWhiteMove1 ? "START-WAIT" : "TRAP-BOOK");
             processBestMove(trapHit.uci, "0.00", null, [trapHit.uci], null, "0.01", trapHit.name, true);
             state.calculatedDelay = (trapWait / 1000).toFixed(2);
         } else {
@@ -239,18 +247,16 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
                     openWait = computeWhiteFirstMoveDelayMs(clocksBook, false);
                     state.lastTelemetryTag = "START-WAIT";
                 } else {
-                    const effMs = myMsBook + incMsBook * 16;
-                    const tcScale = clocksBook ? Math.min(2.2, Math.max(0.75, Math.sqrt(effMs / 180000))) : 1.0;
-                    openWait = Math.round((210 + Math.random() * 580) * tcScale);
-                    state.lastTelemetryTag = bookHit.tag || "BOOK";
+                    openWait = computeOpeningMoveDelayMs(plyDisp, clocksBook, { isBook: true });
+                    state.lastTelemetryTag = bookHit.tag || (plyDisp <= 1 ? "OPEN-WAIT" : "BOOK");
                 }
                 const bookTraj = (isSimMouseOn() && !document.hidden && !isBookScr) ? estimateCursorTrajectoryMs(bookHit.uci, false) : null;
                 const simLeadMs = bookTraj ? bookTraj.totalMs : 0;
                 const distAdj = bookTraj ? Math.round(bookTraj.distRatio * 220) : 0;
-                openWait = isBookScr ? openWait : Math.max(simLeadMs, openWait + (isWhiteMove1 ? 0 : Math.round(distAdj * 0.4)));
-                const effBookDelay = isWhiteMove1 && !isBookScr
-                    ? Math.max(650, openWait - simLeadMs)
-                    : Math.max(0, openWait - simLeadMs);
+                openWait = isBookScr ? openWait : Math.max(simLeadMs + (isWhiteMove1 ? 650 : 120), openWait + (isWhiteMove1 ? 0 : Math.round(distAdj * 0.35)));
+                const effBookDelay = isBookScr
+                    ? openWait
+                    : Math.max(isWhiteMove1 ? 650 : 120, openWait - simLeadMs);
                 state._chosenDelayMs = effBookDelay;
                 state.moveTargetTime = performance.now() + effBookDelay;
                 processBestMove(bookHit.uci, "0.00", null, [bookHit.uci], null, "0.00", bookHit.label, true);

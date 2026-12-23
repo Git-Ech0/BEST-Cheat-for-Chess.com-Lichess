@@ -1351,3 +1351,88 @@ test("Move Grade Variants modal renders all custom grade cards without missing e
   }
   assert.ok(list.innerHTML.includes('class="gv-card active" data-gv="genius"'));
 });
+
+test("Opening timing scales realistically across Bullet, Blitz, Rapid, and Classical instead of instant sub-400ms snaps", () => {
+  const sb = createTestSandbox({ pathname: "/game9292" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { computeOpeningMoveDelayMs, computeHumanTiming } = sb.reg.require("analysis/human-gradient.js");
+
+  // Box-Muller returns z=0 (exact median) when u2 = 0.25 (cos(pi/2) = 0); u1/u2=0.5 tests the fast tail (z≈-1.18).
+  const medianRand = () => {
+    let i = 0;
+    return () => {
+      // Consumed calls: optional pause/quick roll on ply>=2, then u1, then u2.
+      const seq = [0.5, 0.5, 0.25];
+      return seq[i++ % seq.length];
+    };
+  };
+  const ply1Median = () => { let i = 0; return () => (i++ % 2 === 0 ? 0.5 : 0.25); };
+  const bullet = computeOpeningMoveDelayMs(1, { wMs: 60000, bMs: 60000, incMs: 0 }, { randFn: ply1Median() });
+  const blitz = computeOpeningMoveDelayMs(1, { wMs: 180000, bMs: 180000, incMs: 0 }, { randFn: ply1Median() });
+  const rapid = computeOpeningMoveDelayMs(1, { wMs: 600000, bMs: 600000, incMs: 0 }, { randFn: ply1Median() });
+  const classical = computeOpeningMoveDelayMs(1, { wMs: 1800000, bMs: 1800000, incMs: 0 }, { randFn: ply1Median() });
+  assert.ok(bullet >= 750 && blitz >= 1250 && rapid >= 2100 && classical >= 2800, `opening medians too fast: ${bullet}/${blitz}/${rapid}/${classical}`);
+  assert.ok(bullet < blitz && blitz < rapid && rapid < classical, `expected monotonic TC scaling: ${bullet} < ${blitz} < ${rapid} < ${classical}`);
+
+  const blitzFastTail = computeOpeningMoveDelayMs(1, { wMs: 180000, bMs: 180000, incMs: 0 }, { randFn: () => 0.5 });
+  assert.ok(blitzFastTail >= 850, `even fast-tail blitz Black move 1 must avoid robotic snaps, got ${blitzFastTail}ms`);
+
+  const blitzBook2 = computeOpeningMoveDelayMs(2, { wMs: 180000, bMs: 180000, incMs: 0 }, { isBook: true, randFn: medianRand() });
+  const blitzBook8 = computeOpeningMoveDelayMs(8, { wMs: 180000, bMs: 180000, incMs: 0 }, { isBook: true, randFn: medianRand() });
+  assert.ok(blitzBook2 >= 950 && blitzBook8 >= 1500 && blitzBook8 > blitzBook2, `expected realistic rising blitz book delays: ${blitzBook2} < ${blitzBook8}`);
+
+  settings.humanMode = true;
+  state.analysisStartTime = 1000;
+  const feat = { isCapture: false, isRecapture: false, givesCheck: false, isFreeCapture: false, capVal: 0, isEndgamePawnPush: false, piece: "p" };
+  const ctx = { wasOurThreatSetup: false, oppCreatedThreat: false, moveSaliency: 0.4, expectationScore: 0.5, suddenReversal: false, forcedCheckTension: false };
+  const land = { sharpness: 0.2, entropy: 0.5, gap12: 10, extRatio: 1.0, cliffType: "NORMAL" };
+  const b1Ms = computeHumanTiming("e7e5", { type: "cp", rawVal: -30, cpMover: -30 }, feat, {}, land, {}, {}, ctx, { fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1", ply: 1, side: "b", legalCount: 20, paceMs: 2300, hasClock: true, matPhase: 0, openingFactor: 1, isScramble: false }, 180000, 0, 0);
+  assert.match(state.lastTelemetryTag, /^OPEN-WAIT\*?$/);
+  assert.ok(b1Ms >= 680 && b1Ms <= 2900, `Black move 1 in 3+0 must feel human, got ${b1Ms}ms`);
+});
+
+test("Hide Main UI requires a one-time shortcut update (non-Alt+H) while Alt+H remains a fallback", () => {
+  const sb = createTestSandbox({ pathname: "/game9393" });
+  const { state, settings, DEFAULT_SETTINGS } = sb.reg.require("core/state.js");
+  const { createUI } = sb.reg.require("ui/create-ui.js");
+
+  assert.equal(DEFAULT_SETTINGS.hideUiConfirmed, false);
+  settings.hideUiConfirmed = false;
+  settings.uiKeybind = "Alt+H";
+  state.uiVisible = true;
+  createUI();
+
+  // First attempt to hide must bounce into confirmation modal with Confirm disabled.
+  const evt = { target: { checked: true } };
+  state.ui.chkHideMainUi.onchange(evt);
+  assert.equal(evt.target.checked, false);
+  assert.equal(state.uiVisible, true, "UI must stay visible before confirmation");
+  assert.equal(state.ui.hideUiConfirmModalOv.style.display, "flex");
+  assert.equal(state.ui.btnHideConfirmOk.disabled, true);
+
+  // Reject None and Alt+H so users are forced to set a real backup shortcut.
+  assert.equal(state._applyHideConfirmCapturedKey("None"), false);
+  assert.equal(state.ui.btnHideConfirmOk.disabled, true);
+  assert.equal(state._applyHideConfirmCapturedKey("Alt+H"), false);
+  assert.equal(state.ui.btnHideConfirmOk.disabled, true);
+
+  // Valid custom shortcut enables confirmation, persists hideUiConfirmed + uiKeybind, and hides UI.
+  assert.equal(state._applyHideConfirmCapturedKey("Ctrl+Shift+X"), true);
+  assert.equal(state.ui.btnHideConfirmOk.disabled, false);
+  state.ui.btnHideConfirmOk.onclick();
+  assert.equal(settings.hideUiConfirmed, true);
+  assert.equal(settings.uiKeybind, "Ctrl+Shift+X");
+  assert.equal(state.uiVisible, false);
+  assert.equal(state.ui.btnUiKeybind.innerText, "Ctrl+Shift+X");
+
+  // After confirmation, subsequent hides proceed directly without reopening the modal.
+  state.uiVisible = true;
+  state.ui.hideUiConfirmModalOv.style.display = "none";
+  state.ui.chkHideMainUi.onchange({ target: { checked: true } });
+  assert.equal(state.uiVisible, false);
+  assert.equal(state.ui.hideUiConfirmModalOv.style.display, "none");
+
+  // Alt+H remains an always-on fallback in input-capture.js even when uiKeybind is customized.
+  const icSrc = fs.readFileSync(path.join(REPO_ROOT, "src/main/input-capture.js"), "utf8");
+  assert.match(icSrc, /if\s*\(!kind\s*&&\s*e\.altKey\s*&&\s*!e\.ctrlKey\s*&&\s*!e\.metaKey\s*&&\s*!e\.shiftKey/);
+});

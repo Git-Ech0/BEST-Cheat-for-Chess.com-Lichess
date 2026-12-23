@@ -132,6 +132,7 @@ function applyUiVisibility() {
         hideModalOvImmediate(state.ui?.historyModalOv);
         hideModalOvImmediate(state.ui?.studioModalOv);
         hideModalOvImmediate(state.ui?.hideItemsModalOv);
+        hideModalOvImmediate(state.ui?.hideUiConfirmModalOv);
         hideModalOvImmediate(state.ui?.openingsModalOv);
         if (state.ui?.replayModalOv && state.ui.replayModalOv.style.display === "flex" && typeof GameHistory !== "undefined") GameHistory.closeReplay(true);
         if (state.ui?.discordToast) {
@@ -171,6 +172,7 @@ function installInputCapture() {
                 if (state.ui.replayModalOv?.style.display === "flex") { GameHistory.closeReplay(); e.stopImmediatePropagation(); return; }
                 if (state.ui.historyModalOv?.style.display === "flex") { closeModalOv(state.ui.historyModalOv); e.stopImmediatePropagation(); return; }
                 if (state.ui.openingsModalOv?.style.display === "flex") { closeModalOv(state.ui.openingsModalOv); e.stopImmediatePropagation(); return; }
+                if (state.ui.hideUiConfirmModalOv?.style.display === "flex") { closeModalOv(state.ui.hideUiConfirmModalOv); e.stopImmediatePropagation(); return; }
                 if (state.ui.hideItemsModalOv?.style.display === "flex") { closeModalOv(state.ui.hideItemsModalOv); e.stopImmediatePropagation(); return; }
 
                 if (state.ui.studioModalOv?.style.display === "flex") { closeModalOv(state.ui.studioModalOv); e.stopImmediatePropagation(); return; }
@@ -191,6 +193,7 @@ function installInputCapture() {
             if (state.ui.replayModalOv?.style.display === "flex") { GameHistory.closeReplay(); return; }
             if (state.ui.historyModalOv?.style.display === "flex") { closeModalOv(state.ui.historyModalOv); return; }
             if (state.ui.openingsModalOv?.style.display === "flex") { closeModalOv(state.ui.openingsModalOv); return; }
+            if (state.ui.hideUiConfirmModalOv?.style.display === "flex") { closeModalOv(state.ui.hideUiConfirmModalOv); return; }
             if (state.ui.hideItemsModalOv?.style.display === "flex") { closeModalOv(state.ui.hideItemsModalOv); return; }
             if (state.ui.studioModalOv?.style.display === "flex") { closeModalOv(state.ui.studioModalOv); return; }
             if (state.ui.advUiModalOv?.style.display === "flex") { closeModalOv(state.ui.advUiModalOv); return; }
@@ -202,7 +205,7 @@ function installInputCapture() {
             if (state.gradeBreakdownOpen) { state.gradeBreakdownOpen = false; updateUI(); return; }
         }
         let kind = isScriptShortcutKey(e);
-        if (!kind && (!settings.uiKeybind || settings.uiKeybind === "None" || !state.uiVisible) && e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "h" || e.key === "H" || e.code === "KeyH")) kind = "ui";
+        if (!kind && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === "h" || e.key === "H" || e.code === "KeyH")) kind = "ui";
         if (isTextEditableEl(e.target) && !(kind === "ui" && (e.altKey || e.ctrlKey || e.metaKey))) return;
 
         if (kind === "ui") {

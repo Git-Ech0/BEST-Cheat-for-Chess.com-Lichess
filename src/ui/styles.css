@@ -37,7 +37,7 @@
     background: transparent;
 }
 
-#enginePanel, #modal, #localModal, #gradeVariantsModal, #musicModal, #historyModal, #replayModal, #studioModal, #hideItemsModal, #openingsModal, #configPreviewModal, #discordToast {
+#enginePanel, #modal, #localModal, #gradeVariantsModal, #musicModal, #historyModal, #replayModal, #studioModal, #hideItemsModal, #hideUiConfirmModal, #openingsModal, #configPreviewModal, #discordToast {
 
 
     --bot-bg: {{THEME_BG}};
@@ -771,6 +771,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 #musicModal { width: min(456px, calc(100vw - 16px)); }
 #studioModal { width: min(540px, calc(100vw - 16px)); max-height: 90vh; max-height: 90dvh; }
 #hideItemsModal { width: min(460px, calc(100vw - 16px)); max-height: 86vh; max-height: 86dvh; }
+#hideUiConfirmModal { width: min(420px, calc(100vw - 16px)); }
+#hideUiConfirmModalOv { z-index: 10007; background: rgba(0, 0, 0, 0.56) !important; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
 #configPreviewModal { width: min(1160px, calc(100vw - 24px)); height: min(860px, calc(100dvh - 24px)); max-height: calc(100dvh - 24px); }
 #configPreviewModalOv { z-index: 10006; background: rgba(0,0,0,0.62) !important; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
 .cpv-header { gap: 10px; padding: 10px 14px; }
@@ -2088,7 +2090,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         height: 100vh;
         height: 100dvh;
     }
-    .modal-window, #modal.modal-two-col, #localModal, #advUiModal, #studioModal, #openingsModal, #hideItemsModal, #gradeVariantsModal, #historyModal, #musicModal, #configPreviewModal {
+    .modal-window, #modal.modal-two-col, #localModal, #advUiModal, #studioModal, #openingsModal, #hideItemsModal, #hideUiConfirmModal, #gradeVariantsModal, #historyModal, #musicModal, #configPreviewModal {
         width: min(460px, calc(100vw - 16px)) !important;
         max-height: 90dvh !important;
     }

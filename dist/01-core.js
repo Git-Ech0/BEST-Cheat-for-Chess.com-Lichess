@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.0.1 — 01-core.js
+// BEST Cheat for Chess.com & Lichess v18.0.2 — 01-core.js
 // Core Runtime, Engine Registry, State, Settings & Storage
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -545,6 +545,7 @@
             streamerFakeName: "",
             streamerFakeCountry: "off",
             uiHidden: false,
+            hideUiConfirmed: false,
             fakeTitle: "off",
             fakeMembership: "off",
             saveGameHistory: true,

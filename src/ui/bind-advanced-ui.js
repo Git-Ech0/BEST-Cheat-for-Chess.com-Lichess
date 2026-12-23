@@ -149,6 +149,10 @@ function bindAdvancedUi(shadow) {
         if (!state.uiVisible && typeof state._applyUiVisibility === "function") state._applyUiVisibility();
     };
     if (shadow.getElementById("btnHiToggleNow")) shadow.getElementById("btnHiToggleNow").onclick = () => {
+        if (state.uiVisible && !settings.hideUiConfirmed && typeof state._requestHideMainUi === "function") {
+            state._requestHideMainUi();
+            return;
+        }
         state.uiVisible = !state.uiVisible;
         saveSetting("uiHidden", !state.uiVisible);
         if (typeof state._applyUiVisibility === "function") state._applyUiVisibility();

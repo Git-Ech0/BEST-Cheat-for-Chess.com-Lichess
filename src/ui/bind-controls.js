@@ -377,6 +377,11 @@ function bindMainControls(shadow) {
     }
     if (state.ui.chkHideMainUi) {
         state.ui.chkHideMainUi.onchange = (e) => {
+            if (e.target.checked && !settings.hideUiConfirmed) {
+                e.target.checked = false;
+                if (typeof state._requestHideMainUi === "function") state._requestHideMainUi();
+                return;
+            }
             state.uiVisible = !e.target.checked;
             saveSetting("uiHidden", !state.uiVisible);
             if (typeof state._applyUiVisibility === "function") state._applyUiVisibility();
@@ -995,6 +1000,109 @@ function bindMainControls(shadow) {
     bindKeyButton(state.ui.btnMoveKeybind, "moveKeybind");
     bindKeyButton(state.ui.btnPzMoveKeybind, "pzMoveKeybind");
     bindKeyButton(state.ui.btnUiKeybind, "uiKeybind");
+
+    let pendingHideKey = "";
+    const setHideConfirmStatus = (msg, col = "var(--bot-t-sec)") => {
+        const el = state.ui.lblHideConfirmStatus;
+        if (!el) return;
+        el.textContent = msg;
+        el.style.color = col;
+    };
+    const closeHideConfirm = () => {
+        if (typeof state._cancelKeybindCapture === "function") state._cancelKeybindCapture();
+        pendingHideKey = "";
+        if (state.ui.chkHideMainUi) state.ui.chkHideMainUi.checked = !state.uiVisible;
+        closeModalOv(state.ui.hideUiConfirmModalOv);
+    };
+    const openHideConfirm = () => {
+        if (typeof state._cancelKeybindCapture === "function") state._cancelKeybindCapture();
+        pendingHideKey = "";
+        if (state.ui.btnHideConfirmKey) state.ui.btnHideConfirmKey.innerText = t("hideConfirmSetBtn");
+        if (state.ui.btnHideConfirmOk) state.ui.btnHideConfirmOk.disabled = true;
+        setHideConfirmStatus(t("hideConfirmHint"), "var(--bot-t-sec)");
+        openModalOv(state.ui.hideUiConfirmModalOv);
+    };
+    const requestHideMainUi = () => {
+        if (settings.hideUiConfirmed) {
+            state.uiVisible = false;
+            saveSetting("uiHidden", true);
+            if (typeof state._applyUiVisibility === "function") state._applyUiVisibility();
+            return;
+        }
+        openHideConfirm();
+    };
+    state._requestHideMainUi = requestHideMainUi;
+    state._applyHideConfirmCapturedKey = (captured) => {
+        const val = String(captured || "").trim();
+        if (!val || val.toLowerCase() === "none") {
+            pendingHideKey = "";
+            if (state.ui.btnHideConfirmKey) state.ui.btnHideConfirmKey.innerText = t("hideConfirmSetBtn");
+            if (state.ui.btnHideConfirmOk) state.ui.btnHideConfirmOk.disabled = true;
+            setHideConfirmStatus(t("hideConfirmNeedKey"), "#d29922");
+            return false;
+        }
+        if (val.toLowerCase() === "alt+h") {
+            pendingHideKey = "";
+            if (state.ui.btnHideConfirmKey) state.ui.btnHideConfirmKey.innerText = t("hideConfirmSetBtn");
+            if (state.ui.btnHideConfirmOk) state.ui.btnHideConfirmOk.disabled = true;
+            setHideConfirmStatus(t("hideConfirmSameAltH"), "#d29922");
+            return false;
+        }
+        pendingHideKey = val;
+        if (state.ui.btnHideConfirmKey) state.ui.btnHideConfirmKey.innerText = pendingHideKey;
+        if (state.ui.btnHideConfirmOk) state.ui.btnHideConfirmOk.disabled = false;
+        setHideConfirmStatus(t("hideConfirmReady"), "#3fb950");
+        return true;
+    };
+    if (state.ui.btnHideConfirmKey) {
+        state.ui.btnHideConfirmKey.onclick = (e) => {
+            e.stopPropagation();
+            if (typeof state._cancelKeybindCapture === "function") state._cancelKeybindCapture();
+            state._capturingKeybind = true;
+            state.ui.btnHideConfirmKey.innerText = t("pressKey");
+            const cleanup = () => {
+                window.removeEventListener("keydown", keyHandler, true);
+                state._capturingKeybind = false;
+                if (state._cancelKeybindCapture === cleanup) state._cancelKeybindCapture = null;
+            };
+            const restoreLabel = () => {
+                if (state.ui.btnHideConfirmKey) state.ui.btnHideConfirmKey.innerText = pendingHideKey || t("hideConfirmSetBtn");
+            };
+            state._cancelKeybindCapture = () => { cleanup(); restoreLabel(); };
+            const keyHandler = (ev) => {
+                ev.preventDefault();
+                ev.stopPropagation();
+                if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+                if (["Alt", "Control", "Shift", "Meta", "AltGraph"].includes(ev.key)) return;
+                cleanup();
+                state._applyHideConfirmCapturedKey(formatCapturedKey(ev));
+                try { state.ui.btnHideConfirmKey.blur(); } catch (_) {}
+            };
+            window.addEventListener("keydown", keyHandler, true);
+        };
+    }
+    if (state.ui.btnHideConfirmOk) {
+        state.ui.btnHideConfirmOk.onclick = () => {
+            if (!pendingHideKey || pendingHideKey.toLowerCase() === "none" || pendingHideKey.toLowerCase() === "alt+h") {
+                setHideConfirmStatus(t("hideConfirmNeedKey"), "#d29922");
+                return;
+            }
+            if (typeof state._cancelKeybindCapture === "function") state._cancelKeybindCapture();
+            saveSetting("uiKeybind", pendingHideKey);
+            saveSetting("hideUiConfirmed", true);
+            syncKeybindLabels("uiKeybind");
+            pendingHideKey = "";
+            closeModalOv(state.ui.hideUiConfirmModalOv);
+            state.uiVisible = false;
+            saveSetting("uiHidden", true);
+            if (typeof state._applyUiVisibility === "function") state._applyUiVisibility();
+        };
+    }
+    if (state.ui.btnHideConfirmCancel) state.ui.btnHideConfirmCancel.onclick = closeHideConfirm;
+    if (state.ui.hideUiConfirmClose) state.ui.hideUiConfirmClose.onclick = closeHideConfirm;
+    if (state.ui.hideUiConfirmModalOv) state.ui.hideUiConfirmModalOv.onclick = (e) => {
+        if (e.target === state.ui.hideUiConfirmModalOv) closeHideConfirm();
+    };
 
     if (state.ui.chkPzMove) state.ui.chkPzMove.onchange = (e) => {
         saveSetting("pzAutoMove", e.target.checked);

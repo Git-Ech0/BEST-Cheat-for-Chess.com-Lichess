@@ -178,6 +178,7 @@ const DEFAULT_SETTINGS = {
     streamerFakeName: "",
     streamerFakeCountry: "off",
     uiHidden: false,
+    hideUiConfirmed: false,
     fakeTitle: "off",
     fakeMembership: "off",
     saveGameHistory: true,
