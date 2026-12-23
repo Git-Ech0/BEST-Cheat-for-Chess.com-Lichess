@@ -445,6 +445,18 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                         </select>
                     </div>
                     <div id="lblHumanNote" style="display:none; font-size:10.5px; color:#58a6ff; text-align:right;"></div>
+                    <div id="rowHumanTimeScale" style="display:${(settings.humanMode && !folded("human")) ? "flex" : "none"}; flex-direction:column; gap:2px; padding-top:2px;" data-i18n-title="humanTimeScale">
+                        <div class="row">
+                            <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="humanTimeScale">Time Scale</label>
+                            <span id="lblHumanTimeScale" style="font-size:10px; color:#58a6ff; font-family:monospace; font-weight:600; white-space:nowrap;">${Number(settings.humanTimeScale ?? 1).toFixed(2)}x</span>
+                        </div>
+                        <input type="range" id="inpHumanTimeScale" min="0.25" max="2.5" step="0.05" value="${settings.humanTimeScale ?? 1}">
+                        <div style="display:flex; justify-content:space-between; gap:4px; font-size:9.5px; color:var(--bot-t-sub); font-family:monospace;">
+                            <span data-i18n="htsScaleLow">0.25x Faster</span>
+                            <span data-i18n="htsScaleMid">1.0x Default</span>
+                            <span data-i18n="htsScaleHigh">2.5x Slower</span>
+                        </div>
+                    </div>
                 </div>
                 <div id="rowSkillReduction" class="game-only-ctrl" style="display:flex; flex-direction:column; gap:3px; padding:5px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);" data-i18n-title="skillReduction">
                     <div class="row">

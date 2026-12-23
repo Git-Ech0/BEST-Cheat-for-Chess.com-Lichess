@@ -131,6 +131,10 @@
   "hideConfirmSameAltH": "Escolha um atalho diferente de Alt+H (Alt+H continuará funcionando).",
   "hideConfirmNeedKey": "É necessário um atalho válido antes de ocultar a interface.",
   "hideConfirmReady": "Pronto! Tanto o novo atalho quanto Alt+H vão funcionar.",
+  "humanTimeScale": "Escala de Tempo",
+  "htsScaleLow": "0.25x Rápido",
+  "htsScaleMid": "1.0x Padrão",
+  "htsScaleHigh": "2.5x Lento",
   "fatigueFresh": "Descansado",
   "autoSkillAvg": "Média",
   "autoSkillRange": "Faixa",
@@ -800,6 +804,7 @@
     "toggleSubpanel": "Recolher ou expandir as opções deste recurso sem desativá-lo.",
     "mobileUnhideSpot": "Área invisível no canto superior direito para celular. Toque duas vezes para restaurar a UI oculta.",
     "skillReduction": "Ajusta o quanto as modificações internas reduzem a força do motor e do Maia-3. 0% = lances puros, 50% = padrão atual, 51–100% = jogo progressivamente mais fraco até abaixo do piso de Elo do Maia-3/Stockfish.",
-    "autoSkillEndurance": "Controla quão devagar a Fadiga reduz seu Elo do Auto-Nível (0–100%). 0% cansa imediatamente com queda maior, 50% é o padrão (2 partidas de aquecimento) e 100% oferece maior resistência e queda menor."
+    "autoSkillEndurance": "Controla quão devagar a Fadiga reduz seu Elo do Auto-Nível (0–100%). 0% cansa imediatamente com queda maior, 50% é o padrão (2 partidas de aquecimento) e 100% oferece maior resistência e queda menor.",
+    "humanTimeScale": "Ajusta manualmente a velocidade do Tempo Humano sobre o ritmo automático do relógio atual (0.25x = mais rápido, 1.0x = padrão, 2.5x = mais lento com proteção de tempo)."
   }
 }

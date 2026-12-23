@@ -143,6 +143,10 @@
   "hideConfirmSameAltH": "Choose a shortcut other than Alt+H (Alt+H will still work too).",
   "hideConfirmNeedKey": "A valid shortcut is required before hiding the UI.",
   "hideConfirmReady": "Ready! Both your new shortcut and Alt+H will toggle the UI.",
+  "humanTimeScale": "Time Scale",
+  "htsScaleLow": "0.25x Faster",
+  "htsScaleMid": "1.0x Default",
+  "htsScaleHigh": "2.5x Slower",
   "fatigueFresh": "Fresh",
   "autoSkillAvg": "Average",
   "autoSkillRange": "Range",
@@ -800,6 +804,7 @@
     "toggleSubpanel": "Collapse or expand this feature's options without turning it off.",
     "mobileUnhideSpot": "Invisible mobile hotspot in the top-right corner. Double-tap it to restore the hidden UI.",
     "skillReduction": "Scales how strongly internal move modifications reduce engine/Maia-3 strength. 0% = pure engine moves, 50% = current default baseline, 51–100% = progressively weaker play including dropping below Maia-3/Stockfish rating floors.",
-    "autoSkillEndurance": "Controls how slowly Auto-Skill Fatigue drains your Elo (0–100%). 0% tires immediately with a steeper drop, 50% matches the default baseline (2-game warmup), and 100% gives marathon stamina with a longer warmup and smaller cap."
+    "autoSkillEndurance": "Controls how slowly Auto-Skill Fatigue drains your Elo (0–100%). 0% tires immediately with a steeper drop, 50% matches the default baseline (2-game warmup), and 100% gives marathon stamina with a longer warmup and smaller cap.",
+    "humanTimeScale": "Manually scales Human Timing speed around your live game mode's clock pacing (0.25x = much faster, 1.0x = default auto pacing, 2.5x = slower, still safety-capped against flagging)."
   }
 }

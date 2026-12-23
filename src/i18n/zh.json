@@ -131,6 +131,10 @@
   "hideConfirmSameAltH": "请选择除 Alt+H 以外的快捷键（Alt+H 仍会生效）。",
   "hideConfirmNeedKey": "隐藏界面前必须设置有效快捷键。",
   "hideConfirmReady": "已就绪！新快捷键和 Alt+H 都可切换界面。",
+  "humanTimeScale": "时间缩放",
+  "htsScaleLow": "0.25x 更快",
+  "htsScaleMid": "1.0x 默认",
+  "htsScaleHigh": "2.5x 更慢",
   "fatigueFresh": "精力充沛",
   "autoSkillAvg": "均值",
   "autoSkillRange": "范围",
@@ -800,6 +804,7 @@
     "toggleSubpanel": "在不关闭此功能的情况下折叠或展开其选项。",
     "mobileUnhideSpot": "移动端右上角隐形触控区，双击即可恢复已隐藏的界面。",
     "skillReduction": "调节内部走法修改对引擎和 Maia-3 棋力的削弱程度。0% = 纯引擎走法，50% = 当前默认基准，51–100% = 进一步大幅降级，甚至低于 Maia-3/Stockfish 最低 Elo 限制。",
-    "autoSkillEndurance": "控制自动棋力疲劳降低 Elo 的速度（0–100%）。0% 会立即且更大幅度下降，50% 为当前默认基准（2 局热身），100% 拥有更长耐力与更小降幅。"
+    "autoSkillEndurance": "控制自动棋力疲劳降低 Elo 的速度（0–100%）。0% 会立即且更大幅度下降，50% 为当前默认基准（2 局热身），100% 拥有更长耐力与更小降幅。",
+    "humanTimeScale": "基于当前对局模式的时钟节奏手动缩放拟人思考时间（0.25x = 更快，1.0x = 默认自动，2.5x = 更慢，仍保留超时保护）。"
   }
 }

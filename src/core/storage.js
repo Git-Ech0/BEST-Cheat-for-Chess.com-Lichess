@@ -299,6 +299,7 @@ const NUMERIC_SETTING_LIMITS = {
     autoSkillAvg: [600, 3190],
     autoSkillMax: [600, 3190],
     autoSkillEndurance: [0, 100],
+    humanTimeScale: [0.25, 2.5],
     skillReduction: [0, 100],
     pzStopRating: [400, 5000],
     advRadius: [6, 22],

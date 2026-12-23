@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.0.2 — 09-analysis.js
+// BEST Cheat for Chess.com & Lichess v18.0.3 — 09-analysis.js
 // Humanization Gradient, Cloud APIs, Local Analysis & Best-Move Dispatch
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -813,21 +813,30 @@
             return pv1;
         }
 
-        function computeWhiteFirstMoveDelayMs(clocks, isScramble = false, randFn = Math.random) {
+        function getHumanTimeScale(overrideVal) {
+            const raw = (overrideVal !== undefined && overrideVal !== null) ? Number(overrideVal) : Number(settings.humanTimeScale);
+            if (!Number.isFinite(raw)) return 1.0;
+            return Math.min(2.5, Math.max(0.25, Math.round(raw * 20) / 20));
+        }
+
+        function computeWhiteFirstMoveDelayMs(clocks, isScramble = false, randFn = Math.random, timeScale = null) {
             if (isScramble) return Math.round(180 + randFn() * 240);
+            const scale = getHumanTimeScale(timeScale);
             const tcEst = clocks ? (clocks.wMs + (clocks.incMs || 0) * 25) : 360000;
             const isBullet = clocks && tcEst < 110000;
             const isBlitz = clocks && tcEst >= 110000 && tcEst < 360000;
-            const medianMs = isBullet ? 1350 : (isBlitz ? 2050 : 2650);
-            const minMs = isBullet ? 750 : (isBlitz ? 1150 : 1450);
-            const maxMs = isBullet ? 2550 : (isBlitz ? 3600 : 4800);
+            const medianMs = (isBullet ? 1350 : (isBlitz ? 2050 : 2650)) * scale;
+            const minMs = (isBullet ? 750 : (isBlitz ? 1150 : 1450)) * scale;
+            const maxMs = (isBullet ? 2550 : (isBlitz ? 3600 : 4800)) * scale;
+            const safeCap = (clocks && Number.isFinite(clocks.wMs) && clocks.wMs > 0) ? Math.max(250, Math.min(maxMs, clocks.wMs * 0.14)) : maxMs;
             const u1 = Math.max(1e-6, randFn()), u2 = randFn();
             const z = Math.max(-1.4, Math.min(1.8, Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)));
-            return Math.round(Math.min(maxMs, Math.max(minMs, medianMs * Math.exp(z * 0.32))));
+            return Math.round(Math.min(safeCap, Math.max(Math.min(minMs, safeCap), medianMs * Math.exp(z * 0.32))));
         }
 
-        function computeOpeningMoveDelayMs(ply, clocks, { isTrap = false, isBook = false, randFn = Math.random } = {}) {
+        function computeOpeningMoveDelayMs(ply, clocks, { isTrap = false, isBook = false, randFn = Math.random, timeScale = null } = {}) {
             const safePly = Math.max(0, Math.floor(Number(ply) || 0));
+            const scale = getHumanTimeScale(timeScale);
             const myMs = clocks ? (safePly % 2 === 1 ? clocks.bMs : clocks.wMs) : 180000;
             const incMs = clocks ? (clocks.incMs || 0) : 0;
             const effMs = clocks ? (Math.max(15000, Number.isFinite(myMs) ? myMs : 180000) + incMs * 20) : 180000;
@@ -859,10 +868,10 @@
 
             const u1 = Math.max(1e-6, randFn()), u2 = randFn();
             const z = Math.max(-1.35, Math.min(1.65, Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)));
-            const scaledMs = (baseMedianMs * tcMult) * Math.exp(z * sigma);
-            const minMs = Math.round(floorMs * Math.min(1.8, Math.max(0.55, tcMult)));
-            const maxMs = Math.round(ceilMs * Math.min(2.2, Math.max(0.55, tcMult)));
-            const safeCap = (clocks && Number.isFinite(myMs) && myMs > 0) ? Math.max(minMs, Math.min(maxMs, myMs * 0.10)) : maxMs;
+            const scaledMs = (baseMedianMs * tcMult * scale) * Math.exp(z * sigma);
+            const minMs = Math.round(floorMs * Math.min(1.8, Math.max(0.55, tcMult)) * Math.min(1.6, Math.max(0.35, scale)));
+            const maxMs = Math.round(ceilMs * Math.min(2.2, Math.max(0.55, tcMult)) * Math.max(0.5, scale));
+            const safeCap = (clocks && Number.isFinite(myMs) && myMs > 0) ? Math.max(minMs, Math.min(maxMs, myMs * 0.12)) : maxMs;
             return Math.round(Math.min(safeCap, Math.max(minMs, scaledMs)));
         }
 
@@ -889,6 +898,8 @@
             const isBulletTc = Boolean(tr?.hasClock && tcTotalEst < 110000);
             const isBlitzTc = Boolean(tr?.hasClock && tcTotalEst >= 110000 && tcTotalEst < 360000);
             // paceMs is already scaled to the live time control; avoid double/triple compressing Bullet/Blitz.
+            const timeScale = getHumanTimeScale();
+            const snapTimeScale = Math.min(1.5, Math.max(0.5, timeScale));
             const tcAutoMult = 1.0;
             const fastScale = (typeof tr?.fastScale === "number" ? tr.fastScale : (tr?.hasClock ? Math.min(1, Math.max(0.28, (myMs + incMs * 16) / 180000)) : 0.75));
             const geomTension = tr?.boardGeom?.tensionPairs || 0;
@@ -1038,7 +1049,7 @@
                 state.flowStreak = (state.flowStreak || 0) + 1;
                 const overhead = Math.max(80, settings.localMoveOverhead || 100);
                 const safeCap = Math.max(130, Math.min(myMs * 0.24, myMs - overhead - 200));
-                return recordAndReturn(Math.round(Math.min(safeCap, Math.max(120, mateMs))), mTag);
+                return recordAndReturn(Math.round(Math.min(safeCap, Math.max(120, mateMs * snapTimeScale))), mTag);
             }
 
             const bigSurprise = (affect.bailoutShock && !ctx.wasOurThreatSetup) || ctx.suddenReversal || Boolean(affect.winToLossShock);
@@ -1053,7 +1064,7 @@
                 const spanSnap = isMajorCap
                     ? (isBulletTc ? 210 : 320)
                     : (isBulletTc ? 240 : 420);
-                const snapMs = baseSnap + Math.random() * spanSnap;
+                const snapMs = (baseSnap + Math.random() * spanSnap) * snapTimeScale;
                 state.flowStreak = (state.flowStreak || 0) + 1;
                 const overhead = Math.max(80, settings.localMoveOverhead || 100);
                 const safeCap = Math.max(150, Math.min(myMs * 0.20, myMs - overhead - 200));
@@ -1347,8 +1358,9 @@
                 if (tag === "CALC") tag = "CONTRAST";
             }
 
+            // paceMs already incorporates timeScale, so only scale fixed recognition/verify terms to avoid double-scaling T_calc.
             const panicCompress = isScramble ? 0.45 : (1 - 0.34 * panic);
-            let rawTotal = (T_saccade + (T_recognition + T_calc + T_verify) * tcAutoMult) * narrativeMult * panicCompress;
+            let rawTotal = (T_saccade + ((T_recognition + T_verify) * timeScale + T_calc) * tcAutoMult) * narrativeMult * panicCompress;
 
             // Asymmetric momentum-driven human jitter: brisk instinctive snaps punctuated by deliberate pauses
             const u1 = Math.max(1e-6, Math.random()), u2 = Math.random();
@@ -1357,7 +1369,7 @@
             const sigmaJit = (!isOpeningPhase && !isScramble && !isLowCrunch && paceMs >= 3200) ? 0.30 : (isLowCrunch ? 0.22 : 0.28);
             rawTotal *= Math.exp(z * sigmaJit);
 
-            const normalMinBase = isBulletTc ? 150 : (isBlitzTc ? 240 : 360);
+            const normalMinBase = Math.round((isBulletTc ? 150 : (isBlitzTc ? 240 : 360)) * Math.min(1.8, Math.max(0.4, timeScale)));
             let minFloorMs = ply === 0
                 ? (!isCgSite() && !isScramble ? (isBulletTc ? 340 + Math.random() * 190 : 540 + Math.random() * 280) : (isBulletTc ? 190 : 280))
                 : (isLowCrunch ? (isBulletTc ? 120 : 180) : normalMinBase);
@@ -1422,7 +1434,8 @@
 
             const overhead = Math.max(100, settings.localMoveOverhead || 120);
             const isLongThinkTag = (tag === "TANK" || tag === "TACTIC-START" || tag === "EUREKA" || tag === "COLLAPSE!" || tag === "SURPRISE!");
-            const normalCap = isBulletTc ? 2600 : (isBlitzTc ? (isLongThinkTag ? 8500 : 4800) : (isLongThinkTag ? 14000 : 7500));
+            const baseNormalCap = isBulletTc ? 2600 : (isBlitzTc ? (isLongThinkTag ? 8500 : 4800) : (isLongThinkTag ? 14000 : 7500));
+            const normalCap = Math.round(baseNormalCap * Math.max(0.5, timeScale));
             const safeMyMs = Number.isFinite(myMs) && myMs > 0 ? myMs : 60000;
             const safeCapMs = isCustomTiming
                 ? Math.max(60, Math.min(customMaxMs || 180000, safeMyMs * 0.35, safeMyMs - overhead - 200))
@@ -1939,6 +1952,7 @@
             avoidUnnecessaryRepetition,
             pickMaiaCandidate,
             isCheckmateMove,
+            getHumanTimeScale,
             computeWhiteFirstMoveDelayMs,
             computeOpeningMoveDelayMs
         });
@@ -4373,7 +4387,7 @@
         const { EvalBar, getEvalStatusData } = require("visuals/eval-bar.js");
         const { getEffectiveLocalModelId } = require("engines/engine-core.js");
         const { computeGap12WinPct, pumpGraderQueue, recordGradeSnapshot } = require("engines/grader.js");
-        const { computeWhiteFirstMoveDelayMs, computeOpeningMoveDelayMs } = require("analysis/human-gradient.js");
+        const { getHumanTimeScale, computeWhiteFirstMoveDelayMs, computeOpeningMoveDelayMs } = require("analysis/human-gradient.js");
         const { analyzeCloud } = require("analysis/cloud-apis.js");
         const { analyzeLocal } = require("analysis/local-analyze.js");
         const getPuzzleSolutionObj = (...args) => require("puzzles/solution-reader.js").getPuzzleSolutionObj(...args);
@@ -4693,7 +4707,8 @@
             return { threshMs: threshSec * 1000, minMs: Math.round(minS * 1000), maxMs: Math.round(maxS * 1000) };
         }
 
-        function computeClockPacing(effectiveMs, myMs, matPhase, scr, hasClock) {
+        function computeClockPacing(effectiveMs, myMs, matPhase, scr, hasClock, timeScale = null) {
+            const scale = getHumanTimeScale(timeScale);
             const approachSpanMs = Math.max(12000, scr.threshMs * 1.5);
             let taper = 0;
             if (hasClock) {
@@ -4710,7 +4725,8 @@
             const smoothPaceMs = Math.min(4500, Math.max(360, Math.pow(secEff, 0.62) * 68));
             const estMovesLeft = Math.max(22, Math.round(40 - Math.min(0.65, matPhase) * 18));
             const reservePace = Math.max(300, Math.min(4800, (effectiveMs * 0.72) / estMovesLeft));
-            const rawPaceMs = Math.min(4600, Math.max(360, smoothPaceMs * 0.68 + reservePace * 0.32));
+            const basePaceMs = Math.min(4600, Math.max(360, smoothPaceMs * 0.68 + reservePace * 0.32));
+            const rawPaceMs = Math.min(11500, Math.max(120, basePaceMs * scale));
             const scrMidMs = (scr.minMs + scr.maxMs) * 0.5;
             let paceMs = Math.max(scr.minMs <= 0 ? 120 : 200, rawPaceMs * (1 - 0.65 * taper) + scrMidMs * (0.65 * taper));
             if (hasClock && myMs < 35000 && effectiveMs < 55000) {

@@ -1436,3 +1436,46 @@ test("Hide Main UI requires a one-time shortcut update (non-Alt+H) while Alt+H r
   const icSrc = fs.readFileSync(path.join(REPO_ROOT, "src/main/input-capture.js"), "utf8");
   assert.match(icSrc, /if\s*\(!kind\s*&&\s*e\.altKey\s*&&\s*!e\.ctrlKey\s*&&\s*!e\.metaKey\s*&&\s*!e\.shiftKey/);
 });
+
+test("Human Timing Time Scale linearly scales clock pacing and opening delays around 1.0x default", () => {
+  const sb = createTestSandbox({ pathname: "/game9494" });
+  const { settings, DEFAULT_SETTINGS } = sb.reg.require("core/state.js");
+  const { computeClockPacing } = sb.reg.require("analysis/dispatch.js");
+  const { getHumanTimeScale, computeOpeningMoveDelayMs, computeWhiteFirstMoveDelayMs } = sb.reg.require("analysis/human-gradient.js");
+  const { buildPanelHtml } = sb.reg.require("ui/templates/panel-html.js");
+
+  assert.equal(DEFAULT_SETTINGS.humanTimeScale, 1.0);
+  assert.equal(getHumanTimeScale(0.05), 0.25);
+  assert.equal(getHumanTimeScale(9), 2.5);
+  assert.equal(getHumanTimeScale(NaN), 1.0);
+
+  const scr = { threshMs: 13000, minMs: 200, maxMs: 700 };
+  const pFast = computeClockPacing(180000, 180000, 0.25, scr, true, 0.5).paceMs;
+  const pBase = computeClockPacing(180000, 180000, 0.25, scr, true, 1.0).paceMs;
+  const pSlow = computeClockPacing(180000, 180000, 0.25, scr, true, 2.0).paceMs;
+  assert.ok(pFast < pBase && pBase < pSlow, `expected monotonic pace scaling: ${pFast} < ${pBase} < ${pSlow}`);
+  assert.ok(Math.abs(pSlow / pBase - 2.0) < 0.05 && Math.abs(pFast / pBase - 0.5) < 0.05);
+
+  const ply1Median = () => { let i = 0; return () => (i++ % 2 === 0 ? 0.5 : 0.25); };
+  const oFast = computeOpeningMoveDelayMs(1, { wMs: 180000, bMs: 180000, incMs: 0 }, { randFn: ply1Median(), timeScale: 0.5 });
+  const oBase = computeOpeningMoveDelayMs(1, { wMs: 180000, bMs: 180000, incMs: 0 }, { randFn: ply1Median(), timeScale: 1.0 });
+  const oSlow = computeOpeningMoveDelayMs(1, { wMs: 180000, bMs: 180000, incMs: 0 }, { randFn: ply1Median(), timeScale: 2.0 });
+  assert.ok(oFast < oBase && oBase < oSlow, `expected monotonic opening scaling: ${oFast} < ${oBase} < ${oSlow}`);
+
+  const wFast = computeWhiteFirstMoveDelayMs({ wMs: 180000, incMs: 0 }, false, ply1Median(), 0.5);
+  const wSlow = computeWhiteFirstMoveDelayMs({ wMs: 180000, incMs: 0 }, false, ply1Median(), 2.0);
+  assert.ok(wFast < wSlow);
+
+  settings.humanMode = true;
+  const html = buildPanelHtml({
+    STOCKFISH_ICON: "<svg></svg>",
+    initLayout: "double",
+    savedW: "560px",
+    savedH: "auto",
+    initSize: { w: "560px", h: "auto", minW: 500 },
+    reportGeom: { x: "auto", y: 64, w: "276px", h: "auto", minW: 240, minH: 180, right: 340 },
+    isMini: false
+  });
+  assert.ok(html.includes('id="rowHumanTimeScale"') && html.includes('id="inpHumanTimeScale"') && html.includes('id="lblHumanTimeScale"'));
+  assert.ok(html.includes('data-i18n="htsScaleLow"') && html.includes('data-i18n="htsScaleMid"') && html.includes('data-i18n="htsScaleHigh"'));
+});

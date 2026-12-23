@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.0.2 — 03-i18n.js
+// BEST Cheat for Chess.com & Lichess v18.0.3 — 03-i18n.js
 // Localization Dictionaries (11 Languages) & Translation Helpers
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -175,6 +175,10 @@
           "hideConfirmSameAltH": "Choose a shortcut other than Alt+H (Alt+H will still work too).",
           "hideConfirmNeedKey": "A valid shortcut is required before hiding the UI.",
           "hideConfirmReady": "Ready! Both your new shortcut and Alt+H will toggle the UI.",
+          "humanTimeScale": "Time Scale",
+          "htsScaleLow": "0.25x Faster",
+          "htsScaleMid": "1.0x Default",
+          "htsScaleHigh": "2.5x Slower",
           "fatigueFresh": "Fresh",
           "autoSkillAvg": "Average",
           "autoSkillRange": "Range",
@@ -832,7 +836,8 @@
             "toggleSubpanel": "Collapse or expand this feature's options without turning it off.",
             "mobileUnhideSpot": "Invisible mobile hotspot in the top-right corner. Double-tap it to restore the hidden UI.",
             "skillReduction": "Scales how strongly internal move modifications reduce engine/Maia-3 strength. 0% = pure engine moves, 50% = current default baseline, 51–100% = progressively weaker play including dropping below Maia-3/Stockfish rating floors.",
-            "autoSkillEndurance": "Controls how slowly Auto-Skill Fatigue drains your Elo (0–100%). 0% tires immediately with a steeper drop, 50% matches the default baseline (2-game warmup), and 100% gives marathon stamina with a longer warmup and smaller cap."
+            "autoSkillEndurance": "Controls how slowly Auto-Skill Fatigue drains your Elo (0–100%). 0% tires immediately with a steeper drop, 50% matches the default baseline (2-game warmup), and 100% gives marathon stamina with a longer warmup and smaller cap.",
+            "humanTimeScale": "Manually scales Human Timing speed around your live game mode's clock pacing (0.25x = much faster, 1.0x = default auto pacing, 2.5x = slower, still safety-capped against flagging)."
           }
         };
     });
@@ -972,6 +977,10 @@
           "hideConfirmSameAltH": "Elige un atajo distinto de Alt+H (Alt+H seguirá funcionando).",
           "hideConfirmNeedKey": "Se requiere un atajo válido antes de ocultar la interfaz.",
           "hideConfirmReady": "¡Listo! Tanto tu nuevo atajo como Alt+H funcionarán.",
+          "humanTimeScale": "Escala de Tiempo",
+          "htsScaleLow": "0.25x Rápido",
+          "htsScaleMid": "1.0x Base",
+          "htsScaleHigh": "2.5x Lento",
           "fatigueFresh": "Fresco",
           "autoSkillAvg": "Promedio",
           "autoSkillRange": "Rango",
@@ -1641,7 +1650,8 @@
             "toggleSubpanel": "Contraer o expandir las opciones de esta función sin desactivarla.",
             "mobileUnhideSpot": "Zona táctil invisible en la esquina superior derecha para móviles. Toca dos veces para restaurar la UI oculta.",
             "skillReduction": "Ajusta cuánto reducen las modificaciones internas la fuerza del motor y Maia-3. 0% = jugadas puras, 50% = valor base actual, 51–100% = juego progresivamente más débil incluso por debajo del mínimo de Maia-3/Stockfish.",
-            "autoSkillEndurance": "Controla qué tan lento baja tu Elo por Fatiga de Auto-Nivel (0–100%). 0% se fatiga al instante con mayor caída, 50% es el estándar (2 partidas de calentamiento) y 100% da mayor aguante con una caída menor."
+            "autoSkillEndurance": "Controla qué tan lento baja tu Elo por Fatiga de Auto-Nivel (0–100%). 0% se fatiga al instante con mayor caída, 50% es el estándar (2 partidas de calentamiento) y 100% da mayor aguante con una caída menor.",
+            "humanTimeScale": "Escala manualmente la velocidad de Tiempo Humano según el ritmo de tu reloj actual (0.25x = más rápido, 1.0x = automático, 2.5x = más lento con límite de seguridad)."
           }
         };
     });
@@ -1781,6 +1791,10 @@
           "hideConfirmSameAltH": "Choisissez un autre raccourci que Alt+H (Alt+H restera actif).",
           "hideConfirmNeedKey": "Un raccourci valide est requis avant de masquer l'interface.",
           "hideConfirmReady": "Prêt ! Votre nouveau raccourci et Alt+H fonctionneront.",
+          "humanTimeScale": "Échelle de Temps",
+          "htsScaleLow": "0.25x Plus vite",
+          "htsScaleMid": "1.0x Défaut",
+          "htsScaleHigh": "2.5x Plus lent",
           "fatigueFresh": "Frais",
           "autoSkillAvg": "Moyenne",
           "autoSkillRange": "Plage",
@@ -2450,7 +2464,8 @@
             "toggleSubpanel": "Réduire ou déplier les options de cette fonctionnalité sans la désactiver.",
             "mobileUnhideSpot": "Zone tactile invisible en haut à droite sur mobile. Touchez deux fois pour réafficher l'interface masquée.",
             "skillReduction": "Règle l'intensité de la réduction interne de force du moteur et de Maia-3. 0% = coups purs, 50% = base actuelle, 51–100% = jeu progressivement plus faible même sous le plancher Elo de Maia-3/Stockfish.",
-            "autoSkillEndurance": "Contrôle la vitesse à laquelle la fatigue réduit votre Elo Auto-Niveau (0–100%). 0% fatigue immédiatement plus fort, 50% correspond à la base (2 parties d'échauffement) et 100% offre une endurance maximale."
+            "autoSkillEndurance": "Contrôle la vitesse à laquelle la fatigue réduit votre Elo Auto-Niveau (0–100%). 0% fatigue immédiatement plus fort, 50% correspond à la base (2 parties d'échauffement) et 100% offre une endurance maximale.",
+            "humanTimeScale": "Ajuste manuellement la vitesse du Temps Humain autour du rythme automatique de votre cadence (0.25x = plus rapide, 1.0x = défaut, 2.5x = plus lent, protégé contre la perte au temps)."
           }
         };
     });
@@ -2590,6 +2605,10 @@
           "hideConfirmSameAltH": "Wähle ein anderes Kürzel als Alt+H (Alt+H funktioniert weiterhin).",
           "hideConfirmNeedKey": "Vor dem Ausblenden ist ein gültiges Kürzel erforderlich.",
           "hideConfirmReady": "Bereit! Sowohl dein neues Kürzel als auch Alt+H funktionieren.",
+          "humanTimeScale": "Zeitskala",
+          "htsScaleLow": "0.25x Schneller",
+          "htsScaleMid": "1.0x Standard",
+          "htsScaleHigh": "2.5x Langsamer",
           "fatigueFresh": "Frisch",
           "autoSkillAvg": "Durchschnitt",
           "autoSkillRange": "Bereich",
@@ -3259,7 +3278,8 @@
             "toggleSubpanel": "Optionen dieser Funktion ein- oder ausklappen, ohne sie auszuschalten.",
             "mobileUnhideSpot": "Unsichtbare Touch-Fläche oben rechts für Mobilgeräte. Doppeltippen, um die versteckte UI wieder anzuzeigen.",
             "skillReduction": "Skaliert, wie stark interne Zuganpassungen die Stärke von Engine und Maia-3 reduzieren. 0% = reine Engine-Züge, 50% = aktueller Standard, 51–100% = deutlich schwächeres Spiel bis unter die Elo-Untergrenzen von Maia-3/Stockfish.",
-            "autoSkillEndurance": "Steuert, wie langsam die Ermüdung deine Auto-Stärke-Elo senkt (0–100%). 0% ermüdet sofort stärker, 50% entspricht dem Standard (2 Partien Aufwärmen) und 100% bietet Marathon-Ausdauer mit langsamerem, kleinerem Abfall."
+            "autoSkillEndurance": "Steuert, wie langsam die Ermüdung deine Auto-Stärke-Elo senkt (0–100%). 0% ermüdet sofort stärker, 50% entspricht dem Standard (2 Partien Aufwärmen) und 100% bietet Marathon-Ausdauer mit langsamerem, kleinerem Abfall.",
+            "humanTimeScale": "Skaliert die menschliche Bedenkzeit rund um das automatische Zeit-Tempo des Spielmodus (0.25x = schneller, 1.0x = Standard, 2.5x = langsamer, mit Schutz gegen Zeitüberschreitung)."
           }
         };
     });
@@ -3399,6 +3419,10 @@
           "hideConfirmSameAltH": "Escolha um atalho diferente de Alt+H (Alt+H continuará funcionando).",
           "hideConfirmNeedKey": "É necessário um atalho válido antes de ocultar a interface.",
           "hideConfirmReady": "Pronto! Tanto o novo atalho quanto Alt+H vão funcionar.",
+          "humanTimeScale": "Escala de Tempo",
+          "htsScaleLow": "0.25x Rápido",
+          "htsScaleMid": "1.0x Padrão",
+          "htsScaleHigh": "2.5x Lento",
           "fatigueFresh": "Descansado",
           "autoSkillAvg": "Média",
           "autoSkillRange": "Faixa",
@@ -4068,7 +4092,8 @@
             "toggleSubpanel": "Recolher ou expandir as opções deste recurso sem desativá-lo.",
             "mobileUnhideSpot": "Área invisível no canto superior direito para celular. Toque duas vezes para restaurar a UI oculta.",
             "skillReduction": "Ajusta o quanto as modificações internas reduzem a força do motor e do Maia-3. 0% = lances puros, 50% = padrão atual, 51–100% = jogo progressivamente mais fraco até abaixo do piso de Elo do Maia-3/Stockfish.",
-            "autoSkillEndurance": "Controla quão devagar a Fadiga reduz seu Elo do Auto-Nível (0–100%). 0% cansa imediatamente com queda maior, 50% é o padrão (2 partidas de aquecimento) e 100% oferece maior resistência e queda menor."
+            "autoSkillEndurance": "Controla quão devagar a Fadiga reduz seu Elo do Auto-Nível (0–100%). 0% cansa imediatamente com queda maior, 50% é o padrão (2 partidas de aquecimento) e 100% oferece maior resistência e queda menor.",
+            "humanTimeScale": "Ajusta manualmente a velocidade do Tempo Humano sobre o ritmo automático do relógio atual (0.25x = mais rápido, 1.0x = padrão, 2.5x = mais lento com proteção de tempo)."
           }
         };
     });
@@ -4208,6 +4233,10 @@
           "hideConfirmSameAltH": "Выберите сочетание, отличное от Alt+H (Alt+H тоже работает).",
           "hideConfirmNeedKey": "Перед скрытием требуется задать рабочий ярлык.",
           "hideConfirmReady": "Готово! И новый ярлык, и Alt+H будут переключать UI.",
+          "humanTimeScale": "Масштаб времени",
+          "htsScaleLow": "0.25x Быстрее",
+          "htsScaleMid": "1.0x База",
+          "htsScaleHigh": "2.5x Медленнее",
           "fatigueFresh": "Свежий",
           "autoSkillAvg": "Среднее",
           "autoSkillRange": "Диапазон",
@@ -4895,7 +4924,8 @@
             "toggleSubpanel": "Свернуть или развернуть настройки этой функции без её отключения.",
             "mobileUnhideSpot": "Невидимая зона в правом верхнем углу для мобильных устройств. Дважды нажмите, чтобы вернуть скрытый интерфейс.",
             "skillReduction": "Масштабирует, насколько сильно внутренние модификации ходов снижают силу движка и Maia-3. 0% — чистые ходы, 50% — текущая база, 51–100% — всё более слабая игра ниже минимального Эло Maia-3/Stockfish.",
-            "autoSkillEndurance": "Задаёт, насколько медленно Усталость снижает ваш Эло Авто-силы (0–100%). 0% утомляется сразу и сильнее, 50% — стандарт (разминка 2 партии), 100% — высокая выносливость и меньшее падение."
+            "autoSkillEndurance": "Задаёт, насколько медленно Усталость снижает ваш Эло Авто-силы (0–100%). 0% утомляется сразу и сильнее, 50% — стандарт (разминка 2 партии), 100% — высокая выносливость и меньшее падение.",
+            "humanTimeScale": "Вручную масштабирует скорость человеческого тайминга относительно темпа часов текущего режима (0.25x = быстрее, 1.0x = стандарт, 2.5x = медленнее с защитой от флага)."
           }
         };
     });
@@ -5035,6 +5065,10 @@
           "hideConfirmSameAltH": "请选择除 Alt+H 以外的快捷键（Alt+H 仍会生效）。",
           "hideConfirmNeedKey": "隐藏界面前必须设置有效快捷键。",
           "hideConfirmReady": "已就绪！新快捷键和 Alt+H 都可切换界面。",
+          "humanTimeScale": "时间缩放",
+          "htsScaleLow": "0.25x 更快",
+          "htsScaleMid": "1.0x 默认",
+          "htsScaleHigh": "2.5x 更慢",
           "fatigueFresh": "精力充沛",
           "autoSkillAvg": "均值",
           "autoSkillRange": "范围",
@@ -5704,7 +5738,8 @@
             "toggleSubpanel": "在不关闭此功能的情况下折叠或展开其选项。",
             "mobileUnhideSpot": "移动端右上角隐形触控区，双击即可恢复已隐藏的界面。",
             "skillReduction": "调节内部走法修改对引擎和 Maia-3 棋力的削弱程度。0% = 纯引擎走法，50% = 当前默认基准，51–100% = 进一步大幅降级，甚至低于 Maia-3/Stockfish 最低 Elo 限制。",
-            "autoSkillEndurance": "控制自动棋力疲劳降低 Elo 的速度（0–100%）。0% 会立即且更大幅度下降，50% 为当前默认基准（2 局热身），100% 拥有更长耐力与更小降幅。"
+            "autoSkillEndurance": "控制自动棋力疲劳降低 Elo 的速度（0–100%）。0% 会立即且更大幅度下降，50% 为当前默认基准（2 局热身），100% 拥有更长耐力与更小降幅。",
+            "humanTimeScale": "基于当前对局模式的时钟节奏手动缩放拟人思考时间（0.25x = 更快，1.0x = 默认自动，2.5x = 更慢，仍保留超时保护）。"
           }
         };
     });
@@ -5844,6 +5879,10 @@
           "hideConfirmSameAltH": "Alt+H से अलग शॉर्टकट चुनें (Alt+H भी काम करता रहेगा)।",
           "hideConfirmNeedKey": "UI छिपाने से पहले एक मान्य शॉर्टकट आवश्यक है।",
           "hideConfirmReady": "तैयार! आपका नया शॉर्टकट और Alt+H दोनों काम करेंगे।",
+          "humanTimeScale": "टाइम स्केल",
+          "htsScaleLow": "0.25x तेज़",
+          "htsScaleMid": "1.0x डिफ़ॉल्ट",
+          "htsScaleHigh": "2.5x धीमा",
           "fatigueFresh": "ताज़ा",
           "autoSkillAvg": "औसत",
           "autoSkillRange": "सीमा",
@@ -6513,7 +6552,8 @@
             "toggleSubpanel": "इस फ़ीचर को बंद किए बिना इसके विकल्पों को छोटा या बड़ा करें।",
             "mobileUnhideSpot": "मोबाइल के लिए ऊपर दाईं ओर अदृश्य टच क्षेत्र। छिपा हुआ UI वापस लाने के लिए दो बार टैप करें।",
             "skillReduction": "इंजन/Maia-3 की चालों में आंतरिक बदलाव से ताकत कितनी कम हो, इसे नियंत्रित करता है। 0% = शुद्ध चालें, 50% = वर्तमान डिफ़ॉल्ट, 51–100% = Maia-3/Stockfish की न्यूनतम रेटिंग से भी कम कमजोर खेल।",
-            "autoSkillEndurance": "नियंत्रित करता है कि थकान आपके ऑटो-स्किल एलो को कितनी धीमी गति से कम करे (0–100%)। 0% तुरंत तेज़ गिरावट देता है, 50% डिफ़ॉल्ट आधार है (2 गेम वार्मअप), और 100% लंबी सहनशक्ति और कम गिरावट देता है।"
+            "autoSkillEndurance": "नियंत्रित करता है कि थकान आपके ऑटो-स्किल एलो को कितनी धीमी गति से कम करे (0–100%)। 0% तुरंत तेज़ गिरावट देता है, 50% डिफ़ॉल्ट आधार है (2 गेम वार्मअप), और 100% लंबी सहनशक्ति और कम गिरावट देता है।",
+            "humanTimeScale": "आपके लाइव गेम मोड की क्लॉक पेसिंग के अनुसार ह्यूमन टाइमिंग को मैनुअली स्केल करता है (0.25x = तेज़, 1.0x = डिफ़ॉल्ट, 2.5x = धीमा, समय समाप्ति से सुरक्षा सहित)।"
           }
         };
     });
@@ -6653,6 +6693,10 @@
           "hideConfirmSameAltH": "اختر اختصاراً مختلفاً عن Alt+H (سيظل Alt+H يعمل أيضاً).",
           "hideConfirmNeedKey": "يلزم تعيين اختصار صالح قبل إخفاء الواجهة.",
           "hideConfirmReady": "جاهز! سيعمل كل من اختصارك الجديد وAlt+H معاً.",
+          "humanTimeScale": "مقياس الوقت",
+          "htsScaleLow": "0.25x أسرع",
+          "htsScaleMid": "1.0x افتراضي",
+          "htsScaleHigh": "2.5x أبطأ",
           "fatigueFresh": "نشيط",
           "autoSkillAvg": "المتوسط",
           "autoSkillRange": "النطاق",
@@ -7322,7 +7366,8 @@
             "toggleSubpanel": "طي أو توسيع خيارات هذه الميزة دون إيقافها.",
             "mobileUnhideSpot": "منطقة لمس مخفية في الزاوية العلوية اليمنى للهواتف. انقر نقراً مزدوجاً لإظهار الواجهة المخفية.",
             "skillReduction": "يتحكم في مدى إضعاف تعديلات النقلات الداخلية لقوة المحرك وMaia-3. ‏0% = نقلات نقية، ‏50% = الوضع الافتراضي الحالي، ‏51–100% = لعب أضعف تدريجياً حتى أقل من الحد الأدنى لتقييم Maia-3/Stockfish.",
-            "autoSkillEndurance": "يتحكم في سرعة تأثير إرهاق المهارة التلقائية على تقييمك (0–100%). ‏0% يتعب فوراً بهبوط أكبر، ‏50% هو المعدل الافتراضي (إحماء مباراتين)، و‏100% يمنح تحمّلاً طويلاً مع هبوط أبطأ وأصغر."
+            "autoSkillEndurance": "يتحكم في سرعة تأثير إرهاق المهارة التلقائية على تقييمك (0–100%). ‏0% يتعب فوراً بهبوط أكبر، ‏50% هو المعدل الافتراضي (إحماء مباراتين)، و‏100% يمنح تحمّلاً طويلاً مع هبوط أبطأ وأصغر.",
+            "humanTimeScale": "يُعدّل سرعة التوقيت البشري يدوياً حول وتيرة الساعة الحالية (0.25x = أسرع، 1.0x = الافتراضي التلقائي، 2.5x = أبطأ مع حماية من انتهاء الوقت)."
           }
         };
     });
@@ -7462,6 +7507,10 @@
           "hideConfirmSameAltH": "Alt+H dışında bir kısayol seçin (Alt+H de çalışmaya devam eder).",
           "hideConfirmNeedKey": "Arayüzü gizlemeden önce geçerli bir kısayol zorunludur.",
           "hideConfirmReady": "Hazır! Hem yeni kısayolunuz hem de Alt+H çalışacak.",
+          "humanTimeScale": "Zaman Ölçeği",
+          "htsScaleLow": "0.25x Hızlı",
+          "htsScaleMid": "1.0x Varsayılan",
+          "htsScaleHigh": "2.5x Yavaş",
           "fatigueFresh": "Zinde",
           "autoSkillAvg": "Ortalama",
           "autoSkillRange": "Aralık",
@@ -8131,7 +8180,8 @@
             "toggleSubpanel": "Bu özelliği kapatmadan seçeneklerini daraltın veya genişletin.",
             "mobileUnhideSpot": "Mobil cihazlar için sağ üst köşede görünmez alan. Gizli arayüzü geri getirmek için çift dokunun.",
             "skillReduction": "İç hamle değişikliklerinin motor ve Maia-3 gücünü ne kadar düşüreceğini ayarlar. %0 = saf hamleler, %50 = mevcut varsayılan, %51–100 = Maia-3/Stockfish alt sınırının bile altına inen çok daha zayıf oyun.",
-            "autoSkillEndurance": "Yorgunluğun Oto-Yetenek Elo'nuzu ne kadar yavaş düşüreceğini belirler (%0–100). %0 hemen ve daha sert düşürür, %50 varsayılandır (2 oyun ısınma), %100 uzun dayanıklılık ve daha küçük düşüş sağlar."
+            "autoSkillEndurance": "Yorgunluğun Oto-Yetenek Elo'nuzu ne kadar yavaş düşüreceğini belirler (%0–100). %0 hemen ve daha sert düşürür, %50 varsayılandır (2 oyun ısınma), %100 uzun dayanıklılık ve daha küçük düşüş sağlar.",
+            "humanTimeScale": "İnsan Zamanlaması hızını mevcut oyun modunun saat temposuna göre ölçekler (0.25x = çok hızlı, 1.0x = varsayılan otomatik, 2.5x = yavaş, bayrak korumalı)."
           }
         };
     });
@@ -8280,6 +8330,10 @@
           "hideConfirmSameAltH": "Hãy chọn phím tắt khác Alt+H (Alt+H vẫn hoạt động).",
           "hideConfirmNeedKey": "Cần đặt phím tắt hợp lệ trước khi ẩn giao diện.",
           "hideConfirmReady": "Sẵn sàng! Cả phím mới và Alt+H đều sẽ bật/tắt UI.",
+          "humanTimeScale": "Tỷ lệ thời gian",
+          "htsScaleLow": "0.25x Nhanh",
+          "htsScaleMid": "1.0x Mặc định",
+          "htsScaleHigh": "2.5x Chậm",
           "fatigueFresh": "Tỉnh táo",
           "autoSkillAvg": "Trung bình",
           "autoSkillRange": "Biên độ",
@@ -8940,7 +8994,8 @@
             "toggleSubpanel": "Thu gọn hoặc mở rộng tùy chọn của tính năng này mà không tắt nó.",
             "mobileUnhideSpot": "Vùng ẩn ở góc trên bên phải cho di động. Chạm đúp để hiện lại giao diện đã ẩn.",
             "skillReduction": "Điều chỉnh mức độ sửa đổi nước đi nội bộ làm giảm sức mạnh engine/Maia-3. 0% = nước đi thuần, 50% = mức mặc định hiện tại, 51–100% = chơi yếu dần kể cả dưới ngưỡng Elo tối thiểu của Maia-3/Stockfish.",
-            "autoSkillEndurance": "Điều chỉnh tốc độ Mệt mỏi làm giảm Elo Tự động (0–100%). 0% mệt ngay và tụt mạnh, 50% là mức chuẩn (khởi động 2 ván), 100% bền bỉ hơn với mức giảm nhỏ hơn."
+            "autoSkillEndurance": "Điều chỉnh tốc độ Mệt mỏi làm giảm Elo Tự động (0–100%). 0% mệt ngay và tụt mạnh, 50% là mức chuẩn (khởi động 2 ván), 100% bền bỉ hơn với mức giảm nhỏ hơn.",
+            "humanTimeScale": "Điều chỉnh thủ công tốc độ Thời gian người theo nhịp đồng hồ hiện tại (0.25x = nhanh hơn, 1.0x = mặc định tự động, 2.5x = chậm hơn, vẫn chống hết giờ)."
           }
         };
     });

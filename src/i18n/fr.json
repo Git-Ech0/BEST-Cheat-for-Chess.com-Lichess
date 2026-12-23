@@ -131,6 +131,10 @@
   "hideConfirmSameAltH": "Choisissez un autre raccourci que Alt+H (Alt+H restera actif).",
   "hideConfirmNeedKey": "Un raccourci valide est requis avant de masquer l'interface.",
   "hideConfirmReady": "Prêt ! Votre nouveau raccourci et Alt+H fonctionneront.",
+  "humanTimeScale": "Échelle de Temps",
+  "htsScaleLow": "0.25x Plus vite",
+  "htsScaleMid": "1.0x Défaut",
+  "htsScaleHigh": "2.5x Plus lent",
   "fatigueFresh": "Frais",
   "autoSkillAvg": "Moyenne",
   "autoSkillRange": "Plage",
@@ -800,6 +804,7 @@
     "toggleSubpanel": "Réduire ou déplier les options de cette fonctionnalité sans la désactiver.",
     "mobileUnhideSpot": "Zone tactile invisible en haut à droite sur mobile. Touchez deux fois pour réafficher l'interface masquée.",
     "skillReduction": "Règle l'intensité de la réduction interne de force du moteur et de Maia-3. 0% = coups purs, 50% = base actuelle, 51–100% = jeu progressivement plus faible même sous le plancher Elo de Maia-3/Stockfish.",
-    "autoSkillEndurance": "Contrôle la vitesse à laquelle la fatigue réduit votre Elo Auto-Niveau (0–100%). 0% fatigue immédiatement plus fort, 50% correspond à la base (2 parties d'échauffement) et 100% offre une endurance maximale."
+    "autoSkillEndurance": "Contrôle la vitesse à laquelle la fatigue réduit votre Elo Auto-Niveau (0–100%). 0% fatigue immédiatement plus fort, 50% correspond à la base (2 parties d'échauffement) et 100% offre une endurance maximale.",
+    "humanTimeScale": "Ajuste manuellement la vitesse du Temps Humain autour du rythme automatique de votre cadence (0.25x = plus rapide, 1.0x = défaut, 2.5x = plus lent, protégé contre la perte au temps)."
   }
 }

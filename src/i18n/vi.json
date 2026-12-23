@@ -140,6 +140,10 @@
   "hideConfirmSameAltH": "Hãy chọn phím tắt khác Alt+H (Alt+H vẫn hoạt động).",
   "hideConfirmNeedKey": "Cần đặt phím tắt hợp lệ trước khi ẩn giao diện.",
   "hideConfirmReady": "Sẵn sàng! Cả phím mới và Alt+H đều sẽ bật/tắt UI.",
+  "humanTimeScale": "Tỷ lệ thời gian",
+  "htsScaleLow": "0.25x Nhanh",
+  "htsScaleMid": "1.0x Mặc định",
+  "htsScaleHigh": "2.5x Chậm",
   "fatigueFresh": "Tỉnh táo",
   "autoSkillAvg": "Trung bình",
   "autoSkillRange": "Biên độ",
@@ -800,6 +804,7 @@
     "toggleSubpanel": "Thu gọn hoặc mở rộng tùy chọn của tính năng này mà không tắt nó.",
     "mobileUnhideSpot": "Vùng ẩn ở góc trên bên phải cho di động. Chạm đúp để hiện lại giao diện đã ẩn.",
     "skillReduction": "Điều chỉnh mức độ sửa đổi nước đi nội bộ làm giảm sức mạnh engine/Maia-3. 0% = nước đi thuần, 50% = mức mặc định hiện tại, 51–100% = chơi yếu dần kể cả dưới ngưỡng Elo tối thiểu của Maia-3/Stockfish.",
-    "autoSkillEndurance": "Điều chỉnh tốc độ Mệt mỏi làm giảm Elo Tự động (0–100%). 0% mệt ngay và tụt mạnh, 50% là mức chuẩn (khởi động 2 ván), 100% bền bỉ hơn với mức giảm nhỏ hơn."
+    "autoSkillEndurance": "Điều chỉnh tốc độ Mệt mỏi làm giảm Elo Tự động (0–100%). 0% mệt ngay và tụt mạnh, 50% là mức chuẩn (khởi động 2 ván), 100% bền bỉ hơn với mức giảm nhỏ hơn.",
+    "humanTimeScale": "Điều chỉnh thủ công tốc độ Thời gian người theo nhịp đồng hồ hiện tại (0.25x = nhanh hơn, 1.0x = mặc định tự động, 2.5x = chậm hơn, vẫn chống hết giờ)."
   }
 }

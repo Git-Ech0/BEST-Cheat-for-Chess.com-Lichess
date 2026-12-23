@@ -131,6 +131,10 @@
   "hideConfirmSameAltH": "Wähle ein anderes Kürzel als Alt+H (Alt+H funktioniert weiterhin).",
   "hideConfirmNeedKey": "Vor dem Ausblenden ist ein gültiges Kürzel erforderlich.",
   "hideConfirmReady": "Bereit! Sowohl dein neues Kürzel als auch Alt+H funktionieren.",
+  "humanTimeScale": "Zeitskala",
+  "htsScaleLow": "0.25x Schneller",
+  "htsScaleMid": "1.0x Standard",
+  "htsScaleHigh": "2.5x Langsamer",
   "fatigueFresh": "Frisch",
   "autoSkillAvg": "Durchschnitt",
   "autoSkillRange": "Bereich",
@@ -800,6 +804,7 @@
     "toggleSubpanel": "Optionen dieser Funktion ein- oder ausklappen, ohne sie auszuschalten.",
     "mobileUnhideSpot": "Unsichtbare Touch-Fläche oben rechts für Mobilgeräte. Doppeltippen, um die versteckte UI wieder anzuzeigen.",
     "skillReduction": "Skaliert, wie stark interne Zuganpassungen die Stärke von Engine und Maia-3 reduzieren. 0% = reine Engine-Züge, 50% = aktueller Standard, 51–100% = deutlich schwächeres Spiel bis unter die Elo-Untergrenzen von Maia-3/Stockfish.",
-    "autoSkillEndurance": "Steuert, wie langsam die Ermüdung deine Auto-Stärke-Elo senkt (0–100%). 0% ermüdet sofort stärker, 50% entspricht dem Standard (2 Partien Aufwärmen) und 100% bietet Marathon-Ausdauer mit langsamerem, kleinerem Abfall."
+    "autoSkillEndurance": "Steuert, wie langsam die Ermüdung deine Auto-Stärke-Elo senkt (0–100%). 0% ermüdet sofort stärker, 50% entspricht dem Standard (2 Partien Aufwärmen) und 100% bietet Marathon-Ausdauer mit langsamerem, kleinerem Abfall.",
+    "humanTimeScale": "Skaliert die menschliche Bedenkzeit rund um das automatische Zeit-Tempo des Spielmodus (0.25x = schneller, 1.0x = Standard, 2.5x = langsamer, mit Schutz gegen Zeitüberschreitung)."
   }
 }

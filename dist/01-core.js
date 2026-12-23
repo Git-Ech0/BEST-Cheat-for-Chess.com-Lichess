@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.0.2 — 01-core.js
+// BEST Cheat for Chess.com & Lichess v18.0.3 — 01-core.js
 // Core Runtime, Engine Registry, State, Settings & Storage
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -478,6 +478,7 @@
             humanMode: false,
             humanPreset: "master",
             humanTimingMode: "auto",
+            humanTimeScale: 1.0,
             skillReduction: 50,
             openingBook: true,
             playerBookEnabled: false,
@@ -1421,6 +1422,7 @@
             autoSkillAvg: [600, 3190],
             autoSkillMax: [600, 3190],
             autoSkillEndurance: [0, 100],
+            humanTimeScale: [0.25, 2.5],
             skillReduction: [0, 100],
             pzStopRating: [400, 5000],
             advRadius: [6, 22],

@@ -111,6 +111,7 @@ const DEFAULT_SETTINGS = {
     humanMode: false,
     humanPreset: "master",
     humanTimingMode: "auto",
+    humanTimeScale: 1.0,
     skillReduction: 50,
     openingBook: true,
     playerBookEnabled: false,

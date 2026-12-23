@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.0.2 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v18.0.3 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -2618,6 +2618,18 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                 </select>
                             </div>
                             <div id="lblHumanNote" style="display:none; font-size:10.5px; color:#58a6ff; text-align:right;"></div>
+                            <div id="rowHumanTimeScale" style="display:${(settings.humanMode && !folded("human")) ? "flex" : "none"}; flex-direction:column; gap:2px; padding-top:2px;" data-i18n-title="humanTimeScale">
+                                <div class="row">
+                                    <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="humanTimeScale">Time Scale</label>
+                                    <span id="lblHumanTimeScale" style="font-size:10px; color:#58a6ff; font-family:monospace; font-weight:600; white-space:nowrap;">${Number(settings.humanTimeScale ?? 1).toFixed(2)}x</span>
+                                </div>
+                                <input type="range" id="inpHumanTimeScale" min="0.25" max="2.5" step="0.05" value="${settings.humanTimeScale ?? 1}">
+                                <div style="display:flex; justify-content:space-between; gap:4px; font-size:9.5px; color:var(--bot-t-sub); font-family:monospace;">
+                                    <span data-i18n="htsScaleLow">0.25x Faster</span>
+                                    <span data-i18n="htsScaleMid">1.0x Default</span>
+                                    <span data-i18n="htsScaleHigh">2.5x Slower</span>
+                                </div>
+                            </div>
                         </div>
                         <div id="rowSkillReduction" class="game-only-ctrl" style="display:flex; flex-direction:column; gap:3px; padding:5px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);" data-i18n-title="skillReduction">
                             <div class="row">
@@ -4663,6 +4675,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 rowHumanPreset: shadow.getElementById("rowHumanPreset"),
                 selHumanPreset: shadow.getElementById("selHumanPreset"),
                 lblHumanNote: shadow.getElementById("lblHumanNote"),
+                rowHumanTimeScale: shadow.getElementById("rowHumanTimeScale"),
+                inpHumanTimeScale: shadow.getElementById("inpHumanTimeScale"),
+                lblHumanTimeScale: shadow.getElementById("lblHumanTimeScale"),
                 rowSkillReduction: shadow.getElementById("rowSkillReduction"),
                 inpSkillReduction: shadow.getElementById("inpSkillReduction"),
                 lblSkillReduction: shadow.getElementById("lblSkillReduction"),
@@ -8836,7 +8851,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { sendEngineInitCommands } = require("engines/engine-core.js");
         const { destroyGraderEngine, initGraderEngine, enqueueGraderFen } = require("engines/grader.js");
         const { loadLocalEngine, cancelLocalDownload } = require("engines/loader.js");
-        const { getAutoSkillBounds, getAutoSkillRange, getLatestEvalForYou, computeAutoSkillElo, getSkillReductionProfile } = require("analysis/human-gradient.js");
+        const { getAutoSkillBounds, getAutoSkillRange, getLatestEvalForYou, computeAutoSkillElo, getSkillReductionProfile, getHumanTimeScale } = require("analysis/human-gradient.js");
         const { analyze, updateCalculatedDelay, isUserTurn, triggerAutoMove } = require("analysis/dispatch.js");
         const { cancelHoverMove, tryPremoveMove } = require("automation/hover-premove.js");
         const { cancelOppTurnPrecompute } = require("automation/precompute.js");
@@ -9374,6 +9389,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             }
             bind(state.ui.chkHumanMode, "humanMode", "chk");
             bind(state.ui.selHumanPreset, "humanPreset", "val");
+            if (state.ui.inpHumanTimeScale) {
+                const applyTimeScale = (raw) => {
+                    saveSetting("humanTimeScale", getHumanTimeScale(raw));
+                    updateUI();
+                };
+                state.ui.inpHumanTimeScale.addEventListener("input", (e) => applyTimeScale(e.target.value));
+                state.ui.inpHumanTimeScale.addEventListener("change", (e) => applyTimeScale(e.target.value));
+            }
             if (state.ui.inpSkillReduction) {
                 const applySr = (raw) => {
                     const v = Math.min(100, Math.max(0, Math.round(Number(raw))));
@@ -10147,8 +10170,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { OpeningRepertoire } = require("chess/openings-repertoire.js");
         const { getTargetGradeDepth, GRADE_META, CUSTOM_GRADE_DEFS, isCustomGradeOn, getCustomGradeCount, gradeBadgeInnerHtml } = require("visuals/grade-promo-visuals.js");
         const { resetGradeTally, getTallyAccText } = require("visuals/pv-multibest.js");
-        const { getLatestEvalForYou, getAutoSkillFatigueInfo, computeAutoSkillElo, getSkillReductionProfile } = require("analysis/human-gradient.js");
-        const { getActiveModelTitle, formatMoveResult, formatLiveResult } = require("analysis/dispatch.js");
+        const { getLatestEvalForYou, getAutoSkillFatigueInfo, computeAutoSkillElo, getSkillReductionProfile, getHumanTimeScale } = require("analysis/human-gradient.js");
+        const { getActiveModelTitle, formatMoveResult, formatLiveResult, computeClockPacing, getScrambleConfig } = require("analysis/dispatch.js");
         const { getChessComTempPuzzleSolution } = require("puzzles/solution-reader.js");
         const { updateAutoQueueProgressUI } = require("automation/auto-queue.js");
         const { applyMenuAnimations, applyMenuPosition, syncLocalSettingsInputs, updateLocalSettingsUI, PANEL_LAYOUT_DEFAULTS, getPanelMinWidth, getSiteDefaults, getLayoutStoredSize } = require("ui/theme.js");
@@ -10301,6 +10324,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setChk("chkHover",         settings.autoHover);
             setChk("chkHumanMode", settings.humanMode);
             setVal("selHumanPreset", settings.humanPreset || "master");
+            setVal("inpHumanTimeScale", settings.humanTimeScale ?? 1);
             setVal("inpSkillReduction", settings.skillReduction ?? 50);
             if (g("lblSkillReduction")) {
                 const sr = getSkillReductionProfile(settings.skillReduction);
@@ -10535,6 +10559,21 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             const hnTxt = t("humanManagedAutoSkill");
                             if (state.ui.lblHumanNote.textContent !== hnTxt) state.ui.lblHumanNote.textContent = hnTxt;
                         }
+                    }
+                    if (state.ui.rowHumanTimeScale) setDisp(state.ui.rowHumanTimeScale, showHumanSub ? "flex" : "none");
+                    if (state.ui.lblHumanTimeScale && showHumanSub) {
+                        const ts = getHumanTimeScale();
+                        const rawClk = readRawClocks(getActiveGame());
+                        let tsTxt = `${ts.toFixed(2)}x · ${t("htAuto")}`;
+                        if (rawClk) {
+                            const myMs = state.playingAs === 2 ? rawClk.bMs : rawClk.wMs;
+                            const incMs = rawClk.metaIncMs !== null ? rawClk.metaIncMs : (state._detectedIncMs || 0);
+                            if (Number.isFinite(myMs) && myMs > 0) {
+                                const pace = computeClockPacing(myMs + incMs * 16, myMs, 0.25, getScrambleConfig(), true, ts);
+                                tsTxt = `${ts.toFixed(2)}x · ~${(pace.paceMs / 1000).toFixed(1)}s/mv`;
+                            }
+                        }
+                        if (state.ui.lblHumanTimeScale.textContent !== tsTxt) state.ui.lblHumanTimeScale.textContent = tsTxt;
                     }
                 }
                 if (state.ui.lblSkillReduction) {

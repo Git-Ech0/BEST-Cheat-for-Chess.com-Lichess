@@ -15,7 +15,7 @@ const { PV, MultiBest } = require("../visuals/pv-multibest.js");
 const { EvalBar, getEvalStatusData } = require("../visuals/eval-bar.js");
 const { getEffectiveLocalModelId } = require("../engines/engine-core.js");
 const { computeGap12WinPct, pumpGraderQueue, recordGradeSnapshot } = require("../engines/grader.js");
-const { computeWhiteFirstMoveDelayMs, computeOpeningMoveDelayMs } = require("./human-gradient.js");
+const { getHumanTimeScale, computeWhiteFirstMoveDelayMs, computeOpeningMoveDelayMs } = require("./human-gradient.js");
 const { analyzeCloud } = require("./cloud-apis.js");
 const { analyzeLocal } = require("./local-analyze.js");
 const getPuzzleSolutionObj = (...args) => require("../puzzles/solution-reader.js").getPuzzleSolutionObj(...args);
@@ -335,7 +335,8 @@ function getScrambleConfig() {
     return { threshMs: threshSec * 1000, minMs: Math.round(minS * 1000), maxMs: Math.round(maxS * 1000) };
 }
 
-function computeClockPacing(effectiveMs, myMs, matPhase, scr, hasClock) {
+function computeClockPacing(effectiveMs, myMs, matPhase, scr, hasClock, timeScale = null) {
+    const scale = getHumanTimeScale(timeScale);
     const approachSpanMs = Math.max(12000, scr.threshMs * 1.5);
     let taper = 0;
     if (hasClock) {
@@ -352,7 +353,8 @@ function computeClockPacing(effectiveMs, myMs, matPhase, scr, hasClock) {
     const smoothPaceMs = Math.min(4500, Math.max(360, Math.pow(secEff, 0.62) * 68));
     const estMovesLeft = Math.max(22, Math.round(40 - Math.min(0.65, matPhase) * 18));
     const reservePace = Math.max(300, Math.min(4800, (effectiveMs * 0.72) / estMovesLeft));
-    const rawPaceMs = Math.min(4600, Math.max(360, smoothPaceMs * 0.68 + reservePace * 0.32));
+    const basePaceMs = Math.min(4600, Math.max(360, smoothPaceMs * 0.68 + reservePace * 0.32));
+    const rawPaceMs = Math.min(11500, Math.max(120, basePaceMs * scale));
     const scrMidMs = (scr.minMs + scr.maxMs) * 0.5;
     let paceMs = Math.max(scr.minMs <= 0 ? 120 : 200, rawPaceMs * (1 - 0.65 * taper) + scrMidMs * (0.65 * taper));
     if (hasClock && myMs < 35000 && effectiveMs < 55000) {

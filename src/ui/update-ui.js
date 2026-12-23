@@ -9,8 +9,8 @@ const { isUiTargetHidden, isOverlayHidden } = require("../features/cosmetics-str
 const { OpeningRepertoire } = require("../chess/openings-repertoire.js");
 const { getTargetGradeDepth, GRADE_META, CUSTOM_GRADE_DEFS, isCustomGradeOn, getCustomGradeCount, gradeBadgeInnerHtml } = require("../visuals/grade-promo-visuals.js");
 const { resetGradeTally, getTallyAccText } = require("../visuals/pv-multibest.js");
-const { getLatestEvalForYou, getAutoSkillFatigueInfo, computeAutoSkillElo, getSkillReductionProfile } = require("../analysis/human-gradient.js");
-const { getActiveModelTitle, formatMoveResult, formatLiveResult } = require("../analysis/dispatch.js");
+const { getLatestEvalForYou, getAutoSkillFatigueInfo, computeAutoSkillElo, getSkillReductionProfile, getHumanTimeScale } = require("../analysis/human-gradient.js");
+const { getActiveModelTitle, formatMoveResult, formatLiveResult, computeClockPacing, getScrambleConfig } = require("../analysis/dispatch.js");
 const { getChessComTempPuzzleSolution } = require("../puzzles/solution-reader.js");
 const { updateAutoQueueProgressUI } = require("../automation/auto-queue.js");
 const { applyMenuAnimations, applyMenuPosition, syncLocalSettingsInputs, updateLocalSettingsUI, PANEL_LAYOUT_DEFAULTS, getPanelMinWidth, getSiteDefaults, getLayoutStoredSize } = require("./theme.js");
@@ -163,6 +163,7 @@ function syncAllUI() {
     setChk("chkHover",         settings.autoHover);
     setChk("chkHumanMode", settings.humanMode);
     setVal("selHumanPreset", settings.humanPreset || "master");
+    setVal("inpHumanTimeScale", settings.humanTimeScale ?? 1);
     setVal("inpSkillReduction", settings.skillReduction ?? 50);
     if (g("lblSkillReduction")) {
         const sr = getSkillReductionProfile(settings.skillReduction);
@@ -397,6 +398,21 @@ function updateUI() {
                     const hnTxt = t("humanManagedAutoSkill");
                     if (state.ui.lblHumanNote.textContent !== hnTxt) state.ui.lblHumanNote.textContent = hnTxt;
                 }
+            }
+            if (state.ui.rowHumanTimeScale) setDisp(state.ui.rowHumanTimeScale, showHumanSub ? "flex" : "none");
+            if (state.ui.lblHumanTimeScale && showHumanSub) {
+                const ts = getHumanTimeScale();
+                const rawClk = readRawClocks(getActiveGame());
+                let tsTxt = `${ts.toFixed(2)}x · ${t("htAuto")}`;
+                if (rawClk) {
+                    const myMs = state.playingAs === 2 ? rawClk.bMs : rawClk.wMs;
+                    const incMs = rawClk.metaIncMs !== null ? rawClk.metaIncMs : (state._detectedIncMs || 0);
+                    if (Number.isFinite(myMs) && myMs > 0) {
+                        const pace = computeClockPacing(myMs + incMs * 16, myMs, 0.25, getScrambleConfig(), true, ts);
+                        tsTxt = `${ts.toFixed(2)}x · ~${(pace.paceMs / 1000).toFixed(1)}s/mv`;
+                    }
+                }
+                if (state.ui.lblHumanTimeScale.textContent !== tsTxt) state.ui.lblHumanTimeScale.textContent = tsTxt;
             }
         }
         if (state.ui.lblSkillReduction) {

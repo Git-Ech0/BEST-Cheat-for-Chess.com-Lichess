@@ -18,7 +18,7 @@ const { EvalBar } = require("../visuals/eval-bar.js");
 const { sendEngineInitCommands } = require("../engines/engine-core.js");
 const { destroyGraderEngine, initGraderEngine, enqueueGraderFen } = require("../engines/grader.js");
 const { loadLocalEngine, cancelLocalDownload } = require("../engines/loader.js");
-const { getAutoSkillBounds, getAutoSkillRange, getLatestEvalForYou, computeAutoSkillElo, getSkillReductionProfile } = require("../analysis/human-gradient.js");
+const { getAutoSkillBounds, getAutoSkillRange, getLatestEvalForYou, computeAutoSkillElo, getSkillReductionProfile, getHumanTimeScale } = require("../analysis/human-gradient.js");
 const { analyze, updateCalculatedDelay, isUserTurn, triggerAutoMove } = require("../analysis/dispatch.js");
 const { cancelHoverMove, tryPremoveMove } = require("../automation/hover-premove.js");
 const { cancelOppTurnPrecompute } = require("../automation/precompute.js");
@@ -556,6 +556,14 @@ function bindMainControls(shadow) {
     }
     bind(state.ui.chkHumanMode, "humanMode", "chk");
     bind(state.ui.selHumanPreset, "humanPreset", "val");
+    if (state.ui.inpHumanTimeScale) {
+        const applyTimeScale = (raw) => {
+            saveSetting("humanTimeScale", getHumanTimeScale(raw));
+            updateUI();
+        };
+        state.ui.inpHumanTimeScale.addEventListener("input", (e) => applyTimeScale(e.target.value));
+        state.ui.inpHumanTimeScale.addEventListener("change", (e) => applyTimeScale(e.target.value));
+    }
     if (state.ui.inpSkillReduction) {
         const applySr = (raw) => {
             const v = Math.min(100, Math.max(0, Math.round(Number(raw))));

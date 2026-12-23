@@ -131,6 +131,10 @@
   "hideConfirmSameAltH": "Alt+H dışında bir kısayol seçin (Alt+H de çalışmaya devam eder).",
   "hideConfirmNeedKey": "Arayüzü gizlemeden önce geçerli bir kısayol zorunludur.",
   "hideConfirmReady": "Hazır! Hem yeni kısayolunuz hem de Alt+H çalışacak.",
+  "humanTimeScale": "Zaman Ölçeği",
+  "htsScaleLow": "0.25x Hızlı",
+  "htsScaleMid": "1.0x Varsayılan",
+  "htsScaleHigh": "2.5x Yavaş",
   "fatigueFresh": "Zinde",
   "autoSkillAvg": "Ortalama",
   "autoSkillRange": "Aralık",
@@ -800,6 +804,7 @@
     "toggleSubpanel": "Bu özelliği kapatmadan seçeneklerini daraltın veya genişletin.",
     "mobileUnhideSpot": "Mobil cihazlar için sağ üst köşede görünmez alan. Gizli arayüzü geri getirmek için çift dokunun.",
     "skillReduction": "İç hamle değişikliklerinin motor ve Maia-3 gücünü ne kadar düşüreceğini ayarlar. %0 = saf hamleler, %50 = mevcut varsayılan, %51–100 = Maia-3/Stockfish alt sınırının bile altına inen çok daha zayıf oyun.",
-    "autoSkillEndurance": "Yorgunluğun Oto-Yetenek Elo'nuzu ne kadar yavaş düşüreceğini belirler (%0–100). %0 hemen ve daha sert düşürür, %50 varsayılandır (2 oyun ısınma), %100 uzun dayanıklılık ve daha küçük düşüş sağlar."
+    "autoSkillEndurance": "Yorgunluğun Oto-Yetenek Elo'nuzu ne kadar yavaş düşüreceğini belirler (%0–100). %0 hemen ve daha sert düşürür, %50 varsayılandır (2 oyun ısınma), %100 uzun dayanıklılık ve daha küçük düşüş sağlar.",
+    "humanTimeScale": "İnsan Zamanlaması hızını mevcut oyun modunun saat temposuna göre ölçekler (0.25x = çok hızlı, 1.0x = varsayılan otomatik, 2.5x = yavaş, bayrak korumalı)."
   }
 }
