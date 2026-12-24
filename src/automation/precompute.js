@@ -210,7 +210,7 @@ async function runOppTurnPrecompute(oppFen, gen) {
     const scrPm = getScrambleConfig();
     const isScrPm = Boolean(settings.scrambleMode && pmClocks && pmMyMs <= scrPm.threshMs);
     const canPremoveRun = Boolean(!document.hidden && settings.autoPremove && isAutoMoveOn() && (!settings.premoveScrambleOnly || isScrPm));
-    const canHoverRun = Boolean(!document.hidden && settings.autoHover && isSimMouseOn() && !state._premovePlaced && pliesSinceHover >= (oppLegals.length <= 2 ? 2 : 4));
+    const canHoverRun = Boolean(!isScrPm && !document.hidden && settings.autoHover && isSimMouseOn() && !state._premovePlaced && pliesSinceHover >= (oppLegals.length <= 2 ? 2 : 4));
     if (!canPremoveRun && !canHoverRun) return;
     const pmMatCount = (curOppParts[0] || "").replace(/[^qrbnpQRBNP]/g, "").length;
     const isEndgamePm = pmMatCount <= 10;

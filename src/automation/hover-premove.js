@@ -934,6 +934,12 @@ function hasActivePremove(boardEl, uci = "") {
 
 function startHoverMove(uci, oppFen, opts = {}) {
     if (isMobileDevice() || !settings.autoHover || state._hoverState || state._premoveState || state._premovePlaced || SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || !isLiveGameActive() || !isSimMouseOn() || isUserTurn(getActiveGame()) || document.hidden) return;
+    if (settings.scrambleMode) {
+        const hvClks = readRawClocks(getActiveGame());
+        const hvSide = (oppFen?.split(" ")[1] === "w") ? "b" : "w";
+        const hvMyMs = hvClks ? (hvSide === "w" ? hvClks.wMs : hvClks.bMs) : Infinity;
+        if (hvMyMs <= getScrambleConfig().threshMs) return;
+    }
     const boardEl = getActiveBoardEl();
     if (!boardEl || hasActivePremove(boardEl)) return;
     const rect = boardEl.getBoundingClientRect();

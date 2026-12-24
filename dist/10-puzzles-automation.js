@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.3.0 — 10-puzzles-automation.js
+// BEST Cheat for Chess.com & Lichess v18.3.1 — 10-puzzles-automation.js
 // Puzzle Solvers, Hover/Premove, Opp-Turn Precompute, Move Execution & Auto-Queue
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -1786,6 +1786,12 @@
 
         function startHoverMove(uci, oppFen, opts = {}) {
             if (isMobileDevice() || !settings.autoHover || state._hoverState || state._premoveState || state._premovePlaced || SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || !isLiveGameActive() || !isSimMouseOn() || isUserTurn(getActiveGame()) || document.hidden) return;
+            if (settings.scrambleMode) {
+                const hvClks = readRawClocks(getActiveGame());
+                const hvSide = (oppFen?.split(" ")[1] === "w") ? "b" : "w";
+                const hvMyMs = hvClks ? (hvSide === "w" ? hvClks.wMs : hvClks.bMs) : Infinity;
+                if (hvMyMs <= getScrambleConfig().threshMs) return;
+            }
             const boardEl = getActiveBoardEl();
             if (!boardEl || hasActivePremove(boardEl)) return;
             const rect = boardEl.getBoundingClientRect();
@@ -2534,7 +2540,7 @@
             const scrPm = getScrambleConfig();
             const isScrPm = Boolean(settings.scrambleMode && pmClocks && pmMyMs <= scrPm.threshMs);
             const canPremoveRun = Boolean(!document.hidden && settings.autoPremove && isAutoMoveOn() && (!settings.premoveScrambleOnly || isScrPm));
-            const canHoverRun = Boolean(!document.hidden && settings.autoHover && isSimMouseOn() && !state._premovePlaced && pliesSinceHover >= (oppLegals.length <= 2 ? 2 : 4));
+            const canHoverRun = Boolean(!isScrPm && !document.hidden && settings.autoHover && isSimMouseOn() && !state._premovePlaced && pliesSinceHover >= (oppLegals.length <= 2 ? 2 : 4));
             if (!canPremoveRun && !canHoverRun) return;
             const pmMatCount = (curOppParts[0] || "").replace(/[^qrbnpQRBNP]/g, "").length;
             const isEndgamePm = pmMatCount <= 10;

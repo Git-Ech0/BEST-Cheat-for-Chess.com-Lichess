@@ -730,6 +730,7 @@ function mainLoop() {
                 if (nowInGame && isSimMouseOn() && !document.hidden && !state._uiDragging && !state._panelResizeActive) SimCursor.ensureIdle();
                 if (state._hoverState && (
                     document.hidden ||
+                    state.searchTrace?.isScramble ||
                     (state._hoverState.phase === "moving" && (nowMs - (state._hoverState.startedAt || nowMs)) > 2400) ||
                     (state._hoverState.phase === "cancelling" && (nowMs - (state._hoverState.cancelStartedAt || state._hoverState.startedAt || nowMs)) > 1500) ||
                     (state._hoverState.phase === "verifying" && (nowMs - (state._hoverState.verifyStartedAt || state._hoverState.startedAt || nowMs)) > 6000) ||
@@ -742,7 +743,7 @@ function mainLoop() {
                     state._hoverDropScheduledAt = 0;
                     cancelHoverMove();
                 }
-                if (state._premoveState && (document.hidden || (nowMs - (state._premoveState.startedAt || nowMs)) > 2000)) {
+                if (state._premoveState && (document.hidden || (nowMs - (state._premoveState.startedAt || nowMs)) > (state.searchTrace?.isScramble ? 550 : 2000))) {
                     cancelOppTurnPrecompute();
                     if (document.hidden) state._precomputeScheduledFen = "";
                 }
@@ -764,7 +765,7 @@ function mainLoop() {
                     SimCursor.active = false;
                     SimCursor.setDragging(false);
                 }
-                if (state._playMoveInFlight && (nowMs - state._playMoveInFlight) > (document.hidden ? 450 : 2200)) {
+                if (state._playMoveInFlight && (nowMs - state._playMoveInFlight) > (document.hidden ? 450 : (state.searchTrace?.isScramble ? 600 : 2200))) {
                     state._playMoveInFlight = 0;
                     state.lastSanitizedBoardFEN = "";
                 }
@@ -794,7 +795,7 @@ function mainLoop() {
                     state.engineStatus === "ready" &&
                     state.searchTrace?.stopSent &&
                     state.searchTrace?.stopSentAt &&
-                    (nowMs - state.searchTrace.stopSentAt) > 2000
+                    (nowMs - state.searchTrace.stopSentAt) > (state.searchTrace?.isScramble ? 750 : 2000)
                 );
                 const localDownloadingNow = Boolean(settings.engineMode === "local" && (state.engineStatus === "loading" || state.engineLoadingInProgress));
                 if (state.isThinking && !localDownloadingNow && (stopStalled || (nowMs - (state.analysisStartTime || nowMs)) > maxThinkWatchdogMs)) {
