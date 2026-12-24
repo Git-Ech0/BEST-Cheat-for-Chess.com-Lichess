@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.4.0 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v18.5.0 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -809,7 +809,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 }
 .icon-hdr-btn svg { width: 14px; height: 14px; display: block; }
 .col-features > #sectGameFeatures { border-top: none !important; padding-top: 0 !important; }
-#modal.modal-two-col { width: min(680px, 95vw); }
+#modal.modal-two-col { width: min(720px, 95vw); }
 #modal.modal-two-col .modal-body {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -828,6 +828,21 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     display: flex;
     flex-direction: column;
     gap: 7px;
+    min-width: 0;
+    overflow: hidden;
+}
+.vis-card .row > label {
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.vis-card .row > input,
+.vis-card .row > select,
+.vis-card .row > .seg-control,
+.vis-card .row > .slider-group {
+    min-width: 0;
+    max-width: 100%;
 }
 .vis-card-title {
     display: flex;
@@ -1997,8 +2012,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 }
 
 /* === UNIFIED SIDEBAR WORKSPACE ("NEW" UI DESIGN) === */
-.ws-only-hdr, .ws-active-title { display: none; }
-#enginePanel[data-design="new"] .ws-only-hdr { display: inline-flex; }
+.ws-active-title { display: none; }
 #enginePanel[data-design="new"] .ws-active-title {
     display: inline-block;
     font-size: 12px;
@@ -2020,9 +2034,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 }
 #enginePanel.minified #unifiedWorkspace { display: none !important; }
 #wsSidebar {
-    width: 158px;
+    width: 152px;
+    min-width: 110px;
+    max-width: 280px;
     flex-shrink: 0;
-    border-right: 1px solid var(--bot-b);
     background: rgba(0, 0, 0, 0.16);
     padding: 10px 8px;
     display: flex;
@@ -2030,6 +2045,23 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     gap: 10px;
     overflow-y: auto;
     overscroll-behavior: contain;
+}
+#wsSidebarResizer {
+    width: 5px;
+    flex-shrink: 0;
+    cursor: col-resize;
+    position: relative;
+    background: transparent;
+    border-left: 1px solid var(--bot-b);
+    touch-action: none;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+#wsSidebarResizer:hover,
+#wsSidebarResizer:focus-visible,
+#wsSidebarResizer.dragging {
+    background: rgba(var(--adv-accent-rgb, 88, 166, 255), 0.25);
+    border-left-color: var(--adv-accent, #58a6ff);
+    outline: none;
 }
 .ws-nav-group {
     display: flex;
@@ -2139,7 +2171,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 12px;
-    align-items: start;
+    align-items: stretch;
 }
 .ws-page[data-wspage="models"] .sect,
 .ws-page[data-wspage="style"] .sect {
@@ -2155,7 +2187,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 .ws-page[data-wspage="audio"] #musicQueueList {
     max-height: 240px;
 }
-.ws-page[data-wspage="report"] #gradeBreakdown {
+.ws-page[data-wspage="grading"] #gradeBreakdown {
     padding: 2px 0 !important;
     overflow: visible !important;
 }
@@ -2163,11 +2195,16 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     border-top: none !important;
     padding-top: 0 !important;
 }
+.ws-card > .sub-panel-card {
+    border: none !important;
+    background: transparent !important;
+    padding: 2px 0 0 0 !important;
+}
 #enginePanel[data-mode="puzzle"][data-design="new"] #wsTopBar #heroGrid,
 #enginePanel[data-mode="puzzle"][data-design="new"] #wsTopBar #sessionMiniBar,
 #enginePanel[data-mode="puzzle"][data-design="new"] #wsTopBar #gradeBanner,
 #enginePanel[data-mode="puzzle"][data-design="new"] .ws-nav-btn[data-wstab="openings"],
-#enginePanel[data-mode="puzzle"][data-design="new"] .ws-nav-btn[data-wstab="report"] {
+#enginePanel[data-mode="puzzle"][data-design="new"] .ws-nav-btn[data-wstab="grading"] {
     display: none !important;
 }
 @media (max-width: 720px) {
@@ -2179,8 +2216,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     #enginePanel[data-design="new"]:not(.minified) #unifiedWorkspace {
         flex-direction: column !important;
     }
+    #wsSidebarResizer { display: none !important; }
     #wsSidebar {
-        width: 100%;
+        width: 100% !important;
+        max-width: none;
         flex-direction: row;
         flex-wrap: nowrap;
         overflow-x: auto;
@@ -2631,21 +2670,21 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     <span id="wsActiveTitle" class="ws-active-title">Engine</span>
                 </div>
                 <div class="header-right">
-                    <button id="btnQuickOldUi" class="icon-hdr-btn ws-only-hdr" title="Switch back to classic multi-window Old UI" style="padding:0 9px; font-weight:600;">Old UI</button>
                     <button id="btnVisuals" class="icon-hdr-btn old-only-hdr" data-i18n="visuals" data-i18n-title="visuals" style="padding:0 10px; font-weight:600;">Visuals</button>
                     <button id="btnStudio" class="icon-hdr-btn old-only-hdr" data-i18n="studio" data-i18n-title="studio" style="padding:0 9px; font-weight:600;" title="Custom Pieces, Board, Mouse &amp; Sounds">Studio</button>
-                    <button id="btnHistory" class="icon-hdr-btn old-only-hdr" data-i18n-title="history" title="Game History" aria-label="History"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg></button>
-                    <button id="btnMusic" class="icon-hdr-btn old-only-hdr" data-i18n-title="music" title="Background Music" aria-label="Music"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></button>
-                    <button id="btnLang" class="icon-hdr-btn old-only-hdr" data-i18n-title="language" title="Language" aria-label="Language"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></button>
+                    <button id="btnHistory" class="icon-hdr-btn" data-i18n-title="history" title="Game History" aria-label="History"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg></button>
+                    <button id="btnMusic" class="icon-hdr-btn" data-i18n-title="music" title="Background Music" aria-label="Music"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></button>
+                    <button id="btnLang" class="icon-hdr-btn" data-i18n-title="language" title="Language" aria-label="Language"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></button>
                     <button id="btnDiscord" class="icon-hdr-btn" data-i18n-title="discord" title="Join our Discord community server." aria-label="Discord"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg></button>
                 </div>
             </div>
             <div id="unifiedWorkspace" style="display:none;" data-wstab="engine">
                 <aside id="wsSidebar" aria-label="Workspace navigation">
                     <div class="ws-nav-group">
-                        <div class="ws-nav-lbl">Play</div>
+                        <div class="ws-nav-lbl">Core</div>
                         <button type="button" class="ws-nav-btn active" data-wstab="engine">Engine</button>
-                        <button type="button" class="ws-nav-btn" data-wstab="automation">Automation</button>
+                        <button type="button" class="ws-nav-btn" data-wstab="play">Play</button>
+                        <button type="button" class="ws-nav-btn" data-wstab="grading">Grading</button>
                         <button type="button" class="ws-nav-btn" data-wstab="models">Models</button>
                         <button type="button" class="ws-nav-btn" data-wstab="openings">Openings</button>
                     </div>
@@ -2653,30 +2692,21 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         <div class="ws-nav-lbl">Customize</div>
                         <button type="button" class="ws-nav-btn" data-wstab="visuals">Visuals</button>
                         <button type="button" class="ws-nav-btn" data-wstab="studio">Studio</button>
-                        <button type="button" class="ws-nav-btn" data-wstab="style">Style &amp; UI</button>
-                    </div>
-                    <div class="ws-nav-group">
-                        <div class="ws-nav-lbl">Tools</div>
-                        <button type="button" class="ws-nav-btn" data-wstab="audio">Audio &amp; Music</button>
-                        <button type="button" class="ws-nav-btn" data-wstab="history">History</button>
-                        <button type="button" class="ws-nav-btn" data-wstab="report">Report</button>
-                        <button type="button" class="ws-nav-btn" data-wstab="language">Language</button>
+                        <button type="button" class="ws-nav-btn" data-wstab="style">Style</button>
                     </div>
                 </aside>
+                <div id="wsSidebarResizer" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" tabindex="0" title="Drag to resize sidebar (double-click to reset)"></div>
                 <div id="wsStage">
                     <div id="wsTopBar"></div>
                     <div id="wsPages">
                         <section class="ws-page active" data-wspage="engine"></section>
-                        <section class="ws-page" data-wspage="automation" style="display:none;"></section>
+                        <section class="ws-page" data-wspage="play" style="display:none;"></section>
+                        <section class="ws-page" data-wspage="grading" style="display:none;"></section>
                         <section class="ws-page" data-wspage="models" style="display:none;"></section>
                         <section class="ws-page" data-wspage="openings" style="display:none;"></section>
                         <section class="ws-page" data-wspage="visuals" style="display:none;"></section>
                         <section class="ws-page" data-wspage="studio" style="display:none;"></section>
                         <section class="ws-page" data-wspage="style" style="display:none;"></section>
-                        <section class="ws-page" data-wspage="audio" style="display:none;"></section>
-                        <section class="ws-page" data-wspage="history" style="display:none;"></section>
-                        <section class="ws-page" data-wspage="report" style="display:none;"></section>
-                        <section class="ws-page" data-wspage="language" style="display:none;"></section>
                     </div>
                 </div>
             </div>
@@ -4129,27 +4159,22 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             </select>
                         </div>
                         <div class="row" id="rowStreamerName" data-i18n-title="fakeName">
-                            <label style="white-space:nowrap;" data-i18n="fakeName">Fake Name (Visual Only)</label>
-                            <input type="text" id="inpStreamerName" maxlength="32" data-i18n-ph="fakeNamePh" placeholder="Keep real name..." value="${escapeHtml(settings.streamerFakeName || "")}" style="width:146px; flex-shrink:0; font-size:11px; height:26px;">
+                            <label data-i18n="fakeName">Fake Name (Visual Only)</label>
+                            <input type="text" id="inpStreamerName" maxlength="32" data-i18n-ph="fakeNamePh" placeholder="Keep real name..." value="${escapeHtml(settings.streamerFakeName || "")}" style="min-width:0; width:136px; max-width:50%; flex:0 1 136px; font-size:11px; height:26px;">
                         </div>
                         <div class="row" id="rowStreamerCountry" data-i18n-title="fakeFlag">
-                            <label style="white-space:nowrap;" data-i18n="fakeFlag">Fake Flag (Visual Only)</label>
-                            <select id="selStreamerCountry" style="width:146px; flex-shrink:0; font-size:11.5px;">
+                            <label data-i18n="fakeFlag">Fake Flag (Visual Only)</label>
+                            <select id="selStreamerCountry" style="min-width:0; width:136px; max-width:50%; flex:0 1 136px; font-size:11.5px;">
                                 ${STREAMER_COUNTRIES.map(c => `<option value="${escapeHtml(c.code)}" ${(settings.streamerFakeCountry||"off")===c.code?"selected":""}>${escapeHtml(c.label)}</option>`).join("")}
                             </select>
                         </div>
-                    </div>
-
-                    <div class="vis-card" id="sectUiDesign">
-                        <div class="vis-card-title"><span>UI Design</span></div>
-                        <div class="row">
-                            <label>Workspace Setup</label>
-                            <div class="seg-control seg-compact" id="segUiDesign" style="width:152px;">
-                                <button type="button" class="seg-btn ${settings.uiDesign!=="new"?"active":""}" data-uidesign="old">Old</button>
-                                <button type="button" class="seg-btn ${settings.uiDesign==="new"?"active":""}" data-uidesign="new">New</button>
+                        <div class="row" id="rowUiDesign">
+                            <label>UI Design</label>
+                            <div class="seg-control seg-compact" id="segUiDesign" style="width:136px; flex:0 0 auto;">
+                                <button type="button" class="seg-btn ${settings.uiDesign!=="new"?"active":""}" data-uidesign="old" style="font-size:10.5px;">Old</button>
+                                <button type="button" class="seg-btn ${settings.uiDesign==="new"?"active":""}" data-uidesign="new" style="font-size:10.5px;">New</button>
                             </div>
                         </div>
-                        <div style="font-size:10.5px; color:var(--bot-t-sec); line-height:1.35;">Old uses the classic multi-window panel. New combines every section and popup into one window split across sidebar tabs.</div>
                     </div>
 
                     <button id="btnReset" class="btn-action-secondary" data-i18n-title="reset" data-i18n="resetSettings" style="margin-top:auto; color:#f85149 !important; border-color:rgba(248,81,73,0.3) !important;">Reset Settings</button>
@@ -9201,7 +9226,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (state.ui.gradeBanner) {
                 state.ui.gradeBanner.onclick = () => {
                     if (settings.uiDesign === "new" && typeof state._setWorkspaceTab === "function") {
-                        state._setWorkspaceTab("report");
+                        state._setWorkspaceTab("grading");
                         return;
                     }
                     state.gradeBreakdownOpen = !state.gradeBreakdownOpen;
@@ -10855,24 +10880,23 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     // --- module: ui/workspace-layout.js ---
     __BC.define("ui/workspace-layout.js", function (module, exports, require) {
         const { state, settings } = require("core/state.js");
-        const { saveSetting } = require("core/storage.js");
-        const { GameHistory } = require("features/game-history.js");
+        const { getSiteKey, lsGet, gmSave, saveSetting } = require("core/storage.js");
         const { OpeningRepertoire } = require("chess/openings-repertoire.js");
-        const { renderLangList } = require("i18n/index.js");
         const { triggerTransientAnim, hideModalOvImmediate, applyMenuPosition, updateLocalSettingsUI } = require("ui/theme.js");
 
+        const WS_DEFAULT_SIDEBAR_W = 152;
+        const WS_MIN_SIDEBAR_W = 110;
+        const WS_MAX_SIDEBAR_W = 280;
+
         const WS_PAGE_META = {
-            engine:     "Engine",
-            automation: "Automation",
-            models:     "Local Engines",
-            openings:   "Openings",
-            visuals:    "Visuals",
-            studio:     "Studio",
-            style:      "Style & UI",
-            audio:      "Audio & Music",
-            history:    "Game History",
-            report:     "Report",
-            language:   "Language"
+            engine:   "Engine",
+            play:     "Play",
+            grading:  "Grading",
+            models:   "Models",
+            openings: "Openings",
+            visuals:  "Visuals",
+            studio:   "Studio",
+            style:    "Style"
         };
 
         const MODAL_TO_WS_TAB = {
@@ -10881,10 +10905,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             modalOv:          "visuals",
             studioModalOv:    "studio",
             advUiModalOv:     "style",
-            hideItemsModalOv: "style",
-            musicModalOv:     "audio",
-            historyModalOv:   "history",
-            langModalOv:      "language"
+            hideItemsModalOv: "style"
         };
 
         function getModalTabKey(ov) {
@@ -10897,7 +10918,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const ws = shadow.getElementById("unifiedWorkspace");
             if (!panel || !ws) return null;
 
+            const sidebar = shadow.getElementById("wsSidebar");
+            const resizer = shadow.getElementById("wsSidebarResizer");
             const anchors = new Map();
+            let isMounted = false;
+
             const saveAndMove = (el, targetParent) => {
                 if (!el || !targetParent) return;
                 if (!anchors.has(el)) {
@@ -10909,7 +10934,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             };
 
             const restoreAll = () => {
-                // Restore in reverse insertion order so nested nodes return cleanly to their exact slots.
                 const entries = Array.from(anchors.entries()).reverse();
                 for (const [el, marker] of entries) {
                     if (marker.parentNode) {
@@ -10918,6 +10942,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     }
                 }
                 anchors.clear();
+                isMounted = false;
             };
 
             const getEl = (sel) => shadow.querySelector(sel);
@@ -10940,7 +10965,23 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 return card;
             };
 
+            const applySidebarWidth = (px, persist = false) => {
+                if (!sidebar) return;
+                const w = Math.round(Math.max(WS_MIN_SIDEBAR_W, Math.min(WS_MAX_SIDEBAR_W, Number(px) || WS_DEFAULT_SIDEBAR_W)));
+                sidebar.style.width = `${w}px`;
+                if (persist) gmSave(`bot_${getSiteKey()}_wsSidebarW`, w);
+            };
+
+            const restoreSidebarWidth = () => {
+                const sKey = getSiteKey();
+                let saved;
+                try { saved = GM_getValue(`bot_${sKey}_wsSidebarW`); } catch (_) {}
+                if (saved === undefined || saved === null || saved === "") saved = lsGet(`bot_${sKey}_wsSidebarW`, WS_DEFAULT_SIDEBAR_W);
+                applySidebarWidth(saved, false);
+            };
+
             const mountIntoWorkspace = () => {
+                if (isMounted) return;
                 const topBar = ws.querySelector("#wsTopBar");
                 if (topBar) {
                     saveAndMove(getEl("#heroGrid"), topBar);
@@ -10952,13 +10993,22 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 const pEngine = getPage("engine");
                 if (pEngine) {
                     saveAndMove(getEl(".col-engine > .sect"), pEngine);
+                    saveAndMove(getEl("#sectPuzzleControls"), pEngine);
                     saveAndMove(getEl("#panelInner > .btn-stack"), pEngine);
                 }
 
-                const pAuto = getPage("automation");
-                if (pAuto) {
-                    saveAndMove(getEl("#sectPuzzleControls"), pAuto);
-                    saveAndMove(getEl("#sectGameFeatures"), pAuto);
+                const pPlay = getPage("play");
+                if (pPlay) {
+                    saveAndMove(getEl("#sectGameFeatures"), pPlay);
+                }
+
+                const pGrading = getPage("grading");
+                if (pGrading) {
+                    const gCard = wrapCard(pGrading, "wsGradingCard", "Move Grading");
+                    saveAndMove(getEl("#rowGrade"), gCard);
+                    saveAndMove(getEl("#rowGradeOpts"), gCard);
+                    const rCard = wrapCard(pGrading, "wsReportCard", "Report");
+                    saveAndMove(getEl("#gradeBreakdown"), rCard);
                 }
 
                 const pModels = getPage("models");
@@ -10971,7 +11021,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (pVisuals) saveAndMove(getEl("#modal > .modal-body"), pVisuals);
 
                 const pStudio = getPage("studio");
-                if (pStudio) saveAndMove(getEl("#studioModal > .modal-body"), pStudio);
+                if (pStudio) {
+                    saveAndMove(getEl("#studioModal > .modal-body"), pStudio);
+                    saveAndMove(getEl("#sectSharedAudio"), wrapCard(pStudio, "wsStudioTtsCard", "Move Audio (TTS)"));
+                }
 
                 const pStyle = getPage("style");
                 if (pStyle) {
@@ -10980,23 +11033,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     saveAndMove(getEl("#hideItemsModal > .modal-body"), wrapCard(pStyle, "wsStyleHideCard", "Hide UI & Panel Elements"));
                 }
 
-                const pAudio = getPage("audio");
-                if (pAudio) {
-                    saveAndMove(getEl("#sectSharedAudio"), wrapCard(pAudio, "wsAudioTtsCard", "Move Audio (TTS)"));
-                    saveAndMove(getEl("#musicModal > .modal-body"), wrapCard(pAudio, "wsAudioMusicCard", "Background Music"));
-                }
-
-                const pHistory = getPage("history");
-                if (pHistory) saveAndMove(getEl("#historyModal > .modal-body"), pHistory);
-
-                const pReport = getPage("report");
-                if (pReport) {
-                    const rCard = wrapCard(pReport, "wsReportCard", "Report");
-                    saveAndMove(getEl("#gradeBreakdown"), rCard);
-                }
-
-                const pLang = getPage("language");
-                if (pLang) saveAndMove(getEl("#langModal > .modal-body"), pLang);
+                isMounted = true;
             };
 
             const runTabSideEffects = (tab) => {
@@ -11010,11 +11047,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     if (typeof state._syncAdvControls === "function") state._syncAdvControls();
                     if (typeof state._renderStreamerHideTargets === "function") state._renderStreamerHideTargets();
                     if (typeof state._renderHideItemsList === "function") state._renderHideItemsList();
-                } else if (tab === "history") {
-                    if (typeof GameHistory?.loadAll === "function") GameHistory.loadAll(() => GameHistory.renderHistoryList());
-                } else if (tab === "language") {
-                    renderLangList();
-                } else if (tab === "report") {
+                } else if (tab === "grading") {
                     state._lastTallySig = "";
                 }
             };
@@ -11036,8 +11069,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 const activePage = getPage(safeTab);
                 if (opts.animate !== false && activePage) triggerTransientAnim(activePage, "sf-tab-enter", 240);
                 runTabSideEffects(safeTab);
-                if (typeof state._updateUiAfterTab === "function") state._updateUiAfterTab();
-                else if (safeTab === "report") {
+                if (safeTab === "grading") {
                     try { require("ui/update-ui.js").updateUI(); } catch (_) {}
                 }
             };
@@ -11051,23 +11083,19 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
             const applyUiDesign = (rawDesign, opts = {}) => {
                 const design = rawDesign === "new" ? "new" : "old";
-                const prev = panel.dataset.design || "old";
                 saveSetting("uiDesign", design);
                 panel.dataset.design = design;
                 syncDesignButtons(design);
 
                 if (design === "new") {
-                    if (prev !== "new") {
-                        Object.keys(MODAL_TO_WS_TAB).forEach((id) => hideModalOvImmediate(shadow.getElementById(id)));
-                        mountIntoWorkspace();
-                    }
+                    Object.keys(MODAL_TO_WS_TAB).forEach((id) => hideModalOvImmediate(shadow.getElementById(id)));
+                    mountIntoWorkspace();
+                    restoreSidebarWidth();
                     ws.style.display = "flex";
                     const startTab = opts.openTab || (state.activeWsTab && WS_PAGE_META[state.activeWsTab] ? state.activeWsTab : "engine");
                     setWorkspaceTab(startTab, { animate: false });
                 } else {
-                    if (prev === "new") {
-                        restoreAll();
-                    }
+                    if (isMounted) restoreAll();
                     ws.style.display = "none";
                     if (opts.openTab === "visuals") {
                         const mv = shadow.getElementById("modalOv");
@@ -11087,6 +11115,57 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 btn.onclick = () => setWorkspaceTab(btn.dataset.wstab);
             });
 
+            if (resizer && sidebar) {
+                let dragStart = null;
+                let lastW = WS_DEFAULT_SIDEBAR_W;
+                const onMove = (ev) => {
+                    if (!dragStart || ev._sfSim || ev.isTrusted === false) return;
+                    const dx = ev.clientX - dragStart.x;
+                    lastW = Math.round(Math.max(WS_MIN_SIDEBAR_W, Math.min(WS_MAX_SIDEBAR_W, dragStart.w + dx)));
+                    applySidebarWidth(lastW, false);
+                };
+                const onUp = (ev) => {
+                    if (!dragStart || (ev && (ev._sfSim || ev.isTrusted === false))) return;
+                    dragStart = null;
+                    state._wsSidebarResizing = false;
+                    state._activeWsResizeMove = null;
+                    state._activeWsResizeEnd = null;
+                    resizer.classList.remove("dragging");
+                    window.removeEventListener("pointermove", onMove, true);
+                    window.removeEventListener("pointerup", onUp, true);
+                    window.removeEventListener("pointercancel", onUp, true);
+                    applySidebarWidth(lastW, true);
+                };
+                const onDown = (ev) => {
+                    if (ev._sfSim || ev.isTrusted === false || (ev.pointerType === "mouse" && ev.button !== 0)) return;
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    const rectW = sidebar.getBoundingClientRect().width || WS_DEFAULT_SIDEBAR_W;
+                    dragStart = { x: ev.clientX, w: rectW };
+                    lastW = Math.round(rectW);
+                    state._wsSidebarResizing = true;
+                    state._activeWsResizeMove = onMove;
+                    state._activeWsResizeEnd = onUp;
+                    resizer.classList.add("dragging");
+                    try { resizer.setPointerCapture?.(ev.pointerId); } catch (_) {}
+                    window.addEventListener("pointermove", onMove, true);
+                    window.addEventListener("pointerup", onUp, true);
+                    window.addEventListener("pointercancel", onUp, true);
+                };
+                onDown._sfOwn = true;
+                onMove._sfOwn = true;
+                onUp._sfOwn = true;
+                resizer.addEventListener("pointerdown", onDown);
+                resizer.addEventListener("dblclick", () => applySidebarWidth(WS_DEFAULT_SIDEBAR_W, true));
+                resizer.addEventListener("keydown", (ev) => {
+                    if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+                    ev.preventDefault();
+                    const step = ev.shiftKey ? 24 : 10;
+                    const cur = sidebar.getBoundingClientRect().width || WS_DEFAULT_SIDEBAR_W;
+                    applySidebarWidth(cur + (ev.key === "ArrowRight" ? step : -step), true);
+                });
+            }
+
             const segDesign = shadow.getElementById("segUiDesign");
             if (segDesign) {
                 segDesign.querySelectorAll(".seg-btn").forEach((btn) => {
@@ -11096,14 +11175,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         applyUiDesign(next, { openTab: fromModal && next === "new" ? "visuals" : undefined });
                     };
                 });
-            }
-
-            const btnQuickOld = shadow.getElementById("btnQuickOldUi");
-            if (btnQuickOld) {
-                btnQuickOld.onclick = (e) => {
-                    e.stopPropagation();
-                    applyUiDesign("old");
-                };
             }
 
             state._applyUiDesign = applyUiDesign;
@@ -11973,7 +12044,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 }
             }
             if (state.ui.tallyPanel && state.ui.gradeBreakdown) {
-                const inWsReport = Boolean(settings.uiDesign === "new" && state.activeWsTab === "report");
+                const inWsReport = Boolean(settings.uiDesign === "new" && state.activeWsTab === "grading");
                 if (!isPz && (state.gradeBreakdownOpen || inWsReport) && (settings.moveGrading || inWsReport) && !isUiTargetHidden("tally") && !silentNow && !isOverlayHidden("grades")) {
                     const tallyData = state.gradeTally || resetGradeTally();
                     const tallySig = `${settings.language}|${settings.gradeDisplay}|${tallyData.w.moves}:${tallyData.b.moves}|${state.lastUserGrade?.uci || ""}:${state.lastUserGrade?.meta?.code || ""}|${state.lastOppGrade?.uci || ""}:${state.lastOppGrade?.meta?.code || ""}|${getCustomGradeCount()}`;

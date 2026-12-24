@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.4.0 — 09-analysis.js
+// BEST Cheat for Chess.com & Lichess v18.5.0 — 09-analysis.js
 // Humanization Gradient, Cloud APIs, Local Analysis & Best-Move Dispatch
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================

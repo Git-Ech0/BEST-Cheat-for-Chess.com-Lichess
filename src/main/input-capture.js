@@ -293,6 +293,16 @@ function installInputCapture() {
         if (!ev.isTrusted || ev._sfSim) return;
         if (state._shadowMount && ev.target === state._shadowMount) return;
         if (!isSimMouseOn() || !isLiveGameActive()) return;
+        if (state._wsSidebarResizing) {
+            if (ev.type === "pointermove" && typeof state._activeWsResizeMove === "function") {
+                state._activeWsResizeMove(ev);
+            } else if ((ev.type === "pointerup" || ev.type === "pointercancel") && typeof state._activeWsResizeEnd === "function") {
+                state._activeWsResizeEnd(ev);
+            }
+            if (ev.cancelable) ev.preventDefault();
+            ev.stopImmediatePropagation();
+            return;
+        }
         if (state._panelResizeActive) {
             if ((ev.type === "pointermove" || ev.type === "mousemove") && typeof state._activePanelResizeMove === "function") {
                 state._activePanelResizeMove(ev);

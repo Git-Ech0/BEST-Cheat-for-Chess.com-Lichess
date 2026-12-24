@@ -517,11 +517,11 @@ function checkAutoQueue() {
         if (state.queueTimeout) return;
         const findCgLiveBtn = () => {
             const direct = Array.from(document.querySelectorAll(
-                '.rcontrols .follow-up button.new-opponent, .rcontrols .follow-up a.new-opponent, .rcontrols .follow-up a[href^="/tournament/"], .rcontrols .follow-up a[href^="/swiss/"], .rcontrols a.fbt[href^="/tournament/"], .rcontrols a.fbt[href^="/swiss/"]'
+                '.rcontrols .follow-up button.new-opponent, .rcontrols .follow-up a.new-opponent, .rcontrols .follow-up a[href^="/?hook_like"], .rcontrols .follow-up a[href^="/tournament/"], .rcontrols .follow-up a[href^="/swiss/"], .rcontrols a.fbt[href^="/tournament/"], .rcontrols a.fbt[href^="/swiss/"]'
             )).find(isAutoQueueBtnReady);
             if (direct) return direct;
             return Array.from(document.querySelectorAll(".rcontrols a, .rcontrols button"))
-                .find(el => isAutoQueueBtnReady(el) && /back to tournament|return to tournament|new opponent/i.test(el.textContent || "")) || null;
+                .find(el => isAutoQueueBtnReady(el) && /back to tournament|return to tournament|new opponent|new game|play again/i.test(el.textContent || "")) || null;
         };
         const waitCgQMs = (settings.autoRematch && state._rematchRequestedKey === pathKey) ? Math.max(effQDelayMs, rmDelayMs + 5000) : effQDelayMs;
         if (state._lastAutoQueuedPath === pathKey || !findCgLiveBtn()) return;
@@ -569,11 +569,15 @@ function checkAutoQueue() {
         return;
     }
 
-    const gameOver = Boolean(
-        document.querySelector('.game-result-component, .game-over-modal-content, .daily-game-footer-game-over, [class*="game-over-modal"], [class*="game-over-dialog"], [class*="game-result-"], [class*="game-over-buttons"]') ||
-        getActiveGame()?.isGameOver?.()
-    );
-    if (!gameOver) return;
+    const isCcGameEndedOrAborted = () => {
+        if (document.querySelector('.game-result-component, .game-over-modal-content, .daily-game-footer-game-over, [class*="game-over-modal"], [class*="game-over-dialog"], [class*="game-result-"], [class*="game-over-buttons"], [class*="game-aborted"], [class*="aborted-message"], .game-over-message-component, .game-over-header-component, [data-cy="game-over-new-game-button"], [data-cy="new-game-button"]')) {
+            return true;
+        }
+        if (getActiveGame()?.isGameOver?.()) return true;
+        const statusEl = document.querySelector(".game-over-message-component, .live-game-buttons-component, .game-controls-controller-component, .move-list-wrapper-component, .chat-scroll-area-component");
+        return Boolean(statusEl && /\bgame\s+aborted\b/i.test(statusEl.textContent || ""));
+    };
+    if (!isCcGameEndedOrAborted()) return;
 
     const gameKey = `${location.pathname}|${state._gameSessionSeq || 0}|${state.lastSeenFEN || ""}`;
     const ccScopeKey = `${location.pathname}|${state._gameSessionSeq || 0}`;
@@ -684,7 +688,7 @@ function checkAutoQueue() {
 
     const findCcLiveBtn = () => {
         const containers = Array.from(document.querySelectorAll(
-            '[class*="game-over-modal"], [class*="game-over-dialog"], .game-over-modal-shell-container, .game-over-modal-shell-content, .game-over-modal-shell-buttons, .game-over-secondary-actions-row-component, .game-over-modal-content, .game-result-component, [class*="game-over-buttons"], .live-game-buttons-component, [class*="live-game-buttons"], .daily-game-footer-game-over'
+            '[class*="game-over-modal"], [class*="game-over-dialog"], .game-over-modal-shell-container, .game-over-modal-shell-content, .game-over-modal-shell-buttons, .game-over-secondary-actions-row-component, .game-over-modal-content, .game-result-component, [class*="game-over-buttons"], [class*="game-aborted"], .live-game-buttons-component, [class*="live-game-buttons"], .game-controls-controller-component, .daily-game-footer-game-over'
         ));
         const seen = new Set();
         const scopedBtns = [];
@@ -713,7 +717,7 @@ function checkAutoQueue() {
         if (byWord) return byWord;
 
         return readyPool.find(b => {
-            if (!b.closest('[class*="game-over-buttons"], .game-over-buttons-component, [class*="game-over-modal"]')) return false;
+            if (!b.closest('[class*="game-over-buttons"], .game-over-buttons-component, [class*="game-over-modal"], .live-game-buttons-component, .game-controls-controller-component')) return false;
             const txt = (b.innerText || b.textContent || "").replace(/\s+/g, " ").trim();
             return /\b\d+\s*(?:min|sec|hr|day|m|s|h|dk|мин|сек|分|秒)\b|\b\d+\s*\+\s*\d+\b/i.test(txt);
         }) || null;
@@ -724,11 +728,7 @@ function checkAutoQueue() {
     state.queueTimeout = setTimeout(() => {
         state.queueTimeout = null;
         if (!settings.autoQueue || !isMultiplayerMode() || state._rematchAccTimeout) return;
-        const stillOver = Boolean(
-            document.querySelector('.game-result-component, .game-over-modal-content, .daily-game-footer-game-over, [class*="game-over-modal"], [class*="game-over-dialog"], [class*="game-result-"], [class*="game-over-buttons"]') ||
-            getActiveGame()?.isGameOver?.()
-        );
-        if (!stillOver) return;
+        if (!isCcGameEndedOrAborted()) return;
         if (maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames) { stopAutoQueueLimitReached(); return; }
         const liveBtn = findCcLiveBtn();
         if (liveBtn) {

@@ -695,7 +695,7 @@ function updateUI() {
         }
     }
     if (state.ui.tallyPanel && state.ui.gradeBreakdown) {
-        const inWsReport = Boolean(settings.uiDesign === "new" && state.activeWsTab === "report");
+        const inWsReport = Boolean(settings.uiDesign === "new" && state.activeWsTab === "grading");
         if (!isPz && (state.gradeBreakdownOpen || inWsReport) && (settings.moveGrading || inWsReport) && !isUiTargetHidden("tally") && !silentNow && !isOverlayHidden("grades")) {
             const tallyData = state.gradeTally || resetGradeTally();
             const tallySig = `${settings.language}|${settings.gradeDisplay}|${tallyData.w.moves}:${tallyData.b.moves}|${state.lastUserGrade?.uci || ""}:${state.lastUserGrade?.meta?.code || ""}|${state.lastOppGrade?.uci || ""}:${state.lastOppGrade?.meta?.code || ""}|${getCustomGradeCount()}`;

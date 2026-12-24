@@ -50,7 +50,8 @@ function dispatchCurvedMouseSteps(startPt, endPt, totalMs, onMovePt, onDone, onA
     const len = dist || 1;
     const ux = dx / len, uy = dy / len;
     const nx = -uy, ny = ux;
-    const dur = (Number.isFinite(totalMs) && totalMs > 0) ? Math.max(18, totalMs / spdM) : 70;
+    const minDur = opts.ultraFast ? 8 : 18;
+    const dur = (Number.isFinite(totalMs) && totalMs > 0) ? Math.max(minDur, opts.ultraFast ? totalMs : (totalMs / spdM)) : 70;
     const hand = SimCursor._handSide || 1;
 
     // Dual-pivot anatomical arc model:
@@ -1155,7 +1156,8 @@ function tryPremoveMove(uci, oppFen) {
     const myMsPm0 = clocksPm0 ? (mySidePm0 === "w" ? clocksPm0.wMs : clocksPm0.bMs) : 60000;
     const scrCfgPm0 = getScrambleConfig();
     const isScrPm0 = Boolean(settings.scrambleMode && clocksPm0 && myMsPm0 <= scrCfgPm0.threshMs);
-    const instantScrPm = Boolean(isScrPm0 && (settings.scramblePremoveMode === "fullsend" || myMsPm0 <= 6000 || scrCfgPm0.maxMs <= 120));
+    // Keep Full Send mouse-driven with fast curved SimCursor trajectories whenever Sim Mouse is ON.
+    const instantScrPm = Boolean(isScrPm0 && !isSimMouseOn() && (settings.scramblePremoveMode === "fullsend" || myMsPm0 <= 6000 || scrCfgPm0.maxMs <= 120));
 
     const verifyPremovePlaced = (pmObj, retryOnMiss = true, promoWaits = 0, pollRound = 0) => {
         const waitMs = instantScrPm
@@ -1347,18 +1349,23 @@ function tryPremoveMove(uci, oppFen) {
     const pmPreDist = Math.hypot(fromPt.x - curStart.x, fromPt.y - curStart.y);
     const pmDragDist = Math.hypot(toPt.x - fromPt.x, toPt.y - fromPt.y);
     const fitts = (d, b, s) => b + s * Math.log2(1 + (Number.isFinite(d) ? d : 120) / Math.max(24, sqW));
-    const preMs = ultraFastPm
-        ? SimCursor._clamp(pmPreDist / 4.2, 18, 48)
-        : (fastPm
-            ? Math.max(24, pmPreDist / 2.6, fitts(pmPreDist, 18, 22))
-            : Math.max(44, pmPreDist / 1.9, fitts(pmPreDist, 44, 32)) * SimCursor._clamp(SimCursor._logNorm(1.0, 0.15), 0.76, 1.34));
-    const dragMs = ultraFastPm
-        ? SimCursor._clamp(pmDragDist / 4.0, 20, 52)
-        : (fastPm
-            ? Math.max(28, pmDragDist / 2.5, fitts(pmDragDist, 22, 24))
-            : Math.max(52, pmDragDist / 1.8, fitts(pmDragDist, 48, 36)) * SimCursor._clamp(SimCursor._logNorm(1.0, 0.15), 0.76, 1.34));
-    const pmDwellMs = ultraFastPm ? Math.round(4 + Math.random() * 5) : (fastPm ? Math.round(8 + Math.random() * 9) : Math.round(SimCursor._clamp(SimCursor._logNorm(20, 0.35), 12, 48)));
-    const pmRelMs = ultraFastPm ? Math.round(3 + Math.random() * 5) : (fastPm ? Math.round(6 + Math.random() * 7) : Math.round(SimCursor._clamp(SimCursor._logNorm(16, 0.36), 10, 40)));
+    const isFullSendPm = Boolean(settings.scramblePremoveMode === "fullsend");
+    const preMs = isFullSendPm
+        ? SimCursor._clamp(pmPreDist / 16.0, 8, 22)
+        : (ultraFastPm
+            ? SimCursor._clamp(pmPreDist / 4.2, 18, 48)
+            : (fastPm
+                ? Math.max(24, pmPreDist / 2.6, fitts(pmPreDist, 18, 22))
+                : Math.max(44, pmPreDist / 1.9, fitts(pmPreDist, 44, 32)) * SimCursor._clamp(SimCursor._logNorm(1.0, 0.15), 0.76, 1.34)));
+    const dragMs = isFullSendPm
+        ? SimCursor._clamp(pmDragDist / 15.0, 10, 26)
+        : (ultraFastPm
+            ? SimCursor._clamp(pmDragDist / 4.0, 20, 52)
+            : (fastPm
+                ? Math.max(28, pmDragDist / 2.5, fitts(pmDragDist, 22, 24))
+                : Math.max(52, pmDragDist / 1.8, fitts(pmDragDist, 48, 36)) * SimCursor._clamp(SimCursor._logNorm(1.0, 0.15), 0.76, 1.34)));
+    const pmDwellMs = isFullSendPm ? 1 : (ultraFastPm ? Math.round(4 + Math.random() * 5) : (fastPm ? Math.round(8 + Math.random() * 9) : Math.round(SimCursor._clamp(SimCursor._logNorm(20, 0.35), 12, 48))));
+    const pmRelMs = isFullSendPm ? 1 : (ultraFastPm ? Math.round(3 + Math.random() * 5) : (fastPm ? Math.round(6 + Math.random() * 7) : Math.round(SimCursor._clamp(SimCursor._logNorm(16, 0.36), 10, 40))));
     const pmSlip = { x: fromPt.x + (0.4 + Math.random() * 1.2) * (SimCursor._handSide || 1), y: fromPt.y + (0.5 + Math.random() * 1.4) };
 
     const abortPm = () => {
@@ -1434,12 +1441,12 @@ function tryPremoveMove(uci, oppFen) {
                             }, pmRelMs);
                         },
                         abortPm,
-                        { kind: "drag", noSettle: fastPm }
+                        { kind: "drag", noSettle: fastPm || isFullSendPm, ultraFast: isFullSendPm }
                     );
                 }, pmDwellMs);
             },
             abortPm,
-            { kind: "move", noSettle: fastPm }
+            { kind: "move", noSettle: fastPm || isFullSendPm, ultraFast: isFullSendPm }
         );
     };
     // Give Chessground/Chess.com one short beat to settle an aborted right-drag before starting the premove drag.

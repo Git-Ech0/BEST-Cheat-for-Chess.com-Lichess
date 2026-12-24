@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.4.0 — 02-hooks.js
+// BEST Cheat for Chess.com & Lichess v18.5.0 — 02-hooks.js
 // Synchronous Document-Start WebSocket, RAF/Trust & Lichess Puzzle Hooks
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -60,7 +60,7 @@
                             at: performance.now()
                         };
                     }
-                    if (msg.d.status && msg.d.status.id && msg.d.status.id >= 30) {
+                    if (msg.d.status && (msg.d.status.id === 25 || msg.d.status.id >= 30 || msg.d.status.name === "aborted" || msg.d.status.name === "noStart")) {
                         _wsState.ended = true;
                     }
                 } else if (msg.t === "endData") {

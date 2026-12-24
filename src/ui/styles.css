@@ -796,7 +796,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 }
 .icon-hdr-btn svg { width: 14px; height: 14px; display: block; }
 .col-features > #sectGameFeatures { border-top: none !important; padding-top: 0 !important; }
-#modal.modal-two-col { width: min(680px, 95vw); }
+#modal.modal-two-col { width: min(720px, 95vw); }
 #modal.modal-two-col .modal-body {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -815,6 +815,21 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     display: flex;
     flex-direction: column;
     gap: 7px;
+    min-width: 0;
+    overflow: hidden;
+}
+.vis-card .row > label {
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.vis-card .row > input,
+.vis-card .row > select,
+.vis-card .row > .seg-control,
+.vis-card .row > .slider-group {
+    min-width: 0;
+    max-width: 100%;
 }
 .vis-card-title {
     display: flex;
@@ -1984,8 +1999,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 }
 
 /* === UNIFIED SIDEBAR WORKSPACE ("NEW" UI DESIGN) === */
-.ws-only-hdr, .ws-active-title { display: none; }
-#enginePanel[data-design="new"] .ws-only-hdr { display: inline-flex; }
+.ws-active-title { display: none; }
 #enginePanel[data-design="new"] .ws-active-title {
     display: inline-block;
     font-size: 12px;
@@ -2007,9 +2021,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 }
 #enginePanel.minified #unifiedWorkspace { display: none !important; }
 #wsSidebar {
-    width: 158px;
+    width: 152px;
+    min-width: 110px;
+    max-width: 280px;
     flex-shrink: 0;
-    border-right: 1px solid var(--bot-b);
     background: rgba(0, 0, 0, 0.16);
     padding: 10px 8px;
     display: flex;
@@ -2017,6 +2032,23 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     gap: 10px;
     overflow-y: auto;
     overscroll-behavior: contain;
+}
+#wsSidebarResizer {
+    width: 5px;
+    flex-shrink: 0;
+    cursor: col-resize;
+    position: relative;
+    background: transparent;
+    border-left: 1px solid var(--bot-b);
+    touch-action: none;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+#wsSidebarResizer:hover,
+#wsSidebarResizer:focus-visible,
+#wsSidebarResizer.dragging {
+    background: rgba(var(--adv-accent-rgb, 88, 166, 255), 0.25);
+    border-left-color: var(--adv-accent, #58a6ff);
+    outline: none;
 }
 .ws-nav-group {
     display: flex;
@@ -2126,7 +2158,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 12px;
-    align-items: start;
+    align-items: stretch;
 }
 .ws-page[data-wspage="models"] .sect,
 .ws-page[data-wspage="style"] .sect {
@@ -2142,7 +2174,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 .ws-page[data-wspage="audio"] #musicQueueList {
     max-height: 240px;
 }
-.ws-page[data-wspage="report"] #gradeBreakdown {
+.ws-page[data-wspage="grading"] #gradeBreakdown {
     padding: 2px 0 !important;
     overflow: visible !important;
 }
@@ -2150,11 +2182,16 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     border-top: none !important;
     padding-top: 0 !important;
 }
+.ws-card > .sub-panel-card {
+    border: none !important;
+    background: transparent !important;
+    padding: 2px 0 0 0 !important;
+}
 #enginePanel[data-mode="puzzle"][data-design="new"] #wsTopBar #heroGrid,
 #enginePanel[data-mode="puzzle"][data-design="new"] #wsTopBar #sessionMiniBar,
 #enginePanel[data-mode="puzzle"][data-design="new"] #wsTopBar #gradeBanner,
 #enginePanel[data-mode="puzzle"][data-design="new"] .ws-nav-btn[data-wstab="openings"],
-#enginePanel[data-mode="puzzle"][data-design="new"] .ws-nav-btn[data-wstab="report"] {
+#enginePanel[data-mode="puzzle"][data-design="new"] .ws-nav-btn[data-wstab="grading"] {
     display: none !important;
 }
 @media (max-width: 720px) {
@@ -2166,8 +2203,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     #enginePanel[data-design="new"]:not(.minified) #unifiedWorkspace {
         flex-direction: column !important;
     }
+    #wsSidebarResizer { display: none !important; }
     #wsSidebar {
-        width: 100%;
+        width: 100% !important;
+        max-width: none;
         flex-direction: row;
         flex-wrap: nowrap;
         overflow-x: auto;

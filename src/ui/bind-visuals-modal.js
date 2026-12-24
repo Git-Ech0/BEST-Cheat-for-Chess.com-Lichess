@@ -395,7 +395,7 @@ function bindVisualsModal(shadow) {
     if (state.ui.gradeBanner) {
         state.ui.gradeBanner.onclick = () => {
             if (settings.uiDesign === "new" && typeof state._setWorkspaceTab === "function") {
-                state._setWorkspaceTab("report");
+                state._setWorkspaceTab("grading");
                 return;
             }
             state.gradeBreakdownOpen = !state.gradeBreakdownOpen;

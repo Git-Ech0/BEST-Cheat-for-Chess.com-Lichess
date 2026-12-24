@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.4.0 — 04-chess.js
+// BEST Cheat for Chess.com & Lichess v18.5.0 — 04-chess.js
 // ChessMini Engine, Board FEN Logic, Chessground Adapter & Clock Readers
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -580,7 +580,7 @@
             const stEl = document.querySelector(".game__meta .status, section.status");
             if (stEl) {
                 const st = stEl.textContent.toLowerCase();
-                if (/checkmate|resign|time out|stalemate|draw|aborted|victorious|mate|cheat/.test(st)) return true;
+                if (/checkmate|resign|time out|stalemate|draw|aborted|no start|cancel|victorious|mate|cheat/.test(st)) return true;
             }
             return false;
         }

@@ -116,7 +116,7 @@ function isCgGameOver(domHasResult) {
     const stEl = document.querySelector(".game__meta .status, section.status");
     if (stEl) {
         const st = stEl.textContent.toLowerCase();
-        if (/checkmate|resign|time out|stalemate|draw|aborted|victorious|mate|cheat/.test(st)) return true;
+        if (/checkmate|resign|time out|stalemate|draw|aborted|no start|cancel|victorious|mate|cheat/.test(st)) return true;
     }
     return false;
 }

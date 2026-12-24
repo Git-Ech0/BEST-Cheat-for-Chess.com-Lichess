@@ -47,7 +47,7 @@ function hookWsInstance(ws) {
                     at: performance.now()
                 };
             }
-            if (msg.d.status && msg.d.status.id && msg.d.status.id >= 30) {
+            if (msg.d.status && (msg.d.status.id === 25 || msg.d.status.id >= 30 || msg.d.status.name === "aborted" || msg.d.status.name === "noStart")) {
                 _wsState.ended = true;
             }
         } else if (msg.t === "endData") {

@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.4.0 — 10-puzzles-automation.js
+// BEST Cheat for Chess.com & Lichess v18.5.0 — 10-puzzles-automation.js
 // Puzzle Solvers, Hover/Premove, Opp-Turn Precompute, Move Execution & Auto-Queue
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -902,7 +902,8 @@
             const len = dist || 1;
             const ux = dx / len, uy = dy / len;
             const nx = -uy, ny = ux;
-            const dur = (Number.isFinite(totalMs) && totalMs > 0) ? Math.max(18, totalMs / spdM) : 70;
+            const minDur = opts.ultraFast ? 8 : 18;
+            const dur = (Number.isFinite(totalMs) && totalMs > 0) ? Math.max(minDur, opts.ultraFast ? totalMs : (totalMs / spdM)) : 70;
             const hand = SimCursor._handSide || 1;
 
             // Dual-pivot anatomical arc model:
@@ -2007,7 +2008,8 @@
             const myMsPm0 = clocksPm0 ? (mySidePm0 === "w" ? clocksPm0.wMs : clocksPm0.bMs) : 60000;
             const scrCfgPm0 = getScrambleConfig();
             const isScrPm0 = Boolean(settings.scrambleMode && clocksPm0 && myMsPm0 <= scrCfgPm0.threshMs);
-            const instantScrPm = Boolean(isScrPm0 && (settings.scramblePremoveMode === "fullsend" || myMsPm0 <= 6000 || scrCfgPm0.maxMs <= 120));
+            // Keep Full Send mouse-driven with fast curved SimCursor trajectories whenever Sim Mouse is ON.
+            const instantScrPm = Boolean(isScrPm0 && !isSimMouseOn() && (settings.scramblePremoveMode === "fullsend" || myMsPm0 <= 6000 || scrCfgPm0.maxMs <= 120));
 
             const verifyPremovePlaced = (pmObj, retryOnMiss = true, promoWaits = 0, pollRound = 0) => {
                 const waitMs = instantScrPm
@@ -2199,18 +2201,23 @@
             const pmPreDist = Math.hypot(fromPt.x - curStart.x, fromPt.y - curStart.y);
             const pmDragDist = Math.hypot(toPt.x - fromPt.x, toPt.y - fromPt.y);
             const fitts = (d, b, s) => b + s * Math.log2(1 + (Number.isFinite(d) ? d : 120) / Math.max(24, sqW));
-            const preMs = ultraFastPm
-                ? SimCursor._clamp(pmPreDist / 4.2, 18, 48)
-                : (fastPm
-                    ? Math.max(24, pmPreDist / 2.6, fitts(pmPreDist, 18, 22))
-                    : Math.max(44, pmPreDist / 1.9, fitts(pmPreDist, 44, 32)) * SimCursor._clamp(SimCursor._logNorm(1.0, 0.15), 0.76, 1.34));
-            const dragMs = ultraFastPm
-                ? SimCursor._clamp(pmDragDist / 4.0, 20, 52)
-                : (fastPm
-                    ? Math.max(28, pmDragDist / 2.5, fitts(pmDragDist, 22, 24))
-                    : Math.max(52, pmDragDist / 1.8, fitts(pmDragDist, 48, 36)) * SimCursor._clamp(SimCursor._logNorm(1.0, 0.15), 0.76, 1.34));
-            const pmDwellMs = ultraFastPm ? Math.round(4 + Math.random() * 5) : (fastPm ? Math.round(8 + Math.random() * 9) : Math.round(SimCursor._clamp(SimCursor._logNorm(20, 0.35), 12, 48)));
-            const pmRelMs = ultraFastPm ? Math.round(3 + Math.random() * 5) : (fastPm ? Math.round(6 + Math.random() * 7) : Math.round(SimCursor._clamp(SimCursor._logNorm(16, 0.36), 10, 40)));
+            const isFullSendPm = Boolean(settings.scramblePremoveMode === "fullsend");
+            const preMs = isFullSendPm
+                ? SimCursor._clamp(pmPreDist / 16.0, 8, 22)
+                : (ultraFastPm
+                    ? SimCursor._clamp(pmPreDist / 4.2, 18, 48)
+                    : (fastPm
+                        ? Math.max(24, pmPreDist / 2.6, fitts(pmPreDist, 18, 22))
+                        : Math.max(44, pmPreDist / 1.9, fitts(pmPreDist, 44, 32)) * SimCursor._clamp(SimCursor._logNorm(1.0, 0.15), 0.76, 1.34)));
+            const dragMs = isFullSendPm
+                ? SimCursor._clamp(pmDragDist / 15.0, 10, 26)
+                : (ultraFastPm
+                    ? SimCursor._clamp(pmDragDist / 4.0, 20, 52)
+                    : (fastPm
+                        ? Math.max(28, pmDragDist / 2.5, fitts(pmDragDist, 22, 24))
+                        : Math.max(52, pmDragDist / 1.8, fitts(pmDragDist, 48, 36)) * SimCursor._clamp(SimCursor._logNorm(1.0, 0.15), 0.76, 1.34)));
+            const pmDwellMs = isFullSendPm ? 1 : (ultraFastPm ? Math.round(4 + Math.random() * 5) : (fastPm ? Math.round(8 + Math.random() * 9) : Math.round(SimCursor._clamp(SimCursor._logNorm(20, 0.35), 12, 48))));
+            const pmRelMs = isFullSendPm ? 1 : (ultraFastPm ? Math.round(3 + Math.random() * 5) : (fastPm ? Math.round(6 + Math.random() * 7) : Math.round(SimCursor._clamp(SimCursor._logNorm(16, 0.36), 10, 40))));
             const pmSlip = { x: fromPt.x + (0.4 + Math.random() * 1.2) * (SimCursor._handSide || 1), y: fromPt.y + (0.5 + Math.random() * 1.4) };
 
             const abortPm = () => {
@@ -2286,12 +2293,12 @@
                                     }, pmRelMs);
                                 },
                                 abortPm,
-                                { kind: "drag", noSettle: fastPm }
+                                { kind: "drag", noSettle: fastPm || isFullSendPm, ultraFast: isFullSendPm }
                             );
                         }, pmDwellMs);
                     },
                     abortPm,
-                    { kind: "move", noSettle: fastPm }
+                    { kind: "move", noSettle: fastPm || isFullSendPm, ultraFast: isFullSendPm }
                 );
             };
             // Give Chessground/Chess.com one short beat to settle an aborted right-drag before starting the premove drag.
@@ -3206,15 +3213,20 @@
                 const preDist = Math.hypot(a.x - curStart.x, a.y - curStart.y);
                 const dragDist = Math.hypot(b.x - a.x, b.y - a.y);
                 const fitts = (d, base, slope) => base + slope * Math.log2(1 + (Number.isFinite(d) ? d : 120) / Math.max(24, sqW));
+                const isFs = Boolean(isScr && settings.scramblePremoveMode === "fullsend");
                 const scrSpeedJit = Math.max(0.84, Math.min(1.18, SimCursor._logNorm(1.0, 0.10)));
-                const preMs = isScr
-                    ? Math.min(42, Math.max(10, preDist / 7.0)) * scrSpeedJit
-                    : Math.max(46, preDist / 1.85, fitts(preDist, 52, 42)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14)));
-                const dragMs = isScr
-                    ? Math.min(48, Math.max(12, dragDist / 6.5)) * scrSpeedJit
-                    : Math.max(56, dragDist / 1.75, fitts(dragDist, 60, 48)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14)));
-                const dwellMs = Math.round((isScr ? (2 + Math.random() * 3) : Math.min(72, Math.max(15, SimCursor._logNorm(29, 0.38)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
-                const relMs = isScr ? Math.round(2 + Math.random() * 2) : Math.round(Math.min(62, Math.max(12, SimCursor._logNorm(24, 0.40))));
+                const preMs = isFs
+                    ? Math.min(22, Math.max(8, preDist / 16.0))
+                    : (isScr
+                        ? Math.min(42, Math.max(10, preDist / 7.0)) * scrSpeedJit
+                        : Math.max(46, preDist / 1.85, fitts(preDist, 52, 42)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14))));
+                const dragMs = isFs
+                    ? Math.min(26, Math.max(10, dragDist / 15.0))
+                    : (isScr
+                        ? Math.min(48, Math.max(12, dragDist / 6.5)) * scrSpeedJit
+                        : Math.max(56, dragDist / 1.75, fitts(dragDist, 60, 48)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14))));
+                const dwellMs = isFs ? 1 : Math.round((isScr ? (2 + Math.random() * 3) : Math.min(72, Math.max(15, SimCursor._logNorm(29, 0.38)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
+                const relMs = isFs ? 1 : (isScr ? Math.round(2 + Math.random() * 2) : Math.round(Math.min(62, Math.max(12, SimCursor._logNorm(24, 0.40)))));
                 const useClickClick = !isScr && !isSelVisible() && dragDist > sqW * 1.2 && Math.random() < 0.24;
                 const pressSlip = (pt) => ({
                     x: pt.x + (0.4 + Math.random() * 1.4) * SimCursor._handSide,
@@ -3315,7 +3327,8 @@
                                     SimCursor.setDragging(false);
                                     SimCursor.active = false;
                                     finishCgOnce();
-                                }
+                                },
+                                { kind: "drag", noSettle: isScr, ultraFast: isFs }
                             );
                         }, dwellMs);
                     },
@@ -3323,7 +3336,8 @@
                         SimCursor.setDragging(false);
                         SimCursor.active = false;
                         finishCgOnce();
-                    }
+                    },
+                    { kind: "move", noSettle: isScr, ultraFast: isFs }
                 );
                 return true;
             }
@@ -3507,10 +3521,12 @@
                 const myClocksCg = isSimMouseOn() ? readRawClocks(game) : null;
                 const myRemCg = myClocksCg ? ((state.playingAs === 2 || preFen.split(" ")[1] === "b") ? myClocksCg.bMs : myClocksCg.wMs) : 60000;
                 const scrCfgCg = state.searchTrace?.isScramble ? getScrambleConfig() : null;
-                const instantScrCg = Boolean(scrCfgCg && (settings.scramblePremoveMode === "fullsend" || myRemCg <= 8000 || scrCfgCg.maxMs <= 200 || (scrCfgCg.minMs <= 0 && (parseFloat(state.calculatedDelay) || 0) <= 0.12)));
+                const isFullSendCg = Boolean(scrCfgCg && settings.scramblePremoveMode === "fullsend");
+                const instantScrCg = Boolean(!isFullSendCg && scrCfgCg && (myRemCg <= 8000 || scrCfgCg.maxMs <= 200 || (scrCfgCg.minMs <= 0 && (parseFloat(state.calculatedDelay) || 0) <= 0.12)));
                 // Underpromotions must bypass Lichess DOM auto-queen by sending exact 5-char UCI over WS.
                 const isUnderpromoCg = Boolean(promotion && promotion !== "q");
-                if (!isUnderpromoCg && isSimMouseOn() && !isMobileDevice() && !document.hidden && myRemCg >= 2000 && !instantScrCg) {
+                const minRemMouseCg = isFullSendCg ? 400 : 2000;
+                if (!isUnderpromoCg && isSimMouseOn() && !isMobileDevice() && !document.hidden && myRemCg >= minRemMouseCg && !instantScrCg) {
                     state._playMoveInFlight = performance.now();
                     const started = playCgDomClickMove(uci, true, () => {
                         setTimeout(() => {
@@ -3562,7 +3578,8 @@
                     const myClocksCc = (!isPz && isSimMouseOn()) ? readRawClocks(game) : null;
                     const myRemCc = myClocksCc ? ((state.playingAs === 2 || preFen.split(" ")[1] === "b") ? myClocksCc.bMs : myClocksCc.wMs) : 60000;
                     const scrCfgCc = state.searchTrace?.isScramble ? getScrambleConfig() : null;
-                    const lowClockSkipDrag = isMobileDevice() || myRemCc < 2000 || Boolean(scrCfgCc && (myRemCc <= 10000 || settings.scramblePremoveMode === "fullsend" || scrCfgCc.maxMs <= 200 || (scrCfgCc.minMs <= 0 && (parseFloat(state.calculatedDelay) || 0) <= 0.12)));
+                    const isFullSendCc = Boolean(scrCfgCc && settings.scramblePremoveMode === "fullsend");
+                    const lowClockSkipDrag = isMobileDevice() || myRemCc < (isFullSendCc ? 400 : 2000) || Boolean(!isFullSendCc && scrCfgCc && (myRemCc <= 10000 || scrCfgCc.maxMs <= 200 || (scrCfgCc.minMs <= 0 && (parseFloat(state.calculatedDelay) || 0) <= 0.12)));
                     const useCurvedCc = Boolean(!isPz && isSimMouseOn() && !document.hidden && !lowClockSkipDrag && state.board);
                     const payload = { ...m, animate: Boolean(useCurvedCc && !state.searchTrace?.isScramble), userGenerated: true };
                     const resolvedPromo = wantPromo || (m.promotion ? String(m.promotion).toLowerCase() : "");
@@ -3587,14 +3604,18 @@
                             const dragDist = Math.hypot(b.x - a.x, b.y - a.y);
                             const fitts = (d, base, slope) => base + slope * Math.log2(1 + (Number.isFinite(d) ? d : 120) / Math.max(24, sqW));
                             const scrSpeedJit = Math.max(0.84, Math.min(1.18, SimCursor._logNorm(1.0, 0.10)));
-                            const preMs = isScr
-                                ? Math.min(42, Math.max(10, preDist / 7.0)) * scrSpeedJit
-                                : Math.max(46, preDist / 1.85, fitts(preDist, 52, 42)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14)));
-                            const dragMs = isScr
-                                ? Math.min(48, Math.max(12, dragDist / 6.5)) * scrSpeedJit
-                                : Math.max(56, dragDist / 1.75, fitts(dragDist, 60, 48)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14)));
-                            const dwellMs = Math.round((isScr ? (2 + Math.random() * 3) : Math.min(72, Math.max(15, SimCursor._logNorm(29, 0.38)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
-                            const relMs = isScr ? Math.round(2 + Math.random() * 2) : Math.round(Math.min(62, Math.max(12, SimCursor._logNorm(24, 0.40))));
+                            const preMs = isFullSendCc
+                                ? Math.min(22, Math.max(8, preDist / 16.0))
+                                : (isScr
+                                    ? Math.min(42, Math.max(10, preDist / 7.0)) * scrSpeedJit
+                                    : Math.max(46, preDist / 1.85, fitts(preDist, 52, 42)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14))));
+                            const dragMs = isFullSendCc
+                                ? Math.min(26, Math.max(10, dragDist / 15.0))
+                                : (isScr
+                                    ? Math.min(48, Math.max(12, dragDist / 6.5)) * scrSpeedJit
+                                    : Math.max(56, dragDist / 1.75, fitts(dragDist, 60, 48)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14))));
+                            const dwellMs = isFullSendCc ? 1 : Math.round((isScr ? (2 + Math.random() * 3) : Math.min(72, Math.max(15, SimCursor._logNorm(29, 0.38)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
+                            const relMs = isFullSendCc ? 1 : (isScr ? Math.round(2 + Math.random() * 2) : Math.round(Math.min(62, Math.max(12, SimCursor._logNorm(24, 0.40)))));
                             const useClickClick = !isScr && dragDist > sqW * 1.2 && Math.random() < 0.24;
                             const fireMove = (target, x, y, btns = 0) => {
                                 try {
@@ -3677,11 +3698,13 @@
                                                     finishCcMove(bSlip);
                                                 }, relMs);
                                             },
-                                            () => finishCcMove(b)
+                                            () => finishCcMove(b),
+                                            { kind: "drag", noSettle: isScr, ultraFast: isFullSendCc }
                                         );
                                     }, dwellMs);
                                 },
-                                () => finishCcMove(b)
+                                () => finishCcMove(b),
+                                { kind: "move", noSettle: isScr, ultraFast: isFullSendCc }
                             );
                             return;
                         }
@@ -4239,11 +4262,11 @@
                 if (state.queueTimeout) return;
                 const findCgLiveBtn = () => {
                     const direct = Array.from(document.querySelectorAll(
-                        '.rcontrols .follow-up button.new-opponent, .rcontrols .follow-up a.new-opponent, .rcontrols .follow-up a[href^="/tournament/"], .rcontrols .follow-up a[href^="/swiss/"], .rcontrols a.fbt[href^="/tournament/"], .rcontrols a.fbt[href^="/swiss/"]'
+                        '.rcontrols .follow-up button.new-opponent, .rcontrols .follow-up a.new-opponent, .rcontrols .follow-up a[href^="/?hook_like"], .rcontrols .follow-up a[href^="/tournament/"], .rcontrols .follow-up a[href^="/swiss/"], .rcontrols a.fbt[href^="/tournament/"], .rcontrols a.fbt[href^="/swiss/"]'
                     )).find(isAutoQueueBtnReady);
                     if (direct) return direct;
                     return Array.from(document.querySelectorAll(".rcontrols a, .rcontrols button"))
-                        .find(el => isAutoQueueBtnReady(el) && /back to tournament|return to tournament|new opponent/i.test(el.textContent || "")) || null;
+                        .find(el => isAutoQueueBtnReady(el) && /back to tournament|return to tournament|new opponent|new game|play again/i.test(el.textContent || "")) || null;
                 };
                 const waitCgQMs = (settings.autoRematch && state._rematchRequestedKey === pathKey) ? Math.max(effQDelayMs, rmDelayMs + 5000) : effQDelayMs;
                 if (state._lastAutoQueuedPath === pathKey || !findCgLiveBtn()) return;
@@ -4291,11 +4314,15 @@
                 return;
             }
 
-            const gameOver = Boolean(
-                document.querySelector('.game-result-component, .game-over-modal-content, .daily-game-footer-game-over, [class*="game-over-modal"], [class*="game-over-dialog"], [class*="game-result-"], [class*="game-over-buttons"]') ||
-                getActiveGame()?.isGameOver?.()
-            );
-            if (!gameOver) return;
+            const isCcGameEndedOrAborted = () => {
+                if (document.querySelector('.game-result-component, .game-over-modal-content, .daily-game-footer-game-over, [class*="game-over-modal"], [class*="game-over-dialog"], [class*="game-result-"], [class*="game-over-buttons"], [class*="game-aborted"], [class*="aborted-message"], .game-over-message-component, .game-over-header-component, [data-cy="game-over-new-game-button"], [data-cy="new-game-button"]')) {
+                    return true;
+                }
+                if (getActiveGame()?.isGameOver?.()) return true;
+                const statusEl = document.querySelector(".game-over-message-component, .live-game-buttons-component, .game-controls-controller-component, .move-list-wrapper-component, .chat-scroll-area-component");
+                return Boolean(statusEl && /\bgame\s+aborted\b/i.test(statusEl.textContent || ""));
+            };
+            if (!isCcGameEndedOrAborted()) return;
 
             const gameKey = `${location.pathname}|${state._gameSessionSeq || 0}|${state.lastSeenFEN || ""}`;
             const ccScopeKey = `${location.pathname}|${state._gameSessionSeq || 0}`;
@@ -4406,7 +4433,7 @@
 
             const findCcLiveBtn = () => {
                 const containers = Array.from(document.querySelectorAll(
-                    '[class*="game-over-modal"], [class*="game-over-dialog"], .game-over-modal-shell-container, .game-over-modal-shell-content, .game-over-modal-shell-buttons, .game-over-secondary-actions-row-component, .game-over-modal-content, .game-result-component, [class*="game-over-buttons"], .live-game-buttons-component, [class*="live-game-buttons"], .daily-game-footer-game-over'
+                    '[class*="game-over-modal"], [class*="game-over-dialog"], .game-over-modal-shell-container, .game-over-modal-shell-content, .game-over-modal-shell-buttons, .game-over-secondary-actions-row-component, .game-over-modal-content, .game-result-component, [class*="game-over-buttons"], [class*="game-aborted"], .live-game-buttons-component, [class*="live-game-buttons"], .game-controls-controller-component, .daily-game-footer-game-over'
                 ));
                 const seen = new Set();
                 const scopedBtns = [];
@@ -4435,7 +4462,7 @@
                 if (byWord) return byWord;
 
                 return readyPool.find(b => {
-                    if (!b.closest('[class*="game-over-buttons"], .game-over-buttons-component, [class*="game-over-modal"]')) return false;
+                    if (!b.closest('[class*="game-over-buttons"], .game-over-buttons-component, [class*="game-over-modal"], .live-game-buttons-component, .game-controls-controller-component')) return false;
                     const txt = (b.innerText || b.textContent || "").replace(/\s+/g, " ").trim();
                     return /\b\d+\s*(?:min|sec|hr|day|m|s|h|dk|мин|сек|分|秒)\b|\b\d+\s*\+\s*\d+\b/i.test(txt);
                 }) || null;
@@ -4446,11 +4473,7 @@
             state.queueTimeout = setTimeout(() => {
                 state.queueTimeout = null;
                 if (!settings.autoQueue || !isMultiplayerMode() || state._rematchAccTimeout) return;
-                const stillOver = Boolean(
-                    document.querySelector('.game-result-component, .game-over-modal-content, .daily-game-footer-game-over, [class*="game-over-modal"], [class*="game-over-dialog"], [class*="game-result-"], [class*="game-over-buttons"]') ||
-                    getActiveGame()?.isGameOver?.()
-                );
-                if (!stillOver) return;
+                if (!isCcGameEndedOrAborted()) return;
                 if (maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames) { stopAutoQueueLimitReached(); return; }
                 const liveBtn = findCcLiveBtn();
                 if (liveBtn) {

@@ -57,21 +57,21 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
             <span id="wsActiveTitle" class="ws-active-title">Engine</span>
         </div>
         <div class="header-right">
-            <button id="btnQuickOldUi" class="icon-hdr-btn ws-only-hdr" title="Switch back to classic multi-window Old UI" style="padding:0 9px; font-weight:600;">Old UI</button>
             <button id="btnVisuals" class="icon-hdr-btn old-only-hdr" data-i18n="visuals" data-i18n-title="visuals" style="padding:0 10px; font-weight:600;">Visuals</button>
             <button id="btnStudio" class="icon-hdr-btn old-only-hdr" data-i18n="studio" data-i18n-title="studio" style="padding:0 9px; font-weight:600;" title="Custom Pieces, Board, Mouse &amp; Sounds">Studio</button>
-            <button id="btnHistory" class="icon-hdr-btn old-only-hdr" data-i18n-title="history" title="Game History" aria-label="History"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg></button>
-            <button id="btnMusic" class="icon-hdr-btn old-only-hdr" data-i18n-title="music" title="Background Music" aria-label="Music"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></button>
-            <button id="btnLang" class="icon-hdr-btn old-only-hdr" data-i18n-title="language" title="Language" aria-label="Language"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></button>
+            <button id="btnHistory" class="icon-hdr-btn" data-i18n-title="history" title="Game History" aria-label="History"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg></button>
+            <button id="btnMusic" class="icon-hdr-btn" data-i18n-title="music" title="Background Music" aria-label="Music"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></button>
+            <button id="btnLang" class="icon-hdr-btn" data-i18n-title="language" title="Language" aria-label="Language"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></button>
             <button id="btnDiscord" class="icon-hdr-btn" data-i18n-title="discord" title="Join our Discord community server." aria-label="Discord"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg></button>
         </div>
     </div>
     <div id="unifiedWorkspace" style="display:none;" data-wstab="engine">
         <aside id="wsSidebar" aria-label="Workspace navigation">
             <div class="ws-nav-group">
-                <div class="ws-nav-lbl">Play</div>
+                <div class="ws-nav-lbl">Core</div>
                 <button type="button" class="ws-nav-btn active" data-wstab="engine">Engine</button>
-                <button type="button" class="ws-nav-btn" data-wstab="automation">Automation</button>
+                <button type="button" class="ws-nav-btn" data-wstab="play">Play</button>
+                <button type="button" class="ws-nav-btn" data-wstab="grading">Grading</button>
                 <button type="button" class="ws-nav-btn" data-wstab="models">Models</button>
                 <button type="button" class="ws-nav-btn" data-wstab="openings">Openings</button>
             </div>
@@ -79,30 +79,21 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 <div class="ws-nav-lbl">Customize</div>
                 <button type="button" class="ws-nav-btn" data-wstab="visuals">Visuals</button>
                 <button type="button" class="ws-nav-btn" data-wstab="studio">Studio</button>
-                <button type="button" class="ws-nav-btn" data-wstab="style">Style &amp; UI</button>
-            </div>
-            <div class="ws-nav-group">
-                <div class="ws-nav-lbl">Tools</div>
-                <button type="button" class="ws-nav-btn" data-wstab="audio">Audio &amp; Music</button>
-                <button type="button" class="ws-nav-btn" data-wstab="history">History</button>
-                <button type="button" class="ws-nav-btn" data-wstab="report">Report</button>
-                <button type="button" class="ws-nav-btn" data-wstab="language">Language</button>
+                <button type="button" class="ws-nav-btn" data-wstab="style">Style</button>
             </div>
         </aside>
+        <div id="wsSidebarResizer" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" tabindex="0" title="Drag to resize sidebar (double-click to reset)"></div>
         <div id="wsStage">
             <div id="wsTopBar"></div>
             <div id="wsPages">
                 <section class="ws-page active" data-wspage="engine"></section>
-                <section class="ws-page" data-wspage="automation" style="display:none;"></section>
+                <section class="ws-page" data-wspage="play" style="display:none;"></section>
+                <section class="ws-page" data-wspage="grading" style="display:none;"></section>
                 <section class="ws-page" data-wspage="models" style="display:none;"></section>
                 <section class="ws-page" data-wspage="openings" style="display:none;"></section>
                 <section class="ws-page" data-wspage="visuals" style="display:none;"></section>
                 <section class="ws-page" data-wspage="studio" style="display:none;"></section>
                 <section class="ws-page" data-wspage="style" style="display:none;"></section>
-                <section class="ws-page" data-wspage="audio" style="display:none;"></section>
-                <section class="ws-page" data-wspage="history" style="display:none;"></section>
-                <section class="ws-page" data-wspage="report" style="display:none;"></section>
-                <section class="ws-page" data-wspage="language" style="display:none;"></section>
             </div>
         </div>
     </div>
@@ -1555,27 +1546,22 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     </select>
                 </div>
                 <div class="row" id="rowStreamerName" data-i18n-title="fakeName">
-                    <label style="white-space:nowrap;" data-i18n="fakeName">Fake Name (Visual Only)</label>
-                    <input type="text" id="inpStreamerName" maxlength="32" data-i18n-ph="fakeNamePh" placeholder="Keep real name..." value="${escapeHtml(settings.streamerFakeName || "")}" style="width:146px; flex-shrink:0; font-size:11px; height:26px;">
+                    <label data-i18n="fakeName">Fake Name (Visual Only)</label>
+                    <input type="text" id="inpStreamerName" maxlength="32" data-i18n-ph="fakeNamePh" placeholder="Keep real name..." value="${escapeHtml(settings.streamerFakeName || "")}" style="min-width:0; width:136px; max-width:50%; flex:0 1 136px; font-size:11px; height:26px;">
                 </div>
                 <div class="row" id="rowStreamerCountry" data-i18n-title="fakeFlag">
-                    <label style="white-space:nowrap;" data-i18n="fakeFlag">Fake Flag (Visual Only)</label>
-                    <select id="selStreamerCountry" style="width:146px; flex-shrink:0; font-size:11.5px;">
+                    <label data-i18n="fakeFlag">Fake Flag (Visual Only)</label>
+                    <select id="selStreamerCountry" style="min-width:0; width:136px; max-width:50%; flex:0 1 136px; font-size:11.5px;">
                         ${STREAMER_COUNTRIES.map(c => `<option value="${escapeHtml(c.code)}" ${(settings.streamerFakeCountry||"off")===c.code?"selected":""}>${escapeHtml(c.label)}</option>`).join("")}
                     </select>
                 </div>
-            </div>
-
-            <div class="vis-card" id="sectUiDesign">
-                <div class="vis-card-title"><span>UI Design</span></div>
-                <div class="row">
-                    <label>Workspace Setup</label>
-                    <div class="seg-control seg-compact" id="segUiDesign" style="width:152px;">
-                        <button type="button" class="seg-btn ${settings.uiDesign!=="new"?"active":""}" data-uidesign="old">Old</button>
-                        <button type="button" class="seg-btn ${settings.uiDesign==="new"?"active":""}" data-uidesign="new">New</button>
+                <div class="row" id="rowUiDesign">
+                    <label>UI Design</label>
+                    <div class="seg-control seg-compact" id="segUiDesign" style="width:136px; flex:0 0 auto;">
+                        <button type="button" class="seg-btn ${settings.uiDesign!=="new"?"active":""}" data-uidesign="old" style="font-size:10.5px;">Old</button>
+                        <button type="button" class="seg-btn ${settings.uiDesign==="new"?"active":""}" data-uidesign="new" style="font-size:10.5px;">New</button>
                     </div>
                 </div>
-                <div style="font-size:10.5px; color:var(--bot-t-sec); line-height:1.35;">Old uses the classic multi-window panel. New combines every section and popup into one window split across sidebar tabs.</div>
             </div>
 
             <button id="btnReset" class="btn-action-secondary" data-i18n-title="reset" data-i18n="resetSettings" style="margin-top:auto; color:#f85149 !important; border-color:rgba(248,81,73,0.3) !important;">Reset Settings</button>
