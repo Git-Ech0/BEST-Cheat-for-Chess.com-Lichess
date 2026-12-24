@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.9.0 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v18.9.1 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -2843,21 +2843,16 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                 <button type="button" id="btnAutoSkillPreset" class="btn-action-secondary" style="height:22px; padding:0 8px; font-size:10px; white-space:nowrap;">Auto-Set</button>
                             </div>
                         </div>
-                        <div class="row" style="gap:5px;">
-                            <span style="font-size:10.5px; color:var(--bot-t-sec); white-space:nowrap;" data-i18n="autoSkillTcLbl">Time Control</span>
-                            <select id="selAutoSkillTc" style="width:128px; height:22px; font-size:10.5px; padding:0 4px;">
-                                <option value="auto" ${(settings.autoSkillTc||"auto")==="auto"?"selected":""}>Auto (Detect)</option>
-                                <option value="bullet_1_0" ${settings.autoSkillTc==="bullet_1_0"?"selected":""}>1+0 Bullet</option>
-                                <option value="bullet_2_1" ${settings.autoSkillTc==="bullet_2_1"?"selected":""}>2+1 Bullet</option>
-                                <option value="blitz_3_0" ${settings.autoSkillTc==="blitz_3_0"?"selected":""}>3+0 Blitz</option>
-                                <option value="blitz_3_2" ${settings.autoSkillTc==="blitz_3_2"?"selected":""}>3+2 Blitz</option>
-                                <option value="blitz_5_0" ${settings.autoSkillTc==="blitz_5_0"?"selected":""}>5+0 Blitz</option>
-                                <option value="blitz_5_3" ${settings.autoSkillTc==="blitz_5_3"?"selected":""}>5+3 Blitz</option>
-                                <option value="rapid_10_0" ${settings.autoSkillTc==="rapid_10_0"?"selected":""}>10+0 Rapid</option>
-                                <option value="rapid_15_10" ${settings.autoSkillTc==="rapid_15_10"?"selected":""}>15+10 Rapid</option>
-                                <option value="classical_30_0" ${settings.autoSkillTc==="classical_30_0"?"selected":""}>30+0 Classical</option>
-                                <option value="untimed" ${settings.autoSkillTc==="untimed"?"selected":""}>Untimed / Bots</option>
-                            </select>
+                        <div style="display:grid; grid-template-columns:minmax(0, 1fr) 44px 44px; align-items:center; gap:3px 5px; padding:4px 6px; border-radius:6px; background:rgba(0,0,0,0.14); border:1px solid var(--bot-b);">
+                            <span style="font-size:9.5px; color:var(--bot-t-sub); font-weight:600;" data-i18n="autoSkillTcLbl">Game Clock</span>
+                            <span style="font-size:9.5px; color:var(--bot-t-sub); text-align:center;" data-i18n="timeMinShort">Min</span>
+                            <span style="font-size:9.5px; color:var(--bot-t-sub); text-align:center;" data-i18n="timeSecShort">Sec</span>
+                            <span style="font-size:10.5px; color:var(--bot-t-sec); white-space:nowrap;" data-i18n="autoSkillStartTime">Start Time</span>
+                            <input type="number" id="inpAutoSkillTcMin" aria-label="Start Time Minutes" min="0" max="180" step="1" value="${settings.autoSkillTcMin ?? 1}" style="width:100%; height:22px; padding:1px 3px; font-size:11px; text-align:center; box-sizing:border-box;">
+                            <input type="number" id="inpAutoSkillTcSec" aria-label="Start Time Seconds" min="0" max="59" step="1" value="${settings.autoSkillTcSec ?? 0}" style="width:100%; height:22px; padding:1px 3px; font-size:11px; text-align:center; box-sizing:border-box;">
+                            <span style="font-size:10.5px; color:var(--bot-t-sec); white-space:nowrap;" data-i18n="autoSkillIncTime">Increment (+/mv)</span>
+                            <input type="number" id="inpAutoSkillTcIncMin" aria-label="Increment Minutes" min="0" max="60" step="1" value="${settings.autoSkillTcIncMin ?? 0}" style="width:100%; height:22px; padding:1px 3px; font-size:11px; text-align:center; box-sizing:border-box;">
+                            <input type="number" id="inpAutoSkillTcIncSec" aria-label="Increment Seconds" min="0" max="59" step="1" value="${settings.autoSkillTcIncSec ?? 0}" style="width:100%; height:22px; padding:1px 3px; font-size:11px; text-align:center; box-sizing:border-box;">
                         </div>
                         <div id="lblAutoSkillGoalNote" style="display:none; font-size:9.5px; color:var(--bot-t-sec); font-family:monospace; text-align:right; line-height:1.25;"></div>
                         <div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:4px;">
@@ -5275,7 +5270,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 lblAutoSkillMode: shadow.getElementById("lblAutoSkillMode"),
                 lblAutoSkillLive: shadow.getElementById("lblAutoSkillLive"),
                 inpAutoSkillGoal: shadow.getElementById("inpAutoSkillGoal"),
-                selAutoSkillTc: shadow.getElementById("selAutoSkillTc"),
+                inpAutoSkillTcMin: shadow.getElementById("inpAutoSkillTcMin"),
+                inpAutoSkillTcSec: shadow.getElementById("inpAutoSkillTcSec"),
+                inpAutoSkillTcIncMin: shadow.getElementById("inpAutoSkillTcIncMin"),
+                inpAutoSkillTcIncSec: shadow.getElementById("inpAutoSkillTcIncSec"),
                 btnAutoSkillPreset: shadow.getElementById("btnAutoSkillPreset"),
                 lblAutoSkillGoalNote: shadow.getElementById("lblAutoSkillGoalNote"),
                 inpAutoSkillAvg: shadow.getElementById("inpAutoSkillAvg"),
@@ -7731,7 +7729,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 "autoMove", "autoPremove", "premoveScrambleOnly", "autoHover", "autoAbortLowGames", "autoAbortMinGames",
                 "autoDrawEnabled", "playInsufficientDraw", "showEvalBar", "simulateMouse", "simThinkMarkings", "simCuriosity",
                 "engineFocus", "maiaFocus", "focusAttack", "focusSafety", "focusSimplify", "focusTolerance",
-                "autoSkill", "autoSkillFatigue", "autoSkillEndurance", "autoSkillMin", "autoSkillAvg", "autoSkillMax", "minDelay", "maxDelay", "language",
+                "autoSkill", "autoSkillFatigue", "autoSkillEndurance", "autoSkillGoalElo", "autoSkillTcMin", "autoSkillTcSec", "autoSkillTcIncMin", "autoSkillTcIncSec", "autoSkillMin", "autoSkillAvg", "autoSkillMax", "minDelay", "maxDelay", "language",
                 "hiddenPanelItems"
             ]),
             visuals: new Set([
@@ -8336,6 +8334,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                         ${swRow("Auto-Skill", "autoSkill", s)}
                                         ${swRow("Fatigue", "autoSkillFatigue", s)}
                                         ${rngRow("Endurance", "autoSkillEndurance", s, 0, 100, "%")}
+                                        ${kvRow("Auto-Skill Clock", "autoSkillTcMin", `<span>${s.autoSkillTcMin ?? 1}m ${s.autoSkillTcSec ?? 0}s + ${s.autoSkillTcIncMin ?? 0}m ${s.autoSkillTcIncSec ?? 0}s</span>`)}
                                         ${kvRow("Auto-Skill Elo", "autoSkillAvg", `<span>${s.autoSkillMin} – <b>${s.autoSkillAvg}</b> – ${s.autoSkillMax}</span>`)}
                                         ${swRow("Opening Book", "openingBook", s)}
                                         ${swRow("Force Selected Opening", "forceOpening", s)}
@@ -10476,14 +10475,34 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state.ui.inpAutoSkillEndurance.addEventListener("input", (e) => applyEndurance(e.target.value));
                 state.ui.inpAutoSkillEndurance.addEventListener("change", (e) => applyEndurance(e.target.value));
             }
+            const readTcInt = (el, fallback, min, max) => {
+                const raw = el?.value;
+                if (raw === undefined || raw === null || raw === "") return fallback;
+                const n = Number(raw);
+                return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
+            };
+            const syncAndSaveTc = () => {
+                const tcMin = readTcInt(state.ui.inpAutoSkillTcMin, settings.autoSkillTcMin ?? 1, 0, 180);
+                const tcSec = readTcInt(state.ui.inpAutoSkillTcSec, settings.autoSkillTcSec ?? 0, 0, 59);
+                const incMin = readTcInt(state.ui.inpAutoSkillTcIncMin, settings.autoSkillTcIncMin ?? 0, 0, 60);
+                const incSec = readTcInt(state.ui.inpAutoSkillTcIncSec, settings.autoSkillTcIncSec ?? 0, 0, 59);
+                saveSetting("autoSkillTcMin", tcMin);
+                saveSetting("autoSkillTcSec", tcSec);
+                saveSetting("autoSkillTcIncMin", incMin);
+                saveSetting("autoSkillTcIncSec", incSec);
+                if (state.ui.inpAutoSkillTcMin) state.ui.inpAutoSkillTcMin.value = tcMin;
+                if (state.ui.inpAutoSkillTcSec) state.ui.inpAutoSkillTcSec.value = tcSec;
+                if (state.ui.inpAutoSkillTcIncMin) state.ui.inpAutoSkillTcIncMin.value = incMin;
+                if (state.ui.inpAutoSkillTcIncSec) state.ui.inpAutoSkillTcIncSec.value = incSec;
+                return { tcMin, tcSec, incMin, incSec };
+            };
             const applyGoalPresetNow = () => {
                 const goalRaw = parseInt(state.ui.inpAutoSkillGoal?.value, 10);
                 const goal = Math.min(3000, Math.max(600, Number.isNaN(goalRaw) ? (settings.autoSkillGoalElo || 1500) : goalRaw));
                 saveSetting("autoSkillGoalElo", goal);
                 if (state.ui.inpAutoSkillGoal) state.ui.inpAutoSkillGoal.value = goal;
-                const tcKey = state.ui.selAutoSkillTc?.value || settings.autoSkillTc || "auto";
-                saveSetting("autoSkillTc", tcKey);
-                const res = computeGoalRatingAutoSkillPreset(goal, { tcKey });
+                const tc = syncAndSaveTc();
+                const res = computeGoalRatingAutoSkillPreset(goal, tc);
                 settings.autoSkillMin = res.minE;
                 settings.autoSkillAvg = res.avgE;
                 settings.autoSkillMax = res.maxE;
@@ -10502,13 +10521,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     saveSetting("autoSkillGoalElo", g);
                 };
             }
-            if (state.ui.selAutoSkillTc) {
-                state.ui.selAutoSkillTc.onchange = (e) => {
-                    const tcVal = e.target.value || "auto";
-                    saveSetting("autoSkillTc", tcVal);
+            [state.ui.inpAutoSkillTcMin, state.ui.inpAutoSkillTcSec, state.ui.inpAutoSkillTcIncMin, state.ui.inpAutoSkillTcIncSec].forEach((el) => {
+                if (!el) return;
+                el.onchange = () => {
+                    syncAndSaveTc();
                     if (settings.autoSkill) applyGoalPresetNow();
                 };
-            }
+            });
             if (state.ui.btnAutoSkillPreset) {
                 state.ui.btnAutoSkillPreset.onclick = applyGoalPresetNow;
             }
@@ -11627,7 +11646,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (g("lblFocusTol")) g("lblFocusTol").textContent = settings.focusTolerance ?? 35;
             setChk("chkAutoSkill", settings.autoSkill);
             setVal("inpAutoSkillGoal", settings.autoSkillGoalElo ?? 1500);
-            setVal("selAutoSkillTc", settings.autoSkillTc || "auto");
+            setVal("inpAutoSkillTcMin", settings.autoSkillTcMin ?? 1);
+            setVal("inpAutoSkillTcSec", settings.autoSkillTcSec ?? 0);
+            setVal("inpAutoSkillTcIncMin", settings.autoSkillTcIncMin ?? 0);
+            setVal("inpAutoSkillTcIncSec", settings.autoSkillTcIncSec ?? 0);
             setChk("chkAutoSkillFatigue", settings.autoSkillFatigue);
             setVal("inpAutoSkillEndurance", settings.autoSkillEndurance ?? 50);
             if (g("lblAutoSkillEndurance")) g("lblAutoSkillEndurance").textContent = `${Math.round(Number(settings.autoSkillEndurance ?? 50))}%`;

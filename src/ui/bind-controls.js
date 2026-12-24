@@ -776,14 +776,34 @@ function bindMainControls(shadow) {
         state.ui.inpAutoSkillEndurance.addEventListener("input", (e) => applyEndurance(e.target.value));
         state.ui.inpAutoSkillEndurance.addEventListener("change", (e) => applyEndurance(e.target.value));
     }
+    const readTcInt = (el, fallback, min, max) => {
+        const raw = el?.value;
+        if (raw === undefined || raw === null || raw === "") return fallback;
+        const n = Number(raw);
+        return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
+    };
+    const syncAndSaveTc = () => {
+        const tcMin = readTcInt(state.ui.inpAutoSkillTcMin, settings.autoSkillTcMin ?? 1, 0, 180);
+        const tcSec = readTcInt(state.ui.inpAutoSkillTcSec, settings.autoSkillTcSec ?? 0, 0, 59);
+        const incMin = readTcInt(state.ui.inpAutoSkillTcIncMin, settings.autoSkillTcIncMin ?? 0, 0, 60);
+        const incSec = readTcInt(state.ui.inpAutoSkillTcIncSec, settings.autoSkillTcIncSec ?? 0, 0, 59);
+        saveSetting("autoSkillTcMin", tcMin);
+        saveSetting("autoSkillTcSec", tcSec);
+        saveSetting("autoSkillTcIncMin", incMin);
+        saveSetting("autoSkillTcIncSec", incSec);
+        if (state.ui.inpAutoSkillTcMin) state.ui.inpAutoSkillTcMin.value = tcMin;
+        if (state.ui.inpAutoSkillTcSec) state.ui.inpAutoSkillTcSec.value = tcSec;
+        if (state.ui.inpAutoSkillTcIncMin) state.ui.inpAutoSkillTcIncMin.value = incMin;
+        if (state.ui.inpAutoSkillTcIncSec) state.ui.inpAutoSkillTcIncSec.value = incSec;
+        return { tcMin, tcSec, incMin, incSec };
+    };
     const applyGoalPresetNow = () => {
         const goalRaw = parseInt(state.ui.inpAutoSkillGoal?.value, 10);
         const goal = Math.min(3000, Math.max(600, Number.isNaN(goalRaw) ? (settings.autoSkillGoalElo || 1500) : goalRaw));
         saveSetting("autoSkillGoalElo", goal);
         if (state.ui.inpAutoSkillGoal) state.ui.inpAutoSkillGoal.value = goal;
-        const tcKey = state.ui.selAutoSkillTc?.value || settings.autoSkillTc || "auto";
-        saveSetting("autoSkillTc", tcKey);
-        const res = computeGoalRatingAutoSkillPreset(goal, { tcKey });
+        const tc = syncAndSaveTc();
+        const res = computeGoalRatingAutoSkillPreset(goal, tc);
         settings.autoSkillMin = res.minE;
         settings.autoSkillAvg = res.avgE;
         settings.autoSkillMax = res.maxE;
@@ -802,13 +822,13 @@ function bindMainControls(shadow) {
             saveSetting("autoSkillGoalElo", g);
         };
     }
-    if (state.ui.selAutoSkillTc) {
-        state.ui.selAutoSkillTc.onchange = (e) => {
-            const tcVal = e.target.value || "auto";
-            saveSetting("autoSkillTc", tcVal);
+    [state.ui.inpAutoSkillTcMin, state.ui.inpAutoSkillTcSec, state.ui.inpAutoSkillTcIncMin, state.ui.inpAutoSkillTcIncSec].forEach((el) => {
+        if (!el) return;
+        el.onchange = () => {
+            syncAndSaveTc();
             if (settings.autoSkill) applyGoalPresetNow();
         };
-    }
+    });
     if (state.ui.btnAutoSkillPreset) {
         state.ui.btnAutoSkillPreset.onclick = applyGoalPresetNow;
     }

@@ -811,7 +811,8 @@ function completeHoverDrop(moveOverride = null) {
     SimCursor.clearThinkMarkings(boardEl, { skipDomClear: true });
     state.currentBestMove = null;
     state.pendingManualMove = false;
-    state._playMoveInFlight = performance.now();
+    const myFlightId = performance.now();
+    state._playMoveInFlight = myFlightId;
 
     // Synchronize exact drag coordinate immediately before release!
     if (hs.pressed) {
@@ -843,7 +844,7 @@ function completeHoverDrop(moveOverride = null) {
             }
         }
         setTimeout(() => {
-            state._playMoveInFlight = 0;
+            if (state._playMoveInFlight === myFlightId) state._playMoveInFlight = 0;
             if (PromoVisual.findContainers().length > 0) dismissStaleCcPromo();
             const chkRaw = getRawBoardFEN();
             const chkFen = chkRaw ? sanitizeFEN(chkRaw) : "";
@@ -866,7 +867,7 @@ function completeHoverDrop(moveOverride = null) {
             _wsState.lastClientMove.uci?.slice(0, 4) === uci.slice(0, 4)
         );
         if (!liveG || !isUserTurn(liveG) || hasActivePremove(boardEl) || wsSent || !preFen || nowFen.split(" ")[0] !== preFen.split(" ")[0]) {
-            state._playMoveInFlight = 0;
+            if (state._playMoveInFlight === myFlightId) state._playMoveInFlight = 0;
             return;
         }
         if (document.querySelector("#promotion-choice, .promotion-choice")) {
@@ -881,7 +882,7 @@ function completeHoverDrop(moveOverride = null) {
             playCgDomClickMove(uci, false);
         }
         setTimeout(() => {
-            state._playMoveInFlight = 0;
+            if (state._playMoveInFlight === myFlightId) state._playMoveInFlight = 0;
             const checkRaw = getRawBoardFEN();
             const checkFen = checkRaw ? sanitizeFEN(checkRaw) : "";
             if (preFen && !isStartPosFen(preFen) && !hasActivePremove(boardEl) && checkFen.split(" ")[0] === preFen.split(" ")[0] && isUserTurn(getActiveGame())) {
@@ -1144,12 +1145,28 @@ function startHoverMove(uci, oppFen, opts = {}) {
     );
 }
 
+function clearPendingPremove() {
+    const pend = state._premovePending;
+    state._premovePending = null;
+    const pm = pend?.pm;
+    if (!pm) return;
+    pm.aborted = true;
+    if (pm.stepTimer) { clearTimeout(pm.stepTimer); pm.stepTimer = 0; }
+    if (pm.verifyTimer) { clearTimeout(pm.verifyTimer); pm.verifyTimer = 0; }
+    if (pm.pressed && pm.boardEl) {
+        pm.pressed = false;
+        const cancelPt = getOffBoardCancelPt(pm.boardEl, pm.fromPt);
+        dispatchBoardHoverMove(pm.boardEl, cancelPt, 1);
+        dispatchBoardHoverRelease(pm.boardEl, cancelPt, null);
+        deselectBoardSelection(pm.boardEl, pm.fromSq || null, pm.fromPt);
+    }
+}
+
 // --- ROCK-SOLID PREMOVE ENGINE (ZERO TELEPORT + ANTI-TOGGLE LICHESS VERIFICATION) ---
 function tryPremoveMove(uci, oppFen) {
     if (state._premoveState || state._hoverState || state._premovePlaced || state._premovePending || state._pmAttemptedOppFen === oppFen || !isLiveGameActive() || !isAutoMoveOn() || isUserTurn(getActiveGame()) || document.hidden) return;
     const boardEl = getActiveBoardEl();
     if (!boardEl || hasActivePremove(boardEl, uci)) return;
-    state._pmAttemptedOppFen = oppFen;
     const rect = boardEl.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const fromSq = uci.slice(0, 2), toSq = uci.slice(2, 4);
@@ -1158,6 +1175,11 @@ function tryPremoveMove(uci, oppFen) {
     if (!fromPt || !toPt) return;
     const oppSidePm0 = (oppFen?.split(" ")[1]) || "w";
     const mySidePm0 = oppSidePm0 === "w" ? "b" : "w";
+    const liveB64Pm = fenToBoard64(oppFen);
+    const pmFromIdx = (8 - parseInt(fromSq[1], 10)) * 8 + (fromSq.charCodeAt(0) - 97);
+    const pmPieceCh = (liveB64Pm && pmFromIdx >= 0 && pmFromIdx < 64) ? liveB64Pm[pmFromIdx] : ".";
+    if (isSimMouseOn() && (pmPieceCh === "." || (mySidePm0 === "w" ? pmPieceCh !== pmPieceCh.toUpperCase() : pmPieceCh !== pmPieceCh.toLowerCase()))) return;
+    state._pmAttemptedOppFen = oppFen;
     const clocksPm0 = readRawClocks(getActiveGame());
     const myMsPm0 = clocksPm0 ? (mySidePm0 === "w" ? clocksPm0.wMs : clocksPm0.bMs) : 60000;
     const scrCfgPm0 = getScrambleConfig();
@@ -1166,18 +1188,23 @@ function tryPremoveMove(uci, oppFen) {
     const instantScrPm = Boolean(isScrPm0 && !isSimMouseOn() && (settings.scramblePremoveMode === "fullsend" || myMsPm0 <= 6000 || scrCfgPm0.maxMs <= 120));
 
     const verifyPremovePlaced = (pmObj, retryOnMiss = true, promoWaits = 0, pollRound = 0) => {
+        const isStillCurrent = () => Boolean(!pmObj.aborted && state._premovePending?.pm === pmObj);
+        const clearOwnPending = () => {
+            if (state._premovePending?.pm === pmObj) state._premovePending = null;
+        };
         const waitMs = instantScrPm
             ? (isCgSite() ? (pollRound === 0 ? 45 : 70) : (pollRound === 0 ? 28 : 45))
             : (isCgSite() ? (pollRound === 0 ? 95 : 130) : (pollRound === 0 ? 55 : 90));
         pmObj.verifyTimer = setTimeout(() => {
-            if (pmObj.aborted || !isLiveGameActive() || !settings.autoPremove || !isAutoMoveOn()) {
-                state._premovePending = null;
+            pmObj.verifyTimer = 0;
+            if (!isStillCurrent() || !isLiveGameActive() || !settings.autoPremove || !isAutoMoveOn()) {
+                clearOwnPending();
                 return;
             }
             const curRaw = getRawBoardFEN();
             const curFen = curRaw ? sanitizeFEN(curRaw) : "";
             if (isUserTurn(getActiveGame()) || curFen !== oppFen) {
-                state._premovePending = null;
+                clearOwnPending();
                 if (!isCgSite() && PromoVisual.findContainers().length > 0) dismissStaleCcPromo();
                 return;
             }
@@ -1187,7 +1214,7 @@ function tryPremoveMove(uci, oppFen) {
                 return;
             }
             if (hasActivePremove(boardEl, uci)) {
-                state._premovePending = null;
+                clearOwnPending();
                 state._premovePlaced = { move: uci, oppFen };
                 return;
             }
@@ -1203,12 +1230,18 @@ function tryPremoveMove(uci, oppFen) {
                     const prevSel = getBoardSelectedSq(boardEl);
                     if (prevSel) deselectBoardSelection(boardEl, prevSel);
                     dispatchBoardHoverPress(boardEl, fromPt, fromSq);
+                    pmObj.pressed = true;
                     pmObj.stepTimer = setTimeout(() => {
-                        if (pmObj.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) {
-                            const cancelPt = getOffBoardCancelPt(boardEl, fromPt);
-                            dispatchBoardHoverMove(boardEl, cancelPt, 1);
-                            dispatchBoardHoverRelease(boardEl, cancelPt, null);
-                            state._premovePending = null;
+                        pmObj.stepTimer = 0;
+                        const rNow = getRawBoardFEN();
+                        if (!isStillCurrent() || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn() || !rNow || sanitizeFEN(rNow) !== oppFen) {
+                            if (pmObj.pressed) {
+                                pmObj.pressed = false;
+                                const cancelPt = getOffBoardCancelPt(boardEl, fromPt);
+                                dispatchBoardHoverMove(boardEl, cancelPt, 1);
+                                dispatchBoardHoverRelease(boardEl, cancelPt, null);
+                            }
+                            clearOwnPending();
                             return;
                         }
                         const m1 = { x: fromPt.x + (toPt.x - fromPt.x) * 0.35, y: fromPt.y + (toPt.y - fromPt.y) * 0.35 };
@@ -1216,43 +1249,61 @@ function tryPremoveMove(uci, oppFen) {
                         dispatchBoardHoverMove(boardEl, m1, 1);
                         dispatchBoardHoverMove(boardEl, m2, 1);
                         dispatchBoardHoverMove(boardEl, toPt, 1);
+                        pmObj.pressed = false;
                         dispatchBoardHoverRelease(boardEl, toPt, uci);
                         pmObj.verifyTimer = setTimeout(() => {
-                            state._premovePending = null;
-                            if (pmObj.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
+                            pmObj.verifyTimer = 0;
+                            if (!isStillCurrent()) return;
+                            clearOwnPending();
+                            if (!isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
                             const r2 = getRawBoardFEN();
                             if (r2 && sanitizeFEN(r2) === oppFen && hasActivePremove(boardEl, uci)) {
                                 state._premovePlaced = { move: uci, oppFen };
+                            } else if (isScrPm0 && state._pmAttemptedOppFen === oppFen && !hasActivePremove(boardEl)) {
+                                state._pmAttemptedOppFen = "";
+                                state._pmRetryAfter = performance.now() + 180;
                             }
                         }, 110);
                     }, 22);
                 } else {
                     dispatchBoardHoverPress(boardEl, fromPt, fromSq, true);
+                    pmObj.pressed = true;
                     pmObj.stepTimer = setTimeout(() => {
-                        if (pmObj.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) {
-                            const cancelPt = getOffBoardCancelPt(boardEl, fromPt);
-                            dispatchBoardHoverMove(boardEl, cancelPt, 1, true);
-                            dispatchBoardHoverRelease(boardEl, cancelPt, null, false, "", true);
-                            state._premovePending = null;
+                        pmObj.stepTimer = 0;
+                        const rNow = getRawBoardFEN();
+                        if (!isStillCurrent() || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn() || !rNow || sanitizeFEN(rNow) !== oppFen) {
+                            if (pmObj.pressed) {
+                                pmObj.pressed = false;
+                                const cancelPt = getOffBoardCancelPt(boardEl, fromPt);
+                                dispatchBoardHoverMove(boardEl, cancelPt, 1, true);
+                                dispatchBoardHoverRelease(boardEl, cancelPt, null, false, "", true);
+                            }
+                            clearOwnPending();
                             return;
                         }
                         dispatchBoardHoverMove(boardEl, { x: (fromPt.x + toPt.x) / 2, y: (fromPt.y + toPt.y) / 2 }, 1, true);
                         dispatchBoardHoverMove(boardEl, toPt, 1, true);
+                        pmObj.pressed = false;
                         dispatchBoardHoverRelease(boardEl, toPt, uci, false, toSq, true);
                         pmObj.verifyTimer = setTimeout(() => {
-                            state._premovePending = null;
-                            if (pmObj.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
+                            pmObj.verifyTimer = 0;
+                            if (!isStillCurrent()) return;
+                            clearOwnPending();
+                            if (!isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
                             const r2 = getRawBoardFEN();
                             if (r2 && sanitizeFEN(r2) === oppFen && hasActivePremove(boardEl, uci)) {
                                 state._premovePlaced = { move: uci, oppFen };
+                            } else if (isScrPm0 && state._pmAttemptedOppFen === oppFen && !hasActivePremove(boardEl)) {
+                                state._pmAttemptedOppFen = "";
+                                state._pmRetryAfter = performance.now() + 180;
                             }
                         }, 65);
                     }, 16);
                 }
                 return;
             }
-            state._premovePending = null;
-            if (isScrPm0 && !hasActivePremove(boardEl)) {
+            clearOwnPending();
+            if (isScrPm0 && state._pmAttemptedOppFen === oppFen && !hasActivePremove(boardEl)) {
                 state._pmAttemptedOppFen = "";
                 state._pmRetryAfter = performance.now() + 180;
             }
@@ -1271,9 +1322,11 @@ function tryPremoveMove(uci, oppFen) {
                 dispatchBoardHoverRelease(boardEl, fromPt, null);
             }
             pmObj.stepTimer = setTimeout(() => {
+                pmObj.stepTimer = 0;
                 if (state._premoveState !== pmObj || pmObj.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) {
                     deselectBoardSelection(boardEl, fromSq, fromPt);
                     if (state._premoveState === pmObj) state._premoveState = null;
+                    if (state._pmAttemptedOppFen === oppFen) state._pmAttemptedOppFen = "";
                     return;
                 }
                 // If selection didn't take on Lichess yet, re-select once cleanly before clicking destination!
@@ -1281,24 +1334,28 @@ function tryPremoveMove(uci, oppFen) {
                     dispatchBoardHoverPress(boardEl, fromPt, fromSq);
                     dispatchBoardHoverRelease(boardEl, fromPt, null);
                     pmObj.stepTimer = setTimeout(() => {
+                        pmObj.stepTimer = 0;
                         if (state._premoveState !== pmObj || pmObj.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) {
                             deselectBoardSelection(boardEl, fromSq, fromPt);
                             if (state._premoveState === pmObj) state._premoveState = null;
+                            if (state._pmAttemptedOppFen === oppFen) state._pmAttemptedOppFen = "";
                             return;
                         }
                         state._maybeSelectedSq = null;
+                        pmObj.released = true;
                         dispatchBoardHoverPress(boardEl, toPt, "");
                         dispatchBoardHoverRelease(boardEl, toPt, uci);
-                        state._premovePending = { move: uci, oppFen, at: performance.now() };
+                        state._premovePending = { move: uci, oppFen, at: performance.now(), pm: pmObj };
                         if (state._premoveState === pmObj) state._premoveState = null;
                         verifyPremovePlaced(pmObj, true);
                     }, stepGapCg);
                     return;
                 }
                 state._maybeSelectedSq = null;
+                pmObj.released = true;
                 dispatchBoardHoverPress(boardEl, toPt, "");
                 dispatchBoardHoverRelease(boardEl, toPt, uci);
-                state._premovePending = { move: uci, oppFen, at: performance.now() };
+                state._premovePending = { move: uci, oppFen, at: performance.now(), pm: pmObj };
                 if (state._premoveState === pmObj) state._premoveState = null;
                 verifyPremovePlaced(pmObj, true);
             }, stepGapCg);
@@ -1307,15 +1364,18 @@ function tryPremoveMove(uci, oppFen) {
             dispatchBoardHoverPress(boardEl, fromPt, fromSq, true);
             dispatchBoardHoverRelease(boardEl, fromPt, null, false, fromSq, true);
             pmObj.stepTimer = setTimeout(() => {
+                pmObj.stepTimer = 0;
                 if (state._premoveState !== pmObj || pmObj.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) {
                     deselectBoardSelection(boardEl, fromSq, fromPt);
                     if (state._premoveState === pmObj) state._premoveState = null;
+                    if (state._pmAttemptedOppFen === oppFen) state._pmAttemptedOppFen = "";
                     return;
                 }
                 state._maybeSelectedSq = null;
+                pmObj.released = true;
                 dispatchBoardHoverPress(boardEl, toPt, toSq, true);
                 dispatchBoardHoverRelease(boardEl, toPt, uci, false, toSq, true);
-                state._premovePending = { move: uci, oppFen, at: performance.now() };
+                state._premovePending = { move: uci, oppFen, at: performance.now(), pm: pmObj };
                 if (state._premoveState === pmObj) state._premoveState = null;
                 verifyPremovePlaced(pmObj, true);
             }, stepGapCc);
@@ -1324,27 +1384,18 @@ function tryPremoveMove(uci, oppFen) {
 
     if (!isSimMouseOn() || instantScrPm) {
         if (instantScrPm) { SimCursor.abortMarkings(); SimCursor.cancelCoast(); SimCursor.cancelIdle(); }
-        const pmDirect = { move: uci, oppFen, boardEl, fromPt, toPt, fromSq, pressed: false, aborted: false, startedAt: performance.now(), stepTimer: 0, verifyTimer: 0 };
+        const pmDirect = { move: uci, oppFen, boardEl, fromPt, toPt, fromSq, pressed: false, released: false, aborted: false, startedAt: performance.now(), stepTimer: 0, verifyTimer: 0 };
         state._premoveState = pmDirect;
         fireInstantClickClick(pmDirect);
         return;
     }
 
-    const pm = { move: uci, oppFen, boardEl, fromPt, toPt, fromSq, pressed: false, aborted: false, startedAt: performance.now(), stepTimer: 0, verifyTimer: 0 };
+    const pm = { move: uci, oppFen, boardEl, fromPt, toPt, fromSq, pressed: false, released: false, aborted: false, startedAt: performance.now(), stepTimer: 0, verifyTimer: 0 };
     state._premoveState = pm;
     const hadPressedMark = SimCursor.abortMarkings();
     SimCursor.cancelCoast();
     SimCursor.cancelIdle();
-
-    const liveB64Pm = fenToBoard64(oppFen);
-    const oppSidePm = (oppFen?.split(" ")[1]) || "w";
-    const mySidePm = oppSidePm === "w" ? "b" : "w";
-    const pmFromIdx = (8 - parseInt(fromSq[1], 10)) * 8 + (fromSq.charCodeAt(0) - 97);
-    const pmPieceCh = (liveB64Pm && pmFromIdx >= 0 && pmFromIdx < 64) ? liveB64Pm[pmFromIdx] : ".";
-    if (pmPieceCh === "." || (mySidePm === "w" ? pmPieceCh !== pmPieceCh.toUpperCase() : pmPieceCh !== pmPieceCh.toLowerCase())) {
-        if (state._premoveState === pm) state._premoveState = null;
-        return;
-    }
+    const mySidePm = mySidePm0;
 
     const curStart = SimCursor.getLivePt(boardEl);
     const clocksPm = readRawClocks(getActiveGame());
@@ -1375,8 +1426,11 @@ function tryPremoveMove(uci, oppFen) {
     const pmSlip = { x: fromPt.x + (0.4 + Math.random() * 1.2) * (SimCursor._handSide || 1), y: fromPt.y + (0.5 + Math.random() * 1.4) };
 
     const abortPm = () => {
-        if (pm.stepTimer) clearTimeout(pm.stepTimer);
-        if (pm.verifyTimer) clearTimeout(pm.verifyTimer);
+        if (pm.aborted) return;
+        pm.aborted = true;
+        if (pm.stepTimer) { clearTimeout(pm.stepTimer); pm.stepTimer = 0; }
+        if (pm.verifyTimer) { clearTimeout(pm.verifyTimer); pm.verifyTimer = 0; }
+        const ownsCursor = (state._premoveState === pm);
         if (pm.pressed) {
             pm.pressed = false;
             // Release off-board safely so an aborted premove drag never leaves a wrong premove or stale selection.
@@ -1385,9 +1439,16 @@ function tryPremoveMove(uci, oppFen) {
             dispatchBoardHoverRelease(boardEl, cancelPt, null);
             deselectBoardSelection(boardEl, fromSq, fromPt);
         }
-        if (state._premoveState === pm) state._premoveState = null;
-        SimCursor.setDragging(false);
-        SimCursor.active = false;
+        if (ownsCursor) {
+            state._premoveState = null;
+            if (!state._playMoveInFlight && !state._hoverState) {
+                SimCursor.setDragging(false);
+                SimCursor.active = false;
+            }
+        }
+        if (!pm.released && state._pmAttemptedOppFen === oppFen) {
+            state._pmAttemptedOppFen = "";
+        }
     };
 
     const startCurvedPm = () => {
@@ -1435,10 +1496,11 @@ function tryPremoveMove(uci, oppFen) {
                                 }
                                 const pmRelPt = { x: toPt.x + SimCursor._gauss() * 0.65, y: toPt.y + 0.4 + Math.random() * 0.7 };
                                 pm.pressed = false;
+                                pm.released = true;
                                 state._maybeSelectedSq = null;
                                 dispatchBoardHoverMove(boardEl, pmRelPt, 1);
                                 dispatchBoardHoverRelease(boardEl, pmRelPt, uci, false, toSq);
-                                state._premovePending = { move: uci, oppFen, at: performance.now() };
+                                state._premovePending = { move: uci, oppFen, at: performance.now(), pm };
                                 SimCursor.setDragging(false);
                                 SimCursor.active = false;
                                 SimCursor.coastFrom(pmRelPt, pmRelPt.x - fromPt.x, pmRelPt.y - fromPt.y, fastPm ? 1.25 : 0.9);
@@ -1482,6 +1544,7 @@ Object.assign(exports, {
     isStartPosFen,
     isPremoveBlockingTurn,
     hasActivePremove,
+    clearPendingPremove,
     startHoverMove,
     tryPremoveMove
 });

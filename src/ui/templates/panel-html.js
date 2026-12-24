@@ -191,21 +191,16 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                         <button type="button" id="btnAutoSkillPreset" class="btn-action-secondary" style="height:22px; padding:0 8px; font-size:10px; white-space:nowrap;">Auto-Set</button>
                     </div>
                 </div>
-                <div class="row" style="gap:5px;">
-                    <span style="font-size:10.5px; color:var(--bot-t-sec); white-space:nowrap;" data-i18n="autoSkillTcLbl">Time Control</span>
-                    <select id="selAutoSkillTc" style="width:128px; height:22px; font-size:10.5px; padding:0 4px;">
-                        <option value="auto" ${(settings.autoSkillTc||"auto")==="auto"?"selected":""}>Auto (Detect)</option>
-                        <option value="bullet_1_0" ${settings.autoSkillTc==="bullet_1_0"?"selected":""}>1+0 Bullet</option>
-                        <option value="bullet_2_1" ${settings.autoSkillTc==="bullet_2_1"?"selected":""}>2+1 Bullet</option>
-                        <option value="blitz_3_0" ${settings.autoSkillTc==="blitz_3_0"?"selected":""}>3+0 Blitz</option>
-                        <option value="blitz_3_2" ${settings.autoSkillTc==="blitz_3_2"?"selected":""}>3+2 Blitz</option>
-                        <option value="blitz_5_0" ${settings.autoSkillTc==="blitz_5_0"?"selected":""}>5+0 Blitz</option>
-                        <option value="blitz_5_3" ${settings.autoSkillTc==="blitz_5_3"?"selected":""}>5+3 Blitz</option>
-                        <option value="rapid_10_0" ${settings.autoSkillTc==="rapid_10_0"?"selected":""}>10+0 Rapid</option>
-                        <option value="rapid_15_10" ${settings.autoSkillTc==="rapid_15_10"?"selected":""}>15+10 Rapid</option>
-                        <option value="classical_30_0" ${settings.autoSkillTc==="classical_30_0"?"selected":""}>30+0 Classical</option>
-                        <option value="untimed" ${settings.autoSkillTc==="untimed"?"selected":""}>Untimed / Bots</option>
-                    </select>
+                <div style="display:grid; grid-template-columns:minmax(0, 1fr) 44px 44px; align-items:center; gap:3px 5px; padding:4px 6px; border-radius:6px; background:rgba(0,0,0,0.14); border:1px solid var(--bot-b);">
+                    <span style="font-size:9.5px; color:var(--bot-t-sub); font-weight:600;" data-i18n="autoSkillTcLbl">Game Clock</span>
+                    <span style="font-size:9.5px; color:var(--bot-t-sub); text-align:center;" data-i18n="timeMinShort">Min</span>
+                    <span style="font-size:9.5px; color:var(--bot-t-sub); text-align:center;" data-i18n="timeSecShort">Sec</span>
+                    <span style="font-size:10.5px; color:var(--bot-t-sec); white-space:nowrap;" data-i18n="autoSkillStartTime">Start Time</span>
+                    <input type="number" id="inpAutoSkillTcMin" aria-label="Start Time Minutes" min="0" max="180" step="1" value="${settings.autoSkillTcMin ?? 1}" style="width:100%; height:22px; padding:1px 3px; font-size:11px; text-align:center; box-sizing:border-box;">
+                    <input type="number" id="inpAutoSkillTcSec" aria-label="Start Time Seconds" min="0" max="59" step="1" value="${settings.autoSkillTcSec ?? 0}" style="width:100%; height:22px; padding:1px 3px; font-size:11px; text-align:center; box-sizing:border-box;">
+                    <span style="font-size:10.5px; color:var(--bot-t-sec); white-space:nowrap;" data-i18n="autoSkillIncTime">Increment (+/mv)</span>
+                    <input type="number" id="inpAutoSkillTcIncMin" aria-label="Increment Minutes" min="0" max="60" step="1" value="${settings.autoSkillTcIncMin ?? 0}" style="width:100%; height:22px; padding:1px 3px; font-size:11px; text-align:center; box-sizing:border-box;">
+                    <input type="number" id="inpAutoSkillTcIncSec" aria-label="Increment Seconds" min="0" max="59" step="1" value="${settings.autoSkillTcIncSec ?? 0}" style="width:100%; height:22px; padding:1px 3px; font-size:11px; text-align:center; box-sizing:border-box;">
                 </div>
                 <div id="lblAutoSkillGoalNote" style="display:none; font-size:9.5px; color:var(--bot-t-sec); font-family:monospace; text-align:right; line-height:1.25;"></div>
                 <div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:4px;">

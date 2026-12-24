@@ -2186,9 +2186,9 @@ test("iOS Safari avoids auto-switching from Cloud to paused Local mode, and Auto
   const prevNav = sb.ctx.navigator;
   sb.ctx.navigator = { userAgent: "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", maxTouchPoints: 5 };
   try {
-    const { state, settings } = sb.reg.require("core/state.js");
+    const { state, settings, DEFAULT_SETTINGS } = sb.reg.require("core/state.js");
     const { triggerFallback } = sb.reg.require("engines/loader.js");
-    const { computeGoalRatingAutoSkillPreset, detectActiveTimeControlSpec } = sb.reg.require("analysis/human-gradient.js");
+    const { computeGoalRatingAutoSkillPreset, getAutoSkillTimeControlSpec } = sb.reg.require("analysis/human-gradient.js");
     const { buildPanelHtml } = sb.reg.require("ui/templates/panel-html.js");
 
     // 1) Cloud failure on iPad Safari must stay in Cloud mode instead of deadlocking into paused Local mode.
@@ -2198,21 +2198,28 @@ test("iOS Safari avoids auto-switching from Cloud to paused Local mode, and Auto
     triggerFallback();
     assert.equal(settings.engineMode, "cloud", "iOS Safari must not auto-switch Cloud -> paused Local");
 
-    // 2) Auto-Skill Goal Elo preset accepts explicit tcKey and differentiates 1+0, 3+0, 10+0, and Untimed/Bots.
-    const maiaOpts = { siteKey: "chesscom", isMaia: true, bounds: { floor: 600, ceil: 2600 }, history: [] };
-    const pBullet = computeGoalRatingAutoSkillPreset(1500, { ...maiaOpts, tcKey: "bullet_1_0" });
-    const pBlitz = computeGoalRatingAutoSkillPreset(1500, { ...maiaOpts, tcKey: "blitz_3_0" });
-    const pRapid = computeGoalRatingAutoSkillPreset(1500, { ...maiaOpts, tcKey: "rapid_10_0" });
-    const pUntimed = computeGoalRatingAutoSkillPreset(1500, { ...maiaOpts, tcKey: "untimed" });
-    const pSfBullet = computeGoalRatingAutoSkillPreset(1500, { siteKey: "chesscom", isMaia: false, bounds: { floor: 600, ceil: 3190 }, history: [], tcKey: "bullet_1_0" });
-    assert.equal(detectActiveTimeControlSpec({ tcKey: "rapid_10_0" }).label, "10+0 (Rapid)");
-    assert.ok(pBullet.avgE > pBlitz.avgE, `Maia Bullet (${pBullet.avgE}) should calibrate higher than Blitz (${pBlitz.avgE}) for same 1500 goal`);
-    assert.ok(pBlitz.avgE > pRapid.avgE, `Maia Blitz (${pBlitz.avgE}) should calibrate higher than Rapid (${pRapid.avgE}) for same 1500 goal`);
-    assert.ok(pSfBullet.avgE < pBullet.avgE, `Stockfish Bullet (${pSfBullet.avgE}) should stay lower than Maia Bullet (${pBullet.avgE}) due to zero-flag Bullet offset`);
-    assert.ok(pUntimed.tcLabel.includes("Untimed"), `expected Untimed label, got ${pUntimed.tcLabel}`);
-    assert.ok(pRapid.summary.includes("10+0 (Rapid)"), `summary should name exact TC, got ${pRapid.summary}`);
+    // 2) Auto-Skill defaults to 1m + 0s and calibrates continuously by explicit Min/Sec & Increment Min/Sec.
+    assert.equal(DEFAULT_SETTINGS.autoSkillTcMin, 1);
+    assert.equal(DEFAULT_SETTINGS.autoSkillTcSec, 0);
+    assert.equal(DEFAULT_SETTINGS.autoSkillTcIncMin, 0);
+    assert.equal(DEFAULT_SETTINGS.autoSkillTcIncSec, 0);
+    assert.equal(getAutoSkillTimeControlSpec().label, "1m + 0s");
+    assert.equal(getAutoSkillTimeControlSpec({ tcMin: 0, tcSec: 45, incMin: 0, incSec: 2 }).label, "45s + 2s");
+    assert.equal(getAutoSkillTimeControlSpec({ tcMin: 1, tcSec: 30, incMin: 1, incSec: 5 }).label, "1m 30s + 1m 5s");
 
-    // 3) Panel HTML renders Time Control selector, explicit Min/Avg/Max labels, and live Skill Reduction description.
+    const maiaOpts = { siteKey: "chesscom", isMaia: true, bounds: { floor: 600, ceil: 2600 }, history: [] };
+    const pBullet = computeGoalRatingAutoSkillPreset(1500, { ...maiaOpts, tcMin: 1, tcSec: 0, incMin: 0, incSec: 0 });
+    const pBlitz = computeGoalRatingAutoSkillPreset(1500, { ...maiaOpts, tcMin: 3, tcSec: 0, incMin: 0, incSec: 0 });
+    const pRapid = computeGoalRatingAutoSkillPreset(1500, { ...maiaOpts, tcMin: 10, tcSec: 0, incMin: 0, incSec: 0 });
+    const pIncMin = computeGoalRatingAutoSkillPreset(1500, { ...maiaOpts, tcMin: 1, tcSec: 0, incMin: 1, incSec: 0 });
+    const pSfBullet = computeGoalRatingAutoSkillPreset(1500, { siteKey: "chesscom", isMaia: false, bounds: { floor: 600, ceil: 3190 }, history: [], tcMin: 1, tcSec: 0, incMin: 0, incSec: 0 });
+    assert.ok(pBullet.avgE > pBlitz.avgE, `Maia 1m+0s (${pBullet.avgE}) should calibrate higher than 3m+0s (${pBlitz.avgE}) for same 1500 goal`);
+    assert.ok(pBlitz.avgE > pRapid.avgE, `Maia 3m+0s (${pBlitz.avgE}) should calibrate higher than 10m+0s (${pRapid.avgE}) for same 1500 goal`);
+    assert.ok(pIncMin.effSec > pRapid.effSec, `1m+1m (${pIncMin.effSec}s) should weigh longer than 10m+0s (${pRapid.effSec}s)`);
+    assert.ok(pSfBullet.avgE < pBullet.avgE, `Stockfish 1m+0s (${pSfBullet.avgE}) should stay lower than Maia 1m+0s (${pBullet.avgE}) due to zero-flag Bullet offset`);
+    assert.ok(pRapid.summary.includes("10m + 0s"), `summary should name exact clock, got ${pRapid.summary}`);
+
+    // 3) Panel HTML renders Start Time & Increment Min/Sec inputs (no preset dropdown), explicit Min/Avg/Max labels, and live Skill Reduction description.
     settings.autoSkill = true;
     const html = buildPanelHtml({
       STOCKFISH_ICON: "<svg></svg>",
@@ -2223,7 +2230,10 @@ test("iOS Safari avoids auto-switching from Cloud to paused Local mode, and Auto
       reportGeom: { x: "auto", y: 64, w: "276px", h: "auto", minW: 240, minH: 180, right: 340 },
       isMini: false
     });
-    assert.ok(html.includes('id="selAutoSkillTc"'), "Auto-Skill Time Control selector must render");
+    assert.ok(!html.includes('id="selAutoSkillTc"'), "Auto-Skill preset dropdown must be removed");
+    assert.ok(html.includes('id="inpAutoSkillTcMin"') && html.includes('id="inpAutoSkillTcSec"'), "Start Time Min/Sec inputs must render");
+    assert.ok(html.includes('id="inpAutoSkillTcIncMin"') && html.includes('id="inpAutoSkillTcIncSec"'), "Increment Min/Sec inputs must render");
+    assert.ok(html.includes("Start Time") && html.includes("Increment (+/mv)"), "Clear beginner-friendly clock labels must render");
     assert.ok(html.includes("Min (Winning)") && html.includes("Max (Losing)"), "Auto-Skill Min/Max fields must be explicitly labeled");
     assert.ok(html.includes('id="lblSkillReductionDesc"'), "Skill Reduction inline description must render");
     assert.ok(html.includes('data-i18n="sideYouShort"') && html.includes('data-i18n="sideOppShort"') && html.includes('data-i18n="sideBothShort"'), "Highlight Side buttons must use concise short labels to prevent clipping");
@@ -2233,5 +2243,71 @@ test("iOS Safari avoids auto-switching from Cloud to paused Local mode, and Auto
     assert.match(cssText, /\.vis-card \.row\s*\{[^}]*flex-wrap:\s*wrap;/, ".vis-card .row must wrap instead of crushing labels");
   } finally {
     sb.ctx.navigator = prevNav;
+  }
+});
+
+test("Premove safety guards prevent orphaned verify timers, early-exit FEN poisoning, and aborting in-flight premoves", () => {
+  const sb = createTestSandbox({ pathname: "/game9911" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { tryPremoveMove, clearPendingPremove } = sb.reg.require("automation/hover-premove.js");
+  const { cancelOppTurnPrecompute, scheduleOppTurnPrecompute } = sb.reg.require("automation/precompute.js");
+
+  // 1) cancelOppTurnPrecompute & clearPendingPremove abort pmObj embedded in _premovePending and clear its timers.
+  const fakePm = { aborted: false, pressed: false, stepTimer: 0, verifyTimer: 0, move: "e7e5", oppFen: "fenA" };
+  state._premovePending = { move: "e7e5", oppFen: "fenA", at: 1000, pm: fakePm };
+  cancelOppTurnPrecompute();
+  assert.equal(fakePm.aborted, true, "cancelOppTurnPrecompute must abort pending premove verification");
+  assert.equal(state._premovePending, null);
+
+  const fakePm2 = { aborted: false, pressed: false, stepTimer: 0, verifyTimer: 0, move: "d7d5", oppFen: "fenB" };
+  state._premovePending = { move: "d7d5", oppFen: "fenB", at: 1000, pm: fakePm2 };
+  clearPendingPremove();
+  assert.equal(fakePm2.aborted, true);
+  assert.equal(state._premovePending, null);
+
+  // 2) scheduleOppTurnPrecompute must NOT cancel an already active/pending/placed premove during a live opponent turn.
+  const liveOppFen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+  const origHost = sb.ctx.location.hostname;
+  const origPath = sb.ctx.location.pathname;
+  const origQS1 = sb.document.querySelector.bind(sb.document);
+  const liveBoard = sb.makeEl("WC-CHESS-BOARD");
+  liveBoard.game = { getPlayingAs: () => 2, isPlaying: () => true, isGameOver: () => false, getTurn: () => 1 };
+  sb.ctx.location.hostname = "www.chess.com";
+  sb.ctx.location.pathname = "/game/live/9911";
+  state.board = liveBoard;
+  state._liveGameActiveCache = null;
+  sb.document.querySelector = (sel) => (String(sel).includes("chess-board") ? liveBoard : origQS1(sel));
+  try {
+    const activePm = { aborted: false, pressed: false, stepTimer: 0, verifyTimer: 0, move: "c7c5", oppFen: liveOppFen };
+    settings.autoMove = true;
+    settings.autoPremove = true;
+    settings.localPerfPreset = "standard";
+    state.playingAs = 2;
+    state.lastSeenFEN = liveOppFen;
+    state._premoveState = activePm;
+    scheduleOppTurnPrecompute(liveOppFen);
+    assert.equal(activePm.aborted, false, "scheduleOppTurnPrecompute must preserve an in-flight premove");
+    assert.equal(state._premoveState, activePm);
+    state._premoveState = null;
+  } finally {
+    sb.ctx.location.hostname = origHost;
+    sb.ctx.location.pathname = origPath;
+    sb.document.querySelector = origQS1;
+    state.board = null;
+    state._liveGameActiveCache = null;
+  }
+
+  // 3) tryPremoveMove early-exit (zero-sized board) must not poison _pmAttemptedOppFen.
+  state._pmAttemptedOppFen = "";
+  const oppFen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1";
+  const emptyBoard = sb.makeEl("CG-BOARD");
+  emptyBoard.getBoundingClientRect = () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 });
+  const origQS = sb.document.querySelector.bind(sb.document);
+  sb.document.querySelector = (sel) => (String(sel).includes("cg-board") ? emptyBoard : origQS(sel));
+  try {
+    tryPremoveMove("e7e5", oppFen);
+    assert.equal(state._pmAttemptedOppFen, "", "early exit on unready board must not lock _pmAttemptedOppFen");
+  } finally {
+    sb.document.querySelector = origQS;
   }
 });

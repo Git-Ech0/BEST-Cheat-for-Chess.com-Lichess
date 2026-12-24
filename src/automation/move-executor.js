@@ -8,7 +8,8 @@ const { Visuals } = require("../visuals/visual-manager.js");
 const { SimCursor } = require("../visuals/sim-cursor.js");
 const { PromoVisual } = require("../visuals/grade-promo-visuals.js");
 const { getScrambleConfig, isUserTurn } = require("../analysis/dispatch.js");
-const { dispatchCurvedMouseSteps, watchCgPromoChoice, watchCcPromoChoice, dismissStaleCcPromo, deselectBoardSelection, cancelHoverMove, completeHoverDrop, isStartPosFen, isPremoveBlockingTurn, hasActivePremove, getActiveBoardEl, dispatchBoardHoverPress, dispatchBoardHoverMove, dispatchBoardHoverRelease, getSqClientPt } = require("./hover-premove.js");
+const { dispatchCurvedMouseSteps, watchCgPromoChoice, watchCcPromoChoice, dismissStaleCcPromo, deselectBoardSelection, cancelHoverMove, completeHoverDrop, isStartPosFen, isPremoveBlockingTurn, hasActivePremove, clearPendingPremove, getActiveBoardEl, dispatchBoardHoverPress, dispatchBoardHoverMove, dispatchBoardHoverRelease, getSqClientPt } = require("./hover-premove.js");
+const cancelOppTurnPrecompute = (...args) => require("./precompute.js").cancelOppTurnPrecompute(...args);
 
 function playCcDomClickMove(uci) {
     const boardEl = getActiveBoardEl();
@@ -343,6 +344,11 @@ function playMove(move, isManual = false) {
         sfDbg("PLAY_ABORT_NOT_TURN", { move, isManual, hasGame: Boolean(game), userTurn: game ? isUserTurn(game) : false });
         return;
     }
+    // Ensure any lingering premove drag or verification timer is cleanly stopped before taking over the board/cursor.
+    if (state._premoveState || state._premovePending) {
+        cancelOppTurnPrecompute();
+        clearPendingPremove();
+    }
     if (state._hoverState) {
         if (state._hoverState.move.slice(0, 4) === move.slice(0, 4)) {
             completeHoverDrop(move);
@@ -442,10 +448,11 @@ function playMove(move, isManual = false) {
         const isUnderpromoCg = Boolean(promotion && promotion !== "q");
         const minRemMouseCg = isFullSendCg ? 400 : 2000;
         if (!isUnderpromoCg && isSimMouseOn() && !isMobileDevice() && !document.hidden && myRemCg >= minRemMouseCg && !instantScrCg) {
-            state._playMoveInFlight = performance.now();
+            const myCgFlightId = performance.now();
+            state._playMoveInFlight = myCgFlightId;
             const started = playCgDomClickMove(uci, true, () => {
                 setTimeout(() => {
-                    state._playMoveInFlight = 0;
+                    if (state._playMoveInFlight === myCgFlightId) state._playMoveInFlight = 0;
                     if (document.querySelector("#promotion-choice, .promotion-choice")) {
                         watchCgPromoChoice(uci);
                         return;
@@ -535,11 +542,12 @@ function playMove(move, isManual = false) {
                     let ccPressed = false;
                     let ccMoveDone = false;
                     let ccWatchdog = 0;
+                    const myCcFlightId = performance.now();
                     const finishCcMove = (endPt, commitFallback = true) => {
                         if (ccMoveDone) return;
                         ccMoveDone = true;
                         if (ccWatchdog) { clearTimeout(ccWatchdog); ccWatchdog = 0; }
-                        state._playMoveInFlight = 0;
+                        if (state._playMoveInFlight === myCcFlightId) state._playMoveInFlight = 0;
                         const dropPt = endPt || b;
                         if (ccPressed) {
                             ccPressed = false;
@@ -568,7 +576,7 @@ function playMove(move, isManual = false) {
 
                     const lockFen = state.lastSentFEN;
                     if (lockFen) state.lastSanitizedBoardFEN = lockFen;
-                    state._playMoveInFlight = performance.now();
+                    state._playMoveInFlight = myCcFlightId;
                     ccWatchdog = setTimeout(() => {
                         if (!ccMoveDone) finishCcMove(b);
                     }, Math.max(1200, Math.round(preMs + dwellMs + dragMs + relMs + 400)));

@@ -11,7 +11,7 @@ const { gmRequest } = require("../engines/cache-download.js");
 const { seeCapture } = require("../engines/grader.js");
 const { analyzeMoveFeatures, getLatestEvalForYou, computeAutoSkillElo } = require("../analysis/human-gradient.js");
 const { getScrambleConfig, isUserTurn } = require("../analysis/dispatch.js");
-const { getActiveBoardEl, getOffBoardCancelPt, dispatchBoardHoverMove, dispatchBoardHoverRelease, deselectBoardSelection, isStartPosFen, hasActivePremove, startHoverMove, tryPremoveMove } = require("./hover-premove.js");
+const { getActiveBoardEl, getOffBoardCancelPt, dispatchBoardHoverMove, dispatchBoardHoverRelease, deselectBoardSelection, isStartPosFen, hasActivePremove, clearPendingPremove, startHoverMove, tryPremoveMove } = require("./hover-premove.js");
 
 function cancelOppTurnPrecompute() {
     state._precomputeGen = (state._precomputeGen || 0) + 1;
@@ -36,13 +36,18 @@ function cancelOppTurnPrecompute() {
         try { state._precomputeCloudReq.abort(); } catch (_) {}
         state._precomputeCloudReq = null;
     }
+    if (state._premovePending) {
+        clearPendingPremove();
+    }
     if (state._premoveState) {
         const pm = state._premoveState;
         pm.aborted = true;
-        if (pm.stepTimer) clearTimeout(pm.stepTimer);
-        if (pm.verifyTimer) clearTimeout(pm.verifyTimer);
+        if (pm.stepTimer) { clearTimeout(pm.stepTimer); pm.stepTimer = 0; }
+        if (pm.verifyTimer) { clearTimeout(pm.verifyTimer); pm.verifyTimer = 0; }
         state._premoveState = null;
-        SimCursor._moveGen = (SimCursor._moveGen || 0) + 1;
+        if (!state._playMoveInFlight && !state._hoverState) {
+            SimCursor._moveGen = (SimCursor._moveGen || 0) + 1;
+        }
         if (pm.pressed && pm.boardEl) {
             pm.pressed = false;
             const cancelPt = getOffBoardCancelPt(pm.boardEl, pm.fromPt);
@@ -50,8 +55,13 @@ function cancelOppTurnPrecompute() {
             dispatchBoardHoverRelease(pm.boardEl, cancelPt, null);
             deselectBoardSelection(pm.boardEl, pm.fromSq || null, pm.fromPt);
         }
-        SimCursor.setDragging(false);
-        SimCursor.active = false;
+        if (!pm.released && pm.oppFen && state._pmAttemptedOppFen === pm.oppFen) {
+            state._pmAttemptedOppFen = "";
+        }
+        if (!state._playMoveInFlight && !state._hoverState) {
+            SimCursor.setDragging(false);
+            SimCursor.active = false;
+        }
     }
 }
 
@@ -710,13 +720,16 @@ async function runOppTurnPrecompute(oppFen, gen) {
 }
 
 function scheduleOppTurnPrecompute(oppFen) {
-    cancelOppTurnPrecompute();
-    if ((settings.localPerfPreset || "standard") === "low") return;
-    if (!oppFen || isStartPosFen(oppFen) || isPuzzlePage() || !isLiveGameActive() || !isAutoMoveOn() || isUserTurn(getActiveGame())) return;
-
+    if ((settings.localPerfPreset || "standard") === "low") { cancelOppTurnPrecompute(); return; }
+    if (!oppFen || isStartPosFen(oppFen) || isPuzzlePage() || !isLiveGameActive() || !isAutoMoveOn() || isUserTurn(getActiveGame())) {
+        cancelOppTurnPrecompute();
+        return;
+    }
     if (settings.searchMoves?.trim()) return;
     if (!settings.autoPremove && !(settings.autoHover && isSimMouseOn())) return;
-    if (state._premovePlaced || state._premovePending || state._pmAttemptedOppFen === oppFen || hasActivePremove(getActiveBoardEl())) return;
+    // Never abort an already in-flight, pending, or placed premove when re-checking the same position.
+    if (state._premovePlaced || state._premovePending || state._premoveState || state._pmAttemptedOppFen === oppFen || hasActivePremove(getActiveBoardEl())) return;
+    cancelOppTurnPrecompute();
     state._precomputeScheduledFen = oppFen;
     const gen = state._precomputeGen;
     const clksNow = getClockTimesMs(getActiveGame(), oppFen);

@@ -196,7 +196,10 @@ function syncAllUI() {
     if (g("lblFocusTol")) g("lblFocusTol").textContent = settings.focusTolerance ?? 35;
     setChk("chkAutoSkill", settings.autoSkill);
     setVal("inpAutoSkillGoal", settings.autoSkillGoalElo ?? 1500);
-    setVal("selAutoSkillTc", settings.autoSkillTc || "auto");
+    setVal("inpAutoSkillTcMin", settings.autoSkillTcMin ?? 1);
+    setVal("inpAutoSkillTcSec", settings.autoSkillTcSec ?? 0);
+    setVal("inpAutoSkillTcIncMin", settings.autoSkillTcIncMin ?? 0);
+    setVal("inpAutoSkillTcIncSec", settings.autoSkillTcIncSec ?? 0);
     setChk("chkAutoSkillFatigue", settings.autoSkillFatigue);
     setVal("inpAutoSkillEndurance", settings.autoSkillEndurance ?? 50);
     if (g("lblAutoSkillEndurance")) g("lblAutoSkillEndurance").textContent = `${Math.round(Number(settings.autoSkillEndurance ?? 50))}%`;

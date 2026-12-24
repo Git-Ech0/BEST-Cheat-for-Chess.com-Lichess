@@ -655,80 +655,29 @@ function _lerpAnchors(anchors, x) {
     return x;
 }
 
-const AUTO_SKILL_TIME_CONTROLS = {
-    bullet_1_0:     { key: "bullet_1_0",     label: "1+0 (Bullet)",       baseSec: 60,   incSec: 0,  bucket: "bullet" },
-    bullet_2_1:     { key: "bullet_2_1",     label: "2+1 (Bullet)",       baseSec: 120,  incSec: 1,  bucket: "bullet" },
-    blitz_3_0:      { key: "blitz_3_0",      label: "3+0 (Blitz)",        baseSec: 180,  incSec: 0,  bucket: "blitz" },
-    blitz_3_2:      { key: "blitz_3_2",      label: "3+2 (Blitz)",        baseSec: 180,  incSec: 2,  bucket: "blitz" },
-    blitz_5_0:      { key: "blitz_5_0",      label: "5+0 (Blitz)",        baseSec: 300,  incSec: 0,  bucket: "blitz" },
-    blitz_5_3:      { key: "blitz_5_3",      label: "5+3 (Blitz)",        baseSec: 300,  incSec: 3,  bucket: "blitz" },
-    rapid_10_0:     { key: "rapid_10_0",     label: "10+0 (Rapid)",       baseSec: 600,  incSec: 0,  bucket: "rapid" },
-    rapid_15_10:    { key: "rapid_15_10",    label: "15+10 (Rapid)",      baseSec: 900,  incSec: 10, bucket: "rapid" },
-    classical_30_0: { key: "classical_30_0", label: "30+0 (Classical)",   baseSec: 1800, incSec: 0,  bucket: "classical" },
-    untimed:        { key: "untimed",        label: "Untimed / Bots",     baseSec: 1800, incSec: 0,  bucket: "classical" }
-};
+function _clampTcInt(raw, fallback, min, max) {
+    if (raw === null || raw === undefined || raw === "") return fallback;
+    const n = Number(raw);
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
+}
 
-function detectActiveTimeControlSpec(opts = {}) {
-    const rawKey = String(opts.tcKey || settings.autoSkillTc || "auto");
-    if (rawKey !== "auto" && AUTO_SKILL_TIME_CONTROLS[rawKey]) {
-        const p = AUTO_SKILL_TIME_CONTROLS[rawKey];
-        return { ...p, effSec: p.baseSec + p.incSec * 25, detected: false };
-    }
-    if (opts.tcBucket) {
-        const fallbackMap = {
-            bullet: AUTO_SKILL_TIME_CONTROLS.bullet_1_0,
-            blitz: AUTO_SKILL_TIME_CONTROLS.blitz_3_0,
-            rapid: AUTO_SKILL_TIME_CONTROLS.rapid_10_0,
-            classical: AUTO_SKILL_TIME_CONTROLS.classical_30_0
-        };
-        const p = fallbackMap[opts.tcBucket] || AUTO_SKILL_TIME_CONTROLS.blitz_3_0;
-        return { ...p, effSec: p.baseSec + p.incSec * 25, detected: true };
-    }
-    let baseSec = null, incSec = 0;
-    try {
-        if (isCgSite()) {
-            const initClk = require("../chess/chessground-adapter.js").getCgInitData()?.data?.clock;
-            if (initClk && typeof initClk.initial === "number" && initClk.initial > 0) {
-                baseSec = Math.round(initClk.initial);
-                incSec = Math.max(0, Math.round(Number(initClk.increment) || 0));
-            }
-        } else {
-            const g = require("../core/config.js").getActiveGame();
-            const tc = g?.getTimeControl?.() || g?.timeControl;
-            if (typeof tc === "string" && /^\d+\s*\+\s*\d+/.test(tc.trim())) {
-                const [bStr, iStr] = tc.trim().split("+");
-                const bMin = parseFloat(bStr), iVal = parseFloat(iStr);
-                if (Number.isFinite(bMin) && bMin > 0) {
-                    baseSec = Math.round(bMin <= 180 ? bMin * 60 : bMin);
-                    incSec = Number.isFinite(iVal) ? Math.max(0, Math.round(iVal)) : 0;
-                }
-            } else if (tc && typeof tc === "object") {
-                const rawBase = tc.baseTime ?? tc.initial ?? tc.timeBase;
-                const rawInc = tc.increment ?? tc.incrementSeconds ?? tc.inc;
-                if (typeof rawBase === "number" && rawBase > 0) {
-                    // Normalize ms vs seconds cleanly.
-                    baseSec = Math.round(rawBase >= 10000 ? rawBase / 1000 : rawBase);
-                    incSec = typeof rawInc === "number" ? Math.max(0, Math.round(rawInc >= 1000 ? rawInc / 1000 : rawInc)) : 0;
-                }
-            }
-        }
-    } catch (_) {}
-    if (baseSec === null) {
-        const clks = opts.clocks || state.localStartClocks || null;
-        if (clks && (clks.wMs > 0 || clks.bMs > 0)) {
-            baseSec = Math.round(Math.max(clks.wMs || 0, clks.bMs || 0) / 1000);
-            incSec = Math.max(0, Math.round((clks.incMs || 0) / 1000));
-        }
-    }
-    if (baseSec === null || !Number.isFinite(baseSec) || baseSec <= 0) {
-        const p = AUTO_SKILL_TIME_CONTROLS.blitz_3_0;
-        return { ...p, key: "auto", effSec: p.baseSec, detected: true };
-    }
-    const effSec = baseSec + incSec * 25;
+function _fmtTcPart(mins, secs) {
+    if (mins > 0 && secs > 0) return `${mins}m ${secs}s`;
+    if (mins > 0) return `${mins}m`;
+    return `${secs}s`;
+}
+
+function getAutoSkillTimeControlSpec(opts = {}) {
+    const tcMin = _clampTcInt(opts.tcMin ?? settings.autoSkillTcMin, 1, 0, 180);
+    const tcSec = _clampTcInt(opts.tcSec ?? settings.autoSkillTcSec, 0, 0, 59);
+    const incMin = _clampTcInt(opts.incMin ?? settings.autoSkillTcIncMin, 0, 0, 60);
+    const incSec = _clampTcInt(opts.incSec ?? settings.autoSkillTcIncSec, 0, 0, 59);
+    const baseTotalSec = tcMin * 60 + tcSec;
+    const incTotalSec = incMin * 60 + incSec;
+    const effSec = Math.max(1, baseTotalSec + incTotalSec * 25);
     const bucket = effSec < 110 ? "bullet" : (effSec < 360 ? "blitz" : (effSec < 1200 ? "rapid" : "classical"));
-    const minLbl = baseSec >= 60 ? `${Math.round(baseSec / 60)}` : `${baseSec}s`;
-    const tcName = bucket.charAt(0).toUpperCase() + bucket.slice(1);
-    return { key: "auto", label: `${minLbl}+${incSec} (${tcName})`, baseSec, incSec, bucket, effSec, detected: true };
+    const label = `${_fmtTcPart(tcMin, tcSec)} + ${_fmtTcPart(incMin, incSec)}`;
+    return { tcMin, tcSec, incMin, incSec, baseSec: baseTotalSec, incSecTotal: incTotalSec, effSec, bucket, label };
 }
 
 function computeGoalRatingAutoSkillPreset(goalElo, opts = {}) {
@@ -739,7 +688,7 @@ function computeGoalRatingAutoSkillPreset(goalElo, opts = {}) {
         : (settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx");
     const { floor, ceil } = opts.bounds || getAutoSkillBounds();
 
-    const tcSpec = detectActiveTimeControlSpec(opts);
+    const tcSpec = getAutoSkillTimeControlSpec(opts);
     const tcBucket = tcSpec.bucket;
     const effSec = tcSpec.effSec;
 
@@ -808,7 +757,9 @@ function computeGoalRatingAutoSkillPreset(goalElo, opts = {}) {
     const siteTag = siteKey === "lichess" ? "LI" : "CC";
     const wlPart = wlDecided >= 4 ? ` · W/L ${Math.round(winRate * 100)}% (${wlAdjust >= 0 ? "+" : ""}${wlAdjust})` : "";
     return {
-        goal, minE, avgE, maxE, tcKey: tcSpec.key, tcBucket, tcLabel: tcSpec.label, effSec, siteKey,
+        goal, minE, avgE, maxE,
+        tcMin: tcSpec.tcMin, tcSec: tcSpec.tcSec, incMin: tcSpec.incMin, incSec: tcSpec.incSec,
+        tcBucket, tcLabel: tcSpec.label, effSec, siteKey,
         isMaia, targetLichessBlitz: Math.round(targetLichessBlitz),
         wlAdjust, wlDecided, winRate,
         summary: `${siteTag} ${tcSpec.label} · ${isMaia ? "Maia" : "SF"} -> ${minE}–${maxE} (avg ${avgE})${wlPart}`
@@ -2242,8 +2193,7 @@ Object.assign(exports, {
     getAutoSkillRange,
     getLatestEvalForYou,
     getEvalForYouFromPV,
-    AUTO_SKILL_TIME_CONTROLS,
-    detectActiveTimeControlSpec,
+    getAutoSkillTimeControlSpec,
     computeAutoSkillElo,
     computeGoalRatingAutoSkillPreset,
     getSkillReductionProfile,

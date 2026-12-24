@@ -183,15 +183,16 @@ function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, tim
             }
         }
     }
+    SimCursor.abortAttempt();
+    cancelOppTurnPrecompute();
     state._premovePlaced = null;
     state._premovePending = null;
     state._maybeSelectedSq = null;
     state._pmAttemptedOppFen = "";
+    state._pmRetryAfter = 0;
     state._pmRetriedThisTurn = false;
     state.lastRecommendedPromo = null;
     PromoVisual.clear();
-    SimCursor.abortAttempt();
-    cancelOppTurnPrecompute();
     state._precomputeScheduledFen = "";
     state.lastSeenFEN = clean;
     if (trackMove && !isPuzzlePage() && mvInfo?.uci && typeof MoveAudio !== "undefined" && settings.moveAudio) {

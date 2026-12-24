@@ -23,7 +23,7 @@ const { loadLocalEngine } = require("../engines/loader.js");
 const { analyze, getScrambleConfig, isUserTurn, triggerAutoMove } = require("../analysis/dispatch.js");
 const { getLichessPuzzleSolutionObj } = require("../puzzles/solution-reader.js");
 const { readPuzzleBattleMetrics } = require("../puzzles/puzzle-pace.js");
-const { getActiveBoardEl, deselectBoardSelection, cancelHoverMove, acceptHoverMove, completeHoverDrop, isStartPosFen, isPremoveBlockingTurn, hasActivePremove, watchCcPromoChoice, dismissStaleCcPromo } = require("../automation/hover-premove.js");
+const { getActiveBoardEl, deselectBoardSelection, cancelHoverMove, acceptHoverMove, completeHoverDrop, isStartPosFen, isPremoveBlockingTurn, hasActivePremove, clearPendingPremove, watchCcPromoChoice, dismissStaleCcPromo } = require("../automation/hover-premove.js");
 const { cancelOppTurnPrecompute, scheduleOppTurnPrecompute } = require("../automation/precompute.js");
 const { playCgDomClickMove, playCcDomClickMove, playMove } = require("../automation/move-executor.js");
 const { checkAutoQueue, toggleAutoQueue } = require("../automation/auto-queue.js");
@@ -141,6 +141,7 @@ function mainLoop() {
         state._premovePlaced = null;
         state._premovePending = null;
         state._pmAttemptedOppFen = "";
+        state._pmRetryAfter = 0;
         state._pmRetriedThisTurn = false;
         state._maybeSelectedSq = null;
         state._attemptedStartPosMove = false;
@@ -754,7 +755,7 @@ function mainLoop() {
                     if (document.hidden) state._precomputeScheduledFen = "";
                 }
                 if (state._premovePending && (nowMs - (state._premovePending.at || 0)) > 1200) {
-                    state._premovePending = null;
+                    clearPendingPremove();
                 }
                 if (SimCursor._attempt && (document.hidden || (nowMs - (SimCursor._attempt.startedAt || nowMs)) > 2600)) {
                     SimCursor.abortAttempt();
@@ -1021,7 +1022,7 @@ function mainLoop() {
                     }));
                 }
                 if (isTurn && state._premovePending) {
-                    state._premovePending = null;
+                    clearPendingPremove();
                 }
                 if (
                     !document.hidden && !isTurn && !state.isBrowsingHistory && isLiveGameActive() && isAutoMoveOn() && settings.autoPremove &&

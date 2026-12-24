@@ -78,7 +78,7 @@ const TAB_KEYS = {
         "autoMove", "autoPremove", "premoveScrambleOnly", "autoHover", "autoAbortLowGames", "autoAbortMinGames",
         "autoDrawEnabled", "playInsufficientDraw", "showEvalBar", "simulateMouse", "simThinkMarkings", "simCuriosity",
         "engineFocus", "maiaFocus", "focusAttack", "focusSafety", "focusSimplify", "focusTolerance",
-        "autoSkill", "autoSkillFatigue", "autoSkillEndurance", "autoSkillMin", "autoSkillAvg", "autoSkillMax", "minDelay", "maxDelay", "language",
+        "autoSkill", "autoSkillFatigue", "autoSkillEndurance", "autoSkillGoalElo", "autoSkillTcMin", "autoSkillTcSec", "autoSkillTcIncMin", "autoSkillTcIncSec", "autoSkillMin", "autoSkillAvg", "autoSkillMax", "minDelay", "maxDelay", "language",
         "hiddenPanelItems"
     ]),
     visuals: new Set([
@@ -683,6 +683,7 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                                 ${swRow("Auto-Skill", "autoSkill", s)}
                                 ${swRow("Fatigue", "autoSkillFatigue", s)}
                                 ${rngRow("Endurance", "autoSkillEndurance", s, 0, 100, "%")}
+                                ${kvRow("Auto-Skill Clock", "autoSkillTcMin", `<span>${s.autoSkillTcMin ?? 1}m ${s.autoSkillTcSec ?? 0}s + ${s.autoSkillTcIncMin ?? 0}m ${s.autoSkillTcIncSec ?? 0}s</span>`)}
                                 ${kvRow("Auto-Skill Elo", "autoSkillAvg", `<span>${s.autoSkillMin} – <b>${s.autoSkillAvg}</b> – ${s.autoSkillMax}</span>`)}
                                 ${swRow("Opening Book", "openingBook", s)}
                                 ${swRow("Force Selected Opening", "forceOpening", s)}

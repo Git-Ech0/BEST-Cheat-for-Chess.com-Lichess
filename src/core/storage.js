@@ -293,6 +293,10 @@ const NUMERIC_SETTING_LIMITS = {
     focusSafety: [0, 100],
     focusSimplify: [0, 100],
     focusTolerance: [10, 100],
+    autoSkillTcMin: [0, 180],
+    autoSkillTcSec: [0, 59],
+    autoSkillTcIncMin: [0, 60],
+    autoSkillTcIncSec: [0, 59],
     autoSkillMin: [600, 3190],
     autoSkillAvg: [600, 3190],
     autoSkillMax: [600, 3190],
@@ -565,7 +569,7 @@ const CONFIG_SECTIONS = [
         label: "Engine & Analysis",
         children: [
             { id: "engine_mode", label: "Mode, Depth & Focus", keys: ["engineMode", "depth", "autoFallback", "autoRun", "maxThinkingTime", "searchMoves", "engineFocus", "maiaFocus", "focusAttack", "focusSafety", "focusSimplify", "focusTolerance", "playInsufficientDraw"] },
-            { id: "engine_autoskill", label: "Auto-Skill, Fatigue & Skill Reduction", keys: ["autoSkill", "autoSkillFatigue", "autoSkillEndurance", "autoSkillGoalElo", "autoSkillTc", "autoSkillMin", "autoSkillAvg", "autoSkillMax", "skillReduction"] },
+            { id: "engine_autoskill", label: "Auto-Skill, Fatigue & Skill Reduction", keys: ["autoSkill", "autoSkillFatigue", "autoSkillEndurance", "autoSkillGoalElo", "autoSkillTcMin", "autoSkillTcSec", "autoSkillTcIncMin", "autoSkillTcIncSec", "autoSkillMin", "autoSkillAvg", "autoSkillMax", "skillReduction"] },
             { id: "engine_grading", label: "Move Grading & Variants", keys: ["moveGrading", "gradeDepth", "gradeOrder", "gradeDisplay", "gradeEngine", "customGrades"] }
         ]
     },
