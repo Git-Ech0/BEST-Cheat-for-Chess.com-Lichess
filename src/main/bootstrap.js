@@ -2,7 +2,7 @@ const { RT } = require("../core/runtime");
 const { CONFIG } = require("../core/config");
 const { state, settings } = require("../core/state");
 const { loadSettings } = require("../core/storage");
-const { applyStreamerMode } = require("../features/cosmetics-streamer");
+const { applyStreamerMode, initAdRemover } = require("../features/cosmetics-streamer");
 const { installChessComPuzzleHooks } = require("../puzzles/solution-reader");
 const { toggleAutoQueue } = require("../automation/auto-queue");
 const { GameHistory } = require("../features/game-history");
@@ -33,6 +33,7 @@ function boot() {
     });
 
     loadSettings();
+    initAdRemover();
     applyStreamerMode();
     if (document.body) toggleAutoQueue();
     else document.addEventListener("DOMContentLoaded", () => toggleAutoQueue(), { once: true });

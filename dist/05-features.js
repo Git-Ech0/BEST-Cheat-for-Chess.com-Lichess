@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.7.0 — 05-features.js
+// BEST Cheat for Chess.com & Lichess v18.8.0 — 05-features.js
 // Streamer Cosmetics, Studio Mods, Background Music & Game History Replay
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -570,8 +570,285 @@
             });
         }
 
+        const AD_HOST_RE = /(?:googlesyndication|doubleclick\.net|googleadservices|adservice\.google|amazon-adsystem|rubiconproject|pubmatic|criteo|openx\.net|taboola|outbrain|adnxs\.com|prebid|adthrive|mediavine|adsrvr|moatads|safeframe)/i;
+
+        const AD_BLOCK_SELECTORS = [
+            "#board-layout-ad",
+            ".board-layout-ad",
+            "#sidebar-ad",
+            '[id^="sidebar-ad"]',
+            ".skyscraper-ad-component",
+            ".skyscraper-ad-slot",
+            '[class*="skyscraper-ad"]',
+            '[id^="skyscraper-"]',
+            ".game-over-ad-component",
+            ".game-over-ad-slot",
+            ".game-over-ad-button-container",
+            '[class*="game-over-ad-component"]',
+            '[class*="game-over-ad-slot"]',
+            '[class*="game-over-ad-button"]',
+            '[id^="gameover-"]',
+            ".ad-upgrade-link-monetization-button",
+            ".ad-upgrade-link-link-height",
+            ".ad-upgrade-link-component",
+            '[class*="ad-upgrade-link"]',
+            'a[href*="/no-ads"]',
+            'a[href*="no_ads"]',
+            'a[href*="remove-ads"]',
+            'a[href*="utm_medium=no_ads"]',
+            ".ad-slot",
+            ".ad-unit",
+            ".ad-box",
+            ".ad-wrapper",
+            ".ad-container",
+            ".ad-banner",
+            ".ad-component",
+            ".ad-overlay",
+            ".ad-modal",
+            ".advertisement",
+            '[class*="sidebar-ad"]',
+            '[class*="leaderboard-ad"]',
+            '[class*="banner-ad"]',
+            '[class*="rectangle-ad"]',
+            '[class*="sticky-ad"]',
+            '[class*="anchor-ad"]',
+            '[class*="video-ad"]',
+            '[class*="display-ad"]',
+            '[class*="inline-ad"]',
+            '[class*="mobile-ad"]',
+            '[class*="tablet-ad"]',
+            '[class*="native-ad"]',
+            '[class*="interstitial-ad"]',
+            '[class*="footer-ad"]',
+            '[class*="header-ad"]',
+            '[class*="ad-wrapper"]',
+            '[class*="ad-container"]',
+            '[class*="ad-slot"]',
+            '[class*="ad-unit"]',
+            '[class*="ad-box"]',
+            '[class*="ad-banner"]',
+            '[class*="outbrain"]',
+            '[class*="taboola"]',
+            '[id^="div-gpt-ad"]',
+            '[id^="google_ads_"]',
+            '[id*="google_ads_iframe"]',
+            '[name^="google_ads_iframe_"]',
+            'iframe[id*="google_ads"]',
+            'iframe[name*="google_ads"]',
+            'iframe[title*="ad content" i]',
+            'iframe[title*="advertisement" i]',
+            'iframe[aria-label*="advertisement" i]',
+            'iframe[src*="safeframe"]',
+            'iframe[src*="googlesyndication"]',
+            'iframe[src*="doubleclick.net"]',
+            'iframe[src*="googleadservices"]',
+            'iframe[src*="adservice.google"]',
+            'iframe[src*="amazon-adsystem"]',
+            'iframe[src*="rubiconproject"]',
+            'iframe[src*="pubmatic"]',
+            'iframe[src*="criteo"]',
+            'iframe[src*="openx.net"]',
+            'iframe[src*="taboola"]',
+            'iframe[src*="outbrain"]',
+            'iframe[src*="adnxs.com"]',
+            'iframe[src*="prebid"]',
+            'iframe[src*="mediavine"]',
+            'iframe[src*="adthrive"]',
+            'iframe[src*="adsrvr"]',
+            'iframe[src*="moatads"]',
+            'script[src*="googlesyndication"]',
+            'script[src*="doubleclick.net"]',
+            'script[src*="googleadservices"]',
+            'script[src*="adservice.google"]',
+            'script[src*="amazon-adsystem"]',
+            'script[src*="rubiconproject"]',
+            'script[src*="pubmatic"]',
+            'script[src*="criteo"]',
+            'script[src*="openx.net"]',
+            'script[src*="taboola"]',
+            'script[src*="outbrain"]',
+            'script[src*="adnxs.com"]',
+            'script[src*="prebid"]',
+            'script[src*="adthrive"]',
+            'script[src*="mediavine"]',
+            'script[src*="adsrvr"]',
+            'script[src*="moatads"]',
+            'link[href*="googlesyndication"]',
+            'link[href*="doubleclick.net"]',
+            'link[href*="googleadservices"]',
+            'link[href*="amazon-adsystem"]',
+            "[data-google-query-id]",
+            "[data-google-container-id]",
+            "[data-ad-slot]",
+            "[data-ad-unit]",
+            "[data-ad-name]",
+            "ins.adsbygoogle"
+        ];
+
+        const AD_SIDECAR_SEL = ".game-over-ad-sidecar-component";
+        const AD_BLOCK_COMBINED_SEL = AD_BLOCK_SELECTORS.join(", ");
+
+        function stubGoogleAdApis() {
+            try {
+                const win = (typeof unsafeWindow !== "undefined" && unsafeWindow) ? unsafeWindow : window;
+                if (!win || win._sfGptStubbed) return;
+                const noop = () => {};
+                const noopSlot = {
+                    addService: () => noopSlot,
+                    setTargeting: () => noopSlot,
+                    setCollapseEmptyDiv: () => noopSlot,
+                    defineSizeMapping: () => noopSlot
+                };
+                const noopPubads = {
+                    addEventListener: noop,
+                    removeEventListener: noop,
+                    setTargeting: noop,
+                    clearTargeting: noop,
+                    enableSingleRequest: noop,
+                    collapseEmptyDivs: noop,
+                    disableInitialLoad: noop,
+                    refresh: noop,
+                    setPrivacySettings: noop,
+                    setRequestNonPersonalizedAds: noop,
+                    getSlots: () => []
+                };
+                const existing = win.googletag;
+                if (!existing || !existing.apiReady) {
+                    win._sfGptStubbed = true;
+                    const prevCmd = Array.isArray(existing?.cmd) ? existing.cmd : [];
+                    win.googletag = {
+                        apiReady: true,
+                        cmd: { push: (fn) => { if (typeof fn === "function") try { fn(); } catch (_) {} return 0; } },
+                        defineSlot: () => noopSlot,
+                        defineOutOfPageSlot: () => noopSlot,
+                        destroySlots: () => true,
+                        display: noop,
+                        enableServices: noop,
+                        pubads: () => noopPubads,
+                        sizeMapping: () => ({ addSize() { return this; }, build: () => [] }),
+                        enums: { OutOfPageFormat: {} }
+                    };
+                    for (const fn of prevCmd) {
+                        if (typeof fn === "function") try { fn(); } catch (_) {}
+                    }
+                }
+            } catch (_) {}
+        }
+
+        function injectAdBlockStyles() {
+            const id = "sf-adblock-styles";
+            if (document.getElementById(id)) return true;
+            const target = document.head || document.documentElement;
+            if (!target) return false;
+            const el = document.createElement("style");
+            el.id = id;
+            el.textContent = `
+                :root, body, .layout-with-ad, .board-layout-main {
+                    --ad-width: 0px !important;
+                    --board-layout-ad-width: 0px !important;
+                    --skyscraper-width: 0px !important;
+                    --sidebar-ad-width: 0px !important;
+                }
+                ${AD_BLOCK_COMBINED_SEL},
+                ${AD_SIDECAR_SEL}:empty,
+                ${AD_SIDECAR_SEL}:not(:has(button, a:not([href*="/no-ads"]):not([href*="no_ads"]))) {
+                    display: none !important;
+                    visibility: hidden !important;
+                    width: 0 !important;
+                    height: 0 !important;
+                    min-width: 0 !important;
+                    min-height: 0 !important;
+                    max-width: 0 !important;
+                    max-height: 0 !important;
+                    margin: 0 !important;
+                    padding: 0 !important;
+                    border: 0 !important;
+                    overflow: hidden !important;
+                    pointer-events: none !important;
+                    flex: 0 0 0 !important;
+                }
+                #board-layout-ad,
+                .board-layout-ad {
+                    grid-area: unset !important;
+                    position: fixed !important;
+                }
+            `;
+            target.appendChild(el);
+            return true;
+        }
+
+        function isDirectAdNode(node) {
+            if (!node || node.nodeType !== 1) return false;
+            if (node === state._shadowMount || node === state._simCursorMount) return false;
+            const tag = String(node.tagName || "").toUpperCase();
+            if (tag === "SCRIPT" || tag === "IFRAME" || tag === "LINK") {
+                const src = String(node.src || node.href || node.getAttribute?.("src") || node.getAttribute?.("href") || "");
+                if (src && AD_HOST_RE.test(src)) return true;
+            }
+            const id = String(node.id || "");
+            if (/^(board-layout-ad|sidebar-ad|skyscraper-|gameover-|div-gpt-ad|google_ads_)/.test(id) || id.includes("google_ads_iframe")) return true;
+            return false;
+        }
+
+        function removeAdsFromDom() {
+            let removed = 0;
+            try {
+                const nodes = document.querySelectorAll(AD_BLOCK_COMBINED_SEL);
+                for (const el of nodes) {
+                    if (!el || el === state._shadowMount || el === state._simCursorMount) continue;
+                    if (el.isConnected !== false) {
+                        el.remove();
+                        removed++;
+                    }
+                }
+                const sidecars = document.querySelectorAll(AD_SIDECAR_SEL);
+                for (const sc of sidecars) {
+                    if (!sc || sc === state._shadowMount || sc === state._simCursorMount) continue;
+                    const hasRealAction = Boolean(sc.querySelector('button, a:not([href*="/no-ads"]):not([href*="no_ads"])'));
+                    if (!hasRealAction) {
+                        sc.remove();
+                        removed++;
+                    }
+                }
+            } catch (_) {}
+            return removed;
+        }
+
+        let _adObserver = null;
+        let _adSweepTimer = 0;
+        function initAdRemover() {
+            stubGoogleAdApis();
+            injectAdBlockStyles();
+            removeAdsFromDom();
+            if (_adObserver || typeof MutationObserver !== "function") return;
+            const root = document.documentElement || document.body;
+            if (!root) return;
+            try {
+                _adObserver = new MutationObserver((mutations) => {
+                    let hasAdded = false;
+                    for (const m of mutations) {
+                        if (!m.addedNodes || !m.addedNodes.length) continue;
+                        hasAdded = true;
+                        for (const n of m.addedNodes) {
+                            if (isDirectAdNode(n)) {
+                                try { n.remove(); } catch (_) {}
+                            }
+                        }
+                    }
+                    if (!hasAdded || _adSweepTimer) return;
+                    _adSweepTimer = setTimeout(() => {
+                        _adSweepTimer = 0;
+                        injectAdBlockStyles();
+                        removeAdsFromDom();
+                    }, 80);
+                });
+                _adObserver.observe(root, { childList: true, subtree: true });
+            } catch (_) {}
+        }
+
         Object.assign(exports, {
             STREAMER_COUNTRIES,
+            AD_BLOCK_SELECTORS,
             getFlagCdnUrl,
             loadFlagDataUri,
             isUiTargetHidden,
@@ -580,7 +857,10 @@
             applyStreamerMode,
             clearStreamerIdentity,
             clearCosmetics,
-            applyCosmetics
+            applyCosmetics,
+            injectAdBlockStyles,
+            removeAdsFromDom,
+            initAdRemover
         });
     });
 

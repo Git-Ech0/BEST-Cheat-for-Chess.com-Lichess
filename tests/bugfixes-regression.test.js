@@ -1987,6 +1987,65 @@ test("findCcHitTarget prefers exact .piece element when lifting a piece and Ches
   assert.ok(fired.some((s) => s.includes("mouseup:0") || s.includes("pointerup:0")), `expected release events, got ${fired.join(", ")}`);
 });
 
+test("Ad remover injects hiding styles, removes sidebar & game-over ads, preserves non-ad actions, and applies on both Chess.com and Lichess", () => {
+  // Lichess also applies ad removal cleanly.
+  const sbLi = createTestSandbox({ pathname: "/game1234" });
+  const liCos = sbLi.reg.require("features/cosmetics-streamer.js");
+  assert.equal(liCos.injectAdBlockStyles(), true);
+  assert.ok(sbLi.document.head.children.some((c) => c.id === "sf-adblock-styles"));
+  const liRemoved = [];
+  const liAd = sbLi.makeEl("DIV");
+  liAd.id = "google_ads_iframe_li";
+  liAd.remove = () => { liRemoved.push("google_ads_iframe_li"); };
+  const origLiQSA = sbLi.document.querySelectorAll.bind(sbLi.document);
+  sbLi.document.querySelectorAll = (sel) => (String(sel).includes("#board-layout-ad") ? [liAd] : origLiQSA(sel));
+  try {
+    assert.equal(liCos.removeAdsFromDom(), 1);
+    assert.deepEqual(liRemoved, ["google_ads_iframe_li"]);
+  } finally {
+    sbLi.document.querySelectorAll = origLiQSA;
+  }
+
+  // Chess.com injects #sf-adblock-styles and strips ad nodes cleanly.
+  const sbCc = createTestSandbox({ pathname: "/game/live/1234" });
+  sbCc.ctx.location.hostname = "www.chess.com";
+  sbCc.ctx.location.href = "https://www.chess.com/game/live/1234";
+  const ccCos = sbCc.reg.require("features/cosmetics-streamer.js");
+
+  const removed = [];
+  const makeAdNode = (id, hasRealAction = false) => {
+    const n = sbCc.makeEl("DIV");
+    n.id = id;
+    n.remove = () => { removed.push(id); };
+    n.querySelector = (sel) => (hasRealAction && String(sel).includes("button") ? sbCc.makeEl("BUTTON") : null);
+    return n;
+  };
+  const adSidebar = makeAdNode("board-layout-ad");
+  const adIframe = makeAdNode("google_ads_iframe_play_skyscraper");
+  const adGameOver = makeAdNode("game-over-ad-component");
+  const emptySidecar = makeAdNode("empty-sidecar", false);
+  const actionSidecar = makeAdNode("action-sidecar", true);
+
+  const origQSA = sbCc.document.querySelectorAll.bind(sbCc.document);
+  sbCc.document.querySelectorAll = (sel) => {
+    if (String(sel) === ".game-over-ad-sidecar-component") return [emptySidecar, actionSidecar];
+    if (String(sel).includes("#board-layout-ad")) return [adSidebar, adIframe, adGameOver];
+    return origQSA(sel);
+  };
+  try {
+    assert.equal(ccCos.injectAdBlockStyles(), true);
+    assert.ok(sbCc.document.head.children.some((c) => c.id === "sf-adblock-styles"));
+    assert.ok(ccCos.AD_BLOCK_SELECTORS.some((s) => s.includes("doubleclick.net") && s.startsWith("script")));
+    assert.ok(ccCos.AD_BLOCK_SELECTORS.some((s) => s.includes("no_ads")));
+    assert.ok(ccCos.AD_BLOCK_SELECTORS.some((s) => s.includes("leaderboard-ad")));
+    const count = ccCos.removeAdsFromDom();
+    assert.equal(count, 4);
+    assert.deepEqual(removed, ["board-layout-ad", "google_ads_iframe_play_skyscraper", "game-over-ad-component", "empty-sidecar"]);
+  } finally {
+    sbCc.document.querySelectorAll = origQSA;
+  }
+});
+
 test("Chess.com Focus/Theatre Mode keeps EvalBar sized to viewport without feedback loop and covers compact theatre streamer selectors", () => {
   const evalSrc = fs.readFileSync(path.join(REPO_ROOT, "src/visuals/eval-bar.js"), "utf8");
   assert.match(evalSrc, /body\.theatre-mode \.board-layout-chessboard\.sf-cc-eval-host/);

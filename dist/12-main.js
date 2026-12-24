@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.7.0 — 12-main.js
+// BEST Cheat for Chess.com & Lichess v18.8.0 — 12-main.js
 // Main Tick Loop, Input Capture, Live Presence & Bootstrap Entrypoint
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -19,7 +19,7 @@
         const { ChessMini } = require("chess/chess-mini.js");
         const { _cgCache, getCgDomMoves, getCgPlayingColor, isCgGameOver } = require("chess/chessground-adapter.js");
         const { readRawClocks, isValidStandardFen } = require("analysis/clocks.js");
-        const { isUiTargetHidden, isOverlayHidden, applyStreamerMode, applyCosmetics } = require("features/cosmetics-streamer.js");
+        const { isUiTargetHidden, isOverlayHidden, applyStreamerMode, applyCosmetics, injectAdBlockStyles, removeAdsFromDom } = require("features/cosmetics-streamer.js");
         const { PieceMods, BoardMods, SoundMods } = require("features/studio-mods.js");
         const { GameHistory } = require("features/game-history.js");
         const { OpeningBook } = require("chess/openings-book.js");
@@ -108,6 +108,11 @@
                 state._lastModsSyncAt = nowSyncMods;
                 if (typeof PieceMods !== "undefined") PieceMods.sync();
                 if (typeof BoardMods !== "undefined") BoardMods.sync();
+            }
+            if (!state._lastAdSweepAt || (nowSyncMods - state._lastAdSweepAt) >= 1000) {
+                state._lastAdSweepAt = nowSyncMods;
+                injectAdBlockStyles();
+                removeAdsFromDom();
             }
 
             if (isEvalBarOn() && !isSilentOn() && !isOverlayHidden("evalBar")) {
@@ -1652,7 +1657,7 @@
         const { CONFIG } = require("core/config.js");
         const { state, settings } = require("core/state.js");
         const { loadSettings } = require("core/storage.js");
-        const { applyStreamerMode } = require("features/cosmetics-streamer.js");
+        const { applyStreamerMode, initAdRemover } = require("features/cosmetics-streamer.js");
         const { installChessComPuzzleHooks } = require("puzzles/solution-reader.js");
         const { toggleAutoQueue } = require("automation/auto-queue.js");
         const { GameHistory } = require("features/game-history.js");
@@ -1683,6 +1688,7 @@
             });
 
             loadSettings();
+            initAdRemover();
             applyStreamerMode();
             if (document.body) toggleAutoQueue();
             else document.addEventListener("DOMContentLoaded", () => toggleAutoQueue(), { once: true });

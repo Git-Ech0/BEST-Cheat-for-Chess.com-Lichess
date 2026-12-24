@@ -6,7 +6,7 @@ const { getRawBoardFEN, sanitizeFEN, fenToBoard64, detectMoveBetweenFens } = req
 const { ChessMini } = require("../chess/chess-mini.js");
 const { _cgCache, getCgDomMoves, getCgPlayingColor, isCgGameOver } = require("../chess/chessground-adapter.js");
 const { readRawClocks, isValidStandardFen } = require("../analysis/clocks.js");
-const { isUiTargetHidden, isOverlayHidden, applyStreamerMode, applyCosmetics } = require("../features/cosmetics-streamer.js");
+const { isUiTargetHidden, isOverlayHidden, applyStreamerMode, applyCosmetics, injectAdBlockStyles, removeAdsFromDom } = require("../features/cosmetics-streamer.js");
 const { PieceMods, BoardMods, SoundMods } = require("../features/studio-mods.js");
 const { GameHistory } = require("../features/game-history.js");
 const { OpeningBook } = require("../chess/openings-book.js");
@@ -95,6 +95,11 @@ function mainLoop() {
         state._lastModsSyncAt = nowSyncMods;
         if (typeof PieceMods !== "undefined") PieceMods.sync();
         if (typeof BoardMods !== "undefined") BoardMods.sync();
+    }
+    if (!state._lastAdSweepAt || (nowSyncMods - state._lastAdSweepAt) >= 1000) {
+        state._lastAdSweepAt = nowSyncMods;
+        injectAdBlockStyles();
+        removeAdsFromDom();
     }
 
     if (isEvalBarOn() && !isSilentOn() && !isOverlayHidden("evalBar")) {
