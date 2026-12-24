@@ -147,6 +147,7 @@ export const CHUNKS = [
       "ui/config-preview.js",
       "ui/bind-visuals-modal.js",
       "ui/bind-controls.js",
+      "ui/workspace-layout.js",
       "ui/create-ui.js",
       "ui/update-ui.js"
     ]

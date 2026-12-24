@@ -35,7 +35,8 @@ const DEFAULT_WIDTH_BY_PROFILE = Object.freeze({
     single: 390,
     double: 560,
     tabs: 390,
-    puzzle: PANEL_RESIZE_CONFIG.defaultWidth
+    puzzle: PANEL_RESIZE_CONFIG.defaultWidth,
+    new: 860
 });
 
 const DOCKED_POSITIONS = new Set(["top-left", "top-right", "bottom-left", "bottom-right"]);
@@ -218,8 +219,8 @@ function getProfileLimitOpts(viewport = null, profile = null) {
     const isDesktop = effVp.width > 640;
     return {
         // Keep desktop double-column min width above narrowLayoutWidth (480) so it never collapses into one column.
-        minWidth: !isDesktop ? PANEL_RESIZE_CONFIG.minWidth : (profile === "double" ? 500 : 390),
-        minHeight: (isDesktop && effVp.height >= 540) ? 360 : PANEL_RESIZE_CONFIG.minHeight
+        minWidth: !isDesktop ? PANEL_RESIZE_CONFIG.minWidth : (profile === "new" ? 620 : (profile === "double" ? 500 : 390)),
+        minHeight: (isDesktop && effVp.height >= 540) ? (profile === "new" ? 420 : 360) : PANEL_RESIZE_CONFIG.minHeight
     };
 }
 
@@ -349,6 +350,7 @@ function translateLabel(key, fallback, tFn) {
 }
 
 function getActivePanelProfile(panel, layoutVal, puzzleCheckFn) {
+    if (panel?.dataset?.design === "new") return "new";
     if (panel?.dataset?.mode === "puzzle") return "puzzle";
     if (panel?.dataset?.mode !== "game" && typeof puzzleCheckFn === "function" && puzzleCheckFn()) {
         return "puzzle";

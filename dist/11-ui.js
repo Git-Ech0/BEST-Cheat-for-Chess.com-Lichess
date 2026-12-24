@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.3.2 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v18.4.0 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -1995,6 +1995,219 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 #enginePanel[data-mode="puzzle"][data-layout] #sectPuzzleControls {
     display: flex !important;
 }
+
+/* === UNIFIED SIDEBAR WORKSPACE ("NEW" UI DESIGN) === */
+.ws-only-hdr, .ws-active-title { display: none; }
+#enginePanel[data-design="new"] .ws-only-hdr { display: inline-flex; }
+#enginePanel[data-design="new"] .ws-active-title {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--bot-t);
+    margin-left: 4px;
+    white-space: nowrap;
+}
+#enginePanel[data-design="new"] .old-only-hdr { display: none !important; }
+#enginePanel[data-design="new"] #panelContent { display: none !important; }
+#enginePanel[data-design="new"] #rowPanelLayout { display: none !important; }
+#enginePanel[data-design="new"] ~ #tallyPanel { display: none !important; }
+#enginePanel[data-design="new"]:not(.minified) #unifiedWorkspace {
+    display: flex !important;
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+}
+#enginePanel.minified #unifiedWorkspace { display: none !important; }
+#wsSidebar {
+    width: 158px;
+    flex-shrink: 0;
+    border-right: 1px solid var(--bot-b);
+    background: rgba(0, 0, 0, 0.16);
+    padding: 10px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.ws-nav-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.ws-nav-lbl {
+    font-size: 9.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--bot-t-sub);
+    padding: 2px 8px 3px 8px;
+    user-select: none;
+}
+.ws-nav-btn {
+    width: 100%;
+    height: 30px;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    border-radius: 7px;
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--bot-t-sec);
+    font-size: 12px;
+    font-weight: 600;
+    text-align: left;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.ws-nav-btn:hover {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--bot-t);
+    filter: none;
+}
+.ws-nav-btn.active {
+    background: rgba(var(--adv-accent-rgb, 88, 166, 255), 0.16);
+    color: #ffffff;
+    border-color: rgba(var(--adv-accent-rgb, 88, 166, 255), 0.42);
+}
+#enginePanel:not([data-ui="advanced"]) .ws-nav-btn.active {
+    background: rgba(46, 160, 67, 0.18);
+    color: var(--bot-t);
+    border-color: rgba(46, 160, 67, 0.48);
+}
+#wsStage {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+#wsTopBar {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 14px 8px 14px;
+    border-bottom: 1px solid var(--bot-b);
+    background: rgba(255, 255, 255, 0.015);
+    flex-shrink: 0;
+}
+#wsTopBar #heroGrid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+}
+#wsTopBar .hero-card {
+    height: 50px;
+    min-height: 50px;
+    max-height: 50px;
+}
+#wsPages {
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding: 12px 14px 16px 14px;
+}
+.ws-page {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+}
+.ws-page > .sect {
+    border-top: none !important;
+    padding-top: 0 !important;
+}
+.ws-page > .btn-stack {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+    margin-top: 6px;
+}
+.ws-page > .modal-body,
+.ws-card > .modal-body {
+    padding: 0 !important;
+    overflow: visible !important;
+    flex: none !important;
+}
+.ws-page[data-wspage="visuals"] > .modal-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
+}
+.ws-page[data-wspage="models"] .sect,
+.ws-page[data-wspage="style"] .sect {
+    border-top: none;
+    padding-top: 0;
+}
+.ws-page[data-wspage="history"] .gh-list {
+    max-height: none;
+}
+.ws-page[data-wspage="openings"] .op-list {
+    max-height: none;
+}
+.ws-page[data-wspage="audio"] #musicQueueList {
+    max-height: 240px;
+}
+.ws-page[data-wspage="report"] #gradeBreakdown {
+    padding: 2px 0 !important;
+    overflow: visible !important;
+}
+.ws-card > .sect {
+    border-top: none !important;
+    padding-top: 0 !important;
+}
+#enginePanel[data-mode="puzzle"][data-design="new"] #wsTopBar #heroGrid,
+#enginePanel[data-mode="puzzle"][data-design="new"] #wsTopBar #sessionMiniBar,
+#enginePanel[data-mode="puzzle"][data-design="new"] #wsTopBar #gradeBanner,
+#enginePanel[data-mode="puzzle"][data-design="new"] .ws-nav-btn[data-wstab="openings"],
+#enginePanel[data-mode="puzzle"][data-design="new"] .ws-nav-btn[data-wstab="report"] {
+    display: none !important;
+}
+@media (max-width: 720px) {
+    .ws-page[data-wspage="visuals"] > .modal-body {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+@media (max-width: 640px) {
+    #enginePanel[data-design="new"]:not(.minified) #unifiedWorkspace {
+        flex-direction: column !important;
+    }
+    #wsSidebar {
+        width: 100%;
+        flex-direction: row;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overflow-y: hidden;
+        border-right: none;
+        border-bottom: 1px solid var(--bot-b);
+        padding: 6px 8px;
+        gap: 6px;
+    }
+    .ws-nav-group {
+        flex-direction: row;
+        gap: 4px;
+        flex-shrink: 0;
+    }
+    .ws-nav-lbl { display: none; }
+    .ws-nav-btn {
+        width: auto;
+        height: 28px;
+        padding: 0 10px;
+        white-space: nowrap;
+    }
+    #wsTopBar { padding: 8px 10px; }
+    #wsTopBar #heroGrid { grid-template-columns: minmax(0, 1fr); }
+    #wsPages { padding: 10px; }
+    .ws-page > .btn-stack { grid-template-columns: minmax(0, 1fr); }
+}
+
 #tallyPanel {
     position: fixed;
     top: {{REPORT_TOP}}px;
@@ -2398,7 +2611,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const foldBtn = (k, show) => `<button type="button" class="sub-fold-btn" data-fold="${k}" data-i18n-title="toggleSubpanel" aria-expanded="${folded(k) ? "false" : "true"}" title="${escapeHtml(tt("toggleSubpanel") || "Collapse / expand options")}" style="display:${show ? "inline-flex" : "none"};">▾</button>`;
             return `
         <style>${style}</style>
-        <div id="enginePanel" data-layout="${initLayout}" data-compact="${settings.compactMode ? "true" : "false"}" data-tab="${state.activeMainTab || "engine"}" data-mode="${isPuzzlePage() ? "puzzle" : "game"}" class="${isMini ? "minified" : ""}${(!state.uiVisible && settings.streamerHideTargets?.panel !== false) ? " ui-hidden" : ""}">
+        <div id="enginePanel" data-design="${settings.uiDesign === "new" ? "new" : "old"}" data-layout="${initLayout}" data-compact="${settings.compactMode ? "true" : "false"}" data-tab="${state.activeMainTab || "engine"}" data-mode="${isPuzzlePage() ? "puzzle" : "game"}" class="${isMini ? "minified" : ""}${(!state.uiVisible && settings.streamerHideTargets?.panel !== false) ? " ui-hidden" : ""}">
             <div id="miniHud" data-i18n-title="miniHud" title="Drag to move · Click to expand">
                 <span id="hudIcon">${STOCKFISH_ICON}</span>
                 <span id="hudScore" class="score-pill">0.0</span>
@@ -2415,14 +2628,56 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     <span class="engine-live-dot"></span>
                     <span id="minBtn" data-i18n-title="minBtn" title="Collapse to Mini HUD">▼</span>
                     <span id="scriptVerBadge" class="ver-badge" title="Script Version: ${escapeHtml(getScriptVersion())}">${escapeHtml(getScriptVersion())}</span>
+                    <span id="wsActiveTitle" class="ws-active-title">Engine</span>
                 </div>
                 <div class="header-right">
-                    <button id="btnVisuals" class="icon-hdr-btn" data-i18n="visuals" data-i18n-title="visuals" style="padding:0 10px; font-weight:600;">Visuals</button>
-                    <button id="btnStudio" class="icon-hdr-btn" data-i18n="studio" data-i18n-title="studio" style="padding:0 9px; font-weight:600;" title="Custom Pieces, Board, Mouse &amp; Sounds">Studio</button>
-                    <button id="btnHistory" class="icon-hdr-btn" data-i18n-title="history" title="Game History" aria-label="History"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg></button>
-                    <button id="btnMusic" class="icon-hdr-btn" data-i18n-title="music" title="Background Music" aria-label="Music"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></button>
-                    <button id="btnLang" class="icon-hdr-btn" data-i18n-title="language" title="Language" aria-label="Language"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></button>
+                    <button id="btnQuickOldUi" class="icon-hdr-btn ws-only-hdr" title="Switch back to classic multi-window Old UI" style="padding:0 9px; font-weight:600;">Old UI</button>
+                    <button id="btnVisuals" class="icon-hdr-btn old-only-hdr" data-i18n="visuals" data-i18n-title="visuals" style="padding:0 10px; font-weight:600;">Visuals</button>
+                    <button id="btnStudio" class="icon-hdr-btn old-only-hdr" data-i18n="studio" data-i18n-title="studio" style="padding:0 9px; font-weight:600;" title="Custom Pieces, Board, Mouse &amp; Sounds">Studio</button>
+                    <button id="btnHistory" class="icon-hdr-btn old-only-hdr" data-i18n-title="history" title="Game History" aria-label="History"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg></button>
+                    <button id="btnMusic" class="icon-hdr-btn old-only-hdr" data-i18n-title="music" title="Background Music" aria-label="Music"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></button>
+                    <button id="btnLang" class="icon-hdr-btn old-only-hdr" data-i18n-title="language" title="Language" aria-label="Language"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></button>
                     <button id="btnDiscord" class="icon-hdr-btn" data-i18n-title="discord" title="Join our Discord community server." aria-label="Discord"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg></button>
+                </div>
+            </div>
+            <div id="unifiedWorkspace" style="display:none;" data-wstab="engine">
+                <aside id="wsSidebar" aria-label="Workspace navigation">
+                    <div class="ws-nav-group">
+                        <div class="ws-nav-lbl">Play</div>
+                        <button type="button" class="ws-nav-btn active" data-wstab="engine">Engine</button>
+                        <button type="button" class="ws-nav-btn" data-wstab="automation">Automation</button>
+                        <button type="button" class="ws-nav-btn" data-wstab="models">Models</button>
+                        <button type="button" class="ws-nav-btn" data-wstab="openings">Openings</button>
+                    </div>
+                    <div class="ws-nav-group">
+                        <div class="ws-nav-lbl">Customize</div>
+                        <button type="button" class="ws-nav-btn" data-wstab="visuals">Visuals</button>
+                        <button type="button" class="ws-nav-btn" data-wstab="studio">Studio</button>
+                        <button type="button" class="ws-nav-btn" data-wstab="style">Style &amp; UI</button>
+                    </div>
+                    <div class="ws-nav-group">
+                        <div class="ws-nav-lbl">Tools</div>
+                        <button type="button" class="ws-nav-btn" data-wstab="audio">Audio &amp; Music</button>
+                        <button type="button" class="ws-nav-btn" data-wstab="history">History</button>
+                        <button type="button" class="ws-nav-btn" data-wstab="report">Report</button>
+                        <button type="button" class="ws-nav-btn" data-wstab="language">Language</button>
+                    </div>
+                </aside>
+                <div id="wsStage">
+                    <div id="wsTopBar"></div>
+                    <div id="wsPages">
+                        <section class="ws-page active" data-wspage="engine"></section>
+                        <section class="ws-page" data-wspage="automation" style="display:none;"></section>
+                        <section class="ws-page" data-wspage="models" style="display:none;"></section>
+                        <section class="ws-page" data-wspage="openings" style="display:none;"></section>
+                        <section class="ws-page" data-wspage="visuals" style="display:none;"></section>
+                        <section class="ws-page" data-wspage="studio" style="display:none;"></section>
+                        <section class="ws-page" data-wspage="style" style="display:none;"></section>
+                        <section class="ws-page" data-wspage="audio" style="display:none;"></section>
+                        <section class="ws-page" data-wspage="history" style="display:none;"></section>
+                        <section class="ws-page" data-wspage="report" style="display:none;"></section>
+                        <section class="ws-page" data-wspage="language" style="display:none;"></section>
+                    </div>
                 </div>
             </div>
             <div id="panelContent">
@@ -3885,6 +4140,18 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         </div>
                     </div>
 
+                    <div class="vis-card" id="sectUiDesign">
+                        <div class="vis-card-title"><span>UI Design</span></div>
+                        <div class="row">
+                            <label>Workspace Setup</label>
+                            <div class="seg-control seg-compact" id="segUiDesign" style="width:152px;">
+                                <button type="button" class="seg-btn ${settings.uiDesign!=="new"?"active":""}" data-uidesign="old">Old</button>
+                                <button type="button" class="seg-btn ${settings.uiDesign==="new"?"active":""}" data-uidesign="new">New</button>
+                            </div>
+                        </div>
+                        <div style="font-size:10.5px; color:var(--bot-t-sec); line-height:1.35;">Old uses the classic multi-window panel. New combines every section and popup into one window split across sidebar tabs.</div>
+                    </div>
+
                     <button id="btnReset" class="btn-action-secondary" data-i18n-title="reset" data-i18n="resetSettings" style="margin-top:auto; color:#f85149 !important; border-color:rgba(248,81,73,0.3) !important;">Reset Settings</button>
                     </div>
                 </div>
@@ -4441,6 +4708,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
         function openModalOv(ov, afterOpen = null) {
             if (!ov) return;
+            if (settings.uiDesign === "new" && typeof state._getModalWsTab === "function" && typeof state._setWorkspaceTab === "function") {
+                const wsTab = state._getModalWsTab(ov);
+                if (wsTab) {
+                    state._setWorkspaceTab(wsTab);
+                    if (afterOpen) afterOpen();
+                    return;
+                }
+            }
             if (ov._closeTimer) { clearTimeout(ov._closeTimer); ov._closeTimer = null; }
             ov.classList.remove("sf-closing");
             if (ov.style.display !== "flex") ov.style.display = "flex";
@@ -4646,7 +4921,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 }
             };
 
-            const modalOpen = Boolean(opts?.forceInspect || state.ui?.localModalOv?.style?.display === "flex");
+            const modalOpen = Boolean(opts?.forceInspect || state.ui?.localModalOv?.style?.display === "flex" || (settings.uiDesign === "new" && state.activeWsTab === "models"));
             const cachedStorage = opts?.forceInspect ? null : peekModelStorage(m);
             if (cachedStorage) {
                 applyStorageUI(cachedStorage);
@@ -4719,7 +4994,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             single: { w: "390px", h: "auto", minW: 390 },
             double: { w: "560px", h: "auto", minW: 500 },
             tabs:   { w: "390px", h: "auto", minW: 390 },
-            puzzle: { w: `${DEFAULT_WIDTH_BY_PROFILE.puzzle}px`, h: "auto", minW: 390 }
+            puzzle: { w: `${DEFAULT_WIDTH_BY_PROFILE.puzzle}px`, h: "auto", minW: 390 },
+            new:    { w: `${DEFAULT_WIDTH_BY_PROFILE.new}px`, h: "620px", minW: 620 }
         };
 
         function getPanelMinWidth(fmt) {
@@ -5188,7 +5464,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             single: 390,
             double: 560,
             tabs: 390,
-            puzzle: PANEL_RESIZE_CONFIG.defaultWidth
+            puzzle: PANEL_RESIZE_CONFIG.defaultWidth,
+            new: 860
         });
 
         const DOCKED_POSITIONS = new Set(["top-left", "top-right", "bottom-left", "bottom-right"]);
@@ -5371,8 +5648,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const isDesktop = effVp.width > 640;
             return {
                 // Keep desktop double-column min width above narrowLayoutWidth (480) so it never collapses into one column.
-                minWidth: !isDesktop ? PANEL_RESIZE_CONFIG.minWidth : (profile === "double" ? 500 : 390),
-                minHeight: (isDesktop && effVp.height >= 540) ? 360 : PANEL_RESIZE_CONFIG.minHeight
+                minWidth: !isDesktop ? PANEL_RESIZE_CONFIG.minWidth : (profile === "new" ? 620 : (profile === "double" ? 500 : 390)),
+                minHeight: (isDesktop && effVp.height >= 540) ? (profile === "new" ? 420 : 360) : PANEL_RESIZE_CONFIG.minHeight
             };
         }
 
@@ -5502,6 +5779,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         }
 
         function getActivePanelProfile(panel, layoutVal, puzzleCheckFn) {
+            if (panel?.dataset?.design === "new") return "new";
             if (panel?.dataset?.mode === "puzzle") return "puzzle";
             if (panel?.dataset?.mode !== "game" && typeof puzzleCheckFn === "function" && puzzleCheckFn()) {
                 return "puzzle";
@@ -8922,6 +9200,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             }
             if (state.ui.gradeBanner) {
                 state.ui.gradeBanner.onclick = () => {
+                    if (settings.uiDesign === "new" && typeof state._setWorkspaceTab === "function") {
+                        state._setWorkspaceTab("report");
+                        return;
+                    }
                     state.gradeBreakdownOpen = !state.gradeBreakdownOpen;
                     updateUI();
                     if (state.gradeBreakdownOpen) applyTallyPositionAndSize();
@@ -10570,6 +10852,282 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         Object.assign(exports, { bindMainControls });
     });
 
+    // --- module: ui/workspace-layout.js ---
+    __BC.define("ui/workspace-layout.js", function (module, exports, require) {
+        const { state, settings } = require("core/state.js");
+        const { saveSetting } = require("core/storage.js");
+        const { GameHistory } = require("features/game-history.js");
+        const { OpeningRepertoire } = require("chess/openings-repertoire.js");
+        const { renderLangList } = require("i18n/index.js");
+        const { triggerTransientAnim, hideModalOvImmediate, applyMenuPosition, updateLocalSettingsUI } = require("ui/theme.js");
+
+        const WS_PAGE_META = {
+            engine:     "Engine",
+            automation: "Automation",
+            models:     "Local Engines",
+            openings:   "Openings",
+            visuals:    "Visuals",
+            studio:     "Studio",
+            style:      "Style & UI",
+            audio:      "Audio & Music",
+            history:    "Game History",
+            report:     "Report",
+            language:   "Language"
+        };
+
+        const MODAL_TO_WS_TAB = {
+            localModalOv:     "models",
+            openingsModalOv:  "openings",
+            modalOv:          "visuals",
+            studioModalOv:    "studio",
+            advUiModalOv:     "style",
+            hideItemsModalOv: "style",
+            musicModalOv:     "audio",
+            historyModalOv:   "history",
+            langModalOv:      "language"
+        };
+
+        function getModalTabKey(ov) {
+            if (!ov || !ov.id) return null;
+            return MODAL_TO_WS_TAB[ov.id] || null;
+        }
+
+        function initWorkspaceLayout(shadow) {
+            const panel = state.ui?.panel;
+            const ws = shadow.getElementById("unifiedWorkspace");
+            if (!panel || !ws) return null;
+
+            const anchors = new Map();
+            const saveAndMove = (el, targetParent) => {
+                if (!el || !targetParent) return;
+                if (!anchors.has(el)) {
+                    const marker = document.createComment("sf-ws-anchor");
+                    if (el.parentNode) el.parentNode.insertBefore(marker, el);
+                    anchors.set(el, marker);
+                }
+                targetParent.appendChild(el);
+            };
+
+            const restoreAll = () => {
+                // Restore in reverse insertion order so nested nodes return cleanly to their exact slots.
+                const entries = Array.from(anchors.entries()).reverse();
+                for (const [el, marker] of entries) {
+                    if (marker.parentNode) {
+                        marker.parentNode.insertBefore(el, marker);
+                        marker.remove();
+                    }
+                }
+                anchors.clear();
+            };
+
+            const getEl = (sel) => shadow.querySelector(sel);
+            const getPage = (tab) => ws.querySelector(`.ws-page[data-wspage="${tab}"]`);
+
+            const wrapCard = (page, id, title) => {
+                let card = page.querySelector(`#${id}`);
+                if (!card) {
+                    card = document.createElement("div");
+                    card.id = id;
+                    card.className = "vis-card ws-card";
+                    if (title) {
+                        const hdr = document.createElement("div");
+                        hdr.className = "vis-card-title";
+                        hdr.innerHTML = `<span>${title}</span>`;
+                        card.appendChild(hdr);
+                    }
+                    page.appendChild(card);
+                }
+                return card;
+            };
+
+            const mountIntoWorkspace = () => {
+                const topBar = ws.querySelector("#wsTopBar");
+                if (topBar) {
+                    saveAndMove(getEl("#heroGrid"), topBar);
+                    saveAndMove(getEl("#pzTempSolDisplay"), topBar);
+                    saveAndMove(getEl("#sessionMiniBar"), topBar);
+                    saveAndMove(getEl("#gradeBanner"), topBar);
+                }
+
+                const pEngine = getPage("engine");
+                if (pEngine) {
+                    saveAndMove(getEl(".col-engine > .sect"), pEngine);
+                    saveAndMove(getEl("#panelInner > .btn-stack"), pEngine);
+                }
+
+                const pAuto = getPage("automation");
+                if (pAuto) {
+                    saveAndMove(getEl("#sectPuzzleControls"), pAuto);
+                    saveAndMove(getEl("#sectGameFeatures"), pAuto);
+                }
+
+                const pModels = getPage("models");
+                if (pModels) saveAndMove(getEl("#localModal > .modal-body"), pModels);
+
+                const pOpenings = getPage("openings");
+                if (pOpenings) saveAndMove(getEl("#openingsModal > .modal-body"), pOpenings);
+
+                const pVisuals = getPage("visuals");
+                if (pVisuals) saveAndMove(getEl("#modal > .modal-body"), pVisuals);
+
+                const pStudio = getPage("studio");
+                if (pStudio) saveAndMove(getEl("#studioModal > .modal-body"), pStudio);
+
+                const pStyle = getPage("style");
+                if (pStyle) {
+                    saveAndMove(getEl("#sectSharedVisuals"), wrapCard(pStyle, "wsStylePrivacyCard", "Privacy & Hide UI"));
+                    saveAndMove(getEl("#advUiModal > .modal-body"), wrapCard(pStyle, "wsStyleAdvCard", "Advanced UI Style"));
+                    saveAndMove(getEl("#hideItemsModal > .modal-body"), wrapCard(pStyle, "wsStyleHideCard", "Hide UI & Panel Elements"));
+                }
+
+                const pAudio = getPage("audio");
+                if (pAudio) {
+                    saveAndMove(getEl("#sectSharedAudio"), wrapCard(pAudio, "wsAudioTtsCard", "Move Audio (TTS)"));
+                    saveAndMove(getEl("#musicModal > .modal-body"), wrapCard(pAudio, "wsAudioMusicCard", "Background Music"));
+                }
+
+                const pHistory = getPage("history");
+                if (pHistory) saveAndMove(getEl("#historyModal > .modal-body"), pHistory);
+
+                const pReport = getPage("report");
+                if (pReport) {
+                    const rCard = wrapCard(pReport, "wsReportCard", "Report");
+                    saveAndMove(getEl("#gradeBreakdown"), rCard);
+                }
+
+                const pLang = getPage("language");
+                if (pLang) saveAndMove(getEl("#langModal > .modal-body"), pLang);
+            };
+
+            const runTabSideEffects = (tab) => {
+                if (tab === "models") {
+                    updateLocalSettingsUI({ forceInspect: true });
+                } else if (tab === "openings") {
+                    if (typeof OpeningRepertoire?.syncUi === "function") OpeningRepertoire.syncUi();
+                } else if (tab === "studio") {
+                    if (typeof state._syncStudioInputs === "function") state._syncStudioInputs();
+                } else if (tab === "style") {
+                    if (typeof state._syncAdvControls === "function") state._syncAdvControls();
+                    if (typeof state._renderStreamerHideTargets === "function") state._renderStreamerHideTargets();
+                    if (typeof state._renderHideItemsList === "function") state._renderHideItemsList();
+                } else if (tab === "history") {
+                    if (typeof GameHistory?.loadAll === "function") GameHistory.loadAll(() => GameHistory.renderHistoryList());
+                } else if (tab === "language") {
+                    renderLangList();
+                } else if (tab === "report") {
+                    state._lastTallySig = "";
+                }
+            };
+
+            const setWorkspaceTab = (tab, opts = {}) => {
+                const safeTab = WS_PAGE_META[tab] ? tab : "engine";
+                state.activeWsTab = safeTab;
+                ws.dataset.wstab = safeTab;
+                ws.querySelectorAll(".ws-nav-btn[data-wstab]").forEach((btn) => {
+                    btn.classList.toggle("active", btn.dataset.wstab === safeTab);
+                });
+                ws.querySelectorAll(".ws-page[data-wspage]").forEach((pg) => {
+                    const active = pg.dataset.wspage === safeTab;
+                    pg.classList.toggle("active", active);
+                    pg.style.display = active ? "flex" : "none";
+                });
+                const titleEl = shadow.getElementById("wsActiveTitle");
+                if (titleEl) titleEl.textContent = WS_PAGE_META[safeTab] || "Engine";
+                const activePage = getPage(safeTab);
+                if (opts.animate !== false && activePage) triggerTransientAnim(activePage, "sf-tab-enter", 240);
+                runTabSideEffects(safeTab);
+                if (typeof state._updateUiAfterTab === "function") state._updateUiAfterTab();
+                else if (safeTab === "report") {
+                    try { require("ui/update-ui.js").updateUI(); } catch (_) {}
+                }
+            };
+
+            const syncDesignButtons = (design) => {
+                const isNew = design === "new";
+                shadow.querySelectorAll("#segUiDesign .seg-btn").forEach((b) => {
+                    b.classList.toggle("active", b.dataset.uidesign === (isNew ? "new" : "old"));
+                });
+            };
+
+            const applyUiDesign = (rawDesign, opts = {}) => {
+                const design = rawDesign === "new" ? "new" : "old";
+                const prev = panel.dataset.design || "old";
+                saveSetting("uiDesign", design);
+                panel.dataset.design = design;
+                syncDesignButtons(design);
+
+                if (design === "new") {
+                    if (prev !== "new") {
+                        Object.keys(MODAL_TO_WS_TAB).forEach((id) => hideModalOvImmediate(shadow.getElementById(id)));
+                        mountIntoWorkspace();
+                    }
+                    ws.style.display = "flex";
+                    const startTab = opts.openTab || (state.activeWsTab && WS_PAGE_META[state.activeWsTab] ? state.activeWsTab : "engine");
+                    setWorkspaceTab(startTab, { animate: false });
+                } else {
+                    if (prev === "new") {
+                        restoreAll();
+                    }
+                    ws.style.display = "none";
+                    if (opts.openTab === "visuals") {
+                        const mv = shadow.getElementById("modalOv");
+                        if (mv) mv.style.display = "flex";
+                    }
+                }
+
+                if (!panel.classList.contains("minified") && !state._panelResizeActive) {
+                    if (typeof state._restorePanelDimensions === "function") state._restorePanelDimensions();
+                    else applyMenuPosition();
+                } else {
+                    applyMenuPosition();
+                }
+            };
+
+            ws.querySelectorAll(".ws-nav-btn[data-wstab]").forEach((btn) => {
+                btn.onclick = () => setWorkspaceTab(btn.dataset.wstab);
+            });
+
+            const segDesign = shadow.getElementById("segUiDesign");
+            if (segDesign) {
+                segDesign.querySelectorAll(".seg-btn").forEach((btn) => {
+                    btn.onclick = () => {
+                        const next = btn.dataset.uidesign === "new" ? "new" : "old";
+                        const fromModal = shadow.getElementById("modalOv")?.style?.display === "flex";
+                        applyUiDesign(next, { openTab: fromModal && next === "new" ? "visuals" : undefined });
+                    };
+                });
+            }
+
+            const btnQuickOld = shadow.getElementById("btnQuickOldUi");
+            if (btnQuickOld) {
+                btnQuickOld.onclick = (e) => {
+                    e.stopPropagation();
+                    applyUiDesign("old");
+                };
+            }
+
+            state._applyUiDesign = applyUiDesign;
+            state._setWorkspaceTab = setWorkspaceTab;
+            state._getModalWsTab = getModalTabKey;
+
+            if (settings.uiDesign === "new") {
+                applyUiDesign("new", { openTab: state.activeWsTab || "engine" });
+            } else {
+                panel.dataset.design = "old";
+                syncDesignButtons("old");
+            }
+
+            return { applyUiDesign, setWorkspaceTab, getModalTabKey };
+        }
+
+        Object.assign(exports, {
+            WS_PAGE_META,
+            MODAL_TO_WS_TAB,
+            getModalTabKey,
+            initWorkspaceLayout
+        });
+    });
+
     // --- module: ui/create-ui.js ---
     __BC.define("ui/create-ui.js", function (module, exports, require) {
         const { RT } = require("core/runtime.js");
@@ -10594,6 +11152,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { bindLocalModal } = require("ui/bind-local-modal.js");
         const { bindMainControls } = require("ui/bind-controls.js");
         const { bindVisualsModal } = require("ui/bind-visuals-modal.js");
+        const { initWorkspaceLayout } = require("ui/workspace-layout.js");
         const { initPanelResizer } = require("ui/panel-resize.js");
 
         function createUI() {
@@ -10704,6 +11263,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             bindAdvancedUi(shadow);
             bindLocalModal(shadow);
             bindVisualsModal(shadow);
+            initWorkspaceLayout(shadow);
             initPanelResizer(panel);
             if (typeof state._syncMobileUnhideSpot === "function") {
                 state._syncMobileUnhideSpot({ flashIfHidden: !state.uiVisible });
@@ -11007,6 +11567,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (segLayout) {
                 const fmt = PANEL_LAYOUT_DEFAULTS[settings.panelLayout] ? settings.panelLayout : "double";
                 segLayout.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.layout === fmt));
+            }
+            if (typeof state._applyUiDesign === "function") {
+                const curDesign = g("enginePanel")?.dataset?.design || "old";
+                const wantDesign = settings.uiDesign === "new" ? "new" : "old";
+                if (curDesign !== wantDesign) state._applyUiDesign(wantDesign);
+                else state.shadow.querySelectorAll("#segUiDesign .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.uidesign === wantDesign));
             }
             const segUi = g("segUiPreset");
             if (segUi) {
@@ -11407,7 +11973,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 }
             }
             if (state.ui.tallyPanel && state.ui.gradeBreakdown) {
-                if (!isPz && settings.moveGrading && state.gradeBreakdownOpen && !isUiTargetHidden("tally") && !silentNow && !isOverlayHidden("grades")) {
+                const inWsReport = Boolean(settings.uiDesign === "new" && state.activeWsTab === "report");
+                if (!isPz && (state.gradeBreakdownOpen || inWsReport) && (settings.moveGrading || inWsReport) && !isUiTargetHidden("tally") && !silentNow && !isOverlayHidden("grades")) {
                     const tallyData = state.gradeTally || resetGradeTally();
                     const tallySig = `${settings.language}|${settings.gradeDisplay}|${tallyData.w.moves}:${tallyData.b.moves}|${state.lastUserGrade?.uci || ""}:${state.lastUserGrade?.meta?.code || ""}|${state.lastOppGrade?.uci || ""}:${state.lastOppGrade?.meta?.code || ""}|${getCustomGradeCount()}`;
                     if (state._lastTallySig !== tallySig) {
@@ -11445,7 +12012,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         const bdHtml = `<div style="display:flex; justify-content:space-between; align-items:center; font-weight:700; border-bottom:1px solid var(--bot-b); padding-bottom:5px; margin-bottom:2px;"><span>${t("white")} (${getTallyAccText("w")})</span><span>${t("black")} (${getTallyAccText("b")})</span></div>${rows}${expCardsHtml}`;
                         state.ui.gradeBreakdown.innerHTML = bdHtml;
                     }
-                    if (state.ui.tallyPanel.style.display !== "flex") state.ui.tallyPanel.style.display = "flex";
+                    if (settings.uiDesign !== "new") {
+                        if (state.ui.tallyPanel.style.display !== "flex") state.ui.tallyPanel.style.display = "flex";
+                    } else if (state.ui.tallyPanel.style.display !== "none") {
+                        state.ui.tallyPanel.style.display = "none";
+                    }
                 } else {
                     if (state.ui.tallyPanel.style.display !== "none") state.ui.tallyPanel.style.display = "none";
                 }

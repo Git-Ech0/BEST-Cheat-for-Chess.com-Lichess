@@ -20,6 +20,7 @@ const { bindAdvancedUi } = require("./bind-advanced-ui");
 const { bindLocalModal } = require("./bind-local-modal");
 const { bindMainControls } = require("./bind-controls");
 const { bindVisualsModal } = require("./bind-visuals-modal");
+const { initWorkspaceLayout } = require("./workspace-layout.js");
 const { initPanelResizer } = require("./panel-resize.js");
 
 function createUI() {
@@ -130,6 +131,7 @@ function createUI() {
     bindAdvancedUi(shadow);
     bindLocalModal(shadow);
     bindVisualsModal(shadow);
+    initWorkspaceLayout(shadow);
     initPanelResizer(panel);
     if (typeof state._syncMobileUnhideSpot === "function") {
         state._syncMobileUnhideSpot({ flashIfHidden: !state.uiVisible });

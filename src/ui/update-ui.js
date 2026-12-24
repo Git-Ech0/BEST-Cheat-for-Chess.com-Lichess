@@ -290,6 +290,12 @@ function syncAllUI() {
         const fmt = PANEL_LAYOUT_DEFAULTS[settings.panelLayout] ? settings.panelLayout : "double";
         segLayout.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.layout === fmt));
     }
+    if (typeof state._applyUiDesign === "function") {
+        const curDesign = g("enginePanel")?.dataset?.design || "old";
+        const wantDesign = settings.uiDesign === "new" ? "new" : "old";
+        if (curDesign !== wantDesign) state._applyUiDesign(wantDesign);
+        else state.shadow.querySelectorAll("#segUiDesign .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.uidesign === wantDesign));
+    }
     const segUi = g("segUiPreset");
     if (segUi) {
         const uip = settings.uiPreset === "advanced" ? "advanced" : "basic";
@@ -689,7 +695,8 @@ function updateUI() {
         }
     }
     if (state.ui.tallyPanel && state.ui.gradeBreakdown) {
-        if (!isPz && settings.moveGrading && state.gradeBreakdownOpen && !isUiTargetHidden("tally") && !silentNow && !isOverlayHidden("grades")) {
+        const inWsReport = Boolean(settings.uiDesign === "new" && state.activeWsTab === "report");
+        if (!isPz && (state.gradeBreakdownOpen || inWsReport) && (settings.moveGrading || inWsReport) && !isUiTargetHidden("tally") && !silentNow && !isOverlayHidden("grades")) {
             const tallyData = state.gradeTally || resetGradeTally();
             const tallySig = `${settings.language}|${settings.gradeDisplay}|${tallyData.w.moves}:${tallyData.b.moves}|${state.lastUserGrade?.uci || ""}:${state.lastUserGrade?.meta?.code || ""}|${state.lastOppGrade?.uci || ""}:${state.lastOppGrade?.meta?.code || ""}|${getCustomGradeCount()}`;
             if (state._lastTallySig !== tallySig) {
@@ -727,7 +734,11 @@ function updateUI() {
                 const bdHtml = `<div style="display:flex; justify-content:space-between; align-items:center; font-weight:700; border-bottom:1px solid var(--bot-b); padding-bottom:5px; margin-bottom:2px;"><span>${t("white")} (${getTallyAccText("w")})</span><span>${t("black")} (${getTallyAccText("b")})</span></div>${rows}${expCardsHtml}`;
                 state.ui.gradeBreakdown.innerHTML = bdHtml;
             }
-            if (state.ui.tallyPanel.style.display !== "flex") state.ui.tallyPanel.style.display = "flex";
+            if (settings.uiDesign !== "new") {
+                if (state.ui.tallyPanel.style.display !== "flex") state.ui.tallyPanel.style.display = "flex";
+            } else if (state.ui.tallyPanel.style.display !== "none") {
+                state.ui.tallyPanel.style.display = "none";
+            }
         } else {
             if (state.ui.tallyPanel.style.display !== "none") state.ui.tallyPanel.style.display = "none";
         }

@@ -274,6 +274,14 @@ function triggerTransientAnim(el, cls, ms = 320, keepTransformNone = false) {
 
 function openModalOv(ov, afterOpen = null) {
     if (!ov) return;
+    if (settings.uiDesign === "new" && typeof state._getModalWsTab === "function" && typeof state._setWorkspaceTab === "function") {
+        const wsTab = state._getModalWsTab(ov);
+        if (wsTab) {
+            state._setWorkspaceTab(wsTab);
+            if (afterOpen) afterOpen();
+            return;
+        }
+    }
     if (ov._closeTimer) { clearTimeout(ov._closeTimer); ov._closeTimer = null; }
     ov.classList.remove("sf-closing");
     if (ov.style.display !== "flex") ov.style.display = "flex";
@@ -479,7 +487,7 @@ function updateLocalSettingsUI(opts = {}) {
         }
     };
 
-    const modalOpen = Boolean(opts?.forceInspect || state.ui?.localModalOv?.style?.display === "flex");
+    const modalOpen = Boolean(opts?.forceInspect || state.ui?.localModalOv?.style?.display === "flex" || (settings.uiDesign === "new" && state.activeWsTab === "models"));
     const cachedStorage = opts?.forceInspect ? null : peekModelStorage(m);
     if (cachedStorage) {
         applyStorageUI(cachedStorage);
@@ -552,7 +560,8 @@ const PANEL_LAYOUT_DEFAULTS = {
     single: { w: "390px", h: "auto", minW: 390 },
     double: { w: "560px", h: "auto", minW: 500 },
     tabs:   { w: "390px", h: "auto", minW: 390 },
-    puzzle: { w: `${DEFAULT_WIDTH_BY_PROFILE.puzzle}px`, h: "auto", minW: 390 }
+    puzzle: { w: `${DEFAULT_WIDTH_BY_PROFILE.puzzle}px`, h: "auto", minW: 390 },
+    new:    { w: `${DEFAULT_WIDTH_BY_PROFILE.new}px`, h: "620px", minW: 620 }
 };
 
 function getPanelMinWidth(fmt) {

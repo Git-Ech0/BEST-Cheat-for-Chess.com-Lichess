@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.3.2 — 01-core.js
+// BEST Cheat for Chess.com & Lichess v18.4.0 — 01-core.js
 // Core Runtime, Engine Registry, State, Settings & Storage
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -434,6 +434,7 @@
             gradeTally: null,
             gradeBreakdownOpen: false,
             activeMainTab: "engine",
+            activeWsTab: "engine",
             lastCandidates: [],
             visuals: [],
             shadow: null,
@@ -533,6 +534,7 @@
             autoRematchDelay: 1.5,
             autoRematchDeclineChance: 0,
             customBookEnabled: false,
+            uiDesign: "old",
             uiPreset: "basic",
             menuAnimationLevel: "low",
             advAccentColor: "#58a6ff",
@@ -1150,6 +1152,7 @@
         const VALID_MODEL_IDS = new Set(LOCAL_ENGINES.map((e) => e.id));
         const VALID_LANGUAGES = new Set(["en", "es", "fr", "de", "pt", "ru", "zh", "hi", "ar", "tr", "vi"]);
         const VALID_LAYOUTS = new Set(["single", "double", "tabs"]);
+        const VALID_UI_DESIGNS = new Set(["old", "new"]);
         const VALID_MOVE_AUDIO_MODES = new Set(["best", "played", "both"]);
         const VALID_MOVE_AUDIO_STYLES = new Set(["standard", "semantic"]);
         const VALID_STREAMER_STYLES = new Set(["off", "blur", "hide"]);
@@ -1164,6 +1167,7 @@
             if (key === "localModelId") return VALID_MODEL_IDS.has(val) ? val : DEFAULT_SETTINGS.localModelId;
             if (key === "language") return VALID_LANGUAGES.has(val) ? val : DEFAULT_SETTINGS.language;
             if (key === "panelLayout") return VALID_LAYOUTS.has(val) ? val : DEFAULT_SETTINGS.panelLayout;
+            if (key === "uiDesign") return VALID_UI_DESIGNS.has(val) ? val : DEFAULT_SETTINGS.uiDesign;
             if (key === "highlightColor") return (typeof val === "string" && /^#[0-9a-f]{6}$/i.test(val)) ? val : DEFAULT_SETTINGS.highlightColor;
             if (key === "moveAudioMode") return VALID_MOVE_AUDIO_MODES.has(val) ? val : DEFAULT_SETTINGS.moveAudioMode;
             if (key === "moveAudioStyle") return VALID_MOVE_AUDIO_STYLES.has(val) ? val : DEFAULT_SETTINGS.moveAudioStyle;
@@ -1210,7 +1214,8 @@
                     single: { w: "390px", h: "auto", minW: 390 },
                     double: { w: "560px", h: "auto", minW: 500 },
                     tabs:   { w: "390px", h: "auto", minW: 390 },
-                    puzzle: { w: "438px", h: "auto", minW: 390 }
+                    puzzle: { w: "438px", h: "auto", minW: 390 },
+                    new:    { w: "860px", h: "620px", minW: 620 }
                 },
                 tally: { w: "276px", h: "auto", minW: 240, minH: 180, x: "auto", y: 64, right: 340 }
             },
@@ -1220,7 +1225,8 @@
                     single: { w: "390px", h: "auto", minW: 390 },
                     double: { w: "560px", h: "auto", minW: 500 },
                     tabs:   { w: "390px", h: "auto", minW: 390 },
-                    puzzle: { w: "438px", h: "auto", minW: 390 }
+                    puzzle: { w: "438px", h: "auto", minW: 390 },
+                    new:    { w: "860px", h: "620px", minW: 620 }
                 },
                 tally: { w: "276px", h: "auto", minW: 240, minH: 180, x: "auto", y: 64, right: 340 }
             }
@@ -1326,7 +1332,7 @@
                 }
             });
             if (settings.engineMode === "sfonline") settings.engineMode = "cloud";
-            for (const k of ["localModelId", "language", "panelLayout", "highlightColor", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume", "streamerStyle", "streamerMousePreset", "openingToggles", "customOpeningChains", "customGrades", "hiddenPanelItems", "collapsedSubpanels", "streamerHideTargets"]) {
+            for (const k of ["localModelId", "language", "panelLayout", "uiDesign", "highlightColor", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume", "streamerStyle", "streamerMousePreset", "openingToggles", "customOpeningChains", "customGrades", "hiddenPanelItems", "collapsedSubpanels", "streamerHideTargets"]) {
                 const prev = settings[k];
                 const safe = normalizeSettingValue(k, prev);
                 settings[k] = safe;
@@ -1393,7 +1399,7 @@
 
         const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
         const SITE_KEYS = ["cc", "cg"];
-        const SITE_LAYOUT_FORMATS = ["single", "double", "tabs", "puzzle"];
+        const SITE_LAYOUT_FORMATS = ["single", "double", "tabs", "puzzle", "new"];
         const SITE_LAYOUT_POSITIONS = ["top-left", "top-right", "bottom-left", "bottom-right"];
         const VALID_MENU_POSITIONS = new Set(["custom", ...SITE_LAYOUT_POSITIONS]);
         const COLOR_HEX_KEYS = new Set([
@@ -1728,7 +1734,7 @@
                 children: [
                     { id: "vis_board", label: "Highlights, Arrows & Eval Bar", keys: ["visualType", "outlineWidth", "arrowOpacity", "arrowWidth", "visualDuration", "visualFadeOut", "highlightPersist", "highlightColor", "showPVArrows", "pvDepth", "pvShowNumbers", "pvCustomGradient", "pvStartColor", "pvEndColor", "showMultiBest", "multiBestCount", "multiBestBadgeMode", "showGhostBoard", "ghostBoardPlies", "ghostBoardOpacity", "showEvalBar"] },
                     { id: "vis_tactical", label: "Tactical Overlays & Pins", keys: ["pieceDefenseDisplay", "showDefenseBoxes", "showThreatArrows", "showPinOverlays", "pinScope", "pieceDefenseSide"] },
-                    { id: "vis_theme", label: "Theme, Layout & Panel UI", keys: ["panelLayout", "compactMode", "panicHideOverlays", "menuOpacity", "menuPosition", "themeBg", "themeText", "themeBorder", "themePrimary", "menuAnimationLevel", "language", "uiKeybind", "uiHidden", "hideUiConfirmed", "hiddenPanelItems", "collapsedSubpanels"] },
+                    { id: "vis_theme", label: "Theme, Layout & Panel UI", keys: ["panelLayout", "uiDesign", "compactMode", "panicHideOverlays", "menuOpacity", "menuPosition", "themeBg", "themeText", "themeBorder", "themePrimary", "menuAnimationLevel", "language", "uiKeybind", "uiHidden", "hideUiConfirmed", "hiddenPanelItems", "collapsedSubpanels"] },
                     { id: "vis_adv", label: "Advanced UI Style", prefix: /^adv[A-Z]/, keys: ["uiPreset"] },
                     { id: "vis_streamer", label: "Streamer & Cosmetics", keys: ["streamerMode", "streamerStyle", "streamerHideOverlays", "streamerMousePreset", "streamerHideTargets", "streamerFakeName", "streamerFakeCountry", "fakeTitle", "fakeMembership"] }
                 ]
