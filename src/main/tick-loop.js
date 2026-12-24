@@ -785,7 +785,7 @@ function mainLoop() {
                 }
                 let maxThinkWatchdogMs = settings.engineMode === "local"
                     ? (state.searchTrace?.isTank ? 32000 : 18000)
-                    : 10000;
+                    : 6500;
                 const wdClocks = state.localStartClocks || state._lastValidClocks;
                 if (wdClocks && state.lastSentFEN) {
                     const wdSide = (state.lastSentFEN.split(" ")[1] || "w");

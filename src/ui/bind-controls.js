@@ -574,13 +574,24 @@ function bindMainControls(shadow) {
         state.ui.inpHumanTimeScale.addEventListener("change", (e) => applyTimeScale(e.target.value));
     }
     if (state.ui.inpSkillReduction) {
+        const describeSr = (lvl) => {
+            if (lvl <= 0) return t("srDescOff");
+            if (lvl < 50) return t("srDescLow");
+            if (lvl === 50) return t("srDescDefault");
+            if (lvl < 80) return t("srDescHigh");
+            if (lvl < 100) return t("srDescVeryHigh");
+            return t("srDescMax");
+        };
         const applySr = (raw) => {
             const v = Math.min(100, Math.max(0, Math.round(Number(raw))));
             saveSetting("skillReduction", Number.isFinite(v) ? v : 50);
+            const sr = getSkillReductionProfile(settings.skillReduction);
             if (state.ui.lblSkillReduction) {
-                const sr = getSkillReductionProfile(settings.skillReduction);
                 const trLbl = t(sr.tierKey);
                 state.ui.lblSkillReduction.textContent = `${(trLbl && trLbl !== sr.tierKey) ? trLbl : sr.label} (${sr.level}%)`;
+            }
+            if (state.ui.lblSkillReductionDesc) {
+                state.ui.lblSkillReductionDesc.textContent = describeSr(sr.level);
             }
         };
         state.ui.inpSkillReduction.addEventListener("input", (e) => applySr(e.target.value));
@@ -765,6 +776,25 @@ function bindMainControls(shadow) {
         state.ui.inpAutoSkillEndurance.addEventListener("input", (e) => applyEndurance(e.target.value));
         state.ui.inpAutoSkillEndurance.addEventListener("change", (e) => applyEndurance(e.target.value));
     }
+    const applyGoalPresetNow = () => {
+        const goalRaw = parseInt(state.ui.inpAutoSkillGoal?.value, 10);
+        const goal = Math.min(3000, Math.max(600, Number.isNaN(goalRaw) ? (settings.autoSkillGoalElo || 1500) : goalRaw));
+        saveSetting("autoSkillGoalElo", goal);
+        if (state.ui.inpAutoSkillGoal) state.ui.inpAutoSkillGoal.value = goal;
+        const tcKey = state.ui.selAutoSkillTc?.value || settings.autoSkillTc || "auto";
+        saveSetting("autoSkillTc", tcKey);
+        const res = computeGoalRatingAutoSkillPreset(goal, { tcKey });
+        settings.autoSkillMin = res.minE;
+        settings.autoSkillAvg = res.avgE;
+        settings.autoSkillMax = res.maxE;
+        state._smoothedMaiaAutoElo = null;
+        if (state.ui.lblAutoSkillGoalNote) {
+            state.ui.lblAutoSkillGoalNote.style.display = "block";
+            state.ui.lblAutoSkillGoalNote.textContent = res.summary;
+        }
+        renderAutoSkillSlider(true);
+        saveAutoSkillVals();
+    };
     if (state.ui.inpAutoSkillGoal) {
         state.ui.inpAutoSkillGoal.onchange = (e) => {
             const g = Math.min(3000, Math.max(600, Math.round(parseInt(e.target.value, 10) || 1500)));
@@ -772,24 +802,15 @@ function bindMainControls(shadow) {
             saveSetting("autoSkillGoalElo", g);
         };
     }
-    if (state.ui.btnAutoSkillPreset) {
-        state.ui.btnAutoSkillPreset.onclick = () => {
-            const goalRaw = parseInt(state.ui.inpAutoSkillGoal?.value, 10);
-            const goal = Math.min(3000, Math.max(600, Number.isNaN(goalRaw) ? (settings.autoSkillGoalElo || 1500) : goalRaw));
-            saveSetting("autoSkillGoalElo", goal);
-            if (state.ui.inpAutoSkillGoal) state.ui.inpAutoSkillGoal.value = goal;
-            const res = computeGoalRatingAutoSkillPreset(goal);
-            settings.autoSkillMin = res.minE;
-            settings.autoSkillAvg = res.avgE;
-            settings.autoSkillMax = res.maxE;
-            state._smoothedMaiaAutoElo = null;
-            if (state.ui.lblAutoSkillGoalNote) {
-                state.ui.lblAutoSkillGoalNote.style.display = "block";
-                state.ui.lblAutoSkillGoalNote.textContent = res.summary;
-            }
-            renderAutoSkillSlider(true);
-            saveAutoSkillVals();
+    if (state.ui.selAutoSkillTc) {
+        state.ui.selAutoSkillTc.onchange = (e) => {
+            const tcVal = e.target.value || "auto";
+            saveSetting("autoSkillTc", tcVal);
+            if (settings.autoSkill) applyGoalPresetNow();
         };
+    }
+    if (state.ui.btnAutoSkillPreset) {
+        state.ui.btnAutoSkillPreset.onclick = applyGoalPresetNow;
     }
     if (state.ui.inpAutoSkillAvg) {
         state.ui.inpAutoSkillAvg.onchange = (e) => {

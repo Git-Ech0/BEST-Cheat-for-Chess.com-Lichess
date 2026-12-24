@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.8.0 — 08-engines.js
+// BEST Cheat for Chess.com & Lichess v18.9.0 — 08-engines.js
 // WASM/ASM Engine Core, IndexedDB Downloader, Maia-3 ONNX Runtime & SF19 Grader
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -5133,6 +5133,22 @@
                     }
                 }, 3000);
                 updateUI();
+                return;
+            }
+            // On iOS Safari/WebKit, auto-switching to local deadlocks because automatic local worker spawns are paused.
+            // Stay in Cloud mode and retry cleanly after a short cooldown instead.
+            if (isIosDevice()) {
+                const retryFen = state.lastSanitizedBoardFEN;
+                state.pendingManualMove = false;
+                state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Retrying", "--");
+                state.lastLiveResult = formatLiveResult("!", { text: "Cloud busy — retrying...", color: "#d29922" }, "", "Staying in Cloud mode (iOS safe)");
+                updateUI();
+                setTimeout(() => {
+                    if (settings.engineMode !== "local" && !state.isThinking && !state.currentBestMove && retryFen && state.lastSanitizedBoardFEN === retryFen) {
+                        state.cloudCooldowns = { chessapi: 0, chessvox: 0, sfonline: 0, tablebase: 0 };
+                        state.lastSanitizedBoardFEN = "";
+                    }
+                }, 2000);
                 return;
             }
             settings.engineMode = 'local';

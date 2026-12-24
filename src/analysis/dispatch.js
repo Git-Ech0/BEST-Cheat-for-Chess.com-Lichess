@@ -278,9 +278,10 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
                     state._chosenDelayMs = (settings.scramblePremoveMode === "fullsend" || scrBook.maxMs <= 0) ? 0 : Math.round(scrBook.minMs + Math.random() * Math.max(0, scrBook.maxMs - scrBook.minMs));
                     state.lastTelemetryTag = settings.scramblePremoveMode === "fullsend" ? "FULL-SEND" : "SCRAMBLE";
                 }
+                const bookDelayMs = state._chosenDelayMs || 0;
+                state.moveTargetTime = performance.now() + bookDelayMs;
+                state.calculatedDelay = (bookDelayMs / 1000).toFixed(2);
                 processBestMove(bookHit.uci, "0.00", null, [bookHit.uci], null, "0.00", bookHit.label, true);
-                state.moveTargetTime = performance.now() + (state._chosenDelayMs || 0);
-                state.calculatedDelay = ((state._chosenDelayMs || 0) / 1000).toFixed(2);
             }
             updateUI();
             return;

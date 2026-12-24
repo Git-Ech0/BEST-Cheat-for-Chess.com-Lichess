@@ -363,7 +363,7 @@ function countFenPieces(fen) {
 
 function getCloudTimeoutMs(clocks, fen, isWs = false) {
     if (state.searchTrace?.isScramble) return isWs ? 360 : 300;
-    if (!clocks) return isWs ? 4200 : 3500;
+    if (!clocks) return isWs ? 3000 : 2600;
     const side = (fen?.split(" ")[1]) || "w";
     const myMs = side === "w" ? clocks.wMs : clocks.bMs;
     if (myMs <= 12000) return isWs ? 900 : 750;

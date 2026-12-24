@@ -1899,13 +1899,15 @@ test("SimCursor & MouseMods morph into realistic OS open/grabbing hands and cust
   const { MouseMods } = sb.reg.require("features/studio-mods.js");
   const { SimCursor } = sb.reg.require("visuals/sim-cursor.js");
 
-  // Realistic OS cursors produce distinct normal / grab / grabbing SVGs.
+  // Realistic OS cursors produce distinct normal / grab / grabbing SVGs with clean sculpted contours (no fused zero-width vertical spikes).
   for (const shape of ["arrow", "win_dark", "mac", "linux_adwaita", "chromeos"]) {
     const idleSvg = MouseMods.getShapeSvg(shape, "#000000", "#ffffff", "normal");
     const grabSvg = MouseMods.getShapeSvg(shape, "#000000", "#ffffff", "grab");
     const draggingSvg = MouseMods.getShapeSvg(shape, "#000000", "#ffffff", "grabbing");
     assert.notEqual(idleSvg, grabSvg, `${shape} grab must differ from normal`);
     assert.notEqual(grabSvg, draggingSvg, `${shape} grabbing must differ from grab`);
+    assert.ok(!/V\d+\.\d+V\d+\.\d+/.test(grabSvg), `${shape} grab SVG must not contain fused zero-width V..V finger spikes`);
+    assert.ok(!/V\d+\.\d+V\d+\.\d+/.test(draggingSvg), `${shape} grabbing SVG must not contain fused zero-width V..V finger spikes`);
     if (shape === "mac") {
       assert.ok(grabSvg.includes('fill="#ffffff"') && draggingSvg.includes('fill="#ffffff"'), "macOS hands must stay white gloved");
     }
@@ -1983,8 +1985,8 @@ test("findCcHitTarget prefers exact .piece element when lifting a piece and Ches
   dispatchBoardHoverMove(boardEl, { x: 450, y: 500 }, 1);
   dispatchBoardHoverRelease(boardEl, { x: 450, y: 450 }, null, false, "e4");
   assert.ok(fired.some((s) => s.startsWith("piece:mousedown:1") || s.startsWith("piece:pointerdown:1")), `expected press on piece element, got ${fired.join(", ")}`);
-  assert.ok(fired.some((s) => s.includes("mousemove:1") || s.includes("pointermove:1")), `expected drag move events, got ${fired.join(", ")}`);
-  assert.ok(fired.some((s) => s.includes("mouseup:0") || s.includes("pointerup:0")), `expected release events, got ${fired.join(", ")}`);
+  assert.ok(fired.some((s) => s.startsWith("piece:mousemove:1") || s.startsWith("piece:pointermove:1")), `expected drag move events captured on piece element, got ${fired.join(", ")}`);
+  assert.ok(fired.some((s) => s.startsWith("piece:mouseup:0") || s.startsWith("piece:pointerup:0")), `expected release events captured on piece element, got ${fired.join(", ")}`);
 });
 
 test("Ad remover injects hiding styles, removes sidebar & game-over ads, preserves non-ad actions, and applies on both Chess.com and Lichess", () => {
@@ -2175,4 +2177,61 @@ test("Brilliant and tactical combination timing scales by depth/PV length and va
     ));
   }
   assert.ok(Math.max(...samples) - Math.min(...samples) > 1000, `repeated brilliants should vary naturally, got ${samples.join(", ")}`);
+});
+
+test("iOS Safari avoids auto-switching from Cloud to paused Local mode, and Auto-Skill Goal preset calibrates continuously by explicit Time Control", () => {
+  const sb = createTestSandbox({ pathname: "/play/computer" });
+  sb.ctx.location.hostname = "www.chess.com";
+  sb.ctx.location.href = "https://www.chess.com/play/computer";
+  const prevNav = sb.ctx.navigator;
+  sb.ctx.navigator = { userAgent: "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", maxTouchPoints: 5 };
+  try {
+    const { state, settings } = sb.reg.require("core/state.js");
+    const { triggerFallback } = sb.reg.require("engines/loader.js");
+    const { computeGoalRatingAutoSkillPreset, detectActiveTimeControlSpec } = sb.reg.require("analysis/human-gradient.js");
+    const { buildPanelHtml } = sb.reg.require("ui/templates/panel-html.js");
+
+    // 1) Cloud failure on iPad Safari must stay in Cloud mode instead of deadlocking into paused Local mode.
+    settings.engineMode = "cloud";
+    settings.autoFallback = true;
+    state.lastSanitizedBoardFEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    triggerFallback();
+    assert.equal(settings.engineMode, "cloud", "iOS Safari must not auto-switch Cloud -> paused Local");
+
+    // 2) Auto-Skill Goal Elo preset accepts explicit tcKey and differentiates 1+0, 3+0, 10+0, and Untimed/Bots.
+    const maiaOpts = { siteKey: "chesscom", isMaia: true, bounds: { floor: 600, ceil: 2600 }, history: [] };
+    const pBullet = computeGoalRatingAutoSkillPreset(1500, { ...maiaOpts, tcKey: "bullet_1_0" });
+    const pBlitz = computeGoalRatingAutoSkillPreset(1500, { ...maiaOpts, tcKey: "blitz_3_0" });
+    const pRapid = computeGoalRatingAutoSkillPreset(1500, { ...maiaOpts, tcKey: "rapid_10_0" });
+    const pUntimed = computeGoalRatingAutoSkillPreset(1500, { ...maiaOpts, tcKey: "untimed" });
+    const pSfBullet = computeGoalRatingAutoSkillPreset(1500, { siteKey: "chesscom", isMaia: false, bounds: { floor: 600, ceil: 3190 }, history: [], tcKey: "bullet_1_0" });
+    assert.equal(detectActiveTimeControlSpec({ tcKey: "rapid_10_0" }).label, "10+0 (Rapid)");
+    assert.ok(pBullet.avgE > pBlitz.avgE, `Maia Bullet (${pBullet.avgE}) should calibrate higher than Blitz (${pBlitz.avgE}) for same 1500 goal`);
+    assert.ok(pBlitz.avgE > pRapid.avgE, `Maia Blitz (${pBlitz.avgE}) should calibrate higher than Rapid (${pRapid.avgE}) for same 1500 goal`);
+    assert.ok(pSfBullet.avgE < pBullet.avgE, `Stockfish Bullet (${pSfBullet.avgE}) should stay lower than Maia Bullet (${pBullet.avgE}) due to zero-flag Bullet offset`);
+    assert.ok(pUntimed.tcLabel.includes("Untimed"), `expected Untimed label, got ${pUntimed.tcLabel}`);
+    assert.ok(pRapid.summary.includes("10+0 (Rapid)"), `summary should name exact TC, got ${pRapid.summary}`);
+
+    // 3) Panel HTML renders Time Control selector, explicit Min/Avg/Max labels, and live Skill Reduction description.
+    settings.autoSkill = true;
+    const html = buildPanelHtml({
+      STOCKFISH_ICON: "<svg></svg>",
+      initLayout: "double",
+      savedW: "560px",
+      savedH: "auto",
+      initSize: { w: "560px", h: "auto", minW: 500 },
+      reportGeom: { x: "auto", y: 64, w: "276px", h: "auto", minW: 240, minH: 180, right: 340 },
+      isMini: false
+    });
+    assert.ok(html.includes('id="selAutoSkillTc"'), "Auto-Skill Time Control selector must render");
+    assert.ok(html.includes("Min (Winning)") && html.includes("Max (Losing)"), "Auto-Skill Min/Max fields must be explicitly labeled");
+    assert.ok(html.includes('id="lblSkillReductionDesc"'), "Skill Reduction inline description must render");
+    assert.ok(html.includes('data-i18n="sideYouShort"') && html.includes('data-i18n="sideOppShort"') && html.includes('data-i18n="sideBothShort"'), "Highlight Side buttons must use concise short labels to prevent clipping");
+    const cssText = fs.readFileSync(path.join(REPO_ROOT, "src/ui/styles.css"), "utf8");
+    assert.match(cssText, /\.seg-btn\s*\{[^}]*height:\s*auto;/, ".seg-btn must reset global button height");
+    assert.match(cssText, /\.seg-btn\s*\{[^}]*min-width:\s*0;/, ".seg-btn must allow shrinking cleanly");
+    assert.match(cssText, /\.vis-card \.row\s*\{[^}]*flex-wrap:\s*wrap;/, ".vis-card .row must wrap instead of crushing labels");
+  } finally {
+    sb.ctx.navigator = prevNav;
+  }
 });

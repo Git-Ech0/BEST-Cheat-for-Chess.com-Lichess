@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.8.0 — 12-main.js
+// BEST Cheat for Chess.com & Lichess v18.9.0 — 12-main.js
 // Main Tick Loop, Input Capture, Live Presence & Bootstrap Entrypoint
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -798,7 +798,7 @@
                         }
                         let maxThinkWatchdogMs = settings.engineMode === "local"
                             ? (state.searchTrace?.isTank ? 32000 : 18000)
-                            : 10000;
+                            : 6500;
                         const wdClocks = state.localStartClocks || state._lastValidClocks;
                         if (wdClocks && state.lastSentFEN) {
                             const wdSide = (state.lastSentFEN.split(" ")[1] || "w");

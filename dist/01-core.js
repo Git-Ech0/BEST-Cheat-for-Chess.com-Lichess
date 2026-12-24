@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.8.0 — 01-core.js
+// BEST Cheat for Chess.com & Lichess v18.9.0 — 01-core.js
 // Core Runtime, Engine Registry, State, Settings & Storage
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -600,6 +600,7 @@
             autoSkillFatigue: false,
             autoSkillEndurance: 50,
             autoSkillGoalElo: 1500,
+            autoSkillTc: "auto",
             autoSkillMin: 1000,
             autoSkillAvg: 1600,
             autoSkillMax: 2400,
@@ -1714,7 +1715,7 @@
                 label: "Engine & Analysis",
                 children: [
                     { id: "engine_mode", label: "Mode, Depth & Focus", keys: ["engineMode", "depth", "autoFallback", "autoRun", "maxThinkingTime", "searchMoves", "engineFocus", "maiaFocus", "focusAttack", "focusSafety", "focusSimplify", "focusTolerance", "playInsufficientDraw"] },
-                    { id: "engine_autoskill", label: "Auto-Skill, Fatigue & Skill Reduction", keys: ["autoSkill", "autoSkillFatigue", "autoSkillEndurance", "autoSkillGoalElo", "autoSkillMin", "autoSkillAvg", "autoSkillMax", "skillReduction"] },
+                    { id: "engine_autoskill", label: "Auto-Skill, Fatigue & Skill Reduction", keys: ["autoSkill", "autoSkillFatigue", "autoSkillEndurance", "autoSkillGoalElo", "autoSkillTc", "autoSkillMin", "autoSkillAvg", "autoSkillMax", "skillReduction"] },
                     { id: "engine_grading", label: "Move Grading & Variants", keys: ["moveGrading", "gradeDepth", "gradeOrder", "gradeDisplay", "gradeEngine", "customGrades"] }
                 ]
             },

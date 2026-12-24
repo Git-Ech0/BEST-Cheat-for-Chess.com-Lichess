@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.8.0 — 10-puzzles-automation.js
+// BEST Cheat for Chess.com & Lichess v18.9.0 — 10-puzzles-automation.js
 // Puzzle Solvers, Hover/Premove, Opp-Turn Precompute, Move Execution & Auto-Queue
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -925,46 +925,41 @@
             // Blend residual velocity for smooth continuous handoff between chained segments
             const carryX = Math.max(-1.2, Math.min(1.2, (SimCursor._vx || 0) * 14));
             const carryY = Math.max(-1.2, Math.min(1.2, (SimCursor._vy || 0) * 14));
-            const arcScale = (0.045 + Math.random() * 0.13) * (1 + elbowBlend * 0.22);
-            const arc1 = sign * Math.min(48, dist * arcScale) * arcM;
-            const arc2 = (Math.random() < 0.68 ? sign : -sign) * Math.min(28, dist * (0.02 + Math.random() * 0.085)) * arcM;
-            const t1 = 0.16 + Math.random() * 0.14;
-            const t2 = 0.60 + Math.random() * 0.18;
+            const arcScale = (0.035 + Math.random() * 0.09) * (1 + elbowBlend * 0.18);
+            const arc1 = sign * Math.min(36, dist * arcScale) * arcM;
+            const arc2 = sign * Math.min(20, dist * (0.015 + Math.random() * 0.055)) * arcM;
+            const t1 = 0.24 + Math.random() * 0.10;
+            const t2 = 0.64 + Math.random() * 0.12;
 
-            // Meyer overlapping submovements (0 on low, up to 1 on standard, up to 2 on high)
-            const allowSub1 = perf.maxSubmovements >= 1 && dist >= 64 && Math.random() < overProb && opts.kind !== "mark";
-            const allowSub2 = allowSub1 && perf.maxSubmovements >= 2 && dist >= 165 && Math.random() < Math.min(0.42, overProb * 0.55);
-            const overMag1 = allowSub1 ? (SimCursor._gauss() * 4.2 + 5.2) : 0;
-            const overSide1 = allowSub1 ? (SimCursor._gauss() * 3.8) : 0;
+            // Smooth overlapping corrective submovements (gentle human overshoot & soft landing)
+            const allowSub1 = perf.maxSubmovements >= 1 && dist >= 80 && Math.random() < overProb && opts.kind !== "mark";
+            const allowSub2 = allowSub1 && perf.maxSubmovements >= 2 && dist >= 180 && Math.random() < Math.min(0.32, overProb * 0.45);
+            const overMag1 = allowSub1 ? SimCursor._clamp(SimCursor._gauss() * 2.6 + 3.6, -4, 9) : 0;
+            const overSide1 = allowSub1 ? SimCursor._clamp(SimCursor._gauss() * 2.2, -5.5, 5.5) : 0;
             const aim1X = endPt.x + ux * overMag1 + nx * overSide1;
             const aim1Y = endPt.y + uy * overMag1 + ny * overSide1;
             const adx1 = aim1X - sx, ady1 = aim1Y - sy;
 
-            const overMag2 = allowSub2 ? (SimCursor._gauss() * 2.0 - 1.8) : 0;
-            const overSide2 = allowSub2 ? (SimCursor._gauss() * 1.9) : 0;
+            const overMag2 = allowSub2 ? SimCursor._clamp(SimCursor._gauss() * 1.1 - 0.9, -3.2, 2.2) : 0;
+            const overSide2 = allowSub2 ? SimCursor._clamp(SimCursor._gauss() * 1.0, -2.5, 2.5) : 0;
             const aim2X = endPt.x + ux * overMag2 + nx * overSide2;
             const aim2Y = endPt.y + uy * overMag2 + ny * overSide2;
 
-            const p1x = sx + adx1 * t1 + nx * arc1 + carryX * 8;
-            const p1y = sy + ady1 * t1 + ny * arc1 + carryY * 8;
+            const p1x = sx + adx1 * t1 + nx * arc1 + carryX * 10;
+            const p1y = sy + ady1 * t1 + ny * arc1 + carryY * 10;
             const p2x = sx + adx1 * t2 + nx * arc2;
             const p2y = sy + ady1 * t2 + ny * arc2;
 
-            const tSub1 = allowSub2 ? (0.48 + Math.random() * 0.12) : (0.55 + Math.random() * 0.17);
-            const tSub2 = 0.74 + Math.random() * 0.10;
-            const alpha1 = dist >= 150 ? (0.56 + Math.random() * 0.18) : (0.74 + Math.random() * 0.18);
-            const alpha2 = 0.70 + Math.random() * 0.18;
+            const tSub1 = allowSub2 ? (0.52 + Math.random() * 0.08) : (0.58 + Math.random() * 0.12);
+            const tSub2 = 0.76 + Math.random() * 0.08;
+            const alpha1 = dist >= 150 ? (0.78 + Math.random() * 0.16) : (0.86 + Math.random() * 0.16);
+            const alpha2 = 0.85 + Math.random() * 0.14;
             const minJerk = (w) => w * w * w * (10 + w * (-15 + 6 * w));
 
-            const tremorScale = Math.min(1.25, Math.max(0.42, dist / 155)) * tremM;
-            const tremorFreqHz = 7.8 + Math.random() * 4.5;
-            const tremorPhase = Math.random() * Math.PI * 2;
-            const respFreqHz = 1.4 + Math.random() * 1.2;
+            const tremorScale = Math.min(0.65, Math.max(0.18, dist / 280)) * tremM;
+            const respFreqHz = 1.1 + Math.random() * 0.9;
             const respPhase = Math.random() * Math.PI * 2;
-            const driftFreq = 1.5 + Math.random() * 1.5;
-            const driftPhase = Math.random() * Math.PI * 2;
-            const wobbleAmp = Math.min(3.4, dist * 0.017) * (0.55 + Math.random() * 0.75) * Math.max(0.25, arcM);
-            const settlePauseMs = (!opts.noSettle && dist >= 90 && dur >= 95) ? Math.round(12 + Math.random() * 26) : 0;
+            const settlePauseMs = (!opts.noSettle && allowSub1 && dist >= 120 && dur >= 140) ? Math.round(8 + Math.random() * 14) : 0;
 
             let tStart = null, prevTs = null, rafBackupTimer = 0, lastEmitAt = 0;
             let velX = 0, velY = 0;
@@ -992,8 +987,8 @@
                 const dt = Math.max(1, Math.min(50, now - prevTs));
                 prevTs = now;
                 const rawT = Math.max(0, Math.min(1, (now - tStart) / dur));
-                // Asymmetric velocity skew (early peak, long visual-feedback braking tail)
-                const warp = Math.pow(rawT, alpha1) + Math.sin(rawT * Math.PI * 2) * 0.018 * (1 - rawT);
+                // Natural minimum-jerk sweep with gentle early peak & smooth braking tail
+                const warp = Math.pow(rawT, alpha1);
                 const s1 = minJerk(Math.max(0, Math.min(1, warp)));
                 const omt = 1 - s1;
                 const bx = omt * omt * omt * sx + 3 * omt * omt * s1 * p1x + 3 * omt * s1 * s1 * p2x + s1 * s1 * s1 * aim1X;
@@ -1002,7 +997,7 @@
                 let corrX = 0, corrY = 0;
                 if (allowSub1 && rawT > tSub1) {
                     const u2 = Math.max(0, Math.min(1, (rawT - tSub1) / (1 - tSub1)));
-                    const s2 = Math.min(1, 0.62 * minJerk(Math.pow(u2, alpha2)) + 0.38 * (1 - Math.pow(2, -7.5 * u2)));
+                    const s2 = minJerk(Math.pow(u2, alpha2));
                     const target1X = allowSub2 ? aim2X : endPt.x;
                     const target1Y = allowSub2 ? aim2Y : endPt.y;
                     corrX += (target1X - aim1X) * s2;
@@ -1010,47 +1005,46 @@
                 }
                 if (allowSub2 && rawT > tSub2) {
                     const u3 = Math.max(0, Math.min(1, (rawT - tSub2) / (1 - tSub2)));
-                    const s3 = Math.min(1, 0.55 * minJerk(u3) + 0.45 * (1 - Math.pow(2, -8.5 * u3)));
+                    const s3 = minJerk(u3);
                     corrX += (endPt.x - aim2X) * s3;
                     corrY += (endPt.y - aim2Y) * s3;
                 }
 
-                // Instantaneous velocity proxy for Harris-Wolpert signal-dependent noise
-                const instSpeed = Math.min(1.6, Math.sin(Math.PI * Math.min(1, rawT * 1.12)) * (dist / Math.max(40, dur)) * 0.42);
-                const sdnBoost = 1 + instSpeed * perf.signalNoise;
-
-                const ou = SimCursor._stepOU(dt, 0.72 * tremorScale * sdnBoost, 50);
-                const slowOu = perf.dualTremor ? SimCursor._stepSlowOU(dt, 0.42 * tremorScale, 240) : { x: 0, y: 0 };
-                const smoothK = 1 - Math.exp(-dt / 26);
+                // Subtle low-pass sensor/hand imperfection without high-frequency buzzing wobble
+                const ou = SimCursor._stepOU(dt, 0.24 * tremorScale, 72);
+                const slowOu = perf.dualTremor ? SimCursor._stepSlowOU(dt, 0.16 * tremorScale, 280) : { x: 0, y: 0 };
+                const smoothK = 1 - Math.exp(-dt / 42);
                 velX += (ou.x - velX) * smoothK;
                 velY += (ou.y - velY) * smoothK;
 
                 const tSec = (now - tStart) * 0.001;
-                const physOsc = Math.sin(tSec * Math.PI * 2 * tremorFreqHz + tremorPhase) * 0.40 * tremorScale * sdnBoost;
-                const respOsc = perf.dualTremor ? Math.sin(tSec * Math.PI * 2 * respFreqHz + respPhase) * 0.34 * tremorScale : 0;
-                const slowWob = Math.sin(rawT * Math.PI * driftFreq + driftPhase) * wobbleAmp * Math.sin(Math.PI * rawT);
-                const env = rawT < 0.97 ? (0.12 + 0.88 * Math.sin(Math.PI * s1)) * Math.max(0, 1 - Math.max(0, (rawT - 0.82) / 0.18)) : 0;
-                const zigWave = zigAmp > 0 ? Math.sin(rawT * Math.PI * zigCycles) * zigAmp * Math.sin(Math.PI * rawT) : 0;
+                const respOsc = perf.dualTremor ? Math.sin(tSec * Math.PI * 2 * respFreqHz + respPhase) * 0.18 * tremorScale : 0;
+                const env = rawT < 0.98 ? Math.sin(Math.PI * rawT) : 0;
+                const zigWave = zigAmp > 0 ? Math.sin(rawT * Math.PI * zigCycles) * zigAmp * env : 0;
 
-                let x = bx + corrX + (velX + slowOu.x * 0.45 + nx * (physOsc + respOsc)) * env + nx * (zigWave + slowWob);
-                let y = by + corrY + (velY + slowOu.y * 0.45 + ny * (physOsc * 0.65 + respOsc * 0.8)) * env + ny * (zigWave + slowWob * 0.65);
+                let x = bx + corrX + (velX + slowOu.x * 0.4 + nx * respOsc) * env + nx * zigWave;
+                let y = by + corrY + (velY + slowOu.y * 0.4 + ny * respOsc * 0.75) * env + ny * zigWave;
 
                 if (!Number.isFinite(x) || !Number.isFinite(y)) {
                     x = endPt.x;
                     y = endPt.y;
                 }
-                const qx = Math.round(x * 2) / 2;
-                const qy = Math.round(y * 2) / 2;
+
+                // Always render the visual cursor smoothly at full native refresh rate (60/120/144Hz);
+                // gate only the synthetic DOM event dispatch cadence.
+                const visDt = Math.max(1, dt);
+                SimCursor._vx = (x - (state._simMouse?.x ?? x)) / visDt;
+                SimCursor._vy = (y - (state._simMouse?.y ?? y)) / visDt;
+                state._simMouse = { x, y, at: now };
+                SimCursor.move(x, y, true);
+
                 const pollGap = perf.pollMinMs + Math.random() * perf.pollSpanMs;
                 if (rawT >= 1 || !lastEmitAt || (now - lastEmitAt) >= pollGap) {
-                    const effDt = Math.max(1, now - (lastEmitAt || prevTs));
-                    SimCursor._vx = (qx - lastQx) / effDt;
-                    SimCursor._vy = (qy - lastQy) / effDt;
+                    const qx = Math.round(x * 10) / 10;
+                    const qy = Math.round(y * 10) / 10;
                     lastQx = qx;
                     lastQy = qy;
                     lastEmitAt = now;
-                    state._simMouse = { x: qx, y: qy, at: now };
-                    SimCursor.move(qx, qy, true);
                     try { onMovePt(qx, qy); } catch (_) {}
                 }
 
@@ -1277,6 +1271,8 @@
             }
         }
 
+        let _ccDragTarget = null;
+
         function dispatchBoardHoverPress(boardEl, pt, fromSq = "", ptrOnly = false) {
             if (isCgSite()) {
                 const ev = SimCursor.createMouseEvent("mousedown", { bubbles: false, cancelable: true, composed: false, view: _pageWin, clientX: pt.x, clientY: pt.y, button: 0, buttons: 1 });
@@ -1286,6 +1282,7 @@
                 return;
             }
             const target = findCcHitTarget(boardEl, pt, fromSq, true);
+            _ccDragTarget = target || null;
             RT.syntheticActive = true;
             try {
                 const init = { ...SimCursor.makeMouseInit(pt.x, pt.y, 1, true), button: 0, buttons: 1 };
@@ -1314,7 +1311,9 @@
             }
             RT.syntheticActive = true;
             try {
-                const tgt = findCcHitTarget(boardEl, pt, "");
+                const tgt = (btns === 1 && _ccDragTarget && _ccDragTarget.isConnected !== false)
+                    ? _ccDragTarget
+                    : findCcHitTarget(boardEl, pt, "");
                 const init = { ...SimCursor.makeMouseInit(pt.x, pt.y, btns, true), button: 0, buttons: btns };
                 const pe = SimCursor.createPointerEvent("pointermove", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
                 if (pe) tgt.dispatchEvent(pe);
@@ -1341,9 +1340,11 @@
                 if (uci) watchCgPromoChoice(uci);
                 return;
             }
+            const capturedTgt = (_ccDragTarget && _ccDragTarget.isConnected !== false) ? _ccDragTarget : null;
+            _ccDragTarget = null;
             RT.syntheticActive = true;
             try {
-                const tgt = findCcHitTarget(boardEl, pt, sqHint);
+                const tgt = capturedTgt || findCcHitTarget(boardEl, pt, sqHint);
                 const init = { ...SimCursor.makeMouseInit(pt.x, pt.y, 0, true), button: 0, buttons: 0 };
                 const pe = SimCursor.createPointerEvent("pointerup", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
                 if (pe) tgt.dispatchEvent(pe);
@@ -3224,14 +3225,14 @@
                     ? Math.min(22, Math.max(8, preDist / 16.0))
                     : (isScr
                         ? Math.min(42, Math.max(10, preDist / 7.0)) * scrSpeedJit
-                        : Math.max(46, preDist / 1.85, fitts(preDist, 52, 42)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14))));
+                        : Math.max(135, preDist / 1.15, fitts(preDist, 105, 68)) * Math.max(0.84, Math.min(1.22, SimCursor._logNorm(1.0, 0.12))));
                 const dragMs = isFs
                     ? Math.min(26, Math.max(10, dragDist / 15.0))
                     : (isScr
                         ? Math.min(48, Math.max(12, dragDist / 6.5)) * scrSpeedJit
-                        : Math.max(56, dragDist / 1.75, fitts(dragDist, 60, 48)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14))));
-                const dwellMs = isFs ? 1 : Math.round((isScr ? (2 + Math.random() * 3) : Math.min(72, Math.max(15, SimCursor._logNorm(29, 0.38)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
-                const relMs = isFs ? 1 : (isScr ? Math.round(2 + Math.random() * 2) : Math.round(Math.min(62, Math.max(12, SimCursor._logNorm(24, 0.40)))));
+                        : Math.max(155, dragDist / 1.05, fitts(dragDist, 118, 76)) * Math.max(0.84, Math.min(1.22, SimCursor._logNorm(1.0, 0.12))));
+                const dwellMs = isFs ? 1 : Math.round((isScr ? (2 + Math.random() * 3) : Math.min(78, Math.max(24, SimCursor._logNorm(42, 0.32)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
+                const relMs = isFs ? 1 : (isScr ? Math.round(2 + Math.random() * 2) : Math.round(Math.min(64, Math.max(18, SimCursor._logNorm(32, 0.32)))));
                 const useClickClick = false;
                 const pressSlip = (pt) => ({
                     x: pt.x + (0.4 + Math.random() * 1.4) * SimCursor._handSide,
@@ -3613,14 +3614,14 @@
                                 ? Math.min(22, Math.max(8, preDist / 16.0))
                                 : (isScr
                                     ? Math.min(42, Math.max(10, preDist / 7.0)) * scrSpeedJit
-                                    : Math.max(46, preDist / 1.85, fitts(preDist, 52, 42)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14))));
+                                    : Math.max(135, preDist / 1.15, fitts(preDist, 105, 68)) * Math.max(0.84, Math.min(1.22, SimCursor._logNorm(1.0, 0.12))));
                             const dragMs = isFullSendCc
                                 ? Math.min(26, Math.max(10, dragDist / 15.0))
                                 : (isScr
                                     ? Math.min(48, Math.max(12, dragDist / 6.5)) * scrSpeedJit
-                                    : Math.max(56, dragDist / 1.75, fitts(dragDist, 60, 48)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14))));
-                            const dwellMs = isFullSendCc ? 1 : Math.round((isScr ? (2 + Math.random() * 3) : Math.min(72, Math.max(15, SimCursor._logNorm(29, 0.38)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
-                            const relMs = isFullSendCc ? 1 : (isScr ? Math.round(2 + Math.random() * 2) : Math.round(Math.min(62, Math.max(12, SimCursor._logNorm(24, 0.40)))));
+                                    : Math.max(155, dragDist / 1.05, fitts(dragDist, 118, 76)) * Math.max(0.84, Math.min(1.22, SimCursor._logNorm(1.0, 0.12))));
+                            const dwellMs = isFullSendCc ? 1 : Math.round((isScr ? (2 + Math.random() * 3) : Math.min(78, Math.max(24, SimCursor._logNorm(42, 0.32)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
+                            const relMs = isFullSendCc ? 1 : (isScr ? Math.round(2 + Math.random() * 2) : Math.round(Math.min(64, Math.max(18, SimCursor._logNorm(32, 0.32)))));
                             const promoUciCc = from + to + (payload.promotion || "");
                             let ccPressed = false;
                             let ccMoveDone = false;
@@ -3694,14 +3695,30 @@
                         }
                     }
                     const promoUci = from + to + (payload.promotion || "");
+                    let movedOk = false;
                     try {
-                        game.move(payload);
+                        const res = game.move(payload);
+                        movedOk = res !== false && res !== null;
                         if (payload.promotion) watchCcPromoChoice(promoUci);
                     } catch (_) {
+                        movedOk = false;
+                    }
+                    if (!movedOk) {
+                        try {
+                            const minimal = { from, to, animate: false };
+                            if (payload.promotion) minimal.promotion = payload.promotion;
+                            const res2 = game.move(minimal);
+                            movedOk = res2 !== false && res2 !== null;
+                            if (payload.promotion) watchCcPromoChoice(promoUci);
+                        } catch (_) {
+                            movedOk = false;
+                        }
+                    }
+                    if (!movedOk) {
                         if (!playCcDomClickMove(promoUci)) state.lastSanitizedBoardFEN = "";
                     }
-                    if (!isStartPosFen(preFen)) {
-                        // Retry via unthrottled mainLoop/tickWorker so background-tab setTimeout throttling never drops fallback.
+                    if (preFen) {
+                        // Retry via unthrottled mainLoop/tickWorker (including move 1 on vs-bots) so silent move drops never stall.
                         state._ccMovePending = { uci: promoUci, preFen, at: performance.now() };
                     }
                     return;

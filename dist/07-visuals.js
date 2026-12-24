@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.8.0 — 07-visuals.js
+// BEST Cheat for Chess.com & Lichess v18.9.0 — 07-visuals.js
 // Visual Overlays, Simulated Cursor, Tactical Pins, Ghost Board, PV & Eval Bar
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -616,7 +616,7 @@
                             display: none;
                             will-change: transform;
                             transform: translate3d(-100px, -100px, 0);
-                            filter: drop-shadow(0 1.5px 3px rgba(0, 0, 0, 0.55));
+                            filter: drop-shadow(0 1.2px 2.2px rgba(0, 0, 0, 0.42));
                         }
                         #simCursor .sim-ring {
                             position: absolute;
@@ -651,10 +651,13 @@
                             margin: -1.5px 0 0 -2px;
                             display: block;
                             transform-origin: 2px 1.5px;
-                            transition: transform 0.08s ease;
+                            transition: transform 0.06s cubic-bezier(0.2, 0.8, 0.2, 1);
+                        }
+                        #simCursor.dragging {
+                            filter: drop-shadow(0 0.8px 1.4px rgba(0, 0, 0, 0.48));
                         }
                         #simCursor.dragging svg {
-                            transform: scale(0.97);
+                            transform: scale(0.94) translateY(0.4px);
                         }
                         #simCursor.marking svg {
                             transform: scale(0.93);
@@ -2003,14 +2006,17 @@
                         SimCursor.ensureIdle();
                         return;
                     }
+                    const effM = getEffectiveMouseSettings();
+                    const arcM = SimCursor._clamp(parseFloat(effM.mmArcMult) ?? 1.0, 0, 2.0);
+                    const tremM = SimCursor._clamp(parseFloat(effM.mmTremorMult) ?? 1.0, 0, 2.0);
                     const dx = target.x - cur.x, dy = target.y - cur.y;
                     const dist = Math.hypot(dx, dy);
                     const nx = -dy / dist, ny = dx / dist;
-                    const arc = (Math.random() - 0.5) * Math.min(28, dist * 0.24);
+                    const arc = (Math.random() - 0.5) * Math.min(24, dist * 0.18) * arcM;
                     const cx = (cur.x + target.x) / 2 + nx * arc;
                     const cy = (cur.y + target.y) / 2 + ny * arc;
-                    const dur = SimCursor._clamp(210 + dist * 2.1 + Math.random() * 180, 240, 920);
-                    const alpha = 0.74 + Math.random() * 0.14;
+                    const dur = SimCursor._clamp(230 + dist * 2.0 + Math.random() * 170, 260, 900);
+                    const alpha = 0.88 + Math.random() * 0.14;
                     let t0 = null, prevTs = null;
 
                     const step = (now) => {
@@ -2025,8 +2031,8 @@
                         const w = Math.pow(u, alpha);
                         const s = w * w * w * (10 + w * (-15 + 6 * w));
                         const omt = 1 - s;
-                        const ou = SimCursor._stepOU(dt, 0.42 * perf.tremorGain, 58);
-                        const slow = perf.dualTremor ? SimCursor._stepSlowOU(dt, 0.35, 250) : { x: 0, y: 0 };
+                        const ou = SimCursor._stepOU(dt, 0.14 * perf.tremorGain * tremM, 75);
+                        const slow = perf.dualTremor ? SimCursor._stepSlowOU(dt, 0.08 * tremM, 300) : { x: 0, y: 0 };
                         const env = u < 0.96 ? Math.sin(Math.PI * u) : 0;
                         const x = omt * omt * cur.x + 2 * omt * s * cx + s * s * target.x + (ou.x + slow.x) * env;
                         const y = omt * omt * cur.y + 2 * omt * s * cy + s * s * target.y + (ou.y + slow.y) * env;
@@ -2098,10 +2104,13 @@
                     return;
                 }
                 const isOverPiece = !SimCursor.dragging && !el.classList.contains("marking") && SimCursor.isPointOverPiece(x, y);
-                el.classList.toggle("hover-piece", isOverPiece);
+                if (el.classList.contains("hover-piece") !== isOverPiece) {
+                    el.classList.toggle("hover-piece", isOverPiece);
+                }
                 if (typeof MouseMods !== "undefined") MouseMods.applyStyle();
-                el.style.display = eff.mmShape === "hidden" ? "none" : "block";
-                el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+                const wantDisp = eff.mmShape === "hidden" ? "none" : "block";
+                if (el.style.display !== wantDisp) el.style.display = wantDisp;
+                el.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0)`;
                 const now = performance.now();
                 if (isSimulated) {
                     const perf = SimCursor.getPerfProfile();
@@ -2139,7 +2148,7 @@
                     prevTs = now;
                     const u = SimCursor._clamp((now - t0) / dur, 0, 1);
                     const ease = 1 - Math.pow(1 - u, 3.2);
-                    const ou = SimCursor._stepOU(dt, 0.35, 50);
+                    const ou = SimCursor._stepOU(dt, 0.12, 65);
                     const fade = 1 - u;
                     const x = pt.x + (endX - pt.x) * ease + ou.x * fade;
                     const y = pt.y + (endY - pt.y) * ease + ou.y * fade;

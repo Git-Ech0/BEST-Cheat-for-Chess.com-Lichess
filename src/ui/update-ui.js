@@ -169,10 +169,14 @@ function syncAllUI() {
     setVal("selHumanPreset", settings.humanPreset || "master");
     setVal("inpHumanTimeScale", settings.humanTimeScale ?? 1);
     setVal("inpSkillReduction", settings.skillReduction ?? 50);
-    if (g("lblSkillReduction")) {
+    if (g("lblSkillReduction") || g("lblSkillReductionDesc")) {
         const sr = getSkillReductionProfile(settings.skillReduction);
         const trLbl = t(sr.tierKey);
-        g("lblSkillReduction").textContent = `${(trLbl && trLbl !== sr.tierKey) ? trLbl : sr.label} (${sr.level}%)`;
+        if (g("lblSkillReduction")) g("lblSkillReduction").textContent = `${(trLbl && trLbl !== sr.tierKey) ? trLbl : sr.label} (${sr.level}%)`;
+        if (g("lblSkillReductionDesc")) {
+            const dKey = sr.level <= 0 ? "srDescOff" : (sr.level < 50 ? "srDescLow" : (sr.level === 50 ? "srDescDefault" : (sr.level < 80 ? "srDescHigh" : (sr.level < 100 ? "srDescVeryHigh" : "srDescMax"))));
+            g("lblSkillReductionDesc").textContent = t(dKey);
+        }
     }
     setChk("chkScrambleMode", settings.scrambleMode);
     setVal("inpScrambleSec", settings.scrambleThresholdSec ?? 13);
@@ -192,6 +196,7 @@ function syncAllUI() {
     if (g("lblFocusTol")) g("lblFocusTol").textContent = settings.focusTolerance ?? 35;
     setChk("chkAutoSkill", settings.autoSkill);
     setVal("inpAutoSkillGoal", settings.autoSkillGoalElo ?? 1500);
+    setVal("selAutoSkillTc", settings.autoSkillTc || "auto");
     setChk("chkAutoSkillFatigue", settings.autoSkillFatigue);
     setVal("inpAutoSkillEndurance", settings.autoSkillEndurance ?? 50);
     if (g("lblAutoSkillEndurance")) g("lblAutoSkillEndurance").textContent = `${Math.round(Number(settings.autoSkillEndurance ?? 50))}%`;
@@ -435,11 +440,16 @@ function updateUI() {
                 if (state.ui.lblHumanTimeScale.textContent !== tsTxt) state.ui.lblHumanTimeScale.textContent = tsTxt;
             }
         }
-        if (state.ui.lblSkillReduction) {
+        if (state.ui.lblSkillReduction || state.ui.lblSkillReductionDesc) {
             const sr = getSkillReductionProfile(settings.skillReduction);
             const trLbl = t(sr.tierKey);
             const srTxt = `${(trLbl && trLbl !== sr.tierKey) ? trLbl : sr.label} (${sr.level}%)`;
-            if (state.ui.lblSkillReduction.textContent !== srTxt) state.ui.lblSkillReduction.textContent = srTxt;
+            if (state.ui.lblSkillReduction && state.ui.lblSkillReduction.textContent !== srTxt) state.ui.lblSkillReduction.textContent = srTxt;
+            if (state.ui.lblSkillReductionDesc) {
+                const dKey = sr.level <= 0 ? "srDescOff" : (sr.level < 50 ? "srDescLow" : (sr.level === 50 ? "srDescDefault" : (sr.level < 80 ? "srDescHigh" : (sr.level < 100 ? "srDescVeryHigh" : "srDescMax"))));
+                const dTxt = t(dKey);
+                if (state.ui.lblSkillReductionDesc.textContent !== dTxt) state.ui.lblSkillReductionDesc.textContent = dTxt;
+            }
         }
         syncFoldBtn("scramble", Boolean(settings.scrambleMode));
         setDisp(state.ui.rowScrambleOpts, (settings.scrambleMode && !isFolded("scramble")) ? "flex" : "none");

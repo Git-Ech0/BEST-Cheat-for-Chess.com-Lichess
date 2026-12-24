@@ -134,14 +134,14 @@ function playCgDomClickMove(move, curved = false, onFinished = null) {
             ? Math.min(22, Math.max(8, preDist / 16.0))
             : (isScr
                 ? Math.min(42, Math.max(10, preDist / 7.0)) * scrSpeedJit
-                : Math.max(46, preDist / 1.85, fitts(preDist, 52, 42)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14))));
+                : Math.max(135, preDist / 1.15, fitts(preDist, 105, 68)) * Math.max(0.84, Math.min(1.22, SimCursor._logNorm(1.0, 0.12))));
         const dragMs = isFs
             ? Math.min(26, Math.max(10, dragDist / 15.0))
             : (isScr
                 ? Math.min(48, Math.max(12, dragDist / 6.5)) * scrSpeedJit
-                : Math.max(56, dragDist / 1.75, fitts(dragDist, 60, 48)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14))));
-        const dwellMs = isFs ? 1 : Math.round((isScr ? (2 + Math.random() * 3) : Math.min(72, Math.max(15, SimCursor._logNorm(29, 0.38)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
-        const relMs = isFs ? 1 : (isScr ? Math.round(2 + Math.random() * 2) : Math.round(Math.min(62, Math.max(12, SimCursor._logNorm(24, 0.40)))));
+                : Math.max(155, dragDist / 1.05, fitts(dragDist, 118, 76)) * Math.max(0.84, Math.min(1.22, SimCursor._logNorm(1.0, 0.12))));
+        const dwellMs = isFs ? 1 : Math.round((isScr ? (2 + Math.random() * 3) : Math.min(78, Math.max(24, SimCursor._logNorm(42, 0.32)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
+        const relMs = isFs ? 1 : (isScr ? Math.round(2 + Math.random() * 2) : Math.round(Math.min(64, Math.max(18, SimCursor._logNorm(32, 0.32)))));
         const useClickClick = false;
         const pressSlip = (pt) => ({
             x: pt.x + (0.4 + Math.random() * 1.4) * SimCursor._handSide,
@@ -523,14 +523,14 @@ function playMove(move, isManual = false) {
                         ? Math.min(22, Math.max(8, preDist / 16.0))
                         : (isScr
                             ? Math.min(42, Math.max(10, preDist / 7.0)) * scrSpeedJit
-                            : Math.max(46, preDist / 1.85, fitts(preDist, 52, 42)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14))));
+                            : Math.max(135, preDist / 1.15, fitts(preDist, 105, 68)) * Math.max(0.84, Math.min(1.22, SimCursor._logNorm(1.0, 0.12))));
                     const dragMs = isFullSendCc
                         ? Math.min(26, Math.max(10, dragDist / 15.0))
                         : (isScr
                             ? Math.min(48, Math.max(12, dragDist / 6.5)) * scrSpeedJit
-                            : Math.max(56, dragDist / 1.75, fitts(dragDist, 60, 48)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14))));
-                    const dwellMs = isFullSendCc ? 1 : Math.round((isScr ? (2 + Math.random() * 3) : Math.min(72, Math.max(15, SimCursor._logNorm(29, 0.38)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
-                    const relMs = isFullSendCc ? 1 : (isScr ? Math.round(2 + Math.random() * 2) : Math.round(Math.min(62, Math.max(12, SimCursor._logNorm(24, 0.40)))));
+                            : Math.max(155, dragDist / 1.05, fitts(dragDist, 118, 76)) * Math.max(0.84, Math.min(1.22, SimCursor._logNorm(1.0, 0.12))));
+                    const dwellMs = isFullSendCc ? 1 : Math.round((isScr ? (2 + Math.random() * 3) : Math.min(78, Math.max(24, SimCursor._logNorm(42, 0.32)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
+                    const relMs = isFullSendCc ? 1 : (isScr ? Math.round(2 + Math.random() * 2) : Math.round(Math.min(64, Math.max(18, SimCursor._logNorm(32, 0.32)))));
                     const promoUciCc = from + to + (payload.promotion || "");
                     let ccPressed = false;
                     let ccMoveDone = false;
@@ -604,14 +604,30 @@ function playMove(move, isManual = false) {
                 }
             }
             const promoUci = from + to + (payload.promotion || "");
+            let movedOk = false;
             try {
-                game.move(payload);
+                const res = game.move(payload);
+                movedOk = res !== false && res !== null;
                 if (payload.promotion) watchCcPromoChoice(promoUci);
             } catch (_) {
+                movedOk = false;
+            }
+            if (!movedOk) {
+                try {
+                    const minimal = { from, to, animate: false };
+                    if (payload.promotion) minimal.promotion = payload.promotion;
+                    const res2 = game.move(minimal);
+                    movedOk = res2 !== false && res2 !== null;
+                    if (payload.promotion) watchCcPromoChoice(promoUci);
+                } catch (_) {
+                    movedOk = false;
+                }
+            }
+            if (!movedOk) {
                 if (!playCcDomClickMove(promoUci)) state.lastSanitizedBoardFEN = "";
             }
-            if (!isStartPosFen(preFen)) {
-                // Retry via unthrottled mainLoop/tickWorker so background-tab setTimeout throttling never drops fallback.
+            if (preFen) {
+                // Retry via unthrottled mainLoop/tickWorker (including move 1 on vs-bots) so silent move drops never stall.
                 state._ccMovePending = { uci: promoUci, preFen, at: performance.now() };
             }
             return;

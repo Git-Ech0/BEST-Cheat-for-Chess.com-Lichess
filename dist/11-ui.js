@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.8.0 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v18.9.0 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -495,19 +495,49 @@
 }
 
 .seg-control {
-    display: flex; background: rgba(0,0,0,0.3);
-    border: 1px solid var(--bot-b); border-radius: 8px;
-    padding: 2px; gap: 2px;
+    display: flex;
+    align-items: stretch;
+    background: var(--bot-seg-bg, rgba(0,0,0,0.3));
+    border: 1px solid var(--bot-b);
+    border-radius: 8px;
+    padding: 2px;
+    gap: 2px;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
 }
 .seg-btn {
-    flex: 1; background: transparent; border: none;
-    color: #8b949e; font-size: 11.5px; font-weight: 600;
-    padding: 5px 0; border-radius: 6px; cursor: pointer;
+    flex: 1 1 0;
+    min-width: 0;
+    height: auto;
+    min-height: 24px;
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--bot-t-sec, #8b949e);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.2;
+    padding: 4px 7px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     transition: all 0.15s ease;
 }
+.seg-btn:hover:not(.active) {
+    color: var(--bot-t);
+    background: rgba(255,255,255,0.05);
+    filter: none;
+}
 .seg-btn.active {
-    background: rgba(255,255,255,0.1); color: #fff;
-    box-shadow: 0 1px 4px rgba(0,0,0,0.4);
+    background: var(--bot-seg-active, rgba(255,255,255,0.12));
+    color: var(--bot-seg-active-t, #fff);
+    border-color: rgba(255,255,255,0.08);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.08);
 }
 
 .sect {
@@ -532,11 +562,13 @@
     align-items: center;
     gap: 8px;
     min-height: var(--bot-row-h, 28px);
+    min-width: 0;
 }
 .row label {
     font-size: 12px;
     color: var(--bot-t);
     opacity: 0.92;
+    min-width: 0;
 }
 
 input, select, textarea {
@@ -827,15 +859,19 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     padding: 10px 12px;
     display: flex;
     flex-direction: column;
-    gap: 7px;
+    gap: 8px;
     min-width: 0;
     overflow: hidden;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.035);
+}
+.vis-card .row {
+    flex-wrap: wrap;
+    gap: 5px 8px;
 }
 .vis-card .row > label {
     min-width: 0;
     flex: 1 1 auto;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 .vis-card .row > input,
 .vis-card .row > select,
@@ -843,6 +879,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 .vis-card .row > .slider-group {
     min-width: 0;
     max-width: 100%;
+}
+.vis-card .row > .seg-control {
+    flex: 0 1 auto;
 }
 .vis-card-title {
     display: flex;
@@ -873,7 +912,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     flex-shrink: 0;
 }
 .vis-swatch svg { width: 11px; height: 11px; display: block; }
-.seg-compact .seg-btn { font-size: 10.5px; padding: 4px 6px; }
+.seg-compact .seg-btn { font-size: 10.5px; min-height: 22px; padding: 3px 8px; flex: 1 0 auto; }
 #advUiModal { width: min(440px, calc(100vw - 16px)); }
 #musicModal { width: min(456px, calc(100vw - 16px)); }
 #studioModal { width: min(540px, calc(100vw - 16px)); max-height: 90vh; max-height: 90dvh; }
@@ -2795,8 +2834,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <span class="switch-pill"></span>
                         </label>
                     </div>
-                    <div id="rowAutoSkillOpts" style="display:${(settings.autoSkill && !folded("autoSkill")) ? "flex" : "none"}; flex-direction:column; gap:4px; padding:5px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
-                        <div id="lblAutoSkillMode" style="font-size:10.5px; color:#58a6ff; font-weight:600;"></div>
+                    <div id="rowAutoSkillOpts" style="display:${(settings.autoSkill && !folded("autoSkill")) ? "flex" : "none"}; flex-direction:column; gap:5px; padding:6px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                        <div id="lblAutoSkillMode" style="font-size:10px; color:#58a6ff; font-weight:600; line-height:1.25;"></div>
                         <div class="row" style="gap:5px;">
                             <span style="font-size:10.5px; color:var(--bot-t-sec); white-space:nowrap;">Goal Elo</span>
                             <div style="display:flex; align-items:center; gap:4px;">
@@ -2804,17 +2843,36 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                 <button type="button" id="btnAutoSkillPreset" class="btn-action-secondary" style="height:22px; padding:0 8px; font-size:10px; white-space:nowrap;">Auto-Set</button>
                             </div>
                         </div>
+                        <div class="row" style="gap:5px;">
+                            <span style="font-size:10.5px; color:var(--bot-t-sec); white-space:nowrap;" data-i18n="autoSkillTcLbl">Time Control</span>
+                            <select id="selAutoSkillTc" style="width:128px; height:22px; font-size:10.5px; padding:0 4px;">
+                                <option value="auto" ${(settings.autoSkillTc||"auto")==="auto"?"selected":""}>Auto (Detect)</option>
+                                <option value="bullet_1_0" ${settings.autoSkillTc==="bullet_1_0"?"selected":""}>1+0 Bullet</option>
+                                <option value="bullet_2_1" ${settings.autoSkillTc==="bullet_2_1"?"selected":""}>2+1 Bullet</option>
+                                <option value="blitz_3_0" ${settings.autoSkillTc==="blitz_3_0"?"selected":""}>3+0 Blitz</option>
+                                <option value="blitz_3_2" ${settings.autoSkillTc==="blitz_3_2"?"selected":""}>3+2 Blitz</option>
+                                <option value="blitz_5_0" ${settings.autoSkillTc==="blitz_5_0"?"selected":""}>5+0 Blitz</option>
+                                <option value="blitz_5_3" ${settings.autoSkillTc==="blitz_5_3"?"selected":""}>5+3 Blitz</option>
+                                <option value="rapid_10_0" ${settings.autoSkillTc==="rapid_10_0"?"selected":""}>10+0 Rapid</option>
+                                <option value="rapid_15_10" ${settings.autoSkillTc==="rapid_15_10"?"selected":""}>15+10 Rapid</option>
+                                <option value="classical_30_0" ${settings.autoSkillTc==="classical_30_0"?"selected":""}>30+0 Classical</option>
+                                <option value="untimed" ${settings.autoSkillTc==="untimed"?"selected":""}>Untimed / Bots</option>
+                            </select>
+                        </div>
                         <div id="lblAutoSkillGoalNote" style="display:none; font-size:9.5px; color:var(--bot-t-sec); font-family:monospace; text-align:right; line-height:1.25;"></div>
-                        <div class="autoskill-nums-row">
-                            <div style="display:flex; align-items:center; gap:4px;">
-                                <span style="font-size:10.5px; color:var(--bot-t-sec);" data-i18n="autoSkillAvg">Average</span>
-                                <input type="number" id="inpAutoSkillAvg" min="600" max="3190" step="10" value="${settings.autoSkillAvg}" style="width:52px; height:22px; padding:1px 3px; font-size:11px;">
-                            </div>
-                            <div style="display:flex; align-items:center; gap:3px;">
-                                <input type="number" id="inpAutoSkillMin" min="600" max="3190" step="10" value="${settings.autoSkillMin}" style="width:50px; height:22px; padding:1px 3px; font-size:11px;">
-                                <span style="color:var(--bot-t-sec); font-size:10px;">–</span>
-                                <input type="number" id="inpAutoSkillMax" min="600" max="3190" step="10" value="${settings.autoSkillMax}" style="width:50px; height:22px; padding:1px 3px; font-size:11px;">
-                            </div>
+                        <div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:4px;">
+                            <label style="display:flex; flex-direction:column; gap:1px; font-size:9.5px; color:var(--bot-t-sec);">
+                                <span>Min (Winning)</span>
+                                <input type="number" id="inpAutoSkillMin" min="600" max="3190" step="10" value="${settings.autoSkillMin}" style="width:100%; height:22px; padding:1px 3px; font-size:11px; box-sizing:border-box;">
+                            </label>
+                            <label style="display:flex; flex-direction:column; gap:1px; font-size:9.5px; color:var(--bot-t-sec);">
+                                <span data-i18n="autoSkillAvg">Avg (Equal)</span>
+                                <input type="number" id="inpAutoSkillAvg" min="600" max="3190" step="10" value="${settings.autoSkillAvg}" style="width:100%; height:22px; padding:1px 3px; font-size:11px; box-sizing:border-box;">
+                            </label>
+                            <label style="display:flex; flex-direction:column; gap:1px; font-size:9.5px; color:var(--bot-t-sec);">
+                                <span>Max (Losing)</span>
+                                <input type="number" id="inpAutoSkillMax" min="600" max="3190" step="10" value="${settings.autoSkillMax}" style="width:100%; height:22px; padding:1px 3px; font-size:11px; box-sizing:border-box;">
+                            </label>
                         </div>
                         <div style="display:flex; align-items:center; gap:7px;">
                             <span style="font-size:10.5px; color:var(--bot-t-sec); flex-shrink:0;" data-i18n="autoSkillRange">Range</span>
@@ -2974,11 +3032,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         </label>
                         <div class="row" data-i18n-title="pzSpeed">
                             <label data-i18n="puzzleSpeed">Speed</label>
-                            <div class="seg-control" id="segPzSpeed" style="width:178px;">
-                                <button type="button" class="seg-btn ${settings.pzSpeed==="instant"?"active":""}" data-pzspd="instant" data-i18n="spdInstant" style="font-size:10.5px;">Instant</button>
-                                <button type="button" class="seg-btn ${settings.pzSpeed==="fast"?"active":""}" data-pzspd="fast" data-i18n="spdFast" style="font-size:10.5px;">Fast</button>
-                                <button type="button" class="seg-btn ${settings.pzSpeed==="medium"?"active":""}" data-pzspd="medium" data-i18n="spdMedium" style="font-size:10.5px;">Medium</button>
-                                <button type="button" class="seg-btn ${settings.pzSpeed==="slow"?"active":""}" data-pzspd="slow" data-i18n="spdSlow" style="font-size:10.5px;">Slow</button>
+                            <div class="seg-control seg-compact" id="segPzSpeed" style="flex:0 1 214px;">
+                                <button type="button" class="seg-btn ${settings.pzSpeed==="instant"?"active":""}" data-pzspd="instant" data-i18n="spdInstant">Instant</button>
+                                <button type="button" class="seg-btn ${settings.pzSpeed==="fast"?"active":""}" data-pzspd="fast" data-i18n="spdFast">Fast</button>
+                                <button type="button" class="seg-btn ${settings.pzSpeed==="medium"?"active":""}" data-pzspd="medium" data-i18n="spdMedium">Medium</button>
+                                <button type="button" class="seg-btn ${settings.pzSpeed==="slow"?"active":""}" data-pzspd="slow" data-i18n="spdSlow">Slow</button>
                             </div>
                         </div>
                         <label class="switch-row" id="rowPzBarelyBeat" style="display:${isMultiplayerPuzzlePage() ? "flex" : "none"};" data-i18n-title="barelyBeat">
@@ -3161,22 +3219,23 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             </div>
                             <div class="row" data-i18n-title="scramblePremove" title="Smart checks top plausible replies before premoving; Full Send premoves almost every move under Scramble to avoid flagging.">
                                 <label data-i18n="scramblePremoveLbl" style="color:var(--bot-t-sec); font-size:11.5px;">Scramble Premove</label>
-                                <div class="seg-control seg-compact" id="segScramblePm" style="width:144px;">
-                                    <button type="button" class="seg-btn ${(settings.scramblePremoveMode||"smart")!=="fullsend"?"active":""}" data-scrpm="smart" data-i18n="scrPmSmart" style="font-size:10px;">Smart</button>
-                                    <button type="button" class="seg-btn ${settings.scramblePremoveMode==="fullsend"?"active":""}" data-scrpm="fullsend" data-i18n="scrPmFullSend" style="font-size:10px;">Full Send</button>
+                                <div class="seg-control seg-compact" id="segScramblePm">
+                                    <button type="button" class="seg-btn ${(settings.scramblePremoveMode||"smart")!=="fullsend"?"active":""}" data-scrpm="smart" data-i18n="scrPmSmart">Smart</button>
+                                    <button type="button" class="seg-btn ${settings.scramblePremoveMode==="fullsend"?"active":""}" data-scrpm="fullsend" data-i18n="scrPmFullSend">Full Send</button>
                                 </div>
                             </div>
                         </div>
                         <div id="rowSkillReduction" class="game-only-ctrl" style="display:flex; flex-direction:column; gap:3px; padding:5px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);" data-i18n-title="skillReduction">
                             <div class="row">
                                 <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="skillReduction">Skill Reduction</label>
-                                <span id="lblSkillReduction" style="font-size:10.5px; color:#58a6ff; font-family:monospace; font-weight:600;">Normal (${settings.skillReduction ?? 50}%)</span>
+                                <span id="lblSkillReduction" style="font-size:10.5px; color:#58a6ff; font-family:monospace; font-weight:600;">Default (${settings.skillReduction ?? 50}%)</span>
                             </div>
+                            <div id="lblSkillReductionDesc" style="font-size:9.5px; color:var(--bot-t-sec); line-height:1.25;">Balanced default mistake rate</div>
                             <input type="range" id="inpSkillReduction" min="0" max="100" step="5" value="${settings.skillReduction ?? 50}">
                             <div style="display:flex; justify-content:space-between; font-size:9.5px; color:var(--bot-t-sub); font-family:monospace;">
                                 <span data-i18n="srScaleLow">0% Pure</span>
-                                <span data-i18n="srScaleMid">50% Normal</span>
-                                <span data-i18n="srScaleHigh">100% Extreme</span>
+                                <span data-i18n="srScaleMid">50% Default</span>
+                                <span data-i18n="srScaleHigh">100% Weakest</span>
                             </div>
                         </div>
                         <div id="delayDisplay" style="font-size:11px; color:#58a6ff; font-family:monospace; text-align:right;">${t("nextDelayNA")}</div>
@@ -3222,10 +3281,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <div id="rowRematchOpts" style="display:${settings.autoRematch ? "flex" : "none"}; flex-direction:column; gap:5px; padding-top:2px; border-top:1px solid var(--bot-b);">
                                 <div class="row" data-i18n-title="rematchMode">
                                     <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="rematchMode">Rematch</label>
-                                    <div class="seg-control seg-compact" id="segRematchMode" style="width:154px;">
-                                        <button type="button" class="seg-btn ${(settings.autoRematchMode||"accept")==="accept"?"active":""}" data-rmmode="accept" data-i18n="rmAccept" style="font-size:10px;">Accept</button>
-                                        <button type="button" class="seg-btn ${settings.autoRematchMode==="request"?"active":""}" data-rmmode="request" data-i18n="rmRequest" style="font-size:10px;">Request</button>
-                                        <button type="button" class="seg-btn ${settings.autoRematchMode==="both"?"active":""}" data-rmmode="both" data-i18n="rmBoth" style="font-size:10px;">Both</button>
+                                    <div class="seg-control seg-compact" id="segRematchMode">
+                                        <button type="button" class="seg-btn ${(settings.autoRematchMode||"accept")==="accept"?"active":""}" data-rmmode="accept" data-i18n="rmAccept">Accept</button>
+                                        <button type="button" class="seg-btn ${settings.autoRematchMode==="request"?"active":""}" data-rmmode="request" data-i18n="rmRequest">Request</button>
+                                        <button type="button" class="seg-btn ${settings.autoRematchMode==="both"?"active":""}" data-rmmode="both" data-i18n="rmBoth">Both</button>
                                     </div>
                                 </div>
                                 <div class="row" data-i18n-title="rematchDelay">
@@ -4034,9 +4093,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         <div class="vis-card-title"><span data-i18n="tacticalOverlays">Tactical Overlays</span></div>
                         <div class="row" data-i18n-title="defSide">
                             <label data-i18n="defenseSide">Highlight Side</label>
-                            <div class="seg-control seg-compact" id="segDefSide" style="width:176px;">
-                                <button type="button" class="seg-btn ${(settings.pieceDefenseSide||"you")==="you"?"active":""}" data-defside="you" data-i18n="sideYou">You</button>
-                                <button type="button" class="seg-btn ${settings.pieceDefenseSide==="opp"?"active":""}" data-defside="opp" data-i18n="sideOpp">Opponent</button>
+                            <div class="seg-control seg-compact" id="segDefSide">
+                                <button type="button" class="seg-btn ${(settings.pieceDefenseSide||"you")==="you"?"active":""}" data-defside="you" data-i18n="sideYouShort">You</button>
+                                <button type="button" class="seg-btn ${settings.pieceDefenseSide==="opp"?"active":""}" data-defside="opp" data-i18n="sideOppShort">Opp</button>
                                 <button type="button" class="seg-btn ${settings.pieceDefenseSide==="both"?"active":""}" data-defside="both" data-i18n="sideBothShort">Both</button>
                             </div>
                         </div>
@@ -4066,7 +4125,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         </label>
                         <div class="row" id="rowPinScope" style="display:${settings.showPinOverlays ? "flex" : "none"};" data-i18n-title="pinScope">
                             <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="pinScopeLbl">Pin Scope</label>
-                            <div class="seg-control seg-compact" id="segPinScope" style="width:152px;">
+                            <div class="seg-control seg-compact" id="segPinScope">
                                 <button type="button" class="seg-btn ${(settings.pinScope||"all")==="all"?"active":""}" data-pinscope="all" data-i18n="pinAll">All Pins</button>
                                 <button type="button" class="seg-btn ${settings.pinScope==="king"?"active":""}" data-pinscope="king" data-i18n="pinKingOnly">King Only</button>
                             </div>
@@ -4077,10 +4136,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         <div class="vis-card-title"><span data-i18n="mainPanel">Main Panel</span></div>
                         <div class="row" id="rowPanelLayout" data-i18n-title="panelLayout">
                             <label data-i18n="panelFormat">Panel Format</label>
-                            <div class="seg-control" id="segPanelLayout" style="width:186px;">
-                                <button type="button" class="seg-btn ${initLayout==="single"?"active":""}" data-layout="single" data-i18n="fmtSingle" style="font-size:10px;">Single col</button>
-                                <button type="button" class="seg-btn ${initLayout==="double"?"active":""}" data-layout="double" data-i18n="fmtDouble" style="font-size:10px;">Double col</button>
-                                <button type="button" class="seg-btn ${initLayout==="tabs"?"active":""}" data-layout="tabs" data-i18n="fmtTabs" style="font-size:10px;">Two tab</button>
+                            <div class="seg-control seg-compact" id="segPanelLayout" style="flex:0 1 206px;">
+                                <button type="button" class="seg-btn ${initLayout==="single"?"active":""}" data-layout="single" data-i18n="fmtSingle">Single col</button>
+                                <button type="button" class="seg-btn ${initLayout==="double"?"active":""}" data-layout="double" data-i18n="fmtDouble">Double col</button>
+                                <button type="button" class="seg-btn ${initLayout==="tabs"?"active":""}" data-layout="tabs" data-i18n="fmtTabs">Two tab</button>
                             </div>
                         </div>
                         <label class="switch-row" data-i18n-title="compactMode">
@@ -5216,6 +5275,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 lblAutoSkillMode: shadow.getElementById("lblAutoSkillMode"),
                 lblAutoSkillLive: shadow.getElementById("lblAutoSkillLive"),
                 inpAutoSkillGoal: shadow.getElementById("inpAutoSkillGoal"),
+                selAutoSkillTc: shadow.getElementById("selAutoSkillTc"),
                 btnAutoSkillPreset: shadow.getElementById("btnAutoSkillPreset"),
                 lblAutoSkillGoalNote: shadow.getElementById("lblAutoSkillGoalNote"),
                 inpAutoSkillAvg: shadow.getElementById("inpAutoSkillAvg"),
@@ -5300,6 +5360,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 rowSkillReduction: shadow.getElementById("rowSkillReduction"),
                 inpSkillReduction: shadow.getElementById("inpSkillReduction"),
                 lblSkillReduction: shadow.getElementById("lblSkillReduction"),
+                lblSkillReductionDesc: shadow.getElementById("lblSkillReductionDesc"),
                 chkScrambleMode: shadow.getElementById("chkScrambleMode"),
                 rowScrambleOpts: shadow.getElementById("rowScrambleOpts"),
                 inpScrambleSec: shadow.getElementById("inpScrambleSec"),
@@ -10213,13 +10274,24 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state.ui.inpHumanTimeScale.addEventListener("change", (e) => applyTimeScale(e.target.value));
             }
             if (state.ui.inpSkillReduction) {
+                const describeSr = (lvl) => {
+                    if (lvl <= 0) return t("srDescOff");
+                    if (lvl < 50) return t("srDescLow");
+                    if (lvl === 50) return t("srDescDefault");
+                    if (lvl < 80) return t("srDescHigh");
+                    if (lvl < 100) return t("srDescVeryHigh");
+                    return t("srDescMax");
+                };
                 const applySr = (raw) => {
                     const v = Math.min(100, Math.max(0, Math.round(Number(raw))));
                     saveSetting("skillReduction", Number.isFinite(v) ? v : 50);
+                    const sr = getSkillReductionProfile(settings.skillReduction);
                     if (state.ui.lblSkillReduction) {
-                        const sr = getSkillReductionProfile(settings.skillReduction);
                         const trLbl = t(sr.tierKey);
                         state.ui.lblSkillReduction.textContent = `${(trLbl && trLbl !== sr.tierKey) ? trLbl : sr.label} (${sr.level}%)`;
+                    }
+                    if (state.ui.lblSkillReductionDesc) {
+                        state.ui.lblSkillReductionDesc.textContent = describeSr(sr.level);
                     }
                 };
                 state.ui.inpSkillReduction.addEventListener("input", (e) => applySr(e.target.value));
@@ -10404,6 +10476,25 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state.ui.inpAutoSkillEndurance.addEventListener("input", (e) => applyEndurance(e.target.value));
                 state.ui.inpAutoSkillEndurance.addEventListener("change", (e) => applyEndurance(e.target.value));
             }
+            const applyGoalPresetNow = () => {
+                const goalRaw = parseInt(state.ui.inpAutoSkillGoal?.value, 10);
+                const goal = Math.min(3000, Math.max(600, Number.isNaN(goalRaw) ? (settings.autoSkillGoalElo || 1500) : goalRaw));
+                saveSetting("autoSkillGoalElo", goal);
+                if (state.ui.inpAutoSkillGoal) state.ui.inpAutoSkillGoal.value = goal;
+                const tcKey = state.ui.selAutoSkillTc?.value || settings.autoSkillTc || "auto";
+                saveSetting("autoSkillTc", tcKey);
+                const res = computeGoalRatingAutoSkillPreset(goal, { tcKey });
+                settings.autoSkillMin = res.minE;
+                settings.autoSkillAvg = res.avgE;
+                settings.autoSkillMax = res.maxE;
+                state._smoothedMaiaAutoElo = null;
+                if (state.ui.lblAutoSkillGoalNote) {
+                    state.ui.lblAutoSkillGoalNote.style.display = "block";
+                    state.ui.lblAutoSkillGoalNote.textContent = res.summary;
+                }
+                renderAutoSkillSlider(true);
+                saveAutoSkillVals();
+            };
             if (state.ui.inpAutoSkillGoal) {
                 state.ui.inpAutoSkillGoal.onchange = (e) => {
                     const g = Math.min(3000, Math.max(600, Math.round(parseInt(e.target.value, 10) || 1500)));
@@ -10411,24 +10502,15 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     saveSetting("autoSkillGoalElo", g);
                 };
             }
-            if (state.ui.btnAutoSkillPreset) {
-                state.ui.btnAutoSkillPreset.onclick = () => {
-                    const goalRaw = parseInt(state.ui.inpAutoSkillGoal?.value, 10);
-                    const goal = Math.min(3000, Math.max(600, Number.isNaN(goalRaw) ? (settings.autoSkillGoalElo || 1500) : goalRaw));
-                    saveSetting("autoSkillGoalElo", goal);
-                    if (state.ui.inpAutoSkillGoal) state.ui.inpAutoSkillGoal.value = goal;
-                    const res = computeGoalRatingAutoSkillPreset(goal);
-                    settings.autoSkillMin = res.minE;
-                    settings.autoSkillAvg = res.avgE;
-                    settings.autoSkillMax = res.maxE;
-                    state._smoothedMaiaAutoElo = null;
-                    if (state.ui.lblAutoSkillGoalNote) {
-                        state.ui.lblAutoSkillGoalNote.style.display = "block";
-                        state.ui.lblAutoSkillGoalNote.textContent = res.summary;
-                    }
-                    renderAutoSkillSlider(true);
-                    saveAutoSkillVals();
+            if (state.ui.selAutoSkillTc) {
+                state.ui.selAutoSkillTc.onchange = (e) => {
+                    const tcVal = e.target.value || "auto";
+                    saveSetting("autoSkillTc", tcVal);
+                    if (settings.autoSkill) applyGoalPresetNow();
                 };
+            }
+            if (state.ui.btnAutoSkillPreset) {
+                state.ui.btnAutoSkillPreset.onclick = applyGoalPresetNow;
             }
             if (state.ui.inpAutoSkillAvg) {
                 state.ui.inpAutoSkillAvg.onchange = (e) => {
@@ -11518,10 +11600,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setVal("selHumanPreset", settings.humanPreset || "master");
             setVal("inpHumanTimeScale", settings.humanTimeScale ?? 1);
             setVal("inpSkillReduction", settings.skillReduction ?? 50);
-            if (g("lblSkillReduction")) {
+            if (g("lblSkillReduction") || g("lblSkillReductionDesc")) {
                 const sr = getSkillReductionProfile(settings.skillReduction);
                 const trLbl = t(sr.tierKey);
-                g("lblSkillReduction").textContent = `${(trLbl && trLbl !== sr.tierKey) ? trLbl : sr.label} (${sr.level}%)`;
+                if (g("lblSkillReduction")) g("lblSkillReduction").textContent = `${(trLbl && trLbl !== sr.tierKey) ? trLbl : sr.label} (${sr.level}%)`;
+                if (g("lblSkillReductionDesc")) {
+                    const dKey = sr.level <= 0 ? "srDescOff" : (sr.level < 50 ? "srDescLow" : (sr.level === 50 ? "srDescDefault" : (sr.level < 80 ? "srDescHigh" : (sr.level < 100 ? "srDescVeryHigh" : "srDescMax"))));
+                    g("lblSkillReductionDesc").textContent = t(dKey);
+                }
             }
             setChk("chkScrambleMode", settings.scrambleMode);
             setVal("inpScrambleSec", settings.scrambleThresholdSec ?? 13);
@@ -11541,6 +11627,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (g("lblFocusTol")) g("lblFocusTol").textContent = settings.focusTolerance ?? 35;
             setChk("chkAutoSkill", settings.autoSkill);
             setVal("inpAutoSkillGoal", settings.autoSkillGoalElo ?? 1500);
+            setVal("selAutoSkillTc", settings.autoSkillTc || "auto");
             setChk("chkAutoSkillFatigue", settings.autoSkillFatigue);
             setVal("inpAutoSkillEndurance", settings.autoSkillEndurance ?? 50);
             if (g("lblAutoSkillEndurance")) g("lblAutoSkillEndurance").textContent = `${Math.round(Number(settings.autoSkillEndurance ?? 50))}%`;
@@ -11784,11 +11871,16 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         if (state.ui.lblHumanTimeScale.textContent !== tsTxt) state.ui.lblHumanTimeScale.textContent = tsTxt;
                     }
                 }
-                if (state.ui.lblSkillReduction) {
+                if (state.ui.lblSkillReduction || state.ui.lblSkillReductionDesc) {
                     const sr = getSkillReductionProfile(settings.skillReduction);
                     const trLbl = t(sr.tierKey);
                     const srTxt = `${(trLbl && trLbl !== sr.tierKey) ? trLbl : sr.label} (${sr.level}%)`;
-                    if (state.ui.lblSkillReduction.textContent !== srTxt) state.ui.lblSkillReduction.textContent = srTxt;
+                    if (state.ui.lblSkillReduction && state.ui.lblSkillReduction.textContent !== srTxt) state.ui.lblSkillReduction.textContent = srTxt;
+                    if (state.ui.lblSkillReductionDesc) {
+                        const dKey = sr.level <= 0 ? "srDescOff" : (sr.level < 50 ? "srDescLow" : (sr.level === 50 ? "srDescDefault" : (sr.level < 80 ? "srDescHigh" : (sr.level < 100 ? "srDescVeryHigh" : "srDescMax"))));
+                        const dTxt = t(dKey);
+                        if (state.ui.lblSkillReductionDesc.textContent !== dTxt) state.ui.lblSkillReductionDesc.textContent = dTxt;
+                    }
                 }
                 syncFoldBtn("scramble", Boolean(settings.scrambleMode));
                 setDisp(state.ui.rowScrambleOpts, (settings.scrambleMode && !isFolded("scramble")) ? "flex" : "none");

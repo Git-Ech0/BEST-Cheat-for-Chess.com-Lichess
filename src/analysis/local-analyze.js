@@ -61,6 +61,11 @@ function analyzeLocal(fen, depth) {
     }
     if (!state.localEngine || state.engineStatus !== "ready") {
         sfDbg("LOCAL_NOT_READY", { hasEngine: Boolean(state.localEngine), status: state.engineStatus, loading: state.engineLoadingInProgress, standby: Boolean(state._lobbyStandby) });
+        if (isIosDevice() && !state.engineLoadingInProgress && state.engineStatus !== "loading") {
+            // Avoid stalling forever on iOS when Local mode is paused or unloaded — fall back to Cloud automatically.
+            require("./cloud-apis.js").analyzeCloud(fen, Math.min(18, depth), false);
+            return;
+        }
         state.pendingFen = fen;
         state.pendingDepth = depth;
         state.isThinking = false;

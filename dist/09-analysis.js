@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.8.0 — 09-analysis.js
+// BEST Cheat for Chess.com & Lichess v18.9.0 — 09-analysis.js
 // Humanization Gradient, Cloud APIs, Local Analysis & Best-Move Dispatch
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -668,6 +668,82 @@
             return x;
         }
 
+        const AUTO_SKILL_TIME_CONTROLS = {
+            bullet_1_0:     { key: "bullet_1_0",     label: "1+0 (Bullet)",       baseSec: 60,   incSec: 0,  bucket: "bullet" },
+            bullet_2_1:     { key: "bullet_2_1",     label: "2+1 (Bullet)",       baseSec: 120,  incSec: 1,  bucket: "bullet" },
+            blitz_3_0:      { key: "blitz_3_0",      label: "3+0 (Blitz)",        baseSec: 180,  incSec: 0,  bucket: "blitz" },
+            blitz_3_2:      { key: "blitz_3_2",      label: "3+2 (Blitz)",        baseSec: 180,  incSec: 2,  bucket: "blitz" },
+            blitz_5_0:      { key: "blitz_5_0",      label: "5+0 (Blitz)",        baseSec: 300,  incSec: 0,  bucket: "blitz" },
+            blitz_5_3:      { key: "blitz_5_3",      label: "5+3 (Blitz)",        baseSec: 300,  incSec: 3,  bucket: "blitz" },
+            rapid_10_0:     { key: "rapid_10_0",     label: "10+0 (Rapid)",       baseSec: 600,  incSec: 0,  bucket: "rapid" },
+            rapid_15_10:    { key: "rapid_15_10",    label: "15+10 (Rapid)",      baseSec: 900,  incSec: 10, bucket: "rapid" },
+            classical_30_0: { key: "classical_30_0", label: "30+0 (Classical)",   baseSec: 1800, incSec: 0,  bucket: "classical" },
+            untimed:        { key: "untimed",        label: "Untimed / Bots",     baseSec: 1800, incSec: 0,  bucket: "classical" }
+        };
+
+        function detectActiveTimeControlSpec(opts = {}) {
+            const rawKey = String(opts.tcKey || settings.autoSkillTc || "auto");
+            if (rawKey !== "auto" && AUTO_SKILL_TIME_CONTROLS[rawKey]) {
+                const p = AUTO_SKILL_TIME_CONTROLS[rawKey];
+                return { ...p, effSec: p.baseSec + p.incSec * 25, detected: false };
+            }
+            if (opts.tcBucket) {
+                const fallbackMap = {
+                    bullet: AUTO_SKILL_TIME_CONTROLS.bullet_1_0,
+                    blitz: AUTO_SKILL_TIME_CONTROLS.blitz_3_0,
+                    rapid: AUTO_SKILL_TIME_CONTROLS.rapid_10_0,
+                    classical: AUTO_SKILL_TIME_CONTROLS.classical_30_0
+                };
+                const p = fallbackMap[opts.tcBucket] || AUTO_SKILL_TIME_CONTROLS.blitz_3_0;
+                return { ...p, effSec: p.baseSec + p.incSec * 25, detected: true };
+            }
+            let baseSec = null, incSec = 0;
+            try {
+                if (isCgSite()) {
+                    const initClk = require("chess/chessground-adapter.js").getCgInitData()?.data?.clock;
+                    if (initClk && typeof initClk.initial === "number" && initClk.initial > 0) {
+                        baseSec = Math.round(initClk.initial);
+                        incSec = Math.max(0, Math.round(Number(initClk.increment) || 0));
+                    }
+                } else {
+                    const g = require("core/config.js").getActiveGame();
+                    const tc = g?.getTimeControl?.() || g?.timeControl;
+                    if (typeof tc === "string" && /^\d+\s*\+\s*\d+/.test(tc.trim())) {
+                        const [bStr, iStr] = tc.trim().split("+");
+                        const bMin = parseFloat(bStr), iVal = parseFloat(iStr);
+                        if (Number.isFinite(bMin) && bMin > 0) {
+                            baseSec = Math.round(bMin <= 180 ? bMin * 60 : bMin);
+                            incSec = Number.isFinite(iVal) ? Math.max(0, Math.round(iVal)) : 0;
+                        }
+                    } else if (tc && typeof tc === "object") {
+                        const rawBase = tc.baseTime ?? tc.initial ?? tc.timeBase;
+                        const rawInc = tc.increment ?? tc.incrementSeconds ?? tc.inc;
+                        if (typeof rawBase === "number" && rawBase > 0) {
+                            // Normalize ms vs seconds cleanly.
+                            baseSec = Math.round(rawBase >= 10000 ? rawBase / 1000 : rawBase);
+                            incSec = typeof rawInc === "number" ? Math.max(0, Math.round(rawInc >= 1000 ? rawInc / 1000 : rawInc)) : 0;
+                        }
+                    }
+                }
+            } catch (_) {}
+            if (baseSec === null) {
+                const clks = opts.clocks || state.localStartClocks || null;
+                if (clks && (clks.wMs > 0 || clks.bMs > 0)) {
+                    baseSec = Math.round(Math.max(clks.wMs || 0, clks.bMs || 0) / 1000);
+                    incSec = Math.max(0, Math.round((clks.incMs || 0) / 1000));
+                }
+            }
+            if (baseSec === null || !Number.isFinite(baseSec) || baseSec <= 0) {
+                const p = AUTO_SKILL_TIME_CONTROLS.blitz_3_0;
+                return { ...p, key: "auto", effSec: p.baseSec, detected: true };
+            }
+            const effSec = baseSec + incSec * 25;
+            const bucket = effSec < 110 ? "bullet" : (effSec < 360 ? "blitz" : (effSec < 1200 ? "rapid" : "classical"));
+            const minLbl = baseSec >= 60 ? `${Math.round(baseSec / 60)}` : `${baseSec}s`;
+            const tcName = bucket.charAt(0).toUpperCase() + bucket.slice(1);
+            return { key: "auto", label: `${minLbl}+${incSec} (${tcName})`, baseSec, incSec, bucket, effSec, detected: true };
+        }
+
         function computeGoalRatingAutoSkillPreset(goalElo, opts = {}) {
             const goal = Math.min(3000, Math.max(600, Math.round(Number(goalElo) || 1500)));
             const siteKey = opts.siteKey || (isCgSite() ? "lichess" : "chesscom");
@@ -676,37 +752,34 @@
                 : (settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx");
             const { floor, ceil } = opts.bounds || getAutoSkillBounds();
 
-            // Detect live time-control bucket when clocks exist; default to blitz.
-            let tcBucket = opts.tcBucket || "";
-            if (!tcBucket) {
-                try {
-                    const clks = opts.clocks || state.localStartClocks || null;
-                    const effSec = clks ? ((Math.max(clks.wMs || 0, clks.bMs || 0) + (clks.incMs || 0) * 25) / 1000) : 180;
-                    tcBucket = effSec < 110 ? "bullet" : (effSec < 360 ? "blitz" : (effSec < 1200 ? "rapid" : "classical"));
-                } catch (_) {
-                    tcBucket = "blitz";
-                }
-            }
+            const tcSpec = detectActiveTimeControlSpec(opts);
+            const tcBucket = tcSpec.bucket;
+            const effSec = tcSpec.effSec;
 
-            // 1) Convert goal rating in its time control -> same-platform Blitz equivalent (ChessGoals non-linear curves).
-            let sameSiteBlitz = goal;
-            if (siteKey === "chesscom") {
-                if (tcBucket === "bullet") {
-                    sameSiteBlitz = goal + _lerpAnchors([[600, 185], [1000, 155], [1400, 115], [1800, 75], [2200, 45], [2600, 20], [3000, 0]], goal);
-                } else if (tcBucket === "rapid") {
-                    sameSiteBlitz = goal + _lerpAnchors([[600, -290], [1000, -260], [1655, -155], [2110, 90], [2400, 120], [2800, 60]], goal);
-                } else if (tcBucket === "classical") {
-                    sameSiteBlitz = goal + _lerpAnchors([[600, -320], [1200, -260], [1800, -140], [2200, 70], [2700, 90]], goal);
-                }
+            // 1) Continuous time-control adjustment -> same-platform 3+0 Blitz equivalent (ChessGoals curves interpolated by effSec).
+            const bulletDelta = siteKey === "chesscom"
+                ? _lerpAnchors([[600, 185], [1000, 155], [1400, 115], [1800, 75], [2200, 45], [2600, 20], [3000, 0]], goal)
+                : _lerpAnchors([[600, 50], [1200, 35], [1735, 20], [2200, 10], [2700, 0]], goal);
+            const rapidDelta = siteKey === "chesscom"
+                ? _lerpAnchors([[600, -290], [1000, -260], [1655, -155], [2110, 90], [2400, 120], [2800, 60]], goal)
+                : _lerpAnchors([[600, -220], [1200, -190], [1905, -150], [2300, -50], [2700, 20]], goal);
+            const classicalDelta = siteKey === "chesscom"
+                ? _lerpAnchors([[600, -320], [1200, -260], [1800, -140], [2200, 70], [2700, 90]], goal)
+                : _lerpAnchors([[600, -260], [1400, -210], [2000, -120], [2400, -20], [2800, 40]], goal);
+
+            // Smoothly blend adjustment using exact effSec (60s=bullet, 180s=blitz 0, 600s=rapid, 1800s=classical/untimed).
+            let tcShift = 0;
+            if (effSec < 180) {
+                const w = Math.max(0, Math.min(1, (180 - effSec) / 120));
+                tcShift = bulletDelta * w;
+            } else if (effSec <= 600) {
+                const w = Math.max(0, Math.min(1, (effSec - 180) / 420));
+                tcShift = rapidDelta * w;
             } else {
-                if (tcBucket === "bullet") {
-                    sameSiteBlitz = goal + _lerpAnchors([[600, 50], [1200, 35], [1735, 20], [2200, 10], [2700, 0]], goal);
-                } else if (tcBucket === "rapid") {
-                    sameSiteBlitz = goal + _lerpAnchors([[600, -220], [1200, -190], [1905, -150], [2300, -50], [2700, 20]], goal);
-                } else if (tcBucket === "classical") {
-                    sameSiteBlitz = goal + _lerpAnchors([[600, -260], [1400, -210], [2000, -120], [2400, -20], [2800, 40]], goal);
-                }
+                const w = Math.max(0, Math.min(1, (effSec - 600) / 1200));
+                tcShift = rapidDelta * (1 - w) + classicalDelta * w;
             }
+            const sameSiteBlitz = goal + tcShift;
 
             // 2) Cross-platform convergence curve -> Lichess Blitz (Maia-3's native training scale).
             const targetLichessBlitz = siteKey === "chesscom"
@@ -716,7 +789,7 @@
             // 3) Engine-family calibration: Maia-3 aligns directly with Lichess Blitz; SF/Cloud don't flag and play more uniformly.
             let rawCenter = targetLichessBlitz;
             if (!isMaia) {
-                const sfTcOffset = tcBucket === "bullet" ? -200 : (tcBucket === "blitz" ? -110 : (tcBucket === "rapid" ? -60 : 0));
+                const sfTcOffset = _lerpAnchors([[60, -220], [180, -110], [600, -60], [1800, 0]], effSec);
                 const sfExtAdj = _lerpAnchors([[600, -90], [1200, -40], [2000, 0], [2600, 40], [3000, 80]], targetLichessBlitz);
                 rawCenter = targetLichessBlitz + sfTcOffset + sfExtAdj;
             }
@@ -746,13 +819,12 @@
             const maxE = Math.min(ceil, Math.max(minE, center + upSpread));
             const avgE = Math.min(maxE, Math.max(minE, center));
             const siteTag = siteKey === "lichess" ? "LI" : "CC";
-            const tcTag = tcBucket.charAt(0).toUpperCase() + tcBucket.slice(1);
             const wlPart = wlDecided >= 4 ? ` · W/L ${Math.round(winRate * 100)}% (${wlAdjust >= 0 ? "+" : ""}${wlAdjust})` : "";
             return {
-                goal, minE, avgE, maxE, tcBucket, siteKey,
+                goal, minE, avgE, maxE, tcKey: tcSpec.key, tcBucket, tcLabel: tcSpec.label, effSec, siteKey,
                 isMaia, targetLichessBlitz: Math.round(targetLichessBlitz),
                 wlAdjust, wlDecided, winRate,
-                summary: `${siteTag} ${tcTag} · ${isMaia ? "Maia" : "SF"} -> ${minE}–${maxE} (avg ${avgE})${wlPart}`
+                summary: `${siteTag} ${tcSpec.label} · ${isMaia ? "Maia" : "SF"} -> ${minE}–${maxE} (avg ${avgE})${wlPart}`
             };
         }
 
@@ -2183,6 +2255,8 @@
             getAutoSkillRange,
             getLatestEvalForYou,
             getEvalForYouFromPV,
+            AUTO_SKILL_TIME_CONTROLS,
+            detectActiveTimeControlSpec,
             computeAutoSkillElo,
             computeGoalRatingAutoSkillPreset,
             getSkillReductionProfile,
@@ -2568,7 +2642,7 @@
 
         function getCloudTimeoutMs(clocks, fen, isWs = false) {
             if (state.searchTrace?.isScramble) return isWs ? 360 : 300;
-            if (!clocks) return isWs ? 4200 : 3500;
+            if (!clocks) return isWs ? 3000 : 2600;
             const side = (fen?.split(" ")[1]) || "w";
             const myMs = side === "w" ? clocks.wMs : clocks.bMs;
             if (myMs <= 12000) return isWs ? 900 : 750;
@@ -3316,6 +3390,11 @@
             }
             if (!state.localEngine || state.engineStatus !== "ready") {
                 sfDbg("LOCAL_NOT_READY", { hasEngine: Boolean(state.localEngine), status: state.engineStatus, loading: state.engineLoadingInProgress, standby: Boolean(state._lobbyStandby) });
+                if (isIosDevice() && !state.engineLoadingInProgress && state.engineStatus !== "loading") {
+                    // Avoid stalling forever on iOS when Local mode is paused or unloaded — fall back to Cloud automatically.
+                    require("analysis/cloud-apis.js").analyzeCloud(fen, Math.min(18, depth), false);
+                    return;
+                }
                 state.pendingFen = fen;
                 state.pendingDepth = depth;
                 state.isThinking = false;
@@ -5142,9 +5221,10 @@
                             state._chosenDelayMs = (settings.scramblePremoveMode === "fullsend" || scrBook.maxMs <= 0) ? 0 : Math.round(scrBook.minMs + Math.random() * Math.max(0, scrBook.maxMs - scrBook.minMs));
                             state.lastTelemetryTag = settings.scramblePremoveMode === "fullsend" ? "FULL-SEND" : "SCRAMBLE";
                         }
+                        const bookDelayMs = state._chosenDelayMs || 0;
+                        state.moveTargetTime = performance.now() + bookDelayMs;
+                        state.calculatedDelay = (bookDelayMs / 1000).toFixed(2);
                         processBestMove(bookHit.uci, "0.00", null, [bookHit.uci], null, "0.00", bookHit.label, true);
-                        state.moveTargetTime = performance.now() + (state._chosenDelayMs || 0);
-                        state.calculatedDelay = ((state._chosenDelayMs || 0) / 1000).toFixed(2);
                     }
                     updateUI();
                     return;

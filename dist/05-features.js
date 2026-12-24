@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.8.0 — 05-features.js
+// BEST Cheat for Chess.com & Lichess v18.9.0 — 05-features.js
 // Streamer Cosmetics, Studio Mods, Background Music & Game History Replay
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -1210,8 +1210,8 @@
                 const { r, g, b } = hexToRgb(safeHexCol(hex, "#ffffff"));
                 return (0.299 * r + 0.587 * g + 0.114 * b) < 120;
             },
-            _handSvg(fill, stroke, crease, sw, palmD, creaseD) {
-                return `<svg viewBox="0 0 24 24" fill="none"><path d="${palmD}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round" stroke-linecap="round"/><path d="${palmD}" fill="${fill}"/><path d="${creaseD}" stroke="${crease}" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`;
+            _handSvg(fill, stroke, crease, sw, palmD, creaseD, creaseW = "1.15") {
+                return `<svg viewBox="0 0 24 24" fill="none"><path d="${palmD}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round" stroke-linecap="round"/><path d="${palmD}" fill="${fill}"/>${creaseD ? `<path d="${creaseD}" stroke="${crease}" stroke-width="${creaseW}" stroke-linecap="round" stroke-linejoin="round" fill="none"/>` : ""}</svg>`;
             },
             getShapeSvg(shape, col, stroke, mode = "normal") {
                 const isGrab = mode === "grab";
@@ -1247,75 +1247,42 @@
                     return `<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" stroke="${stroke}" stroke-width="4"/><circle cx="12" cy="12" r="8" stroke="${col}" stroke-width="2.2"/><circle cx="12" cy="12" r="2.2" fill="${col}"/></svg>`;
                 }
 
-                // Hand cursor silhouettes tailored per OS/theme for authentic grab & grabbing transitions.
+                // Sculpted OS-authentic open-hand (grab) and closed-fist (grabbing) silhouettes with
+                // clearly separated rounded fingertips, natural thumb angle, and matching wrist anchor.
                 if (isGrab || isGrabbing || shape === "hand") {
-                    const creaseCol = isDark ? "rgba(255,255,255,0.68)" : stroke;
+                    const openD = "M6.7 13.7L6.3 6.2C6.2 4.5 8.8 4.4 8.9 6.1L9.1 9.8L9.4 4.4C9.5 2.7 12.1 2.7 12.1 4.4L12.2 9.5L12.6 5.2C12.7 3.5 15.2 3.6 15.1 5.3L14.9 10.2L15.4 7.7C15.6 6.1 18.0 6.2 17.9 7.8L17.6 14.6C17.4 18.3 15.2 20.6 12.2 20.6H10.9C8.6 20.6 6.9 19.3 5.7 17.1L3.3 12.7C2.7 11.6 4.1 10.6 5.0 11.5L6.7 13.7Z";
+                    const openCrease = "M9.15 9.8V12.2M12.25 9.5V12.1M15.05 10.1V12.4M7.0 13.8C8.0 14.4 8.7 15.2 8.9 16.3";
+
+                    const relaxedD = "M7.2 13.8L7.0 6.8C6.9 5.3 9.2 5.2 9.3 6.7L9.5 10.2L9.8 5.3C9.9 3.8 12.2 3.8 12.2 5.3L12.3 10.0L12.7 6.0C12.8 4.5 15.0 4.6 15.0 6.1L14.8 10.6L15.3 8.4C15.5 6.9 17.6 7.0 17.5 8.5L17.3 14.9C17.1 18.3 15.1 20.5 12.2 20.5H10.9C8.7 20.5 7.1 19.2 6.0 17.1L3.9 13.0C3.3 12.0 4.6 11.1 5.4 12.0L7.2 13.8Z";
+                    const relaxedCrease = "M9.55 10.2V12.4M12.35 10.0V12.3M14.9 10.5V12.6";
+
+                    const grabD = "M6.8 13.0C6.8 9.9 9.5 9.9 9.5 11.3C9.5 9.2 12.3 9.2 12.3 11.0C12.3 9.4 15.0 9.4 15.0 11.2C15.0 10.0 17.6 10.0 17.6 11.6V14.7C17.5 18.2 15.3 20.6 12.2 20.6H10.9C8.6 20.6 6.8 19.2 5.7 17.1L4.3 14.2C3.7 13.1 5.1 12.1 6.0 13.0L6.8 13.9Z";
+                    const grabCrease = "M9.5 11.2V14.1M12.3 10.9V14.0M15.0 11.1V14.1M6.8 13.6L7.5 15.3";
+
                     if (shape === "mac") {
-                        // Authentic macOS gloved white open hand / closed fist regardless of arrow fill polarity.
-                        if (isGrabbing) {
-                            return this._handSvg(
-                                "#ffffff", "#111827", "#111827", "2.3",
-                                "M7.4 10.6C7.4 9.2 9.4 9.2 9.5 10.4C9.5 8.8 12.1 8.8 12.1 10.2C12.2 8.7 14.8 8.8 14.8 10.3C14.9 9.2 17.2 9.3 17.2 10.8V14.3C17.2 17.8 14.7 20.1 11.4 20.1H10.5C7.8 20.1 6.0 18.2 5.4 15.6L4.9 13.4C4.6 12.1 6.1 11.4 6.9 12.4L7.4 13.0Z",
-                                "M9.5 10.2V13.4M12.1 10.1V13.4M14.8 10.2V13.5M7.4 12.8L7.4 14.3"
-                            );
-                        }
-                        return this._handSvg(
-                            "#ffffff", "#111827", "#111827", "2.2",
-                            "M8.4 11.1V5.6C8.4 4.4 10.3 4.4 10.3 5.6V10.0V4.0C10.3 2.8 12.3 2.8 12.3 4.0V9.9V4.4C12.3 3.2 14.3 3.2 14.3 4.4V10.3V6.3C14.3 5.1 16.2 5.1 16.2 6.3V13.5C16.2 17.4 14.0 20.0 10.6 20.0H10.0C7.5 20.0 5.9 18.4 4.9 16.0L3.4 12.5C2.9 11.4 4.3 10.5 5.2 11.4L7.6 13.6V11.1C7.6 10.2 8.4 10.1 8.4 11.1Z",
-                            "M10.3 9.8V12.0M12.3 9.7V12.0M14.3 10.1V12.3M7.9 13.3L8.8 14.5"
-                        );
+                        // Authentic macOS white-gloved open hand / closed fist regardless of arrow fill polarity.
+                        return isGrabbing
+                            ? this._handSvg("#ffffff", "#0d0f12", "#111827", "2.6", grabD, grabCrease, "1.15")
+                            : this._handSvg("#ffffff", "#0d0f12", "#111827", "2.5", openD, openCrease, "1.15");
                     }
+                    const creaseCol = isDark ? "rgba(255,255,255,0.72)" : stroke;
                     if (shape === "linux_adwaita") {
-                        // Rounded GNOME Adwaita dark hand with crisp thick white halo & subtle grey finger lines.
-                        if (isGrabbing) {
-                            return this._handSvg(
-                                col, stroke, "rgba(255,255,255,0.62)", "2.9",
-                                "M7.6 10.8C7.6 9.1 9.8 9.0 9.9 10.3C10.1 8.6 12.5 8.6 12.6 10.1C12.8 8.7 15.1 8.8 15.2 10.4C15.5 9.3 17.5 9.5 17.5 11.2V14.7C17.5 18.2 15.0 20.4 11.7 20.4H10.5C7.9 20.4 6.1 18.5 5.3 15.9L4.7 13.7C4.3 12.2 6.0 11.3 6.9 12.5L7.6 13.4Z",
-                                "M9.9 10.2V13.6M12.6 10.1V13.6M15.2 10.3V13.7M7.5 13.2L7.7 14.6"
-                            );
-                        }
-                        return this._handSvg(
-                            col, stroke, "rgba(255,255,255,0.62)", "2.8",
-                            "M8.0 11.6V6.2C8.0 4.7 10.1 4.7 10.1 6.2V10.4V4.2C10.1 2.7 12.3 2.7 12.3 4.2V10.2V4.7C12.3 3.2 14.5 3.2 14.5 4.7V10.6V6.6C14.5 5.2 16.5 5.2 16.5 6.6V13.8C16.5 17.8 14.2 20.4 10.7 20.4H9.9C7.2 20.4 5.6 18.6 4.7 16.2L3.5 12.9C3.0 11.5 4.6 10.6 5.6 11.7L7.5 13.8Z",
-                            "M10.1 10.2V12.6M12.3 10.0V12.5M14.5 10.4V12.7"
-                        );
+                        return isGrabbing
+                            ? this._handSvg(col, stroke, isDark ? "rgba(255,255,255,0.68)" : stroke, "2.9", grabD, grabCrease, "1.15")
+                            : this._handSvg(col, stroke, isDark ? "rgba(255,255,255,0.68)" : stroke, "2.8", openD, openCrease, "1.15");
                     }
                     if (shape === "chromeos") {
-                        // Bold Material / ChromeOS pan & grabbing hand with thick crisp white border.
-                        if (isGrabbing) {
-                            return this._handSvg(
-                                col, stroke, "rgba(255,255,255,0.72)", "3.1",
-                                "M7.5 11.2C7.5 9.6 9.8 9.6 9.9 10.9C10.0 9.1 12.4 9.1 12.5 10.7C12.6 9.2 15.0 9.2 15.1 10.8C15.2 9.6 17.3 9.8 17.3 11.3V15.4C17.3 18.3 15.2 20.2 12.4 20.2H10.2C7.7 20.2 6.0 18.6 5.3 16.3L4.8 14.1C4.5 12.7 6.1 11.9 6.9 13.0L7.5 13.8Z",
-                                "M9.9 10.7V13.9M12.5 10.6V13.9M15.1 10.7V14.0"
-                            );
-                        }
-                        return this._handSvg(
-                            col, stroke, "rgba(255,255,255,0.72)", "3.1",
-                            "M8.4 11.4V5.8C8.4 4.5 10.4 4.5 10.4 5.8V10.1V4.0C10.4 2.7 12.4 2.7 12.4 4.0V10.0V4.6C12.4 3.3 14.4 3.3 14.4 4.6V10.5V6.6C14.4 5.3 16.4 5.3 16.4 6.6V14.0C16.4 17.9 14.3 20.2 10.8 20.2H9.9C7.4 20.2 5.7 18.6 4.8 16.1L3.6 12.8C3.2 11.6 4.7 10.8 5.6 11.8L7.6 13.9Z",
-                            "M10.4 9.9V12.2M12.4 9.8V12.2M14.4 10.3V12.4"
-                        );
+                        return isGrabbing
+                            ? this._handSvg(col, stroke, isDark ? "rgba(255,255,255,0.76)" : stroke, "3.1", grabD, grabCrease, "1.15")
+                            : this._handSvg(col, stroke, isDark ? "rgba(255,255,255,0.76)" : stroke, "3.0", openD, openCrease, "1.15");
                     }
-                    // Windows 11 / Windows Dark / Custom Hand: distinct relaxed idle, perked grab, and closed grabbing fist.
                     if (isGrabbing) {
-                        return this._handSvg(
-                            col, stroke, creaseCol, shape === "win_dark" ? "2.4" : "2.1",
-                            "M7.4 10.7C7.4 9.2 9.6 9.1 9.7 10.4C9.8 8.8 12.2 8.8 12.3 10.3C12.4 8.9 14.8 8.9 14.9 10.4C15.0 9.3 17.1 9.4 17.1 11.0V14.8C17.1 18.0 14.8 20.2 11.7 20.2H10.4C7.7 20.2 5.9 18.4 5.3 15.8L4.8 13.6C4.4 12.2 6.0 11.4 6.9 12.5L7.4 13.2Z",
-                            "M9.7 10.2V13.4M12.3 10.1V13.4M14.9 10.2V13.5M7.3 13.0L7.5 14.4"
-                        );
+                        return this._handSvg(col, stroke, creaseCol, shape === "win_dark" ? "2.7" : "2.4", grabD, grabCrease, "1.15");
                     }
                     if (shape === "hand" && !isGrab) {
-                        // Relaxed resting open palm when not hovering a piece.
-                        return this._handSvg(
-                            col, stroke, creaseCol, "2.0",
-                            "M9.4 11.2V5.0C9.4 3.9 11.2 3.9 11.2 5.0V10.4V4.6C11.2 3.5 13.0 3.5 13.0 4.6V10.5V5.4C13.0 4.3 14.8 4.3 14.8 5.4V11.0V7.2C14.8 6.1 16.5 6.1 16.5 7.2V14.1C16.5 17.8 14.2 20.3 10.9 20.3H9.9C7.5 20.3 5.9 18.7 5.1 16.4L4.2 13.5C3.8 12.4 5.2 11.6 6.1 12.5L8.2 14.4V11.2Z",
-                            "M11.2 10.3V12.7M13.0 10.4V12.8M14.8 10.8V13.0"
-                        );
+                        return this._handSvg(col, stroke, creaseCol, "2.3", relaxedD, relaxedCrease, "1.1");
                     }
-                    return this._handSvg(
-                        col, stroke, creaseCol, shape === "win_dark" ? "2.4" : "2.0",
-                        "M8.4 11.2V5.4C8.4 4.2 10.3 4.2 10.3 5.4V10.0V3.8C10.3 2.6 12.3 2.6 12.3 3.8V9.9V4.3C12.3 3.1 14.3 3.1 14.3 4.3V10.4V6.2C14.3 5.0 16.2 5.0 16.2 6.2V13.6C16.2 17.5 14.1 20.2 10.6 20.2H9.9C7.3 20.2 5.7 18.6 4.8 16.1L3.6 12.7C3.2 11.6 4.6 10.7 5.5 11.6L7.6 13.8V11.2Z",
-                        "M10.3 9.8V12.2M12.3 9.7V12.2M14.3 10.2V12.4M7.7 13.6L8.7 14.8"
-                    );
+                    return this._handSvg(col, stroke, creaseCol, shape === "win_dark" ? "2.7" : "2.4", openD, openCrease, "1.15");
                 }
 
                 // Authentic OS-specific cursor silhouettes using outer-only fill-over-stroke rendering
@@ -1324,7 +1291,7 @@
                 if (shape === "win_dark") return outerArrow("M4 2L17.4 13.4H10.5L13.5 19.6L11.2 20.7L8.2 14.5L4 18.2V2Z", "2.4");
                 if (shape === "linux_adwaita") return outerArrow("M4.5 2.5C4.5 1.85 5.25 1.5 5.75 1.95L17.5 12.1C18.0 12.55 17.75 13.4 17.05 13.5L11.5 14.1L13.9 19.1C14.15 19.6 13.9 20.2 13.4 20.45L12.1 21.05C11.6 21.3 11.0 21.05 10.75 20.55L8.4 15.55L5.7 18.05C5.2 18.5 4.5 18.15 4.5 17.5V2.5Z", "2.6");
                 if (shape === "chromeos") return outerArrow("M5.5 2.2L16.6 12.0L11.2 12.8L13.6 18.2L11.6 19.1L9.2 13.7L5.5 17.1V2.2Z", "3.2");
-                return outerArrow("M4 2L17.4 13.4H10.5L13.5 19.6L11.2 20.7L8.2 14.5L4 18.2V2Z", "2.2");
+                return outerArrow("M4.2 2.4C4.2 1.9 4.75 1.65 5.1 1.95L17.2 12.3C17.6 12.65 17.35 13.3 16.8 13.3H10.8L13.6 19.1C13.8 19.5 13.6 20.0 13.2 20.2L11.7 20.9C11.3 21.1 10.8 20.9 10.6 20.5L7.9 14.7L4.9 17.4C4.55 17.7 4.2 17.45 4.2 17.0V2.4Z", "2.3");
             },
             applyStyle(modeOverride = null) {
                 const sRoot = state._simCursorShadow;
@@ -1342,6 +1309,11 @@
                 const rOn = Boolean(eff.mmRingEnabled);
                 const rCol = safeHexCol(eff.mmRingColor, "#58a6ff");
                 const rSz = Math.min(36, Math.max(10, parseInt(eff.mmRingSize, 10) || 18));
+                const hand = eff.mmHandedness || "right";
+                const fullSig = `${hideCur ? 1 : 0}|${shape}|${mode}|${sz}|${op}|${col}|${strk}|${rOn ? 1 : 0}|${rCol}|${rSz}|${hand}`;
+                if (el.dataset.styleSig === fullSig) return;
+                el.dataset.styleSig = fullSig;
+
                 const svgWrap = el.querySelector("svg");
                 if (hideCur) {
                     el.style.opacity = "0";
@@ -1360,14 +1332,14 @@
                         const isCustomGeom = (shape === "crosshair" || shape === "dot" || shape === "ring");
                         const isHandPose = !isCustomGeom && (shape === "hand" || mode === "grab" || mode === "grabbing");
                         const hotspots = {
-                            arrow: [4 / 24, 2 / 24],
+                            arrow: [4.2 / 24, 2.2 / 24],
                             win_dark: [4 / 24, 2 / 24],
                             mac: [5.5 / 24, 2 / 24],
                             linux_adwaita: [4.5 / 24, 2.5 / 24],
                             chromeos: [5.5 / 24, 2.2 / 24]
                         };
-                        const handHs = mode === "grabbing" ? [11.2 / 24, 13.0 / 24] : [11.0 / 24, 11.8 / 24];
-                        const renderSz = isHandPose ? Math.round(sz * 1.08) : sz;
+                        const handHs = mode === "grabbing" ? [11.8 / 24, 14.8 / 24] : [11.6 / 24, 12.6 / 24];
+                        const renderSz = isHandPose ? Math.round(sz * 1.12) : sz;
                         const hs = isHandPose ? handHs : (hotspots[shape] || [4 / 24, 2 / 24]);
                         const ox = isCustomGeom ? (renderSz / 2) : (hs[0] * renderSz);
                         const oy = isCustomGeom ? (renderSz / 2) : (hs[1] * renderSz);
@@ -1388,8 +1360,8 @@
                     const { r, g, b } = hexToRgb(rCol);
                     ring.style.background = `rgba(${r},${g},${b},0.18)`;
                 }
-                if (eff.mmHandedness === "left") require("visuals/sim-cursor.js").SimCursor._handSide = -1;
-                else if (eff.mmHandedness === "right") require("visuals/sim-cursor.js").SimCursor._handSide = 1;
+                if (hand === "left") require("visuals/sim-cursor.js").SimCursor._handSide = -1;
+                else if (hand === "right") require("visuals/sim-cursor.js").SimCursor._handSide = 1;
                 else require("visuals/sim-cursor.js").SimCursor._handSide = 0;
             },
             _lastTrailPt: null,
