@@ -764,7 +764,7 @@ function mainLoop() {
                     state._playMoveInFlight = 0;
                     state.lastSanitizedBoardFEN = "";
                 }
-                if (state._pendingFenceToken && state._pendingFenceAt && (nowMs - state._pendingFenceAt) > (state.searchTrace?.isScramble ? 350 : 1500)) {
+                if (state._pendingFenceToken && state._pendingFenceAt && (nowMs - state._pendingFenceAt) > (state.searchTrace?.isScramble ? 140 : 1500)) {
                     state._pendingFenceToken = 0;
                     state._pendingFenceAt = 0;
                     state._fenceReadyPending = 0;
@@ -952,12 +952,12 @@ function mainLoop() {
                 if (
                     isTurn && !state.isBrowsingHistory && settings.autoRun && !pmGraceActive && !activePmOnBoard && !startPosLocked && !state._hoverState &&
                     !state._playMoveInFlight && !state.isThinking && !state.currentBestMove &&
-                    (nowMs - (state._lastPlayMoveAt || 0)) >= (state.searchTrace?.isScramble ? 320 : (document.hidden ? 900 : 1500)) &&
+                    (nowMs - (state._lastPlayMoveAt || 0)) >= (state.searchTrace?.isScramble ? 90 : (document.hidden ? 900 : 1500)) &&
                     clean === state.lastSanitizedBoardFEN &&
                     !(settings.engineMode === "local" && (state.engineLoadingInProgress || state.engineStatus === "loading" || state.engineStatus === "error"))
                 ) {
                     if (!state._turnIdleSince) state._turnIdleSince = nowMs;
-                    const idleLim = (state.searchTrace?.isScramble || document.hidden) ? 200 : 950;
+                    const idleLim = state.searchTrace?.isScramble ? 70 : (document.hidden ? 200 : 950);
                     if ((nowMs - state._turnIdleSince) >= idleLim) {
                         state._turnIdleSince = 0;
                         if (document.hidden) {
@@ -1016,12 +1016,14 @@ function mainLoop() {
                 if (
                     !document.hidden && !isTurn && !state.isBrowsingHistory && isLiveGameActive() && isAutoMoveOn() && settings.autoPremove &&
                     !isStartPosFen(clean) && !state._premovePlaced && !state._premovePending && !state._premoveState &&
-                    state._pmAttemptedOppFen !== clean && state._precomputeScheduledFen !== clean && !hasActivePremove(getActiveBoardEl())
+                    state._pmAttemptedOppFen !== clean && !hasActivePremove(getActiveBoardEl()) &&
+                    (state._precomputeScheduledFen !== clean || (state._pmRetryAfter && nowMs >= state._pmRetryAfter))
                 ) {
                     const pmClk = readRawClocks(game);
                     const pmSide = (clean.split(" ")[1] === "w") ? "b" : "w";
                     const pmMyMsNow = pmClk ? (pmSide === "w" ? pmClk.wMs : pmClk.bMs) : 60000;
                     if (!settings.premoveScrambleOnly || (settings.scrambleMode && pmClk && pmMyMsNow <= getScrambleConfig().threshMs)) {
+                        state._pmRetryAfter = 0;
                         scheduleOppTurnPrecompute(clean);
                     }
                 }

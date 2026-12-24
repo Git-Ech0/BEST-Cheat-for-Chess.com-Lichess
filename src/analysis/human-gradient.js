@@ -807,18 +807,19 @@ function getHumanTimeScale(overrideVal) {
 }
 
 function computeWhiteFirstMoveDelayMs(clocks, isScramble = false, randFn = Math.random, timeScale = null) {
-    if (isScramble) return Math.round(180 + randFn() * 240);
+    if (isScramble) return Math.round(40 + randFn() * 80);
     const scale = getHumanTimeScale(timeScale);
     const tcEst = clocks ? (clocks.wMs + (clocks.incMs || 0) * 25) : 360000;
     const isBullet = clocks && tcEst < 110000;
     const isBlitz = clocks && tcEst >= 110000 && tcEst < 360000;
-    const medianMs = (isBullet ? 1350 : (isBlitz ? 2050 : 2650)) * scale;
-    const minMs = (isBullet ? 750 : (isBlitz ? 1150 : 1450)) * scale;
-    const maxMs = (isBullet ? 2550 : (isBlitz ? 3600 : 4800)) * scale;
+    // Easy opening move 1 stays brisk with modest, realistic spread between Bullet, Blitz, and Rapid.
+    const medianMs = (isBullet ? 950 : (isBlitz ? 1180 : 1380)) * scale;
+    const minMs = (isBullet ? 580 : (isBlitz ? 740 : 860)) * scale;
+    const maxMs = (isBullet ? 1650 : (isBlitz ? 1950 : 2350)) * scale;
     const safeCap = (clocks && Number.isFinite(clocks.wMs) && clocks.wMs > 0) ? Math.max(250, Math.min(maxMs, clocks.wMs * 0.14)) : maxMs;
     const u1 = Math.max(1e-6, randFn()), u2 = randFn();
-    const z = Math.max(-1.4, Math.min(1.8, Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)));
-    return Math.round(Math.min(safeCap, Math.max(Math.min(minMs, safeCap), medianMs * Math.exp(z * 0.32))));
+    const z = Math.max(-1.4, Math.min(1.6, Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)));
+    return Math.round(Math.min(safeCap, Math.max(Math.min(minMs, safeCap), medianMs * Math.exp(z * 0.28))));
 }
 
 function computeOpeningMoveDelayMs(ply, clocks, { isTrap = false, isBook = false, randFn = Math.random, timeScale = null } = {}) {
@@ -828,36 +829,36 @@ function computeOpeningMoveDelayMs(ply, clocks, { isTrap = false, isBook = false
     const incMs = clocks ? (clocks.incMs || 0) : 0;
     const effMs = clocks ? (Math.max(15000, Number.isFinite(myMs) ? myMs : 180000) + incMs * 20) : 180000;
     const secEff = Math.max(20, effMs / 1000);
-    // Smooth power scaling calibrated to human opening medians across time controls:
-    // 1+0 (~60s) -> ~0.61 | 3+0 (180s) -> 1.00 | 5+0 (300s) -> ~1.26 | 10+0 (600s) -> ~1.72 | >=15+10 -> <=2.20
-    const tcMult = Math.min(2.2, Math.max(0.50, Math.pow(secEff / 180, 0.45)));
+    // Compressed opening scaling keeps Bullet vs Rapid close while still monotonically distinct:
+    // 1+0 (~60s) -> ~0.83 | 3+0 (180s) -> 1.00 | 5+0 (300s) -> ~1.09 | 10+0 (600s) -> ~1.23 | >=15+10 -> <=1.38
+    const tcMult = Math.min(1.38, Math.max(0.76, Math.pow(secEff / 180, 0.17)));
 
     let baseMedianMs, floorMs, ceilMs, sigma;
     if (safePly <= 1) {
-        baseMedianMs = 1350; floorMs = 680; ceilMs = 2900; sigma = 0.34;
+        baseMedianMs = 900; floorMs = 460; ceilMs = 1700; sigma = 0.28;
     } else if (safePly <= 3) {
-        baseMedianMs = 1050; floorMs = 520; ceilMs = 2400; sigma = 0.36;
+        baseMedianMs = 680; floorMs = 340; ceilMs = 1350; sigma = 0.30;
     } else if (safePly <= 6) {
-        baseMedianMs = 1280; floorMs = 580; ceilMs = 3100; sigma = 0.40;
+        baseMedianMs = 820; floorMs = 390; ceilMs = 1650; sigma = 0.32;
     } else if (safePly <= 11) {
-        baseMedianMs = 1650; floorMs = 680; ceilMs = 4200; sigma = 0.42;
+        baseMedianMs = 1080; floorMs = 460; ceilMs = 2300; sigma = 0.34;
     } else {
-        baseMedianMs = 2050; floorMs = 780; ceilMs = 5200; sigma = 0.42;
+        baseMedianMs = 1420; floorMs = 560; ceilMs = 3200; sigma = 0.36;
     }
 
     if (isTrap) {
-        baseMedianMs *= 1.12;
-    } else if (isBook && safePly >= 4 && randFn() < 0.24) {
-        baseMedianMs *= (1.35 + randFn() * 0.45);
-    } else if (safePly >= 2 && safePly <= 7 && randFn() < 0.16) {
-        baseMedianMs *= (0.72 + randFn() * 0.12);
+        baseMedianMs *= 1.08;
+    } else if (isBook && safePly >= 4 && randFn() < 0.14) {
+        baseMedianMs *= (1.22 + randFn() * 0.26);
+    } else if (safePly >= 2 && safePly <= 7 && randFn() < 0.22) {
+        baseMedianMs *= (0.72 + randFn() * 0.14);
     }
 
     const u1 = Math.max(1e-6, randFn()), u2 = randFn();
-    const z = Math.max(-1.35, Math.min(1.65, Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)));
+    const z = Math.max(-1.35, Math.min(1.55, Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)));
     const scaledMs = (baseMedianMs * tcMult * scale) * Math.exp(z * sigma);
-    const minMs = Math.round(floorMs * Math.min(1.8, Math.max(0.55, tcMult)) * Math.min(1.6, Math.max(0.35, scale)));
-    const maxMs = Math.round(ceilMs * Math.min(2.2, Math.max(0.55, tcMult)) * Math.max(0.5, scale));
+    const minMs = Math.round(floorMs * Math.min(1.38, Math.max(0.76, tcMult)) * Math.min(1.6, Math.max(0.35, scale)));
+    const maxMs = Math.round(ceilMs * Math.min(1.38, Math.max(0.76, tcMult)) * Math.max(0.5, scale));
     const safeCap = (clocks && Number.isFinite(myMs) && myMs > 0) ? Math.max(minMs, Math.min(maxMs, myMs * 0.12)) : maxMs;
     return Math.round(Math.min(safeCap, Math.max(minMs, scaledMs)));
 }
@@ -913,13 +914,16 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
         const isFullSendScr = settings.scramblePremoveMode === "fullsend";
         if (isFullSendScr) {
             state._lastPlannedTrajMs = 0;
-            const fsMs = (myMs <= 10500 || scr.minMs <= 150) ? 0 : Math.round(Math.min(45, scr.minMs * 0.12) * Math.random());
-            return recordAndReturn(fsMs, "FULL-SEND");
+            return recordAndReturn(0, "FULL-SEND");
         }
-        const lowScale = myMs < 11500 ? Math.max(0.14, Math.min(1.0, (myMs - 200) / 11300)) : 1.0;
-        const sMin = scr.minMs <= 0 ? 0 : Math.max(20, scr.minMs * lowScale);
-        const sMaxBase = scr.maxMs <= 0 ? 0 : Math.max(sMin + (scr.minMs <= 0 ? 20 : 25), scr.maxMs * lowScale);
-        const sMax = sMaxBase <= 0 ? 0 : (myMs <= 10000 ? Math.min(sMaxBase, Math.max(sMin, myMs * 0.05)) : sMaxBase);
+        if (scr.maxMs <= 0) {
+            state._lastPlannedTrajMs = 0;
+            return recordAndReturn(0, "SCRAM-0");
+        }
+        const lowScale = myMs < 11500 ? Math.max(0.12, Math.min(1.0, (myMs - 150) / 11350)) : 1.0;
+        const sMin = scr.minMs <= 0 ? 0 : Math.max(10, scr.minMs * lowScale);
+        const sMaxBase = Math.max(sMin, scr.maxMs * lowScale);
+        const sMax = myMs <= 10000 ? Math.min(sMaxBase, Math.max(sMin, myMs * 0.045)) : sMaxBase;
         if (sMax <= 0) {
             state._lastPlannedTrajMs = 0;
             return recordAndReturn(0, "SCRAM-0");
@@ -995,11 +999,11 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
         }
 
         rawScr = Math.min(sMax, Math.max(sMin, rawScr));
-        const distAdjMs = (traj && sMax > 80 && !isFullSendScr) ? Math.round(traj.distRatio * Math.min(45, sMax * 0.12)) : 0;
+        const distAdjMs = (traj && sMax > 180 && !isFullSendScr) ? Math.round(traj.distRatio * Math.min(35, sMax * 0.10)) : 0;
         const adjTarget = Math.min(sMax, Math.max(sMin, rawScr + distAdjMs));
-        if (sMax <= 80 || isFullSendScr || myMs <= 8000) state._lastPlannedTrajMs = 0;
-        const overhead = Math.max(30, Math.min(100, settings.localMoveOverhead || 80));
-        const safeCap = Math.max(15, Math.min(myMs * 0.14, myMs - overhead - 100));
+        if (sMax <= 200 || isFullSendScr || myMs <= 10000) state._lastPlannedTrajMs = 0;
+        const overhead = Math.max(25, Math.min(80, settings.localMoveOverhead || 60));
+        const safeCap = Math.max(0, Math.min(myMs * 0.12, myMs - overhead - 80));
         const finalScrMs = Math.round(Math.min(safeCap, Math.max(sMin, adjTarget)));
         return recordAndReturn(finalScrMs, sTag);
     }

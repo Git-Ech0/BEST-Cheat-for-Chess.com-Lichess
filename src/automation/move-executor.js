@@ -130,13 +130,13 @@ function playCgDomClickMove(move, curved = false, onFinished = null) {
         const fitts = (d, base, slope) => base + slope * Math.log2(1 + (Number.isFinite(d) ? d : 120) / Math.max(24, sqW));
         const scrSpeedJit = Math.max(0.84, Math.min(1.18, SimCursor._logNorm(1.0, 0.10)));
         const preMs = isScr
-            ? Math.min(70, Math.max(14, preDist / 4.8)) * scrSpeedJit
+            ? Math.min(42, Math.max(10, preDist / 7.0)) * scrSpeedJit
             : Math.max(46, preDist / 1.85, fitts(preDist, 52, 42)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14)));
         const dragMs = isScr
-            ? Math.min(78, Math.max(16, dragDist / 4.5)) * scrSpeedJit
+            ? Math.min(48, Math.max(12, dragDist / 6.5)) * scrSpeedJit
             : Math.max(56, dragDist / 1.75, fitts(dragDist, 60, 48)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14)));
-        const dwellMs = Math.round((isScr ? (4 + Math.random() * 5) : Math.min(72, Math.max(15, SimCursor._logNorm(29, 0.38)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
-        const relMs = isScr ? Math.round(3 + Math.random() * 4) : Math.round(Math.min(62, Math.max(12, SimCursor._logNorm(24, 0.40))));
+        const dwellMs = Math.round((isScr ? (2 + Math.random() * 3) : Math.min(72, Math.max(15, SimCursor._logNorm(29, 0.38)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
+        const relMs = isScr ? Math.round(2 + Math.random() * 2) : Math.round(Math.min(62, Math.max(12, SimCursor._logNorm(24, 0.40))));
         const useClickClick = !isScr && !isSelVisible() && dragDist > sqW * 1.2 && Math.random() < 0.24;
         const pressSlip = (pt) => ({
             x: pt.x + (0.4 + Math.random() * 1.4) * SimCursor._handSide,
@@ -429,7 +429,7 @@ function playMove(move, isManual = false) {
         const myClocksCg = isSimMouseOn() ? readRawClocks(game) : null;
         const myRemCg = myClocksCg ? ((state.playingAs === 2 || preFen.split(" ")[1] === "b") ? myClocksCg.bMs : myClocksCg.wMs) : 60000;
         const scrCfgCg = state.searchTrace?.isScramble ? getScrambleConfig() : null;
-        const instantScrCg = Boolean(scrCfgCg && (settings.scramblePremoveMode === "fullsend" || (scrCfgCg.minMs <= 0 && (scrCfgCg.maxMs <= 150 || (parseFloat(state.calculatedDelay) || 0) <= 0.06))));
+        const instantScrCg = Boolean(scrCfgCg && (settings.scramblePremoveMode === "fullsend" || myRemCg <= 8000 || scrCfgCg.maxMs <= 200 || (scrCfgCg.minMs <= 0 && (parseFloat(state.calculatedDelay) || 0) <= 0.12)));
         // Underpromotions must bypass Lichess DOM auto-queen by sending exact 5-char UCI over WS.
         const isUnderpromoCg = Boolean(promotion && promotion !== "q");
         if (!isUnderpromoCg && isSimMouseOn() && !isMobileDevice() && !document.hidden && myRemCg >= 2000 && !instantScrCg) {
@@ -456,9 +456,9 @@ function playMove(move, isManual = false) {
                             if (r2 && preFen && !isPremoveBlockingTurn() && sanitizeFEN(r2).split(" ")[0] === preFen.split(" ")[0] && isUserTurn(getActiveGame())) {
                                 state.lastSanitizedBoardFEN = "";
                             }
-                        }, scrCfgCg ? 120 : 260);
+                        }, scrCfgCg ? 80 : 260);
                     }
-                }, scrCfgCg ? 40 : 180);
+                }, scrCfgCg ? 15 : 180);
             });
             if (started) return;
             state._playMoveInFlight = 0;
@@ -484,7 +484,7 @@ function playMove(move, isManual = false) {
             const myClocksCc = (!isPz && isSimMouseOn()) ? readRawClocks(game) : null;
             const myRemCc = myClocksCc ? ((state.playingAs === 2 || preFen.split(" ")[1] === "b") ? myClocksCc.bMs : myClocksCc.wMs) : 60000;
             const scrCfgCc = state.searchTrace?.isScramble ? getScrambleConfig() : null;
-            const lowClockSkipDrag = isMobileDevice() || myRemCc < 2000 || Boolean(scrCfgCc && (myRemCc <= 8000 || settings.scramblePremoveMode === "fullsend" || (scrCfgCc.minMs <= 0 && (scrCfgCc.maxMs <= 150 || (parseFloat(state.calculatedDelay) || 0) <= 0.06))));
+            const lowClockSkipDrag = isMobileDevice() || myRemCc < 2000 || Boolean(scrCfgCc && (myRemCc <= 10000 || settings.scramblePremoveMode === "fullsend" || scrCfgCc.maxMs <= 200 || (scrCfgCc.minMs <= 0 && (parseFloat(state.calculatedDelay) || 0) <= 0.12)));
             const useCurvedCc = Boolean(!isPz && isSimMouseOn() && !document.hidden && !lowClockSkipDrag && state.board);
             const payload = { ...m, animate: Boolean(useCurvedCc && !state.searchTrace?.isScramble), userGenerated: true };
             const resolvedPromo = wantPromo || (m.promotion ? String(m.promotion).toLowerCase() : "");
@@ -510,13 +510,13 @@ function playMove(move, isManual = false) {
                     const fitts = (d, base, slope) => base + slope * Math.log2(1 + (Number.isFinite(d) ? d : 120) / Math.max(24, sqW));
                     const scrSpeedJit = Math.max(0.84, Math.min(1.18, SimCursor._logNorm(1.0, 0.10)));
                     const preMs = isScr
-                        ? Math.min(70, Math.max(14, preDist / 4.8)) * scrSpeedJit
+                        ? Math.min(42, Math.max(10, preDist / 7.0)) * scrSpeedJit
                         : Math.max(46, preDist / 1.85, fitts(preDist, 52, 42)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14)));
                     const dragMs = isScr
-                        ? Math.min(78, Math.max(16, dragDist / 4.5)) * scrSpeedJit
+                        ? Math.min(48, Math.max(12, dragDist / 6.5)) * scrSpeedJit
                         : Math.max(56, dragDist / 1.75, fitts(dragDist, 60, 48)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14)));
-                    const dwellMs = Math.round((isScr ? (4 + Math.random() * 5) : Math.min(72, Math.max(15, SimCursor._logNorm(29, 0.38)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
-                    const relMs = isScr ? Math.round(3 + Math.random() * 4) : Math.round(Math.min(62, Math.max(12, SimCursor._logNorm(24, 0.40))));
+                    const dwellMs = Math.round((isScr ? (2 + Math.random() * 3) : Math.min(72, Math.max(15, SimCursor._logNorm(29, 0.38)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
+                    const relMs = isScr ? Math.round(2 + Math.random() * 2) : Math.round(Math.min(62, Math.max(12, SimCursor._logNorm(24, 0.40))));
                     const useClickClick = !isScr && dragDist > sqW * 1.2 && Math.random() < 0.24;
                     const fireMove = (target, x, y, btns = 0) => {
                         try {

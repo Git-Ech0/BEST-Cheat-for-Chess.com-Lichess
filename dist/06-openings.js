@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.2.0 — 06-openings.js
+// BEST Cheat for Chess.com & Lichess v18.2.1 — 06-openings.js
 // Lichess Explorer, Opening Repertoire & Player-Specific Opening Books
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -639,6 +639,10 @@
                     return;
                 }
                 this.loading = true;
+                this.moves = null;
+                this.movesByOp = null;
+                this.gamesCount = 0;
+                this.posCount = 0;
                 this.statusState = site === "local" ? { type: "scanning_local" } : { type: "scanning_user", user, site };
                 require("chess/openings-repertoire.js").OpeningRepertoire.syncUi();
 
@@ -688,6 +692,7 @@
                                 for (let i = games.length - 1; i >= 0 && parsedGames.length < 220; i--) {
                                     const g = games[i];
                                     if (!g || (g.rules && g.rules !== "chess") || !g.pgn) continue;
+                                    if (/\[SetUp\s+"1"\]/i.test(g.pgn) || /\[FEN\s+"/i.test(g.pgn)) continue;
                                     const isW = String(g.white?.username || "").toLowerCase() === uLow;
                                     const isB = String(g.black?.username || "").toLowerCase() === uLow;
                                     if (!isW && !isB) continue;
@@ -722,6 +727,7 @@
                             try {
                                 const g = JSON.parse(ln);
                                 if (!g || (g.variant && g.variant !== "standard") || !g.moves) continue;
+                                if (g.initialFen && g.initialFen !== "startpos") continue;
                                 const wId = String(g.players?.white?.user?.id || g.players?.white?.user?.name || "").toLowerCase();
                                 const bId = String(g.players?.black?.user?.id || g.players?.black?.user?.name || "").toLowerCase();
                                 const isW = wId === uLow;
@@ -738,14 +744,14 @@
                     }
 
                     const built = this.buildFromGames(parsedGames);
-                    this.moves = built.moves;
-                    this.movesByOp = built.movesByOp;
-                    this.gamesCount = built.gamesCount;
-                    this.posCount = built.posCount;
                     const key = this.getCacheKey(site, user);
-                    this.loadedKey = key;
 
                     if (built.posCount > 0) {
+                        this.moves = built.moves;
+                        this.movesByOp = built.movesByOp;
+                        this.gamesCount = built.gamesCount;
+                        this.posCount = built.posCount;
+                        this.loadedKey = key;
                         const newToggles = {};
                         for (const op of require("chess/openings-repertoire.js").OPENING_CATALOG) {
                             const st = built.statsById[op.id];
@@ -768,9 +774,19 @@
                             if (db) writeCache(db, key, { ...built, savedAt: Date.now() });
                         });
                     } else {
+                        this.moves = null;
+                        this.movesByOp = null;
+                        this.gamesCount = 0;
+                        this.posCount = 0;
+                        this.loadedKey = "";
                         this.statusState = { type: "no_games" };
                     }
                 } catch (err) {
+                    this.moves = null;
+                    this.movesByOp = null;
+                    this.gamesCount = 0;
+                    this.posCount = 0;
+                    this.loadedKey = "";
                     this.statusState = { type: "failed", err: err?.message || "Error" };
                 } finally {
                     this.loading = false;
@@ -1324,7 +1340,7 @@
                 const pMovesByOp = PlayerOpeningBook.movesByOp || {};
                 const counts = this.getCounts();
                 const enabledSideCount = side === "w" ? counts.wOn : counts.bOn;
-                if (enabledSideCount === 0 && enabledChains.length === 0) return null;
+                if (enabledSideCount === 0 && enabledChains.length === 0 && !playerActive) return null;
 
                 const moveAcc = {};
                 const addWeight = (uci, san, w, opObj, pctVal) => {
@@ -1432,7 +1448,7 @@
                     return null;
                 }
 
-                if (playerActive && PlayerOpeningBook.moves && !this.epdToOps[k] && (ply >= 5 || state._enteredEnabledOpening)) {
+                if (playerActive && PlayerOpeningBook.moves && (!this.epdToOps[k] || ply <= 4 || state._enteredEnabledOpening)) {
                     const pHit = PlayerOpeningBook.pickMove(fen);
                     if (pHit && pHit.uci) {
                         return {

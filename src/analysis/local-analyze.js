@@ -171,7 +171,7 @@ function analyzeLocal(fen, depth) {
     const isPz = isPuzzlePage();
     const useHuman = isHumanModeActive();
     const game = getActiveGame();
-    const clocks = (!isPz && settings.humanMode) ? getClockTimesMs(game, fen) : null;
+    const clocks = (!isPz && (settings.humanMode || settings.scrambleMode)) ? getClockTimesMs(game, fen) : null;
     state.localStartClocks = clocks;
 
     const fParts = fen.split(" ");
@@ -255,8 +255,9 @@ function analyzeLocal(fen, depth) {
     const midTimeBoost = Math.round(timeDepthBonus * (1 - openingFactor * 0.65));
     const humanCeiling = useHuman ? (preset.maxHumanDepth || 25) : 25;
 
+    const isFullSendMode = settings.scramblePremoveMode === "fullsend";
     const midCeiling = matPhase >= 0.50 ? 22 : (19 + Math.min(2, Math.floor(timeDepthBonus / 2)));
-    const scrCapD = 6;
+    const scrCapD = isFullSendMode ? 3 : (scr.maxMs <= 100 ? 4 : 5);
     const tankMaxD = isScramble
         ? Math.min(actualDepth, scrCapD, humanCeiling)
         : (useHuman ? Math.min(actualDepth, isEndgame ? 24 : midCeiling, humanCeiling) : Math.min(actualDepth, isEndgame ? 25 : 22));
@@ -321,20 +322,22 @@ function analyzeLocal(fen, depth) {
         : mbWant;
     const crunchLowClock = Boolean(useHuman && clocks && myMs <= 22000 && incMs < 2000);
     const midCrunch = Boolean(useHuman && clocks && myMs <= 35000 && incMs < 2000);
-    const humanScrPV = (useHuman && myMs > 3500 && preset.critMissRate > 0) ? Math.min(3, maxPVForPreset) : 1;
-    const rawWantPV = (isScramble || crunchLowClock)
-        ? Math.max(mbWant, humanScrPV)
-        : ((!useHuman && !needFocusMulti) || isFastBookOrForced
-            ? 1
-            : (!useHuman ? nonHumanPV : Math.max(mbWant, !settings.humanMode ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV)))));
-    const wantMultiPV = midCrunch ? Math.min(rawWantPV, Math.max(mbWant, 2)) : rawWantPV;
+    const humanScrPV = (useHuman && !isFullSendMode && scr.maxMs > 100 && myMs > 6000 && preset.critMissRate > 0) ? Math.min(2, maxPVForPreset) : 1;
+    const scrWantPV = (isFullSendMode || scr.maxMs <= 100 || (clocks && myMs <= 6000)) ? 1 : Math.max(mbWant, humanScrPV);
+    const rawWantPV = isScramble
+        ? scrWantPV
+        : (crunchLowClock
+            ? Math.max(mbWant, humanScrPV)
+            : ((!useHuman && !needFocusMulti) || isFastBookOrForced
+                ? 1
+                : (!useHuman ? nonHumanPV : Math.max(mbWant, !settings.humanMode ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV))))));
+    const wantMultiPV = midCrunch ? Math.min(rawWantPV, Math.max(mbWant, isScramble ? 1 : 2)) : rawWantPV;
 
     const finalMultiPV = Math.min(wantMultiPV, Math.max(1, legalLen));
-    const isFullSendMode = settings.scramblePremoveMode === "fullsend";
     const scrCapMs = isFullSendMode
-        ? 42
-        : (scr.maxMs <= 0 ? 25 : Math.max(25, Math.min(75, Math.round(scr.minMs * 0.22 + 25))));
-    const nonHumanScrCap = 45;
+        ? 22
+        : (scr.maxMs <= 0 ? 18 : Math.max(20, Math.min(55, Math.round(scr.minMs * 0.16 + 20))));
+    const nonHumanScrCap = isFullSendMode ? 22 : 28;
     const rawHumanCap = onPlannedLine ? Math.min(2400, Math.max(220, paceMs * 0.45)) : Math.min(8200, Math.max(320, paceMs * 1.05));
     const rawNonHumanCap = Math.min(26000, Math.max(420, effectiveMs * (effectiveMs < 90000 ? 0.034 : 0.055)));
     let routineCapMs = isScramble
@@ -419,16 +422,29 @@ function analyzeLocal(fen, depth) {
         if (m.hasSkillLevel) cmds.push("setoption name Skill Level value 20");
         if (m.hasMinThink && settings.localMinThinkTime > 20) cmds.push("setoption name Minimum Thinking Time value 20");
         if (m.hasSlowMover && settings.localSlowMover !== 100) cmds.push("setoption name Slow Mover value 100");
-    } else if (state._pzForcedFullStrength || (!useHuman && !settings.autoSkill && state._humanForcedFullStrength)) {
-        state._pzForcedFullStrength = false;
-        state._humanForcedFullStrength = false;
-        if (m.hasNNUE) {
-            cmds.push(`setoption name UCI_LimitStrength value ${settings.localLimitStrength}`);
-            cmds.push(`setoption name UCI_Elo value ${settings.localElo}`);
+    } else if (state._pzForcedFullStrength || state._scrForcedFast || (!useHuman && !settings.autoSkill && state._humanForcedFullStrength)) {
+        if (!isScramble) {
+            const restoreStrength = Boolean(!useHuman && !settings.autoSkill && (state._pzForcedFullStrength || state._humanForcedFullStrength));
+            state._pzForcedFullStrength = false;
+            state._scrForcedFast = false;
+            if (!useHuman && !settings.autoSkill) state._humanForcedFullStrength = false;
+            if (restoreStrength) {
+                if (m.hasNNUE) {
+                    cmds.push(`setoption name UCI_LimitStrength value ${settings.localLimitStrength}`);
+                    cmds.push(`setoption name UCI_Elo value ${settings.localElo}`);
+                }
+                if (m.hasSkillLevel) cmds.push(`setoption name Skill Level value ${settings.localSkillLevel}`);
+            }
+            if (m.hasMinThink) cmds.push(`setoption name Minimum Thinking Time value ${settings.localMinThinkTime}`);
+            if (m.hasSlowMover) cmds.push(`setoption name Slow Mover value ${settings.localSlowMover}`);
+            if (m.hasMoveOverhead) cmds.push(`setoption name Move Overhead value ${settings.localMoveOverhead}`);
         }
-        if (m.hasSkillLevel) cmds.push(`setoption name Skill Level value ${settings.localSkillLevel}`);
-        if (m.hasMinThink) cmds.push(`setoption name Minimum Thinking Time value ${settings.localMinThinkTime}`);
-        if (m.hasSlowMover) cmds.push(`setoption name Slow Mover value ${settings.localSlowMover}`);
+    }
+    if (!isPz && isScramble && !state._scrForcedFast) {
+        state._scrForcedFast = true;
+        if (m.hasMinThink && settings.localMinThinkTime > 0) cmds.push("setoption name Minimum Thinking Time value 0");
+        if (m.hasSlowMover && settings.localSlowMover !== 10) cmds.push("setoption name Slow Mover value 10");
+        if (m.hasMoveOverhead && settings.localMoveOverhead > 10) cmds.push("setoption name Move Overhead value 10");
     }
     if (!isPz && useHuman) {
         state._humanForcedFullStrength = true;
@@ -436,7 +452,7 @@ function analyzeLocal(fen, depth) {
         if (m.hasSkillLevel) cmds.push("setoption name Skill Level value 20");
     }
     let goFinalCmd = goDeepCmd;
-    if (!isPz && settings.autoSkill && !useHuman) {
+    if (!isPz && settings.autoSkill && !useHuman && !isScramble) {
         state._humanForcedFullStrength = true;
         if (!state.gradeSnapshots?.[fen] && (m.hasNNUE || m.hasSkillLevel)) {
             state.searchTrace.phase = "autoskill_eval";
@@ -1001,6 +1017,7 @@ function handleLocalMessage(e) {
             state.engineLoadingInProgress = false;
             state._pendingFenceToken = 0;
             state._pendingLocalDispatch = null;
+            state._scrForcedFast = false;
             revokeEngineBlobUrls();
             setEngineStatus("ready", "");
             state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Ready", "--");
@@ -1151,8 +1168,15 @@ function handleLocalMessage(e) {
                     postToLocal("stop");
                 }
 
+                if (tr.isScramble && !tr.stopSent && dNum >= (tr.hardStopD || 3)) {
+                    tr.stopSent = true;
+                    tr.isTank = false;
+                    tr.tier = "quick";
+                    if (state._searchCapTimer) { clearTimeout(state._searchCapTimer); state._searchCapTimer = null; state._searchCapDeadline = 0; }
+                    postToLocal("stop");
+                }
                 // Live controller: brisk on routine/planned moves, upgrades to a real Tank on turning points
-                if (isHumanModeActive() && !tr.stopSent &&
+                if (isHumanModeActive() && !tr.isScramble && !tr.stopSent &&
                     tr.lastCompletedDepth === dNum && pvIdx >= (tr.expectedMultiPV || 1)) {
                     let streak = 1;
                     const curM = tr.movesByDepth[dNum];
@@ -1373,9 +1397,10 @@ function handleLocalMessage(e) {
 
             const useHumanTiming = !isPuzzlePage() && Boolean(settings.humanMode);
             const applyHumanTiming = (ms) => {
-                const simLeadMs = shouldLeadSimMouse() ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
-                const isWhiteStart = state.searchTrace?.ply === 0 && state.searchTrace?.side === "w" && !state.searchTrace?.isScramble;
-                const minPostLead = isWhiteStart ? 650 : (state.searchTrace?.isScramble ? 0 : 120);
+                const isScrNow = Boolean(state.searchTrace?.isScramble);
+                const simLeadMs = (shouldLeadSimMouse() && !isScrNow) ? (state._lastPlannedTrajMs || 180) : 0;
+                const isWhiteStart = state.searchTrace?.ply === 0 && state.searchTrace?.side === "w" && !isScrNow;
+                const minPostLead = isWhiteStart ? 450 : (isScrNow ? 0 : 120);
                 state.moveTargetTime = state.analysisStartTime + Math.max(minPostLead, ms - simLeadMs);
                 state.calculatedDelay = (Math.max(0, ms) / 1000).toFixed(2);
             };

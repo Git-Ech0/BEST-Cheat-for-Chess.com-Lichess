@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.2.0 — 08-engines.js
+// BEST Cheat for Chess.com & Lichess v18.2.1 — 08-engines.js
 // WASM/ASM Engine Core, IndexedDB Downloader, Maia-3 ONNX Runtime & SF19 Grader
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -2865,6 +2865,7 @@
         const { ChessMini } = require("chess/chess-mini.js");
         const { _cgCache } = require("chess/chessground-adapter.js");
         const { isOverlayHidden } = require("features/cosmetics-streamer.js");
+        const { readRawClocks } = require("analysis/clocks.js");
         const { GameHistory } = require("features/game-history.js");
         const { OpeningBook } = require("chess/openings-book.js");
         const { getTargetGradeDepth, GRADE_META, isCustomGradeOn, isMaiaLocalActive, GradeVisual } = require("visuals/grade-promo-visuals.js");
@@ -2946,6 +2947,20 @@
 
         function isLichessLobby() {
             return location.hostname.includes("lichess.org") && getNormalizedPath() === "/" && !isCgSite() && !isPuzzlePage();
+        }
+
+        function isGraderInScramble() {
+            if (state._replayGradingActive || !settings.scrambleMode || isPuzzlePage()) return false;
+            if (state.searchTrace?.isScramble) return true;
+            try {
+                const clk = readRawClocks(getActiveGame());
+                if (!clk) return false;
+                const myMs = state.playingAs === 2 ? clk.bMs : clk.wMs;
+                const threshMs = Math.min(60, Math.max(1, parseInt(settings.scrambleThresholdSec, 10) || 13)) * 1000;
+                return Number.isFinite(myMs) && myMs <= threshMs;
+            } catch (_) {
+                return false;
+            }
         }
 
         function getTargetGraderModelId() {
@@ -3410,8 +3425,9 @@
                 const isNeededActive = state.graderActiveFen === state.lastSeenFEN || state.pendingGrades.some(pg => pg.prevFen === state.graderActiveFen || pg.currFen === state.graderActiveFen);
                 const nearDone = (state.graderLiveDepth || 0) >= Math.max(8, targetNow - 2) && isNeededActive && !state.graderActiveIsCand;
                 const primaryBusy = state.isThinking || (state.isLocalSearching && isUserTurn(getActiveGame()));
-                const shouldYield = !nearDone && ((settings.gradeOrder === "afterEval" && primaryBusy) ||
-                    (settings.gradeOrder !== "priority" && settings.engineMode === "local" && primaryBusy));
+                const scrPause = isGraderInScramble();
+                const shouldYield = scrPause || (!nearDone && ((settings.gradeOrder === "afterEval" && primaryBusy) ||
+                    (settings.gradeOrder !== "priority" && settings.engineMode === "local" && primaryBusy)));
                 if (!state.graderStopSent && state.graderMode === "grade" && shouldYield) {
                     const yieldedFen = state.graderActiveFen;
                     const wasCand = state.graderActiveIsCand;
@@ -3510,6 +3526,7 @@
             if (!settings.moveGrading && !settings.autoSkill && !wantMaiaCand && !state._replayGradingActive) return;
             if (!state.graderEngine && !state.graderLoading) { initGraderEngine(); return; }
             if (!state.graderReady || state.graderSearching || state._precomputeGraderJob || state._replayGraderJob || state._maiaFocusJob) return;
+            if (isGraderInScramble()) return;
             const primaryBusy = state.isThinking || (state.isLocalSearching && isUserTurn(getActiveGame()));
             if (settings.gradeOrder === "afterEval" && primaryBusy) return;
             if (settings.gradeOrder !== "priority" && settings.engineMode === "local" && primaryBusy) return;

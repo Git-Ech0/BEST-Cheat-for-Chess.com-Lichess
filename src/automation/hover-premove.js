@@ -1143,9 +1143,18 @@ function tryPremoveMove(uci, oppFen) {
     const fromPt = getSqClientPt(boardEl, fromSq, "jitter");
     const toPt = getSqClientPt(boardEl, toSq, "jitter");
     if (!fromPt || !toPt) return;
+    const oppSidePm0 = (oppFen?.split(" ")[1]) || "w";
+    const mySidePm0 = oppSidePm0 === "w" ? "b" : "w";
+    const clocksPm0 = readRawClocks(getActiveGame());
+    const myMsPm0 = clocksPm0 ? (mySidePm0 === "w" ? clocksPm0.wMs : clocksPm0.bMs) : 60000;
+    const scrCfgPm0 = getScrambleConfig();
+    const isScrPm0 = Boolean(settings.scrambleMode && clocksPm0 && myMsPm0 <= scrCfgPm0.threshMs);
+    const instantScrPm = Boolean(isScrPm0 && (settings.scramblePremoveMode === "fullsend" || myMsPm0 <= 6000 || scrCfgPm0.maxMs <= 120));
 
     const verifyPremovePlaced = (pmObj, retryOnMiss = true, promoWaits = 0, pollRound = 0) => {
-        const waitMs = isCgSite() ? (pollRound === 0 ? 95 : 130) : (pollRound === 0 ? 55 : 90);
+        const waitMs = instantScrPm
+            ? (isCgSite() ? (pollRound === 0 ? 45 : 70) : (pollRound === 0 ? 28 : 45))
+            : (isCgSite() ? (pollRound === 0 ? 95 : 130) : (pollRound === 0 ? 55 : 90));
         pmObj.verifyTimer = setTimeout(() => {
             if (pmObj.aborted || !isLiveGameActive() || !settings.autoPremove || !isAutoMoveOn()) {
                 state._premovePending = null;
@@ -1229,10 +1238,16 @@ function tryPremoveMove(uci, oppFen) {
                 return;
             }
             state._premovePending = null;
+            if (isScrPm0 && !hasActivePremove(boardEl)) {
+                state._pmAttemptedOppFen = "";
+                state._pmRetryAfter = performance.now() + 180;
+            }
         }, waitMs);
     };
 
     const fireInstantClickClick = (pmObj) => {
+        const stepGapCg = instantScrPm ? 12 : 22;
+        const stepGapCc = instantScrPm ? 8 : 14;
         if (isCgSite()) {
             const prevSel = getBoardSelectedSq(boardEl);
             if (prevSel && prevSel !== fromSq) deselectBoardSelection(boardEl, prevSel);
@@ -1263,7 +1278,7 @@ function tryPremoveMove(uci, oppFen) {
                         state._premovePending = { move: uci, oppFen, at: performance.now() };
                         if (state._premoveState === pmObj) state._premoveState = null;
                         verifyPremovePlaced(pmObj, true);
-                    }, 22);
+                    }, stepGapCg);
                     return;
                 }
                 state._maybeSelectedSq = null;
@@ -1272,7 +1287,7 @@ function tryPremoveMove(uci, oppFen) {
                 state._premovePending = { move: uci, oppFen, at: performance.now() };
                 if (state._premoveState === pmObj) state._premoveState = null;
                 verifyPremovePlaced(pmObj, true);
-            }, 22);
+            }, stepGapCg);
         } else {
             state._maybeSelectedSq = fromSq;
             dispatchBoardHoverPress(boardEl, fromPt, fromSq, true);
@@ -1289,11 +1304,12 @@ function tryPremoveMove(uci, oppFen) {
                 state._premovePending = { move: uci, oppFen, at: performance.now() };
                 if (state._premoveState === pmObj) state._premoveState = null;
                 verifyPremovePlaced(pmObj, true);
-            }, 14);
+            }, stepGapCc);
         }
     };
 
-    if (!isSimMouseOn()) {
+    if (!isSimMouseOn() || instantScrPm) {
+        if (instantScrPm) { SimCursor.abortMarkings(); SimCursor.cancelCoast(); SimCursor.cancelIdle(); }
         const pmDirect = { move: uci, oppFen, boardEl, fromPt, toPt, fromSq, pressed: false, aborted: false, startedAt: performance.now(), stepTimer: 0, verifyTimer: 0 };
         state._premoveState = pmDirect;
         fireInstantClickClick(pmDirect);

@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.2.0 — 10-puzzles-automation.js
+// BEST Cheat for Chess.com & Lichess v18.2.1 — 10-puzzles-automation.js
 // Puzzle Solvers, Hover/Premove, Opp-Turn Precompute, Move Execution & Auto-Queue
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -1995,9 +1995,18 @@
             const fromPt = getSqClientPt(boardEl, fromSq, "jitter");
             const toPt = getSqClientPt(boardEl, toSq, "jitter");
             if (!fromPt || !toPt) return;
+            const oppSidePm0 = (oppFen?.split(" ")[1]) || "w";
+            const mySidePm0 = oppSidePm0 === "w" ? "b" : "w";
+            const clocksPm0 = readRawClocks(getActiveGame());
+            const myMsPm0 = clocksPm0 ? (mySidePm0 === "w" ? clocksPm0.wMs : clocksPm0.bMs) : 60000;
+            const scrCfgPm0 = getScrambleConfig();
+            const isScrPm0 = Boolean(settings.scrambleMode && clocksPm0 && myMsPm0 <= scrCfgPm0.threshMs);
+            const instantScrPm = Boolean(isScrPm0 && (settings.scramblePremoveMode === "fullsend" || myMsPm0 <= 6000 || scrCfgPm0.maxMs <= 120));
 
             const verifyPremovePlaced = (pmObj, retryOnMiss = true, promoWaits = 0, pollRound = 0) => {
-                const waitMs = isCgSite() ? (pollRound === 0 ? 95 : 130) : (pollRound === 0 ? 55 : 90);
+                const waitMs = instantScrPm
+                    ? (isCgSite() ? (pollRound === 0 ? 45 : 70) : (pollRound === 0 ? 28 : 45))
+                    : (isCgSite() ? (pollRound === 0 ? 95 : 130) : (pollRound === 0 ? 55 : 90));
                 pmObj.verifyTimer = setTimeout(() => {
                     if (pmObj.aborted || !isLiveGameActive() || !settings.autoPremove || !isAutoMoveOn()) {
                         state._premovePending = null;
@@ -2081,10 +2090,16 @@
                         return;
                     }
                     state._premovePending = null;
+                    if (isScrPm0 && !hasActivePremove(boardEl)) {
+                        state._pmAttemptedOppFen = "";
+                        state._pmRetryAfter = performance.now() + 180;
+                    }
                 }, waitMs);
             };
 
             const fireInstantClickClick = (pmObj) => {
+                const stepGapCg = instantScrPm ? 12 : 22;
+                const stepGapCc = instantScrPm ? 8 : 14;
                 if (isCgSite()) {
                     const prevSel = getBoardSelectedSq(boardEl);
                     if (prevSel && prevSel !== fromSq) deselectBoardSelection(boardEl, prevSel);
@@ -2115,7 +2130,7 @@
                                 state._premovePending = { move: uci, oppFen, at: performance.now() };
                                 if (state._premoveState === pmObj) state._premoveState = null;
                                 verifyPremovePlaced(pmObj, true);
-                            }, 22);
+                            }, stepGapCg);
                             return;
                         }
                         state._maybeSelectedSq = null;
@@ -2124,7 +2139,7 @@
                         state._premovePending = { move: uci, oppFen, at: performance.now() };
                         if (state._premoveState === pmObj) state._premoveState = null;
                         verifyPremovePlaced(pmObj, true);
-                    }, 22);
+                    }, stepGapCg);
                 } else {
                     state._maybeSelectedSq = fromSq;
                     dispatchBoardHoverPress(boardEl, fromPt, fromSq, true);
@@ -2141,11 +2156,12 @@
                         state._premovePending = { move: uci, oppFen, at: performance.now() };
                         if (state._premoveState === pmObj) state._premoveState = null;
                         verifyPremovePlaced(pmObj, true);
-                    }, 14);
+                    }, stepGapCc);
                 }
             };
 
-            if (!isSimMouseOn()) {
+            if (!isSimMouseOn() || instantScrPm) {
+                if (instantScrPm) { SimCursor.abortMarkings(); SimCursor.cancelCoast(); SimCursor.cancelIdle(); }
                 const pmDirect = { move: uci, oppFen, boardEl, fromPt, toPt, fromSq, pressed: false, aborted: false, startedAt: performance.now(), stepTimer: 0, verifyTimer: 0 };
                 state._premoveState = pmDirect;
                 fireInstantClickClick(pmDirect);
@@ -2363,7 +2379,7 @@
             }
         }
 
-        function probeLocalSfPrecompute(fenStr, depth, gen) {
+        function probeLocalSfPrecompute(fenStr, depth, gen, timeoutMs = 1800) {
             return new Promise((resolve) => {
                 if (gen !== state._precomputeGen || !state.localEngine || state.engineStatus !== "ready" || state.isLocalSearching || state.isThinking || state._pendingFenceToken) {
                     resolve(null);
@@ -2384,7 +2400,7 @@
                         try { state.localEngine?.postMessage("stop"); } catch (_) {}
                     }
                     finish(null);
-                }, 5000);
+                }, timeoutMs);
                 state._precomputeLocalJob = job;
                 state.isLocalSearching = true;
                 if (state._lastMultiPV !== 1) {
@@ -2396,7 +2412,7 @@
             });
         }
 
-        function probeGraderPrecompute(fenStr, depth, gen) {
+        function probeGraderPrecompute(fenStr, depth, gen, timeoutMs = 1800) {
             return new Promise((resolve) => {
                 if (gen !== state._precomputeGen || !state.graderEngine || !state.graderReady || state.graderSearching) {
                     resolve(null);
@@ -2417,7 +2433,7 @@
                         try { state.graderEngine?.postMessage("stop"); } catch (_) {}
                     }
                     finish(null);
-                }, 5000);
+                }, timeoutMs);
                 state._precomputeGraderJob = job;
                 state.graderSearching = true;
                 state.graderEngine.postMessage(`position fen ${fenStr}`);
@@ -2425,7 +2441,7 @@
             });
         }
 
-        function probeMaiaPrecompute(fenStr, gen) {
+        function probeMaiaPrecompute(fenStr, gen, timeoutMs = 1800) {
             return new Promise((resolve) => {
                 if (gen !== state._precomputeGen || !state.localEngine || state.engineStatus !== "ready") {
                     resolve(null);
@@ -2442,7 +2458,7 @@
                 const tid = setTimeout(() => {
                     if (state._maiaPrecomputeReq?.reqId === reqId) state._maiaPrecomputeReq = null;
                     finish(null);
-                }, 5000);
+                }, timeoutMs);
                 // Allocate a unique ID without replacing the active foreground request.
                 reqId = (state._maiaRequestSeq = (state._maiaRequestSeq || 0) + 1);
                 if (state._maiaPrecomputeReq?.resolve) state._maiaPrecomputeReq.resolve(null);
@@ -2463,7 +2479,7 @@
             });
         }
 
-        function probeCloudPrecompute(fenStr, depth, gen, fastScr = false) {
+        function probeCloudPrecompute(fenStr, depth, gen, fastScr = false, timeoutMs = 0) {
             return new Promise((resolve) => {
                 if (gen !== state._precomputeGen) { resolve(null); return; }
                 let done = false;
@@ -2473,8 +2489,8 @@
                         method: "POST",
                         url: "https://chess-api.com/v1",
                         headers: { "Content-Type": "application/json" },
-                        data: JSON.stringify({ fen: fenStr, depth: fastScr ? Math.min(9, Math.max(5, depth)) : Math.min(12, Math.max(6, depth)), maxThinkingTime: fastScr ? 20 : 40, taskId: Math.random().toString(36).slice(2) }),
-                        timeout: fastScr ? 450 : 1400,
+                        data: JSON.stringify({ fen: fenStr, depth: fastScr ? Math.min(7, Math.max(3, depth)) : Math.min(12, Math.max(6, depth)), maxThinkingTime: fastScr ? 12 : 35, taskId: Math.random().toString(36).slice(2) }),
+                        timeout: timeoutMs > 0 ? timeoutMs : (fastScr ? 320 : 1100),
                         onload: (res) => {
                             if (gen !== state._precomputeGen || res.status !== 200) { finish(null); return; }
                             try {
@@ -2616,17 +2632,19 @@
                 } catch (_) { return null; }
             };
 
+            const isFullSendModePm = Boolean(isScrPm && settings.scramblePremoveMode === "fullsend");
+            const probeTimeoutMs = isFullSendModePm ? 120 : (isScrPm ? 260 : 1800);
             const probeBestMove = async (fenStr, depth = 7) => {
                 if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame())) return null;
                 if (isOnnx && state.localEngine && state.engineStatus === "ready") {
-                    return await probeMaiaPrecompute(fenStr, gen);
+                    return await probeMaiaPrecompute(fenStr, gen, probeTimeoutMs);
                 }
                 if (settings.engineMode === "local" && !isOnnx && state.localEngine && state.engineStatus === "ready") {
                     if ((state.isLocalSearching || state._pendingFenceToken) && isScrPm) {
-                        await waitFlagClear(() => state.isLocalSearching || state._pendingFenceToken, 95);
+                        await waitFlagClear(() => state.isLocalSearching || state._pendingFenceToken, isFullSendModePm ? 20 : 40);
                     }
                     if (!state.isLocalSearching && !state.isThinking && !state._pendingFenceToken) {
-                        return await probeLocalSfPrecompute(fenStr, depth, gen);
+                        return await probeLocalSfPrecompute(fenStr, depth, gen, probeTimeoutMs);
                     }
                 }
                 if (state.graderReady && state.graderEngine) {
@@ -2634,14 +2652,14 @@
                         state.graderAborted = true;
                         state.graderStopSent = true;
                         try { state.graderEngine.postMessage("stop"); } catch (_) {}
-                        await waitFlagClear(() => state.graderSearching, 70);
+                        await waitFlagClear(() => state.graderSearching, isFullSendModePm ? 20 : 35);
                     }
                     if (!state.graderSearching) {
-                        return await probeGraderPrecompute(fenStr, depth, gen);
+                        return await probeGraderPrecompute(fenStr, depth, gen, probeTimeoutMs);
                     }
                 }
                 if (settings.engineMode === "cloud") {
-                    return await probeCloudPrecompute(fenStr, isScrPm ? Math.min(6, depth + 1) : Math.min(10, depth + 2), gen, isScrPm);
+                    return await probeCloudPrecompute(fenStr, isScrPm ? Math.min(5, depth) : Math.min(10, depth + 2), gen, isScrPm, isFullSendModePm ? 240 : (isScrPm ? 360 : 1100));
                 }
                 return null;
             };
@@ -2703,6 +2721,9 @@
                     }
 
                     if (forcingSet.has(r)) {
+                        const relaxUnrelatedHang = isScrPm && pmMyMs <= 8000;
+                        const minHangVal = relaxUnrelatedHang ? 9 : 3;
+                        const minSeeLoss = relaxUnrelatedHang ? 5 : 2;
                         for (let idx = 0; idx < 64; idx++) {
                             if (idx === toIdx) continue;
                             const ch = bAfter[idx];
@@ -2710,9 +2731,9 @@
                             const mine = (mySide === "w") ? (ch === ch.toUpperCase()) : (ch === ch.toLowerCase());
                             if (!mine) continue;
                             const pv = pValMapPm[ch.toLowerCase()] || 0;
-                            if (pv < 3) continue;
+                            if (pv < minHangVal) continue;
                             const seeAfter = seeCapture(bAfter, idx, oppIsW);
-                            if (seeAfter >= 2) {
+                            if (seeAfter >= minSeeLoss) {
                                 const seeBeforeReply = (bBefore[idx] === ch) ? seeCapture(bBefore, idx, oppIsW) : 0;
                                 if (seeAfter > seeBeforeReply) return false;
                             }
@@ -2724,31 +2745,66 @@
 
             if (canPremoveRun && !state._premovePlaced && !state._premovePending && state._pmAttemptedOppFen !== oppFen && !hasActivePremove(getActiveBoardEl())) {
                 const isFullSend = Boolean(isScrPm && settings.scramblePremoveMode === "fullsend");
-                const probeDepth = isScrPm ? (isFullSend ? 3 : 4) : 7;
+                const probeDepth = isScrPm ? (isFullSend ? 2 : 3) : 6;
+                const recapReplies = oppReplies.filter(r => r.isRecapToLast);
 
-                // 1) Forced single reply -> instant premove
-                if (oppReplies.length === 1) {
-                    const onlyRes = await probeBestMove(oppReplies[0].nextFen, isScrPm ? 4 : 9);
-                    if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
-                    if (onlyRes?.move && hasOurPieceAt(onlyRes.move.slice(0, 2)) && !isDrawRepetition(onlyRes.move, oppReplies[0].nextFen, oppReplies[0].uci.slice(2, 4), onlyRes.cp1)) {
-                        let okOnly = false;
-                        try { okOnly = Boolean(new ChessMini(oppReplies[0].nextFen).moveUCI(onlyRes.move)); } catch (_) {}
-                        if (okOnly) {
-                            tryPremoveMove(onlyRes.move, oppFen);
+                // 0) Instant 0ms Self-Cancelling Recapture Fast Path (only triggers if opp actually captures lastOurTo)
+                if (recapReplies.length >= 1 && state.lastOurTo && curOppPly >= 1) {
+                    const r0 = recapReplies[0];
+                    let instantRecap = null;
+                    if (plannedOpp && r0.uci.slice(0, 4) === plannedOpp && plannedReply && plannedReply.slice(2, 4) === state.lastOurTo) {
+                        try { if (new ChessMini(r0.nextFen).moveUCI(plannedReply)) instantRecap = plannedReply; } catch (_) {}
+                    }
+                    if (!instantRecap && (isFullSend || isScrPm || isEndgamePm)) {
+                        try {
+                            const cmR = new ChessMini(r0.nextFen);
+                            const pValsR = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+                            const recaps = cmR.genLegalMoves()
+                                .filter(m => m.to === state.lastOurTo && isValidPremoveGeometry(oppB64, m.from + m.to + (m.promotion || "")))
+                                .map(m => {
+                                    const u = m.from + m.to + (m.promotion || "");
+                                    const pcV = pValsR[m.piece] || 0;
+                                    const simB = cmR.applySim(m);
+                                    const loss = seeCapture(simB, m.toIdx, mySide !== "w");
+                                    return { u, pcV, loss };
+                                })
+                                .sort((a, b) => (a.loss - b.loss) || (a.pcV - b.pcV));
+                            if (recaps.length && (isFullSend || recaps[0].loss <= 1)) {
+                                instantRecap = recaps[0].u;
+                            }
+                        } catch (_) {}
+                    }
+                    if (instantRecap && isValidPremoveGeometry(oppB64, instantRecap) && !isDrawRepetition(instantRecap, r0.nextFen, r0.uci.slice(2, 4), 0)) {
+                        if (isFullSend || isPremoveTacticallySafe(instantRecap, r0.nextFen, recapReplies, r0, true)) {
+                            tryPremoveMove(instantRecap, oppFen);
                             return;
                         }
                     }
                 }
 
-                // 2) Instant 0ms Scramble / Planned-PV Fast Path (uses already-computed PV without extra search lag)
-                const recapReplies = oppReplies.filter(r => r.isRecapToLast);
-                if (isScrPm && plannedOpp && plannedReply && curOppPly >= 2) {
+                // 1) Forced single reply -> instant premove
+                if (oppReplies.length === 1) {
+                    const onlyRes = await probeBestMove(oppReplies[0].nextFen, isScrPm ? 3 : 8);
+                    if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
+                    const onlyMove = onlyRes?.move || (isFullSend ? pickInstantHeuristicPremove(oppReplies[0].nextFen, oppReplies[0].uci.slice(2, 4)) : null);
+                    if (onlyMove && hasOurPieceAt(onlyMove.slice(0, 2)) && !isDrawRepetition(onlyMove, oppReplies[0].nextFen, oppReplies[0].uci.slice(2, 4), onlyRes?.cp1 ?? 0)) {
+                        let okOnly = false;
+                        try { okOnly = Boolean(new ChessMini(oppReplies[0].nextFen).moveUCI(onlyMove)); } catch (_) {}
+                        if (okOnly) {
+                            tryPremoveMove(onlyMove, oppFen);
+                            return;
+                        }
+                    }
+                }
+
+                // 2) Instant 0ms Planned-PV Fast Path (both Scramble and Smart normal play!)
+                if (plannedOpp && plannedReply && curOppPly >= 1) {
                     const pOppEntry = oppReplies.find(r => r.isPlanned);
                     if (pOppEntry) {
                         let pOk = false;
                         try { pOk = Boolean(new ChessMini(pOppEntry.nextFen).moveUCI(plannedReply)); } catch (_) {}
                         if (pOk && hasOurPieceAt(plannedReply.slice(0, 2)) && !isDrawRepetition(plannedReply, pOppEntry.nextFen, pOppEntry.uci.slice(2, 4), 0)) {
-                            const plausibleSet = [pOppEntry, ...oppReplies.filter(r => r !== pOppEntry && (r.isRecapToLast || r.prio >= 45)).slice(0, 3)];
+                            const plausibleSet = [pOppEntry, ...oppReplies.filter(r => r !== pOppEntry && (r.isRecapToLast || r.prio >= 45)).slice(0, isScrPm ? 2 : 3)];
                             if (isFullSend || isPremoveTacticallySafe(plannedReply, pOppEntry.nextFen, plausibleSet, pOppEntry, true)) {
                                 tryPremoveMove(plannedReply, oppFen);
                                 return;
@@ -2757,16 +2813,41 @@
                     }
                 }
 
-                // 3) Self-cancelling Recapture Premove onto our last moved square (only executes if opp captures there)
-                if (recapReplies.length >= 1 && !isFullSend) {
-                    const r0 = recapReplies[0];
-                    let pRecapOk = false;
-                    if (plannedOpp && r0.uci.slice(0, 4) === plannedOpp && plannedReply && plannedReply.slice(2, 4) === state.lastOurTo) {
-                        try { pRecapOk = Boolean(new ChessMini(r0.nextFen).moveUCI(plannedReply)); } catch (_) {}
+                // 3) Full Send Ultra-Fast Path: single depth-2 probe OR immediate heuristic fallback (zero double-search stalls!)
+                if (isFullSend && curOppPly >= 1) {
+                    const topOppFs = oppReplies.find(r => r.isPlanned) || recapReplies[0] || oppReplies[0];
+                    let fsMove = null;
+                    if (pmMyMs > 4000) {
+                        const oppPredFs = await probeBestMove(oppFen, 2);
+                        if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
+                        if (oppPredFs?.move) {
+                            const predEntry = oppReplies.find(r => r.uci.slice(0, 4) === oppPredFs.move.slice(0, 4));
+                            if (predEntry && Array.isArray(oppPredFs.pv) && oppPredFs.pv.length >= 2 && oppPredFs.pv[0]?.slice(0, 4) === predEntry.uci.slice(0, 4)) {
+                                fsMove = oppPredFs.pv[1];
+                                state.plannedPV = oppPredFs.pv.slice();
+                            }
+                        }
                     }
-                    const recapCand = pRecapOk
-                        ? { move: plannedReply, cp1: 0 }
-                        : await probeBestMove(r0.nextFen, probeDepth);
+                    if (!fsMove) {
+                        fsMove = pickInstantHeuristicPremove(topOppFs.nextFen, topOppFs.uci.slice(2, 4));
+                    }
+                    if (!fsMove) {
+                        const quickResFs = await probeBestMove(topOppFs.nextFen, 2);
+                        if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
+                        fsMove = quickResFs?.move || null;
+                    }
+                    if (fsMove && isValidPremoveGeometry(oppB64, fsMove) && !isDrawRepetition(fsMove, topOppFs.nextFen, topOppFs.uci.slice(2, 4), 0)) {
+                        tryPremoveMove(fsMove, oppFen);
+                        return;
+                    }
+                    state._pmRetryAfter = performance.now() + 140;
+                    return;
+                }
+
+                // 4) Self-cancelling Recapture Premove onto our last moved square (Smart mode verification)
+                if (recapReplies.length >= 1) {
+                    const r0 = recapReplies[0];
+                    const recapCand = await probeBestMove(r0.nextFen, probeDepth);
                     if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
                     if (recapCand?.move && recapCand.move.slice(2, 4) === state.lastOurTo &&
                         isPremoveTacticallySafe(recapCand.move, r0.nextFen, recapReplies, r0, true) &&
@@ -2776,14 +2857,14 @@
                     }
                 }
 
-                // 4) Small forced / endgame subset (check top plausible replies instead of all 35+ garbage moves)
-                const smallCap = hasLocalSf ? (isScrPm ? 8 : 6) : 3;
-                if (!isFullSend && oppReplies.length <= smallCap) {
+                // 5) Small forced / endgame subset
+                const smallCap = hasLocalSf ? (isScrPm ? 10 : 6) : 3;
+                if (oppReplies.length <= smallCap) {
                     const seed = oppReplies[0];
                     const firstRes = await probeBestMove(seed.nextFen, probeDepth);
                     if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
                     const candMove = firstRes?.move;
-                    const checkSubset = isScrPm ? oppReplies.slice(0, 4) : oppReplies;
+                    const checkSubset = isScrPm ? oppReplies.slice(0, 3) : oppReplies;
                     if (candMove && isPremoveTacticallySafe(candMove, seed.nextFen, checkSubset, seed, true) && !isDrawRepetition(candMove, seed.nextFen, seed.uci.slice(2, 4), firstRes.cp1)) {
                         let allGood = true;
                         if (!isScrPm) {
@@ -2807,16 +2888,16 @@
                     }
                 }
 
-                // 5) High-frequency Scramble (Smart vs Full Send) & Endgame Premove (single-search PV extraction)
-                const allowAggressivePm = Boolean(isScrPm || (isEndgamePm && oppReplies.length <= 16) || (plannedOpp && plannedReply));
-                const minPmPly = isScrPm ? 2 : 4;
+                // 6) High-frequency Smart Scramble & Endgame Premove (single-search PV extraction)
+                const allowAggressivePm = Boolean(isScrPm || (isEndgamePm && oppReplies.length <= 20) || (plannedOpp && plannedReply));
+                const minPmPly = isScrPm ? 1 : 3;
                 if (allowAggressivePm && curOppPly >= minPmPly) {
                     let topOpp = oppReplies.find(r => r.isPlanned) || null;
                     let directReplyMove = null;
                     let directCp = 0;
 
                     if (!topOpp && oppReplies.length > 1) {
-                        const oppPred = await probeBestMove(oppFen, isScrPm ? (hasLocalSf ? 5 : 7) : 6);
+                        const oppPred = await probeBestMove(oppFen, isScrPm ? 3 : 6);
                         if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
                         if (oppPred?.move) {
                             topOpp = oppReplies.find(r => r.uci === oppPred.move) || oppReplies.find(r => r.uci.slice(0, 4) === oppPred.move.slice(0, 4)) || null;
@@ -2837,32 +2918,27 @@
                         } catch (_) {}
                     }
                     if (!candMove) {
-                        const candRes = await probeBestMove(topOpp.nextFen, isScrPm ? 4 : 6);
+                        const candRes = await probeBestMove(topOpp.nextFen, isScrPm ? 3 : 5);
                         if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
                         candMove = candRes?.move || null;
                         candCp = candRes?.cp1 ?? 0;
                     }
-                    if (!candMove && isScrPm && (isFullSend || pmMyMs <= 6500)) {
+                    if (!candMove && isScrPm && pmMyMs <= 8000) {
                         candMove = pickInstantHeuristicPremove(topOpp.nextFen, topOpp.uci.slice(2, 4));
                     }
                     if (candMove && isValidPremoveGeometry(oppB64, candMove) && !isDrawRepetition(candMove, topOpp.nextFen, topOpp.uci.slice(2, 4), candCp)) {
                         const isSelfCancelRecap = Boolean(state.lastOurTo && candMove.slice(2, 4) === state.lastOurTo);
-                        if (isSelfCancelRecap && (isFullSend || isPremoveTacticallySafe(candMove, topOpp.nextFen, recapReplies.length ? recapReplies : [topOpp], topOpp, true))) {
+                        if (isSelfCancelRecap && isPremoveTacticallySafe(candMove, topOpp.nextFen, recapReplies.length ? recapReplies : [topOpp], topOpp, true)) {
                             tryPremoveMove(candMove, oppFen);
                             return;
                         }
-                        if (isFullSend) {
-                            tryPremoveMove(candMove, oppFen);
-                            return;
-                        }
-                        const plausibleReplies = [topOpp, ...oppReplies.filter(r => r !== topOpp && (r.isRecapToLast || r.prio >= 45)).slice(0, isScrPm ? 3 : 4)];
+                        const plausibleReplies = [topOpp, ...oppReplies.filter(r => r !== topOpp && (r.isRecapToLast || r.prio >= 45)).slice(0, isScrPm ? 2 : 3)];
                         if (isPremoveTacticallySafe(candMove, topOpp.nextFen, plausibleReplies, topOpp, true)) {
-                            const safeForPremove = isScrPm || isEndgamePm;
-                            if (safeForPremove) {
-                                tryPremoveMove(candMove, oppFen);
-                                return;
-                            }
+                            tryPremoveMove(candMove, oppFen);
+                            return;
                         }
+                    } else if (isScrPm && !candMove) {
+                        state._pmRetryAfter = performance.now() + 140;
                     }
                 }
             }
@@ -2956,14 +3032,14 @@
             const clksNow = getClockTimesMs(getActiveGame(), oppFen);
             const oppSideNow = (oppFen.split(" ")[1] || "w");
             const myMsNow = clksNow ? (oppSideNow === "w" ? clksNow.bMs : clksNow.wMs) : 60000;
-            const fastStart = Boolean(settings.scrambleMode && clksNow && myMsNow <= getScrambleConfig().threshMs);
+            const fastStart = Boolean((settings.scrambleMode && clksNow && myMsNow <= getScrambleConfig().threshMs) || settings.scramblePremoveMode === "fullsend");
             if (fastStart) {
                 runOppTurnPrecompute(oppFen, gen);
             } else {
                 setTimeout(() => {
                     if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
                     runOppTurnPrecompute(oppFen, gen);
-                }, 45);
+                }, 30);
             }
         }
 
@@ -3112,13 +3188,13 @@
                 const fitts = (d, base, slope) => base + slope * Math.log2(1 + (Number.isFinite(d) ? d : 120) / Math.max(24, sqW));
                 const scrSpeedJit = Math.max(0.84, Math.min(1.18, SimCursor._logNorm(1.0, 0.10)));
                 const preMs = isScr
-                    ? Math.min(70, Math.max(14, preDist / 4.8)) * scrSpeedJit
+                    ? Math.min(42, Math.max(10, preDist / 7.0)) * scrSpeedJit
                     : Math.max(46, preDist / 1.85, fitts(preDist, 52, 42)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14)));
                 const dragMs = isScr
-                    ? Math.min(78, Math.max(16, dragDist / 4.5)) * scrSpeedJit
+                    ? Math.min(48, Math.max(12, dragDist / 6.5)) * scrSpeedJit
                     : Math.max(56, dragDist / 1.75, fitts(dragDist, 60, 48)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14)));
-                const dwellMs = Math.round((isScr ? (4 + Math.random() * 5) : Math.min(72, Math.max(15, SimCursor._logNorm(29, 0.38)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
-                const relMs = isScr ? Math.round(3 + Math.random() * 4) : Math.round(Math.min(62, Math.max(12, SimCursor._logNorm(24, 0.40))));
+                const dwellMs = Math.round((isScr ? (2 + Math.random() * 3) : Math.min(72, Math.max(15, SimCursor._logNorm(29, 0.38)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
+                const relMs = isScr ? Math.round(2 + Math.random() * 2) : Math.round(Math.min(62, Math.max(12, SimCursor._logNorm(24, 0.40))));
                 const useClickClick = !isScr && !isSelVisible() && dragDist > sqW * 1.2 && Math.random() < 0.24;
                 const pressSlip = (pt) => ({
                     x: pt.x + (0.4 + Math.random() * 1.4) * SimCursor._handSide,
@@ -3411,7 +3487,7 @@
                 const myClocksCg = isSimMouseOn() ? readRawClocks(game) : null;
                 const myRemCg = myClocksCg ? ((state.playingAs === 2 || preFen.split(" ")[1] === "b") ? myClocksCg.bMs : myClocksCg.wMs) : 60000;
                 const scrCfgCg = state.searchTrace?.isScramble ? getScrambleConfig() : null;
-                const instantScrCg = Boolean(scrCfgCg && (settings.scramblePremoveMode === "fullsend" || (scrCfgCg.minMs <= 0 && (scrCfgCg.maxMs <= 150 || (parseFloat(state.calculatedDelay) || 0) <= 0.06))));
+                const instantScrCg = Boolean(scrCfgCg && (settings.scramblePremoveMode === "fullsend" || myRemCg <= 8000 || scrCfgCg.maxMs <= 200 || (scrCfgCg.minMs <= 0 && (parseFloat(state.calculatedDelay) || 0) <= 0.12)));
                 // Underpromotions must bypass Lichess DOM auto-queen by sending exact 5-char UCI over WS.
                 const isUnderpromoCg = Boolean(promotion && promotion !== "q");
                 if (!isUnderpromoCg && isSimMouseOn() && !isMobileDevice() && !document.hidden && myRemCg >= 2000 && !instantScrCg) {
@@ -3438,9 +3514,9 @@
                                     if (r2 && preFen && !isPremoveBlockingTurn() && sanitizeFEN(r2).split(" ")[0] === preFen.split(" ")[0] && isUserTurn(getActiveGame())) {
                                         state.lastSanitizedBoardFEN = "";
                                     }
-                                }, scrCfgCg ? 120 : 260);
+                                }, scrCfgCg ? 80 : 260);
                             }
-                        }, scrCfgCg ? 40 : 180);
+                        }, scrCfgCg ? 15 : 180);
                     });
                     if (started) return;
                     state._playMoveInFlight = 0;
@@ -3466,7 +3542,7 @@
                     const myClocksCc = (!isPz && isSimMouseOn()) ? readRawClocks(game) : null;
                     const myRemCc = myClocksCc ? ((state.playingAs === 2 || preFen.split(" ")[1] === "b") ? myClocksCc.bMs : myClocksCc.wMs) : 60000;
                     const scrCfgCc = state.searchTrace?.isScramble ? getScrambleConfig() : null;
-                    const lowClockSkipDrag = isMobileDevice() || myRemCc < 2000 || Boolean(scrCfgCc && (myRemCc <= 8000 || settings.scramblePremoveMode === "fullsend" || (scrCfgCc.minMs <= 0 && (scrCfgCc.maxMs <= 150 || (parseFloat(state.calculatedDelay) || 0) <= 0.06))));
+                    const lowClockSkipDrag = isMobileDevice() || myRemCc < 2000 || Boolean(scrCfgCc && (myRemCc <= 10000 || settings.scramblePremoveMode === "fullsend" || scrCfgCc.maxMs <= 200 || (scrCfgCc.minMs <= 0 && (parseFloat(state.calculatedDelay) || 0) <= 0.12)));
                     const useCurvedCc = Boolean(!isPz && isSimMouseOn() && !document.hidden && !lowClockSkipDrag && state.board);
                     const payload = { ...m, animate: Boolean(useCurvedCc && !state.searchTrace?.isScramble), userGenerated: true };
                     const resolvedPromo = wantPromo || (m.promotion ? String(m.promotion).toLowerCase() : "");
@@ -3492,13 +3568,13 @@
                             const fitts = (d, base, slope) => base + slope * Math.log2(1 + (Number.isFinite(d) ? d : 120) / Math.max(24, sqW));
                             const scrSpeedJit = Math.max(0.84, Math.min(1.18, SimCursor._logNorm(1.0, 0.10)));
                             const preMs = isScr
-                                ? Math.min(70, Math.max(14, preDist / 4.8)) * scrSpeedJit
+                                ? Math.min(42, Math.max(10, preDist / 7.0)) * scrSpeedJit
                                 : Math.max(46, preDist / 1.85, fitts(preDist, 52, 42)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14)));
                             const dragMs = isScr
-                                ? Math.min(78, Math.max(16, dragDist / 4.5)) * scrSpeedJit
+                                ? Math.min(48, Math.max(12, dragDist / 6.5)) * scrSpeedJit
                                 : Math.max(56, dragDist / 1.75, fitts(dragDist, 60, 48)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14)));
-                            const dwellMs = Math.round((isScr ? (4 + Math.random() * 5) : Math.min(72, Math.max(15, SimCursor._logNorm(29, 0.38)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
-                            const relMs = isScr ? Math.round(3 + Math.random() * 4) : Math.round(Math.min(62, Math.max(12, SimCursor._logNorm(24, 0.40))));
+                            const dwellMs = Math.round((isScr ? (2 + Math.random() * 3) : Math.min(72, Math.max(15, SimCursor._logNorm(29, 0.38)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
+                            const relMs = isScr ? Math.round(2 + Math.random() * 2) : Math.round(Math.min(62, Math.max(12, SimCursor._logNorm(24, 0.40))));
                             const useClickClick = !isScr && dragDist > sqW * 1.2 && Math.random() < 0.24;
                             const fireMove = (target, x, y, btns = 0) => {
                                 try {
@@ -4722,7 +4798,10 @@
             state._markedThinkFen = "";
             SimCursor._nextMarkAt = 0;
             SimCursor._nextOppMarkAt = nowMs + 550 + Math.random() * 650;
-            state._premoveGraceUntil = (_hadPm && hasActivePremove(getActiveBoardEl())) ? (nowMs + (isCgSite() ? 220 : 160)) : 0;
+            const _pmGraceMs = state.searchTrace?.isScramble
+                ? (isCgSite() ? 55 : 40)
+                : (isCgSite() ? 90 : 65);
+            state._premoveGraceUntil = (_hadPm && hasActivePremove(getActiveBoardEl())) ? (nowMs + _pmGraceMs) : 0;
             if (state._hoverState) {
                 const hs = state._hoverState;
                 const myTurnNow = !state.isBrowsingHistory && clean.split(" ")[1] === ((state.playingAs === 2) ? "b" : "w");

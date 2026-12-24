@@ -535,7 +535,7 @@ const OpeningRepertoire = {
         const pMovesByOp = PlayerOpeningBook.movesByOp || {};
         const counts = this.getCounts();
         const enabledSideCount = side === "w" ? counts.wOn : counts.bOn;
-        if (enabledSideCount === 0 && enabledChains.length === 0) return null;
+        if (enabledSideCount === 0 && enabledChains.length === 0 && !playerActive) return null;
 
         const moveAcc = {};
         const addWeight = (uci, san, w, opObj, pctVal) => {
@@ -643,7 +643,7 @@ const OpeningRepertoire = {
             return null;
         }
 
-        if (playerActive && PlayerOpeningBook.moves && !this.epdToOps[k] && (ply >= 5 || state._enteredEnabledOpening)) {
+        if (playerActive && PlayerOpeningBook.moves && (!this.epdToOps[k] || ply <= 4 || state._enteredEnabledOpening)) {
             const pHit = PlayerOpeningBook.pickMove(fen);
             if (pHit && pHit.uci) {
                 return {

@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.2.0 — 04-chess.js
+// BEST Cheat for Chess.com & Lichess v18.2.1 — 04-chess.js
 // ChessMini Engine, Board FEN Logic, Chessground Adapter & Clock Readers
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -742,7 +742,13 @@
 
         function syncCgState() {
             const _syncNow = performance.now();
-            if (_cgCache._lastSyncAt && (_syncNow - _cgCache._lastSyncAt) < 40 && _cgCache._lastSyncPath === location.pathname) {
+            let _hasNewWsPly = false;
+            if (!isPuzzlePage() && _wsState.lastMovesByPly) {
+                for (const k in _wsState.lastMovesByPly) {
+                    if ((parseInt(k, 10) || 0) > (_cgCache.latestPly || 0)) { _hasNewWsPly = true; break; }
+                }
+            }
+            if (!_hasNewWsPly && _cgCache._lastSyncAt && (_syncNow - _cgCache._lastSyncAt) < 15 && _cgCache._lastSyncPath === location.pathname) {
                 return;
             }
             _cgCache._lastSyncAt = _syncNow;

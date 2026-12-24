@@ -911,7 +911,7 @@ test("Human Timing waits randomly on White move 1 only and removes standalone Cl
   const seq = (arr) => { let i = 0; return () => arr[i++ % arr.length]; };
   const dMin = computeWhiteFirstMoveDelayMs({ wMs: 180000, incMs: 0 }, false, seq([0.01, 0.5]));
   const dMax = computeWhiteFirstMoveDelayMs({ wMs: 180000, incMs: 0 }, false, seq([0.01, 0.0]));
-  assert.ok(dMin >= 1150 && dMax <= 3600 && dMax > dMin, `expected varied blitz start wait, got ${dMin}..${dMax}`);
+  assert.ok(dMin >= 740 && dMax <= 1950 && dMax > dMin, `expected brisk varied blitz start wait, got ${dMin}..${dMax}`);
 
   settings.humanMode = true;
   state.analysisStartTime = 1000;
@@ -921,7 +921,7 @@ test("Human Timing waits randomly on White move 1 only and removes standalone Cl
 
   const wStartMs = computeHumanTiming("e2e4", { type: "cp", rawVal: 30, cpMover: 30 }, feat, {}, land, {}, {}, ctx, { fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", ply: 0, side: "w", legalCount: 20, paceMs: 3200, hasClock: true, matPhase: 0, openingFactor: 1, isScramble: false }, 180000, 0, 0);
   assert.match(state.lastTelemetryTag, /^START-WAIT\*?$/);
-  assert.ok(wStartMs >= 1150 && wStartMs <= 3600, `White move 1 should wait cleanly, got ${wStartMs}ms`);
+  assert.ok(wStartMs >= 740 && wStartMs <= 1950, `White move 1 should wait briskly, got ${wStartMs}ms`);
 
   computeHumanTiming("e7e5", { type: "cp", rawVal: -30, cpMover: -30 }, feat, {}, land, {}, {}, ctx, { fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1", ply: 1, side: "b", legalCount: 20, paceMs: 3200, hasClock: true, matPhase: 0, openingFactor: 1, isScramble: false }, 180000, 0, 0);
   assert.doesNotMatch(state.lastTelemetryTag, /^START-WAIT\*?$/, "Black move 1 must not trigger White START-WAIT");
@@ -1371,15 +1371,16 @@ test("Opening timing scales realistically across Bullet, Blitz, Rapid, and Class
   const blitz = computeOpeningMoveDelayMs(1, { wMs: 180000, bMs: 180000, incMs: 0 }, { randFn: ply1Median() });
   const rapid = computeOpeningMoveDelayMs(1, { wMs: 600000, bMs: 600000, incMs: 0 }, { randFn: ply1Median() });
   const classical = computeOpeningMoveDelayMs(1, { wMs: 1800000, bMs: 1800000, incMs: 0 }, { randFn: ply1Median() });
-  assert.ok(bullet >= 750 && blitz >= 1250 && rapid >= 2100 && classical >= 2800, `opening medians too fast: ${bullet}/${blitz}/${rapid}/${classical}`);
+  assert.ok(bullet >= 600 && blitz >= 780 && rapid >= 950 && classical >= 1100, `opening medians out of range: ${bullet}/${blitz}/${rapid}/${classical}`);
   assert.ok(bullet < blitz && blitz < rapid && rapid < classical, `expected monotonic TC scaling: ${bullet} < ${blitz} < ${rapid} < ${classical}`);
+  assert.ok(rapid / bullet < 1.65, `Bullet-vs-Rapid opening gap should stay compact, got ${rapid}/${bullet}`);
 
   const blitzFastTail = computeOpeningMoveDelayMs(1, { wMs: 180000, bMs: 180000, incMs: 0 }, { randFn: () => 0.5 });
-  assert.ok(blitzFastTail >= 850, `even fast-tail blitz Black move 1 must avoid robotic snaps, got ${blitzFastTail}ms`);
+  assert.ok(blitzFastTail >= 550, `even fast-tail blitz Black move 1 must avoid robotic snaps, got ${blitzFastTail}ms`);
 
   const blitzBook2 = computeOpeningMoveDelayMs(2, { wMs: 180000, bMs: 180000, incMs: 0 }, { isBook: true, randFn: medianRand() });
   const blitzBook8 = computeOpeningMoveDelayMs(8, { wMs: 180000, bMs: 180000, incMs: 0 }, { isBook: true, randFn: medianRand() });
-  assert.ok(blitzBook2 >= 950 && blitzBook8 >= 1500 && blitzBook8 > blitzBook2, `expected realistic rising blitz book delays: ${blitzBook2} < ${blitzBook8}`);
+  assert.ok(blitzBook2 >= 600 && blitzBook8 >= 900 && blitzBook8 > blitzBook2, `expected brisk rising blitz book delays: ${blitzBook2} < ${blitzBook8}`);
 
   settings.humanMode = true;
   state.analysisStartTime = 1000;
@@ -1388,7 +1389,7 @@ test("Opening timing scales realistically across Bullet, Blitz, Rapid, and Class
   const land = { sharpness: 0.2, entropy: 0.5, gap12: 10, extRatio: 1.0, cliffType: "NORMAL" };
   const b1Ms = computeHumanTiming("e7e5", { type: "cp", rawVal: -30, cpMover: -30 }, feat, {}, land, {}, {}, ctx, { fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1", ply: 1, side: "b", legalCount: 20, paceMs: 2300, hasClock: true, matPhase: 0, openingFactor: 1, isScramble: false }, 180000, 0, 0);
   assert.match(state.lastTelemetryTag, /^OPEN-WAIT\*?$/);
-  assert.ok(b1Ms >= 680 && b1Ms <= 2900, `Black move 1 in 3+0 must feel human, got ${b1Ms}ms`);
+  assert.ok(b1Ms >= 460 && b1Ms <= 1700, `Black move 1 in 3+0 must be brisk & human, got ${b1Ms}ms`);
 });
 
 test("Hide Main UI requires a one-time shortcut update (non-Alt+H) while Alt+H remains a fallback", () => {
@@ -1841,4 +1842,58 @@ test("Chess.com Focus/Theatre Mode keeps EvalBar sized to viewport without feedb
   assert.match(cosSrc, /user-tagline-compact-theatre/);
   assert.match(cosSrc, /user-tagline-compact-username/);
   assert.match(cosSrc, /player-theatre/);
+});
+
+test("Scramble Mode triggers without Human Timing, respects 0ms delay, forces MultiPV=1 in Full Send, and keeps LOOP_MS <= 25", () => {
+  const sb = createTestSandbox({ pathname: "/game9505" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { CONFIG } = sb.reg.require("core/config.js");
+  const { analyzeLocal } = sb.reg.require("analysis/local-analyze.js");
+  const { prepareCloudHumanContext } = sb.reg.require("analysis/cloud-apis.js");
+  const { computeHumanTiming } = sb.reg.require("analysis/human-gradient.js");
+
+  assert.ok(CONFIG.LOOP_MS <= 25, `LOOP_MS should stay snappy (<=25ms), got ${CONFIG.LOOP_MS}`);
+
+  const wEl = sb.makeEl("DIV"); wEl.textContent = "0:05";
+  const bEl = sb.makeEl("DIV"); bEl.textContent = "0:05";
+  const origQS = sb.document.querySelector.bind(sb.document);
+  sb.document.querySelector = (sel) => {
+    if (String(sel).includes("clock-white")) return wEl;
+    if (String(sel).includes("clock-black")) return bEl;
+    return origQS(sel);
+  };
+  try {
+    const fen = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3";
+    settings.humanMode = false;
+    settings.scrambleMode = true;
+    settings.scrambleThresholdSec = 15;
+    settings.scrambleMinDelay = 0;
+    settings.scrambleMaxDelay = 0;
+    settings.scramblePremoveMode = "fullsend";
+    settings.autoSkill = true;
+    const posted = [];
+    state.localEngine = { postMessage: (m) => posted.push(m) };
+    state.engineStatus = "ready";
+    state.isLocalSearching = false;
+    analyzeLocal(fen, 18);
+    assert.equal(state.searchTrace.isScramble, true, "Scramble Mode must activate even when Human Timing is OFF");
+    assert.equal(state.searchTrace.expectedMultiPV, 1, "Full Send scramble must force MultiPV=1");
+    assert.notEqual(state.searchTrace.phase, "autoskill_eval", "Scramble must skip slow depth-9 autoskill_eval probe");
+    assert.ok(posted.some((c) => /^go depth [1-4]$/.test(c)), `Full Send scramble should cap depth low, got ${posted.join(" | ")}`);
+
+    const cloudCtx = prepareCloudHumanContext(fen, 18, 18);
+    assert.equal(state.searchTrace.isScramble, true, "Cloud Scramble Mode must activate even when Human Timing is OFF");
+    assert.equal(cloudCtx.wantMultiPV, 1, "Full Send cloud scramble must use MultiPV=1");
+
+    state.analysisStartTime = 1000;
+    const feat = { isCapture: false, isRecapture: false, givesCheck: false, isFreeCapture: false, capVal: 0, isEndgamePawnPush: false, piece: "p" };
+    const ctx = { wasOurThreatSetup: false, oppCreatedThreat: false, moveSaliency: 0.4, expectationScore: 0.5, suddenReversal: false, forcedCheckTension: false };
+    const land = { sharpness: 0.2, entropy: 0.5, gap12: 10, extRatio: 1.0, cliffType: "NORMAL" };
+    const tr = { fen, ply: 6, legalCount: 25, paceMs: 300, hasClock: true, matPhase: 0, openingFactor: 0.5, isScramble: true };
+    assert.equal(computeHumanTiming("f1b5", { type: "cp", rawVal: 30, cpMover: 30 }, feat, {}, land, {}, {}, ctx, tr, 5000, 0, 1), 0);
+    settings.scramblePremoveMode = "smart";
+    assert.equal(computeHumanTiming("f1b5", { type: "cp", rawVal: 30, cpMover: 30 }, feat, {}, land, {}, {}, ctx, tr, 5000, 0, 1), 0);
+  } finally {
+    sb.document.querySelector = origQS;
+  }
 });

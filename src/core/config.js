@@ -5,7 +5,7 @@ const getCgGameProxy = (...args) => require("../chess/chessground-adapter.js").g
 // --- CONFIGURATION ---
 const CONFIG = {
     BOARD_SEL: ".round__app__board cg-container, .round__app__board cg-board, .puzzle__board cg-container, .puzzle__board cg-board, .puz-board cg-container, .puz-board cg-board, .storm__board cg-container, .storm__board cg-board, .racer__board cg-container, .racer__board cg-board, cg-board, chess-board, wc-chess-board, #board, .board",
-    LOOP_MS: 50,
+    LOOP_MS: 25,
 
     API: { MAX_DEPTH: 18, MAX_TIME: 2000 }
 };

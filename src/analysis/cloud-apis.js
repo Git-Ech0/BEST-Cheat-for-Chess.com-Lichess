@@ -18,7 +18,7 @@ const { t } = require("../i18n/index.js");
 function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
     const isPz = isPuzzlePage();
     const game = getActiveGame();
-    const clocks = (!isPz && settings.humanMode) ? getClockTimesMs(game, fen) : null;
+    const clocks = (!isPz && (settings.humanMode || settings.scrambleMode)) ? getClockTimesMs(game, fen) : null;
     state.localStartClocks = clocks;
     state.localEval = null; state.localMate = null; state.localPV = null; state.localDepth = null;
     state.localMultiPV = {};
@@ -101,7 +101,8 @@ function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
         : (HUMAN_PRESETS[settings.humanPreset] || HUMAN_PRESETS.master);
     const depthAdj = useHuman ? preset.minDepthAdj : 0;
     const humanMaxD = useHuman ? (preset.maxHumanDepth || maxApiDepth) : maxApiDepth;
-    const scrCapD = 7;
+    const isFullSendCloud = settings.scramblePremoveMode === "fullsend";
+    const scrCapD = isFullSendCloud ? 4 : 6;
 
     let actualDepth = Math.min(requestedDepth, maxApiDepth, humanMaxD);
     if (isScramble) {
@@ -142,13 +143,16 @@ function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
         : mbWant;
     const crunchLowClock = Boolean(useHuman && clocks && myMs <= 22000 && incMs < 2000);
     const midCrunch = Boolean(useHuman && clocks && myMs <= 35000 && incMs < 2000);
-    const humanScrPV = (useHuman && myMs > 3500 && preset.critMissRate > 0) ? Math.min(3, maxPVForPreset) : 1;
-    const rawWantPV = (isScramble || crunchLowClock)
-        ? Math.max(mbWant, humanScrPV)
-        : ((!useHuman && !needFocusMulti) || isFastBookOrForced
-            ? 1
-            : (!useHuman ? nonHumanPV : Math.max(mbWant, !settings.humanMode ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV)))));
-    const wantMultiPV = midCrunch ? Math.min(rawWantPV, Math.max(mbWant, 2)) : rawWantPV;
+    const humanScrPV = (useHuman && !isFullSendCloud && scr.maxMs > 100 && myMs > 6000 && preset.critMissRate > 0) ? Math.min(2, maxPVForPreset) : 1;
+    const scrWantPV = (isFullSendCloud || scr.maxMs <= 100 || (clocks && myMs <= 8000)) ? 1 : Math.max(mbWant, humanScrPV);
+    const rawWantPV = isScramble
+        ? scrWantPV
+        : (crunchLowClock
+            ? Math.max(mbWant, humanScrPV)
+            : ((!useHuman && !needFocusMulti) || isFastBookOrForced
+                ? 1
+                : (!useHuman ? nonHumanPV : Math.max(mbWant, !settings.humanMode ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV))))));
+    const wantMultiPV = midCrunch ? Math.min(rawWantPV, Math.max(mbWant, isScramble ? 1 : 2)) : rawWantPV;
 
     const finalMultiPV = Math.min(wantMultiPV, Math.max(1, legalLen));
     const boardGeom = analyzeBoardGeometry(b64Now, sideToMove);
@@ -274,9 +278,10 @@ function finalizeCloudHumanMove(fallbackObj, sentFEN, depth, duration) {
     const useHuman = isHumanModeActive();
     const useHumanTiming = !isPuzzlePage() && Boolean(settings.humanMode);
     const applyHumanTiming = (ms) => {
-        const simLeadMs = shouldLeadSimMouse() ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
-        const isWhiteStart = state.searchTrace?.ply === 0 && state.searchTrace?.side === "w" && !state.searchTrace?.isScramble;
-        const minPostLead = isWhiteStart ? 650 : (state.searchTrace?.isScramble ? 0 : 120);
+        const isScrNow = Boolean(state.searchTrace?.isScramble);
+        const simLeadMs = (shouldLeadSimMouse() && !isScrNow) ? (state._lastPlannedTrajMs || 180) : 0;
+        const isWhiteStart = state.searchTrace?.ply === 0 && state.searchTrace?.side === "w" && !isScrNow;
+        const minPostLead = isWhiteStart ? 450 : (isScrNow ? 0 : 120);
         state.moveTargetTime = state.analysisStartTime + Math.max(minPostLead, ms - simLeadMs);
         state.calculatedDelay = (Math.max(0, ms) / 1000).toFixed(2);
     };
@@ -357,7 +362,7 @@ function countFenPieces(fen) {
 }
 
 function getCloudTimeoutMs(clocks, fen, isWs = false) {
-    if (state.searchTrace?.isScramble) return isWs ? 850 : 700;
+    if (state.searchTrace?.isScramble) return isWs ? 450 : 380;
     if (!clocks) return isWs ? 4200 : 3500;
     const side = (fen?.split(" ")[1]) || "w";
     const myMs = side === "w" ? clocks.wMs : clocks.bMs;
@@ -624,7 +629,7 @@ function analyzeCloudWS(finalFEN, actualDepth, wantMultiPV, isRetry, ctx, fallba
     }
 
     const myMs = ctx.clocks ? (sideToMove === "w" ? ctx.clocks.wMs : ctx.clocks.bMs) : 60000;
-    connTimer = setTimeout(() => triggerPostFallback(), myMs <= 60000 ? 700 : 950);
+    connTimer = setTimeout(() => triggerPostFallback(), state.searchTrace?.isScramble ? 280 : (myMs <= 60000 ? 700 : 950));
     totalTimer = setTimeout(() => {
         if (settled) return;
         if (state.localMultiPV?.[1]?.move) finishWS();
@@ -639,7 +644,7 @@ function analyzeCloudWS(finalFEN, actualDepth, wantMultiPV, isRetry, ctx, fallba
         if (settled) return;
         if (connTimer) { clearTimeout(connTimer); connTimer = null; }
         const scrThink = state.searchTrace?.isScramble
-            ? Math.min(55, Math.max(15, Math.round((state.searchTrace.scrambleMaxMs || 500) * 0.25)))
+            ? (settings.scramblePremoveMode === "fullsend" ? 10 : Math.min(25, Math.max(10, Math.round((state.searchTrace.scrambleMaxMs || 300) * 0.15))))
             : ((!isPuzzlePage() && settings.maxThinkingTime > 0) ? Math.min(settings.maxThinkingTime, 100) : 90);
         const payload = {
             fen: finalFEN,
@@ -751,7 +756,7 @@ function analyzeCloudPost(finalFEN, actualDepth, wantMultiPV, isRetry, ctx, onFa
     };
 
     const scrThink = state.searchTrace?.isScramble
-        ? (settings.scramblePremoveMode === "fullsend" ? 20 : 30)
+        ? (settings.scramblePremoveMode === "fullsend" ? 10 : 18)
         : ((!isPuzzlePage() && settings.maxThinkingTime > 0) ? Math.min(settings.maxThinkingTime, 100) : 90);
     const payload = {
         fen: finalFEN,

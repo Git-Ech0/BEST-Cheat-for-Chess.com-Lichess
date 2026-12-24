@@ -151,7 +151,10 @@ function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, tim
     state._markedThinkFen = "";
     SimCursor._nextMarkAt = 0;
     SimCursor._nextOppMarkAt = nowMs + 550 + Math.random() * 650;
-    state._premoveGraceUntil = (_hadPm && hasActivePremove(getActiveBoardEl())) ? (nowMs + (isCgSite() ? 220 : 160)) : 0;
+    const _pmGraceMs = state.searchTrace?.isScramble
+        ? (isCgSite() ? 55 : 40)
+        : (isCgSite() ? 90 : 65);
+    state._premoveGraceUntil = (_hadPm && hasActivePremove(getActiveBoardEl())) ? (nowMs + _pmGraceMs) : 0;
     if (state._hoverState) {
         const hs = state._hoverState;
         const myTurnNow = !state.isBrowsingHistory && clean.split(" ")[1] === ((state.playingAs === 2) ? "b" : "w");
