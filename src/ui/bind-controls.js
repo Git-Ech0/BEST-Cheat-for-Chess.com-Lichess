@@ -629,6 +629,46 @@ function bindMainControls(shadow) {
         });
     }
     bind(state.ui.chkEvalBar, "showEvalBar", "chk");
+    bind(state.ui.chkMoveExplainer, "showMoveExplainer", "chk");
+    if (state.ui.chkMoveExplainer) {
+        state.ui.chkMoveExplainer.addEventListener("change", () => {
+            state._lastExpSig = "";
+            updateUI();
+        });
+    }
+    if (state.ui.explainerHead) {
+        const toggleExpOpen = () => {
+            state.explainerOpen = !state.explainerOpen;
+            state._lastExpSig = "";
+            updateUI();
+        };
+        state.ui.explainerHead.onclick = (e) => {
+            if (e.target?.closest?.(".exp-mode-pills")) return;
+            toggleExpOpen();
+        };
+        state.ui.explainerHead.onkeydown = (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                toggleExpOpen();
+            }
+        };
+    }
+    if (state.ui.explainerTabBest) {
+        state.ui.explainerTabBest.onclick = (e) => {
+            e.stopPropagation();
+            state.explainerMode = "best";
+            state._lastExpSig = "";
+            updateUI();
+        };
+    }
+    if (state.ui.explainerTabLast) {
+        state.ui.explainerTabLast.onclick = (e) => {
+            e.stopPropagation();
+            state.explainerMode = "last";
+            state._lastExpSig = "";
+            updateUI();
+        };
+    }
     if (state.ui.chkSaveHistory) {
         state.ui.chkSaveHistory.onchange = (e) => {
             const on = Boolean(e.target.checked);

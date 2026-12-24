@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.9.2 — 12-main.js
+// BEST Cheat for Chess.com & Lichess v19.0.0 — 12-main.js
 // Main Tick Loop, Input Capture, Live Presence & Bootstrap Entrypoint
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================

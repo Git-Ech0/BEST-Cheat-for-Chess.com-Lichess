@@ -112,6 +112,18 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
         </div>
         <div id="sessionMiniBar" class="game-only-ctrl" style="display:flex; align-items:center; justify-content:space-between; gap:6px; height:24px; min-height:24px; padding:0 9px; border-radius:6px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b); font-size:11px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; white-space:nowrap; overflow:hidden; flex-shrink:0;"><span data-i18n="sessionLbl" style="color:var(--bot-t-sec); font-weight:600;">Session:</span> <span><b>0W</b> - <b>0L</b> <span style="color:#8b949e; font-weight:700;">(+0)</span></span></div>
         <div id="gradeBanner" data-i18n-title="gradeBanner" title="Click to open Report panel" style="display:none; align-items:center; justify-content:space-between; gap:6px; height:34px; min-height:34px; max-height:34px; padding:0 10px; border-radius:8px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); font-size:11.5px; cursor:pointer; user-select:none; overflow:hidden; white-space:nowrap; flex-shrink:0; box-sizing:border-box;"></div>
+        <div id="explainerBar" class="game-only-ctrl explainer-bar" data-open="false" style="display:none;">
+            <div id="explainerHead" class="exp-head" role="button" tabindex="0" aria-expanded="false">
+                <span id="explainerIcon" class="exp-icon">i</span>
+                <span id="explainerHeadline" class="exp-headline" data-i18n="expWait">Play or analyze a position to see why.</span>
+                <div class="exp-mode-pills">
+                    <button type="button" id="explainerTabBest" class="exp-pill active" data-i18n="expBestTab">Best</button>
+                    <button type="button" id="explainerTabLast" class="exp-pill" data-i18n="expLastTab">Last</button>
+                </div>
+                <span id="explainerCaret" class="exp-caret">▾</span>
+            </div>
+            <div id="explainerBody" class="exp-body" style="display:none;"></div>
+        </div>
         <div id="pzTempSolDisplay" class="hero-card" style="display:none; flex-direction:row; align-items:center; justify-content:space-between; gap:8px; height:48px; min-height:48px; max-height:48px; padding:0 12px; border-color:rgba(63,185,80,0.35); background:linear-gradient(135deg, rgba(46,160,67,0.14) 0%, rgba(255,255,255,0.03) 100%);">
             <span id="pzSolLbl" style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:#3fb950;">Solution</span>
             <span id="pzSolVal" style="font-size:19px; font-weight:800; color:var(--bot-primary); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; letter-spacing:0.03em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">--</span>
@@ -315,6 +327,11 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
             <label class="switch-row game-only-ctrl" id="chkEvalBarRow" data-i18n-title="evalBar">
                 <span data-i18n="evalBar">Evaluation Bar</span>
                 <input type="checkbox" id="chkEvalBar" ${settings.showEvalBar ? "checked" : ""}>
+                <span class="switch-pill"></span>
+            </label>
+            <label class="switch-row game-only-ctrl" id="rowMoveExplainer" data-i18n-title="moveExplainer">
+                <span data-i18n="moveExplainer">Move Explainer</span>
+                <input type="checkbox" id="chkMoveExplainer" ${settings.showMoveExplainer ? "checked" : ""}>
                 <span class="switch-pill"></span>
             </label>
         </div>

@@ -10,6 +10,7 @@ const { OpeningRepertoire } = require("../chess/openings-repertoire.js");
 const { getTargetGradeDepth, GRADE_META, CUSTOM_GRADE_DEFS, isCustomGradeOn, getCustomGradeCount, gradeBadgeInnerHtml } = require("../visuals/grade-promo-visuals.js");
 const { resetGradeTally, getTallyAccText } = require("../visuals/pv-multibest.js");
 const { getLatestEvalForYou, getAutoSkillFatigueInfo, computeAutoSkillElo, getSkillReductionProfile, getHumanTimeScale } = require("../analysis/human-gradient.js");
+const { explainMove } = require("../analysis/move-explainer.js");
 const { getActiveModelTitle, formatMoveResult, formatLiveResult, computeClockPacing, getScrambleConfig } = require("../analysis/dispatch.js");
 const { getChessComTempPuzzleSolution } = require("../puzzles/solution-reader.js");
 const { updateAutoQueueProgressUI } = require("../automation/auto-queue.js");
@@ -183,6 +184,7 @@ function syncAllUI() {
     setVal("inpScrambleMin", settings.scrambleMinDelay ?? 0.2);
     setVal("inpScrambleMax", settings.scrambleMaxDelay ?? 0.7);
     setChk("chkEvalBar",   settings.showEvalBar);
+    setChk("chkMoveExplainer", settings.showMoveExplainer);
     setChk("chkSaveHistory", settings.saveGameHistory);
     const isMaiaSync = (settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx");
     setVal("selFocus",     isMaiaSync ? (settings.maiaFocus || "balanced") : (settings.engineFocus || "balanced"));
@@ -691,6 +693,85 @@ function updateUI() {
                 setDisp(state.ui.gradeBanner, "flex");
             } else {
                 setDisp(state.ui.gradeBanner, "none");
+            }
+        }
+        if (state.ui.explainerBar) {
+            const showExp = Boolean(!isPz && settings.showMoveExplainer && !silentNow && !isOverlayHidden("grades"));
+            if (showExp) {
+                setDisp(state.ui.explainerBar, "flex");
+                const isOpen = Boolean(state.explainerOpen);
+                const wantMode = state.explainerMode === "last" ? "last" : "best";
+                const gDispNow = settings.gradeDisplay || "both";
+                const lastG = (gDispNow === "you" ? state.lastUserGrade : (gDispNow === "opp" ? state.lastOppGrade : (state.lastUserGrade || state.lastGrade || state.lastOppGrade))) || null;
+                const bestFen = state.lastSentFEN || "";
+                const bestMove = state.currentBestMove || "";
+                const bestPvKey = Array.isArray(state.currentPV) ? state.currentPV.slice(0, 4).join(",") : "";
+                const expSig = `${settings.language}|${wantMode}|${isOpen ? 1 : 0}|${bestFen}|${bestMove}|${bestPvKey}|${state.hudEvalTxt || ""}|${lastG?.uci || ""}:${lastG?.meta?.code || ""}:${lastG?.exp?.why || ""}`;
+                if (state._lastExpSig !== expSig) {
+                    state._lastExpSig = expSig;
+                    let expObj = null;
+                    let activeTab = wantMode;
+                    if (wantMode === "best" && bestMove && bestFen) {
+                        const evalNum = (state.hudEvalTxt && /^[+-]?\d/.test(state.hudEvalTxt)) ? parseFloat(state.hudEvalTxt) : null;
+                        const mateM = String(state.hudEvalTxt || "").match(/^(-?)M(\d+)$/);
+                        const snapB = {
+                            side: bestFen.split(" ")[1] || "w",
+                            bestMove,
+                            evalWhite: mateM ? null : (evalNum !== null && !Number.isNaN(evalNum) ? String(evalNum) : null),
+                            mate: mateM ? (mateM[1] === "-" ? -parseInt(mateM[2], 10) : parseInt(mateM[2], 10)) : null
+                        };
+                        expObj = explainMove({
+                            mode: "best",
+                            prevFen: bestFen,
+                            uci: bestMove,
+                            pvArr: Array.isArray(state.currentPV) ? state.currentPV : [bestMove],
+                            before: snapB,
+                            oppLastTo: state.oppLastTo || null
+                        });
+                    } else if (lastG?.exp) {
+                        activeTab = "last";
+                        expObj = lastG.exp;
+                    } else if (bestMove && bestFen) {
+                        activeTab = "best";
+                        expObj = explainMove({
+                            mode: "best",
+                            prevFen: bestFen,
+                            uci: bestMove,
+                            pvArr: Array.isArray(state.currentPV) ? state.currentPV : [bestMove],
+                            oppLastTo: state.oppLastTo || null
+                        });
+                    }
+                    state.ui.explainerBar.dataset.open = isOpen ? "true" : "false";
+                    state.ui.explainerBar.dataset.tone = expObj?.headlineTone || "neutral";
+                    if (state.ui.explainerHead) state.ui.explainerHead.setAttribute("aria-expanded", isOpen ? "true" : "false");
+                    if (state.ui.explainerTabBest) state.ui.explainerTabBest.classList.toggle("active", activeTab === "best");
+                    if (state.ui.explainerTabLast) state.ui.explainerTabLast.classList.toggle("active", activeTab === "last");
+                    if (state.ui.explainerIcon) {
+                        const iconMap = { tactic: "⚡", good: "✓", warn: "!", bad: "✕", neutral: "i" };
+                        state.ui.explainerIcon.textContent = expObj ? (iconMap[expObj.headlineTone] || "i") : "i";
+                    }
+                    if (state.ui.explainerHeadline) {
+                        state.ui.explainerHeadline.textContent = expObj
+                            ? `${expObj.san} · ${expObj.headline}`
+                            : t("expWait");
+                    }
+                    if (state.ui.explainerBody) {
+                        if (isOpen && expObj && Array.isArray(expObj.bullets) && expObj.bullets.length) {
+                            state.ui.explainerBody.style.display = "flex";
+                            const evalRow = expObj.evalBadge
+                                ? `<div class="exp-bullet" data-kind="eval"><span class="exp-b-lbl">${escapeHtml(activeTab === "last" ? t("expLblMove") : "Eval")}</span><span class="exp-b-txt">${escapeHtml(expObj.san)}${expObj.evalBadge ? ` (${escapeHtml(expObj.evalBadge)})` : ""}</span></div>`
+                                : "";
+                            state.ui.explainerBody.innerHTML = evalRow + expObj.bullets.map(b =>
+                                `<div class="exp-bullet" data-kind="${escapeHtml(b.kind || "pos")}"><span class="exp-b-lbl">${escapeHtml(b.label)}</span><span class="exp-b-txt">${escapeHtml(b.text)}</span></div>`
+                            ).join("");
+                        } else {
+                            state.ui.explainerBody.style.display = "none";
+                            state.ui.explainerBody.innerHTML = "";
+                        }
+                    }
+                }
+            } else {
+                setDisp(state.ui.explainerBar, "none");
             }
         }
     }

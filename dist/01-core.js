@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.9.2 — 01-core.js
+// BEST Cheat for Chess.com & Lichess v19.0.0 — 01-core.js
 // Core Runtime, Engine Registry, State, Settings & Storage
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -433,6 +433,9 @@
             hudMove: "--",
             gradeTally: null,
             gradeBreakdownOpen: false,
+            explainerMode: "best",
+            explainerOpen: false,
+            lastBestExplain: null,
             activeMainTab: "engine",
             activeWsTab: "engine",
             lastCandidates: [],
@@ -562,6 +565,7 @@
             fakeMembership: "off",
             saveGameHistory: true,
             moveGrading: false,
+            showMoveExplainer: false,
             gradeDepth: 15,
             gradeOrder: "silent",
             gradeDisplay: "both",
@@ -1723,7 +1727,7 @@
                 children: [
                     { id: "engine_mode", label: "Mode, Depth & Focus", keys: ["engineMode", "depth", "autoFallback", "autoRun", "maxThinkingTime", "searchMoves", "engineFocus", "maiaFocus", "focusAttack", "focusSafety", "focusSimplify", "focusTolerance", "playInsufficientDraw"] },
                     { id: "engine_autoskill", label: "Auto-Skill, Fatigue & Skill Reduction", keys: ["autoSkill", "autoSkillFatigue", "autoSkillEndurance", "autoSkillGoalElo", "autoSkillTcMin", "autoSkillTcSec", "autoSkillTcIncMin", "autoSkillTcIncSec", "autoSkillMin", "autoSkillAvg", "autoSkillMax", "skillReduction"] },
-                    { id: "engine_grading", label: "Move Grading & Variants", keys: ["moveGrading", "gradeDepth", "gradeOrder", "gradeDisplay", "gradeEngine", "customGrades"] }
+                    { id: "engine_grading", label: "Move Grading, Explainer & Variants", keys: ["moveGrading", "showMoveExplainer", "gradeDepth", "gradeOrder", "gradeDisplay", "gradeEngine", "customGrades"] }
                 ]
             },
             {

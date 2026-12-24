@@ -570,7 +570,7 @@ const CONFIG_SECTIONS = [
         children: [
             { id: "engine_mode", label: "Mode, Depth & Focus", keys: ["engineMode", "depth", "autoFallback", "autoRun", "maxThinkingTime", "searchMoves", "engineFocus", "maiaFocus", "focusAttack", "focusSafety", "focusSimplify", "focusTolerance", "playInsufficientDraw"] },
             { id: "engine_autoskill", label: "Auto-Skill, Fatigue & Skill Reduction", keys: ["autoSkill", "autoSkillFatigue", "autoSkillEndurance", "autoSkillGoalElo", "autoSkillTcMin", "autoSkillTcSec", "autoSkillTcIncMin", "autoSkillTcIncSec", "autoSkillMin", "autoSkillAvg", "autoSkillMax", "skillReduction"] },
-            { id: "engine_grading", label: "Move Grading & Variants", keys: ["moveGrading", "gradeDepth", "gradeOrder", "gradeDisplay", "gradeEngine", "customGrades"] }
+            { id: "engine_grading", label: "Move Grading, Explainer & Variants", keys: ["moveGrading", "showMoveExplainer", "gradeDepth", "gradeOrder", "gradeDisplay", "gradeEngine", "customGrades"] }
         ]
     },
     {

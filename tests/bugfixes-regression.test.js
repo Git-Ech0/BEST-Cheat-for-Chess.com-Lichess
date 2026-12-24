@@ -2363,3 +2363,88 @@ test("Tactical sequences & mid-sequence sacrifices scale relative to clock, exte
     sb.ctx.Math.random = origRand;
   }
 });
+
+test("Move Explainer detects real chess motifs concisely (no paragraphs), integrates with grader, and renders cleanly", () => {
+  const sb = createTestSandbox({ pathname: "/game9933" });
+  const { settings, DEFAULT_SETTINGS } = sb.reg.require("core/state.js");
+  const { explainMove } = sb.reg.require("analysis/move-explainer.js");
+  const { buildMoveExplanation } = sb.reg.require("engines/grader.js");
+  const { buildPanelHtml } = sb.reg.require("ui/templates/panel-html.js");
+
+  assert.equal(DEFAULT_SETTINGS.showMoveExplainer, false);
+
+  // 1) Castling kingside
+  const castleExp = explainMove({
+    mode: "best",
+    prevFen: "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
+    uci: "e1g1",
+    pvArr: ["e1g1", "d7d6", "c2c3"]
+  });
+  assert.ok(castleExp && castleExp.san === "O-O");
+  assert.ok(castleExp.headline.includes("Castles kingside"), `expected castling headline, got ${castleExp.headline}`);
+  assert.ok(castleExp.bullets.length >= 1 && castleExp.bullets.length <= 4, "must stay concise (1-4 bullets)");
+  assert.ok(castleExp.bullets.every(b => b.text.length <= 80), "bullets must be short, never paragraphs");
+
+  // 2) Skewer detection (Ra1-e1 skewering Black King e5 -> Queen e8) and Pin detection (Black Queen e5 -> King e8)
+  const skewerExp = explainMove({
+    mode: "best",
+    prevFen: "4q3/8/8/4k3/8/8/8/R5K1 w - - 0 1",
+    uci: "a1e1"
+  });
+  assert.ok(skewerExp.headline.includes("Skewers"), `expected skewer motif, got ${skewerExp.headline}`);
+  const pinExp = explainMove({
+    mode: "best",
+    prevFen: "4k3/8/8/4q3/8/8/8/R5K1 w - - 0 1",
+    uci: "a1e1"
+  });
+  assert.ok(pinExp.headline.includes("Pins"), `expected pin motif, got ${pinExp.headline}`);
+
+  // 3) Discovered check (Nf6-d5 reveals Rf1 check) and Double check (Nf6-d7+ checks directly too)
+  const discExp = explainMove({
+    mode: "best",
+    prevFen: "5k2/8/5N2/8/8/8/8/5RK1 w - - 0 1",
+    uci: "f6d5"
+  });
+  assert.ok(discExp.headline.includes("Discovered check"), `expected discovered check, got ${discExp.headline}`);
+  const dblExp = explainMove({
+    mode: "best",
+    prevFen: "5k2/8/5N2/8/8/8/8/5RK1 w - - 0 1",
+    uci: "f6d7"
+  });
+  assert.ok(dblExp.headline.includes("Double check"), `expected double check, got ${dblExp.headline}`);
+
+  // 4) Immediate threat detection (opening move Nf3? No, Qh5 threatening Qxf7#)
+  const qh5Exp = explainMove({
+    mode: "best",
+    prevFen: "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq - 2 3",
+    uci: "d1h5"
+  });
+  assert.ok(qh5Exp.bullets.some(b => b.kind === "threat" && b.text.includes("Mate in 1")), `expected mate-in-1 threat, got ${JSON.stringify(qh5Exp.bullets)}`);
+
+  // 5) Grader back-compat fields populated via shared explainMove engine
+  const grExp = buildMoveExplanation(
+    "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+    "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+    "g1f3",
+    { side: "w", bestMove: "g1f3", evalWhite: "0.3", mate: null, pv: ["g1f3", "b8c6"] },
+    { side: "b", evalWhite: "0.3", mate: null, pv: ["b8c6", "f1b5"] },
+    { code: "best", label: "Best", color: "#81b64c" },
+    0
+  );
+  assert.ok(grExp && grExp.san === "Nf3" && grExp.why && grExp.evalShift === "+0.3 → +0.3");
+  assert.ok(Array.isArray(grExp.bullets) && grExp.bullets.length >= 1);
+
+  // 6) Panel HTML renders Move Explainer toggle and compact bar
+  settings.showMoveExplainer = true;
+  const html = buildPanelHtml({
+    STOCKFISH_ICON: "<svg></svg>",
+    initLayout: "double",
+    savedW: "560px",
+    savedH: "auto",
+    initSize: { w: "560px", h: "auto", minW: 500 },
+    reportGeom: { x: "auto", y: 64, w: "276px", h: "auto", minW: 240, minH: 180, right: 340 },
+    isMini: false
+  });
+  assert.ok(html.includes('id="chkMoveExplainer"') && html.includes('id="explainerBar"'));
+  assert.ok(html.includes('id="explainerTabBest"') && html.includes('id="explainerTabLast"'));
+});

@@ -74,7 +74,7 @@ const TAB_KEYS = {
         "autoQueue", "autoQueueHumanDelay", "autoQueueDelay", "autoQueueMinDelay", "autoQueueMaxDelay", "autoQueueMaxGames",
         "autoRematch", "autoRematchMode", "autoRematchDelay", "autoRematchDeclineChance", "maxThinkingTime", "searchMoves", "autoRun",
         "streamerMode", "streamerStyle", "streamerHideOverlays", "uiHidden", "hideUiConfirmed", "saveGameHistory",
-        "moveGrading", "gradeDepth", "gradeOrder", "gradeDisplay", "gradeEngine",
+        "moveGrading", "showMoveExplainer", "gradeDepth", "gradeOrder", "gradeDisplay", "gradeEngine",
         "autoMove", "autoPremove", "premoveScrambleOnly", "autoHover", "autoAbortLowGames", "autoAbortMinGames",
         "autoDrawEnabled", "playInsufficientDraw", "showEvalBar", "simulateMouse", "simThinkMarkings", "simCuriosity",
         "engineFocus", "maiaFocus", "focusAttack", "focusSafety", "focusSimplify", "focusTolerance",
@@ -690,6 +690,7 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                                 ${kvRow("Openings", "openingToggles", `<span>${opOnCount.w}W / ${opOnCount.b}B</span>`)}
                                 ${swRow("Insuff. Draw Aim", "playInsufficientDraw", s)}
                                 ${swRow("Move Grading", "moveGrading", s)}
+                                ${swRow("Move Explainer", "showMoveExplainer", s)}
                                 ${numRow("Grading Depth", "gradeDepth", s)}
                                 ${selRow("Grading Order", "gradeOrder", s)}
                                 ${selRow("Grade Display", "gradeDisplay", s)}

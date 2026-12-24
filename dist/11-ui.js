@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.9.2 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v19.0.0 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -163,6 +163,9 @@
 #enginePanel[data-compact="true"]:not(.minified) .hero-card div[style*="font-size:20px"] { font-size: 15px !important; height: 18px !important; min-height: 18px !important; line-height: 18px !important; }
 #enginePanel[data-compact="true"]:not(.minified) #sessionMiniBar { height: 20px !important; min-height: 20px !important; font-size: 10px !important; padding: 0 7px !important; }
 #enginePanel[data-compact="true"]:not(.minified) #gradeBanner { height: 26px !important; min-height: 26px !important; max-height: 26px !important; padding: 0 8px !important; font-size: 10.5px !important; }
+#enginePanel[data-compact="true"]:not(.minified) .exp-head { min-height: 22px; padding: 2px 7px; font-size: 10px; }
+#enginePanel[data-compact="true"]:not(.minified) .exp-body { padding: 3px 7px 5px 7px; gap: 2px; }
+#enginePanel[data-compact="true"]:not(.minified) .exp-bullet { font-size: 10px; }
 #enginePanel[data-compact="true"]:not(.minified) .sect { padding-top: 4px; }
 #enginePanel[data-compact="true"]:not(.minified) .mod-divider { padding-top: 4px; margin-top: 1px; gap: 3px; }
 #enginePanel[data-compact="true"]:not(.minified) .sect-title { font-size: 9.5px; margin-bottom: 0; }
@@ -461,6 +464,131 @@
     overflow: hidden;
     text-overflow: ellipsis;
     flex-shrink: 0;
+}
+.explainer-bar {
+    display: flex;
+    flex-direction: column;
+    border-radius: 8px;
+    background: var(--bot-card-bg, rgba(255,255,255,0.04));
+    border: 1px solid var(--bot-card-b, rgba(255,255,255,0.09));
+    overflow: hidden;
+    flex-shrink: 0;
+    min-width: 0;
+}
+.explainer-bar[data-tone="tactic"] { border-color: rgba(56,189,248,0.38); }
+.explainer-bar[data-tone="good"] { border-color: rgba(63,185,80,0.38); }
+.explainer-bar[data-tone="warn"] { border-color: rgba(234,179,8,0.42); }
+.explainer-bar[data-tone="bad"] { border-color: rgba(248,81,73,0.45); }
+.exp-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+    padding: 4px 8px;
+    cursor: pointer;
+    user-select: none;
+    min-width: 0;
+}
+.exp-head:hover { background: rgba(255,255,255,0.04); }
+.exp-icon {
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    font-weight: 800;
+    flex-shrink: 0;
+    background: rgba(88,166,255,0.18);
+    color: #58a6ff;
+}
+.explainer-bar[data-tone="tactic"] .exp-icon { background: rgba(56,189,248,0.2); color: #38bdf8; }
+.explainer-bar[data-tone="good"] .exp-icon { background: rgba(63,185,80,0.2); color: #3fb950; }
+.explainer-bar[data-tone="warn"] .exp-icon { background: rgba(234,179,8,0.22); color: #eab308; }
+.explainer-bar[data-tone="bad"] .exp-icon { background: rgba(248,81,73,0.22); color: #f85149; }
+.exp-headline {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--bot-t);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.exp-mode-pills {
+    display: inline-flex;
+    gap: 2px;
+    padding: 1px;
+    border-radius: 5px;
+    background: rgba(0,0,0,0.22);
+    border: 1px solid var(--bot-b);
+    flex-shrink: 0;
+}
+.exp-pill {
+    height: 18px;
+    min-height: 0;
+    padding: 0 6px;
+    font-size: 9.5px;
+    font-weight: 700;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--bot-t-sec);
+    border: none;
+    line-height: 1;
+}
+.exp-pill.active {
+    background: rgba(88,166,255,0.24);
+    color: #fff;
+}
+.exp-caret {
+    font-size: 10px;
+    color: var(--bot-t-sec);
+    flex-shrink: 0;
+    transition: transform 0.15s ease;
+}
+.explainer-bar[data-open="true"] .exp-caret { transform: rotate(180deg); }
+.exp-body {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 5px 8px 6px 8px;
+    border-top: 1px solid var(--bot-b);
+    background: rgba(0,0,0,0.12);
+}
+.exp-bullet {
+    display: grid;
+    grid-template-columns: 52px minmax(0, 1fr);
+    align-items: baseline;
+    gap: 6px;
+    font-size: 10.5px;
+    line-height: 1.3;
+}
+.exp-b-lbl {
+    font-size: 9px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--bot-t-sec);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.exp-b-txt {
+    color: var(--bot-t);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.exp-bullet[data-kind="tactic"] .exp-b-lbl { color: #38bdf8; }
+.exp-bullet[data-kind="threat"] .exp-b-lbl { color: #a78bfa; }
+.exp-bullet[data-kind="bad"] .exp-b-lbl { color: #f85149; }
+.exp-bullet[data-kind="good"] .exp-b-lbl { color: #3fb950; }
+.exp-bullet[data-kind="pos"] .exp-b-lbl { color: #c084fc; }
+.exp-bullet[data-kind="line"] .exp-b-txt {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: #58a6ff;
+    font-size: 10px;
 }
 
 .hero-card {
@@ -2242,6 +2370,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 #enginePanel[data-mode="puzzle"][data-design="new"] #wsTopBar #heroGrid,
 #enginePanel[data-mode="puzzle"][data-design="new"] #wsTopBar #sessionMiniBar,
 #enginePanel[data-mode="puzzle"][data-design="new"] #wsTopBar #gradeBanner,
+#enginePanel[data-mode="puzzle"][data-design="new"] #wsTopBar #explainerBar,
 #enginePanel[data-mode="puzzle"][data-design="new"] .ws-nav-btn[data-wstab="openings"],
 #enginePanel[data-mode="puzzle"][data-design="new"] .ws-nav-btn[data-wstab="grading"] {
     display: none !important;
@@ -2764,6 +2893,18 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 </div>
                 <div id="sessionMiniBar" class="game-only-ctrl" style="display:flex; align-items:center; justify-content:space-between; gap:6px; height:24px; min-height:24px; padding:0 9px; border-radius:6px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b); font-size:11px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; white-space:nowrap; overflow:hidden; flex-shrink:0;"><span data-i18n="sessionLbl" style="color:var(--bot-t-sec); font-weight:600;">Session:</span> <span><b>0W</b> - <b>0L</b> <span style="color:#8b949e; font-weight:700;">(+0)</span></span></div>
                 <div id="gradeBanner" data-i18n-title="gradeBanner" title="Click to open Report panel" style="display:none; align-items:center; justify-content:space-between; gap:6px; height:34px; min-height:34px; max-height:34px; padding:0 10px; border-radius:8px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); font-size:11.5px; cursor:pointer; user-select:none; overflow:hidden; white-space:nowrap; flex-shrink:0; box-sizing:border-box;"></div>
+                <div id="explainerBar" class="game-only-ctrl explainer-bar" data-open="false" style="display:none;">
+                    <div id="explainerHead" class="exp-head" role="button" tabindex="0" aria-expanded="false">
+                        <span id="explainerIcon" class="exp-icon">i</span>
+                        <span id="explainerHeadline" class="exp-headline" data-i18n="expWait">Play or analyze a position to see why.</span>
+                        <div class="exp-mode-pills">
+                            <button type="button" id="explainerTabBest" class="exp-pill active" data-i18n="expBestTab">Best</button>
+                            <button type="button" id="explainerTabLast" class="exp-pill" data-i18n="expLastTab">Last</button>
+                        </div>
+                        <span id="explainerCaret" class="exp-caret">▾</span>
+                    </div>
+                    <div id="explainerBody" class="exp-body" style="display:none;"></div>
+                </div>
                 <div id="pzTempSolDisplay" class="hero-card" style="display:none; flex-direction:row; align-items:center; justify-content:space-between; gap:8px; height:48px; min-height:48px; max-height:48px; padding:0 12px; border-color:rgba(63,185,80,0.35); background:linear-gradient(135deg, rgba(46,160,67,0.14) 0%, rgba(255,255,255,0.03) 100%);">
                     <span id="pzSolLbl" style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:#3fb950;">Solution</span>
                     <span id="pzSolVal" style="font-size:19px; font-weight:800; color:var(--bot-primary); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; letter-spacing:0.03em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">--</span>
@@ -2967,6 +3108,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     <label class="switch-row game-only-ctrl" id="chkEvalBarRow" data-i18n-title="evalBar">
                         <span data-i18n="evalBar">Evaluation Bar</span>
                         <input type="checkbox" id="chkEvalBar" ${settings.showEvalBar ? "checked" : ""}>
+                        <span class="switch-pill"></span>
+                    </label>
+                    <label class="switch-row game-only-ctrl" id="rowMoveExplainer" data-i18n-title="moveExplainer">
+                        <span data-i18n="moveExplainer">Move Explainer</span>
+                        <input type="checkbox" id="chkMoveExplainer" ${settings.showMoveExplainer ? "checked" : ""}>
                         <span class="switch-pill"></span>
                     </label>
                 </div>
@@ -5208,6 +5354,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 moveResult: shadow.getElementById("moveResult"),
                 liveOutput: shadow.getElementById("statusBox"),
                 gradeBanner: shadow.getElementById("gradeBanner"),
+                explainerBar: shadow.getElementById("explainerBar"),
+                explainerHead: shadow.getElementById("explainerHead"),
+                explainerIcon: shadow.getElementById("explainerIcon"),
+                explainerHeadline: shadow.getElementById("explainerHeadline"),
+                explainerTabBest: shadow.getElementById("explainerTabBest"),
+                explainerTabLast: shadow.getElementById("explainerTabLast"),
+                explainerCaret: shadow.getElementById("explainerCaret"),
+                explainerBody: shadow.getElementById("explainerBody"),
                 mobileUnhideSpot: shadow.getElementById("mobileUnhideSpot"),
                 tallyPanel: shadow.getElementById("tallyPanel"),
                 tallyHeader: shadow.getElementById("tallyHeader"),
@@ -5365,6 +5519,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 inpScrambleMin: shadow.getElementById("inpScrambleMin"),
                 inpScrambleMax: shadow.getElementById("inpScrambleMax"),
                 chkEvalBar: shadow.getElementById("chkEvalBar"),
+                chkMoveExplainer: shadow.getElementById("chkMoveExplainer"),
                 chkSaveHistory: shadow.getElementById("chkSaveHistory"),
                 chkPV: shadow.getElementById("chkPV"),
                 rowMultiBest: shadow.getElementById("rowMultiBest"),
@@ -7725,7 +7880,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 "autoQueue", "autoQueueHumanDelay", "autoQueueDelay", "autoQueueMinDelay", "autoQueueMaxDelay", "autoQueueMaxGames",
                 "autoRematch", "autoRematchMode", "autoRematchDelay", "autoRematchDeclineChance", "maxThinkingTime", "searchMoves", "autoRun",
                 "streamerMode", "streamerStyle", "streamerHideOverlays", "uiHidden", "hideUiConfirmed", "saveGameHistory",
-                "moveGrading", "gradeDepth", "gradeOrder", "gradeDisplay", "gradeEngine",
+                "moveGrading", "showMoveExplainer", "gradeDepth", "gradeOrder", "gradeDisplay", "gradeEngine",
                 "autoMove", "autoPremove", "premoveScrambleOnly", "autoHover", "autoAbortLowGames", "autoAbortMinGames",
                 "autoDrawEnabled", "playInsufficientDraw", "showEvalBar", "simulateMouse", "simThinkMarkings", "simCuriosity",
                 "engineFocus", "maiaFocus", "focusAttack", "focusSafety", "focusSimplify", "focusTolerance",
@@ -8341,6 +8496,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                         ${kvRow("Openings", "openingToggles", `<span>${opOnCount.w}W / ${opOnCount.b}B</span>`)}
                                         ${swRow("Insuff. Draw Aim", "playInsufficientDraw", s)}
                                         ${swRow("Move Grading", "moveGrading", s)}
+                                        ${swRow("Move Explainer", "showMoveExplainer", s)}
                                         ${numRow("Grading Depth", "gradeDepth", s)}
                                         ${selRow("Grading Order", "gradeOrder", s)}
                                         ${selRow("Grade Display", "gradeDisplay", s)}
@@ -10328,6 +10484,46 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 });
             }
             bind(state.ui.chkEvalBar, "showEvalBar", "chk");
+            bind(state.ui.chkMoveExplainer, "showMoveExplainer", "chk");
+            if (state.ui.chkMoveExplainer) {
+                state.ui.chkMoveExplainer.addEventListener("change", () => {
+                    state._lastExpSig = "";
+                    updateUI();
+                });
+            }
+            if (state.ui.explainerHead) {
+                const toggleExpOpen = () => {
+                    state.explainerOpen = !state.explainerOpen;
+                    state._lastExpSig = "";
+                    updateUI();
+                };
+                state.ui.explainerHead.onclick = (e) => {
+                    if (e.target?.closest?.(".exp-mode-pills")) return;
+                    toggleExpOpen();
+                };
+                state.ui.explainerHead.onkeydown = (e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        toggleExpOpen();
+                    }
+                };
+            }
+            if (state.ui.explainerTabBest) {
+                state.ui.explainerTabBest.onclick = (e) => {
+                    e.stopPropagation();
+                    state.explainerMode = "best";
+                    state._lastExpSig = "";
+                    updateUI();
+                };
+            }
+            if (state.ui.explainerTabLast) {
+                state.ui.explainerTabLast.onclick = (e) => {
+                    e.stopPropagation();
+                    state.explainerMode = "last";
+                    state._lastExpSig = "";
+                    updateUI();
+                };
+            }
             if (state.ui.chkSaveHistory) {
                 state.ui.chkSaveHistory.onchange = (e) => {
                     const on = Boolean(e.target.checked);
@@ -11089,6 +11285,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     saveAndMove(getEl("#pzTempSolDisplay"), topBar);
                     saveAndMove(getEl("#sessionMiniBar"), topBar);
                     saveAndMove(getEl("#gradeBanner"), topBar);
+                    saveAndMove(getEl("#explainerBar"), topBar);
                 }
 
                 const pEngine = getPage("engine");
@@ -11460,6 +11657,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { getTargetGradeDepth, GRADE_META, CUSTOM_GRADE_DEFS, isCustomGradeOn, getCustomGradeCount, gradeBadgeInnerHtml } = require("visuals/grade-promo-visuals.js");
         const { resetGradeTally, getTallyAccText } = require("visuals/pv-multibest.js");
         const { getLatestEvalForYou, getAutoSkillFatigueInfo, computeAutoSkillElo, getSkillReductionProfile, getHumanTimeScale } = require("analysis/human-gradient.js");
+        const { explainMove } = require("analysis/move-explainer.js");
         const { getActiveModelTitle, formatMoveResult, formatLiveResult, computeClockPacing, getScrambleConfig } = require("analysis/dispatch.js");
         const { getChessComTempPuzzleSolution } = require("puzzles/solution-reader.js");
         const { updateAutoQueueProgressUI } = require("automation/auto-queue.js");
@@ -11633,6 +11831,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setVal("inpScrambleMin", settings.scrambleMinDelay ?? 0.2);
             setVal("inpScrambleMax", settings.scrambleMaxDelay ?? 0.7);
             setChk("chkEvalBar",   settings.showEvalBar);
+            setChk("chkMoveExplainer", settings.showMoveExplainer);
             setChk("chkSaveHistory", settings.saveGameHistory);
             const isMaiaSync = (settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx");
             setVal("selFocus",     isMaiaSync ? (settings.maiaFocus || "balanced") : (settings.engineFocus || "balanced"));
@@ -12141,6 +12340,85 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         setDisp(state.ui.gradeBanner, "flex");
                     } else {
                         setDisp(state.ui.gradeBanner, "none");
+                    }
+                }
+                if (state.ui.explainerBar) {
+                    const showExp = Boolean(!isPz && settings.showMoveExplainer && !silentNow && !isOverlayHidden("grades"));
+                    if (showExp) {
+                        setDisp(state.ui.explainerBar, "flex");
+                        const isOpen = Boolean(state.explainerOpen);
+                        const wantMode = state.explainerMode === "last" ? "last" : "best";
+                        const gDispNow = settings.gradeDisplay || "both";
+                        const lastG = (gDispNow === "you" ? state.lastUserGrade : (gDispNow === "opp" ? state.lastOppGrade : (state.lastUserGrade || state.lastGrade || state.lastOppGrade))) || null;
+                        const bestFen = state.lastSentFEN || "";
+                        const bestMove = state.currentBestMove || "";
+                        const bestPvKey = Array.isArray(state.currentPV) ? state.currentPV.slice(0, 4).join(",") : "";
+                        const expSig = `${settings.language}|${wantMode}|${isOpen ? 1 : 0}|${bestFen}|${bestMove}|${bestPvKey}|${state.hudEvalTxt || ""}|${lastG?.uci || ""}:${lastG?.meta?.code || ""}:${lastG?.exp?.why || ""}`;
+                        if (state._lastExpSig !== expSig) {
+                            state._lastExpSig = expSig;
+                            let expObj = null;
+                            let activeTab = wantMode;
+                            if (wantMode === "best" && bestMove && bestFen) {
+                                const evalNum = (state.hudEvalTxt && /^[+-]?\d/.test(state.hudEvalTxt)) ? parseFloat(state.hudEvalTxt) : null;
+                                const mateM = String(state.hudEvalTxt || "").match(/^(-?)M(\d+)$/);
+                                const snapB = {
+                                    side: bestFen.split(" ")[1] || "w",
+                                    bestMove,
+                                    evalWhite: mateM ? null : (evalNum !== null && !Number.isNaN(evalNum) ? String(evalNum) : null),
+                                    mate: mateM ? (mateM[1] === "-" ? -parseInt(mateM[2], 10) : parseInt(mateM[2], 10)) : null
+                                };
+                                expObj = explainMove({
+                                    mode: "best",
+                                    prevFen: bestFen,
+                                    uci: bestMove,
+                                    pvArr: Array.isArray(state.currentPV) ? state.currentPV : [bestMove],
+                                    before: snapB,
+                                    oppLastTo: state.oppLastTo || null
+                                });
+                            } else if (lastG?.exp) {
+                                activeTab = "last";
+                                expObj = lastG.exp;
+                            } else if (bestMove && bestFen) {
+                                activeTab = "best";
+                                expObj = explainMove({
+                                    mode: "best",
+                                    prevFen: bestFen,
+                                    uci: bestMove,
+                                    pvArr: Array.isArray(state.currentPV) ? state.currentPV : [bestMove],
+                                    oppLastTo: state.oppLastTo || null
+                                });
+                            }
+                            state.ui.explainerBar.dataset.open = isOpen ? "true" : "false";
+                            state.ui.explainerBar.dataset.tone = expObj?.headlineTone || "neutral";
+                            if (state.ui.explainerHead) state.ui.explainerHead.setAttribute("aria-expanded", isOpen ? "true" : "false");
+                            if (state.ui.explainerTabBest) state.ui.explainerTabBest.classList.toggle("active", activeTab === "best");
+                            if (state.ui.explainerTabLast) state.ui.explainerTabLast.classList.toggle("active", activeTab === "last");
+                            if (state.ui.explainerIcon) {
+                                const iconMap = { tactic: "⚡", good: "✓", warn: "!", bad: "✕", neutral: "i" };
+                                state.ui.explainerIcon.textContent = expObj ? (iconMap[expObj.headlineTone] || "i") : "i";
+                            }
+                            if (state.ui.explainerHeadline) {
+                                state.ui.explainerHeadline.textContent = expObj
+                                    ? `${expObj.san} · ${expObj.headline}`
+                                    : t("expWait");
+                            }
+                            if (state.ui.explainerBody) {
+                                if (isOpen && expObj && Array.isArray(expObj.bullets) && expObj.bullets.length) {
+                                    state.ui.explainerBody.style.display = "flex";
+                                    const evalRow = expObj.evalBadge
+                                        ? `<div class="exp-bullet" data-kind="eval"><span class="exp-b-lbl">${escapeHtml(activeTab === "last" ? t("expLblMove") : "Eval")}</span><span class="exp-b-txt">${escapeHtml(expObj.san)}${expObj.evalBadge ? ` (${escapeHtml(expObj.evalBadge)})` : ""}</span></div>`
+                                        : "";
+                                    state.ui.explainerBody.innerHTML = evalRow + expObj.bullets.map(b =>
+                                        `<div class="exp-bullet" data-kind="${escapeHtml(b.kind || "pos")}"><span class="exp-b-lbl">${escapeHtml(b.label)}</span><span class="exp-b-txt">${escapeHtml(b.text)}</span></div>`
+                                    ).join("");
+                                } else {
+                                    state.ui.explainerBody.style.display = "none";
+                                    state.ui.explainerBody.innerHTML = "";
+                                }
+                            }
+                        }
+                    } else {
+                        setDisp(state.ui.explainerBar, "none");
                     }
                 }
             }

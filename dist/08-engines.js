@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.9.2 — 08-engines.js
+// BEST Cheat for Chess.com & Lichess v19.0.0 — 08-engines.js
 // WASM/ASM Engine Core, IndexedDB Downloader, Maia-3 ONNX Runtime & SF19 Grader
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -2949,7 +2949,7 @@
         const { isWasmCspError } = require("engines/engine-core.js");
         const { openCache, readCache, writeCache, deleteCache, recordCacheMeta, isValidBinaryPayload, xhrText, xhrBinary, getBundledSfJs } = require("engines/cache-download.js");
         const analyzeMoveFeatures = (...args) => require("analysis/human-gradient.js").analyzeMoveFeatures(...args);
-        const getAttackedSquares = (...args) => require("analysis/human-gradient.js").getAttackedSquares(...args);
+        const explainMove = (...args) => require("analysis/move-explainer.js").explainMove(...args);
         const computeAutoSkillElo = (...args) => require("analysis/human-gradient.js").computeAutoSkillElo(...args);
         const isUserTurn = (...args) => require("analysis/dispatch.js").isUserTurn(...args);
         const updateUI = (...args) => require("ui/update-ui.js").updateUI(...args);
@@ -4082,148 +4082,16 @@
 
         function buildMoveExplanation(prevFen, currFen, playedUci, before, after, meta, winLoss = 0) {
             if (!prevFen || !currFen || !playedUci) return null;
-            const side = before?.side || (prevFen.split(" ")[1] || "w");
-            const isW = side === "w";
-            const sanAt = (fen, uci) => {
-                try { return new ChessMini(fen).uciToSAN(uci); } catch (_) { return uci || ""; }
-            };
-            const pvToSan = (startFen, pvArr, maxPlies = 5) => {
-                if (!startFen || !Array.isArray(pvArr) || !pvArr.length) return "";
-                try {
-                    const cm = new ChessMini(startFen);
-                    const parts = [];
-                    for (let i = 0; i < Math.min(maxPlies, pvArr.length); i++) {
-                        const u = pvArr[i];
-                        if (!u || u.length < 4) break;
-                        const s = cm.uciToSAN(u);
-                        if (!cm.moveUCI(u)) break;
-                        const mvN = cm.turn === "b" ? cm.full : (cm.full - 1);
-                        if (cm.turn === "b") parts.push(`${mvN}. ${s}`);
-                        else if (i === 0) parts.push(`${mvN}... ${s}`);
-                        else parts.push(s);
-                    }
-                    return parts.join(" ");
-                } catch (_) { return ""; }
-            };
-            const fmtEv = (snap) => {
-                if (!snap) return "--";
-                if (snap.isCheckmate) return "#";
-                if (snap.mate !== null && snap.mate !== undefined && snap.mate !== 0) {
-                    return `${snap.mate > 0 ? "+" : "-"}M${Math.abs(snap.mate)}`;
-                }
-                if (snap.evalWhite !== null && snap.evalWhite !== undefined && !Number.isNaN(parseFloat(snap.evalWhite))) {
-                    const v = parseFloat(snap.evalWhite);
-                    return `${v > 0 ? "+" : ""}${v.toFixed(1)}`;
-                }
-                return "0.0";
-            };
-            const pieceNames = { p: t("pcPawn"), n: t("pcKnight"), b: t("pcBishop"), r: t("pcRook"), q: t("pcQueen"), k: t("pcKing") };
-            const pVal = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
-            const analyzeLineMotifs = (fen0, uci) => {
-                const tags = [];
-                const b0 = fenToBoard64(fen0);
-                if (!b0 || !uci || uci.length < 4) return tags;
-                const feat = analyzeMoveFeatures(uci, b0, side, null);
-                const sim = simulateUciFen(fen0, uci);
-                if (!sim) return tags;
-                const b1 = fenToBoard64(sim.fen);
-                if (!b1) return tags;
-                const toSq = uci.slice(2, 4);
-                const toIdx = (8 - parseInt(toSq[1], 10)) * 8 + (toSq.charCodeAt(0) - 97);
-                const fromIdx = (8 - parseInt(uci[1], 10)) * 8 + (uci.charCodeAt(0) - 97);
-                if (sim.isCheckmate) { tags.push(t("expCheckmate")); return tags; }
-                if (feat.givesCheck) tags.push(t("expCheck"));
-                if (feat.piece === "k" && Math.abs((toIdx % 8) - (fromIdx % 8)) === 2) tags.push(t("expCastle"));
-                if (feat.isCapture) {
-                    const capCh = b0[toIdx] !== "." ? b0[toIdx].toLowerCase() : "p";
-                    tags.push(`${t("expCaptures")} ${pieceNames[capCh] || ""}`.trim());
-                }
-                const atkSqs = getAttackedSquares(b1, toIdx);
-                const forkTargets = [];
-                for (const sq of atkSqs) {
-                    const idx = (8 - parseInt(sq[1], 10)) * 8 + (sq.charCodeAt(0) - 97);
-                    const ch = b1[idx];
-                    if (ch === ".") continue;
-                    const isEnemy = isW ? (ch === ch.toLowerCase()) : (ch === ch.toUpperCase());
-                    if (!isEnemy) continue;
-                    const pLow = ch.toLowerCase();
-                    if (pLow === "k" || (pVal[pLow] || 0) > (pVal[feat.piece] || 0) || !isAttackedBy(b1, idx, !isW)) {
-                        forkTargets.push(pieceNames[pLow] || pLow);
-                    }
-                }
-                if (forkTargets.length >= 2) tags.push(`${t("expFork")} ${forkTargets.slice(0, 2).join(" & ")}`);
-                const pins = detectPinsForSide(b1, !isW, false).filter(p => p.pinnerIdx === toIdx);
-                if (pins.length) {
-                    const pCh = b1[pins[0].pinnedIdx]?.toLowerCase() || "p";
-                    const tCh = b1[pins[0].targetIdx]?.toLowerCase() || "k";
-                    tags.push(`${t("expPin")} ${pieceNames[pCh] || ""} → ${pieceNames[tCh] || ""}`);
-                }
-                const capVal = feat.capVal || 0;
-                const destLoss = (feat.piece !== "p" && feat.piece !== "k" && !feat.isQueenTrade)
-                    ? Math.max(0, seeCapture(b1, toIdx, !isW) - capVal)
-                    : 0;
-                if (destLoss >= 1) {
-                    const goodSac = ["genius", "brilliant", "best", "great", "interesting", "onlyMove"].includes(meta?.code);
-                    tags.push(goodSac ? t("expSac") : `${t("expHangs")} ${pieceNames[feat.piece] || ""} (${toSq})`);
-                } else {
-                    for (let idx = 0; idx < 64; idx++) {
-                        if (idx === toIdx) continue;
-                        const ch = b1[idx];
-                        if (ch === ".") continue;
-                        const mine = isW ? ch === ch.toUpperCase() : ch === ch.toLowerCase();
-                        if (!mine || (pVal[ch.toLowerCase()] || 0) < 3) continue;
-                        const seeA = seeCapture(b1, idx, !isW);
-                        const seeB = b0[idx] === ch ? seeCapture(b0, idx, !isW) : 0;
-                        if (seeA >= 2 && seeA > seeB) {
-                            const sqNm = String.fromCharCode(97 + (idx % 8)) + (8 - Math.floor(idx / 8));
-                            tags.push(`${t("expUndef")} ${pieceNames[ch.toLowerCase()] || ""} (${sqNm})`);
-                            break;
-                        }
-                    }
-                }
-                return tags;
-            };
-
-            const playedSan = sanAt(prevFen, playedUci);
-            const bestUci = before?.bestMove || null;
-            const bestSan = bestUci ? sanAt(prevFen, bestUci) : null;
-            const isBest = Boolean(bestUci && playedUci.slice(0, 4) === bestUci.slice(0, 4));
-            const badCodes = new Set(["inaccuracy", "miss", "missPlus", "mistake", "blunder", "superBlunder", "megaBlunder", "dubious", "resign"]);
-            const isBad = badCodes.has(meta?.code) || winLoss >= 5.5;
-
-            const whyParts = [];
-            if (meta?.code === "book" || meta?.code === "theoryPlus") {
-                whyParts.push(t("expBook"));
-            } else {
-                const pMotifs = analyzeLineMotifs(prevFen, playedUci);
-                if (pMotifs.length) whyParts.push(pMotifs.join(", "));
-                const bMateUs = Boolean(before?.mate && (isW ? before.mate > 0 : before.mate < 0));
-                const aMateUs = Boolean(after?.mate && (isW ? after.mate > 0 : after.mate < 0));
-                const aMateThem = Boolean(after?.mate && (isW ? after.mate < 0 : after.mate > 0));
-                const bMateThem = Boolean(before?.mate && (isW ? before.mate < 0 : before.mate > 0));
-                if (bMateUs && !aMateUs && !after?.isCheckmate) whyParts.push(t("expMissMate"));
-                if (aMateThem && !bMateThem) whyParts.push(`${t("expAllowMate")} ${Math.abs(after.mate)}`);
-                if (isBad && bestSan && !isBest) {
-                    const bMotifs = analyzeLineMotifs(prevFen, bestUci);
-                    whyParts.push(`${t("expBestWas")} ${bestSan}${bMotifs.length ? ` (${bMotifs[0]})` : ""}`);
-                }
-            }
-
-            let line = "";
-            if (isBad && bestUci && !isBest && Array.isArray(before?.pv) && before.pv.length) {
-                const sanLine = pvToSan(prevFen, before.pv, 5);
-                if (sanLine) line = `${t("expPredLine")} ${sanLine}`;
-            } else if (Array.isArray(after?.pv) && after.pv.length) {
-                const sanLine = pvToSan(currFen, after.pv, 4);
-                if (sanLine) line = `${isBad ? t("expAllows") : t("expPredLine")} ${sanLine}`;
-            }
-            const evalShift = `${fmtEv(before)} → ${fmtEv(after)}`;
-            return {
-                san: playedSan,
-                why: whyParts.filter(Boolean).join(" · ") || (isBest ? (meta?.label || "Best") : evalShift),
-                line,
-                evalShift
-            };
+            return explainMove({
+                mode: "last",
+                prevFen,
+                currFen,
+                uci: playedUci,
+                before,
+                after,
+                meta,
+                winLoss
+            });
         }
 
         function computeAndShowGrade(prevFen, currFen, mvInfo) {

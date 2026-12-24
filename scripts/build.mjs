@@ -110,9 +110,10 @@ export const CHUNKS = [
   },
   {
     file: "09-analysis.js",
-    title: "Humanization Gradient, Cloud APIs, Local Analysis & Best-Move Dispatch",
+    title: "Humanization Gradient, Cloud APIs, Local Analysis, Move Explainer & Best-Move Dispatch",
     modules: [
       "analysis/human-gradient.js",
+      "analysis/move-explainer.js",
       "analysis/cloud-apis.js",
       "analysis/local-analyze.js",
       "analysis/dispatch.js"

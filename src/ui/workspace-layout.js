@@ -107,6 +107,7 @@ function initWorkspaceLayout(shadow) {
             saveAndMove(getEl("#pzTempSolDisplay"), topBar);
             saveAndMove(getEl("#sessionMiniBar"), topBar);
             saveAndMove(getEl("#gradeBanner"), topBar);
+            saveAndMove(getEl("#explainerBar"), topBar);
         }
 
         const pEngine = getPage("engine");
