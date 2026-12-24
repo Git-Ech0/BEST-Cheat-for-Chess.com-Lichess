@@ -381,10 +381,56 @@ function buildCandidatesFromMultiPV(mpv, fen, chosenMove = null) {
 
 
 
-function scoreFocusCandidate(uci, b64, side, ply, focus, geom, oppLastTo = null) {
+const FOCUS_MODES_VERIFY_MAIA = new Set(["hyper_brilliant", "brilliant", "tal", "gambit", "traps"]);
+
+function pvEntryToWinPct(entry, side) {
+    if (!entry) return 50;
+    if (entry.type === "mate") {
+        const m = Number(entry.rawVal);
+        if (Number.isFinite(m) && m !== 0) return m > 0 ? 99.9 : 0.1;
+    }
+    const cp = Number(entry.cpMover);
+    if (!Number.isFinite(cp)) return 50;
+    const whiteCp = side === "b" ? -cp : cp;
+    return evalToWinPct(whiteCp / 100, null, side);
+}
+
+function getFocusBudgets(focus, cpMover = 0) {
+    // Win-percentage budgets prevent compounding blunders and stop +10 -> +1.8 throws.
+    switch (focus) {
+        case "brilliant":
+            return { baseMaxWinLoss: 1.2, motifMaxWinLoss: 2.0, lossWeight: 9.0, requiresSac: true };
+        case "hyper_brilliant":
+            return { baseMaxWinLoss: 2.0, motifMaxWinLoss: 4.0, lossWeight: 5.5, requiresSac: false };
+        case "tal":
+            return { baseMaxWinLoss: 2.2, motifMaxWinLoss: 4.0, lossWeight: 6.5, requiresSac: false };
+        case "gambit":
+            return { baseMaxWinLoss: 2.2, motifMaxWinLoss: 4.5, lossWeight: 6.5, requiresSac: false };
+        case "traps":
+            return { baseMaxWinLoss: 2.0, motifMaxWinLoss: 3.5, lossWeight: 7.5, requiresSac: false };
+        case "aggressive":
+            return { baseMaxWinLoss: 2.2, motifMaxWinLoss: 3.2, lossWeight: 7.5, requiresSac: false };
+        case "initiative":
+            return { baseMaxWinLoss: 1.8, motifMaxWinLoss: 2.8, lossWeight: 8.5, requiresSac: false };
+        case "safety":
+            return { baseMaxWinLoss: 1.8, motifMaxWinLoss: 2.5, lossWeight: 8.5, requiresSac: false };
+        case "conversion":
+            return { baseMaxWinLoss: 1.6, motifMaxWinLoss: 2.2, lossWeight: 9.5, requiresSac: false };
+        case "custom": {
+            const tolCp = Math.min(100, Math.max(10, Number(settings.focusTolerance) || 35));
+            const tolWin = Math.min(6.0, Math.max(1.0, (tolCp / 100) * 5.2));
+            return { baseMaxWinLoss: tolWin, motifMaxWinLoss: Math.min(6.5, tolWin * 1.15), lossWeight: 7.0, requiresSac: false };
+        }
+        default:
+            return { baseMaxWinLoss: cpMover <= -150 ? 2.5 : 0.8, motifMaxWinLoss: 1.5, lossWeight: 10.0, requiresSac: false };
+    }
+}
+
+function scoreFocusCandidate(uci, b64, side, ply, focus, geom, oppLastTo = null, moverCp = 0) {
     const pValMap = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
     const isWhite = (side === "w");
     const kChar = isWhite ? "K" : "k";
+    const ekChar = isWhite ? "k" : "K";
     const feat = analyzeMoveFeatures(uci, b64, side, oppLastTo);
     const next = b64.slice();
     const ff = uci.charCodeAt(0) - 97, fr = 8 - parseInt(uci[1], 10);
@@ -401,8 +447,8 @@ function scoreFocusCandidate(uci, b64, side, ply, focus, geom, oppLastTo = null)
         else if (ti === 2)  { next[3]  = next[0];  next[0]  = "."; }
     }
 
-    const kingExposure = (board, kCh, enemyW) => {
-        const kIdx = board.indexOf(kCh);
+    const kingExposure = (board, targetKCh, enemyW) => {
+        const kIdx = board.indexOf(targetKCh);
         if (kIdx < 0) return 0;
         const kr = Math.floor(kIdx / 8), kf = kIdx % 8;
         let exp = 0;
@@ -413,12 +459,40 @@ function scoreFocusCandidate(uci, b64, side, ply, focus, geom, oppLastTo = null)
         return exp;
     };
 
+    const nonPawnMat = (() => {
+        let m = 0;
+        for (let i = 0; i < 64; i++) {
+            const c = b64[i].toLowerCase();
+            if (c === "q") m += 4;
+            else if (c === "r") m += 2;
+            else if (c === "b" || c === "n") m += 1;
+        }
+        return m;
+    })();
+    const matPhase = 1 - Math.min(24, nonPawnMat) / 24;
+    const isEndgame = matPhase >= 0.65;
+    const isOpening = ply <= 16 && !isEndgame;
     const isCastling = (feat.piece === "k" && Math.abs(tf - ff) === 2);
     const isForward = isWhite ? (tr < fr) : (tr > fr);
-    const escapesAttack = (feat.piece !== "k" && seeCapture(b64, fi, !isWhite) > 0 && seeCapture(next, ti, !isWhite) === 0);
-    const kingExpDelta = geom.myKingExposed - kingExposure(next, kChar, !isWhite);
-    const oppKingExpAfter = kingExposure(next, isWhite ? "k" : "K", isWhite);
+    const movedPieceVal = pValMap[feat.piece] || 0;
+    const capVal = feat.capVal || 0;
+    const seeDestRisk = (feat.piece !== "k" && !feat.isQueenTrade) ? seeCapture(next, ti, !isWhite) : 0;
+    const netCaptureGain = feat.isCapture ? (capVal - seeDestRisk) : 0;
+    const isWinningFreeMaterial = Boolean(feat.isCapture && capVal >= 3 && netCaptureGain >= 2);
+    const escapesAttack = Boolean(
+        feat.piece !== "k" &&
+        seeCapture(b64, fi, !isWhite) >= 2 &&
+        seeDestRisk === 0
+    );
 
+    const oppKingExpBefore = geom?.oppKingExposed ?? kingExposure(b64, ekChar, isWhite);
+    const myKingExpBefore = geom?.myKingExposed ?? kingExposure(b64, kChar, !isWhite);
+    const oppKingExpAfter = kingExposure(next, ekChar, isWhite);
+    const myKingExpAfter = kingExposure(next, kChar, !isWhite);
+    const oppKingExpDelta = oppKingExpAfter - oppKingExpBefore;
+    const myKingExpDelta = myKingExpBefore - myKingExpAfter;
+
+    // Threats created by the moved piece (forks / double attacks / attacking undefended or higher-value pieces).
     let newThreatsVal = 0, newThreatsCount = 0;
     const atkSqs = getAttackedSquares(next, ti);
     for (const sq of atkSqs) {
@@ -426,19 +500,74 @@ function scoreFocusCandidate(uci, b64, side, ply, focus, geom, oppLastTo = null)
         const targetCh = next[idx];
         if (targetCh === ".") continue;
         const isEnemy = isWhite ? (targetCh === targetCh.toLowerCase()) : (targetCh === targetCh.toUpperCase());
-        if (isEnemy) {
-            const tv = pValMap[targetCh.toLowerCase()] || 0;
-            if (tv > (pValMap[feat.piece] || 0) || !isAttackedBy(next, idx, !isWhite)) {
-                newThreatsVal = Math.max(newThreatsVal, tv);
-                newThreatsCount++;
-            }
+        if (!isEnemy) continue;
+        const tLow = targetCh.toLowerCase();
+        const tv = pValMap[tLow] || 0;
+        if (tLow === "k" || tv > movedPieceVal || (tv >= 1 && !isAttackedBy(next, idx, !isWhite))) {
+            newThreatsVal = Math.max(newThreatsVal, tLow === "k" ? 10 : tv);
+            newThreatsCount++;
         }
     }
 
-    const destLoss = (feat.piece !== "p" && feat.piece !== "k" && !feat.isQueenTrade)
-        ? Math.max(0, seeCapture(next, ti, !isWhite) - (feat.capVal || 0))
+    // Lightweight pin/skewer detector originating from the piece that just moved.
+    let createsPin = false;
+    let createsAbsPin = false;
+    const movedLow = next[ti].toLowerCase();
+    if (movedLow === "b" || movedLow === "r" || movedLow === "q") {
+        const pDirs = [];
+        if (movedLow === "b" || movedLow === "q") pDirs.push([-1, -1], [-1, 1], [1, -1], [1, 1]);
+        if (movedLow === "r" || movedLow === "q") pDirs.push([-1, 0], [1, 0], [0, -1], [0, 1]);
+        for (const [dr, df] of pDirs) {
+            let rr = tr + dr, ff2 = tf + df;
+            let firstEnemy = null;
+            while (rr >= 0 && rr < 8 && ff2 >= 0 && ff2 < 8) {
+                const c = next[rr * 8 + ff2];
+                if (c !== ".") {
+                    const isE = isWhite ? (c === c.toLowerCase()) : (c === c.toUpperCase());
+                    if (!isE) break;
+                    if (!firstEnemy) {
+                        firstEnemy = c.toLowerCase();
+                        if (firstEnemy === "k") break;
+                    } else {
+                        const backLow = c.toLowerCase();
+                        if (backLow === "k") { createsPin = true; createsAbsPin = true; }
+                        else if ((pValMap[backLow] || 0) > (pValMap[firstEnemy] || 0)) createsPin = true;
+                        break;
+                    }
+                }
+                rr += dr; ff2 += df;
+            }
+            if (createsAbsPin) break;
+        }
+    }
+
+    // Passed-pawn push detection.
+    let isPassedPush = false;
+    if (feat.piece === "p") {
+        const enemyPawn = isWhite ? "p" : "P";
+        let blocked = false;
+        const startR = isWhite ? 0 : tr + 1;
+        const endR = isWhite ? tr - 1 : 7;
+        for (let f2 = Math.max(0, tf - 1); f2 <= Math.min(7, tf + 1); f2++) {
+            for (let r2 = startR; r2 <= endR; r2++) {
+                if (next[r2 * 8 + f2] === enemyPawn) { blocked = true; break; }
+            }
+            if (blocked) break;
+        }
+        isPassedPush = !blocked;
+    }
+
+    // Separate non-pawn sacrifice (grader.js !! criteria) from pawn gambit sacrifice.
+    const pieceSacLoss = (feat.piece !== "p" && feat.piece !== "k" && !feat.isQueenTrade)
+        ? Math.max(0, seeDestRisk - capVal)
         : 0;
-    let indirectSacVal = 0, hangingPiecesCount = 0, totalSacVal = destLoss;
+    const pawnSacLoss = (feat.piece === "p")
+        ? Math.max(0, seeDestRisk - capVal)
+        : 0;
+    const destLoss = pieceSacLoss;
+
+    let indirectSacVal = 0;
+    let hangingPiecesCount = 0;
     for (let idx = 0; idx < 64; idx++) {
         if (idx === ti) continue;
         const ch = next[idx];
@@ -446,202 +575,293 @@ function scoreFocusCandidate(uci, b64, side, ply, focus, geom, oppLastTo = null)
         const mine = isWhite ? ch === ch.toUpperCase() : ch === ch.toLowerCase();
         if (!mine) continue;
         const pv = pValMap[ch.toLowerCase()] || 0;
-        if (pv < 1) continue;
+        if (pv < 3) continue;
         const afterSee = seeCapture(next, idx, !isWhite);
-        if (afterSee >= 1) {
+        if (afterSee >= 2) {
             hangingPiecesCount++;
             const beforeSee = b64[idx] === ch ? seeCapture(b64, idx, !isWhite) : 0;
             if (afterSee > beforeSee) {
-                indirectSacVal = Math.max(indirectSacVal, afterSee);
-                totalSacVal += Math.min(9, afterSee);
+                indirectSacVal = Math.max(indirectSacVal, afterSee - capVal);
             }
         }
     }
 
-    let tensionPairsAfter = 0;
-    let hasBothQueens = false, seenWQ = false, seenBQ = false;
+    let seenWQ = false, seenBQ = false, tensionPairsAfter = 0;
     for (let idx = 0; idx < 64; idx++) {
         const c = next[idx];
         if (c === ".") continue;
         if (c === "Q") seenWQ = true;
-        if (c === "q") seenBQ = true;
+        else if (c === "q") seenBQ = true;
         if (c.toLowerCase() === "k") continue;
         const mine = isWhite ? c === c.toUpperCase() : c === c.toLowerCase();
         if (mine ? isAttackedBy(next, idx, !isWhite) : isAttackedBy(next, idx, isWhite)) {
             tensionPairsAfter++;
         }
     }
-    hasBothQueens = seenWQ && seenBQ;
+    const hasBothQueens = seenWQ && seenBQ;
+    const isRealPieceSac = Boolean(!feat.isRecapture && (pieceSacLoss >= 1 || indirectSacVal >= 2));
+    const isQuietSac = Boolean(isRealPieceSac && !feat.isCapture && !feat.givesCheck);
+    const isFork = newThreatsCount >= 2;
+    const isSharpTactic = Boolean(isRealPieceSac || isFork || createsPin || (feat.givesCheck && feat.nearEnemyKing) || (!feat.isCapture && !feat.givesCheck && newThreatsVal >= 3));
+    const isBackRankDev = isOpening && (feat.piece === "n" || feat.piece === "b") && (isWhite ? (fr === 7 && tr <= 5) : (fr === 0 && tr >= 2));
+    const isCentralPawnBreak = (feat.piece === "p" && tf >= 2 && tf <= 5 && feat.isCapture) || (isOpening && feat.piece === "p" && tf >= 2 && tf <= 5 && isForward);
 
-    let atkW = 0, safW = 0, simW = 0;
-    if (focus === "aggressive")          { atkW = 1.50; safW = -0.15; simW = -0.45; }
-    else if (focus === "tal")            { atkW = 1.70; safW = -0.35; simW = -0.90; }
-    else if (focus === "brilliant")      { atkW = 1.20; safW = -0.15; simW = -0.60; }
-    else if (focus === "hyper_brilliant"){ atkW = 1.95; safW = -0.55; simW = -1.65; }
-    else if (focus === "gambit")         { atkW = 1.60; safW = -0.35; simW = -0.85; }
-    else if (focus === "traps")          { atkW = 1.45; safW = -0.25; simW = -0.80; }
-    else if (focus === "initiative")     { atkW = 1.25; safW = -0.10; simW = -0.65; }
-    else if (focus === "safety")         { safW = 1.65; atkW = -0.30; simW =  0.55; }
-    else if (focus === "conversion")     { simW = 1.75; safW =  0.75; atkW = -0.25; }
-    else if (focus === "custom") {
-        atkW = ((Number(settings.focusAttack) ?? 50) - 50) / 22;
-        safW = ((Number(settings.focusSafety) ?? 50) - 50) / 22;
-        simW = ((Number(settings.focusSimplify) ?? 50) - 50) / 22;
-    }
+    // Universal chess sanity components (never invert these into self-sabotage).
+    let base = 0;
+    if (isWinningFreeMaterial) base += 50 + capVal * 4;
+    if (escapesAttack && !isRealPieceSac) base += 18;
+    if (feat.isEndgamePawnPush || (isEndgame && isPassedPush)) base += 28;
+    if (isPassedPush && !isEndgame) base += 10;
+    if (isBackRankDev) base += 6;
+    if (feat.isWeirdRookLift) base -= 16;
 
-    let atkPart = 0;
-    if (feat.givesCheck) atkPart += (focus === "gambit" || focus === "tal" || focus === "hyper_brilliant" ? 32 : 24);
-    if (feat.isSacrifice && feat.piece !== "p") atkPart += (focus === "gambit" || focus === "tal" || focus === "brilliant" || focus === "hyper_brilliant" ? 74 : 26);
-    else if (feat.isSacrifice && feat.piece === "p") atkPart += (focus === "gambit" || focus === "hyper_brilliant" ? 46 : 16);
-    if (indirectSacVal >= 3) atkPart += (focus === "gambit" || focus === "tal" || focus === "brilliant" || focus === "hyper_brilliant" ? 66 : 22);
-    else if (indirectSacVal >= 1) atkPart += (focus === "gambit" || focus === "hyper_brilliant" ? 40 : 12);
-    if (focus === "gambit" && ply <= 12 && feat.piece === "p" && !feat.isCapture && tf >= 1 && tf <= 5) atkPart += 22;
-    if (feat.nearEnemyKing) atkPart += (focus === "tal" ? 32 : 20);
-    if (newThreatsVal >= 3) atkPart += 18;
-    else if (newThreatsVal >= 1) atkPart += 8;
-    if (feat.isCapture && !feat.isQueenTrade) atkPart += 12;
-    if (isForward && feat.piece !== "k") atkPart += 8;
-    if (feat.isEndgamePawnPush || feat.score >= 16) atkPart += 8;
-
-    let styleBonus = 0;
-    const destSq = uci.slice(2, 4);
-    if (focus === "tal") {
-        styleBonus += oppKingExpAfter * 10;
-        if (hasBothQueens) styleBonus += 26;
-        if (feat.nearEnemyKing && (feat.isSacrifice || destLoss >= 1 || indirectSacVal >= 1)) styleBonus += 38;
-        if (feat.isQueenTrade) styleBonus -= 48;
-    } else if (focus === "traps") {
-        if (newThreatsCount >= 2) styleBonus += 36;
-        if (newThreatsVal >= 3) styleBonus += 20;
-        if (!feat.isCapture && !feat.givesCheck && newThreatsVal >= 3) styleBonus += 28;
-        if (ply <= 14 && (destSq === "f7" || destSq === "f2" || destSq === "h5" || destSq === "h4" || destSq === "c4" || destSq === "c5")) styleBonus += 22;
-    } else if (focus === "initiative") {
-        if (isForward && feat.piece !== "k") styleBonus += 18;
-        if (feat.givesCheck) styleBonus += 16;
-        if (newThreatsCount >= 1) styleBonus += 16;
-        if (feat.isRetreat) styleBonus -= 28;
-        if (feat.isQueenTrade) styleBonus -= 26;
+    // Independent style scores: each mode rewards what actually defines that style.
+    let styleScore = 0;
+    if (focus === "aggressive") {
+        if (feat.givesCheck) styleScore += 28;
+        if (feat.nearEnemyKing) styleScore += 22;
+        styleScore += Math.max(0, oppKingExpDelta) * 18;
+        if (isFork) styleScore += 32;
+        if (createsPin) styleScore += createsAbsPin ? 24 : 14;
+        if (newThreatsVal >= 3) styleScore += 18;
+        if (feat.isCapture && netCaptureGain >= 0) styleScore += 14 + capVal * 2;
+        if (isForward && feat.piece !== "k") styleScore += 10;
+        if (isCentralPawnBreak) styleScore += 10;
+        if (hasBothQueens) styleScore += 8;
+        if (feat.isRetreat && !escapesAttack) styleScore -= 14;
+    } else if (focus === "tal") {
+        if (isRealPieceSac) styleScore += 48 + Math.min(4, Math.max(pieceSacLoss, indirectSacVal)) * 8;
+        if (isQuietSac) styleScore += 24;
+        if (feat.givesCheck) styleScore += 30;
+        if (feat.nearEnemyKing) styleScore += 26;
+        styleScore += Math.max(0, oppKingExpDelta) * 22;
+        if (isFork) styleScore += 24;
+        if (createsPin) styleScore += 16;
+        if (hasBothQueens) styleScore += 18;
+        if (isCastling && myKingExpBefore >= 2) styleScore += 16;
+        if (feat.isQueenTrade && moverCp < 180) styleScore -= 28;
+        if (feat.isRetreat && !escapesAttack && !isRealPieceSac) styleScore -= 16;
+        if (isOpening && pawnSacLoss >= 1) styleScore += 16;
     } else if (focus === "brilliant") {
-        if (!feat.isRecapture && (destLoss >= 1 || indirectSacVal >= 1)) styleBonus += 85;
-        if (!feat.isCapture && !feat.givesCheck && indirectSacVal >= 1) styleBonus += 42;
-    }
-
-    let safPart = 0;
-    if (isCastling) safPart += 44;
-    if (kingExpDelta > 0) safPart += kingExpDelta * 20;
-    if (escapesAttack) safPart += (focus === "safety" ? 40 : 28);
-    if (feat.isRetreat) safPart += 16;
-    if (feat.isQueenTrade && geom.myKingExposed >= 2) safPart += 26;
-    if (feat.isSacrifice || indirectSacVal >= 2) safPart -= 30;
-    if (focus === "safety") safPart -= hangingPiecesCount * 14;
-    if (feat.isWeirdRookLift) safPart -= 18;
-    if (feat.piece === "p" && feat.score < 0) safPart -= 20;
-
-    let simPart = 0;
-    if (feat.isQueenTrade) simPart += 42;
-    else if (feat.isCapture && feat.capVal >= 3) simPart += 28;
-    else if (feat.isCapture) simPart += 16;
-    if (focus === "conversion" && feat.isCapture && destLoss === 0 && indirectSacVal === 0) simPart += 18;
-    if (feat.isEndgamePawnPush || feat.isKingActiveEnd) simPart += 24;
-    if (focus === "conversion") simPart -= hangingPiecesCount * 16;
-    if (feat.isSacrifice || indirectSacVal >= 2) simPart -= 22;
-
-    let hyperBonus = 0;
-    if (focus === "hyper_brilliant") {
-        // Reward maximum mutual tension, multi-piece sacs, quiet intermezzos, king danger & queen retention.
-        hyperBonus += totalSacVal * 34;
-        if (!feat.isRecapture && (destLoss >= 1 || indirectSacVal >= 1)) hyperBonus += 140;
-        if (!feat.isCapture && !feat.givesCheck && (destLoss >= 2 || indirectSacVal >= 2)) hyperBonus += 95;
-        hyperBonus += tensionPairsAfter * 14;
-        hyperBonus += hangingPiecesCount * 22;
-        hyperBonus += Math.max(0, newThreatsCount - 1) * 28;
-        hyperBonus += oppKingExpAfter * 12;
-        if (hasBothQueens) hyperBonus += 45;
-        if (feat.isQueenTrade) hyperBonus -= 220;
-        else if (feat.isCapture && feat.capVal >= 3 && destLoss === 0 && indirectSacVal === 0) hyperBonus -= 55;
-        if (feat.isRetreat && indirectSacVal === 0) hyperBonus -= 40;
+        // Aligned strictly with grader.js isTrueBrilliant (direct/indirect non-pawn sac, non-recapture).
+        if (isRealPieceSac) styleScore += 95 + Math.min(5, Math.max(pieceSacLoss, indirectSacVal)) * 10;
+        if (isQuietSac) styleScore += 55;
+        if (isRealPieceSac && feat.givesCheck) styleScore += 26;
+        if (isRealPieceSac && feat.nearEnemyKing) styleScore += 20;
+        if (createsAbsPin) styleScore += 22;
+        if (isFork) styleScore += 24;
+        if (!feat.isCapture && !feat.givesCheck && newThreatsVal >= 3) styleScore += 18;
+        if (isOpening && feat.isQueenTrade && moverCp < 200) styleScore -= 18;
+    } else if (focus === "hyper_brilliant") {
+        // Maximum *sound* brilliance: rewards surgical sacs, quiet intermezzos, forks, pins & king hunts —
+        // NEVER pays for blindly hanging extra pieces or refusing free material!
+        if (isRealPieceSac) styleScore += 110 + Math.min(5, Math.max(pieceSacLoss, indirectSacVal)) * 12;
+        if (isQuietSac) styleScore += 65;
+        if (isFork) styleScore += 42;
+        if (createsPin) styleScore += createsAbsPin ? 38 : 24;
+        if (feat.givesCheck) styleScore += 28;
+        if (feat.nearEnemyKing) styleScore += 24;
+        styleScore += Math.max(0, oppKingExpDelta) * 20;
+        if (!feat.isCapture && !feat.givesCheck && newThreatsVal >= 3) styleScore += 26;
+        if (tensionPairsAfter > 0) styleScore += Math.min(28, tensionPairsAfter * 4);
+        if (hasBothQueens && moverCp < 220) styleScore += 18;
+        if (isOpening && pawnSacLoss >= 1) styleScore += 18;
+        if (feat.isQueenTrade && moverCp < 180) styleScore -= 38;
+        if (feat.isRetreat && !escapesAttack && !isRealPieceSac) styleScore -= 16;
+        if (isCastling && myKingExpBefore >= 2) styleScore += 12;
+    } else if (focus === "gambit") {
+        if (isOpening) {
+            if (pawnSacLoss >= 1 && !feat.isRecapture && tf >= 1 && tf <= 6) styleScore += 52;
+            if (isRealPieceSac) styleScore += 42;
+            if (isCentralPawnBreak) styleScore += 24;
+            if (isBackRankDev) styleScore += 20;
+            if (feat.givesCheck) styleScore += 22;
+            if (feat.nearEnemyKing) styleScore += 16;
+            if (isCastling) styleScore += 12;
+        } else {
+            if (isRealPieceSac) styleScore += 32;
+            if (feat.givesCheck) styleScore += 22;
+            if (feat.nearEnemyKing) styleScore += 18;
+            styleScore += Math.max(0, oppKingExpDelta) * 16;
+            if (isFork) styleScore += 20;
+        }
+        if (feat.isQueenTrade && moverCp < 160) styleScore -= 24;
+    } else if (focus === "traps") {
+        if (isFork) styleScore += 46;
+        if (createsPin) styleScore += createsAbsPin ? 38 : 26;
+        if (!feat.isCapture && !feat.givesCheck && newThreatsVal >= 3) styleScore += 40;
+        if (newThreatsVal >= 3) styleScore += 20;
+        if (isRealPieceSac && !feat.givesCheck) styleScore += 36;
+        if (tensionPairsAfter > 0) styleScore += Math.min(20, tensionPairsAfter * 3);
+        // Only reward early f7/f2/h5/c4 moves if they ACTUALLY attack/threaten something concrete.
+        const destSq = uci.slice(2, 4);
+        if (ply <= 14 && (newThreatsCount >= 1 || feat.givesCheck || createsPin) &&
+            (destSq === "f7" || destSq === "f2" || destSq === "h5" || destSq === "h4" || destSq === "c4" || destSq === "c5")) {
+            styleScore += 14;
+        }
+        if (feat.isQueenTrade && moverCp < 150) styleScore -= 22;
+    } else if (focus === "initiative") {
+        if (isForward && feat.piece !== "k") styleScore += 22;
+        if (feat.givesCheck) styleScore += 26;
+        if (isBackRankDev) styleScore += 20;
+        if (newThreatsCount >= 1) styleScore += 22;
+        if (isFork || createsPin) styleScore += 24;
+        if (isCentralPawnBreak) styleScore += 14;
+        if (feat.piece === "r" && feat.score >= 16) styleScore += 16;
+        if (feat.isRetreat && !escapesAttack) styleScore -= 26;
+        if (feat.isQueenTrade && moverCp < 180) styleScore -= 24;
+    } else if (focus === "safety") {
+        if (isCastling) styleScore += 54;
+        if (myKingExpDelta > 0) styleScore += myKingExpDelta * 26;
+        else if (myKingExpDelta < 0) styleScore += myKingExpDelta * 20;
+        if (escapesAttack) styleScore += 36;
+        if (feat.isQueenTrade && (myKingExpBefore >= 2 || moverCp >= 100)) styleScore += 32;
+        if (feat.isCapture && netCaptureGain >= 0 && !isRealPieceSac) styleScore += 14;
+        if (feat.isRetreat && myKingExpBefore >= 2) styleScore += 12;
+        if (isBackRankDev) styleScore += 14;
+        if (isRealPieceSac) styleScore -= 30;
+        if (hangingPiecesCount > 0) styleScore -= Math.min(28, hangingPiecesCount * 10);
+        if (feat.piece === "p" && feat.score < 0) styleScore -= 26;
+    } else if (focus === "conversion") {
+        const isAhead = moverCp >= 120;
+        const isBehind = moverCp <= -100;
+        if (isAhead) {
+            if (feat.isQueenTrade) styleScore += 54;
+            if (feat.isCapture && netCaptureGain >= 0 && !isRealPieceSac) styleScore += 26 + capVal * 3;
+            if (isPassedPush) styleScore += 34;
+            if (isEndgame && feat.isKingActiveEnd) styleScore += 24;
+            if (isCastling) styleScore += 20;
+            if (myKingExpDelta > 0) styleScore += myKingExpDelta * 18;
+            if (isRealPieceSac) styleScore -= 28;
+            if (hangingPiecesCount > 0) styleScore -= Math.min(24, hangingPiecesCount * 10);
+        } else if (isBehind) {
+            // When losing, avoid simplifying into dead-lost endgames; seek counterplay.
+            if (feat.isQueenTrade) styleScore -= 46;
+            if (feat.givesCheck) styleScore += 26;
+            if (isFork || createsPin || newThreatsCount >= 1) styleScore += 24;
+            if (isPassedPush) styleScore += 20;
+            if (tensionPairsAfter > 0) styleScore += Math.min(18, tensionPairsAfter * 3);
+        } else {
+            if (feat.isCapture && netCaptureGain >= 0) styleScore += 16;
+            if (isPassedPush) styleScore += 24;
+            if (isEndgame && feat.isKingActiveEnd) styleScore += 20;
+            if (isCastling) styleScore += 24;
+            if (myKingExpDelta > 0) styleScore += myKingExpDelta * 14;
+            if (isRealPieceSac) styleScore -= 14;
+        }
+    } else if (focus === "custom") {
+        const atk = Math.max(0, Math.min(100, Number(settings.focusAttack) ?? 50)) / 50; // 0..2 (1 neutral)
+        const saf = Math.max(0, Math.min(100, Number(settings.focusSafety) ?? 50)) / 50;
+        const sim = Math.max(0, Math.min(100, Number(settings.focusSimplify) ?? 50)) / 50;
+        const atkDelta = atk - 1;
+        const safDelta = saf - 1;
+        const simDelta = sim - 1;
+        // Positive sliders boost their theme without inverting safety/trades into self-sabotage.
+        if (atkDelta > 0) {
+            if (feat.givesCheck) styleScore += atkDelta * 26;
+            if (feat.nearEnemyKing) styleScore += atkDelta * 22;
+            if (isRealPieceSac) styleScore += atkDelta * 36;
+            if (isFork || createsPin) styleScore += atkDelta * 28;
+            if (newThreatsVal >= 3) styleScore += atkDelta * 16;
+            styleScore += atkDelta * Math.max(0, oppKingExpDelta) * 18;
+        } else if (atkDelta < 0) {
+            if (isRealPieceSac) styleScore += atkDelta * 22;
+            if (feat.givesCheck && !feat.isCapture) styleScore += atkDelta * 8;
+        }
+        if (safDelta > 0) {
+            if (isCastling) styleScore += safDelta * 44;
+            if (myKingExpDelta > 0) styleScore += safDelta * myKingExpDelta * 22;
+            if (escapesAttack) styleScore += safDelta * 28;
+            if (feat.piece === "p" && feat.score < 0) styleScore -= safDelta * 20;
+            if (hangingPiecesCount > 0) styleScore -= safDelta * Math.min(20, hangingPiecesCount * 8);
+        }
+        if (simDelta > 0 && moverCp > -100) {
+            if (feat.isQueenTrade) styleScore += simDelta * 44;
+            if (feat.isCapture && netCaptureGain >= 0) styleScore += simDelta * (18 + capVal * 2);
+            if (isPassedPush) styleScore += simDelta * 22;
+        } else if (simDelta < 0) {
+            if (feat.isQueenTrade && moverCp < 200) styleScore += simDelta * 28;
+            if (hasBothQueens) styleScore += Math.abs(simDelta) * 14;
+        }
     }
 
     return {
-        feat, next, ti, destLoss, indirectSacVal, totalSacVal, hangingPiecesCount, tensionPairsAfter,
-        fScore: atkW * atkPart + safW * safPart + simW * simPart + styleBonus + hyperBonus,
-        isSacOrChaos: Boolean(destLoss >= 1 || indirectSacVal >= 1 || feat.isSacrifice || feat.givesCheck || feat.nearEnemyKing)
+        feat, next, ti, destLoss, pieceSacLoss, pawnSacLoss, indirectSacVal,
+        hangingPiecesCount, tensionPairsAfter, netCaptureGain, isWinningFreeMaterial,
+        isRealPieceSac, isQuietSac, isFork, createsPin, isPassedPush, isSharpTactic,
+        totalSacVal: pieceSacLoss + indirectSacVal,
+        fScore: base + styleScore,
+        isSacOrChaos: isSharpTactic
     };
 }
 
 function pickFocusMove(bestMove, mpv, fen) {
     const focus = settings.engineFocus || "balanced";
-    const insufMode = Boolean(settings.playInsufficientDraw && (state.searchTrace?.isScramble || (mpv?.[1]?.cpMover ?? 0) <= -150));
-    if (isHumanModeActive() || (focus === "balanced" && !insufMode)) return mpv?.[1] || { move: bestMove };
     const pv1 = mpv?.[1];
     if (!pv1 || !pv1.move) return { move: bestMove };
-    const isHyper = focus === "hyper_brilliant";
-    if (!isHyper && pv1.type === "mate" && pv1.rawVal > 0 && pv1.rawVal <= 4) return pv1;
+    const insufMode = Boolean(settings.playInsufficientDraw && (state.searchTrace?.isScramble || (pv1.cpMover ?? 0) <= -150));
+    if (isHumanModeActive() || (focus === "balanced" && !insufMode)) return pv1;
 
     const side = (fen?.split(" ")[1] || "w");
     const b64 = fenToBoard64(fen);
     if (!b64) return pv1;
 
-    let maxDrop;
-    if (isHyper) {
-        if (pv1.type === "mate" && pv1.rawVal > 0) maxDrop = 29000;
-        else if (pv1.cpMover >= 220) maxDrop = Math.max(180, pv1.cpMover - 180);
-        else if (pv1.cpMover >= 70) maxDrop = Math.max(90, pv1.cpMover - 45);
-        else maxDrop = 140;
-    } else {
-        maxDrop = focus === "custom"
-            ? Math.min(100, Math.max(10, Number(settings.focusTolerance) || 35))
-            : ((focus === "tal" || focus === "brilliant") ? 85
-                : (focus === "gambit" ? 75
-                : (focus === "traps" ? 80
-                : (focus === "conversion" ? (pv1.cpMover >= 250 ? 75 : 50)
-                : (focus === "aggressive" ? 60 : 55)))));
-    }
-    if (insufMode) maxDrop = Math.max(maxDrop, pv1.cpMover <= -150 ? 120 : 90);
-
-    const maxPvIdx = isHyper ? 7 : 5;
-    const cands = [];
-    for (let i = 1; i <= maxPvIdx; i++) {
-        const p = mpv?.[i];
-        if (!p || !p.move) continue;
-        if (p.type === "mate" && p.rawVal < 0) continue;
-        if (isHyper) {
-            // Strictly enforce "still winning" when pv1 is winning / mating.
-            if (pv1.type === "mate" && pv1.rawVal > 0) {
-                if (!((p.type === "mate" && p.rawVal > 0) || p.cpMover >= 450)) continue;
-            } else if (pv1.cpMover >= 220) {
-                if (p.cpMover < 180) continue;
-            } else if (pv1.cpMover >= 70) {
-                if (p.cpMover < 45) continue;
-            } else if ((pv1.cpMover - p.cpMover) > maxDrop || p.cpMover < -80) {
-                continue;
-            }
-        } else {
-            if ((pv1.cpMover - p.cpMover) > maxDrop) continue;
-            if (pv1.cpMover >= 180 && p.cpMover < 90) continue;
-        }
-        cands.push(p);
-    }
-    if (cands.length <= 1) return pv1;
-
+    const maxPvIdx = (focus === "hyper_brilliant") ? 7 : (focus === "brilliant" ? 6 : 5);
+    const pv1Depth = pv1.depth || 0;
+    const pv1Win = pvEntryToWinPct(pv1, side);
+    const isPv1ShortMate = (pv1.type === "mate" && pv1.rawVal > 0 && pv1.rawVal <= 5);
+    const isPv1AnyMate = (pv1.type === "mate" && pv1.rawVal > 0);
     const geom = analyzeBoardGeometry(b64, side);
     const fParts = (fen || "").split(" ");
     const ply = ((parseInt(fParts[5], 10) || 1) - 1) * 2 + (side === "b" ? 1 : 0);
     const isWhite = (side === "w");
-    const lossWeight = isHyper ? 0.06
-        : (focus === "gambit" ? 0.34
-        : (focus === "traps" || focus === "conversion" ? 0.42
-        : (focus === "aggressive" || focus === "custom" ? 0.44 : 0.46)));
+    const budgets = getFocusBudgets(focus, pv1.cpMover);
+    const isSacFocus = (focus === "brilliant" || focus === "hyper_brilliant");
 
     let bestCand = pv1, bestScore = -1e9;
-    for (const p of cands) {
-        const sc = scoreFocusCandidate(p.move, b64, side, ply, focus, geom, state.oppLastTo);
-        const cpLoss = Math.max(0, pv1.cpMover - p.cpMover);
+    let candidateCount = 0;
+
+    for (let i = 1; i <= maxPvIdx; i++) {
+        const p = mpv?.[i];
+        if (!p || !p.move) continue;
+        // Reject stale shallow MultiPV lines so a pre-refutation score cannot sneak in.
+        if (i > 1 && pv1Depth >= 6 && p.depth && (pv1Depth - p.depth) > 2) continue;
+        // Never walk into a forced mate against us.
+        if (p.type === "mate" && p.rawVal < 0) continue;
+        // Never drop a forced mate for a non-mate.
+        if (isPv1ShortMate && !(p.type === "mate" && p.rawVal > 0 && p.rawVal <= pv1.rawVal + (isSacFocus || focus === "tal" ? 2 : 0))) continue;
+        if (isPv1AnyMate && !(p.type === "mate" && p.rawVal > 0)) continue;
+
+        const pWin = pvEntryToWinPct(p, side);
+        const winLoss = Math.max(0, pv1Win - pWin);
+        const sc = scoreFocusCandidate(p.move, b64, side, ply, focus, geom, state.oppLastTo, pv1.cpMover);
+
+        if (i > 1 && !insufMode) {
+            const hasMotif = Boolean(
+                focus === "brilliant"
+                    ? (sc.isRealPieceSac && pWin >= 45 && pv1Win < 94)
+                    : (focus === "gambit"
+                        ? (sc.isRealPieceSac || (ply <= 16 && sc.pawnSacLoss >= 1))
+                        : (sc.isSharpTactic || (focus === "conversion" && sc.feat.isQueenTrade && pv1.cpMover >= 120) || (focus === "safety" && sc.feat.score >= 20)))
+            );
+            const allowedWinLoss = hasMotif ? budgets.motifMaxWinLoss : budgets.baseMaxWinLoss;
+            if (budgets.requiresSac && !hasMotif) continue;
+            if (winLoss > allowedWinLoss) continue;
+            // Never throw a winning or clear-edge position into equality/disadvantage.
+            if (pv1Win >= 70 && pWin < 64) continue;
+            if (pv1Win >= 55 && pWin < 51.5) continue;
+        } else if (i > 1 && insufMode) {
+            const insufCap = pv1.cpMover <= -150 ? 9.0 : 5.5;
+            if (winLoss > insufCap) continue;
+        }
+
+        candidateCount++;
         let extraFocus = 0;
         if (sc.feat.repCount >= 2 && pv1.cpMover >= -60) extraFocus -= 500;
         else if (sc.feat.repCount === 1 && pv1.cpMover >= -40) extraFocus -= 55;
-        if (focus === "brilliant" && !sc.feat.isRecapture && p.cpMover >= -50) {
-            if (sc.destLoss >= 1 || sc.indirectSacVal >= 2) extraFocus += 120;
+        // Bonus for actual grader-verified !! moves (sound non-pawn sac within <= 2.0% winLoss).
+        if (isSacFocus && sc.isRealPieceSac && winLoss <= 2.0 && pWin >= 45 && pv1Win < 94) {
+            extraFocus += 55;
         }
         if (insufMode) {
             const oppCapCh = b64[sc.ti];
@@ -658,10 +878,11 @@ function pickFocusMove(bestMove, mpv, fen) {
             }
             if (ePawns === 0 && eMaj <= 1) extraFocus += 80;
         }
-        const util = sc.fScore + extraFocus - cpLoss * lossWeight;
+
+        const util = sc.fScore + extraFocus - winLoss * budgets.lossWeight;
         if (util > bestScore) { bestScore = util; bestCand = p; }
     }
-    return bestCand;
+    return candidateCount > 0 ? bestCand : pv1;
 }
 
 function pickMaiaFocusMove(cands, fen, focusOverride = null, evalMap = null) {
@@ -676,20 +897,26 @@ function pickMaiaFocusMove(cands, fen, focusOverride = null, evalMap = null) {
     const side = fParts[1] || "w";
     const ply = ((parseInt(fParts[5], 10) || 1) - 1) * 2 + (side === "b" ? 1 : 0);
     const geom = analyzeBoardGeometry(b64, side);
-    const isHyper = focus === "hyper_brilliant";
-    const isSacStyle = (isHyper || focus === "tal" || focus === "brilliant" || focus === "gambit");
-    const isExpressiveStyle = (isSacStyle || focus === "traps" || focus === "initiative");
-    const maxPool = isHyper ? 20 : (isExpressiveStyle ? 14 : 10);
+    const hasEvalMap = Boolean(evalMap && typeof evalMap.get === "function" && evalMap.size > 0);
+    const baseEval = hasEvalMap ? evalMap.get(sorted[0].uci) : null;
 
-    // For expressive/sacrificial styles, gather top likely moves AND top style-matching moves.
+    // Never deviate using a partial evalMap that lacks the baseline top Maia move.
+    if (hasEvalMap && !baseEval) return sorted[0];
+
+    const isSacFocus = (focus === "hyper_brilliant" || focus === "brilliant");
+    const isExpressiveStyle = FOCUS_MODES_VERIFY_MAIA.has(focus) || focus === "initiative" || focus === "aggressive";
+    const maxPool = isSacFocus ? 16 : (isExpressiveStyle ? 12 : 10);
+    const baseCpMover = baseEval?.cpMover ?? 0;
+
     let pool;
-    if ((isHyper || isExpressiveStyle) && sorted.length > maxPool) {
+    if (isExpressiveStyle && sorted.length > maxPool) {
         const seen = new Set();
-        const topProb = sorted.slice(0, isHyper ? 10 : 8);
+        const topProb = sorted.slice(0, isSacFocus ? 8 : 6);
         const byStyle = sorted
-            .map(c => ({ c, sc: scoreFocusCandidate(c.uci, b64, side, ply, focus, geom, state.oppLastTo) }))
+            .slice(0, 24)
+            .map(c => ({ c, sc: scoreFocusCandidate(c.uci, b64, side, ply, focus, geom, state.oppLastTo, baseCpMover) }))
             .sort((a, b) => b.sc.fScore - a.sc.fScore)
-            .slice(0, isHyper ? 10 : 6)
+            .slice(0, isSacFocus ? 8 : 6)
             .map(x => x.c);
         pool = [];
         for (const c of [...topProb, ...byStyle]) {
@@ -699,51 +926,58 @@ function pickMaiaFocusMove(cands, fen, focusOverride = null, evalMap = null) {
         pool = sorted.slice(0, maxPool);
     }
 
-    const baseEval = evalMap ? evalMap.get(sorted[0].uci) : null;
-    const baseWin = baseEval
-        ? (baseEval.type === "mate" && baseEval.rawVal > 0 ? 30000 : baseEval.cpMover)
+    const baseWinPct = baseEval
+        ? pvEntryToWinPct(baseEval, side)
         : (typeof sorted[0]?.wdl?.win === "number" ? (sorted[0].wdl.win + 0.5 * (sorted[0].wdl.draw || 0)) * 100 : null);
-    const probWeight = isHyper ? 18 : (isSacStyle ? 36 : (isExpressiveStyle ? 42 : 52));
+    const isBaseShortMate = Boolean(baseEval && baseEval.type === "mate" && baseEval.rawVal > 0 && baseEval.rawVal <= 5);
+    const isBaseAnyMate = Boolean(baseEval && baseEval.type === "mate" && baseEval.rawVal > 0);
+    const budgets = getFocusBudgets(focus, baseCpMover);
+    const probWeight = hasEvalMap ? (isSacFocus ? 22 : 34) : (isSacFocus ? 46 : 52);
 
     let bestCand = sorted[0], bestUtil = -1e9;
-    let foundAnyVerified = false;
     for (const c of pool) {
-        const sc = scoreFocusCandidate(c.uci, b64, side, ply, focus, geom, state.oppLastTo);
-        // Guard non-sacrificial personalities against hanging major material for nothing.
-        if (!isSacStyle && sc.destLoss >= 3 && c.uci !== sorted[0].uci && !evalMap) continue;
-        const ev = evalMap ? evalMap.get(c.uci) : null;
-        if (ev) {
+        const isTop = (c.uci === sorted[0].uci);
+        const sc = scoreFocusCandidate(c.uci, b64, side, ply, focus, geom, state.oppLastTo, baseCpMover);
+        let winLoss = 0;
+
+        if (hasEvalMap) {
+            const ev = evalMap.get(c.uci);
+            // CRITICAL: Skip any candidate not verified in evalMap so unverified pieces can NEVER sneak through!
+            if (!ev) continue;
             if (ev.type === "mate" && ev.rawVal < 0) continue;
-            if (isHyper && baseEval) {
-                if (baseEval.type === "mate" && baseEval.rawVal > 0) {
-                    if (!((ev.type === "mate" && ev.rawVal > 0) || ev.cpMover >= 450)) continue;
-                } else if (baseEval.cpMover >= 220) {
-                    if (ev.cpMover < 180) continue;
-                } else if (baseEval.cpMover >= 70) {
-                    if (ev.cpMover < 45) continue;
-                } else if (ev.cpMover < -80 || (baseEval.cpMover - ev.cpMover) > 140) {
-                    continue;
-                }
+            if (!isTop) {
+                if (isBaseShortMate && !(ev.type === "mate" && ev.rawVal > 0 && ev.rawVal <= baseEval.rawVal + 2)) continue;
+                if (isBaseAnyMate && !(ev.type === "mate" && ev.rawVal > 0)) continue;
+                const cWinPct = pvEntryToWinPct(ev, side);
+                winLoss = Math.max(0, baseWinPct - cWinPct);
+                const hasMotif = Boolean(
+                    focus === "brilliant"
+                        ? (sc.isRealPieceSac && cWinPct >= 45 && baseWinPct < 94)
+                        : (sc.isSharpTactic || (focus === "gambit" && ply <= 16 && sc.pawnSacLoss >= 1))
+                );
+                const allowedWinLoss = hasMotif ? budgets.motifMaxWinLoss : budgets.baseMaxWinLoss;
+                if (budgets.requiresSac && !hasMotif) continue;
+                if (winLoss > allowedWinLoss) continue;
+                if (baseWinPct >= 70 && cWinPct < 64) continue;
+                if (baseWinPct >= 55 && cWinPct < 51.5) continue;
             }
-            foundAnyVerified = true;
-        } else if (isHyper && typeof c.wdl?.win === "number" && baseWin !== null && !evalMap) {
-            const cWinPct = (c.wdl.win + 0.5 * (c.wdl.draw || 0)) * 100;
-            if (baseWin >= 70 && cWinPct < 65) continue;
-            if (baseWin >= 55 && cWinPct < 52) continue;
-            if (baseWin - cWinPct > 14) continue;
-        } else if (!isHyper && !evalMap && typeof c.wdl?.win === "number" && baseWin !== null && c.uci !== sorted[0].uci) {
-            const cWinPct = (c.wdl.win + 0.5 * (c.wdl.draw || 0)) * 100;
-            if (baseWin - cWinPct > (isSacStyle ? 11 : 8)) continue;
+        } else if (!isTop) {
+            // No engine verification available: strictly block ALL unverified hanging pieces across EVERY mode!
+            if (sc.destLoss >= 1 || sc.indirectSacVal >= 2) continue;
+            if ((c.probability || 0) < 0.06) continue;
+            if (typeof c.wdl?.win === "number" && baseWinPct !== null) {
+                const cWinPct = (c.wdl.win + 0.5 * (c.wdl.draw || 0)) * 100;
+                winLoss = Math.max(0, baseWinPct - cWinPct);
+                if (winLoss > Math.max(2.5, budgets.baseMaxWinLoss)) continue;
+            }
         }
-        const probScore = Math.log(Math.max(0.002, c.probability || 0.002)) * (probWeight * 0.24) + (c.probability || 0) * probWeight;
-        let util = sc.fScore + probScore;
+
+        const probScore = Math.log(Math.max(0.01, c.probability || 0.01)) * (probWeight * 0.22) + (c.probability || 0) * probWeight;
+        let util = sc.fScore + probScore - winLoss * budgets.lossWeight;
         if (sc.feat.repCount >= 2) util -= 500;
-        if (ev && isHyper && baseEval && baseEval.type !== "mate") {
-            util -= Math.max(0, baseEval.cpMover - ev.cpMover) * 0.06;
-        }
+        if (hasEvalMap && isSacFocus && sc.isRealPieceSac && winLoss <= 2.0) util += 55;
         if (util > bestUtil) { bestUtil = util; bestCand = c; }
     }
-    if (evalMap && isHyper && !foundAnyVerified) return sorted[0];
     return bestCand;
 }
 

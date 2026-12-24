@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.5.0 — 08-engines.js
+// BEST Cheat for Chess.com & Lichess v18.6.0 — 08-engines.js
 // WASM/ASM Engine Core, IndexedDB Downloader, Maia-3 ONNX Runtime & SF19 Grader
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -3043,12 +3043,16 @@
                 : ((settings.gradeEngine === "sf19_full" && (settings.moveGrading || state._replayGradingActive)) ? "sf19_full" : "sf19_lite");
         }
 
+        function isMaiaFocusVerifyNeeded() {
+            return Boolean(isMaiaLocalActive() && ["hyper_brilliant", "brilliant", "tal", "gambit", "traps"].includes(settings.maiaFocus));
+        }
+
         function precacheGraderAssets() {
             // Avoid background WASM downloads on iOS WebKit where extra memory causes Jetsam tab-reload loops.
             if (isIosDevice()) return;
             if (state._graderPrecaching || state.graderLoading || state.graderReady) return;
             if (state.engineLoadingInProgress || (settings.engineMode === "local" && state.engineStatus === "loading" && !state._lobbyStandby)) return;
-            const needed = settings.moveGrading || settings.autoSkill || (settings.showMultiBest && isMaiaLocalActive()) || state._replayGradingActive;
+            const needed = settings.moveGrading || settings.autoSkill || (settings.showMultiBest && isMaiaLocalActive()) || isMaiaFocusVerifyNeeded() || state._replayGradingActive;
             if (!needed) return;
             const graderModelId = getTargetGraderModelId();
             const sfGrader = getEngineById(graderModelId);
@@ -3093,7 +3097,7 @@
                 const lid = settings.localModelId || "sf19_lite";
                 if (lid === "maia3_79m" || lid === "maia3_23m" || lid === "sf19_full" || lid === "sf18_05") return;
             }
-            const needed = settings.moveGrading || settings.autoSkill || (settings.showMultiBest && isMaiaLocalActive()) || state._replayGradingActive;
+            const needed = settings.moveGrading || settings.autoSkill || (settings.showMultiBest && isMaiaLocalActive()) || isMaiaFocusVerifyNeeded() || state._replayGradingActive;
             if (!needed || state.graderEngine || state.graderLoading) return;
             const gGen = (state._graderGen = (state._graderGen || 0) + 1);
             const isStaleGrader = () => gGen !== state._graderGen;

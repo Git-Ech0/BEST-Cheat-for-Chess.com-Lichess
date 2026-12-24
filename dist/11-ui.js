@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.5.0 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v18.6.0 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -10280,7 +10280,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     const isMaiaNow = (settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx");
                     if (isMaiaNow) {
                         saveSetting("maiaFocus", val);
-                        if (val === "hyper_brilliant") initGraderEngine();
+                        if (["hyper_brilliant", "brilliant", "tal", "gambit", "traps"].includes(val)) initGraderEngine();
                     } else {
                         saveSetting("engineFocus", val);
                     }
@@ -11802,32 +11802,19 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     const wantMode = isMaiaLocal ? "maia" : "engine";
                     if (selF && selF.dataset.focusMode !== wantMode) {
                         selF.dataset.focusMode = wantMode;
-                        const opts = isMaiaLocal
-                            ? [
-                                ["balanced", t("focusBalanced")],
-                                ["aggressive", t("focusAggressive")],
-                                ["tal", t("focusTal")],
-                                ["brilliant", t("focusBrilliant")],
-                                ["hyper_brilliant", t("focusHyperBrilliant")],
-                                ["gambit", t("focusGambit")],
-                                ["initiative", t("focusInitiative")],
-                                ["safety", t("focusSafety")],
-                                ["conversion", t("focusConversion")],
-                                ["custom", t("focusCustom")]
-                            ]
-                            : [
-                                ["balanced", t("focusBalanced")],
-                                ["aggressive", t("focusAggressive")],
-                                ["tal", t("focusTal")],
-                                ["brilliant", t("focusBrilliant")],
-                                ["hyper_brilliant", t("focusHyperBrilliant")],
-                                ["gambit", t("focusGambit")],
-                                ["traps", t("focusTraps")],
-                                ["initiative", t("focusInitiative")],
-                                ["safety", t("focusSafety")],
-                                ["conversion", t("focusConversion")],
-                                ["custom", t("focusCustom")]
-                            ];
+                        const opts = [
+                            ["balanced", t("focusBalanced")],
+                            ["aggressive", t("focusAggressive")],
+                            ["tal", t("focusTal")],
+                            ["brilliant", t("focusBrilliant")],
+                            ["hyper_brilliant", t("focusHyperBrilliant")],
+                            ["gambit", t("focusGambit")],
+                            ["traps", t("focusTraps")],
+                            ["initiative", t("focusInitiative")],
+                            ["safety", t("focusSafety")],
+                            ["conversion", t("focusConversion")],
+                            ["custom", t("focusCustom")]
+                        ];
                         selF.innerHTML = opts.map(([v, lbl]) => `<option value="${v}">${escapeHtml(lbl)}</option>`).join("");
                     }
                     const activeFocusVal = isMaiaLocal ? (settings.maiaFocus || "balanced") : (settings.engineFocus || "balanced");

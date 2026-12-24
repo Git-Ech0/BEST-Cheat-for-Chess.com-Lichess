@@ -139,7 +139,7 @@ function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
     const focusActive = Boolean(!isPz && ((settings.engineFocus && settings.engineFocus !== "balanced") || settings.playInsufficientDraw));
     const needFocusMulti = !useHuman && ((!isPz && settings.autoSkill) || srMultiCloud || mbWant > 1 || focusActive);
     const nonHumanPV = (!isPz && (settings.autoSkill || srMultiCloud || focusActive))
-        ? (settings.engineFocus === "hyper_brilliant" ? 7 : 5)
+        ? (settings.engineFocus === "hyper_brilliant" ? 7 : (settings.engineFocus === "brilliant" ? 6 : 5))
         : mbWant;
     const crunchLowClock = Boolean(useHuman && clocks && myMs <= 22000 && incMs < 2000);
     const midCrunch = Boolean(useHuman && clocks && myMs <= 35000 && incMs < 2000);

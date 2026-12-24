@@ -1796,45 +1796,101 @@ test("Force Opening follows closest selected line past human ply caps and priori
   assert.ok(after1d4b6.length > 0);
 });
 
-test("Hyper-Brilliancy prefers chaotic winning sacrifice over quiet move while rejecting losing sacrifices, and Maia-3 Human Focus scores candidates", () => {
+test("Hyper-Brilliancy and Focus modes enforce win%-loss bounds, reject unverified blunders & partial evalMaps, preserve mates, and differentiate styles", () => {
   const sb = createTestSandbox({ pathname: "/game9202" });
   const { settings } = sb.reg.require("core/state.js");
-  const { pickFocusMove, pickMaiaFocusMove } = sb.reg.require("visuals/pv-multibest.js");
+  const { pickFocusMove, pickMaiaFocusMove, scoreFocusCandidate } = sb.reg.require("visuals/pv-multibest.js");
+  const { analyzeBoardGeometry } = sb.reg.require("analysis/human-gradient.js");
+  const { fenToBoard64 } = sb.reg.require("chess/board-fen.js");
 
   // Position where White can play a quiet move or sacrifice bishop on f7 with check (Bxf7+)
   const fen = "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4";
   settings.humanMode = false;
   settings.engineFocus = "hyper_brilliant";
 
-  const mpv = {
-    1: { move: "d2d3", type: "cp", rawVal: 320, whiteVal: 320, cpMover: 320 },
-    2: { move: "c4f7", type: "cp", rawVal: 210, whiteVal: 210, cpMover: 210 }, // still winning (+2.10) sac+check
-    3: { move: "d1e2", type: "cp", rawVal: 90, whiteVal: 90, cpMover: 90 }    // drops below +1.80 -> must be filtered
+  // Sound sacrifice within win% cap (+3.20 -> +2.75 = ~3.1% winLoss) beats quiet move.
+  const mpvSound = {
+    1: { move: "d2d3", type: "cp", rawVal: 320, whiteVal: 320, cpMover: 320, depth: 16 },
+    2: { move: "c4f7", type: "cp", rawVal: 275, whiteVal: 275, cpMover: 275, depth: 16 },
+    3: { move: "d1e2", type: "cp", rawVal: 90, whiteVal: 90, cpMover: 90, depth: 16 }
   };
-  assert.equal(pickFocusMove("d2d3", mpv, fen).move, "c4f7", "Hyper-Brilliancy should pick winning sacrificial check");
+  assert.equal(pickFocusMove("d2d3", mpvSound, fen).move, "c4f7", "Hyper-Brilliancy should pick sound sacrificial check");
 
-  // Losing sacrifice must be rejected when PV1 is winning.
-  const mpvReject = {
-    1: { move: "d2d3", type: "cp", rawVal: 300, whiteVal: 300, cpMover: 300 },
-    2: { move: "c4f7", type: "cp", rawVal: -50, whiteVal: -50, cpMover: -50 }
-  };
-  assert.equal(pickFocusMove("d2d3", mpvReject, fen).move, "d2d3", "Hyper-Brilliancy must reject sacrifice that loses advantage");
+  // Inaccurate/losing sacrifices (+3.20 -> +1.80 or +10.00 -> +1.85 or -0.50) must be REJECTED.
+  assert.equal(pickFocusMove("d2d3", {
+    1: { move: "d2d3", type: "cp", rawVal: 320, whiteVal: 320, cpMover: 320, depth: 16 },
+    2: { move: "c4f7", type: "cp", rawVal: 180, whiteVal: 180, cpMover: 180, depth: 16 }
+  }, fen).move, "d2d3", "must reject sacrifice with >4% win loss");
+  assert.equal(pickFocusMove("d2d3", {
+    1: { move: "d2d3", type: "cp", rawVal: 1000, whiteVal: 1000, cpMover: 1000, depth: 16 },
+    2: { move: "c4f7", type: "cp", rawVal: 185, whiteVal: 185, cpMover: 185, depth: 16 }
+  }, fen).move, "d2d3", "must never throw +10 winning advantage down to +1.85");
+  assert.equal(pickFocusMove("d2d3", {
+    1: { move: "d2d3", type: "cp", rawVal: 300, whiteVal: 300, cpMover: 300, depth: 16 },
+    2: { move: "c4f7", type: "cp", rawVal: -50, whiteVal: -50, cpMover: -50, depth: 16 }
+  }, fen).move, "d2d3", "must reject sacrifice that loses advantage");
 
-  // Maia-3 Human Focus verified via evalMap keeps winning sacrifice and rejects losing one.
+  // Must never drop forced mate-in-3 for a non-mate, and must ignore stale shallow lines.
+  assert.equal(pickFocusMove("d2d3", {
+    1: { move: "d2d3", type: "mate", rawVal: 3, whiteVal: 3, cpMover: 29700, depth: 16 },
+    2: { move: "c4f7", type: "cp", rawVal: 600, whiteVal: 600, cpMover: 600, depth: 16 }
+  }, fen).move, "d2d3", "must never throw away a forced mate");
+  assert.equal(pickFocusMove("d2d3", {
+    1: { move: "d2d3", type: "cp", rawVal: 120, whiteVal: 120, cpMover: 120, depth: 16 },
+    2: { move: "c4f7", type: "cp", rawVal: 110, whiteVal: 110, cpMover: 110, depth: 10 }
+  }, fen).move, "d2d3", "must reject stale shallow MultiPV line");
+
+  // Brilliant Hunter requires an actual sound sacrifice within <=2.0% winLoss.
+  settings.engineFocus = "brilliant";
+  assert.equal(pickFocusMove("d2d3", {
+    1: { move: "d2d3", type: "cp", rawVal: 50, whiteVal: 50, cpMover: 50, depth: 16 },
+    2: { move: "c4f7", type: "cp", rawVal: 32, whiteVal: 32, cpMover: 32, depth: 16 }
+  }, fen).move, "c4f7", "Brilliant Hunter picks real sound sac within 2% winLoss");
+  assert.equal(pickFocusMove("d2d3", {
+    1: { move: "d2d3", type: "cp", rawVal: 50, whiteVal: 50, cpMover: 50, depth: 16 },
+    2: { move: "c4f7", type: "cp", rawVal: -5, whiteVal: -5, cpMover: -5, depth: 16 }
+  }, fen).move, "d2d3", "Brilliant Hunter rejects sac exceeding 2% winLoss");
+
+  // Maia-3 Human Focus: verified map keeps sound sac, rejects inaccurate sac, blocks unverified partial-map candidates,
+  // and blocks ALL unverified hanging pieces when evalMap is null.
   const maiaCands = [
     { uci: "d2d3", probability: 0.45 },
-    { uci: "c4f7", probability: 0.12 }
+    { uci: "c4f7", probability: 0.12 },
+    { uci: "d1h5", probability: 0.08 }
   ];
   const goodMap = new Map([
     ["d2d3", { type: "cp", rawVal: 310, cpMover: 310 }],
-    ["c4f7", { type: "cp", rawVal: 220, cpMover: 220 }]
+    ["c4f7", { type: "cp", rawVal: 270, cpMover: 270 }]
   ]);
   const badMap = new Map([
     ["d2d3", { type: "cp", rawVal: 310, cpMover: 310 }],
-    ["c4f7", { type: "cp", rawVal: -90, cpMover: -90 }]
+    ["c4f7", { type: "cp", rawVal: 120, cpMover: 120 }]
+  ]);
+  const partialMap = new Map([
+    ["d2d3", { type: "cp", rawVal: 100, cpMover: 100 }]
   ]);
   assert.equal(pickMaiaFocusMove(maiaCands, fen, "hyper_brilliant", goodMap).uci, "c4f7");
   assert.equal(pickMaiaFocusMove(maiaCands, fen, "hyper_brilliant", badMap).uci, "d2d3");
+  assert.equal(pickMaiaFocusMove(maiaCands, fen, "hyper_brilliant", partialMap).uci, "d2d3", "unverified move absent from partial evalMap must be skipped");
+  assert.equal(pickMaiaFocusMove(maiaCands, fen, "hyper_brilliant", null).uci, "d2d3", "without evalMap, unverified hanging Bxf7+ must be blocked");
+  assert.equal(pickMaiaFocusMove(maiaCands, fen, "tal", null).uci, "d2d3", "without evalMap, Tal must not blindly hang pieces");
+
+  // Safety favors castling over quiet retreat; Conversion favors queen trade when ahead, avoids when behind.
+  const b64 = fenToBoard64(fen);
+  const geom = analyzeBoardGeometry(b64, "w");
+  assert.ok(
+    scoreFocusCandidate("e1g1", b64, "w", 7, "safety", geom, null, 0).fScore >
+    scoreFocusCandidate("c4b3", b64, "w", 7, "safety", geom, null, 0).fScore,
+    "Safety should prefer castling over quiet bishop retreat"
+  );
+  const qtFen = "r3k2r/ppp2ppp/2n5/3q4/3Q4/2N5/PPP2PPP/R3K2R w KQkq - 0 12";
+  const qtB64 = fenToBoard64(qtFen);
+  const qtGeom = analyzeBoardGeometry(qtB64, "w");
+  assert.ok(
+    scoreFocusCandidate("d4d5", qtB64, "w", 23, "conversion", qtGeom, null, 250).fScore >
+    scoreFocusCandidate("d4d5", qtB64, "w", 23, "conversion", qtGeom, null, -250).fScore,
+    "Conversion must favor queen trades when ahead and avoid them when behind"
+  );
 });
 
 test("Chess.com Focus/Theatre Mode keeps EvalBar sized to viewport without feedback loop and covers compact theatre streamer selectors", () => {

@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.5.0 — 09-analysis.js
+// BEST Cheat for Chess.com & Lichess v18.6.0 — 09-analysis.js
 // Humanization Gradient, Cloud APIs, Local Analysis & Best-Move Dispatch
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -2344,7 +2344,7 @@
             const focusActive = Boolean(!isPz && ((settings.engineFocus && settings.engineFocus !== "balanced") || settings.playInsufficientDraw));
             const needFocusMulti = !useHuman && ((!isPz && settings.autoSkill) || srMultiCloud || mbWant > 1 || focusActive);
             const nonHumanPV = (!isPz && (settings.autoSkill || srMultiCloud || focusActive))
-                ? (settings.engineFocus === "hyper_brilliant" ? 7 : 5)
+                ? (settings.engineFocus === "hyper_brilliant" ? 7 : (settings.engineFocus === "brilliant" ? 6 : 5))
                 : mbWant;
             const crunchLowClock = Boolean(useHuman && clocks && myMs <= 22000 && incMs < 2000);
             const midCrunch = Boolean(useHuman && clocks && myMs <= 35000 && incMs < 2000);
@@ -3661,7 +3661,7 @@
             const focusActive = Boolean(!isPz && ((settings.engineFocus && settings.engineFocus !== "balanced") || settings.playInsufficientDraw));
             const needFocusMulti = !useHuman && ((!isPz && settings.autoSkill) || srMultiActive || mbWant > 1 || focusActive);
             const nonHumanPV = (!isPz && (settings.autoSkill || srMultiActive || focusActive))
-                ? (settings.engineFocus === "hyper_brilliant" ? 7 : 5)
+                ? (settings.engineFocus === "hyper_brilliant" ? 7 : (settings.engineFocus === "brilliant" ? 6 : 5))
                 : mbWant;
             const crunchLowClock = Boolean(useHuman && clocks && myMs <= 22000 && incMs < 2000);
             const midCrunch = Boolean(useHuman && clocks && myMs <= 35000 && incMs < 2000);
@@ -4223,15 +4223,16 @@
                         if (!isPuzzlePage() && settings.moveGrading) pumpGraderQueue();
                     };
 
-                    // For Hyper-Brilliancy on Maia-3, verify top sacrificial/complex lines with the background SF grader when idle (skip on low clock).
+                    // Verify tactical Maia-3 focus modes with the background SF grader (MultiPV=1 for 2x deeper checks).
+                    const _mNeedsVerify = ["hyper_brilliant", "brilliant", "tal", "gambit", "traps"].includes(maiaFocus);
                     const _mClkSide = sideToMove === "w" ? "wMs" : "bMs";
                     const _mClkMs = state._maiaClocks ? state._maiaClocks[_mClkSide] : 180000;
-                    const _mSafeClock = !state._maiaClocks || (!state.searchTrace?.isScramble && (state.searchTrace?.taper || 0) < 0.40 && _mClkMs > 22000);
-                    const canVerifyHyper = Boolean(
+                    const _mSafeClock = !state._maiaClocks || (!state.searchTrace?.isScramble && (state.searchTrace?.taper || 0) < 0.45 && _mClkMs > 18000);
+                    const canVerifyFocus = Boolean(
                         !isPuzzlePage() &&
                         !isIosDevice() &&
                         _mSafeClock &&
-                        maiaFocus === "hyper_brilliant" &&
+                        _mNeedsVerify &&
                         cands.length > 1 &&
                         state.graderEngine &&
                         state.graderReady &&
@@ -4240,7 +4241,7 @@
                         !state._replayGraderJob &&
                         !state._maiaFocusJob
                     );
-                    if (!canVerifyHyper) {
+                    if (!canVerifyFocus) {
                         finishMaiaResult(null);
                         return;
                     }
@@ -4255,60 +4256,73 @@
                     addV(sortedC[0]);
                     if (b64Now && geomNow) {
                         sortedC.slice(0, 24)
-                            .map(c => ({ c, sc: scoreFocusCandidate(c.uci, b64Now, sideToMove, plyNow, "hyper_brilliant", geomNow, state.oppLastTo) }))
+                            .map(c => ({ c, sc: scoreFocusCandidate(c.uci, b64Now, sideToMove, plyNow, maiaFocus, geomNow, state.oppLastTo) }))
                             .sort((a, b) => b.sc.fScore - a.sc.fScore)
-                            .slice(0, 5)
+                            .slice(0, 4)
                             .forEach(x => addV(x.c));
                     } else {
-                        sortedC.slice(1, 5).forEach(addV);
+                        sortedC.slice(1, 4).forEach(addV);
                     }
                     state.isThinking = true;
                     const evalMap = new Map();
-                    const deadline = performance.now() + 1400;
+                    const verifyDepth = _mClkMs > 45000 ? 10 : 9;
+                    const deadline = performance.now() + (_mClkMs > 45000 ? 2200 : 1500);
                     (async () => {
-                        for (const cand of verifyList) {
-                            if (sentFenLocal !== state.lastSentFEN || sentGenLocal !== state._activeSearchGen || performance.now() > deadline) break;
-                            const ev = await new Promise((resolve) => {
-                                if (!state.graderEngine || !state.graderReady || state.graderSearching) { resolve(null); return; }
-                                let done = false;
-                                const finish = (v) => { if (done) return; done = true; clearTimeout(tId); resolve(v); };
-                                let fenAfter = "";
-                                try {
-                                    const cmAfter = new ChessMini(sentFenLocal);
-                                    if (cmAfter.moveUCI(cand.uci)) fenAfter = cmAfter.fen();
-                                } catch (_) {}
-                                const job = { fenAfter, resolve: finish };
-                                const tId = setTimeout(() => {
-                                    if (state._maiaFocusJob === job) {
+                        try {
+                            try { state.graderEngine?.postMessage("setoption name MultiPV value 1"); } catch (_) {}
+                            for (const cand of verifyList) {
+                                if (sentFenLocal !== state.lastSentFEN || sentGenLocal !== state._activeSearchGen || performance.now() > deadline) break;
+                                let timedOut = false;
+                                const ev = await new Promise((resolve) => {
+                                    if (!state.graderEngine || !state.graderReady || state.graderSearching) { resolve(null); return; }
+                                    let done = false;
+                                    const finish = (v) => { if (done) return; done = true; clearTimeout(tId); resolve(v); };
+                                    let fenAfter = "";
+                                    try {
+                                        const cmAfter = new ChessMini(sentFenLocal);
+                                        if (cmAfter.moveUCI(cand.uci)) fenAfter = cmAfter.fen();
+                                    } catch (_) {}
+                                    const job = { fenAfter, resolve: finish };
+                                    const tId = setTimeout(() => {
+                                        if (state._maiaFocusJob === job) {
+                                            timedOut = true;
+                                            state._maiaFocusJob = null;
+                                            state.graderSearching = false;
+                                            state.graderAborted = true;
+                                            state.graderStopSent = true;
+                                            try { state.graderEngine?.postMessage("stop"); } catch (_) {}
+                                        }
+                                        finish(null);
+                                    }, 550);
+                                    state._maiaFocusJob = job;
+                                    state.graderSearching = true;
+                                    try {
+                                        state.graderEngine.postMessage(`position fen ${sentFenLocal} moves ${cand.uci}`);
+                                        state.graderEngine.postMessage(`go depth ${verifyDepth}`);
+                                    } catch (_) {
                                         state._maiaFocusJob = null;
                                         state.graderSearching = false;
-                                        try { state.graderEngine?.postMessage("stop"); } catch (_) {}
+                                        finish(null);
                                     }
-                                    finish(null);
-                                }, 360);
-                                state._maiaFocusJob = job;
-                                state.graderSearching = true;
-                                try {
-                                    state.graderEngine.postMessage(`position fen ${sentFenLocal} moves ${cand.uci}`);
-                                    state.graderEngine.postMessage("go depth 8");
-                                } catch (_) {
-                                    state._maiaFocusJob = null;
-                                    state.graderSearching = false;
-                                    finish(null);
-                                }
-                            });
-                            if (ev) {
-                                // Returned score is from opponent's turn after our move; invert to mover perspective (mate 0 => immediate M1 win).
-                                evalMap.set(cand.uci, {
-                                    type: ev.type,
-                                    rawVal: ev.type === "mate" ? (ev.rawVal === 0 ? 1 : -ev.rawVal) : -ev.rawVal,
-                                    cpMover: -ev.cpMover
                                 });
+                                if (ev) {
+                                    evalMap.set(cand.uci, {
+                                        type: ev.type,
+                                        rawVal: ev.type === "mate" ? (ev.rawVal === 0 ? 1 : -ev.rawVal) : -ev.rawVal,
+                                        cpMover: -ev.cpMover
+                                    });
+                                }
+                                // Never queue another search over an un-fenced stop on timeout.
+                                if (timedOut) break;
+                                // Abort early if even the top Maia move couldn't verify (prevents blind deviations).
+                                if (cand.uci === sortedC[0].uci && !ev) break;
                             }
+                        } finally {
+                            try { state.graderEngine?.postMessage("setoption name MultiPV value 2"); } catch (_) {}
                         }
                         if (sentFenLocal !== state.lastSentFEN || sentGenLocal !== state._activeSearchGen) return;
                         state.isThinking = false;
-                        const bestVerified = pickMaiaFocusMove(cands, sentFenLocal, "hyper_brilliant", evalMap.size ? evalMap : null);
+                        const bestVerified = pickMaiaFocusMove(cands, sentFenLocal, maiaFocus, evalMap.size ? evalMap : null);
                         finishMaiaResult(bestVerified);
                     })();
                 }
@@ -4795,7 +4809,7 @@
                             }
                         } else if (srCur.level > 50 && Object.keys(state.localMultiPV || {}).length > 1) {
                             picked = pickAutoSkillMove(bestMove, state.localMultiPV, state.lastSentFEN, Math.max(600, 1800 - srCur.eloDrop * 2));
-                        } else if (settings.engineFocus && settings.engineFocus !== "balanced") {
+                        } else if ((settings.engineFocus && settings.engineFocus !== "balanced") || settings.playInsufficientDraw) {
                             picked = pickFocusMove(bestMove, state.localMultiPV, state.lastSentFEN);
                         } else {
                             picked = avoidUnnecessaryRepetition(bestMove, state.localMultiPV, state.lastSentFEN);

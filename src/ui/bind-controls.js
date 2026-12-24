@@ -641,7 +641,7 @@ function bindMainControls(shadow) {
             const isMaiaNow = (settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx");
             if (isMaiaNow) {
                 saveSetting("maiaFocus", val);
-                if (val === "hyper_brilliant") initGraderEngine();
+                if (["hyper_brilliant", "brilliant", "tal", "gambit", "traps"].includes(val)) initGraderEngine();
             } else {
                 saveSetting("engineFocus", val);
             }

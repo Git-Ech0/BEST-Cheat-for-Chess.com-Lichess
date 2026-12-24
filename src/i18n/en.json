@@ -731,7 +731,7 @@
     "mode": "Cloud rotates between remote Stockfish APIs + 7-piece tablebase; Local runs Stockfish/Maia directly in your browser.",
     "autoTime": "Automatically scales thinking speed and search time to your live clock (Bullet/Blitz/Rapid/low clock). Off = uses manual Delay Window (0–0 = instant).",
     "depth": "Maximum half-moves ahead the engine searches (higher = stronger, slower).",
-    "focus": "Steers candidate move selection toward tactics, chaos/sacrifices, safety, or endgame trades. Switches to Human Focus when Maia-3 is active. Hyper-Brilliancy maximizes complications and sacrifices while staying winning.",
+    "focus": "Steers move selection toward verified tactics, sound sacrifices, safety, or clean endgame conversion using strict win%-loss guards (never blunders forced mates or winning edges). Switches to Human Focus with SF verification when Maia-3 is active.",
     "autoSkill": "Dynamically curves engine Elo between Min (+7 for you) and Max (-7 for opp) shaped around Average (at 0.0).",
     "autoSkillFatigue": "Gradually lowers your effective Auto-Skill Min/Avg/Max Elo over consecutive games (plus a mild tilt bump on loss streaks), resetting after a 25+ minute break. Saved baseline values are preserved.",
     "barelyBeat": "Tracks opponent pace in Puzzle Battle/Racer, predicts their final score, and adapts your solve speed to win by 1–2 points.",

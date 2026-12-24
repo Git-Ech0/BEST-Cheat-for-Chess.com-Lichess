@@ -453,32 +453,19 @@ function updateUI() {
             const wantMode = isMaiaLocal ? "maia" : "engine";
             if (selF && selF.dataset.focusMode !== wantMode) {
                 selF.dataset.focusMode = wantMode;
-                const opts = isMaiaLocal
-                    ? [
-                        ["balanced", t("focusBalanced")],
-                        ["aggressive", t("focusAggressive")],
-                        ["tal", t("focusTal")],
-                        ["brilliant", t("focusBrilliant")],
-                        ["hyper_brilliant", t("focusHyperBrilliant")],
-                        ["gambit", t("focusGambit")],
-                        ["initiative", t("focusInitiative")],
-                        ["safety", t("focusSafety")],
-                        ["conversion", t("focusConversion")],
-                        ["custom", t("focusCustom")]
-                    ]
-                    : [
-                        ["balanced", t("focusBalanced")],
-                        ["aggressive", t("focusAggressive")],
-                        ["tal", t("focusTal")],
-                        ["brilliant", t("focusBrilliant")],
-                        ["hyper_brilliant", t("focusHyperBrilliant")],
-                        ["gambit", t("focusGambit")],
-                        ["traps", t("focusTraps")],
-                        ["initiative", t("focusInitiative")],
-                        ["safety", t("focusSafety")],
-                        ["conversion", t("focusConversion")],
-                        ["custom", t("focusCustom")]
-                    ];
+                const opts = [
+                    ["balanced", t("focusBalanced")],
+                    ["aggressive", t("focusAggressive")],
+                    ["tal", t("focusTal")],
+                    ["brilliant", t("focusBrilliant")],
+                    ["hyper_brilliant", t("focusHyperBrilliant")],
+                    ["gambit", t("focusGambit")],
+                    ["traps", t("focusTraps")],
+                    ["initiative", t("focusInitiative")],
+                    ["safety", t("focusSafety")],
+                    ["conversion", t("focusConversion")],
+                    ["custom", t("focusCustom")]
+                ];
                 selF.innerHTML = opts.map(([v, lbl]) => `<option value="${v}">${escapeHtml(lbl)}</option>`).join("");
             }
             const activeFocusVal = isMaiaLocal ? (settings.maiaFocus || "balanced") : (settings.engineFocus || "balanced");
