@@ -362,7 +362,7 @@ function countFenPieces(fen) {
 }
 
 function getCloudTimeoutMs(clocks, fen, isWs = false) {
-    if (state.searchTrace?.isScramble) return isWs ? 450 : 380;
+    if (state.searchTrace?.isScramble) return isWs ? 360 : 300;
     if (!clocks) return isWs ? 4200 : 3500;
     const side = (fen?.split(" ")[1]) || "w";
     const myMs = side === "w" ? clocks.wMs : clocks.bMs;
@@ -629,7 +629,7 @@ function analyzeCloudWS(finalFEN, actualDepth, wantMultiPV, isRetry, ctx, fallba
     }
 
     const myMs = ctx.clocks ? (sideToMove === "w" ? ctx.clocks.wMs : ctx.clocks.bMs) : 60000;
-    connTimer = setTimeout(() => triggerPostFallback(), state.searchTrace?.isScramble ? 280 : (myMs <= 60000 ? 700 : 950));
+    connTimer = setTimeout(() => triggerPostFallback(), state.searchTrace?.isScramble ? 220 : (myMs <= 60000 ? 700 : 950));
     totalTimer = setTimeout(() => {
         if (settled) return;
         if (state.localMultiPV?.[1]?.move) finishWS();

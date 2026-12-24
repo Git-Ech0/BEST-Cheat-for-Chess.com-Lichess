@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.3.1 — 12-main.js
+// BEST Cheat for Chess.com & Lichess v18.3.2 — 12-main.js
 // Main Tick Loop, Input Capture, Live Presence & Bootstrap Entrypoint
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -141,6 +141,7 @@
 
             const resetForNewGameState = (initFen, nowMs) => {
                 state._gameSessionSeq = (state._gameSessionSeq || 0) + 1;
+                if (state._maiaTimeoutId) { clearTimeout(state._maiaTimeoutId); state._maiaTimeoutId = null; }
                 state._maiaReqId = null;
                 state._maiaSentFen = null;
                 cancelOppTurnPrecompute();
@@ -760,7 +761,7 @@
                             cancelOppTurnPrecompute();
                             if (document.hidden) state._precomputeScheduledFen = "";
                         }
-                        if (state._premovePending && (document.hidden && (nowMs - (state._premovePending.at || 0)) > 1200)) {
+                        if (state._premovePending && (nowMs - (state._premovePending.at || 0)) > 1200) {
                             state._premovePending = null;
                         }
                         if (SimCursor._attempt && (document.hidden || (nowMs - (SimCursor._attempt.startedAt || nowMs)) > 2600)) {
@@ -782,10 +783,9 @@
                             state._playMoveInFlight = 0;
                             state.lastSanitizedBoardFEN = "";
                         }
-                        if (state._pendingFenceToken && state._pendingFenceAt && (nowMs - state._pendingFenceAt) > (state.searchTrace?.isScramble ? 140 : 1500)) {
+                        if (state._pendingFenceToken && state._pendingFenceAt && (nowMs - state._pendingFenceAt) > (state.searchTrace?.isScramble ? 300 : 1500)) {
                             state._pendingFenceToken = 0;
                             state._pendingFenceAt = 0;
-                            state._fenceReadyPending = 0;
                             state._pendingLocalDispatch = null;
                             state.isLocalSearching = false;
                             state.isThinking = false;
@@ -808,7 +808,7 @@
                             state.engineStatus === "ready" &&
                             state.searchTrace?.stopSent &&
                             state.searchTrace?.stopSentAt &&
-                            (nowMs - state.searchTrace.stopSentAt) > (state.searchTrace?.isScramble ? 750 : 2000)
+                            (nowMs - state.searchTrace.stopSentAt) > (state.searchTrace?.isScramble ? 1500 : 2000)
                         );
                         const localDownloadingNow = Boolean(settings.engineMode === "local" && (state.engineStatus === "loading" || state.engineLoadingInProgress));
                         if (state.isThinking && !localDownloadingNow && (stopStalled || (nowMs - (state.analysisStartTime || nowMs)) > maxThinkWatchdogMs)) {

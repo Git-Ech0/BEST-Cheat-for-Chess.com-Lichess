@@ -125,11 +125,12 @@ function analyzeLocal(fen, depth) {
         state._maiaSentAt = performance.now();
         state._maiaClocks = ctx.clocks;
         if (state._maiaTimeoutId) { clearTimeout(state._maiaTimeoutId); state._maiaTimeoutId = null; }
-        // Fast SF19 grader safety bailout if Maia-3 79M/23M risks flagging the clock.
+        // Fast SF19 grader safety bailout if Maia-3 risks flagging the clock or the worker already has an un-abortable predict in flight.
         const useCriticalGrader = Boolean(
             ctx.clocks &&
-            m.id === "maia3_79m" &&
-            (maiaMyMs <= 8000 || (ctx.isScramble && maiaAvgMs > maiaMyMs * 0.35)) &&
+            ((state._maiaInFlight || 0) > 0 && ctx.isScramble ||
+                (m.id === "maia3_79m" && (maiaMyMs <= 8000 || (ctx.isScramble && maiaAvgMs > maiaMyMs * 0.35))) ||
+                (ctx.isScramble && maiaAvgMs > 0 && maiaAvgMs > maiaMyMs * 0.25)) &&
             state.graderEngine && state.graderReady && !state.graderSearching && !state._precomputeGraderJob && !state._maiaFocusJob
         );
         if (useCriticalGrader) {
@@ -186,21 +187,35 @@ function analyzeLocal(fen, depth) {
                         state._precomputeGraderJob = null;
                     }
                 }
-                state.lastSanitizedBoardFEN = "";
+                // Avoid stacking another un-cancellable predict on top of a still-running worker; restart only if repeatedly stuck.
+                if ((state._maiaTimeoutCount || 0) >= 2) {
+                    recoverLocalEngineCrash("Maia-3 inference stalled");
+                    return;
+                }
+                if ((state._maiaInFlight || 0) <= 0) state.lastSanitizedBoardFEN = "";
                 updateUI();
             }, timeoutMs);
         }
         state.lastLiveResult = formatLiveResult("...", { text: `Maia-3 (${elo}) Thinking...`, color: "#58a6ff" }, "", maiaLowClock ? "Fast neural pass (low clock)..." : "Running neural forward pass...");
         updateUI();
-        state.localEngine.postMessage({
-            type: "predict",
-            reqId,
-            fen,
-            priorMoves: canUsePriorMoves ? state.uciHistory.slice() : null,
-            priorFens,
-            selfElo: elo,
-            oppoElo: elo
-        });
+        state._maiaInFlight = (state._maiaInFlight || 0) + 1;
+        try {
+            state.localEngine.postMessage({
+                type: "predict",
+                reqId,
+                fen,
+                priorMoves: canUsePriorMoves ? state.uciHistory.slice() : null,
+                priorFens,
+                selfElo: elo,
+                oppoElo: elo
+            });
+        } catch (_) {
+            state._maiaInFlight = Math.max(0, (state._maiaInFlight || 0) - 1);
+            if (state._maiaTimeoutId) { clearTimeout(state._maiaTimeoutId); state._maiaTimeoutId = null; }
+            state._maiaReqId = null;
+            state.isThinking = false;
+            state.lastSanitizedBoardFEN = "";
+        }
         return;
     }
     state.localEval = null; state.localMate = null; state.localPV = null; state.localDepth = null;
@@ -547,6 +562,7 @@ function analyzeLocal(fen, depth) {
                 state._pendingLocalDispatch = { cmds, armMs: 4000, fen, gen: state._activeSearchGen };
                 if (!postToLocal("stop") || !postToLocal("isready")) {
                     state._pendingFenceToken = 0;
+                    state._fenceReadyPending = 0;
                     state._pendingLocalDispatch = null;
                     state.isLocalSearching = false;
                     state.isThinking = false;
@@ -598,6 +614,7 @@ function analyzeLocal(fen, depth) {
         state._pendingLocalDispatch = { cmds, armMs, fen, gen: state._activeSearchGen };
         if (!postToLocal("stop") || !postToLocal("isready")) {
             state._pendingFenceToken = 0;
+            state._fenceReadyPending = 0;
             state._pendingLocalDispatch = null;
             state.isLocalSearching = false;
             state.isThinking = false;
@@ -746,6 +763,7 @@ function handleLocalMessage(e) {
         if (d.type === "ready") {
             if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
             state._maiaInitStage = "";
+            state._maiaInFlight = 0;
             state.engineLoadingInProgress = false;
             revokeEngineBlobUrls();
             setEngineStatus("ready", "");
@@ -772,6 +790,7 @@ function handleLocalMessage(e) {
             return;
         }
         if (d.type === "error") {
+            if (d.reqId != null) state._maiaInFlight = Math.max(0, (state._maiaInFlight || 0) - 1);
             if (state._maiaPrecomputeReq && d.reqId === state._maiaPrecomputeReq.reqId) {
                 const pReq = state._maiaPrecomputeReq;
                 state._maiaPrecomputeReq = null;
@@ -780,6 +799,7 @@ function handleLocalMessage(e) {
             }
             // Ignore late errors from cancelled/superseded requests.
             if (d.reqId != null && d.reqId !== state._maiaReqId) return;
+            if (state._maiaTimeoutId) { clearTimeout(state._maiaTimeoutId); state._maiaTimeoutId = null; }
             if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
             state.isThinking = false;
             state.pendingManualMove = false;
@@ -789,6 +809,7 @@ function handleLocalMessage(e) {
             handleError("Maia-3 Error", maiaErrMsg);
             if (!d.reqId) {
                 state._maiaInitStage = "";
+                state._maiaInFlight = 0;
                 if (state.localEngine) {
                     try { state.localEngine.terminate(); } catch (_) {}
                 }
@@ -811,6 +832,7 @@ function handleLocalMessage(e) {
             return;
         }
         if (d.type === "result") {
+            state._maiaInFlight = Math.max(0, (state._maiaInFlight || 0) - 1);
             if (state._maiaPrecomputeReq && d.reqId === state._maiaPrecomputeReq.reqId) {
                 const pReq = state._maiaPrecomputeReq;
                 state._maiaPrecomputeReq = null;
@@ -1066,12 +1088,13 @@ function handleLocalMessage(e) {
     if (msg === "uciok" || msg.startsWith("uciok") || msg === "readyok") {
         if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
         state._awaitingInitStage = "";
+        if (msg === "readyok" && (state._fenceReadyPending || 0) > 0) {
+            state._fenceReadyPending--;
+        }
         if (msg === "readyok" && state._pendingFenceToken) {
-            if ((state._fenceReadyPending || 0) > 1) {
-                state._fenceReadyPending--;
+            if ((state._fenceReadyPending || 0) > 0) {
                 return;
             }
-            state._fenceReadyPending = 0;
             const job = state._pendingLocalDispatch;
             state._pendingFenceToken = 0;
             state._pendingFenceAt = 0;

@@ -115,6 +115,11 @@ function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, tim
     SimCursor.setDragging(false);
     state.isThinking = false;
     state._pzSearchGen = (state._pzSearchGen || 0) + 1;
+    if (state._maiaTimeoutId) {
+        clearTimeout(state._maiaTimeoutId);
+        state._maiaTimeoutId = null;
+    }
+    state._maiaReqId = null;
     if (state._pendingFenceToken) {
         state._pendingFenceToken = 0;
         state._pendingFenceAt = 0;

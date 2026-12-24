@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.3.1 — 08-engines.js
+// BEST Cheat for Chess.com & Lichess v18.3.2 — 08-engines.js
 // WASM/ASM Engine Core, IndexedDB Downloader, Maia-3 ONNX Runtime & SF19 Grader
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -327,6 +327,10 @@
         function recoverLocalEngineCrash(errDetail) {
             if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
             if (state._searchCapTimer) { clearTimeout(state._searchCapTimer); state._searchCapTimer = null; state._searchCapDeadline = 0; }
+            if (state._maiaTimeoutId) { clearTimeout(state._maiaTimeoutId); state._maiaTimeoutId = null; }
+            state._maiaReqId = null;
+            state._maiaPrecomputeReq = null;
+            state._maiaInFlight = 0;
             state.searchTrace = null;
             state.isLocalSearching = false;
             state.isThinking = false;

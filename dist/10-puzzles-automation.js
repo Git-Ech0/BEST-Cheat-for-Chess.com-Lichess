@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.3.1 — 10-puzzles-automation.js
+// BEST Cheat for Chess.com & Lichess v18.3.2 — 10-puzzles-automation.js
 // Puzzle Solvers, Hover/Premove, Opp-Turn Precompute, Move Execution & Auto-Queue
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -2449,7 +2449,8 @@
 
         function probeMaiaPrecompute(fenStr, gen, timeoutMs = 1800) {
             return new Promise((resolve) => {
-                if (gen !== state._precomputeGen || !state.localEngine || state.engineStatus !== "ready") {
+                // Allow one concurrent probe in normal mode (reqId-isolated), but never pile up >=2 un-abortable predicts on the worker.
+                if (gen !== state._precomputeGen || !state.localEngine || state.engineStatus !== "ready" || (state._maiaInFlight || 0) >= 2) {
                     resolve(null);
                     return;
                 }
@@ -2476,9 +2477,11 @@
                 const priorFens = Array.isArray(state.fenHistory)
                     ? state.fenHistory.filter(f => f && f !== fenStr && isValidStandardFen(f)).slice(-6)
                     : [];
+                state._maiaInFlight = (state._maiaInFlight || 0) + 1;
                 try {
                     state.localEngine.postMessage({ type: "predict", reqId, fen: fenStr, priorFens, selfElo: elo, oppoElo: elo });
                 } catch (_) {
+                    state._maiaInFlight = Math.max(0, (state._maiaInFlight || 0) - 1);
                     if (state._maiaPrecomputeReq?.reqId === reqId) state._maiaPrecomputeReq = null;
                     finish(null);
                 }
@@ -2487,20 +2490,27 @@
 
         function probeCloudPrecompute(fenStr, depth, gen, fastScr = false, timeoutMs = 0) {
             return new Promise((resolve) => {
-                if (gen !== state._precomputeGen) { resolve(null); return; }
+                if (gen !== state._precomputeGen || performance.now() < (state.cloudCooldowns?.chessapi || 0)) { resolve(null); return; }
                 let done = false;
                 const finish = (v) => { if (!done) { done = true; state._precomputeCloudReq = null; resolve(v); } };
+                const markCooldown = (ms) => {
+                    if (!state.cloudCooldowns) state.cloudCooldowns = {};
+                    state.cloudCooldowns.chessapi = Math.max(state.cloudCooldowns.chessapi || 0, performance.now() + ms);
+                };
                 try {
                     const req = gmRequest({
                         method: "POST",
                         url: "https://chess-api.com/v1",
                         headers: { "Content-Type": "application/json" },
                         data: JSON.stringify({ fen: fenStr, depth: fastScr ? Math.min(7, Math.max(3, depth)) : Math.min(12, Math.max(6, depth)), maxThinkingTime: fastScr ? 12 : 35, taskId: Math.random().toString(36).slice(2) }),
-                        timeout: timeoutMs > 0 ? timeoutMs : (fastScr ? 320 : 1100),
+                        timeout: timeoutMs > 0 ? timeoutMs : (fastScr ? 280 : 1100),
                         onload: (res) => {
+                            if (res.status === 429) { markCooldown(45000); finish(null); return; }
                             if (gen !== state._precomputeGen || res.status !== 200) { finish(null); return; }
                             try {
-                                const j = JSON.parse(res.responseText);
+                                const txt = res.responseText || "";
+                                if (txt.includes("HIGH_USAGE")) { markCooldown(45000); finish(null); return; }
+                                const j = JSON.parse(txt);
                                 const it = Array.isArray(j) ? j[0] : j;
                                 const mv = it?.move || it?.bestmove || it?.lan || null;
                                 const cp = (typeof it?.centipawns === "number") ? it.centipawns : (it?.eval !== undefined ? Math.round(parseFloat(it.eval) * 100) : null);
@@ -2509,8 +2519,8 @@
                                 finish(mv ? { move: mv, cp1: cp, cp2: null, pv } : null);
                             } catch (_) { finish(null); }
                         },
-                        onerror: () => finish(null),
-                        ontimeout: () => finish(null)
+                        onerror: () => { if (fastScr) markCooldown(15000); finish(null); },
+                        ontimeout: () => { if (fastScr) markCooldown(15000); finish(null); }
                     });
                     state._precomputeCloudReq = req;
                 } catch (_) { finish(null); }
@@ -2643,7 +2653,10 @@
             const probeBestMove = async (fenStr, depth = 7) => {
                 if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame())) return null;
                 if (isOnnx && state.localEngine && state.engineStatus === "ready") {
-                    return await probeMaiaPrecompute(fenStr, gen, probeTimeoutMs);
+                    const maiaSlowForScr = isScrPm && ((Number(state._maiaAvgLatencyMs) || 0) > 180 || (state._maiaInFlight || 0) > 0);
+                    if (!maiaSlowForScr) {
+                        return await probeMaiaPrecompute(fenStr, gen, probeTimeoutMs);
+                    }
                 }
                 if (settings.engineMode === "local" && !isOnnx && state.localEngine && state.engineStatus === "ready") {
                     if ((state.isLocalSearching || state._pendingFenceToken) && isScrPm) {
@@ -2665,7 +2678,8 @@
                     }
                 }
                 if (settings.engineMode === "cloud") {
-                    return await probeCloudPrecompute(fenStr, isScrPm ? Math.min(5, depth) : Math.min(10, depth + 2), gen, isScrPm, isFullSendModePm ? 240 : (isScrPm ? 360 : 1100));
+                    if (isScrPm && (pmMyMs <= 6000 || performance.now() < (state.cloudCooldowns?.chessapi || 0))) return null;
+                    return await probeCloudPrecompute(fenStr, isScrPm ? Math.min(5, depth) : Math.min(10, depth + 2), gen, isScrPm, isFullSendModePm ? 200 : (isScrPm ? 280 : 1100));
                 }
                 return null;
             };
@@ -4768,6 +4782,11 @@
             SimCursor.setDragging(false);
             state.isThinking = false;
             state._pzSearchGen = (state._pzSearchGen || 0) + 1;
+            if (state._maiaTimeoutId) {
+                clearTimeout(state._maiaTimeoutId);
+                state._maiaTimeoutId = null;
+            }
+            state._maiaReqId = null;
             if (state._pendingFenceToken) {
                 state._pendingFenceToken = 0;
                 state._pendingFenceAt = 0;

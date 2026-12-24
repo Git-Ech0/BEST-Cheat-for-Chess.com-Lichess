@@ -1903,3 +1903,67 @@ test("Scramble Mode triggers without Human Timing, respects 0ms delay, forces Mu
     sb.document.querySelector = origQS;
   }
 });
+
+test("Brilliant and tactical combination timing scales by depth/PV length and varies naturally without flattening", () => {
+  const sb = createTestSandbox({ pathname: "/game9606" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { computeHumanTiming } = sb.reg.require("analysis/human-gradient.js");
+
+  settings.humanMode = true;
+  state.analysisStartTime = 1000;
+  state.timingRegime = "EVAL";
+  state.regimeMovesLeft = 3;
+
+  const baseCtx = { wasOurThreatSetup: false, oppCreatedThreat: false, moveSaliency: 0.40, expectationScore: 0.42, suddenReversal: false, forcedCheckTension: false };
+  const baseTr = {
+    fen: "r1bq1rk1/ppp2ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 10",
+    ply: 20, side: "w", legalCount: 28, paceMs: 4000, hasClock: true, matPhase: 0.25, openingFactor: 0, isScramble: false
+  };
+  const origRand = sb.ctx.Math.random;
+  // Constant 0.25 makes Box-Muller cos(2*pi*0.25) === 0 (exact z=0) regardless of prior Math.random() calls.
+  sb.ctx.Math.random = () => 0.25;
+  try {
+    // Shallow obvious 2-ply forcing sacrifice found at depth 4
+    state.lastTankPly = -20; state.tacticalChainLeft = 0;
+    const shallowMs = computeHumanTiming(
+      "c4f7",
+      { type: "cp", rawVal: 200, cpMover: 200, pv: "c4f7 g8f7" },
+      { piece: "b", isCapture: true, isRecapture: false, isSacrifice: true, givesCheck: true, isFreeCapture: false, capVal: 1, isEndgamePawnPush: false },
+      { shallowRank: 1, rankJump: 0, cpGainFromShallow: 0, isHiddenEngineTactic: false },
+      { sharpness: 0.48, entropy: 0.6, gap12: 70, extRatio: 1.05, cliffType: "NORMAL", lastD: 8 },
+      {}, {}, baseCtx, { ...baseTr, flipCount: 0 }, 600000, 0, 0
+    );
+
+    // Deep quiet 8-ply hidden brilliant sacrifice discovered late
+    state.lastTankPly = -20; state.tacticalChainLeft = 0;
+    const deepMs = computeHumanTiming(
+      "d1d5",
+      { type: "cp", rawVal: 320, cpMover: 320, pv: "d1d5 e6d5 e4d5 c6e7 d5d6 e7f5 f3e5 d8d6" },
+      { piece: "q", isCapture: false, isRecapture: false, isSacrifice: true, givesCheck: false, isFreeCapture: false, capVal: 0, isEndgamePawnPush: false },
+      { shallowRank: 5, rankJump: 4, cpGainFromShallow: 185, isHiddenEngineTactic: true },
+      { sharpness: 0.72, entropy: 1.1, gap12: 140, extRatio: 1.55, cliffType: "FORCED_ONLY", lastD: 16 },
+      {}, {}, baseCtx, { ...baseTr, flipCount: 2, lastFlipDepth: 11 }, 600000, 0, 0
+    );
+
+    assert.ok(deepMs > shallowMs * 1.6, `deep quiet brilliant (${deepMs}ms) must take noticeably longer than shallow sac (${shallowMs}ms)`);
+    assert.ok(deepMs <= 14000, `deep brilliant must stay capped <=14s, got ${deepMs}ms`);
+    assert.ok(state.tacticalSeqLen >= 8, `deep 8-ply combination should extend tacticalSeqLen >= 8, got ${state.tacticalSeqLen}`);
+  } finally {
+    sb.ctx.Math.random = origRand;
+  }
+
+  // Repeated brilliants with real RNG should spread naturally instead of clustering at one constant time.
+  const samples = [];
+  for (let i = 0; i < 8; i++) {
+    state.lastTankPly = -20; state.tacticalChainLeft = 0;
+    samples.push(computeHumanTiming(
+      "d1d5",
+      { type: "cp", rawVal: 260, cpMover: 260, pv: "d1d5 e6d5 e4d5 c6e7" },
+      { piece: "q", isCapture: false, isRecapture: false, isSacrifice: true, givesCheck: false, isFreeCapture: false, capVal: 0, isEndgamePawnPush: false },
+      { shallowRank: 3, rankJump: 2, cpGainFromShallow: 95, isHiddenEngineTactic: true },
+      { sharpness: 0.62, entropy: 0.9, gap12: 110, extRatio: 1.38, cliffType: "FORCED_ONLY", lastD: 12 },
+      {}, {}, baseCtx, { ...baseTr, flipCount: 1, lastFlipDepth: 9 }, 600000, 0, 0
+    ));
+  }
+  assert.ok(Math.max(...samples) - Math.min(...samples) > 1000, `repeated brilliants should vary naturally, got ${samples.join(", ")}`);
+});
