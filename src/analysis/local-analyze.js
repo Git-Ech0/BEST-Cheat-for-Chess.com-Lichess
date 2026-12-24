@@ -273,9 +273,11 @@ function analyzeLocal(fen, depth) {
     const baseStopD = isScramble
         ? Math.min(scrCapD, 9, tankMaxD)
         : Math.max(baseFloorD, Math.min(tankMaxD, taperedBaseD));
-    const tankCooldown = myMs > 180000 ? 8 : 12;
-    const canTank = useHuman && !isScramble && taper < 0.32 && !onPlannedLine && myMs > Math.max(45000, scr.threshMs + 16000) && effectiveMs > 55000 && fPly >= 18 && (fPly - (state.lastTankPly ?? -12)) >= tankCooldown;
-    const tankCapMs = Math.round(Math.min(9500, Math.min(myMs * 0.09, effectiveMs * 0.042 * (0.55 + 0.45 * fastScale) * preset.tankScale * (0.75 + Math.random() * 0.55))));
+    const tankCooldown = myMs > 180000 ? 6 : 9;
+    const inLiveChainStart = (state.tacticalChainLeft || 0) > 0;
+    const canTank = useHuman && !isScramble && taper < 0.38 && !onPlannedLine && myMs > Math.max(22000, scr.threshMs + 6000) && effectiveMs > 28000 && fPly >= 14 && (fPly - (state.lastTankPly ?? -12)) >= tankCooldown;
+    const canTacTank = useHuman && !isScramble && taper < 0.42 && myMs > Math.max(18000, scr.threshMs + 4000) && fPly >= 8 && (inLiveChainStart || (fPly - (state.lastTankPly ?? -12)) >= 4);
+    const tankCapMs = Math.round(Math.min(11500, Math.min(myMs * 0.11, effectiveMs * 0.048 * (0.55 + 0.45 * fastScale) * preset.tankScale * (0.85 + Math.random() * 0.35))));
 
     let useHistory = false;
     if (!isPz && state.uciHistoryValid && Array.isArray(state.uciHistory) && state.uciHistory.length === fPly) {
@@ -403,6 +405,7 @@ function analyzeLocal(fen, depth) {
         oppGaveCheck,
         surpriseBase,
         canTank,
+        canTacTank,
         isTank: false,
         tankCapMs
     });
@@ -1210,15 +1213,17 @@ function handleLocalMessage(e) {
                     );
 
                     const qFeatLive = analyzeMoveFeatures(curM, tr.b64, tr.side, state.oppLastTo);
+                    const inLiveTacSeq = (state.tacticalChainLeft || 0) > 0;
                     const isLiveTac = Boolean(
-                        (tr.ply >= 18 && qFeatLive.isSacrifice) ||
+                        (tr.ply >= 8 && qFeatLive.isSacrifice) ||
                         (pv1MateVal >= 3 && !isFastMate) ||
-                        (tr.ply >= 18 && liveGap12 >= 90 && selGap >= 8) ||
-                        (tr.ply >= 18 && tr.flipCount >= 2 && tr.maxEvalSwing >= 75)
+                        (tr.ply >= 8 && qFeatLive.givesCheck && liveGap12 >= 65 && selGap >= 6) ||
+                        (tr.ply >= 10 && liveGap12 >= (inLiveTacSeq ? 70 : 85) && selGap >= (inLiveTacSeq ? 6 : 8)) ||
+                        (tr.ply >= 10 && tr.flipCount >= 2 && tr.maxEvalSwing >= 65)
                     );
                     // Upgrade to a real deep Human Tank on genuine turning points, tactical starts, or strategic crossroads
-                    if (!isFastMate && !isAlreadyCrushing && !tr.isTank && tr.canTank && (tr.legalCount > 2 || liveGap12 >= 120) && dNum >= 10 && (
-                        isLiveTac ||
+                    const wantTacUpgrade = Boolean(tr.canTacTank && isLiveTac && dNum >= 8);
+                    const wantGeneralUpgrade = Boolean(tr.canTank && dNum >= 10 && (
                         (tr.surpriseBase || 0) >= 0.65 ||
                         liveSurpriseEval >= 70 ||
                         tr.lastFlipDepth >= 9 ||
@@ -1228,7 +1233,8 @@ function handleLocalMessage(e) {
                         (tr.oppDeviated && selGap >= 6) ||
                         (pv1MateVal >= 4) ||
                         isStrategicCrossroads
-                    )) {
+                    ));
+                    if (!isFastMate && !isAlreadyCrushing && !tr.isTank && (tr.legalCount > 2 || liveGap12 >= 120) && (wantTacUpgrade || wantGeneralUpgrade)) {
                         tr.isTank = true;
                         tr.tier = "volatile";
                         if (tr.armStopTimer && tr.tankCapMs) tr.armStopTimer(tr.tankCapMs);

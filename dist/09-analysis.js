@@ -885,6 +885,11 @@
             if (state._lastTimingGameSeq !== state._gameSessionSeq) {
                 state._lastTimingGameSeq = state._gameSessionSeq;
                 state.flowStreak = 0;
+                state.tacticalChainLeft = 0;
+                state.tacticalSeqStep = 0;
+                state.tacticalSeqLen = 0;
+                state.tacticalSeqIntensity = 0;
+                state.tacticalSeqAnchorMs = 0;
             }
             const fenNow = tr?.fen || state.lastSentFEN || "";
             const cpNow = chosenObj?.cpMover ?? 0;
@@ -1162,26 +1167,84 @@
 
             const isLowCrunch = Boolean(tr?.hasClock && myMs <= 34000 && incMs < 2500);
             const isWinningConvert = (cpNow >= 320 || mateVal >= 2);
-            const pvArr = chosenObj?.pv ? String(chosenObj.pv).split(" ") : [];
-            const isHardTactic = !isLowCrunch && !(isWinningConvert && myMs <= 50000) && Boolean(
+            const isDecidedPos = (cpNow >= 550 || cpNow <= -600);
+            const pvArr = chosenObj?.pv ? String(chosenObj.pv).split(" ").filter(Boolean) : [];
+            const evalJump = Math.abs(cpNow - prevMoverCp);
+            const isMajorTactic = Boolean(
                 chosenFeat.isSacrifice ||
                 chosenInv?.isHiddenEngineTactic ||
-                (mateVal >= 3 && prevMoverCp < 320) ||
-                (landscape.gap12 >= 90 && landscape.sharpness >= 0.48 && landscape.extRatio >= 1.38) ||
-                ((tr?.flipCount || 0) >= 2 && (tr?.maxEvalSwing || 0) >= 75) ||
-                (pvArr.length >= 4 && chosenFeat.givesCheck && landscape.gap12 >= 80 && landscape.extRatio >= 1.42)
+                (mateVal >= 3 && prevMoverCp < 380) ||
+                (affect.bailoutShock && landscape.gap12 >= 75 && pvArr.length >= 3)
             );
+            const isMediumTactic = Boolean(
+                (mateVal >= 2 && !isSimpleMate2) ||
+                (landscape.gap12 >= 75 && landscape.sharpness >= 0.42 && landscape.extRatio >= 1.24) ||
+                ((tr?.flipCount || 0) >= 2 && (tr?.maxEvalSwing || 0) >= 65) ||
+                (chosenFeat.givesCheck && pvArr.length >= 4 && (landscape.sharpness >= 0.36 || landscape.gap12 >= 55 || chosenFeat.isCapture)) ||
+                (evalJump >= 110 && landscape.gap12 >= 65 && pvArr.length >= 3)
+            );
+            const isMinorTactic = Boolean(
+                (geomTension >= 3 && landscape.sharpness >= 0.40 && (landscape.gap12 >= 50 || pvArr.length >= 4)) ||
+                (!chosenFeat.isCapture && !chosenFeat.givesCheck && landscape.gap12 >= 75 && landscape.extRatio >= 1.26 && pvArr.length >= 4) ||
+                (landscape.sharpness >= 0.48 && pvArr.length >= 4 && tr?.oppDeviated)
+            );
+            const tacticSeverity = isMajorTactic ? 3 : (isMediumTactic ? 2 : (isMinorTactic ? 1 : 0));
+            const isHardTactic = !isScramble && !isLowCrunch && !(isWinningConvert && myMs <= 42000 && mateVal === 0 && !chosenFeat.isSacrifice) && tacticSeverity > 0;
+            const minTacticPly = (isMajorTactic || (chosenFeat.givesCheck && pvArr.length >= 4)) ? 8 : 10;
             const wasInTacticalSeq = (state.tacticalChainLeft || 0) > 0;
-            const isTacticalStart = Boolean(!isScramble && !isLowCrunch && ply >= 14 && isHardTactic && !wasInTacticalSeq && (ply - (state.lastTankPly ?? -12)) >= 8);
+            const clearTacticalSeq = () => {
+                state.tacticalChainLeft = 0;
+                state.tacticalSeqStep = 0;
+                state.tacticalSeqLen = 0;
+                state.tacticalSeqIntensity = 0;
+                state.tacticalSeqAnchorMs = 0;
+            };
+            const seqStartMinMs = isBulletTc ? 18000 : 20000;
+            const seqContMinMs = isBulletTc ? 12000 : 14000;
+            const canRunStart = !isLowCrunch && taper < 0.42 && myMs > seqStartMinMs && !(isDecidedPos && !isMajorTactic && mateVal === 0);
+            const canRunSeq = !isLowCrunch && taper < 0.55 && myMs > seqContMinMs && !(isDecidedPos && !chosenFeat.givesCheck && !chosenFeat.isSacrifice && mateVal === 0);
+            const tankCooldownOk = isMajorTactic || (ply - (state.lastTankPly ?? -12)) >= 4;
+            const isTacticalStart = Boolean(
+                !isScramble && canRunStart && ply >= minTacticPly && isHardTactic &&
+                !wasInTacticalSeq && tankCooldownOk
+            );
+            let inTacticalSeq = false;
+            let tacticalStepNow = 0;
             if (isTacticalStart) {
-                state.tacticalChainLeft = (chosenFeat.isSacrifice || chosenInv?.isHiddenEngineTactic || mateVal >= 3) ? 4 : 3;
+                const rawLen = tacticSeverity === 3 ? 7 : (tacticSeverity === 2 ? 5 : 4);
+                const pvBonus = pvArr.length >= 6 ? 1 : 0;
+                const seqLen = isBulletTc
+                    ? Math.min(5, Math.max(3, rawLen - 1))
+                    : Math.min(8, Math.max(rawLen, Math.min(pvArr.length + pvBonus, 7)));
+                state.tacticalSeqLen = seqLen;
+                state.tacticalSeqStep = 0;
+                state.tacticalSeqIntensity = tacticSeverity;
+                state.tacticalChainLeft = seqLen - 1;
+                state.tacticalSeqAnchorMs = 0;
+                inTacticalSeq = true;
+                tacticalStepNow = 0;
             } else if (wasInTacticalSeq) {
-                state.tacticalChainLeft = isLowCrunch ? 0 : Math.max(0, (state.tacticalChainLeft || 0) - 1);
-                if (!isLowCrunch && isHardTactic && (chosenFeat.isSacrifice || landscape.gap12 >= 90)) {
-                    state.tacticalChainLeft = Math.max(state.tacticalChainLeft, 2);
+                const shouldAbortSeq = isScramble || !canRunSeq || (isDecidedPos && !chosenFeat.givesCheck && !chosenFeat.isSacrifice && mateVal === 0 && !tr?.oppDeviated);
+                if (shouldAbortSeq) {
+                    clearTacticalSeq();
+                    inTacticalSeq = false;
+                } else {
+                    tacticalStepNow = (state.tacticalSeqStep || 0) + 1;
+                    state.tacticalSeqStep = tacticalStepNow;
+                    state.tacticalChainLeft = Math.max(0, (state.tacticalChainLeft || 0) - 1);
+                    // Keep active tactical chains alive when forcing motifs, deviations, or sharp swings continue.
+                    if (isMajorTactic || (tacticSeverity >= 2 && (chosenFeat.givesCheck || tr?.oppDeviated || ctx.suddenReversal))) {
+                        const extendTo = isBulletTc ? 2 : 3;
+                        state.tacticalChainLeft = Math.max(state.tacticalChainLeft, extendTo);
+                        state.tacticalSeqIntensity = Math.max(state.tacticalSeqIntensity || 1, tacticSeverity);
+                        state.tacticalSeqLen = Math.max(state.tacticalSeqLen || 0, tacticalStepNow + state.tacticalChainLeft + 1);
+                    } else if (tacticSeverity >= 1 && (chosenFeat.isCapture || chosenFeat.givesCheck || landscape.sharpness >= 0.44)) {
+                        state.tacticalChainLeft = Math.max(state.tacticalChainLeft, isBulletTc ? 1 : 2);
+                        state.tacticalSeqLen = Math.max(state.tacticalSeqLen || 0, tacticalStepNow + state.tacticalChainLeft + 1);
+                    }
+                    inTacticalSeq = true;
                 }
             }
-            const inTacticalSeq = isTacticalStart || (!isLowCrunch && wasInTacticalSeq && ply >= 14);
 
             // Smooth opening-to-middlegame complexity ramp (0.0 at ply<=5, smoothly 1.0 at ply>=19)
             const openingRamp = Math.min(1, Math.max(0, (ply - 5) / 14));
@@ -1191,9 +1254,8 @@
             const targetCurve = matPhase < 0.70 ? midCurve : endCurve;
             const phaseCalcMult = (0.45 * (1 - openingRamp)) + (targetCurve * openingRamp);
             const midPaceScale = Math.min(2.4, Math.max(0.85, (paceMs / 1800) * (0.45 + 0.65 * openingRamp) * (matPhase < 0.70 ? 1.04 : 0.76)));
-            const isDecidedPos = (cpNow >= 550 || cpNow <= -600);
             const isNaturalCastle = Boolean(isCastlingMove && !bigSurprise && !ctx.oppCreatedThreat && !tr?.oppGaveCheck && !inTacticalSeq);
-            const isMaiaConfident = Boolean(typeof tr?.maiaTopProb === "number" && tr.maiaTopProb >= 0.55 && !bigSurprise && !ctx.oppCreatedThreat && !tr?.oppGaveCheck);
+            const isMaiaConfident = Boolean(typeof tr?.maiaTopProb === "number" && tr.maiaTopProb >= 0.55 && !bigSurprise && !ctx.oppCreatedThreat && !tr?.oppGaveCheck && !inTacticalSeq);
             const isClearOnlyChoice = Boolean(landscape.gap12 >= 140 && !chosenFeat.isSacrifice && !bigSurprise && !inTacticalSeq && !isTacticalStart && !tr?.oppGaveCheck);
             const openClks = tr?.hasClock ? { wMs: myMs, bMs: myMs, incMs } : null;
 
@@ -1303,21 +1365,47 @@
                     tag = "MATE-CALC";
                 }
 
-                if (!isDecidedPos && ply >= 14 && !isLowCrunch && !isBulletTc && (isTacticalStart || tr?.isTank) && taper < 0.40 && myMs > 42000) {
+                let seqCapLimitMs = 0;
+                if (canRunStart && ((isTacticalStart && ply >= minTacticPly) || (!isBulletTc && tr?.isTank && ply >= 12 && !isDecidedPos))) {
                     state.lastTankPly = ply;
                     const actualElapsed = performance.now() - state.analysisStartTime;
-                    const minTankMs = Math.min(10500, Math.max(1500, Math.min(paceMs * 1.85, Math.max(3600 * fastScale, paceMs * (isTacticalStart ? 1.45 : (matPhase < 0.70 ? 1.18 : 0.92))))));
-                    T_calc = Math.max(T_calc, actualElapsed + 250, (minTankMs + Math.random() * 2400 * fastScale) * calcFade);
+                    const sevNow = isTacticalStart ? (state.tacticalSeqIntensity || tacticSeverity || 1) : 1;
+                    const sevMult = sevNow >= 3 ? 1.50 : (sevNow === 2 ? 1.24 : 1.04);
+                    const startCap = isBulletTc ? 2200 : (isBlitzTc ? 7600 : 11500);
+                    const startFloor = isBulletTc ? 580 : (isBlitzTc ? 1800 : 2600);
+                    const baseStart = isTacticalStart
+                        ? Math.max(startFloor * fastScale, paceMs * sevMult * (0.90 + 0.25 * Math.min(1.2, load)))
+                        : Math.max(startFloor * 0.85 * fastScale, paceMs * (matPhase < 0.70 ? 1.18 : 0.96));
+                    const jitteredStart = baseStart * (0.90 + Math.random() * 0.22);
+                    const targetStartMs = Math.min(startCap, Math.max(startFloor * 0.65 * fastScale, jitteredStart * Math.max(0.55, calcFade)));
+                    if (isTacticalStart) state.tacticalSeqAnchorMs = targetStartMs;
+                    T_calc = Math.max(T_calc, actualElapsed + 200, targetStartMs);
                     tag = isTacticalStart ? "TACTIC-START" : "TANK";
-                } else if (!isDecidedPos && wasInTacticalSeq && !isLowCrunch && ply >= 14 && taper < 0.50 && myMs > 25000) {
-                    const seqFloor = Math.max(700, Math.max(2200 * fastScale, paceMs * (0.95 + 0.30 * load)));
-                    T_calc = Math.max(T_calc, (seqFloor + Math.random() * 2200 * fastScale) * calcFade);
+                } else if (inTacticalSeq && !isTacticalStart && canRunSeq) {
+                    const sevNow = state.tacticalSeqIntensity || tacticSeverity || 1;
+                    const seqAnchor = state.tacticalSeqAnchorMs > 0
+                        ? state.tacticalSeqAnchorMs
+                        : Math.min(isBulletTc ? 2000 : (isBlitzTc ? 6800 : 9800), Math.max(isBulletTc ? 520 : 1600, paceMs * (sevNow >= 3 ? 1.38 : 1.18)));
+                    if (!state.tacticalSeqAnchorMs) state.tacticalSeqAnchorMs = seqAnchor;
+                    const decay = Math.max(0.32, Math.pow(0.76, Math.max(1, tacticalStepNow)));
+                    const plannedForcingExec = Boolean(tr?.onPlannedLine && (chosenFeat.isCapture || chosenFeat.isRecapture || chosenFeat.givesCheck));
+                    const offScriptVerify = Boolean(tr?.oppDeviated || ctx.suddenReversal || (!tr?.onPlannedLine && tacticSeverity >= 2));
+                    const stepMod = offScriptVerify
+                        ? (1.12 + Math.random() * 0.16)
+                        : (plannedForcingExec ? (0.60 + Math.random() * 0.14) : (0.88 + Math.random() * 0.16));
+                    const seqFloor = isBulletTc ? 260 : Math.max(620, 1250 * fastScale);
+                    const seqCap = Math.min(isBulletTc ? 1900 : (isBlitzTc ? 6400 : 9200), seqAnchor * (offScriptVerify ? 1.05 : 0.92));
+                    const rawSeqMs = Math.max(seqFloor, seqAnchor * decay * stepMod) * Math.max(0.50, calcFade);
+                    const targetSeqMs = Math.min(seqCap, Math.max(seqFloor * 0.75, rawSeqMs));
+                    T_calc = targetSeqMs;
+                    seqCapLimitMs = seqCap;
                     tag = "TACTIC-SEQ";
                 }
             }
 
             // --- 4) T_verify ---
             let T_verify = 0;
+            const isSeqTag = (tag === "TACTIC-START" || tag === "TACTIC-SEQ");
             const surpriseRamp = 0.25 + 0.75 * openingRamp;
             const verifyScale = (0.35 + 0.65 * fastScale) * (1 - 0.80 * taper);
             if (affect.winToLossShock && !isScramble && ply >= 10) {
@@ -1326,21 +1414,21 @@
                 const minCollapseShock = (1600 + Math.random() * 2000) * dropScale * recapFactor * surpriseRamp * verifyScale * (1 - 0.55 * panic);
                 T_verify += minCollapseShock;
                 tag = "COLLAPSE!";
-            } else if (affect.bigAdvLoss && !isScramble && ply >= 10 && !isLowCrunch) {
+            } else if (affect.bigAdvLoss && !isScramble && ply >= 10 && !isLowCrunch && !isSeqTag) {
                 const dropScale = Math.min(1.40, Math.max(0.85, (affect.advDropCp || 200) / 240));
                 const recapFactor = chosenFeat.isRecapture ? 0.45 : 1.0;
                 T_verify += (650 + Math.random() * 950) * dropScale * recapFactor * surpriseRamp * verifyScale * (1 - 0.55 * panic);
                 if (tag === "CALC" || tag === "SHARP" || tag === "RECAP" || tag === "CONVERT" || tag === "PV-SNAP") tag = "ADV-LOSS";
-            } else if (bigSurprise && !chosenFeat.isRecapture && !isScramble && ply >= 10 && !isLowCrunch) {
+            } else if (bigSurprise && !chosenFeat.isRecapture && !isScramble && ply >= 10 && !isLowCrunch && !isSeqTag) {
                 const blunderScale = Math.min(1.55, Math.max(1.0, (affect.blunderGain || 150) / 240));
                 const salBoost = 1.20 - ctx.moveSaliency * 0.40;
                 const minShock = (1200 + Math.random() * 1700) * blunderScale * salBoost * surpriseRamp * verifyScale * (1 - 0.55 * panic);
                 T_verify += minShock;
                 tag = "SURPRISE!";
-            } else if (ctx.oppCreatedThreat && !tr?.onPlannedLine && !chosenFeat.isRecapture && !isScramble && !isFastRoutine && !isLowCrunch) {
+            } else if (ctx.oppCreatedThreat && !tr?.onPlannedLine && !chosenFeat.isRecapture && !isScramble && !isFastRoutine && !isLowCrunch && !isSeqTag) {
                 T_verify += (380 + Math.random() * 580) * surpriseRamp * verifyScale * (1 - 0.50 * panic);
                 if (tag === "CALC") tag = "THREAT-CHK";
-            } else if (ply >= 14 && !isLowCrunch && tr?.oppDeviated && oppThink >= 6500 && !chosenFeat.isRecapture && !isScramble && !isFastRoutine &&
+            } else if (ply >= 14 && !isLowCrunch && tr?.oppDeviated && oppThink >= 6500 && !chosenFeat.isRecapture && !isScramble && !isFastRoutine && !isSeqTag &&
                        ((tr?.maxEvalSwing || 0) >= 40 || landscape.sharpness >= 0.48 || landscape.gap12 >= 50)) {
                 T_verify += (380 + Math.random() * 580) * openingRamp * verifyScale * (1 - 0.55 * panic);
                 tag = "OPP-TANK";
@@ -1365,7 +1453,7 @@
             } else if (affect.conversionBias && matPhase >= 0.55 && !chosenInv?.isHiddenEngineTactic && !isFastRoutine && !bigSurprise && tag !== "CONV-CHK") {
                 narrativeMult *= (state.timingRegime === "FLOW" ? 0.62 : 0.85);
             }
-            if (oppProfile.isRobotic && !isFastRoutine && !isLowCrunch && !affect.flagMode && tag !== "TANK" && tag !== "EUREKA" && !bigSurprise) {
+            if (oppProfile.isRobotic && !isFastRoutine && !isLowCrunch && !affect.flagMode && tag !== "TANK" && tag !== "TACTIC-START" && tag !== "TACTIC-SEQ" && tag !== "EUREKA" && !bigSurprise) {
                 narrativeMult *= (1.08 + Math.random() * 0.18);
                 if (tag === "CALC") tag = "CONTRAST";
             }
@@ -1376,10 +1464,20 @@
 
             // Asymmetric momentum-driven human jitter: brisk instinctive snaps punctuated by deliberate pauses
             const u1 = Math.max(1e-6, Math.random()), u2 = Math.random();
-            const zMax = (ply <= 6 && tag === "BOOK") ? 0.85 : (isLowCrunch ? 1.05 : 1.65);
-            const z = Math.max(-1.50, Math.min(zMax, Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)));
-            const sigmaJit = (!isOpeningPhase && !isScramble && !isLowCrunch && paceMs >= 3200) ? 0.30 : (isLowCrunch ? 0.22 : 0.28);
+            const isSeqJitter = (tag === "TACTIC-START" || tag === "TACTIC-SEQ");
+            const zMin = isSeqJitter ? -1.0 : -1.50;
+            const zMax = isSeqJitter ? 1.0 : ((ply <= 6 && tag === "BOOK") ? 0.85 : (isLowCrunch ? 1.05 : 1.65));
+            const z = Math.max(zMin, Math.min(zMax, Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)));
+            const sigmaJit = tag === "TACTIC-SEQ"
+                ? 0.10
+                : (tag === "TACTIC-START"
+                    ? 0.14
+                    : ((!isOpeningPhase && !isScramble && !isLowCrunch && paceMs >= 3200) ? 0.30 : (isLowCrunch ? 0.22 : 0.28)));
             rawTotal *= Math.exp(z * sigmaJit);
+            if (tag === "TACTIC-SEQ" && typeof T_calc === "number" && state.tacticalSeqAnchorMs > 0) {
+                const seqCeil = state.tacticalSeqAnchorMs * ((tr?.oppDeviated || ctx.suddenReversal || (!tr?.onPlannedLine && tacticSeverity >= 2)) ? 1.05 : 0.92);
+                rawTotal = Math.min(rawTotal, Math.max(T_calc, seqCeil));
+            }
 
             const normalMinBase = Math.round((isBulletTc ? 150 : (isBlitzTc ? 240 : 780)) * Math.min(1.8, Math.max(0.4, timeScale)));
             let minFloorMs = ply === 0
@@ -1412,7 +1510,7 @@
 
             // --- 6) Anti-metronome tempo contrast (creates natural burst/pause cadence) ---
             const rec = Array.isArray(state.recentThinkTimes) ? state.recentThinkTimes : [];
-            if (!isCustomTiming && rec.length >= 4 && ply >= 8 && !isScramble && !isLowCrunch && !isWinningConvert && !affect.flagMode && tag !== "TANK" && tag !== "TACTIC-START" && tag !== "EUREKA" && !bigSurprise && !isSimpleMate2) {
+            if (!isCustomTiming && rec.length >= 4 && ply >= 8 && !isScramble && !isLowCrunch && !isWinningConvert && !affect.flagMode && tag !== "TANK" && tag !== "TACTIC-START" && tag !== "TACTIC-SEQ" && tag !== "EUREKA" && !bigSurprise && !isSimpleMate2) {
                 const recent4 = rec.slice(-4);
                 const recMean = recent4.reduce((a, b) => a + b, 0) / recent4.length;
                 const recVar = recent4.reduce((a, b) => a + (b - recMean) * (b - recMean), 0) / recent4.length;
@@ -1426,13 +1524,13 @@
             }
 
             // Smooth opening-to-middlegame ceiling scaled cleanly to paceMs
-            if (!isScramble && !isCustomTiming && ply < 20) {
+            if (!isScramble && !isCustomTiming && ply < 20 && !((tag === "TACTIC-START" || tag === "TACTIC-SEQ") && ply >= 8)) {
                 const openScale = Math.min(1.45, Math.max(0.45, paceMs / 3200));
-                const openCeilingMs = ply <= 5
+                const openCeilingMs = (ply <= 5
                     ? (2200 + Math.random() * 1100) * openScale
                     : (ply <= 11
                         ? (3400 + (ply - 5) * 480) * openScale
-                        : (5600 + (ply - 11) * 680) * openScale);
+                        : (5600 + (ply - 11) * 680) * openScale));
                 rawTotal = Math.min(rawTotal, Math.max(minFloorMs, openCeilingMs));
             }
 
@@ -1865,7 +1963,7 @@
             const actualThinkMs = performance.now() - state.analysisStartTime;
             const pvArr = chosenObj?.pv ? chosenObj.pv.split(" ") : null;
             const deviatedFromPlan = tr.onPlannedLine && tr.plannedReply && chosenMove.slice(0, 4) !== tr.plannedReply.slice(0, 4);
-            if (pvArr && pvArr.length >= 2 && (tr.isScramble || tr.isTank || actualThinkMs >= 550 || chosenFeat.givesCheck || chosenFeat.isCapture || deviatedFromPlan)) {
+            if (pvArr && pvArr.length >= 2 && (tr.isScramble || tr.isTank || (state.tacticalChainLeft || 0) > 0 || actualThinkMs >= 550 || chosenFeat.givesCheck || chosenFeat.isCapture || deviatedFromPlan)) {
                 state.plannedPV = pvArr.slice(1);
             } else if (!tr.onPlannedLine || deviatedFromPlan || !state.plannedPV || state.plannedPV.length < 2) {
                 state.plannedPV = [];
@@ -3297,9 +3395,11 @@
             const baseStopD = isScramble
                 ? Math.min(scrCapD, 9, tankMaxD)
                 : Math.max(baseFloorD, Math.min(tankMaxD, taperedBaseD));
-            const tankCooldown = myMs > 180000 ? 8 : 12;
-            const canTank = useHuman && !isScramble && taper < 0.32 && !onPlannedLine && myMs > Math.max(45000, scr.threshMs + 16000) && effectiveMs > 55000 && fPly >= 18 && (fPly - (state.lastTankPly ?? -12)) >= tankCooldown;
-            const tankCapMs = Math.round(Math.min(9500, Math.min(myMs * 0.09, effectiveMs * 0.042 * (0.55 + 0.45 * fastScale) * preset.tankScale * (0.75 + Math.random() * 0.55))));
+            const tankCooldown = myMs > 180000 ? 6 : 9;
+            const inLiveChainStart = (state.tacticalChainLeft || 0) > 0;
+            const canTank = useHuman && !isScramble && taper < 0.38 && !onPlannedLine && myMs > Math.max(22000, scr.threshMs + 6000) && effectiveMs > 28000 && fPly >= 14 && (fPly - (state.lastTankPly ?? -12)) >= tankCooldown;
+            const canTacTank = useHuman && !isScramble && taper < 0.42 && myMs > Math.max(18000, scr.threshMs + 4000) && fPly >= 8 && (inLiveChainStart || (fPly - (state.lastTankPly ?? -12)) >= 4);
+            const tankCapMs = Math.round(Math.min(11500, Math.min(myMs * 0.11, effectiveMs * 0.048 * (0.55 + 0.45 * fastScale) * preset.tankScale * (0.85 + Math.random() * 0.35))));
 
             let useHistory = false;
             if (!isPz && state.uciHistoryValid && Array.isArray(state.uciHistory) && state.uciHistory.length === fPly) {
@@ -3427,6 +3527,7 @@
                 oppGaveCheck,
                 surpriseBase,
                 canTank,
+                canTacTank,
                 isTank: false,
                 tankCapMs
             });
@@ -4234,15 +4335,17 @@
                             );
 
                             const qFeatLive = analyzeMoveFeatures(curM, tr.b64, tr.side, state.oppLastTo);
+                            const inLiveTacSeq = (state.tacticalChainLeft || 0) > 0;
                             const isLiveTac = Boolean(
-                                (tr.ply >= 18 && qFeatLive.isSacrifice) ||
+                                (tr.ply >= 8 && qFeatLive.isSacrifice) ||
                                 (pv1MateVal >= 3 && !isFastMate) ||
-                                (tr.ply >= 18 && liveGap12 >= 90 && selGap >= 8) ||
-                                (tr.ply >= 18 && tr.flipCount >= 2 && tr.maxEvalSwing >= 75)
+                                (tr.ply >= 8 && qFeatLive.givesCheck && liveGap12 >= 65 && selGap >= 6) ||
+                                (tr.ply >= 10 && liveGap12 >= (inLiveTacSeq ? 70 : 85) && selGap >= (inLiveTacSeq ? 6 : 8)) ||
+                                (tr.ply >= 10 && tr.flipCount >= 2 && tr.maxEvalSwing >= 65)
                             );
                             // Upgrade to a real deep Human Tank on genuine turning points, tactical starts, or strategic crossroads
-                            if (!isFastMate && !isAlreadyCrushing && !tr.isTank && tr.canTank && (tr.legalCount > 2 || liveGap12 >= 120) && dNum >= 10 && (
-                                isLiveTac ||
+                            const wantTacUpgrade = Boolean(tr.canTacTank && isLiveTac && dNum >= 8);
+                            const wantGeneralUpgrade = Boolean(tr.canTank && dNum >= 10 && (
                                 (tr.surpriseBase || 0) >= 0.65 ||
                                 liveSurpriseEval >= 70 ||
                                 tr.lastFlipDepth >= 9 ||
@@ -4252,7 +4355,8 @@
                                 (tr.oppDeviated && selGap >= 6) ||
                                 (pv1MateVal >= 4) ||
                                 isStrategicCrossroads
-                            )) {
+                            ));
+                            if (!isFastMate && !isAlreadyCrushing && !tr.isTank && (tr.legalCount > 2 || liveGap12 >= 120) && (wantTacUpgrade || wantGeneralUpgrade)) {
                                 tr.isTank = true;
                                 tr.tier = "volatile";
                                 if (tr.armStopTimer && tr.tankCapMs) tr.armStopTimer(tr.tankCapMs);

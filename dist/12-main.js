@@ -213,6 +213,10 @@
                 state.plannedPV = [];
                 state.lastTankPly = -10;
                 state.tacticalChainLeft = 0;
+                state.tacticalSeqStep = 0;
+                state.tacticalSeqLen = 0;
+                state.tacticalSeqIntensity = 0;
+                state.tacticalSeqAnchorMs = 0;
                 state.lastOurPostMoveFen = null;
                 state._activeAutoSkillElo = null;
                 state._activeAutoSkillEval = 0;

@@ -1692,11 +1692,17 @@ test("Human Mode avoids 0.00s pending reset, loadSettings skips legacy scrambleM
     const startMs = computeHumanTiming("c4f7", { type: "cp", rawVal: 220, cpMover: 220 }, tacFeat, {}, land, {}, {}, ctx, trTac, 600000, 0, 0);
     assert.match(state.lastTelemetryTag, /^TACTIC-START\*?$/);
     assert.ok(startMs >= 5500 && startMs <= 14000, `TACTIC-START in 10+0 Rapid should be 5.5-14s, got ${startMs}ms`);
-    assert.equal(state.tacticalChainLeft, 4, "sacrifice tactical chain should run 4 plies");
+    assert.equal(state.tacticalSeqLen, 7, "sacrifice tactical sequence should span 7 plies");
+    assert.equal(state.tacticalChainLeft, 6, "sacrifice tactical chain should have 6 follow-up plies remaining");
 
     const seqMs = computeHumanTiming("f3g5", { type: "cp", rawVal: 210, cpMover: 210 }, { ...tacFeat, isSacrifice: false }, {}, land, {}, {}, ctx, { ...trTac, ply: 22 }, 590000, 0, 0);
     assert.match(state.lastTelemetryTag, /^TACTIC-SEQ\*?$/);
     assert.ok(seqMs >= 3800 && seqMs <= 14000, `TACTIC-SEQ in 10+0 Rapid should be 3.8-14s, got ${seqMs}ms`);
+    assert.ok(seqMs <= Math.max(startMs * 1.15, 7000), `off-script TACTIC-SEQ should stay anchored near start (${startMs}ms), got ${seqMs}ms`);
+
+    const plannedSeqMs = computeHumanTiming("g5f7", { type: "cp", rawVal: 240, cpMover: 240 }, { ...tacFeat, isSacrifice: false, isCapture: true }, {}, land, {}, {}, ctx, { ...trTac, ply: 24, onPlannedLine: true }, 585000, 0, 0);
+    assert.match(state.lastTelemetryTag, /^TACTIC-SEQ\*?$/);
+    assert.ok(plannedSeqMs < seqMs, `planned forcing follow-up (${plannedSeqMs}ms) should taper faster than off-script step (${seqMs}ms)`);
   } finally {
     sb.ctx.Math.random = origRand;
   }
