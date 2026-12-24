@@ -230,6 +230,7 @@ const DEFAULT_SETTINGS = {
     autoSkill: false,
     autoSkillFatigue: false,
     autoSkillEndurance: 50,
+    autoSkillGoalElo: 1500,
     autoSkillMin: 1000,
     autoSkillAvg: 1600,
     autoSkillMax: 2400,

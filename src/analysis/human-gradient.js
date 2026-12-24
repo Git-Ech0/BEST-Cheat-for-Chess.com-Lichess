@@ -645,6 +645,104 @@ function computeAutoSkillElo(evalForYou = 0) {
     return Math.round(Math.min(maxE, Math.max(minE, minE + (maxE - minE) * shaped)));
 }
 
+function _lerpAnchors(anchors, x) {
+    if (x <= anchors[0][0]) return anchors[0][1];
+    if (x >= anchors[anchors.length - 1][0]) return anchors[anchors.length - 1][1];
+    for (let i = 0; i < anchors.length - 1; i++) {
+        const [x0, y0] = anchors[i], [x1, y1] = anchors[i + 1];
+        if (x >= x0 && x <= x1) return y0 + (y1 - y0) * ((x - x0) / (x1 - x0));
+    }
+    return x;
+}
+
+function computeGoalRatingAutoSkillPreset(goalElo, opts = {}) {
+    const goal = Math.min(3000, Math.max(600, Math.round(Number(goalElo) || 1500)));
+    const siteKey = opts.siteKey || (isCgSite() ? "lichess" : "chesscom");
+    const isMaia = opts.isMaia !== undefined
+        ? Boolean(opts.isMaia)
+        : (settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx");
+    const { floor, ceil } = opts.bounds || getAutoSkillBounds();
+
+    // Detect live time-control bucket when clocks exist; default to blitz.
+    let tcBucket = opts.tcBucket || "";
+    if (!tcBucket) {
+        try {
+            const clks = opts.clocks || state.localStartClocks || null;
+            const effSec = clks ? ((Math.max(clks.wMs || 0, clks.bMs || 0) + (clks.incMs || 0) * 25) / 1000) : 180;
+            tcBucket = effSec < 110 ? "bullet" : (effSec < 360 ? "blitz" : (effSec < 1200 ? "rapid" : "classical"));
+        } catch (_) {
+            tcBucket = "blitz";
+        }
+    }
+
+    // 1) Convert goal rating in its time control -> same-platform Blitz equivalent (ChessGoals non-linear curves).
+    let sameSiteBlitz = goal;
+    if (siteKey === "chesscom") {
+        if (tcBucket === "bullet") {
+            sameSiteBlitz = goal + _lerpAnchors([[600, 185], [1000, 155], [1400, 115], [1800, 75], [2200, 45], [2600, 20], [3000, 0]], goal);
+        } else if (tcBucket === "rapid") {
+            sameSiteBlitz = goal + _lerpAnchors([[600, -290], [1000, -260], [1655, -155], [2110, 90], [2400, 120], [2800, 60]], goal);
+        } else if (tcBucket === "classical") {
+            sameSiteBlitz = goal + _lerpAnchors([[600, -320], [1200, -260], [1800, -140], [2200, 70], [2700, 90]], goal);
+        }
+    } else {
+        if (tcBucket === "bullet") {
+            sameSiteBlitz = goal + _lerpAnchors([[600, 50], [1200, 35], [1735, 20], [2200, 10], [2700, 0]], goal);
+        } else if (tcBucket === "rapid") {
+            sameSiteBlitz = goal + _lerpAnchors([[600, -220], [1200, -190], [1905, -150], [2300, -50], [2700, 20]], goal);
+        } else if (tcBucket === "classical") {
+            sameSiteBlitz = goal + _lerpAnchors([[600, -260], [1400, -210], [2000, -120], [2400, -20], [2800, 40]], goal);
+        }
+    }
+
+    // 2) Cross-platform convergence curve -> Lichess Blitz (Maia-3's native training scale).
+    const targetLichessBlitz = siteKey === "chesscom"
+        ? _lerpAnchors([[600, 1140], [800, 1290], [1200, 1555], [1500, 1755], [1700, 1885], [2000, 2075], [2200, 2200], [2400, 2340], [2700, 2580], [3000, 2860]], sameSiteBlitz)
+        : sameSiteBlitz;
+
+    // 3) Engine-family calibration: Maia-3 aligns directly with Lichess Blitz; SF/Cloud don't flag and play more uniformly.
+    let rawCenter = targetLichessBlitz;
+    if (!isMaia) {
+        const sfTcOffset = tcBucket === "bullet" ? -200 : (tcBucket === "blitz" ? -110 : (tcBucket === "rapid" ? -60 : 0));
+        const sfExtAdj = _lerpAnchors([[600, -90], [1200, -40], [2000, 0], [2600, 40], [3000, 80]], targetLichessBlitz);
+        rawCenter = targetLichessBlitz + sfTcOffset + sfExtAdj;
+    }
+
+    // 4) Optional mild W/L feedback trim toward 50/50 from recent decided games.
+    let wlAdjust = 0;
+    let wlDecided = 0;
+    let winRate = null;
+    try {
+        const hist = Array.isArray(opts.history) ? opts.history : (typeof require("../features/game-history.js").GameHistory?._cachedList !== "undefined" ? require("../features/game-history.js").GameHistory._cachedList : null);
+        if (Array.isArray(hist) && hist.length) {
+            const recent = hist.filter(g => g && (g.userOutcome === "win" || g.userOutcome === "loss" || g.userOutcome === "draw") && (!g.site || g.site === siteKey)).slice(-12);
+            wlDecided = recent.length;
+            if (wlDecided >= 4) {
+                let pts = 0;
+                for (const g of recent) pts += (g.userOutcome === "win" ? 1 : (g.userOutcome === "draw" ? 0.5 : 0));
+                winRate = pts / wlDecided;
+                wlAdjust = Math.round(Math.max(-120, Math.min(120, (0.5 - winRate) * 280)));
+            }
+        }
+    } catch (_) {}
+
+    const center = Math.round(Math.min(ceil, Math.max(floor, rawCenter + wlAdjust)) / 10) * 10;
+    const downSpread = Math.round(_lerpAnchors([[600, 280], [1000, 260], [1800, 210], [2500, 150], [3000, 120]], center) / 10) * 10;
+    const upSpread = Math.round(_lerpAnchors([[600, 260], [1000, 250], [1800, 220], [2500, 160], [3000, 130]], center) / 10) * 10;
+    const minE = Math.max(floor, Math.min(ceil, center - downSpread));
+    const maxE = Math.min(ceil, Math.max(minE, center + upSpread));
+    const avgE = Math.min(maxE, Math.max(minE, center));
+    const siteTag = siteKey === "lichess" ? "LI" : "CC";
+    const tcTag = tcBucket.charAt(0).toUpperCase() + tcBucket.slice(1);
+    const wlPart = wlDecided >= 4 ? ` · W/L ${Math.round(winRate * 100)}% (${wlAdjust >= 0 ? "+" : ""}${wlAdjust})` : "";
+    return {
+        goal, minE, avgE, maxE, tcBucket, siteKey,
+        isMaia, targetLichessBlitz: Math.round(targetLichessBlitz),
+        wlAdjust, wlDecided, winRate,
+        summary: `${siteTag} ${tcTag} · ${isMaia ? "Maia" : "SF"} -> ${minE}–${maxE} (avg ${avgE})${wlPart}`
+    };
+}
+
 function getSkillReductionProfile(rawVal) {
     const raw = rawVal !== undefined && rawVal !== null ? Number(rawVal) : Number(settings.skillReduction);
     const level = Number.isFinite(raw) ? Math.max(0, Math.min(100, Math.round(raw))) : 50;
@@ -2039,6 +2137,7 @@ Object.assign(exports, {
     getLatestEvalForYou,
     getEvalForYouFromPV,
     computeAutoSkillElo,
+    computeGoalRatingAutoSkillPreset,
     getSkillReductionProfile,
     applySkillReductionToPreset,
     eloToHumanPreset,

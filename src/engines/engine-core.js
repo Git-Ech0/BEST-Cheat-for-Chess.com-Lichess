@@ -38,6 +38,9 @@ function setEngineStatus(status, detail = "") {
         state.isThinking = false;
         state.isLocalSearching = false;
         if (state._searchCapTimer) { clearTimeout(state._searchCapTimer); state._searchCapTimer = null; state._searchCapDeadline = 0; }
+        if (typeof state.lastLiveResult === "string" && /Loading cached WASM|Preparing local engine|Compiling WebAssembly|Initializing engine|Checking Local Cache/i.test(state.lastLiveResult)) {
+            state.lastLiveResult = formatLiveResult("!", { text: "Engine Error", color: "#f85149" }, "", String(state.engineErrorDetail).slice(0, 140));
+        }
     }
     updateLocalSettingsUI();
 }
@@ -79,11 +82,31 @@ function buildWasmPatchedEngine(jsCode, wasmBytes) {
     if (!wasmBytes || !(wasmBytes.byteLength || wasmBytes.length)) {
         throw new Error("Missing WASM binary payload");
     }
-    const wasmBlob = new Blob([wasmBytes], { type: "application/wasm" });
+    const wasmView = ArrayBuffer.isView(wasmBytes)
+        ? new Uint8Array(wasmBytes.buffer, wasmBytes.byteOffset, wasmBytes.byteLength)
+        : new Uint8Array(wasmBytes);
+    const wasmCopyBuf = wasmView.slice().buffer;
+    const wasmBlob = new Blob([wasmView], { type: "application/wasm" });
     const wasmBlobUrl = URL.createObjectURL(wasmBlob);
 
     const patchCode = `
 var _wasmBlobUrl = "${wasmBlobUrl}";
+var _wasmArrayBuf = null;
+var _wasmBufResolve = null;
+var _wasmBufPromise = new Promise(function(res) { _wasmBufResolve = res; });
+self.addEventListener("message", function _sfWasmInitCatch(ev) {
+    var d = ev && ev.data;
+    if (d && d.__sfWasmBin__ === true && d.buffer) {
+        _wasmArrayBuf = d.buffer;
+        if (_wasmBufResolve) { _wasmBufResolve(_wasmArrayBuf); _wasmBufResolve = null; }
+        self.removeEventListener("message", _sfWasmInitCatch, true);
+        if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+    }
+}, true);
+function _wasmRespFromBuf(buf) {
+    var view = new Uint8Array(buf);
+    return new Response(view, { status: 200, headers: { "Content-Type": "application/wasm", "Content-Length": String(view.byteLength) } });
+}
 var _origFetch = typeof self.fetch === "function" ? self.fetch : null;
 function _xhrBlobResp(blobUrl) {
     return new Promise(function(resolve, reject) {
@@ -93,7 +116,7 @@ function _xhrBlobResp(blobUrl) {
             x.responseType = "arraybuffer";
             x.onload = function() {
                 if ((x.status === 200 || x.status === 0) && x.response) {
-                    resolve(new Response(x.response, { status: 200, headers: { "Content-Type": "application/wasm" } }));
+                    resolve(_wasmRespFromBuf(x.response));
                 } else {
                     reject(new Error("Blob WASM HTTP " + x.status));
                 }
@@ -101,6 +124,25 @@ function _xhrBlobResp(blobUrl) {
             x.onerror = function() { reject(new Error("Blob WASM XHR failed")); };
             x.send();
         } catch (err) { reject(err); }
+    });
+}
+function _getWasmResponse(fallbackBlobUrl, opts) {
+    if (_wasmArrayBuf && _wasmArrayBuf.byteLength > 0) {
+        return Promise.resolve(_wasmRespFromBuf(_wasmArrayBuf));
+    }
+    return new Promise(function(resolve, reject) {
+        var settled = false;
+        var tid = setTimeout(function() {
+            if (settled) return;
+            settled = true;
+            _fetchWasmWithFallback(fallbackBlobUrl || _wasmBlobUrl, opts).then(resolve, reject);
+        }, 4000);
+        _wasmBufPromise.then(function(buf) {
+            if (settled) return;
+            settled = true;
+            clearTimeout(tid);
+            resolve(_wasmRespFromBuf(buf));
+        });
     });
 }
 var _origXhrOpen = (typeof XMLHttpRequest === "function" && XMLHttpRequest.prototype) ? XMLHttpRequest.prototype.open : null;
@@ -119,6 +161,9 @@ if (_origXhrOpen) {
     };
 }
 function _fetchWasmWithFallback(targetUrl, opts) {
+    if (_wasmArrayBuf && _wasmArrayBuf.byteLength > 0 && (targetUrl === _wasmBlobUrl || String(targetUrl || "").indexOf(".wasm") !== -1)) {
+        return Promise.resolve(_wasmRespFromBuf(_wasmArrayBuf));
+    }
     if (!_origFetch) return _xhrBlobResp(targetUrl);
     return _origFetch(targetUrl, opts).then(function(r) {
         var ct = (r && r.headers && r.headers.get) ? String(r.headers.get("content-type") || "").toLowerCase() : "";
@@ -131,18 +176,37 @@ function _fetchWasmWithFallback(targetUrl, opts) {
 self.fetch = function(url, opts) {
 var uStr = (typeof url === "string") ? url : (url && typeof url.url === "string" ? url.url : (url && typeof url.href === "string" ? url.href : String(url || "")));
 var basePath = uStr.split(/[?#]/)[0];
-var isWasmBlobTarget = (basePath.slice(-5) === ".wasm" || (uStr && uStr.indexOf("://") === -1 && uStr.indexOf("blob:") !== 0 && uStr.indexOf("data:") !== 0));
+var isWasmBlobTarget = (basePath.slice(-5) === ".wasm" || uStr === _wasmBlobUrl || (uStr && uStr.indexOf("://") === -1 && uStr.indexOf("blob:") !== 0 && uStr.indexOf("data:") !== 0));
 if (isWasmBlobTarget) {
-    return _fetchWasmWithFallback(_wasmBlobUrl, opts);
+    return _getWasmResponse(_wasmBlobUrl, opts);
 }
 if (uStr.indexOf("blob:") === 0) {
-    return _fetchWasmWithFallback(uStr, opts);
+    return _getWasmResponse(uStr, opts);
 }
 if (_origFetch) {
     return _origFetch.apply(self, arguments);
 }
 return Promise.reject(new Error("fetch unavailable in worker"));
 };
+if (typeof WebAssembly === "object" && typeof WebAssembly.instantiateStreaming === "function") {
+    var _origInstStream = WebAssembly.instantiateStreaming.bind(WebAssembly);
+    WebAssembly.instantiateStreaming = function(srcPromise, imports) {
+        if (_wasmArrayBuf && _wasmArrayBuf.byteLength > 0) {
+            return WebAssembly.instantiate(_wasmArrayBuf.slice(0), imports);
+        }
+        return Promise.resolve(srcPromise).then(function(r) {
+            if (_wasmArrayBuf && _wasmArrayBuf.byteLength > 0) {
+                return WebAssembly.instantiate(_wasmArrayBuf.slice(0), imports);
+            }
+            if (r && typeof r.arrayBuffer === "function") {
+                return r.arrayBuffer().then(function(b) { return WebAssembly.instantiate(b, imports); });
+            }
+            return _origInstStream(srcPromise, imports);
+        }).catch(function() {
+            return _wasmBufPromise.then(function(b) { return WebAssembly.instantiate(b.slice(0), imports); });
+        });
+    };
+}
 function _fmtWorkerErr(e) {
 if (!e) return "Unknown worker error";
 var inner = e.error || e.reason || null;
@@ -166,10 +230,16 @@ self.postMessage("worker_err:Unhandled Rejection: " + _fmtWorkerErr(ev));
     const workerBlob = new Blob([patchCode + "\n" + jsCode], { type: "application/javascript" });
     const workerBlobUrl = URL.createObjectURL(workerBlob);
     state._engineBlobUrls = [wasmBlobUrl, workerBlobUrl];
-    sfDbg("LOCAL_WORKER_SPAWN", { format: "wasm", wasmBytes: wasmBytes.byteLength || wasmBytes.length || 0 });
+    sfDbg("LOCAL_WORKER_SPAWN", { format: "wasm", wasmBytes: wasmView.byteLength || 0 });
     // WebKit/Safari 404s blob: URLs carrying a #fragment identifier.
     const workerSrc = isSafariOrWebKit() ? workerBlobUrl : (workerBlobUrl + "#" + encodeURIComponent(wasmBlobUrl));
-    return new Worker(workerSrc);
+    const worker = new Worker(workerSrc);
+    try {
+        worker.postMessage({ __sfWasmBin__: true, buffer: wasmCopyBuf }, [wasmCopyBuf]);
+    } catch (_) {
+        try { worker.postMessage({ __sfWasmBin__: true, buffer: wasmCopyBuf }); } catch (__) {}
+    }
+    return worker;
 }
 
 function isWasmCspError(msg) {
@@ -264,7 +334,7 @@ function recoverLocalEngineCrash(errDetail) {
         state.lastSanitizedBoardFEN = "";
         return false;
     }
-    const mobileWasmFail = Boolean((isMobileDevice() || isSafariOrWebKit()) && /WebAssembly|wasm|CompileError|Out of memory|cannot allocate|fetch unavailable/i.test(String(errDetail || "")));
+    const mobileWasmFail = Boolean((isMobileDevice() || isSafariOrWebKit()) && /WebAssembly|wasm|CompileError|Out of memory|cannot allocate|fetch unavailable|Load failed/i.test(String(errDetail || "")));
     if (isWasmCspError(errDetail) || mobileWasmFail) {
         state._wasmBlockedByCsp = true;
         const curM = getEngineById(settings.localModelId || "sf19_lite");

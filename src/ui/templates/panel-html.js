@@ -151,6 +151,14 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
             </div>
             <div id="rowAutoSkillOpts" style="display:${(settings.autoSkill && !folded("autoSkill")) ? "flex" : "none"}; flex-direction:column; gap:4px; padding:5px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
                 <div id="lblAutoSkillMode" style="font-size:10.5px; color:#58a6ff; font-weight:600;"></div>
+                <div class="row" style="gap:5px;">
+                    <span style="font-size:10.5px; color:var(--bot-t-sec); white-space:nowrap;">Goal Elo</span>
+                    <div style="display:flex; align-items:center; gap:4px;">
+                        <input type="number" id="inpAutoSkillGoal" min="600" max="3000" step="25" value="${settings.autoSkillGoalElo ?? 1500}" style="width:56px; height:22px; padding:1px 3px; font-size:11px;">
+                        <button type="button" id="btnAutoSkillPreset" class="btn-action-secondary" style="height:22px; padding:0 8px; font-size:10px; white-space:nowrap;">Auto-Set</button>
+                    </div>
+                </div>
+                <div id="lblAutoSkillGoalNote" style="display:none; font-size:9.5px; color:var(--bot-t-sec); font-family:monospace; text-align:right; line-height:1.25;"></div>
                 <div class="autoskill-nums-row">
                     <div style="display:flex; align-items:center; gap:4px;">
                         <span style="font-size:10.5px; color:var(--bot-t-sec);" data-i18n="autoSkillAvg">Average</span>

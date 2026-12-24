@@ -18,7 +18,7 @@ const { EvalBar } = require("../visuals/eval-bar.js");
 const { sendEngineInitCommands } = require("../engines/engine-core.js");
 const { destroyGraderEngine, initGraderEngine, enqueueGraderFen } = require("../engines/grader.js");
 const { loadLocalEngine, cancelLocalDownload } = require("../engines/loader.js");
-const { getAutoSkillBounds, getAutoSkillRange, getLatestEvalForYou, computeAutoSkillElo, getSkillReductionProfile, getHumanTimeScale } = require("../analysis/human-gradient.js");
+const { getAutoSkillBounds, getAutoSkillRange, getLatestEvalForYou, computeAutoSkillElo, computeGoalRatingAutoSkillPreset, getSkillReductionProfile, getHumanTimeScale } = require("../analysis/human-gradient.js");
 const { analyze, updateCalculatedDelay, isUserTurn, triggerAutoMove } = require("../analysis/dispatch.js");
 const { cancelHoverMove, tryPremoveMove } = require("../automation/hover-premove.js");
 const { cancelOppTurnPrecompute } = require("../automation/precompute.js");
@@ -764,6 +764,32 @@ function bindMainControls(shadow) {
         };
         state.ui.inpAutoSkillEndurance.addEventListener("input", (e) => applyEndurance(e.target.value));
         state.ui.inpAutoSkillEndurance.addEventListener("change", (e) => applyEndurance(e.target.value));
+    }
+    if (state.ui.inpAutoSkillGoal) {
+        state.ui.inpAutoSkillGoal.onchange = (e) => {
+            const g = Math.min(3000, Math.max(600, Math.round(parseInt(e.target.value, 10) || 1500)));
+            e.target.value = g;
+            saveSetting("autoSkillGoalElo", g);
+        };
+    }
+    if (state.ui.btnAutoSkillPreset) {
+        state.ui.btnAutoSkillPreset.onclick = () => {
+            const goalRaw = parseInt(state.ui.inpAutoSkillGoal?.value, 10);
+            const goal = Math.min(3000, Math.max(600, Number.isNaN(goalRaw) ? (settings.autoSkillGoalElo || 1500) : goalRaw));
+            saveSetting("autoSkillGoalElo", goal);
+            if (state.ui.inpAutoSkillGoal) state.ui.inpAutoSkillGoal.value = goal;
+            const res = computeGoalRatingAutoSkillPreset(goal);
+            settings.autoSkillMin = res.minE;
+            settings.autoSkillAvg = res.avgE;
+            settings.autoSkillMax = res.maxE;
+            state._smoothedMaiaAutoElo = null;
+            if (state.ui.lblAutoSkillGoalNote) {
+                state.ui.lblAutoSkillGoalNote.style.display = "block";
+                state.ui.lblAutoSkillGoalNote.textContent = res.summary;
+            }
+            renderAutoSkillSlider(true);
+            saveAutoSkillVals();
+        };
     }
     if (state.ui.inpAutoSkillAvg) {
         state.ui.inpAutoSkillAvg.onchange = (e) => {

@@ -88,10 +88,14 @@ function analyzeLocal(fen, depth) {
         const ctx = prepareCloudHumanContext(fen, 1, 1);
         const reqId = (state._maiaRequestSeq = (state._maiaRequestSeq || 0) + 1);
         state._maiaReqId = reqId;
-        const priorFens = Array.isArray(state.fenHistory)
+        const maiaSide = (fen.split(" ")[1] || "w");
+        const maiaMyMs = ctx.clocks ? (maiaSide === "w" ? ctx.clocks.wMs : ctx.clocks.bMs) : 180000;
+        const maiaAvgMs = Number(state._maiaAvgLatencyMs) || 0;
+        const maiaLowClock = Boolean(ctx.clocks && (ctx.isScramble || maiaMyMs <= 20000 || (maiaAvgMs > 0 && maiaAvgMs > maiaMyMs * 0.14)));
+        const priorFens = (!maiaLowClock && Array.isArray(state.fenHistory))
             ? state.fenHistory.filter(f => f && f !== fen && isValidStandardFen(f)).slice(-7)
             : [];
-        const canUsePriorMoves = hasMatchingUciHistory(fen);
+        const canUsePriorMoves = !maiaLowClock && hasMatchingUciHistory(fen);
         let elo = Math.min(2600, Math.max(600, Number(settings.localMaiaElo) || 1500));
         const curGameSeq = state._gameSessionSeq || 0;
         const curFatigueOn = Boolean(settings.autoSkillFatigue);
@@ -118,8 +122,75 @@ function analyzeLocal(fen, depth) {
         }
         state._lastMaiaElo = elo;
         state._maiaSentFen = fen;
+        state._maiaSentAt = performance.now();
         state._maiaClocks = ctx.clocks;
-        state.lastLiveResult = formatLiveResult("...", { text: `Maia-3 (${elo}) Thinking...`, color: "#58a6ff" }, "", "Running neural forward pass...");
+        if (state._maiaTimeoutId) { clearTimeout(state._maiaTimeoutId); state._maiaTimeoutId = null; }
+        // Fast SF19 grader safety bailout if Maia-3 79M/23M risks flagging the clock.
+        const useCriticalGrader = Boolean(
+            ctx.clocks &&
+            m.id === "maia3_79m" &&
+            (maiaMyMs <= 8000 || (ctx.isScramble && maiaAvgMs > maiaMyMs * 0.35)) &&
+            state.graderEngine && state.graderReady && !state.graderSearching && !state._precomputeGraderJob && !state._maiaFocusJob
+        );
+        if (useCriticalGrader) {
+            state._maiaReqId = null;
+            const gJob = {
+                resolve: (gRes) => {
+                    state.isThinking = false;
+                    const gMv = gRes?.move;
+                    if (gMv && fen === state.lastSentFEN) {
+                        processBestMove(gMv, "0.00", null, gRes?.pv?.length ? gRes.pv : [gMv], 50, "0.10", "SF Fast", true);
+                        updateUI();
+                    }
+                },
+                cp1: null, cp2: null, pv: null
+            };
+            state.graderSearching = true;
+            state._precomputeGraderJob = gJob;
+            try {
+                state.graderEngine.postMessage(`position fen ${fen}`);
+                state.graderEngine.postMessage("go depth 5 movetime 250");
+                return;
+            } catch (_) {
+                state.graderSearching = false;
+                state._precomputeGraderJob = null;
+                state._maiaReqId = reqId;
+            }
+        }
+        if (ctx.clocks && (ctx.isScramble || maiaMyMs <= 14000)) {
+            const timeoutMs = Math.min(1800, Math.max(450, Math.round(maiaMyMs * 0.22)));
+            state._maiaTimeoutId = setTimeout(() => {
+                state._maiaTimeoutId = null;
+                if (state._maiaReqId !== reqId || state._maiaSentFen !== fen) return;
+                state._maiaReqId = null;
+                state._maiaTimeoutCount = (state._maiaTimeoutCount || 0) + 1;
+                state.isThinking = false;
+                if (state.graderEngine && state.graderReady && !state.graderSearching && !state._precomputeGraderJob) {
+                    const fJob = {
+                        resolve: (gRes) => {
+                            if (gRes?.move && fen === state.lastSentFEN) {
+                                processBestMove(gRes.move, "0.00", null, gRes?.pv?.length ? gRes.pv : [gRes.move], 50, "0.20", "SF Backup", true);
+                                updateUI();
+                            }
+                        },
+                        cp1: null, cp2: null, pv: null
+                    };
+                    state.graderSearching = true;
+                    state._precomputeGraderJob = fJob;
+                    try {
+                        state.graderEngine.postMessage(`position fen ${fen}`);
+                        state.graderEngine.postMessage("go depth 5 movetime 220");
+                        return;
+                    } catch (_) {
+                        state.graderSearching = false;
+                        state._precomputeGraderJob = null;
+                    }
+                }
+                state.lastSanitizedBoardFEN = "";
+                updateUI();
+            }, timeoutMs);
+        }
+        state.lastLiveResult = formatLiveResult("...", { text: `Maia-3 (${elo}) Thinking...`, color: "#58a6ff" }, "", maiaLowClock ? "Fast neural pass (low clock)..." : "Running neural forward pass...");
         updateUI();
         state.localEngine.postMessage({
             type: "predict",
@@ -753,8 +824,13 @@ function handleLocalMessage(e) {
                 return;
             }
             if (d.reqId == null || d.reqId !== state._maiaReqId) return;
+            if (state._maiaTimeoutId) { clearTimeout(state._maiaTimeoutId); state._maiaTimeoutId = null; }
             state._maiaReqId = null;
             state._maiaTimeoutCount = 0;
+            if (state._maiaSentAt > 0) {
+                const lat = Math.max(10, performance.now() - state._maiaSentAt);
+                state._maiaAvgLatencyMs = state._maiaAvgLatencyMs > 0 ? Math.round(state._maiaAvgLatencyMs * 0.65 + lat * 0.35) : Math.round(lat);
+            }
             if (state._maiaSentFen !== state.lastSentFEN) return;
             state.isThinking = false;
             const res = d.result || {};
@@ -870,10 +946,14 @@ function handleLocalMessage(e) {
                 if (!isPuzzlePage() && settings.moveGrading) pumpGraderQueue();
             };
 
-            // For Hyper-Brilliancy on Maia-3, verify top sacrificial/complex lines with the background SF grader when idle.
+            // For Hyper-Brilliancy on Maia-3, verify top sacrificial/complex lines with the background SF grader when idle (skip on low clock).
+            const _mClkSide = sideToMove === "w" ? "wMs" : "bMs";
+            const _mClkMs = state._maiaClocks ? state._maiaClocks[_mClkSide] : 180000;
+            const _mSafeClock = !state._maiaClocks || (!state.searchTrace?.isScramble && (state.searchTrace?.taper || 0) < 0.40 && _mClkMs > 22000);
             const canVerifyHyper = Boolean(
                 !isPuzzlePage() &&
                 !isIosDevice() &&
+                _mSafeClock &&
                 maiaFocus === "hyper_brilliant" &&
                 cands.length > 1 &&
                 state.graderEngine &&

@@ -2512,6 +2512,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     </div>
                     <div id="rowAutoSkillOpts" style="display:${(settings.autoSkill && !folded("autoSkill")) ? "flex" : "none"}; flex-direction:column; gap:4px; padding:5px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
                         <div id="lblAutoSkillMode" style="font-size:10.5px; color:#58a6ff; font-weight:600;"></div>
+                        <div class="row" style="gap:5px;">
+                            <span style="font-size:10.5px; color:var(--bot-t-sec); white-space:nowrap;">Goal Elo</span>
+                            <div style="display:flex; align-items:center; gap:4px;">
+                                <input type="number" id="inpAutoSkillGoal" min="600" max="3000" step="25" value="${settings.autoSkillGoalElo ?? 1500}" style="width:56px; height:22px; padding:1px 3px; font-size:11px;">
+                                <button type="button" id="btnAutoSkillPreset" class="btn-action-secondary" style="height:22px; padding:0 8px; font-size:10px; white-space:nowrap;">Auto-Set</button>
+                            </div>
+                        </div>
+                        <div id="lblAutoSkillGoalNote" style="display:none; font-size:9.5px; color:var(--bot-t-sec); font-family:monospace; text-align:right; line-height:1.25;"></div>
                         <div class="autoskill-nums-row">
                             <div style="display:flex; align-items:center; gap:4px;">
                                 <span style="font-size:10.5px; color:var(--bot-t-sec);" data-i18n="autoSkillAvg">Average</span>
@@ -4906,6 +4914,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 lblAutoSkillEndurance: shadow.getElementById("lblAutoSkillEndurance"),
                 lblAutoSkillMode: shadow.getElementById("lblAutoSkillMode"),
                 lblAutoSkillLive: shadow.getElementById("lblAutoSkillLive"),
+                inpAutoSkillGoal: shadow.getElementById("inpAutoSkillGoal"),
+                btnAutoSkillPreset: shadow.getElementById("btnAutoSkillPreset"),
+                lblAutoSkillGoalNote: shadow.getElementById("lblAutoSkillGoalNote"),
                 inpAutoSkillAvg: shadow.getElementById("inpAutoSkillAvg"),
                 inpAutoSkillMin: shadow.getElementById("inpAutoSkillMin"),
                 inpAutoSkillMax: shadow.getElementById("inpAutoSkillMax"),
@@ -9339,7 +9350,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { sendEngineInitCommands } = require("engines/engine-core.js");
         const { destroyGraderEngine, initGraderEngine, enqueueGraderFen } = require("engines/grader.js");
         const { loadLocalEngine, cancelLocalDownload } = require("engines/loader.js");
-        const { getAutoSkillBounds, getAutoSkillRange, getLatestEvalForYou, computeAutoSkillElo, getSkillReductionProfile, getHumanTimeScale } = require("analysis/human-gradient.js");
+        const { getAutoSkillBounds, getAutoSkillRange, getLatestEvalForYou, computeAutoSkillElo, computeGoalRatingAutoSkillPreset, getSkillReductionProfile, getHumanTimeScale } = require("analysis/human-gradient.js");
         const { analyze, updateCalculatedDelay, isUserTurn, triggerAutoMove } = require("analysis/dispatch.js");
         const { cancelHoverMove, tryPremoveMove } = require("automation/hover-premove.js");
         const { cancelOppTurnPrecompute } = require("automation/precompute.js");
@@ -10085,6 +10096,32 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 };
                 state.ui.inpAutoSkillEndurance.addEventListener("input", (e) => applyEndurance(e.target.value));
                 state.ui.inpAutoSkillEndurance.addEventListener("change", (e) => applyEndurance(e.target.value));
+            }
+            if (state.ui.inpAutoSkillGoal) {
+                state.ui.inpAutoSkillGoal.onchange = (e) => {
+                    const g = Math.min(3000, Math.max(600, Math.round(parseInt(e.target.value, 10) || 1500)));
+                    e.target.value = g;
+                    saveSetting("autoSkillGoalElo", g);
+                };
+            }
+            if (state.ui.btnAutoSkillPreset) {
+                state.ui.btnAutoSkillPreset.onclick = () => {
+                    const goalRaw = parseInt(state.ui.inpAutoSkillGoal?.value, 10);
+                    const goal = Math.min(3000, Math.max(600, Number.isNaN(goalRaw) ? (settings.autoSkillGoalElo || 1500) : goalRaw));
+                    saveSetting("autoSkillGoalElo", goal);
+                    if (state.ui.inpAutoSkillGoal) state.ui.inpAutoSkillGoal.value = goal;
+                    const res = computeGoalRatingAutoSkillPreset(goal);
+                    settings.autoSkillMin = res.minE;
+                    settings.autoSkillAvg = res.avgE;
+                    settings.autoSkillMax = res.maxE;
+                    state._smoothedMaiaAutoElo = null;
+                    if (state.ui.lblAutoSkillGoalNote) {
+                        state.ui.lblAutoSkillGoalNote.style.display = "block";
+                        state.ui.lblAutoSkillGoalNote.textContent = res.summary;
+                    }
+                    renderAutoSkillSlider(true);
+                    saveAutoSkillVals();
+                };
             }
             if (state.ui.inpAutoSkillAvg) {
                 state.ui.inpAutoSkillAvg.onchange = (e) => {
@@ -10872,6 +10909,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setVal("inpFocusTol",  settings.focusTolerance ?? 35);
             if (g("lblFocusTol")) g("lblFocusTol").textContent = settings.focusTolerance ?? 35;
             setChk("chkAutoSkill", settings.autoSkill);
+            setVal("inpAutoSkillGoal", settings.autoSkillGoalElo ?? 1500);
             setChk("chkAutoSkillFatigue", settings.autoSkillFatigue);
             setVal("inpAutoSkillEndurance", settings.autoSkillEndurance ?? 50);
             if (g("lblAutoSkillEndurance")) g("lblAutoSkillEndurance").textContent = `${Math.round(Number(settings.autoSkillEndurance ?? 50))}%`;
