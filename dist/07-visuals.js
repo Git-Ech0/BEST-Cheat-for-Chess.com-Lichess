@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.6.0 — 07-visuals.js
+// BEST Cheat for Chess.com & Lichess v18.7.0 — 07-visuals.js
 // Visual Overlays, Simulated Cursor, Tactical Pins, Ghost Board, PV & Eval Bar
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -631,6 +631,10 @@
                             transform: scale(0.55);
                             transition: transform 0.12s ease, opacity 0.12s ease, border-color 0.12s ease;
                         }
+                        #simCursor.hover-piece .sim-ring {
+                            transform: scale(0.88);
+                            opacity: 0.42;
+                        }
                         #simCursor.dragging .sim-ring {
                             transform: scale(1.1);
                             opacity: 0.9;
@@ -650,7 +654,7 @@
                             transition: transform 0.08s ease;
                         }
                         #simCursor.dragging svg {
-                            transform: scale(0.88);
+                            transform: scale(0.97);
                         }
                         #simCursor.marking svg {
                             transform: scale(0.93);
@@ -2044,6 +2048,44 @@
                 }, delay);
             },
 
+            _hoverFenCache: "",
+            _hoverB64Cache: null,
+            _hoverRectCache: null,
+            _hoverRectAt: 0,
+            isPointOverPiece: (x, y) => {
+                if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+                const fen = state.lastSeenFEN || state.lastSentFEN || "";
+                if (!fen) return false;
+                const boardEl = getActiveBoardEl();
+                if (!boardEl) return false;
+                const now = performance.now();
+                let rect = SimCursor._hoverRectCache;
+                if (!rect || SimCursor._hoverRectEl !== boardEl || (now - SimCursor._hoverRectAt) > 120) {
+                    rect = boardEl.getBoundingClientRect?.();
+                    SimCursor._hoverRectCache = rect || null;
+                    SimCursor._hoverRectEl = boardEl;
+                    SimCursor._hoverRectAt = now;
+                }
+                if (!rect || rect.width <= 0 || rect.height <= 0) return false;
+                if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) return false;
+                const col = Math.floor(((x - rect.left) / rect.width) * 8);
+                const row = Math.floor(((y - rect.top) / rect.height) * 8);
+                if (col < 0 || col > 7 || row < 0 || row > 7) return false;
+                const flipped = isBoardFlipped(boardEl);
+                const bRow = flipped ? (7 - row) : row;
+                const bCol = flipped ? (7 - col) : col;
+                if (SimCursor._hoverFenCache !== fen) {
+                    SimCursor._hoverFenCache = fen;
+                    SimCursor._hoverB64Cache = fenToBoard64(fen);
+                }
+                const b64 = SimCursor._hoverB64Cache;
+                if (!b64) return false;
+                const ch = b64[bRow * 8 + bCol];
+                if (!ch || ch === ".") return false;
+                const myWhite = state.playingAs === 1 ? true : (state.playingAs === 2 ? false : ((fen.split(" ")[1] || "w") === "w"));
+                return myWhite ? (ch === ch.toUpperCase()) : (ch === ch.toLowerCase());
+            },
+
             move: (x, y, isSimulated = false) => {
                 const sRoot = SimCursor.ensureLayer();
                 const el = state.ui?.simCursor;
@@ -2055,6 +2097,8 @@
                     if (typeof MouseMods !== "undefined") MouseMods._lastTrailPt = null;
                     return;
                 }
+                const isOverPiece = !SimCursor.dragging && !el.classList.contains("marking") && SimCursor.isPointOverPiece(x, y);
+                el.classList.toggle("hover-piece", isOverPiece);
                 if (typeof MouseMods !== "undefined") MouseMods.applyStyle();
                 el.style.display = eff.mmShape === "hidden" ? "none" : "block";
                 el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
@@ -2126,6 +2170,8 @@
                 const el = state.ui?.simCursor;
                 if (!el) return;
                 el.classList.toggle("dragging", SimCursor.dragging);
+                if (SimCursor.dragging) el.classList.remove("hover-piece");
+                if (typeof MouseMods !== "undefined") MouseMods.applyStyle();
             },
 
             hide: () => {
@@ -2144,7 +2190,7 @@
                 if (typeof MouseMods !== "undefined") MouseMods._lastTrailPt = null;
                 const el = state.ui?.simCursor;
                 if (el) {
-                    el.classList.remove("dragging", "marking");
+                    el.classList.remove("dragging", "marking", "hover-piece");
                     el.style.display = "none";
                 }
                 if (state._simCursorShadow) {

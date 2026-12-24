@@ -364,8 +364,13 @@ function watchCcPromoChoice(uci) {
     pollPromo();
 }
 
-function findCcHitTarget(boardEl, pt, sq = "") {
+function findCcHitTarget(boardEl, pt, sq = "", preferPiece = false) {
     if (!boardEl) return document;
+    if (preferPiece && sq && sq.length >= 2) {
+        const sqNum = (sq.charCodeAt(0) - 96) + "" + sq[1];
+        const pieceEl = boardEl.shadowRoot?.querySelector(`.piece.square-${sqNum}`) || boardEl.querySelector(`.piece.square-${sqNum}`);
+        if (pieceEl) return pieceEl;
+    }
     const isOwnOverlay = (el) => Boolean(el && (el === state._shadowMount || el === state._simCursorMount || el.closest?.(".sf-overlay, .cg-bot-native")));
     const deepHit = (root) => {
         try {
@@ -428,7 +433,7 @@ function dispatchBoardHoverPress(boardEl, pt, fromSq = "", ptrOnly = false) {
         try { boardEl.dispatchEvent(ev); } finally { RT.syntheticActive = false; }
         return;
     }
-    const target = findCcHitTarget(boardEl, pt, fromSq);
+    const target = findCcHitTarget(boardEl, pt, fromSq, true);
     RT.syntheticActive = true;
     try {
         const init = { ...SimCursor.makeMouseInit(pt.x, pt.y, 1, true), button: 0, buttons: 1 };

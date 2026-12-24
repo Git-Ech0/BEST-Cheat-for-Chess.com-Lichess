@@ -1893,6 +1893,100 @@ test("Hyper-Brilliancy and Focus modes enforce win%-loss bounds, reject unverifi
   );
 });
 
+test("SimCursor & MouseMods morph into realistic OS open/grabbing hands and custom grip states over own pieces", () => {
+  const sb = createTestSandbox({ pathname: "/game9707" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { MouseMods } = sb.reg.require("features/studio-mods.js");
+  const { SimCursor } = sb.reg.require("visuals/sim-cursor.js");
+
+  // Realistic OS cursors produce distinct normal / grab / grabbing SVGs.
+  for (const shape of ["arrow", "win_dark", "mac", "linux_adwaita", "chromeos"]) {
+    const idleSvg = MouseMods.getShapeSvg(shape, "#000000", "#ffffff", "normal");
+    const grabSvg = MouseMods.getShapeSvg(shape, "#000000", "#ffffff", "grab");
+    const draggingSvg = MouseMods.getShapeSvg(shape, "#000000", "#ffffff", "grabbing");
+    assert.notEqual(idleSvg, grabSvg, `${shape} grab must differ from normal`);
+    assert.notEqual(grabSvg, draggingSvg, `${shape} grabbing must differ from grab`);
+    if (shape === "mac") {
+      assert.ok(grabSvg.includes('fill="#ffffff"') && draggingSvg.includes('fill="#ffffff"'), "macOS hands must stay white gloved");
+    }
+  }
+
+  // Custom shapes morph distinctly across normal / grab / grabbing.
+  for (const shape of ["hand", "crosshair", "dot", "ring"]) {
+    const idleSvg = MouseMods.getShapeSvg(shape, "#38bdf8", "#082f49", "normal");
+    const grabSvg = MouseMods.getShapeSvg(shape, "#38bdf8", "#082f49", "grab");
+    const draggingSvg = MouseMods.getShapeSvg(shape, "#38bdf8", "#082f49", "grabbing");
+    assert.notEqual(idleSvg, grabSvg, `${shape} grab must differ from normal`);
+    assert.notEqual(grabSvg, draggingSvg, `${shape} grabbing must differ from grab`);
+  }
+
+  // Piece hover detection honors board orientation and only grabs user's own pieces.
+  const boardEl = sb.makeEl("CG-BOARD");
+  let flipped = false;
+  boardEl.getBoundingClientRect = () => ({ left: 0, top: 0, right: 800, bottom: 800, width: 800, height: 800 });
+  Object.defineProperty(boardEl, "className", { get: () => (flipped ? "orientation-black" : "orientation-white") });
+  boardEl.closest = () => (flipped ? { classList: { contains: (c) => c === "orientation-black" } } : null);
+  const origQS = sb.document.querySelector.bind(sb.document);
+  sb.document.querySelector = (sel) => (String(sel).includes("cg-board") ? boardEl : origQS(sel));
+  try {
+    settings.autoMove = true;
+    settings.simulateMouse = true;
+    state.playingAs = 1; // White
+    state.lastSeenFEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    SimCursor._hoverRectAt = 0;
+
+    // White pawn on e2 (unflipped: col 4, row 6 -> x=450, y=650)
+    assert.equal(SimCursor.isPointOverPiece(450, 650), true, "White piece should trigger grab hover");
+    // Empty center square e4 (col 4, row 4 -> x=450, y=450)
+    assert.equal(SimCursor.isPointOverPiece(450, 450), false, "Empty square must stay pointer");
+    // Black pawn on e7 (col 4, row 1 -> x=450, y=150)
+    assert.equal(SimCursor.isPointOverPiece(450, 150), false, "Opponent piece must stay pointer");
+
+    // Flipped as Black: Black pawn on e7 is now at row 6 (y=650)
+    state.playingAs = 2;
+    flipped = true;
+    SimCursor._hoverRectAt = 0;
+    assert.equal(SimCursor.isPointOverPiece(450, 650), true, "Flipped Black piece should trigger grab hover");
+    assert.equal(SimCursor.isPointOverPiece(450, 150), false, "Flipped White piece must stay pointer");
+  } finally {
+    sb.document.querySelector = origQS;
+  }
+});
+
+test("findCcHitTarget prefers exact .piece element when lifting a piece and Chess.com curved drag dispatches real press/move/release", () => {
+  const sb = createTestSandbox({ pathname: "/game/live/9808" });
+  sb.ctx.location.hostname = "www.chess.com";
+  sb.ctx.location.href = "https://www.chess.com/game/live/9808";
+  sb.ctx.MouseEvent = class MockME { constructor(type, init = {}) { this.type = type; Object.assign(this, init); } };
+  sb.ctx.PointerEvent = class MockPE { constructor(type, init = {}) { this.type = type; Object.assign(this, init); } };
+  sb.ctx.unsafeWindow = { MouseEvent: sb.ctx.MouseEvent, PointerEvent: sb.ctx.PointerEvent, document: sb.document };
+  const { findCcHitTarget, dispatchBoardHoverPress, dispatchBoardHoverMove, dispatchBoardHoverRelease } = sb.reg.require("automation/hover-premove.js");
+  const { state } = sb.reg.require("core/state.js");
+
+  const boardEl = sb.makeEl("WC-CHESS-BOARD");
+  const pieceEl = sb.makeEl("DIV");
+  const fired = [];
+  pieceEl.dispatchEvent = (ev) => { fired.push(`piece:${ev.type}:${ev.buttons ?? 0}`); return true; };
+  boardEl.dispatchEvent = (ev) => { fired.push(`board:${ev.type}:${ev.buttons ?? 0}`); return true; };
+  boardEl.querySelector = (sel) => (String(sel).includes(".piece.square-52") ? pieceEl : null);
+  boardEl.shadowRoot = {
+    elementFromPoint: () => boardEl,
+    contains: (el) => el === boardEl || el === pieceEl,
+    querySelector: (sel) => (String(sel).includes(".piece.square-52") ? pieceEl : null)
+  };
+  state.board = boardEl;
+  // Without preferPiece, elementFromPoint hits boardEl; with preferPiece=true, it grabs the exact e2 piece element (.square-52).
+  assert.equal(findCcHitTarget(boardEl, { x: 450, y: 650 }, "e2", false), boardEl);
+  assert.equal(findCcHitTarget(boardEl, { x: 450, y: 650 }, "e2", true), pieceEl);
+
+  dispatchBoardHoverPress(boardEl, { x: 450, y: 650 }, "e2");
+  dispatchBoardHoverMove(boardEl, { x: 450, y: 500 }, 1);
+  dispatchBoardHoverRelease(boardEl, { x: 450, y: 450 }, null, false, "e4");
+  assert.ok(fired.some((s) => s.startsWith("piece:mousedown:1") || s.startsWith("piece:pointerdown:1")), `expected press on piece element, got ${fired.join(", ")}`);
+  assert.ok(fired.some((s) => s.includes("mousemove:1") || s.includes("pointermove:1")), `expected drag move events, got ${fired.join(", ")}`);
+  assert.ok(fired.some((s) => s.includes("mouseup:0") || s.includes("pointerup:0")), `expected release events, got ${fired.join(", ")}`);
+});
+
 test("Chess.com Focus/Theatre Mode keeps EvalBar sized to viewport without feedback loop and covers compact theatre streamer selectors", () => {
   const evalSrc = fs.readFileSync(path.join(REPO_ROOT, "src/visuals/eval-bar.js"), "utf8");
   assert.match(evalSrc, /body\.theatre-mode \.board-layout-chessboard\.sf-cc-eval-host/);

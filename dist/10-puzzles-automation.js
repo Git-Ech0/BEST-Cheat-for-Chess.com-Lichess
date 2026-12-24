@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.6.0 — 10-puzzles-automation.js
+// BEST Cheat for Chess.com & Lichess v18.7.0 — 10-puzzles-automation.js
 // Puzzle Solvers, Hover/Premove, Opp-Turn Precompute, Move Execution & Auto-Queue
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -1216,8 +1216,13 @@
             pollPromo();
         }
 
-        function findCcHitTarget(boardEl, pt, sq = "") {
+        function findCcHitTarget(boardEl, pt, sq = "", preferPiece = false) {
             if (!boardEl) return document;
+            if (preferPiece && sq && sq.length >= 2) {
+                const sqNum = (sq.charCodeAt(0) - 96) + "" + sq[1];
+                const pieceEl = boardEl.shadowRoot?.querySelector(`.piece.square-${sqNum}`) || boardEl.querySelector(`.piece.square-${sqNum}`);
+                if (pieceEl) return pieceEl;
+            }
             const isOwnOverlay = (el) => Boolean(el && (el === state._shadowMount || el === state._simCursorMount || el.closest?.(".sf-overlay, .cg-bot-native")));
             const deepHit = (root) => {
                 try {
@@ -1280,7 +1285,7 @@
                 try { boardEl.dispatchEvent(ev); } finally { RT.syntheticActive = false; }
                 return;
             }
-            const target = findCcHitTarget(boardEl, pt, fromSq);
+            const target = findCcHitTarget(boardEl, pt, fromSq, true);
             RT.syntheticActive = true;
             try {
                 const init = { ...SimCursor.makeMouseInit(pt.x, pt.y, 1, true), button: 0, buttons: 1 };
@@ -3227,7 +3232,7 @@
                         : Math.max(56, dragDist / 1.75, fitts(dragDist, 60, 48)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14))));
                 const dwellMs = isFs ? 1 : Math.round((isScr ? (2 + Math.random() * 3) : Math.min(72, Math.max(15, SimCursor._logNorm(29, 0.38)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
                 const relMs = isFs ? 1 : (isScr ? Math.round(2 + Math.random() * 2) : Math.round(Math.min(62, Math.max(12, SimCursor._logNorm(24, 0.40)))));
-                const useClickClick = !isScr && !isSelVisible() && dragDist > sqW * 1.2 && Math.random() < 0.24;
+                const useClickClick = false;
                 const pressSlip = (pt) => ({
                     x: pt.x + (0.4 + Math.random() * 1.4) * SimCursor._handSide,
                     y: pt.y + (0.6 + Math.random() * 1.6)
@@ -3616,37 +3621,39 @@
                                     : Math.max(56, dragDist / 1.75, fitts(dragDist, 60, 48)) * Math.max(0.78, Math.min(1.32, SimCursor._logNorm(1.0, 0.14))));
                             const dwellMs = isFullSendCc ? 1 : Math.round((isScr ? (2 + Math.random() * 3) : Math.min(72, Math.max(15, SimCursor._logNorm(29, 0.38)))) * Math.min(2.0, Math.max(0.3, parseFloat(settings.mmDwellMult) || 1.0)));
                             const relMs = isFullSendCc ? 1 : (isScr ? Math.round(2 + Math.random() * 2) : Math.round(Math.min(62, Math.max(12, SimCursor._logNorm(24, 0.40)))));
-                            const useClickClick = !isScr && dragDist > sqW * 1.2 && Math.random() < 0.24;
-                            const fireMove = (target, x, y, btns = 0) => {
-                                try {
-                                    const init = SimCursor.makeMouseInit(x, y, btns, true);
-                                    const pe = SimCursor.createPointerEvent("pointermove", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
-                                    if (pe) target.dispatchEvent(pe);
-                                    const me = SimCursor.createMouseEvent("mousemove", init);
-                                    if (me) target.dispatchEvent(me);
-                                } catch (_) {}
-                            };
+                            const promoUciCc = from + to + (payload.promotion || "");
+                            let ccPressed = false;
                             let ccMoveDone = false;
                             let ccWatchdog = 0;
-                            const finishCcMove = (endPt) => {
+                            const finishCcMove = (endPt, commitFallback = true) => {
                                 if (ccMoveDone) return;
                                 ccMoveDone = true;
                                 if (ccWatchdog) { clearTimeout(ccWatchdog); ccWatchdog = 0; }
                                 state._playMoveInFlight = 0;
+                                const dropPt = endPt || b;
+                                if (ccPressed) {
+                                    ccPressed = false;
+                                    dispatchBoardHoverMove(state.board, dropPt, 1);
+                                    dispatchBoardHoverRelease(state.board, dropPt, payload.promotion ? promoUciCc : null, false, to);
+                                }
                                 SimCursor.setDragging(false);
                                 SimCursor.active = false;
                                 const liveG = getActiveGame();
                                 const liveRaw = getRawBoardFEN();
-                                if (liveG && isUserTurn(liveG) && !hasActivePremove(state.board) && (!liveRaw || !preFen || sanitizeFEN(liveRaw).split(" ")[0] === preFen.split(" ")[0])) {
+                                const preBoard = preFen ? preFen.split(" ")[0] : "";
+                                const liveBoard = liveRaw ? sanitizeFEN(liveRaw).split(" ")[0] : "";
+                                if (commitFallback && liveG && isUserTurn(liveG) && !hasActivePremove(state.board) && (!liveBoard || !preBoard || liveBoard === preBoard)) {
                                     if (PromoVisual.findContainers().length > 0) dismissStaleCcPromo();
                                     try { liveG.move(payload); } catch (_) {}
-                                    if (payload.promotion) watchCcPromoChoice(from + to + payload.promotion);
+                                    if (payload.promotion) watchCcPromoChoice(promoUciCc);
                                     if (!isStartPosFen(preFen)) {
                                         // Unthrottled tickWorker fallback if the tab goes hidden right after drag completes.
-                                        state._ccMovePending = { uci: from + to + (payload.promotion || ""), preFen, at: performance.now() };
+                                        state._ccMovePending = { uci: promoUciCc, preFen, at: performance.now() };
                                     }
+                                } else if (!isStartPosFen(preFen) && liveBoard && preBoard && liveBoard === preBoard) {
+                                    state._ccMovePending = { uci: promoUciCc, preFen, at: performance.now() };
                                 }
-                                if (endPt) SimCursor.coastFrom(endPt, endPt.x - a.x, endPt.y - a.y);
+                                if (dropPt) SimCursor.coastFrom(dropPt, dropPt.x - a.x, dropPt.y - a.y);
                             };
 
                             const lockFen = state.lastSentFEN;
@@ -3657,41 +3664,18 @@
                             }, Math.max(1200, Math.round(preMs + dwellMs + dragMs + relMs + 400)));
                             SimCursor.setDragging(false);
                             dispatchCurvedMouseSteps(curStart, a, preMs,
-                                (x, y) => fireMove(state.board, x, y, 0),
+                                (x, y) => dispatchBoardHoverMove(state.board, { x, y }, 0),
                                 () => {
                                     if (!isSimMouseOn() || document.hidden) { finishCcMove(b); return; }
-                                    if (useClickClick) {
-                                        const aClick = { x: a.x + (0.4 + Math.random() * 1.4) * SimCursor._handSide, y: a.y + (0.6 + Math.random() * 1.6) };
-                                        SimCursor.setDragging(true);
-                                        setTimeout(() => {
-                                            SimCursor.setDragging(false);
-                                            fireMove(state.board, aClick.x, aClick.y, 0);
-                                            if (!isSimMouseOn() || document.hidden) { finishCcMove(b); return; }
-                                            const midGap = Math.round(Math.min(145, Math.max(48, SimCursor._logNorm(82, 0.28))));
-                                            setTimeout(() => {
-                                                if (!isSimMouseOn() || document.hidden) { finishCcMove(b); return; }
-                                                dispatchCurvedMouseSteps(aClick, b, dragMs * 0.92,
-                                                    (x, y) => fireMove(state.board, x, y, 0),
-                                                    () => {
-                                                        setTimeout(() => {
-                                                            if (!isSimMouseOn() || document.hidden) { finishCcMove(b); return; }
-                                                            SimCursor.setDragging(true);
-                                                            setTimeout(() => finishCcMove(b), Math.round(14 + Math.random() * 24));
-                                                        }, relMs);
-                                                    },
-                                                    () => finishCcMove(b)
-                                                );
-                                            }, midGap);
-                                        }, Math.round(16 + Math.random() * 26));
-                                        return;
-                                    }
                                     SimCursor.setDragging(true);
+                                    dispatchBoardHoverPress(state.board, a, from);
+                                    ccPressed = true;
                                     const aSlip = { x: a.x + (0.4 + Math.random() * 1.4) * SimCursor._handSide, y: a.y + (0.6 + Math.random() * 1.6) };
                                     setTimeout(() => {
                                         if (!isSimMouseOn() || document.hidden) { finishCcMove(b); return; }
-                                        fireMove(state.board, aSlip.x, aSlip.y, 1);
+                                        dispatchBoardHoverMove(state.board, aSlip, 1);
                                         dispatchCurvedMouseSteps(aSlip, b, dragMs,
-                                            (x, y) => fireMove(state.board, x, y, 1),
+                                            (x, y) => dispatchBoardHoverMove(state.board, { x, y }, 1),
                                             () => {
                                                 setTimeout(() => {
                                                     const bSlip = isScr ? b : { x: b.x + SimCursor._gauss() * 0.7, y: b.y + 0.4 + Math.random() * 0.8 };
