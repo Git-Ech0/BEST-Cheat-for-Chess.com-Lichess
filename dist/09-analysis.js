@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v18.9.1 — 09-analysis.js
+// BEST Cheat for Chess.com & Lichess v18.9.2 — 09-analysis.js
 // Humanization Gradient, Cloud APIs, Local Analysis & Best-Move Dispatch
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -1040,6 +1040,7 @@
             const recordAndReturn = (ms, lbl) => {
                 const actualElapsed = performance.now() - state.analysisStartTime;
                 state.lastTelemetryTag = actualElapsed > ms + 90 ? (lbl + "*") : lbl;
+                state._lastTargetThinkMs = Math.round(ms);
                 if (!state.recentThinkTimes) state.recentThinkTimes = [];
                 state.recentThinkTimes.push(Math.round(Math.max(ms, actualElapsed)));
                 if (state.recentThinkTimes.length > 8) state.recentThinkTimes.shift();
@@ -1286,7 +1287,7 @@
             const isEasyWinningConvert = !bigSurprise && !ctx.oppCreatedThreat && (cpNow >= 360 && matPhase >= 0.35 && landscape.sharpness < 0.45 && !chosenInv?.isHiddenEngineTactic && mateVal === 0 && ctx.expectationScore >= 0.48);
             const dueForConvCheck = isEasyWinningConvert && (ply - (state.lastConvCheckPly ?? -10)) >= 8 && Math.random() < 0.55;
 
-            const isLowCrunch = Boolean(tr?.hasClock && myMs <= 34000 && incMs < 2500);
+            const isLowCrunch = Boolean(tr?.hasClock && myMs <= (isBulletTc ? 14000 : 34000) && incMs < 2500);
             const isWinningConvert = (cpNow >= 320 || mateVal >= 2);
             const isDecidedPos = (cpNow >= 550 || cpNow <= -600);
             const pvArr = chosenObj?.pv ? String(chosenObj.pv).split(" ").filter(Boolean) : [];
@@ -1346,8 +1347,8 @@
                 state.tacticalSeqIntensity = 0;
                 state.tacticalSeqAnchorMs = 0;
             };
-            const seqStartMinMs = isBulletTc ? 18000 : 20000;
-            const seqContMinMs = isBulletTc ? 12000 : 14000;
+            const seqStartMinMs = isBulletTc ? 16000 : 20000;
+            const seqContMinMs = isBulletTc ? 11000 : 14000;
             const canRunStart = !isLowCrunch && taper < 0.42 && myMs > seqStartMinMs && !(isDecidedPos && !isMajorTactic && mateVal === 0);
             const canRunSeq = !isLowCrunch && taper < 0.55 && myMs > seqContMinMs && !(isDecidedPos && !chosenFeat.givesCheck && !chosenFeat.isSacrifice && mateVal === 0);
             const tankCooldownOk = isMajorTactic || (ply - (state.lastTankPly ?? -12)) >= 4;
@@ -1357,13 +1358,17 @@
             );
             let inTacticalSeq = false;
             let tacticalStepNow = 0;
+            let midSeqSacBoost = false;
+            const clockHeadroomMult = isBulletTc
+                ? clampVal(myMs / 45000, 0.72, 1.15)
+                : (isBlitzTc ? clampVal(myMs / 150000, 0.78, 1.25) : clampVal(myMs / 420000, 0.85, 1.30));
             if (isTacticalStart) {
                 const rawLen = tacticSeverity === 3 ? 7 : (tacticSeverity === 2 ? 5 : 4);
-                const pvBonus = pvArr.length >= 6 ? 1 : 0;
-                const deepComboBonus = (pvPlies >= 8 && depthComplexity >= 1.2) ? 1 : 0;
-                const seqLen = isBulletTc
-                    ? Math.min(6, Math.max(3, rawLen - 1 + deepComboBonus))
-                    : Math.min(9, Math.max(rawLen, Math.min(pvPlies + pvBonus, 8) + deepComboBonus));
+                const pvBonus = pvArr.length >= 6 ? 2 : (pvArr.length >= 4 ? 1 : 0);
+                const deepComboBonus = (pvPlies >= 8 && depthComplexity >= 1.2) ? 2 : (pvPlies >= 6 && depthComplexity >= 0.9 ? 1 : 0);
+                const maxSeqCap = isBulletTc ? 8 : (isBlitzTc ? 11 : 13);
+                const scaledPvLen = Math.round((pvPlies + pvBonus + deepComboBonus) * (isBulletTc ? 0.85 : 1.0));
+                const seqLen = Math.min(maxSeqCap, Math.max(isBulletTc ? Math.max(3, rawLen - 1) : rawLen, scaledPvLen));
                 state.tacticalSeqLen = seqLen;
                 state.tacticalSeqStep = 0;
                 state.tacticalSeqIntensity = tacticSeverity;
@@ -1380,14 +1385,20 @@
                     tacticalStepNow = (state.tacticalSeqStep || 0) + 1;
                     state.tacticalSeqStep = tacticalStepNow;
                     state.tacticalChainLeft = Math.max(0, (state.tacticalChainLeft || 0) - 1);
-                    // Keep active tactical chains alive when forcing motifs, deviations, or sharp swings continue.
-                    if (isMajorTactic || (tacticSeverity >= 2 && (chosenFeat.givesCheck || tr?.oppDeviated || ctx.suddenReversal))) {
-                        const extendTo = isBulletTc ? 2 : 3;
+                    // Mid-sequence sacrifices and major forcing combos actively extend the chain and re-anchor think budget.
+                    if (chosenFeat.isSacrifice) {
+                        midSeqSacBoost = true;
+                        const sacExt = isBulletTc ? 3 : (isBlitzTc ? 4 : 5);
+                        state.tacticalChainLeft = Math.max(state.tacticalChainLeft, sacExt);
+                        state.tacticalSeqIntensity = 3;
+                        state.tacticalSeqLen = Math.max(state.tacticalSeqLen || 0, tacticalStepNow + state.tacticalChainLeft + 1);
+                    } else if (isMajorTactic || (tacticSeverity >= 2 && (chosenFeat.givesCheck || tr?.oppDeviated || ctx.suddenReversal))) {
+                        const extendTo = isBulletTc ? 3 : (isBlitzTc ? 4 : 5);
                         state.tacticalChainLeft = Math.max(state.tacticalChainLeft, extendTo);
                         state.tacticalSeqIntensity = Math.max(state.tacticalSeqIntensity || 1, tacticSeverity);
                         state.tacticalSeqLen = Math.max(state.tacticalSeqLen || 0, tacticalStepNow + state.tacticalChainLeft + 1);
                     } else if (tacticSeverity >= 1 && (chosenFeat.isCapture || chosenFeat.givesCheck || landscape.sharpness >= 0.44)) {
-                        state.tacticalChainLeft = Math.max(state.tacticalChainLeft, isBulletTc ? 1 : 2);
+                        state.tacticalChainLeft = Math.max(state.tacticalChainLeft, isBulletTc ? 2 : 3);
                         state.tacticalSeqLen = Math.max(state.tacticalSeqLen || 0, tacticalStepNow + state.tacticalChainLeft + 1);
                     }
                     inTacticalSeq = true;
@@ -1518,17 +1529,17 @@
                     state.lastTankPly = ply;
                     const actualElapsed = performance.now() - state.analysisStartTime;
                     const sevNow = isTacticalStart ? (state.tacticalSeqIntensity || tacticSeverity || 1) : 1;
-                    const sevBase = sevNow >= 3 ? 1.18 : (sevNow === 2 ? 1.02 : 0.90);
-                    const depthMult = sevBase * (0.55 + 0.85 * depthComplexity);
+                    const sevBase = sevNow >= 3 ? 1.28 : (sevNow === 2 ? 1.08 : 0.94);
+                    const depthMult = sevBase * (0.58 + 0.88 * depthComplexity);
                     const startCap = isBulletTc
-                        ? clampVal(2200 + depthComplexity * 450, 2200, 3000)
+                        ? clampVal((2600 + depthComplexity * 900) * clockHeadroomMult, 2300, 4400)
                         : (isBlitzTc
-                            ? clampVal(6800 + depthComplexity * 1850, 6800, 10500)
-                            : clampVal(10200 + depthComplexity * 2100, 10200, 13800));
-                    const startFloor = isBulletTc ? 580 : (isBlitzTc ? 1800 : 2600);
+                            ? clampVal((7800 + depthComplexity * 2100) * Math.min(1.15, clockHeadroomMult), 7200, 12200)
+                            : clampVal(10800 + depthComplexity * 2200, 10800, 13800));
+                    const startFloor = isBulletTc ? 780 : (isBlitzTc ? 2200 : 3000);
                     const baseStart = isTacticalStart
-                        ? Math.max(startFloor * (0.70 + 0.35 * depthComplexity) * fastScale, paceMs * depthMult * (0.90 + 0.25 * Math.min(1.2, load)))
-                        : Math.max(startFloor * 0.85 * fastScale, paceMs * (matPhase < 0.70 ? 1.18 : 0.96));
+                        ? Math.max(startFloor * (0.72 + 0.38 * depthComplexity) * fastScale, paceMs * depthMult * (0.94 + 0.25 * Math.min(1.2, load)))
+                        : Math.max(startFloor * 0.85 * fastScale, paceMs * (matPhase < 0.70 ? 1.22 : 0.98));
                     const jitteredStart = baseStart * (0.86 + Math.random() * 0.28);
                     const targetStartMs = Math.min(startCap, Math.max(startFloor * 0.65 * fastScale, jitteredStart * Math.max(0.55, calcFade)));
                     if (isTacticalStart) state.tacticalSeqAnchorMs = targetStartMs;
@@ -1536,22 +1547,34 @@
                     tag = isTacticalStart ? "TACTIC-START" : "TANK";
                 } else if (inTacticalSeq && !isTacticalStart && canRunSeq) {
                     const sevNow = state.tacticalSeqIntensity || tacticSeverity || 1;
-                    const seqAnchor = state.tacticalSeqAnchorMs > 0
+                    const seqCapMax = isBulletTc
+                        ? clampVal((2600 + depthComplexity * 850) * clockHeadroomMult, 2200, 4100)
+                        : (isBlitzTc
+                            ? clampVal((7800 + depthComplexity * 1800) * Math.min(1.12, clockHeadroomMult), 6800, 11200)
+                            : clampVal(10800 + depthComplexity * 1800, 10400, 12800));
+                    let seqAnchor = state.tacticalSeqAnchorMs > 0
                         ? state.tacticalSeqAnchorMs
-                        : Math.min(isBulletTc ? 2400 : (isBlitzTc ? 8200 : 11200), Math.max(isBulletTc ? 520 : 1600, paceMs * (sevNow >= 3 ? 1.38 : 1.18)));
-                    if (!state.tacticalSeqAnchorMs) state.tacticalSeqAnchorMs = seqAnchor;
-                    const decayBase = clampVal(0.74 + Math.min(0.14, depthComplexity * 0.08), 0.74, 0.88);
-                    const decay = Math.max(0.38, Math.pow(decayBase, Math.max(1, tacticalStepNow)));
-                    const plannedForcingExec = Boolean(tr?.onPlannedLine && (chosenFeat.isCapture || chosenFeat.isRecapture || chosenFeat.givesCheck));
-                    const offScriptVerify = Boolean(tr?.oppDeviated || ctx.suddenReversal || (!tr?.onPlannedLine && tacticSeverity >= 2));
-                    const deepStepBoost = (!plannedForcingExec && (chosenInv?.isHiddenEngineTactic || isQuietBrilliant || (landscape.extRatio || 1) >= 1.30)) ? 0.14 : 0;
+                        : Math.min(seqCapMax, Math.max(isBulletTc ? 850 : 2100, paceMs * (sevNow >= 3 ? 1.48 : 1.24)));
+                    // A fresh sacrifice mid-sequence re-anchors upward relative to remaining clock so it never shrinks into a quick click.
+                    if (midSeqSacBoost) {
+                        const sacAnchorTarget = Math.min(seqCapMax, Math.max(seqAnchor * 1.12, paceMs * (1.28 + 0.35 * depthComplexity)));
+                        seqAnchor = sacAnchorTarget;
+                    }
+                    state.tacticalSeqAnchorMs = seqAnchor;
+                    const clockDecayBonus = Math.max(0, (clockHeadroomMult - 0.9) * 0.08);
+                    const decayBase = clampVal(0.84 + Math.min(0.09, depthComplexity * 0.05) + clockDecayBonus, 0.84, 0.94);
+                    const effStep = midSeqSacBoost ? 0 : Math.min(5, Math.max(1, tacticalStepNow));
+                    const decay = midSeqSacBoost ? 1.0 : Math.max(0.50, Math.pow(decayBase, effStep));
+                    const plannedForcingExec = Boolean(tr?.onPlannedLine && !midSeqSacBoost && (chosenFeat.isCapture || chosenFeat.isRecapture || chosenFeat.givesCheck));
+                    const offScriptVerify = Boolean(midSeqSacBoost || tr?.oppDeviated || ctx.suddenReversal || (!tr?.onPlannedLine && tacticSeverity >= 2));
+                    const deepStepBoost = (!plannedForcingExec && (midSeqSacBoost || chosenInv?.isHiddenEngineTactic || isQuietBrilliant || (landscape.extRatio || 1) >= 1.30)) ? 0.16 : 0;
                     const stepMod = offScriptVerify
-                        ? (1.12 + deepStepBoost + Math.random() * 0.18)
-                        : (plannedForcingExec ? (0.60 + Math.random() * 0.14) : (0.86 + deepStepBoost + Math.random() * 0.22));
-                    const seqFloor = isBulletTc ? 260 : Math.max(620, 1250 * fastScale);
-                    const seqCap = Math.min(isBulletTc ? 2500 : (isBlitzTc ? 8200 : 11800), seqAnchor * (offScriptVerify ? 1.05 : 0.92));
-                    const rawSeqMs = Math.max(seqFloor, seqAnchor * decay * stepMod) * Math.max(0.50, calcFade);
-                    const targetSeqMs = Math.min(seqCap, Math.max(seqFloor * 0.75, rawSeqMs));
+                        ? (1.04 + deepStepBoost + Math.random() * 0.22)
+                        : (plannedForcingExec ? (0.56 + Math.random() * 0.16) : (0.86 + deepStepBoost + Math.random() * 0.22));
+                    const seqFloor = isBulletTc ? Math.max(420, 950 * fastScale) : Math.max(850, 1650 * fastScale);
+                    const seqCap = Math.min(seqCapMax, seqAnchor * (offScriptVerify ? 1.08 : 0.94));
+                    const rawSeqMs = Math.max(seqFloor, seqAnchor * decay * stepMod) * Math.max(0.55, calcFade);
+                    const targetSeqMs = Math.min(seqCap, Math.max(seqFloor * 0.78, rawSeqMs));
                     T_calc = targetSeqMs;
                     seqCapLimitMs = seqCap;
                     tag = "TACTIC-SEQ";
@@ -1630,7 +1653,7 @@
                     : ((!isOpeningPhase && !isScramble && !isLowCrunch && paceMs >= 3200) ? 0.30 : (isLowCrunch ? 0.22 : 0.28)));
             rawTotal *= Math.exp(z * sigmaJit);
             if (tag === "TACTIC-SEQ" && typeof T_calc === "number" && state.tacticalSeqAnchorMs > 0) {
-                const seqCeil = state.tacticalSeqAnchorMs * ((tr?.oppDeviated || ctx.suddenReversal || (!tr?.onPlannedLine && tacticSeverity >= 2)) ? 1.05 : 0.92);
+                const seqCeil = state.tacticalSeqAnchorMs * ((midSeqSacBoost || tr?.oppDeviated || ctx.suddenReversal || (!tr?.onPlannedLine && tacticSeverity >= 2)) ? 1.08 : 0.94);
                 rawTotal = Math.min(rawTotal, Math.max(T_calc, seqCeil));
             }
 
@@ -1698,18 +1721,44 @@
             }
 
             const overhead = Math.max(100, settings.localMoveOverhead || 120);
-            const isLongThinkTag = (tag === "TANK" || tag === "TACTIC-START" || tag === "TACTIC-SEQ" || tag === "EUREKA" || tag === "COLLAPSE!" || tag === "SURPRISE!");
-            const baseNormalCap = isBulletTc ? (isLongThinkTag ? 3000 : 2600) : (isBlitzTc ? (isLongThinkTag ? 10500 : 4800) : (isLongThinkTag ? 14000 : 7500));
+            const isTacSeqTag = (tag === "TACTIC-START" || tag === "TACTIC-SEQ" || (chosenFeat.isSacrifice && !isScramble && !isLowCrunch));
+            const isLongThinkTag = (tag === "TANK" || isTacSeqTag || tag === "EUREKA" || tag === "COLLAPSE!" || tag === "SURPRISE!");
+            const baseNormalCap = isBulletTc
+                ? (isTacSeqTag ? 4400 : (isLongThinkTag ? 3200 : 2600))
+                : (isBlitzTc
+                    ? (isTacSeqTag ? 12200 : (isLongThinkTag ? 10500 : 4800))
+                    : (isLongThinkTag ? 14000 : 7500));
             const normalCap = Math.round(baseNormalCap * Math.max(0.5, timeScale));
             const safeMyMs = Number.isFinite(myMs) && myMs > 0 ? myMs : 60000;
+            const clockFracCap = isTacSeqTag
+                ? (isBulletTc ? 0.13 : 0.16)
+                : (isBulletTc ? 0.085 : 0.14);
             const safeCapMs = isCustomTiming
                 ? Math.max(60, Math.min(customMaxMs || 180000, safeMyMs * 0.35, safeMyMs - overhead - 200))
                 : (isLowCrunch
                     ? Math.max(120, Math.min(isBulletTc ? 950 : 1400, safeMyMs * 0.085, safeMyMs - overhead - 200))
-                    : Math.max(180, Math.min(normalCap, safeMyMs * (isBulletTc ? 0.085 : 0.14), safeMyMs - overhead - 250)));
+                    : Math.max(180, Math.min(normalCap, safeMyMs * clockFracCap, safeMyMs - overhead - 250)));
             const safeRaw = Number.isFinite(rawTotal) ? rawTotal : Math.min(safeCapMs, paceMs);
             const trajFloorNorm = traj ? Math.min(safeCapMs, traj.totalMs) : minFloorMs;
-            const targetTotalMs = Math.round(Math.min(safeCapMs, Math.max(minFloorMs, trajFloorNorm, safeRaw)));
+            let targetTotalMs = Math.round(Math.min(safeCapMs, Math.max(minFloorMs, trajFloorNorm, safeRaw)));
+
+            // Prevent back-to-back tactical/sacrifice moves from slamming onto identical timestamps (e.g. 1.68s -> 1.68s).
+            const prevThinkRef = Number.isFinite(state._lastTargetThinkMs)
+                ? state._lastTargetThinkMs
+                : (Array.isArray(state.recentThinkTimes) && state.recentThinkTimes.length ? state.recentThinkTimes[state.recentThinkTimes.length - 1] : 0);
+            if (isTacSeqTag && !isCustomTiming && prevThinkRef > 0 && Math.abs(targetTotalMs - prevThinkRef) <= Math.max(90, prevThinkRef * 0.06)) {
+                const seqUpper = (tag === "TACTIC-SEQ" && state.tacticalSeqAnchorMs > 0)
+                    ? Math.min(safeCapMs, Math.round(state.tacticalSeqAnchorMs * (midSeqSacBoost ? 1.12 : 1.08)))
+                    : safeCapMs;
+                const upRoom = seqUpper - targetTotalMs;
+                const downRoom = targetTotalMs - minFloorMs;
+                const stepFrac = 0.12 + Math.random() * 0.12;
+                if (upRoom >= Math.max(140, targetTotalMs * 0.11) && (midSeqSacBoost || Math.random() < 0.55 || downRoom < 140)) {
+                    targetTotalMs = Math.round(Math.min(seqUpper, targetTotalMs * (1 + stepFrac)));
+                } else if (downRoom >= Math.max(120, targetTotalMs * 0.11)) {
+                    targetTotalMs = Math.round(Math.max(minFloorMs, targetTotalMs * (1 - stepFrac)));
+                }
+            }
 
             return recordAndReturn(targetTotalMs, tag);
         }

@@ -2311,3 +2311,55 @@ test("Premove safety guards prevent orphaned verify timers, early-exit FEN poiso
     sb.document.querySelector = origQS;
   }
 });
+
+test("Tactical sequences & mid-sequence sacrifices scale relative to clock, extend chains, and avoid duplicate back-to-back times", () => {
+  const sb = createTestSandbox({ pathname: "/game9922" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { computeHumanTiming } = sb.reg.require("analysis/human-gradient.js");
+
+  settings.humanMode = true;
+  state.analysisStartTime = 1000;
+  state.timingRegime = "EVAL";
+  state.regimeMovesLeft = 3;
+  state.lastTankPly = -20;
+  state.tacticalChainLeft = 0;
+
+  const origRand = sb.ctx.Math.random;
+  let ri = 0;
+  sb.ctx.Math.random = () => (ri++ % 2 === 0 ? 0.5 : 0.25);
+  try {
+    const trBullet = {
+      fen: "r1bq1rk1/ppp2ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 10",
+      ply: 20, side: "w", legalCount: 28, paceMs: 1400, hasClock: true, matPhase: 0.25, openingFactor: 0, isScramble: false
+    };
+    const ctx = { wasOurThreatSetup: false, oppCreatedThreat: false, moveSaliency: 0.45, expectationScore: 0.45, suddenReversal: false, forcedCheckTension: false };
+    const land = { sharpness: 0.65, entropy: 0.95, gap12: 115, extRatio: 1.5, cliffType: "NORMAL" };
+    const sacFeat = { piece: "b", isCapture: true, isRecapture: false, isSacrifice: true, givesCheck: true, isFreeCapture: false, capVal: 1, isEndgamePawnPush: false };
+
+    // 1) Bullet tactical start with 20s left gets clock-relative headroom (>1.7s, safely <= 2.6s).
+    const bStart = computeHumanTiming("c4f7", { type: "cp", rawVal: 240, cpMover: 240, pv: "c4f7 g8f7 f3g5 f7g8 d1h5 h7h6 g5f7 d8e8" }, sacFeat, {}, land, {}, {}, ctx, trBullet, 20000, 0, 0);
+    assert.match(state.lastTelemetryTag, /^TACTIC-START\*?$/);
+    assert.ok(bStart > 1750 && bStart <= 2600, `Bullet 20s TACTIC-START should break 1.7s flat cap safely, got ${bStart}ms`);
+    assert.ok(state.tacticalSeqLen >= 8, `8-ply Bullet combo should extend sequence length >= 8, got ${state.tacticalSeqLen}`);
+
+    // 2) Back-to-back TACTIC-SEQ moves avoid identical repeat timestamps even when pushed near the cap.
+    const bSeq1 = computeHumanTiming("f3g5", { type: "cp", rawVal: 230, cpMover: 230, pv: "f3g5 f7g8 d1h5" }, { ...sacFeat, isSacrifice: false }, {}, land, {}, {}, ctx, { ...trBullet, ply: 22 }, 19500, 0, 0);
+    assert.match(state.lastTelemetryTag, /^TACTIC-SEQ\*?$/);
+    assert.ok(Math.abs(bSeq1 - bStart) > 90, `TACTIC-SEQ (${bSeq1}ms) must not repeat TACTIC-START (${bStart}ms)`);
+
+    // 3) Mid-sequence sacrifice re-extends chain and re-anchors think time upward relative to clock.
+    const bMidSac = computeHumanTiming("g5f7", { type: "cp", rawVal: 260, cpMover: 260, pv: "g5f7 g8f7 d1h5 g7g6" }, sacFeat, {}, land, {}, {}, ctx, { ...trBullet, ply: 24 }, 45000, 0, 0);
+    assert.match(state.lastTelemetryTag, /^TACTIC-SEQ\*?$/);
+    assert.ok(state.tacticalChainLeft >= 3, `mid-sequence Bullet sacrifice must extend remaining chain >= 3, got ${state.tacticalChainLeft}`);
+    assert.ok(bMidSac > bSeq1, `mid-sequence sacrifice with 45s left (${bMidSac}ms) must think longer than prior non-sac step (${bSeq1}ms)`);
+
+    // 4) Long Rapid combination extends up to 13 plies.
+    state.lastTankPly = -20;
+    state.tacticalChainLeft = 0;
+    const trRapidLong = { ...trBullet, paceMs: 4200 };
+    computeHumanTiming("c4f7", { type: "cp", rawVal: 260, cpMover: 260, pv: "c4f7 g8f7 f3g5 f7g8 d1h5 h7h6 g5f7 d8e8 d1d5 c8e6 d5e6" }, sacFeat, {}, land, {}, {}, ctx, trRapidLong, 600000, 0, 0);
+    assert.ok(state.tacticalSeqLen >= 11 && state.tacticalSeqLen <= 13, `long Rapid combo should scale to 11-13 plies, got ${state.tacticalSeqLen}`);
+  } finally {
+    sb.ctx.Math.random = origRand;
+  }
+});
