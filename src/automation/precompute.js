@@ -6,7 +6,6 @@ const { ChessMini } = require("../chess/chess-mini.js");
 const { getClockTimesMs, isValidStandardFen } = require("../analysis/clocks.js");
 const { isLiveGameActive } = require("../visuals/visual-manager.js");
 const { SimCursor } = require("../visuals/sim-cursor.js");
-const { PV } = require("../visuals/pv-multibest.js");
 const { gmRequest } = require("../engines/cache-download.js");
 const { seeCapture } = require("../engines/grader.js");
 const { analyzeMoveFeatures, getLatestEvalForYou, computeAutoSkillElo } = require("../analysis/human-gradient.js");

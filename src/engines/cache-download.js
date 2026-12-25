@@ -878,7 +878,6 @@ function xhrBinaryChunked(url, cb, errCb, progCb, opts = {}) {
     let aborted = false;
     const activeReqs = new Set();
     const backoffTids = new Set();
-    let knownTotal = 0;
     const abortAllInflight = () => {
         aborted = true;
         for (const tid of backoffTids) clearTimeout(tid);
@@ -1009,7 +1008,6 @@ function xhrBinaryChunked(url, cb, errCb, progCb, opts = {}) {
                 cb(first.buf);
                 return;
             }
-            knownTotal = first.total;
             const total = first.total;
             const out = new Uint8Array(total);
             out.set(first.buf, 0);

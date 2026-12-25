@@ -2413,13 +2413,77 @@ test("Move Explainer detects real chess motifs concisely (no paragraphs), integr
   });
   assert.ok(dblExp.headline.includes("Double check"), `expected double check, got ${dblExp.headline}`);
 
-  // 4) Immediate threat detection (opening move Nf3? No, Qh5 threatening Qxf7#)
+  // 4) Immediate threat detection (Scholar's mate Qh5 names exact mating move Qxf7#)
   const qh5Exp = explainMove({
     mode: "best",
     prevFen: "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq - 2 3",
     uci: "d1h5"
   });
-  assert.ok(qh5Exp.bullets.some(b => b.kind === "threat" && b.text.includes("Mate in 1")), `expected mate-in-1 threat, got ${JSON.stringify(qh5Exp.bullets)}`);
+  assert.ok(qh5Exp.bullets.some(b => b.kind === "threat" && b.text.includes("Qxf7#")), `expected Qxf7# mate threat, got ${JSON.stringify(qh5Exp.bullets)}`);
+
+  // 4b) Opening pawn move e4 gives concrete center + opening-lines insight (never generic fallback)
+  const e4Exp = explainMove({
+    mode: "best",
+    prevFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    uci: "e2e4"
+  });
+  assert.ok(e4Exp.headline.includes("Claims center") && e4Exp.headline.includes("Opens lines"), `expected rich e4 explanation, got ${e4Exp.headline}`);
+
+  // 4c) Non-capture prior move must NOT trigger false "Recaptures"
+  const bxf6Exp = explainMove({
+    mode: "last",
+    prevFen: "r1bqkb1r/pppp1ppp/2n2n2/4p1B1/4P3/5N2/PPPP1PPP/RN1QKB1R w KQkq - 4 4",
+    uci: "g5f6",
+    oppLastTo: "f6",
+    oppLastWasCapture: false
+  });
+  assert.ok(!bxf6Exp.headline.includes("Recaptures"), `Bxf6 after ...Nf6 must not say Recaptures, got ${bxf6Exp.headline}`);
+
+  // 4d) Hanging knight move must NOT be called a fork
+  const hangForkExp = explainMove({
+    mode: "best",
+    prevFen: "r1bqk2r/pppp1ppp/2n5/4p3/4P3/2N5/PPPP1PPP/R1BQKBNR w KQkq - 0 4",
+    uci: "c3d5"
+  });
+  assert.ok(!hangForkExp.bullets.some(b => b.kind === "tactic" && b.text.includes("Forks")), `non-forking knight move must not say Forks: ${JSON.stringify(hangForkExp.bullets)}`);
+  const realBadForkExp = explainMove({
+    mode: "last",
+    prevFen: "r1bqkbnr/pp1p1ppp/2p5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 4",
+    uci: "f3e5"
+  });
+  assert.ok(!realBadForkExp.bullets.some(b => b.kind === "tactic" && b.text.includes("Forks Pawn")), `must not claim queen/knight pawn-only fork: ${JSON.stringify(realBadForkExp.bullets)}`);
+
+  // 4e) Bad move shows opponent refutation from after.pv and critical best move flags Only good move
+  const badExp = explainMove({
+    mode: "last",
+    prevFen: "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+    currFen: "r1bqkbnr/pppp1ppp/2n5/4N3/4P3/8/PPPP1PPP/RNBQKB1R b KQkq - 0 3",
+    uci: "f3e5",
+    before: { side: "w", bestMove: "f1b5", evalWhite: "0.3", mate: null, pv: ["f1b5", "a7a6"] },
+    after: { side: "b", evalWhite: "-2.8", mate: null, pv: ["c6e5", "d2d4"] },
+    meta: { code: "blunder", label: "Blunder", color: "#fa412d" },
+    winLoss: 25
+  });
+  assert.ok(badExp.bullets.some(b => b.label === "Punish" && b.text.includes("Nxe5")), `expected punish bullet with Nxe5, got ${JSON.stringify(badExp.bullets)}`);
+  assert.ok(badExp.bullets.some(b => b.label === "Better" && b.text.includes("Bb5")), `expected Better bullet with Bb5, got ${JSON.stringify(badExp.bullets)}`);
+
+  const critExp = explainMove({
+    mode: "best",
+    prevFen: "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
+    uci: "e1g1",
+    cpGap: 210
+  });
+  assert.ok(critExp.isCritical && critExp.bullets.some(b => b.label === "Critical"), `expected Critical bullet, got ${JSON.stringify(critExp.bullets)}`);
+
+  // 4f) Excellent move with tactical tension must NOT be labeled "Hangs"
+  const excExp = explainMove({
+    mode: "last",
+    prevFen: "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
+    uci: "c4f7",
+    meta: { code: "excellent", label: "Excellent", color: "#96bc4b" },
+    winLoss: 0.8
+  });
+  assert.ok(!excExp.bullets.some(b => b.kind === "bad" && b.text.includes("Hangs")), `excellent move must not be labeled Hangs: ${JSON.stringify(excExp.bullets)}`);
 
   // 5) Grader back-compat fields populated via shared explainMove engine
   const grExp = buildMoveExplanation(

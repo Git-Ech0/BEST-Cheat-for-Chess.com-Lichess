@@ -1,4 +1,4 @@
-const { LOCAL_ENGINES, getEngineById, STOCKFISH_ICON } = require("../engines/registry.js");
+const { LOCAL_ENGINES, getEngineById } = require("../engines/registry.js");
 const { DEFAULT_SETTINGS, settings } = require("../core/state.js");
 const { hexToRgb } = require("../core/colors.js");
 const { getScriptVersion } = require("../core/config.js");
@@ -41,16 +41,6 @@ const humanizeKey = (k) => String(k || "")
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replace(/^./, (c) => c.toUpperCase())
     .replace(/\(([^)]+)$/, "($1)");
-
-const fmtValText = (v) => {
-    if (typeof v === "boolean") return v ? "On" : "Off";
-    if (v === null || v === undefined || v === "") return "(empty)";
-    if (typeof v === "object") {
-        const keys = Object.keys(v);
-        return `${keys.length} item${keys.length === 1 ? "" : "s"}`;
-    }
-    return String(v);
-};
 
 const fmtValHtml = (v) => {
     if (typeof v === "boolean") return v ? "On" : "Off";

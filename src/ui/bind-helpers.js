@@ -1,15 +1,11 @@
 const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
-const { isSimMouseOn, isSilentOn } = require("../core/config.js");
+const { isSilentOn } = require("../core/config.js");
 const { saveSetting } = require("../core/storage.js");
 const { isOverlayHidden } = require("../features/cosmetics-streamer.js");
 const { OpeningBook } = require("../chess/openings-book.js");
-const { Visuals } = require("../visuals/visual-manager.js");
-const { SimCursor } = require("../visuals/sim-cursor.js");
-const { isMaiaLocalActive, GradeVisual, PromoVisual } = require("../visuals/grade-promo-visuals.js");
-const { DefenseVisual } = require("../visuals/tactical-overlays.js");
+const { isMaiaLocalActive, GradeVisual } = require("../visuals/grade-promo-visuals.js");
 const { PV, MultiBest } = require("../visuals/pv-multibest.js");
-const { GhostBoard } = require("../visuals/ghost-board.js");
 const { EvalBar } = require("../visuals/eval-bar.js");
 const { sendEngineInitCommands } = require("../engines/engine-core.js");
 const { destroyGraderEngine, initGraderEngine, enqueueGraderFen } = require("../engines/grader.js");

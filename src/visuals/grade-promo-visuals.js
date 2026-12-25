@@ -6,6 +6,7 @@ const { isOverlayHidden } = require("../features/cosmetics-streamer.js");
 const getActiveBoardEl = (...args) => require("../automation/hover-premove.js").getActiveBoardEl(...args);
 
 // --- 3RD-PARTY STOCKFISH 19 LITE MOVE GRADING ENGINE & BADGE ---
+const PROMO_CLS_RES = { q: /\b[wb]q\b/, r: /\b[wb]r\b/, b: /\b[wb]b\b/, n: /\b[wb]n\b/ };
 const getTargetGradeDepth = () => Math.min(20, Math.max(10, parseInt(settings.gradeDepth, 10) || 15));
 const GRADE_META = {
     genius:         { code: "genius",         label: "Genius",          symbol: "!!!", color: "#00d8ff" },
@@ -261,7 +262,7 @@ const PromoVisual = {
                 dp === promoChar ||
                 dp === `w${promoChar}` ||
                 dp === `b${promoChar}` ||
-                new RegExp(`\\b[wb]${promoChar}\\b`).test(cls) ||
+                Boolean(PROMO_CLS_RES[promoChar]?.test(cls)) ||
                 cls.includes(role) ||
                 aria.includes(role)
             ) {

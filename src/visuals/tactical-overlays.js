@@ -20,13 +20,14 @@ function syncTacticalDisplaySetting() {
     saveSetting("pieceDefenseDisplay", val);
 }
 
+const PIN_PVAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
+const PIN_ORTHO = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+const PIN_DIAG  = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+const PIN_QUEEN = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]];
+
 function detectPinsForSide(b64, friendlyIsWhite, kingOnly = false) {
     if (!b64) return [];
-    const pVal = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
-    const ortho = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-    const diag  = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
     const oppIsWhite = !friendlyIsWhite;
-    const isFriendly = (c) => c !== "." && (friendlyIsWhite ? c === c.toUpperCase() : c === c.toLowerCase());
     const isEnemy = (c) => c !== "." && (oppIsWhite ? c === c.toUpperCase() : c === c.toLowerCase());
     const pins = [];
 
@@ -35,9 +36,9 @@ function detectPinsForSide(b64, friendlyIsWhite, kingOnly = false) {
         if (!isEnemy(pCh)) continue;
         const pLow = pCh.toLowerCase();
         if (pLow !== "b" && pLow !== "r" && pLow !== "q") continue;
-        const dirs = pLow === "r" ? ortho : (pLow === "b" ? diag : ortho.concat(diag));
+        const dirs = pLow === "r" ? PIN_ORTHO : (pLow === "b" ? PIN_DIAG : PIN_QUEEN);
         const pr = Math.floor(pinnerIdx / 8), pf = pinnerIdx % 8;
-        const pinnerVal = pVal[pLow] || 0;
+        const pinnerVal = PIN_PVAL[pLow] || 0;
 
         for (const [dr, df] of dirs) {
             let rr = pr + dr, ff = pf + df;
@@ -48,13 +49,13 @@ function detectPinsForSide(b64, friendlyIsWhite, kingOnly = false) {
                 if (ch === ".") { rr += dr; ff += df; continue; }
                 if (isEnemy(ch)) break;
                 if (!first) {
-                    first = { idx, piece: ch.toLowerCase(), val: pVal[ch.toLowerCase()] || 0 };
+                    first = { idx, piece: ch.toLowerCase(), val: PIN_PVAL[ch.toLowerCase()] || 0 };
                     if (first.piece === "k") break;
                     rr += dr; ff += df;
                     continue;
                 }
                 const targetPiece = ch.toLowerCase();
-                const targetVal = pVal[targetPiece] || 0;
+                const targetVal = PIN_PVAL[targetPiece] || 0;
                 const isAbsolute = (targetPiece === "k");
                 if (isAbsolute) {
                     pins.push({ pinnerIdx, pinnedIdx: first.idx, targetIdx: idx, isAbsolute: true, friendlyIsWhite });

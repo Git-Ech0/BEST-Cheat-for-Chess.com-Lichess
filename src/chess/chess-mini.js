@@ -1,5 +1,11 @@
 const { isAttackedBy } = require("./board-fen.js");
 
+const CM_PROMOS = ["q", "r", "b", "n"];
+const CM_KNIGHT_DIRS = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+const CM_BISHOP_DIRS = [[-1,-1],[-1,1],[1,-1],[1,1]];
+const CM_ROOK_DIRS = [[-1,0],[1,0],[0,-1],[0,1]];
+const CM_QUEEN_DIRS = [[-1,-1],[-1,1],[1,-1],[1,1],[-1,0],[1,0],[0,-1],[0,1]];
+
 // --- ZERO-DEPENDENCY CHESS STATE TRACKER (FULL FEN / LEGAL MOVES / SAN) ---
 class ChessMini {
     constructor(fen) {
@@ -81,7 +87,7 @@ class ChessMini {
                 if (r1 >= 0 && r1 < 8) {
                     const t1 = r1 * 8 + f;
                     if (this.b[t1] === ".") {
-                        if (r1 === promoR) { for (const pr of ["q","r","b","n"]) push(idx, t1, pr); }
+                        if (r1 === promoR) { for (const pr of CM_PROMOS) push(idx, t1, pr); }
                         else {
                             push(idx, t1);
                             if (r === startR) {
@@ -95,13 +101,13 @@ class ChessMini {
                         if (cf < 0 || cf > 7) continue;
                         const tc = r1 * 8 + cf;
                         if (this.isEnemy(this.b[tc], side) || tc === this.ep) {
-                            if (r1 === promoR) { for (const pr of ["q","r","b","n"]) push(idx, tc, pr); }
+                            if (r1 === promoR) { for (const pr of CM_PROMOS) push(idx, tc, pr); }
                             else push(idx, tc);
                         }
                     }
                 }
             } else if (p === "n") {
-                for (const [dr, df] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) {
+                for (const [dr, df] of CM_KNIGHT_DIRS) {
                     const rr = r + dr, ff = f + df;
                     if (rr >= 0 && rr < 8 && ff >= 0 && ff < 8) {
                         const tc = rr * 8 + ff;
@@ -137,9 +143,7 @@ class ChessMini {
                     }
                 }
             } else {
-                const dirs = [];
-                if (p === "b" || p === "q") dirs.push([-1,-1],[-1,1],[1,-1],[1,1]);
-                if (p === "r" || p === "q") dirs.push([-1,0],[1,0],[0,-1],[0,1]);
+                const dirs = p === "b" ? CM_BISHOP_DIRS : (p === "r" ? CM_ROOK_DIRS : (p === "q" ? CM_QUEEN_DIRS : []));
                 for (const [dr, df] of dirs) {
                     let rr = r + dr, ff = f + df;
                     while (rr >= 0 && rr < 8 && ff >= 0 && ff < 8) {

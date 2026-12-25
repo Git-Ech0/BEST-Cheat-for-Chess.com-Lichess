@@ -7,6 +7,7 @@ const isValidStandardFen = (...args) => require("../analysis/clocks.js").isValid
 
 // --- CHESSGROUND / LIVE GAME ADAPTER ---
 const _cgCache = RT.cgCache;
+const CG_ROLE_ENTRIES = [["pawn", "p"], ["knight", "n"], ["bishop", "b"], ["rook", "r"], ["queen", "q"], ["king", "k"]];
 
 function getCgInitData() {
     if (_cgCache.initData !== undefined && _cgCache.pathAtLoad === location.pathname) {
@@ -124,15 +125,15 @@ function isCgGameOver(domHasResult) {
 function readCgDomBoardState() {
     const boardEl = document.querySelector(".puzzle__board cg-board, .puz-board cg-board, .storm__board cg-board, .racer__board cg-board, cg-board");
     if (!boardEl) return null;
-    const bw = boardEl.clientWidth || boardEl.getBoundingClientRect().width;
-    const bh = boardEl.clientHeight || boardEl.getBoundingClientRect().height;
-    if (!bw || !bh) return null;
     const rect = boardEl.getBoundingClientRect();
+    const bw = boardEl.clientWidth || rect.width;
+    const bh = boardEl.clientHeight || rect.height;
+    if (!bw || !bh) return null;
     const wrap = boardEl.closest(".cg-wrap");
     const flipped = Boolean(wrap?.classList?.contains("orientation-black"));
     const sqW = bw / 8, sqH = bh / 8;
     const grid = Array.from({ length: 8 }, () => new Array(8).fill("."));
-    const roleEntries = [["pawn", "p"], ["knight", "n"], ["bishop", "b"], ["rook", "r"], ["queen", "q"], ["king", "k"]];
+    const roleEntries = CG_ROLE_ENTRIES;
     const pieceAtKey = {};
     let wKings = 0, bKings = 0;
 

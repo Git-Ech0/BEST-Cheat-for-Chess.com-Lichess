@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.0.0 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v19.1.0 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -517,6 +517,22 @@
     overflow: hidden;
     text-overflow: ellipsis;
 }
+.explainer-bar[data-open="true"] .exp-headline {
+    white-space: normal;
+    line-height: 1.25;
+}
+.exp-eval {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--bot-t-sec);
+    background: rgba(255,255,255,0.06);
+    border: 1px solid var(--bot-b);
+    border-radius: 4px;
+    padding: 1px 4px;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
 .exp-mode-pills {
     display: inline-flex;
     gap: 2px;
@@ -559,11 +575,11 @@
 }
 .exp-bullet {
     display: grid;
-    grid-template-columns: 52px minmax(0, 1fr);
+    grid-template-columns: 58px minmax(0, 1fr);
     align-items: baseline;
     gap: 6px;
     font-size: 10.5px;
-    line-height: 1.3;
+    line-height: 1.32;
 }
 .exp-b-lbl {
     font-size: 9px;
@@ -2897,6 +2913,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     <div id="explainerHead" class="exp-head" role="button" tabindex="0" aria-expanded="false">
                         <span id="explainerIcon" class="exp-icon">i</span>
                         <span id="explainerHeadline" class="exp-headline" data-i18n="expWait">Play or analyze a position to see why.</span>
+                        <span id="explainerEval" class="exp-eval" style="display:none;"></span>
                         <div class="exp-mode-pills">
                             <button type="button" id="explainerTabBest" class="exp-pill active" data-i18n="expBestTab">Best</button>
                             <button type="button" id="explainerTabLast" class="exp-pill" data-i18n="expLastTab">Last</button>
@@ -5358,6 +5375,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 explainerHead: shadow.getElementById("explainerHead"),
                 explainerIcon: shadow.getElementById("explainerIcon"),
                 explainerHeadline: shadow.getElementById("explainerHeadline"),
+                explainerEval: shadow.getElementById("explainerEval"),
                 explainerTabBest: shadow.getElementById("explainerTabBest"),
                 explainerTabLast: shadow.getElementById("explainerTabLast"),
                 explainerCaret: shadow.getElementById("explainerCaret"),
@@ -6742,16 +6760,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     __BC.define("ui/bind-helpers.js", function (module, exports, require) {
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { isSimMouseOn, isSilentOn } = require("core/config.js");
+        const { isSilentOn } = require("core/config.js");
         const { saveSetting } = require("core/storage.js");
         const { isOverlayHidden } = require("features/cosmetics-streamer.js");
         const { OpeningBook } = require("chess/openings-book.js");
-        const { Visuals } = require("visuals/visual-manager.js");
-        const { SimCursor } = require("visuals/sim-cursor.js");
-        const { isMaiaLocalActive, GradeVisual, PromoVisual } = require("visuals/grade-promo-visuals.js");
-        const { DefenseVisual } = require("visuals/tactical-overlays.js");
+        const { isMaiaLocalActive, GradeVisual } = require("visuals/grade-promo-visuals.js");
         const { PV, MultiBest } = require("visuals/pv-multibest.js");
-        const { GhostBoard } = require("visuals/ghost-board.js");
         const { EvalBar } = require("visuals/eval-bar.js");
         const { sendEngineInitCommands } = require("engines/engine-core.js");
         const { destroyGraderEngine, initGraderEngine, enqueueGraderFen } = require("engines/grader.js");
@@ -7434,7 +7448,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { PlayerOpeningBook } = require("chess/player-openings.js");
         const { OpeningRepertoire } = require("chess/openings-repertoire.js");
         const { GhostBoard } = require("visuals/ghost-board.js");
-        const { applyTheme, applyAdvancedUI, applyMenuAnimations, triggerTransientAnim, openModalOv, closeModalOv, applyMenuPosition, PANEL_LAYOUT_DEFAULTS, getPanelMinWidth, getLayoutStoredSize } = require("ui/theme.js");
+        const { applyTheme, applyAdvancedUI, applyMenuAnimations, triggerTransientAnim, openModalOv, closeModalOv, applyMenuPosition } = require("ui/theme.js");
         const { t, escapeHtml } = require("i18n/index.js");
 
         function bindAdvancedUi(shadow) {
@@ -7804,7 +7818,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
     // --- module: ui/config-preview.js ---
     __BC.define("ui/config-preview.js", function (module, exports, require) {
-        const { LOCAL_ENGINES, getEngineById, STOCKFISH_ICON } = require("engines/registry.js");
+        const { LOCAL_ENGINES, getEngineById } = require("engines/registry.js");
         const { DEFAULT_SETTINGS, settings } = require("core/state.js");
         const { hexToRgb } = require("core/colors.js");
         const { getScriptVersion } = require("core/config.js");
@@ -7847,16 +7861,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
             .replace(/^./, (c) => c.toUpperCase())
             .replace(/\(([^)]+)$/, "($1)");
-
-        const fmtValText = (v) => {
-            if (typeof v === "boolean") return v ? "On" : "Off";
-            if (v === null || v === undefined || v === "") return "(empty)";
-            if (typeof v === "object") {
-                const keys = Object.keys(v);
-                return `${keys.length} item${keys.length === 1 ? "" : "s"}`;
-            }
-            return String(v);
-        };
 
         const fmtValHtml = (v) => {
             if (typeof v === "boolean") return v ? "On" : "Off";
@@ -9879,7 +9883,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { cancelOppTurnPrecompute } = require("automation/precompute.js");
         const { updateAutoQueueProgressUI, stopAutoQueueLimitReached, checkAutoQueue, toggleAutoQueue, resetSettings } = require("automation/auto-queue.js");
         const { getCcDomMoveInfo } = require("automation/game-transitions.js");
-        const { syncColor, triggerTransientAnim, openModalOv, closeModalOv, hideModalOvImmediate, applyMenuPosition, updateLocalSettingsUI, PANEL_LAYOUT_DEFAULTS, getPanelMinWidth, getLayoutStoredSize } = require("ui/theme.js");
+        const { syncColor, triggerTransientAnim, openModalOv, closeModalOv, applyMenuPosition, updateLocalSettingsUI } = require("ui/theme.js");
         const { scheduleEnforceBounds, updateUI } = require("ui/update-ui.js");
         const { t, renderLangList } = require("i18n/index.js");
         const { bindUnifiedDrag, bindSettingControl: bind } = require("ui/bind-helpers.js");
@@ -11511,7 +11515,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { setEngineStatus } = require("engines/engine-core.js");
         const { initGraderEngine } = require("engines/grader.js");
         const { loadLocalEngine } = require("engines/loader.js");
-        const { applyTheme, triggerStartupAnimation, applyMenuPosition, updateLocalSettingsUI, PANEL_LAYOUT_DEFAULTS, getLayoutStoredSize, getReportStoredGeometry, applyTallyPositionAndSize } = require("ui/theme.js");
+        const { applyTheme, triggerStartupAnimation, applyMenuPosition, getLayoutStoredSize, getReportStoredGeometry, applyTallyPositionAndSize } = require("ui/theme.js");
         const { applyLanguage } = require("i18n/index.js");
         const { STOCKFISH_ICON } = require("engines/registry.js");
         const { buildPanelHtml } = require("ui/templates/panel-html.js");
@@ -11657,11 +11661,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { getTargetGradeDepth, GRADE_META, CUSTOM_GRADE_DEFS, isCustomGradeOn, getCustomGradeCount, gradeBadgeInnerHtml } = require("visuals/grade-promo-visuals.js");
         const { resetGradeTally, getTallyAccText } = require("visuals/pv-multibest.js");
         const { getLatestEvalForYou, getAutoSkillFatigueInfo, computeAutoSkillElo, getSkillReductionProfile, getHumanTimeScale } = require("analysis/human-gradient.js");
-        const { explainMove } = require("analysis/move-explainer.js");
+        const { explainMove, wasCaptureBetween } = require("analysis/move-explainer.js");
+        const { getActiveTimelineAndIdx } = require("engines/grader.js");
         const { getActiveModelTitle, formatMoveResult, formatLiveResult, computeClockPacing, getScrambleConfig } = require("analysis/dispatch.js");
         const { getChessComTempPuzzleSolution } = require("puzzles/solution-reader.js");
         const { updateAutoQueueProgressUI } = require("automation/auto-queue.js");
-        const { applyMenuAnimations, applyMenuPosition, syncLocalSettingsInputs, updateLocalSettingsUI, PANEL_LAYOUT_DEFAULTS, getPanelMinWidth, getSiteDefaults, getLayoutStoredSize } = require("ui/theme.js");
+        const { applyMenuAnimations, applyMenuPosition, syncLocalSettingsInputs, updateLocalSettingsUI, PANEL_LAYOUT_DEFAULTS, getPanelMinWidth, getSiteDefaults } = require("ui/theme.js");
         const { t, escapeHtml } = require("i18n/index.js");
 
         function enforceBounds() {
@@ -12348,45 +12353,82 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         setDisp(state.ui.explainerBar, "flex");
                         const isOpen = Boolean(state.explainerOpen);
                         const wantMode = state.explainerMode === "last" ? "last" : "best";
-                        const gDispNow = settings.gradeDisplay || "both";
-                        const lastG = (gDispNow === "you" ? state.lastUserGrade : (gDispNow === "opp" ? state.lastOppGrade : (state.lastUserGrade || state.lastGrade || state.lastOppGrade))) || null;
+                        const curFenNow = state.lastSeenFEN || "";
                         const bestFen = state.lastSentFEN || "";
                         const bestMove = state.currentBestMove || "";
-                        const bestPvKey = Array.isArray(state.currentPV) ? state.currentPV.slice(0, 4).join(",") : "";
-                        const expSig = `${settings.language}|${wantMode}|${isOpen ? 1 : 0}|${bestFen}|${bestMove}|${bestPvKey}|${state.hudEvalTxt || ""}|${lastG?.uci || ""}:${lastG?.meta?.code || ""}:${lastG?.exp?.why || ""}`;
+                        const bestFresh = Boolean(bestMove && bestFen && (!curFenNow || bestFen === curFenNow));
+                        const bestPvKey = bestFresh && Array.isArray(state.currentPV) ? state.currentPV.slice(0, 4).join(",") : "";
+                        const { timeline, idx } = getActiveTimelineAndIdx();
+                        const tlTip = (timeline && idx >= 1 && timeline[idx]?.prevFen && timeline[idx]?.mvInfo?.uci) ? timeline[idx] : null;
+                        const tlPrev = (tlTip && idx >= 2 && timeline[idx - 1]?.mvInfo?.uci) ? timeline[idx - 1] : null;
+                        const tlGrade = tlTip ? state.gradesByMoveKey?.[`${tlTip.prevFen}|${tlTip.fen}|${tlTip.mvInfo.uci}`] : null;
+                        const lastG = tlGrade || state.lastGrade || state.lastUserGrade || state.lastOppGrade || null;
+                        const c0 = Array.isArray(state.lastCandidates) ? state.lastCandidates[0] : null;
+                        const c1 = Array.isArray(state.lastCandidates) ? state.lastCandidates[1] : null;
+                        const cpGap = (bestFresh && c0 && c1 && !c0.evalPending && !c1.evalPending && c0.move?.slice(0, 4) === bestMove.slice(0, 4) && typeof c0.cpMover === "number" && typeof c1.cpMover === "number")
+                            ? Math.max(0, c0.cpMover - c1.cpMover)
+                            : 0;
+                        const evalBucket = (state.hudEvalTxt && /^[+-]?\d/.test(state.hudEvalTxt))
+                            ? (Math.round(parseFloat(state.hudEvalTxt) * 10) / 10).toFixed(1)
+                            : String(state.hudEvalTxt || "");
+                        const expSig = `${settings.language}|${wantMode}|${isOpen ? 1 : 0}|${curFenNow}|${bestFresh ? bestMove : ""}|${bestPvKey}|${evalBucket}|${Math.round(cpGap / 25)}|${state.isThinking ? 1 : 0}|${tlTip ? tlTip.mvInfo.uci : ""}|${lastG?.uci || ""}:${lastG?.meta?.code || ""}:${lastG?.exp?.why || ""}`;
                         if (state._lastExpSig !== expSig) {
                             state._lastExpSig = expSig;
                             let expObj = null;
                             let activeTab = wantMode;
-                            if (wantMode === "best" && bestMove && bestFen) {
+                            const buildBestExp = () => {
+                                if (!bestFresh) return null;
+                                const storedSnap = state.gradeSnapshots?.[bestFen];
                                 const evalNum = (state.hudEvalTxt && /^[+-]?\d/.test(state.hudEvalTxt)) ? parseFloat(state.hudEvalTxt) : null;
                                 const mateM = String(state.hudEvalTxt || "").match(/^(-?)M(\d+)$/);
-                                const snapB = {
+                                const snapB = storedSnap || {
                                     side: bestFen.split(" ")[1] || "w",
                                     bestMove,
                                     evalWhite: mateM ? null : (evalNum !== null && !Number.isNaN(evalNum) ? String(evalNum) : null),
                                     mate: mateM ? (mateM[1] === "-" ? -parseInt(mateM[2], 10) : parseInt(mateM[2], 10)) : null
                                 };
-                                expObj = explainMove({
+                                return explainMove({
                                     mode: "best",
                                     prevFen: bestFen,
                                     uci: bestMove,
                                     pvArr: Array.isArray(state.currentPV) ? state.currentPV : [bestMove],
                                     before: snapB,
-                                    oppLastTo: state.oppLastTo || null
+                                    oppLastTo: state.oppLastTo || null,
+                                    oppLastWasCapture: Boolean(state.oppLastWasCapture),
+                                    cpGap
                                 });
-                            } else if (lastG?.exp) {
-                                activeTab = "last";
-                                expObj = lastG.exp;
-                            } else if (bestMove && bestFen) {
-                                activeTab = "best";
-                                expObj = explainMove({
-                                    mode: "best",
-                                    prevFen: bestFen,
-                                    uci: bestMove,
-                                    pvArr: Array.isArray(state.currentPV) ? state.currentPV : [bestMove],
-                                    oppLastTo: state.oppLastTo || null
-                                });
+                            };
+                            const buildLastExp = () => {
+                                if (lastG?.exp && (!tlTip || (lastG.uci === tlTip.mvInfo.uci && (!lastG.exp.uci || lastG.exp.uci === tlTip.mvInfo.uci)))) {
+                                    return lastG.exp;
+                                }
+                                if (tlTip) {
+                                    const prevWasCap = Boolean(tlPrev?.prevFen && tlPrev?.mvInfo?.uci && wasCaptureBetween(tlPrev.prevFen, tlPrev.mvInfo.uci));
+                                    return explainMove({
+                                        mode: "last",
+                                        prevFen: tlTip.prevFen,
+                                        currFen: tlTip.fen,
+                                        uci: tlTip.mvInfo.uci,
+                                        before: state.gradeSnapshots?.[tlTip.prevFen] || null,
+                                        after: state.gradeSnapshots?.[tlTip.fen] || null,
+                                        oppLastTo: tlPrev?.mvInfo?.to || null,
+                                        oppLastWasCapture: prevWasCap
+                                    });
+                                }
+                                return lastG?.exp || null;
+                            };
+                            if (wantMode === "best") {
+                                expObj = buildBestExp();
+                                if (!expObj && !state.isThinking) {
+                                    const fallbackLast = buildLastExp();
+                                    if (fallbackLast) { expObj = fallbackLast; activeTab = "last"; }
+                                }
+                            } else {
+                                expObj = buildLastExp();
+                                if (!expObj) {
+                                    const fallbackBest = buildBestExp();
+                                    if (fallbackBest) { expObj = fallbackBest; activeTab = "best"; }
+                                }
                             }
                             state.ui.explainerBar.dataset.open = isOpen ? "true" : "false";
                             state.ui.explainerBar.dataset.tone = expObj?.headlineTone || "neutral";
@@ -12400,15 +12442,17 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             if (state.ui.explainerHeadline) {
                                 state.ui.explainerHeadline.textContent = expObj
                                     ? `${expObj.san} · ${expObj.headline}`
-                                    : t("expWait");
+                                    : (wantMode === "best" && state.isThinking ? t("expAnalyzing") : t("expWait"));
+                            }
+                            if (state.ui.explainerEval) {
+                                const evTxt = expObj?.evalBadge || "";
+                                state.ui.explainerEval.textContent = evTxt;
+                                state.ui.explainerEval.style.display = evTxt ? "inline-flex" : "none";
                             }
                             if (state.ui.explainerBody) {
                                 if (isOpen && expObj && Array.isArray(expObj.bullets) && expObj.bullets.length) {
                                     state.ui.explainerBody.style.display = "flex";
-                                    const evalRow = expObj.evalBadge
-                                        ? `<div class="exp-bullet" data-kind="eval"><span class="exp-b-lbl">${escapeHtml(activeTab === "last" ? t("expLblMove") : "Eval")}</span><span class="exp-b-txt">${escapeHtml(expObj.san)}${expObj.evalBadge ? ` (${escapeHtml(expObj.evalBadge)})` : ""}</span></div>`
-                                        : "";
-                                    state.ui.explainerBody.innerHTML = evalRow + expObj.bullets.map(b =>
+                                    state.ui.explainerBody.innerHTML = expObj.bullets.map(b =>
                                         `<div class="exp-bullet" data-kind="${escapeHtml(b.kind || "pos")}"><span class="exp-b-lbl">${escapeHtml(b.label)}</span><span class="exp-b-txt">${escapeHtml(b.text)}</span></div>`
                                     ).join("");
                                 } else {

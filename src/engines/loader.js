@@ -6,7 +6,7 @@ const { saveSetting } = require("../core/storage.js");
 const { setEngineStatus, revokeEngineBlobUrls, buildWasmPatchedEngine, buildAsmJsEngine, finalizeEngine, getEffectiveLocalModelId, onEngineWorkerError } = require("./engine-core.js");
 const { openCache, readCache, writeCache, deleteCache, deletePartialChunks, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, cancelActiveLocalDownloads, registerLocalDlHandle, xhrText, xhrBinary, getBundledSfJs, updateProgressUI, inspectModelStorage } = require("./cache-download.js");
 const { buildMaia3RuntimeBundle, spawnMaia3Worker } = require("./maia3.js");
-const { destroyGraderEngine, isLichessLobby, precacheGraderAssets, initGraderEngine } = require("./grader.js");
+const { destroyGraderEngine, isLichessLobby, precacheGraderAssets } = require("./grader.js");
 const { isMaiaLocalActive } = require("../visuals/grade-promo-visuals.js");
 const analyzeLocal = (...args) => require("../analysis/local-analyze.js").analyzeLocal(...args);
 const handleLocalMessage = (...args) => require("../analysis/local-analyze.js").handleLocalMessage(...args);

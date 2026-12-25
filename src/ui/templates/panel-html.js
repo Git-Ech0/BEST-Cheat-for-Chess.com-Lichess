@@ -116,6 +116,7 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
             <div id="explainerHead" class="exp-head" role="button" tabindex="0" aria-expanded="false">
                 <span id="explainerIcon" class="exp-icon">i</span>
                 <span id="explainerHeadline" class="exp-headline" data-i18n="expWait">Play or analyze a position to see why.</span>
+                <span id="explainerEval" class="exp-eval" style="display:none;"></span>
                 <div class="exp-mode-pills">
                     <button type="button" id="explainerTabBest" class="exp-pill active" data-i18n="expBestTab">Best</button>
                     <button type="button" id="explainerTabLast" class="exp-pill" data-i18n="expLastTab">Last</button>

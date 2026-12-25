@@ -1,6 +1,6 @@
 const { RT } = require("../core/runtime.js");
 const { state, settings } = require("../core/state.js");
-const { CONFIG, _pageWin, isCgSite, isPuzzlePage, isSimMouseOn, isSilentOn, getActiveGame, isBoardFlipped } = require("../core/config.js");
+const { _pageWin, isCgSite, isPuzzlePage, isSimMouseOn, isSilentOn, getActiveGame, isBoardFlipped } = require("../core/config.js");
 const { fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { readRawClocks } = require("../analysis/clocks.js");
@@ -1089,7 +1089,6 @@ const SimCursor = {
         modes.push("plan_anchor");
 
         const recent = Array.isArray(SimCursor._recentPlanSigs) ? SimCursor._recentPlanSigs : [];
-        let chosenMode = "plan_anchor";
         let bestBuf = [];
         const offset = (SimCursor._markBranchIdx = (SimCursor._markBranchIdx || 0) + 1) + passNum;
         for (let k = 0; k < modes.length; k++) {
@@ -1097,13 +1096,11 @@ const SimCursor = {
             const candidateBuf = appendMode(mName);
             const sig = `me:${fenNow.split(" ")[0]}:${mName}:${candidateBuf.slice(0, 4).map(x => `${x[0]}>${x[1]}`).join(",")}`;
             if (!recent.includes(sig) && candidateBuf.length >= 2) {
-                chosenMode = mName;
                 bestBuf = candidateBuf;
                 SimCursor._rememberPlanSig(sig);
                 break;
             }
             if (candidateBuf.length > bestBuf.length) {
-                chosenMode = mName;
                 bestBuf = candidateBuf;
             }
         }

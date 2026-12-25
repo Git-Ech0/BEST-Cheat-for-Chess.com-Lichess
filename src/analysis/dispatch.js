@@ -248,7 +248,6 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
             state.lastOurTo = bookHit.uci.slice(2, 4);
             const clocksBook = getClockTimesMs(getActiveGame(), finalFEN);
             const myMsBook = clocksBook ? (sideToMove === "w" ? clocksBook.wMs : clocksBook.bMs) : 180000;
-            const incMsBook = clocksBook ? clocksBook.incMs : 0;
             const scrBook = getScrambleConfig();
             const isBookScr = Boolean(settings.scrambleMode && clocksBook && myMsBook <= scrBook.threshMs);
             if (settings.humanMode) {

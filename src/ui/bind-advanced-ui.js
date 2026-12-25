@@ -6,7 +6,7 @@ const { PieceMods, BoardMods, MouseMods } = require("../features/studio-mods.js"
 const { PlayerOpeningBook } = require("../chess/player-openings.js");
 const { OpeningRepertoire } = require("../chess/openings-repertoire.js");
 const { GhostBoard } = require("../visuals/ghost-board.js");
-const { applyTheme, applyAdvancedUI, applyMenuAnimations, triggerTransientAnim, openModalOv, closeModalOv, applyMenuPosition, PANEL_LAYOUT_DEFAULTS, getPanelMinWidth, getLayoutStoredSize } = require("./theme.js");
+const { applyTheme, applyAdvancedUI, applyMenuAnimations, triggerTransientAnim, openModalOv, closeModalOv, applyMenuPosition } = require("./theme.js");
 const { t, escapeHtml } = require("../i18n/index.js");
 
 function bindAdvancedUi(shadow) {

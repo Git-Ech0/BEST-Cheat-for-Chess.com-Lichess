@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.0.0 — 07-visuals.js
+// BEST Cheat for Chess.com & Lichess v19.1.0 — 07-visuals.js
 // Visual Overlays, Simulated Cursor, Tactical Pins, Ghost Board, PV & Eval Bar
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -247,7 +247,7 @@
     __BC.define("visuals/sim-cursor.js", function (module, exports, require) {
         const { RT } = require("core/runtime.js");
         const { state, settings } = require("core/state.js");
-        const { CONFIG, _pageWin, isCgSite, isPuzzlePage, isSimMouseOn, isSilentOn, getActiveGame, isBoardFlipped } = require("core/config.js");
+        const { _pageWin, isCgSite, isPuzzlePage, isSimMouseOn, isSilentOn, getActiveGame, isBoardFlipped } = require("core/config.js");
         const { fenToBoard64 } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
         const { readRawClocks } = require("analysis/clocks.js");
@@ -1336,7 +1336,6 @@
                 modes.push("plan_anchor");
 
                 const recent = Array.isArray(SimCursor._recentPlanSigs) ? SimCursor._recentPlanSigs : [];
-                let chosenMode = "plan_anchor";
                 let bestBuf = [];
                 const offset = (SimCursor._markBranchIdx = (SimCursor._markBranchIdx || 0) + 1) + passNum;
                 for (let k = 0; k < modes.length; k++) {
@@ -1344,13 +1343,11 @@
                     const candidateBuf = appendMode(mName);
                     const sig = `me:${fenNow.split(" ")[0]}:${mName}:${candidateBuf.slice(0, 4).map(x => `${x[0]}>${x[1]}`).join(",")}`;
                     if (!recent.includes(sig) && candidateBuf.length >= 2) {
-                        chosenMode = mName;
                         bestBuf = candidateBuf;
                         SimCursor._rememberPlanSig(sig);
                         break;
                     }
                     if (candidateBuf.length > bestBuf.length) {
-                        chosenMode = mName;
                         bestBuf = candidateBuf;
                     }
                 }
@@ -2223,6 +2220,7 @@
         const getActiveBoardEl = (...args) => require("automation/hover-premove.js").getActiveBoardEl(...args);
 
         // --- 3RD-PARTY STOCKFISH 19 LITE MOVE GRADING ENGINE & BADGE ---
+        const PROMO_CLS_RES = { q: /\b[wb]q\b/, r: /\b[wb]r\b/, b: /\b[wb]b\b/, n: /\b[wb]n\b/ };
         const getTargetGradeDepth = () => Math.min(20, Math.max(10, parseInt(settings.gradeDepth, 10) || 15));
         const GRADE_META = {
             genius:         { code: "genius",         label: "Genius",          symbol: "!!!", color: "#00d8ff" },
@@ -2478,7 +2476,7 @@
                         dp === promoChar ||
                         dp === `w${promoChar}` ||
                         dp === `b${promoChar}` ||
-                        new RegExp(`\\b[wb]${promoChar}\\b`).test(cls) ||
+                        Boolean(PROMO_CLS_RES[promoChar]?.test(cls)) ||
                         cls.includes(role) ||
                         aria.includes(role)
                     ) {
@@ -2591,13 +2589,14 @@
             saveSetting("pieceDefenseDisplay", val);
         }
 
+        const PIN_PVAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
+        const PIN_ORTHO = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+        const PIN_DIAG  = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+        const PIN_QUEEN = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]];
+
         function detectPinsForSide(b64, friendlyIsWhite, kingOnly = false) {
             if (!b64) return [];
-            const pVal = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
-            const ortho = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-            const diag  = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
             const oppIsWhite = !friendlyIsWhite;
-            const isFriendly = (c) => c !== "." && (friendlyIsWhite ? c === c.toUpperCase() : c === c.toLowerCase());
             const isEnemy = (c) => c !== "." && (oppIsWhite ? c === c.toUpperCase() : c === c.toLowerCase());
             const pins = [];
 
@@ -2606,9 +2605,9 @@
                 if (!isEnemy(pCh)) continue;
                 const pLow = pCh.toLowerCase();
                 if (pLow !== "b" && pLow !== "r" && pLow !== "q") continue;
-                const dirs = pLow === "r" ? ortho : (pLow === "b" ? diag : ortho.concat(diag));
+                const dirs = pLow === "r" ? PIN_ORTHO : (pLow === "b" ? PIN_DIAG : PIN_QUEEN);
                 const pr = Math.floor(pinnerIdx / 8), pf = pinnerIdx % 8;
-                const pinnerVal = pVal[pLow] || 0;
+                const pinnerVal = PIN_PVAL[pLow] || 0;
 
                 for (const [dr, df] of dirs) {
                     let rr = pr + dr, ff = pf + df;
@@ -2619,13 +2618,13 @@
                         if (ch === ".") { rr += dr; ff += df; continue; }
                         if (isEnemy(ch)) break;
                         if (!first) {
-                            first = { idx, piece: ch.toLowerCase(), val: pVal[ch.toLowerCase()] || 0 };
+                            first = { idx, piece: ch.toLowerCase(), val: PIN_PVAL[ch.toLowerCase()] || 0 };
                             if (first.piece === "k") break;
                             rr += dr; ff += df;
                             continue;
                         }
                         const targetPiece = ch.toLowerCase();
-                        const targetVal = pVal[targetPiece] || 0;
+                        const targetVal = PIN_PVAL[targetPiece] || 0;
                         const isAbsolute = (targetPiece === "k");
                         if (isAbsolute) {
                             pins.push({ pinnerIdx, pinnedIdx: first.idx, targetIdx: idx, isAbsolute: true, friendlyIsWhite });
@@ -4205,7 +4204,6 @@
                     for (let i = 0; i < Math.min(MultiBest.cands.length, limit); i++) {
                         const c = MultiBest.cands[i];
                         if (!c?.move || c.move.length < 4) continue;
-                        const rankKey = (typeof c.rank === "number" ? c.rank : i) + 1;
                         let pv = null;
                         for (const p of Object.values(mpv)) {
                             if (p?.move === c.move && p.pv) { pv = p.pv.split(" "); break; }

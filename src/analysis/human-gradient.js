@@ -3,7 +3,6 @@ const { state, HUMAN_PRESETS, settings } = require("../core/state.js");
 const { isCgSite, shouldLeadSimMouse, isHumanModeActive } = require("../core/config.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
-const { PV } = require("../visuals/pv-multibest.js");
 const { seeCapture } = require("../engines/grader.js");
 const estimateCursorTrajectoryMs = (...args) => require("./dispatch.js").estimateCursorTrajectoryMs(...args);
 const getScrambleConfig = (...args) => require("./dispatch.js").getScrambleConfig(...args);
@@ -229,6 +228,11 @@ function analyzeBoardGeometry(b64, side) {
     };
 }
 
+const HG_KNIGHT_DIRS = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+const HG_DIAG_DIRS = [[-1,-1],[-1,1],[1,-1],[1,1]];
+const HG_ORTHO_DIRS = [[-1,0],[1,0],[0,-1],[0,1]];
+const HG_QUEEN_DIRS = [[-1,-1],[-1,1],[1,-1],[1,1],[-1,0],[1,0],[0,-1],[0,1]];
+
 function getAttackedSquares(b64, fromIdx) {
     const out = new Set();
     if (!b64 || fromIdx < 0 || fromIdx > 63) return out;
@@ -247,13 +251,11 @@ function getAttackedSquares(b64, fromIdx) {
         const dr = isWhite ? -1 : 1;
         add(r + dr, f - 1); add(r + dr, f + 1);
     } else if (p === "n") {
-        for (const [dr, df] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) add(r + dr, f + df);
+        for (const [dr, df] of HG_KNIGHT_DIRS) add(r + dr, f + df);
     } else if (p === "k") {
         for (let dr = -1; dr <= 1; dr++) for (let df = -1; df <= 1; df++) if (dr || df) add(r + dr, f + df);
     } else {
-        const dirs = [];
-        if (p === "b" || p === "q") dirs.push([-1,-1],[-1,1],[1,-1],[1,1]);
-        if (p === "r" || p === "q") dirs.push([-1,0],[1,0],[0,-1],[0,1]);
+        const dirs = p === "b" ? HG_DIAG_DIRS : (p === "r" ? HG_ORTHO_DIRS : (p === "q" ? HG_QUEEN_DIRS : []));
         for (const [dr, df] of dirs) {
             let rr = r + dr, ff = f + df;
             while (rr >= 0 && rr < 8 && ff >= 0 && ff < 8) {
@@ -1014,7 +1016,6 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
     // paceMs is already scaled to the live time control; avoid double/triple compressing Bullet/Blitz.
     const timeScale = getHumanTimeScale();
     const snapTimeScale = Math.min(1.5, Math.max(0.5, timeScale));
-    const tcAutoMult = 1.0;
     const fastScale = (typeof tr?.fastScale === "number" ? tr.fastScale : (tr?.hasClock ? Math.min(1, Math.max(0.28, (myMs + incMs * 16) / 180000)) : 0.75));
     const geomTension = tr?.boardGeom?.tensionPairs || 0;
 
@@ -1511,7 +1512,6 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
             tag = "MATE-CALC";
         }
 
-        let seqCapLimitMs = 0;
         if (canRunStart && ((isTacticalStart && ply >= minTacticPly) || (!isBulletTc && tr?.isTank && ply >= 12 && !isDecidedPos))) {
             state.lastTankPly = ply;
             const actualElapsed = performance.now() - state.analysisStartTime;
@@ -1563,7 +1563,6 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
             const rawSeqMs = Math.max(seqFloor, seqAnchor * decay * stepMod) * Math.max(0.55, calcFade);
             const targetSeqMs = Math.min(seqCap, Math.max(seqFloor * 0.78, rawSeqMs));
             T_calc = targetSeqMs;
-            seqCapLimitMs = seqCap;
             tag = "TACTIC-SEQ";
         }
     }
@@ -1625,7 +1624,7 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
 
     // paceMs already incorporates timeScale, so only scale fixed recognition/verify terms to avoid double-scaling T_calc.
     const panicCompress = isScramble ? 0.45 : (1 - 0.34 * panic);
-    let rawTotal = (T_saccade + ((T_recognition + T_verify) * timeScale + T_calc) * tcAutoMult) * narrativeMult * panicCompress;
+    let rawTotal = (T_saccade + ((T_recognition + T_verify) * timeScale + T_calc)) * narrativeMult * panicCompress;
 
     // Asymmetric momentum-driven human jitter: brisk instinctive snaps punctuated by deliberate pauses
     const u1 = Math.max(1e-6, Math.random()), u2 = Math.random();

@@ -9,7 +9,6 @@ const { readRawClocks } = require("../analysis/clocks.js");
 const { GameHistory } = require("../features/game-history.js");
 const { OpeningBook } = require("../chess/openings-book.js");
 const { getTargetGradeDepth, GRADE_META, isCustomGradeOn, isMaiaLocalActive, GradeVisual } = require("../visuals/grade-promo-visuals.js");
-const { detectPinsForSide } = require("../visuals/tactical-overlays.js");
 const { resetGradeTally, recordGradeInTally, MultiBest } = require("../visuals/pv-multibest.js");
 const { EvalBar, getEvalStatusData } = require("../visuals/eval-bar.js");
 const { isWasmCspError } = require("./engine-core.js");
@@ -19,7 +18,6 @@ const explainMove = (...args) => require("../analysis/move-explainer.js").explai
 const computeAutoSkillElo = (...args) => require("../analysis/human-gradient.js").computeAutoSkillElo(...args);
 const isUserTurn = (...args) => require("../analysis/dispatch.js").isUserTurn(...args);
 const updateUI = (...args) => require("../ui/update-ui.js").updateUI(...args);
-const { t } = require("../i18n/index.js");
 
 function evalToWinPct(evalWhite, mate, side) {
     let wWin = 50;
@@ -734,6 +732,11 @@ function enqueueGraderFen(fen, toFront = false) {
 }
 
 
+const SEE_KNIGHT_DIRS = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+const SEE_DIAG_DIRS = [[-1,-1],[-1,1],[1,-1],[1,1]];
+const SEE_ORTHO_DIRS = [[-1,0],[1,0],[0,-1],[0,1]];
+const SEE_QUEEN_DIRS = [[-1,-1],[-1,1],[1,-1],[1,1],[-1,0],[1,0],[0,-1],[0,1]];
+
 function findLeastValuableAttacker(b64, sqIdx, isWhite) {
     if (!b64 || sqIdx < 0 || sqIdx > 63) return null;
     const r = Math.floor(sqIdx / 8), f = sqIdx % 8;
@@ -750,15 +753,12 @@ function findLeastValuableAttacker(b64, sqIdx, isWhite) {
 
     const pr = isWhite ? r + 1 : r - 1;
     const pCh = isWhite ? "P" : "p";
-    for (const df of [-1, 1]) {
-        const ff = f + df;
-        if (pr >= 0 && pr < 8 && ff >= 0 && ff < 8 && b64[pr * 8 + ff] === pCh) {
-            const idx = pr * 8 + ff;
-            if (!wouldExposeKing(idx)) return { idx, piece: "p" };
-        }
+    if (pr >= 0 && pr < 8) {
+        if (f > 0 && b64[pr * 8 + f - 1] === pCh && !wouldExposeKing(pr * 8 + f - 1)) return { idx: pr * 8 + f - 1, piece: "p" };
+        if (f < 7 && b64[pr * 8 + f + 1] === pCh && !wouldExposeKing(pr * 8 + f + 1)) return { idx: pr * 8 + f + 1, piece: "p" };
     }
     const nCh = isWhite ? "N" : "n";
-    for (const [dr, df] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) {
+    for (const [dr, df] of SEE_KNIGHT_DIRS) {
         const rr = r + dr, ff = f + df;
         if (rr >= 0 && rr < 8 && ff >= 0 && ff < 8 && b64[rr * 8 + ff] === nCh) {
             const idx = rr * 8 + ff;
@@ -766,7 +766,7 @@ function findLeastValuableAttacker(b64, sqIdx, isWhite) {
         }
     }
     const bCh = isWhite ? "B" : "b";
-    for (const [dr, df] of [[-1,-1],[-1,1],[1,-1],[1,1]]) {
+    for (const [dr, df] of SEE_DIAG_DIRS) {
         let rr = r + dr, ff = f + df;
         while (rr >= 0 && rr < 8 && ff >= 0 && ff < 8) {
             const c = at(rr, ff);
@@ -778,7 +778,7 @@ function findLeastValuableAttacker(b64, sqIdx, isWhite) {
         }
     }
     const rCh = isWhite ? "R" : "r";
-    for (const [dr, df] of [[-1,0],[1,0],[0,-1],[0,1]]) {
+    for (const [dr, df] of SEE_ORTHO_DIRS) {
         let rr = r + dr, ff = f + df;
         while (rr >= 0 && rr < 8 && ff >= 0 && ff < 8) {
             const c = at(rr, ff);
@@ -790,7 +790,7 @@ function findLeastValuableAttacker(b64, sqIdx, isWhite) {
         }
     }
     const qCh = isWhite ? "Q" : "q";
-    for (const [dr, df] of [[-1,-1],[-1,1],[1,-1],[1,1],[-1,0],[1,0],[0,-1],[0,1]]) {
+    for (const [dr, df] of SEE_QUEEN_DIRS) {
         let rr = r + dr, ff = f + df;
         while (rr >= 0 && rr < 8 && ff >= 0 && ff < 8) {
             const c = at(rr, ff);
@@ -1146,7 +1146,7 @@ function classifyMoveGrade(prevFen, currFen, playedUci, before, after, allowPend
     return { meta, winLoss, isBookMove, pendingBook, pendingExplorer, wasBlunder: winLoss >= 10.0 };
 }
 
-function buildMoveExplanation(prevFen, currFen, playedUci, before, after, meta, winLoss = 0) {
+function buildMoveExplanation(prevFen, currFen, playedUci, before, after, meta, winLoss = 0, oppInfo = null) {
     if (!prevFen || !currFen || !playedUci) return null;
     return explainMove({
         mode: "last",
@@ -1156,7 +1156,9 @@ function buildMoveExplanation(prevFen, currFen, playedUci, before, after, meta, 
         before,
         after,
         meta,
-        winLoss
+        winLoss,
+        oppLastTo: oppInfo?.to || null,
+        oppLastWasCapture: Boolean(oppInfo?.wasCapture)
     });
 }
 
@@ -1198,7 +1200,10 @@ function computeAndShowGrade(prevFen, currFen, mvInfo) {
 
     const myChar = (state.playingAs === 2) ? "b" : "w";
     const isUserMove = (moverSide === myChar);
-    const expObj = buildMoveExplanation(prevFen, currFen, playedUci, before, after, meta, winLoss);
+    const prevMoveEntry = (myTlIdx >= 2 && timeline?.[myTlIdx - 1]) ? timeline[myTlIdx - 1] : null;
+    const prevWasCap = Boolean(prevMoveEntry?.prevFen && prevMoveEntry?.mvInfo?.uci && require("../analysis/move-explainer.js").wasCaptureBetween(prevMoveEntry.prevFen, prevMoveEntry.mvInfo.uci));
+    const oppInfo = prevMoveEntry?.mvInfo?.to ? { to: prevMoveEntry.mvInfo.to, wasCapture: prevWasCap } : null;
+    const expObj = buildMoveExplanation(prevFen, currFen, playedUci, before, after, meta, winLoss, oppInfo);
     const gradeObj = {
         who: isUserMove ? "You" : "Opp",
         moverSide,
@@ -1432,13 +1437,13 @@ function onMoveDetectedForGrading(prevFen, currFen, mvInfo) {
         const nearDone = (state.graderLiveDepth || 0) >= Math.max(8, getTargetGradeDepth() - 3);
         const activeInPrio1 = prio1Fens.has(activeFen);
         const activeInPrio2 = prio2Fens.has(activeFen);
+        if (activeFen === currFen || activeFen === prevFen) {
+            state.graderActiveIsCand = false;
+        }
         const shouldAbortForHigherPrio =
             state.graderActiveIsCand ||
             (prio1Fens.size > 0 && !activeInPrio1 && !nearDone) ||
             (!activeInPrio1 && !activeInPrio2 && !nearDone);
-        if (activeFen === currFen || activeFen === prevFen) {
-            state.graderActiveIsCand = false;
-        }
         if (shouldAbortForHigherPrio && !state.graderStopSent) {
             const wasCand = state.graderActiveIsCand;
             state.graderAborted = true;

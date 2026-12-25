@@ -23,7 +23,7 @@ const { loadLocalEngine } = require("../engines/loader.js");
 const { analyze, getScrambleConfig, isUserTurn, triggerAutoMove } = require("../analysis/dispatch.js");
 const { getLichessPuzzleSolutionObj } = require("../puzzles/solution-reader.js");
 const { readPuzzleBattleMetrics } = require("../puzzles/puzzle-pace.js");
-const { getActiveBoardEl, deselectBoardSelection, cancelHoverMove, acceptHoverMove, completeHoverDrop, isStartPosFen, isPremoveBlockingTurn, hasActivePremove, clearPendingPremove, watchCcPromoChoice, dismissStaleCcPromo } = require("../automation/hover-premove.js");
+const { getActiveBoardEl, deselectBoardSelection, cancelHoverMove, acceptHoverMove, isStartPosFen, isPremoveBlockingTurn, hasActivePremove, clearPendingPremove, watchCcPromoChoice, dismissStaleCcPromo } = require("../automation/hover-premove.js");
 const { cancelOppTurnPrecompute, scheduleOppTurnPrecompute } = require("../automation/precompute.js");
 const { playCgDomClickMove, playCcDomClickMove, playMove } = require("../automation/move-executor.js");
 const { checkAutoQueue, toggleAutoQueue } = require("../automation/auto-queue.js");
@@ -617,7 +617,6 @@ function mainLoop() {
                     const mvInfo = detectMoveBetweenFens(prevFen, clean);
                     const prevParts = prevFen.split(" ");
                     const prevPly = ((parseInt(prevParts[5], 10) || 1) - 1) * 2 + (prevParts[1] === "b" ? 1 : 0);
-                    const myChar = (state.playingAs === 2) ? "b" : "w";
                     // A live threefold/twofold repetition matches an earlier board+turn in ccTimeline
                     // even though the game moved forward. Never treat it as history browsing or truncate history.
                     const isForwardLiveRepeat = Boolean(

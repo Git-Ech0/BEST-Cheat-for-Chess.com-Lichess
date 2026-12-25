@@ -183,11 +183,16 @@ function loadSettings() {
         }
     });
     if (settings.engineMode === "sfonline") settings.engineMode = "cloud";
-    for (const k of ["localModelId", "language", "panelLayout", "uiDesign", "highlightColor", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume", "streamerStyle", "streamerMousePreset", "openingToggles", "customOpeningChains", "customGrades", "hiddenPanelItems", "collapsedSubpanels", "streamerHideTargets"]) {
+    for (const k of ["localModelId", "language", "panelLayout", "uiDesign", "highlightColor", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume", "streamerStyle", "streamerMousePreset", "streamerFakeName", "streamerFakeCountry", "openingToggles", "customOpeningChains", "customGrades", "hiddenPanelItems", "collapsedSubpanels", "streamerHideTargets"]) {
         const prev = settings[k];
         const safe = normalizeSettingValue(k, prev);
         settings[k] = safe;
-        if (safe !== prev && (!isPlainRecord(prev) || !isPlainRecord(safe))) {
+        const changed = safe !== prev && (
+            Array.isArray(prev) && Array.isArray(safe)
+                ? JSON.stringify(prev) !== JSON.stringify(safe)
+                : (!isPlainRecord(prev) || !isPlainRecord(safe))
+        );
+        if (changed) {
             gmSave(SITE_ONLY_KEYS.has(k) ? `bot_${site}_${k}` : `bot_${k}`, safe);
         }
     }
@@ -493,10 +498,9 @@ function sanitizeOffsetValue(raw, fallback) {
 function readSiteLayout(site) {
     const s = site === "cg" ? "cg" : "cc";
     const def = SITE_UI_DEFAULTS[s] || SITE_UI_DEFAULTS.cc;
+    const rawMenuPos = readGmOrLs(`bot_${s}_menuPosition`, def.menuPosition);
     const out = {
-        menuPosition: VALID_MENU_POSITIONS.has(readGmOrLs(`bot_${s}_menuPosition`, def.menuPosition))
-            ? readGmOrLs(`bot_${s}_menuPosition`, def.menuPosition)
-            : def.menuPosition,
+        menuPosition: VALID_MENU_POSITIONS.has(rawMenuPos) ? rawMenuPos : def.menuPosition,
         isMini: Boolean(readGmOrLs(`bot_${s}_isMini`, false)),
         pX: sanitizeOffsetValue(readGmOrLs(`bot_${s}_pX`, "auto"), "auto"),
         pY: sanitizeOffsetValue(readGmOrLs(`bot_${s}_pY`, 0), 0),

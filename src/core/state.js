@@ -67,7 +67,7 @@ const state = {
     gradeTally: null,
     gradeBreakdownOpen: false,
     explainerMode: "best",
-    explainerOpen: false,
+    explainerOpen: true,
     lastBestExplain: null,
     activeMainTab: "engine",
     activeWsTab: "engine",

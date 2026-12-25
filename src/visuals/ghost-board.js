@@ -46,7 +46,6 @@ const GhostBoard = {
             for (let i = 0; i < Math.min(MultiBest.cands.length, limit); i++) {
                 const c = MultiBest.cands[i];
                 if (!c?.move || c.move.length < 4) continue;
-                const rankKey = (typeof c.rank === "number" ? c.rank : i) + 1;
                 let pv = null;
                 for (const p of Object.values(mpv)) {
                     if (p?.move === c.move && p.pv) { pv = p.pv.split(" "); break; }

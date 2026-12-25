@@ -92,26 +92,26 @@ function readRawClocks(game, fen = state.lastSeenFEN) {
             }
         }
         if (wMs === null || bMs === null) {
-            const clocks = Array.from(document.querySelectorAll('.clock-component .clock-time-monospace, [class*="clock-component"] [role="timer"], #board-layout-player-top [class*="clock"], #board-layout-player-bottom [class*="clock"], .clock-top, .clock-bottom, .clock-component, .cc-clock-component, .clock-time-monospace'))
-                .filter(el => {
-                    const cs = getComputedStyle(el);
-                    const r = el.getBoundingClientRect();
-                    return cs.display !== "none" && cs.visibility !== "hidden" && r.width > 0 && r.height > 0 && parseClockStrMs(el.textContent) !== null;
-                });
+            const candidates = document.querySelectorAll('.clock-component .clock-time-monospace, [class*="clock-component"] [role="timer"], #board-layout-player-top [class*="clock"], #board-layout-player-bottom [class*="clock"], .clock-top, .clock-bottom, .clock-component, .cc-clock-component, .clock-time-monospace');
+            const clocks = [];
+            for (const el of candidates) {
+                const cs = getComputedStyle(el);
+                if (cs.display === "none" || cs.visibility === "hidden") continue;
+                const r = el.getBoundingClientRect();
+                if (r.width <= 0 || r.height <= 0) continue;
+                const ms = parseClockStrMs(el.textContent);
+                if (ms !== null) clocks.push({ el, top: r.top, ms });
+            }
 
             if (clocks.length >= 2) {
-                clocks.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
-                const topEl = clocks[0];
-                const botEl = clocks[clocks.length - 1];
-                if (Math.abs(botEl.getBoundingClientRect().top - topEl.getBoundingClientRect().top) > 30) {
-                    const topMs = parseClockStrMs(topEl.textContent);
-                    const botMs = parseClockStrMs(botEl.textContent);
-                    if (topMs !== null && botMs !== null) {
-                        state._cachedCcClockEls = { topEl, botEl, at: nowC };
-                        const playingBlack = (state.playingAs === 2) || isBoardFlipped(state.board);
-                        wMs = playingBlack ? topMs : botMs;
-                        bMs = playingBlack ? botMs : topMs;
-                    }
+                clocks.sort((a, b) => a.top - b.top);
+                const top = clocks[0];
+                const bot = clocks[clocks.length - 1];
+                if (Math.abs(bot.top - top.top) > 30) {
+                    state._cachedCcClockEls = { topEl: top.el, botEl: bot.el, at: nowC };
+                    const playingBlack = (state.playingAs === 2) || isBoardFlipped(state.board);
+                    wMs = playingBlack ? top.ms : bot.ms;
+                    bMs = playingBlack ? bot.ms : top.ms;
                 }
             }
         }

@@ -336,7 +336,6 @@ const OpeningRepertoire = {
     classifyGame(tokens, eco = "", openingName = "") {
         this.initIndex();
         const cm = new ChessMini();
-        let bestPly = 0;
         let bestCands = [];
         const maxP = Math.min(14, tokens.length);
 
@@ -347,7 +346,6 @@ const OpeningRepertoire = {
             if (hits && hits.length) {
                 const plyNow = p + 1;
                 if (plyNow >= 2 || hits.length === 1) {
-                    bestPly = plyNow;
                     bestCands = hits.map(h => h.opId);
                 }
             }

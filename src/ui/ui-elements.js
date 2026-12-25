@@ -19,6 +19,7 @@ function collectUiRefs(shadow, panel) {
         explainerHead: shadow.getElementById("explainerHead"),
         explainerIcon: shadow.getElementById("explainerIcon"),
         explainerHeadline: shadow.getElementById("explainerHeadline"),
+        explainerEval: shadow.getElementById("explainerEval"),
         explainerTabBest: shadow.getElementById("explainerTabBest"),
         explainerTabLast: shadow.getElementById("explainerTabLast"),
         explainerCaret: shadow.getElementById("explainerCaret"),

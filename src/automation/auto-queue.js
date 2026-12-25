@@ -356,6 +356,13 @@ function stopAutoQueueLimitReached() {
     updateUI();
 }
 
+const AQ_RM_WORD_RE = /\b(rematch|revancha|revanche|реванш|rövanş|rövans|rivincita|rewanż|再戦|재대결|再来一局|إعادة)\b/i;
+const AQ_RM_ACCEPT_RE = /(accept.*rematch|rematch.*offer|aceptar.*revancha|accepter.*revanche|revancha.*ofrecida|revanche.*angeboten|принять.*реванш|rövanş.*kabul|接受再战)/i;
+const AQ_RM_DECLINE_RE = /decline|reject|rechazar|refuser|ablehnen|recusar|отклон|reddet/i;
+const AQ_RM_EXCL_RE = /decline|cancel|cancelar|annuler|abbrechen|отмена|отменить|отклон|iptal|recusar|rechazar|refuser|ablehnen|reddet|review/i;
+const AQ_NEW_GAME_RE = /(\bnew\b|play again|\bnuev[oa]s?\b|\bnouve(?:au|lle)s?\b|\bneu(?:e|es|en|er)?\b|\bnov[oa]s?\b|\bnuov[oaie]\b|\bnieuwe?\b|\bnow[ayei]\b|новая|новый|новую|нове|нова|\byeni\b|\bny(?:tt|a|e)?\b|\bnov[áýé]\b|\bnou[ăa]?\b|\búj\b|\buusi\b|\bbaru\b|\bmới\b|新对局|新一局|新游戏|^新\s*\d|新しい|新規|새\s*게임|새\s*대국|جديد|جديدة|नया|नई)/i;
+const AQ_EXCL_BTN_RE = /(rematch|revancha|revanche|реванш|rövanş|rövans|rivincita|rewanż|再戦|재대결|再来一局|إعادة|review|revisión|révision|überprüfung|revisão|обзор|inceleme|analy|share|compartir|partager|teilen|partilhar|поделиться|paylaş|close|cerrar|fermer|schließen|fechar|cancel|cancelar|annuler|abbrechen|отмена|iptal|resign|abort|draw|\bnews\b|\bbot\b|\bcoach\b|\blesson|\bpuzzle|\barchive|\bsetting)/i;
+
 function checkAutoQueue() {
     if (!settings.autoQueue || !isMultiplayerMode()) return;
     const maxGames = Math.max(0, parseInt(settings.autoQueueMaxGames, 10) || 0);
@@ -598,10 +605,10 @@ function checkAutoQueue() {
             for (const c of containers) for (const b of c.querySelectorAll("button")) if (!seen.has(b) && isAutoQueueBtnReady(b)) { seen.add(b); out.push(b); }
             return out;
         };
-        const rematchRe = /\b(rematch|revancha|revanche|реванш|rövanş|rövans|rivincita|rewanż|再戦|재대결|再来一局|إعادة)\b/i;
-        const acceptRe = /(accept.*rematch|rematch.*offer|aceptar.*revancha|accepter.*revanche|revancha.*ofrecida|revanche.*angeboten|принять.*реванш|rövanş.*kabul|接受再战)/i;
-        const declineRe = /decline|reject|rechazar|refuser|ablehnen|recusar|отклон|reddet/i;
-        const exclRmRe = /decline|cancel|cancelar|annuler|abbrechen|отмена|отменить|отклон|iptal|recusar|rechazar|refuser|ablehnen|reddet|review/i;
+        const rematchRe = AQ_RM_WORD_RE;
+        const acceptRe = AQ_RM_ACCEPT_RE;
+        const declineRe = AQ_RM_DECLINE_RE;
+        const exclRmRe = AQ_RM_EXCL_RE;
         const findCcAcceptFrom = (list) => {
             const hasDec = list.some(b => declineRe.test(`${b.innerText || ""} ${b.dataset?.cy || ""}`));
             return list.find(b => {
@@ -683,8 +690,8 @@ function checkAutoQueue() {
     }
 
     if (state.queueTimeout) return;
-    const newGameWordRe = /(\bnew\b|play again|\bnuev[oa]s?\b|\bnouve(?:au|lle)s?\b|\bneu(?:e|es|en|er)?\b|\bnov[oa]s?\b|\bnuov[oaie]\b|\bnieuwe?\b|\bnow[ayei]\b|новая|новый|новую|нове|нова|\byeni\b|\bny(?:tt|a|e)?\b|\bnov[áýé]\b|\bnou[ăa]?\b|\búj\b|\buusi\b|\bbaru\b|\bmới\b|新对局|新一局|新游戏|^新\s*\d|新しい|新規|새\s*게임|새\s*대국|جديد|جديدة|नया|नई)/i;
-    const excludeBtnRe = /(rematch|revancha|revanche|реванш|rövanş|rövans|rivincita|rewanż|再戦|재대결|再来一局|إعادة|review|revisión|révision|überprüfung|revisão|обзор|inceleme|analy|share|compartir|partager|teilen|partilhar|поделиться|paylaş|close|cerrar|fermer|schließen|fechar|cancel|cancelar|annuler|abbrechen|отмена|iptal|resign|abort|draw|\bnews\b|\bbot\b|\bcoach\b|\blesson|\bpuzzle|\barchive|\bsetting)/i;
+    const newGameWordRe = AQ_NEW_GAME_RE;
+    const excludeBtnRe = AQ_EXCL_BTN_RE;
 
     const findCcLiveBtn = () => {
         const containers = Array.from(document.querySelectorAll(

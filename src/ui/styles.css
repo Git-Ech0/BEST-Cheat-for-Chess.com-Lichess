@@ -504,6 +504,22 @@
     overflow: hidden;
     text-overflow: ellipsis;
 }
+.explainer-bar[data-open="true"] .exp-headline {
+    white-space: normal;
+    line-height: 1.25;
+}
+.exp-eval {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--bot-t-sec);
+    background: rgba(255,255,255,0.06);
+    border: 1px solid var(--bot-b);
+    border-radius: 4px;
+    padding: 1px 4px;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
 .exp-mode-pills {
     display: inline-flex;
     gap: 2px;
@@ -546,11 +562,11 @@
 }
 .exp-bullet {
     display: grid;
-    grid-template-columns: 52px minmax(0, 1fr);
+    grid-template-columns: 58px minmax(0, 1fr);
     align-items: baseline;
     gap: 6px;
     font-size: 10.5px;
-    line-height: 1.3;
+    line-height: 1.32;
 }
 .exp-b-lbl {
     font-size: 9px;

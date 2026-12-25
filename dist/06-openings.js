@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.0.0 — 06-openings.js
+// BEST Cheat for Chess.com & Lichess v19.1.0 — 06-openings.js
 // Lichess Explorer, Opening Repertoire & Player-Specific Opening Books
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -1141,7 +1141,6 @@
             classifyGame(tokens, eco = "", openingName = "") {
                 this.initIndex();
                 const cm = new ChessMini();
-                let bestPly = 0;
                 let bestCands = [];
                 const maxP = Math.min(14, tokens.length);
 
@@ -1152,7 +1151,6 @@
                     if (hits && hits.length) {
                         const plyNow = p + 1;
                         if (plyNow >= 2 || hits.length === 1) {
-                            bestPly = plyNow;
                             bestCands = hits.map(h => h.opId);
                         }
                     }

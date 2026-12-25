@@ -914,7 +914,7 @@ const GameHistory = {
                     const prevCp = this.evalToCpCapped(rec.moves[i - 1].evalWhite, rec.moves[i - 1].mate);
                     if (prevCp !== null) cpBeforeW = prevCp;
                 }
-                const loss = mv.grade?.code === "book"
+                const loss = (mv.grade?.code === "book" || mv.grade?.code === "theoryPlus")
                     ? 0
                     : Math.max(0, isW ? (cpBeforeW - cpAfterW) : (cpAfterW - cpBeforeW));
                 if (isW) { wCpLossSum += loss; wCpCount++; }

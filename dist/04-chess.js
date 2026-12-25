@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.0.0 — 04-chess.js
+// BEST Cheat for Chess.com & Lichess v19.1.0 — 04-chess.js
 // ChessMini Engine, Board FEN Logic, Chessground Adapter & Clock Readers
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -48,46 +48,64 @@
         }
 
 
+        const BF_KNIGHT_DIRS = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+        const BF_ORTHO_DIRS = [[-1,0],[1,0],[0,-1],[0,1]];
+        const BF_DIAG_DIRS = [[-1,-1],[-1,1],[1,-1],[1,1]];
+
         function isAttackedBy(b64, sqIdx, attackerIsWhite) {
             if (!b64 || sqIdx < 0 || sqIdx > 63) return false;
-            const r = Math.floor(sqIdx / 8), f = sqIdx % 8;
-            const isAtk = (ch) => ch !== "." && (attackerIsWhite ? ch === ch.toUpperCase() : ch === ch.toLowerCase());
-            const at = (rr, ff) => (rr >= 0 && rr < 8 && ff >= 0 && ff < 8) ? b64[rr * 8 + ff] : ".";
+            const r = sqIdx >> 3, f = sqIdx & 7;
 
             // Pawns
             const pr = attackerIsWhite ? r + 1 : r - 1;
-            const pCh = attackerIsWhite ? "P" : "p";
-            if (at(pr, f - 1) === pCh || at(pr, f + 1) === pCh) return true;
+            if (pr >= 0 && pr < 8) {
+                const pCh = attackerIsWhite ? "P" : "p";
+                const pRowOff = pr << 3;
+                if ((f > 0 && b64[pRowOff + f - 1] === pCh) || (f < 7 && b64[pRowOff + f + 1] === pCh)) return true;
+            }
 
             // Knights
             const nCh = attackerIsWhite ? "N" : "n";
-            for (const [dr, df] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) {
-                if (at(r + dr, f + df) === nCh) return true;
+            for (let i = 0; i < 8; i++) {
+                const rr = r + BF_KNIGHT_DIRS[i][0], ff = f + BF_KNIGHT_DIRS[i][1];
+                if (rr >= 0 && rr < 8 && ff >= 0 && ff < 8 && b64[(rr << 3) + ff] === nCh) return true;
             }
             // King
             const kCh = attackerIsWhite ? "K" : "k";
-            for (let dr = -1; dr <= 1; dr++) for (let df = -1; df <= 1; df++) {
-                if ((dr || df) && at(r + dr, f + df) === kCh) return true;
+            for (let dr = -1; dr <= 1; dr++) {
+                const rr = r + dr;
+                if (rr < 0 || rr >= 8) continue;
+                const rowOff = rr << 3;
+                for (let df = -1; df <= 1; df++) {
+                    if (!dr && !df) continue;
+                    const ff = f + df;
+                    if (ff >= 0 && ff < 8 && b64[rowOff + ff] === kCh) return true;
+                }
             }
             // Orthogonal (R / Q)
-            for (const [dr, df] of [[-1,0],[1,0],[0,-1],[0,1]]) {
+            const rCh = attackerIsWhite ? "R" : "r";
+            const qCh = attackerIsWhite ? "Q" : "q";
+            for (let i = 0; i < 4; i++) {
+                const dr = BF_ORTHO_DIRS[i][0], df = BF_ORTHO_DIRS[i][1];
                 let rr = r + dr, ff = f + df;
                 while (rr >= 0 && rr < 8 && ff >= 0 && ff < 8) {
-                    const c = b64[rr * 8 + ff];
+                    const c = b64[(rr << 3) + ff];
                     if (c !== ".") {
-                        if (isAtk(c) && (c.toLowerCase() === "r" || c.toLowerCase() === "q")) return true;
+                        if (c === rCh || c === qCh) return true;
                         break;
                     }
                     rr += dr; ff += df;
                 }
             }
             // Diagonal (B / Q)
-            for (const [dr, df] of [[-1,-1],[-1,1],[1,-1],[1,1]]) {
+            const bCh = attackerIsWhite ? "B" : "b";
+            for (let i = 0; i < 4; i++) {
+                const dr = BF_DIAG_DIRS[i][0], df = BF_DIAG_DIRS[i][1];
                 let rr = r + dr, ff = f + df;
                 while (rr >= 0 && rr < 8 && ff >= 0 && ff < 8) {
-                    const c = b64[rr * 8 + ff];
+                    const c = b64[(rr << 3) + ff];
                     if (c !== ".") {
-                        if (isAtk(c) && (c.toLowerCase() === "b" || c.toLowerCase() === "q")) return true;
+                        if (c === bCh || c === qCh) return true;
                         break;
                     }
                     rr += dr; ff += df;
@@ -100,17 +118,22 @@
         const _fen64Cache = new Map();
         function fenToBoard64(fen) {
             if (!fen) return null;
-            const boardPart = String(fen).split(" ")[0];
+            const fenStr = typeof fen === "string" ? fen : String(fen);
+            const spIdx = fenStr.indexOf(" ");
+            const boardPart = spIdx === -1 ? fenStr : fenStr.slice(0, spIdx);
             if (!boardPart) return null;
             const hit = _fen64Cache.get(boardPart);
             if (hit) return hit.slice();
             const rows = boardPart.split("/");
             if (rows.length !== 8) return null;
             const out = [];
-            for (const r of rows) {
-                for (const ch of r) {
+            for (let ri = 0; ri < 8; ri++) {
+                const r = rows[ri];
+                for (let ci = 0; ci < r.length; ci++) {
+                    const ch = r[ci];
                     if (ch >= "1" && ch <= "8") {
-                        for (let k = 0; k < parseInt(ch, 10); k++) out.push(".");
+                        const n = ch.charCodeAt(0) - 48;
+                        for (let k = 0; k < n; k++) out.push(".");
                     } else {
                         out.push(ch);
                     }
@@ -170,6 +193,12 @@
     // --- module: chess/chess-mini.js ---
     __BC.define("chess/chess-mini.js", function (module, exports, require) {
         const { isAttackedBy } = require("chess/board-fen.js");
+
+        const CM_PROMOS = ["q", "r", "b", "n"];
+        const CM_KNIGHT_DIRS = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+        const CM_BISHOP_DIRS = [[-1,-1],[-1,1],[1,-1],[1,1]];
+        const CM_ROOK_DIRS = [[-1,0],[1,0],[0,-1],[0,1]];
+        const CM_QUEEN_DIRS = [[-1,-1],[-1,1],[1,-1],[1,1],[-1,0],[1,0],[0,-1],[0,1]];
 
         // --- ZERO-DEPENDENCY CHESS STATE TRACKER (FULL FEN / LEGAL MOVES / SAN) ---
         class ChessMini {
@@ -252,7 +281,7 @@
                         if (r1 >= 0 && r1 < 8) {
                             const t1 = r1 * 8 + f;
                             if (this.b[t1] === ".") {
-                                if (r1 === promoR) { for (const pr of ["q","r","b","n"]) push(idx, t1, pr); }
+                                if (r1 === promoR) { for (const pr of CM_PROMOS) push(idx, t1, pr); }
                                 else {
                                     push(idx, t1);
                                     if (r === startR) {
@@ -266,13 +295,13 @@
                                 if (cf < 0 || cf > 7) continue;
                                 const tc = r1 * 8 + cf;
                                 if (this.isEnemy(this.b[tc], side) || tc === this.ep) {
-                                    if (r1 === promoR) { for (const pr of ["q","r","b","n"]) push(idx, tc, pr); }
+                                    if (r1 === promoR) { for (const pr of CM_PROMOS) push(idx, tc, pr); }
                                     else push(idx, tc);
                                 }
                             }
                         }
                     } else if (p === "n") {
-                        for (const [dr, df] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) {
+                        for (const [dr, df] of CM_KNIGHT_DIRS) {
                             const rr = r + dr, ff = f + df;
                             if (rr >= 0 && rr < 8 && ff >= 0 && ff < 8) {
                                 const tc = rr * 8 + ff;
@@ -308,9 +337,7 @@
                             }
                         }
                     } else {
-                        const dirs = [];
-                        if (p === "b" || p === "q") dirs.push([-1,-1],[-1,1],[1,-1],[1,1]);
-                        if (p === "r" || p === "q") dirs.push([-1,0],[1,0],[0,-1],[0,1]);
+                        const dirs = p === "b" ? CM_BISHOP_DIRS : (p === "r" ? CM_ROOK_DIRS : (p === "q" ? CM_QUEEN_DIRS : []));
                         for (const [dr, df] of dirs) {
                             let rr = r + dr, ff = f + df;
                             while (rr >= 0 && rr < 8 && ff >= 0 && ff < 8) {
@@ -471,6 +498,7 @@
 
         // --- CHESSGROUND / LIVE GAME ADAPTER ---
         const _cgCache = RT.cgCache;
+        const CG_ROLE_ENTRIES = [["pawn", "p"], ["knight", "n"], ["bishop", "b"], ["rook", "r"], ["queen", "q"], ["king", "k"]];
 
         function getCgInitData() {
             if (_cgCache.initData !== undefined && _cgCache.pathAtLoad === location.pathname) {
@@ -588,15 +616,15 @@
         function readCgDomBoardState() {
             const boardEl = document.querySelector(".puzzle__board cg-board, .puz-board cg-board, .storm__board cg-board, .racer__board cg-board, cg-board");
             if (!boardEl) return null;
-            const bw = boardEl.clientWidth || boardEl.getBoundingClientRect().width;
-            const bh = boardEl.clientHeight || boardEl.getBoundingClientRect().height;
-            if (!bw || !bh) return null;
             const rect = boardEl.getBoundingClientRect();
+            const bw = boardEl.clientWidth || rect.width;
+            const bh = boardEl.clientHeight || rect.height;
+            if (!bw || !bh) return null;
             const wrap = boardEl.closest(".cg-wrap");
             const flipped = Boolean(wrap?.classList?.contains("orientation-black"));
             const sqW = bw / 8, sqH = bh / 8;
             const grid = Array.from({ length: 8 }, () => new Array(8).fill("."));
-            const roleEntries = [["pawn", "p"], ["knight", "n"], ["bishop", "b"], ["rook", "r"], ["queen", "q"], ["king", "k"]];
+            const roleEntries = CG_ROLE_ENTRIES;
             const pieceAtKey = {};
             let wKings = 0, bKings = 0;
 
@@ -1039,26 +1067,26 @@
                     }
                 }
                 if (wMs === null || bMs === null) {
-                    const clocks = Array.from(document.querySelectorAll('.clock-component .clock-time-monospace, [class*="clock-component"] [role="timer"], #board-layout-player-top [class*="clock"], #board-layout-player-bottom [class*="clock"], .clock-top, .clock-bottom, .clock-component, .cc-clock-component, .clock-time-monospace'))
-                        .filter(el => {
-                            const cs = getComputedStyle(el);
-                            const r = el.getBoundingClientRect();
-                            return cs.display !== "none" && cs.visibility !== "hidden" && r.width > 0 && r.height > 0 && parseClockStrMs(el.textContent) !== null;
-                        });
+                    const candidates = document.querySelectorAll('.clock-component .clock-time-monospace, [class*="clock-component"] [role="timer"], #board-layout-player-top [class*="clock"], #board-layout-player-bottom [class*="clock"], .clock-top, .clock-bottom, .clock-component, .cc-clock-component, .clock-time-monospace');
+                    const clocks = [];
+                    for (const el of candidates) {
+                        const cs = getComputedStyle(el);
+                        if (cs.display === "none" || cs.visibility === "hidden") continue;
+                        const r = el.getBoundingClientRect();
+                        if (r.width <= 0 || r.height <= 0) continue;
+                        const ms = parseClockStrMs(el.textContent);
+                        if (ms !== null) clocks.push({ el, top: r.top, ms });
+                    }
 
                     if (clocks.length >= 2) {
-                        clocks.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
-                        const topEl = clocks[0];
-                        const botEl = clocks[clocks.length - 1];
-                        if (Math.abs(botEl.getBoundingClientRect().top - topEl.getBoundingClientRect().top) > 30) {
-                            const topMs = parseClockStrMs(topEl.textContent);
-                            const botMs = parseClockStrMs(botEl.textContent);
-                            if (topMs !== null && botMs !== null) {
-                                state._cachedCcClockEls = { topEl, botEl, at: nowC };
-                                const playingBlack = (state.playingAs === 2) || isBoardFlipped(state.board);
-                                wMs = playingBlack ? topMs : botMs;
-                                bMs = playingBlack ? botMs : topMs;
-                            }
+                        clocks.sort((a, b) => a.top - b.top);
+                        const top = clocks[0];
+                        const bot = clocks[clocks.length - 1];
+                        if (Math.abs(bot.top - top.top) > 30) {
+                            state._cachedCcClockEls = { topEl: top.el, botEl: bot.el, at: nowC };
+                            const playingBlack = (state.playingAs === 2) || isBoardFlipped(state.board);
+                            wMs = playingBlack ? top.ms : bot.ms;
+                            bMs = playingBlack ? bot.ms : top.ms;
                         }
                     }
                 }

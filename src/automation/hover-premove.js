@@ -111,7 +111,6 @@ function dispatchCurvedMouseSteps(startPt, endPt, totalMs, onMovePt, onDone, onA
 
     let tStart = null, prevTs = null, rafBackupTimer = 0, lastEmitAt = 0;
     let velX = 0, velY = 0;
-    let lastQx = sx, lastQy = sy;
     SimCursor.active = true;
     SimCursor._activeSince = performance.now();
 
@@ -190,8 +189,6 @@ function dispatchCurvedMouseSteps(startPt, endPt, totalMs, onMovePt, onDone, onA
         if (rawT >= 1 || !lastEmitAt || (now - lastEmitAt) >= pollGap) {
             const qx = Math.round(x * 10) / 10;
             const qy = Math.round(y * 10) / 10;
-            lastQx = qx;
-            lastQy = qy;
             lastEmitAt = now;
             try { onMovePt(qx, qy); } catch (_) {}
         }
