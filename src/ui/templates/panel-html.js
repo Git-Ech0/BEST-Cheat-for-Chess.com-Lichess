@@ -1,6 +1,6 @@
 const { LOCAL_ENGINES } = require("../../engines/registry");
 const { state, settings } = require("../../core/state");
-const { getScriptVersion, isPuzzlePage, isMultiplayerPuzzlePage, isLichessTrainingPage, getActiveGame, detectActiveVariant, isWasmThreadsSupported, isWasmSimdSupported } = require("../../core/config");
+const { getScriptVersion, isPuzzlePage, isMultiplayerPuzzlePage, isLichessTrainingPage, isFairyVariantContext, isWasmThreadsSupported, isWasmSimdSupported } = require("../../core/config");
 const { STREAMER_COUNTRIES } = require("../../features/cosmetics-streamer");
 const { MUSIC_ICONS } = require("../../features/music-player");
 const { t, tt, escapeHtml } = require("../../i18n/index");
@@ -36,7 +36,7 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
     const folded = (k) => Boolean(settings.collapsedSubpanels?.[k]);
     const foldBtn = (k, show) => `<button type="button" class="sub-fold-btn" data-fold="${k}" data-i18n-title="toggleSubpanel" aria-expanded="${folded(k) ? "false" : "true"}" title="${escapeHtml(tt("toggleSubpanel") || "Collapse / expand options")}" style="display:${show ? "inline-flex" : "none"};">▾</button>`;
     const isPzInit = isPuzzlePage();
-    const isFairyInit = !isPzInit && Boolean(detectActiveVariant(getActiveGame()).requiresFairy);
+    const isFairyInit = !isPzInit && isFairyVariantContext();
     const initMode = isPzInit ? "puzzle" : (isFairyInit ? "variant" : "game");
     const allowThreadsInit = isWasmThreadsSupported() && isWasmSimdSupported();
     const initModels = isFairyInit

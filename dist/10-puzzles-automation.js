@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.2.1 — 10-puzzles-automation.js
+// BEST Cheat for Chess.com & Lichess v19.2.2 — 10-puzzles-automation.js
 // Puzzle Solvers, Hover/Premove, Opp-Turn Precompute, Move Execution & Auto-Queue
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================

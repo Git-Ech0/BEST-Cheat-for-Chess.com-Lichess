@@ -1,6 +1,6 @@
 const { LOCAL_ENGINES, getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
-const { sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, getActiveDepth, isAutoMoveOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, isVisibleDomEl, getActiveGame, isBoardFlipped, detectActiveVariant, isWasmThreadsSupported, isWasmSimdSupported } = require("../core/config.js");
+const { sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, getActiveDepth, isAutoMoveOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, isVisibleDomEl, getActiveGame, isBoardFlipped, detectActiveVariant, isFairyVariantContext, isWasmThreadsSupported, isWasmSimdSupported } = require("../core/config.js");
 const { _lichessSolStore } = require("../hooks/lichess-puzzles.js");
 const { getRawBoardFEN, sanitizeFEN } = require("../chess/board-fen.js");
 const { getClockTimesMs } = require("./clocks.js");
@@ -292,7 +292,7 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
     if (!isSilentOn()) updateUI();
     sfDbg("ANALYZE_START", { mode: settings.engineMode, model: getEffectiveLocalModelId(), depth, isRetry, fen: finalFEN });
 
-    if (settings.engineMode === "local" || activeDispatchVar.requiresFairy) {
+    if (settings.engineMode === "local" || isFairyVariantContext(getActiveGame())) {
         try { analyzeLocal(finalFEN, depth); }
         catch (err) { sfDbg("ANALYZE_LOCAL_THROW", err?.message || String(err)); handleError("Local Analysis Error", err); }
     } else {
@@ -389,16 +389,16 @@ function getCloudSourceLabel() {
 }
 
 function getActiveModelTitle() {
-    const activeVar = detectActiveVariant(getActiveGame());
-    if (settings.engineMode === "local" || activeVar.requiresFairy) {
+    const isFairyCtx = isFairyVariantContext(getActiveGame());
+    if (settings.engineMode === "local" || isFairyCtx) {
         const loaded = state._loadedModelId ? LOCAL_ENGINES.find(e => e.id === state._loadedModelId) : null;
-        if (loaded && (!activeVar.requiresFairy || loaded.isFairy)) {
+        if (loaded && (!isFairyCtx || loaded.isFairy)) {
             return loaded.label.replace(/\s*\(.*\)/, "").trim();
         }
-        const m = activeVar.requiresFairy
+        const m = isFairyCtx
             ? LOCAL_ENGINES.find(e => e.id === ((isWasmThreadsSupported() && isWasmSimdSupported()) ? "fairy_mt" : "fairy_st"))
             : LOCAL_ENGINES.find(e => e.id === getEffectiveLocalModelId());
-        return m ? m.label.replace(/\s*\(.*\)/, "").trim() : (activeVar.requiresFairy ? "Fairy-Stockfish" : "Stockfish Local");
+        return m ? m.label.replace(/\s*\(.*\)/, "").trim() : (isFairyCtx ? "Fairy-Stockfish" : "Stockfish Local");
     }
     if (state.lastCloudSource === "__book__" || state.lastCloudSource === "__trap__") {
         return getCloudSourceLabel();

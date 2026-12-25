@@ -344,6 +344,18 @@ function normalizeVariantKey(raw) {
     return { ..._VARIANT_INFO_MAP.chess };
 }
 
+function isCcVariantsPage() {
+    if (typeof location === "undefined" || !String(location.hostname || "").includes("chess.com")) return false;
+    const p = getNormalizedPath();
+    return /^\/variants(\/|$)/.test(p) || Boolean(getCcVarBoardEl());
+}
+
+function isFairyVariantContext(game = null) {
+    if (isPuzzlePage()) return false;
+    if (isCcVariantsPage()) return true;
+    return Boolean(detectActiveVariant(game ?? getActiveGame()).requiresFairy);
+}
+
 function detectActiveVariant(game = null) {
     try {
         const isLichessHost = typeof location !== "undefined" && String(location.hostname || "").includes("lichess.org");
@@ -476,6 +488,8 @@ Object.assign(exports, {
     isBoardFlipped,
     positionSquareEl,
     normalizeVariantKey,
+    isCcVariantsPage,
+    isFairyVariantContext,
     detectActiveVariant,
     isWasmSupported,
     isWasmSimdSupported,

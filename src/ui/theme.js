@@ -1,7 +1,7 @@
 const { LOCAL_ENGINES, getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
 const { hexToRgb, rgbToHex, hslToRgb } = require("../core/colors.js");
-const { isIosDevice, isPuzzlePage, isSupportedScriptPage, isHumanModeActive, getActiveGame, detectActiveVariant, isWasmThreadsSupported, isWasmSimdSupported } = require("../core/config.js");
+const { isIosDevice, isPuzzlePage, isSupportedScriptPage, isHumanModeActive, getActiveGame, isFairyVariantContext, isWasmThreadsSupported, isWasmSimdSupported } = require("../core/config.js");
 const { lsGet, getSiteKey, SITE_UI_DEFAULTS, saveSetting } = require("../core/storage.js");
 const { Visuals } = require("../visuals/visual-manager.js");
 const { getEffectiveLocalModelId } = require("../engines/engine-core.js");
@@ -393,7 +393,7 @@ function syncLocalSettingsInputs() {
 
 function updateLocalSettingsUI(opts = {}) {
     if (!state.shadow) return;
-    const isFairyVar = !isPuzzlePage() && Boolean(detectActiveVariant(getActiveGame()).requiresFairy);
+    const isFairyVar = !isPuzzlePage() && isFairyVariantContext(getActiveGame());
     const allowThreads = isWasmThreadsSupported() && isWasmSimdSupported();
     const allowedModels = isFairyVar
         ? LOCAL_ENGINES.filter(e => e.isFairy && (!e.requiresIsolation || allowThreads))
@@ -519,7 +519,8 @@ function updateLocalSettingsUI(opts = {}) {
         applyStorageUI(cachedStorage);
     } else if (modalOpen) {
         inspectModelStorage(m, (storage) => {
-            if (!state.shadow || uiGen !== state._localUiGen || effModelId !== getEffectiveLocalModelId()) return;
+            const curSel = state.shadow?.getElementById?.("localModelSel")?.value;
+            if (!state.shadow || uiGen !== state._localUiGen || (curSel && curSel !== effModelId)) return;
             applyStorageUI(storage);
         }, { force: Boolean(opts?.forceInspect) });
     } else {

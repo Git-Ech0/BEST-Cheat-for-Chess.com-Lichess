@@ -1,7 +1,7 @@
 const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("../engines/registry.js");
 const { state, HUMAN_PRESETS, settings } = require("../core/state.js");
-const { sfDbg, isIosDevice, isPuzzlePage, isAutoRunOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, getActiveGame, detectActiveVariant } = require("../core/config.js");
+const { sfDbg, isIosDevice, isPuzzlePage, isAutoRunOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, getActiveGame, detectActiveVariant, isFairyVariantContext } = require("../core/config.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { getClockTimesMs, isValidStandardFen, isValidVariantFen } = require("./clocks.js");
@@ -64,7 +64,7 @@ function analyzeLocal(fen, depth) {
         sfDbg("LOCAL_NOT_READY", { hasEngine: Boolean(state.localEngine), status: state.engineStatus, loading: state.engineLoadingInProgress, standby: Boolean(state._lobbyStandby) });
         if (isIosDevice() && !state.engineLoadingInProgress && state.engineStatus !== "loading") {
             // Standard Cloud APIs do not understand Fairy variants — prompt to launch Fairy-Stockfish instead.
-            if (activeVar.requiresFairy) {
+            if (isFairyVariantContext(getActiveGame())) {
                 state.isThinking = false;
                 state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Variant", activeVar.key);
                 state.lastLiveResult = formatLiveResult("!", { text: "Needs Fairy-Stockfish", color: "#d29922" }, "", `Open Local Engines to launch Fairy-Stockfish for ${activeVar.key}.`);
@@ -99,7 +99,7 @@ function analyzeLocal(fen, depth) {
     }
     const effLocalId = state._loadedModelId || getEffectiveLocalModelId();
     const m = getEngineById(effLocalId);
-    if (activeVar.requiresFairy && !m.isFairy) {
+    if (isFairyVariantContext(getActiveGame()) && !m.isFairy) {
         state.isThinking = false;
         state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Variant", activeVar.key);
         state.lastLiveResult = formatLiveResult("!", { text: "Needs Fairy-Stockfish", color: "#d29922" }, "", `Select Fairy-Stockfish ST/MT for ${activeVar.key}.`);

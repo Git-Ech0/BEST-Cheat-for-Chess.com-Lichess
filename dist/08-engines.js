@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.2.1 — 08-engines.js
+// BEST Cheat for Chess.com & Lichess v19.2.2 — 08-engines.js
 // WASM/ASM Engine Core, IndexedDB Downloader, Maia-3 ONNX Runtime & SF19 Grader
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -60,7 +60,7 @@
 
         function sendEngineInitCommands(eng) {
             if (!state.localEngine) return;
-            const m = getEngineById(eng || settings.localModelId);
+            const m = getEngineById(eng || state._loadedModelId || settings.localModelId);
             if (m.format === "onnx") return;
             const activeVar = detectActiveVariant(getActiveGame());
             const opts = state._availableEngineOptions;
@@ -4711,7 +4711,7 @@
         const { RT } = require("core/runtime.js");
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth, getActiveGame, detectActiveVariant, isWasmSupported, isWasmSimdSupported, isWasmThreadsSupported } = require("core/config.js");
+        const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth, getActiveGame, isFairyVariantContext, isWasmSupported, isWasmSimdSupported, isWasmThreadsSupported } = require("core/config.js");
         const { saveSetting } = require("core/storage.js");
         const { setEngineStatus, revokeEngineBlobUrls, buildWasmPatchedEngine, buildFairyEngine, buildAsmJsEngine, finalizeEngine, getEffectiveLocalModelId, onEngineWorkerError } = require("engines/engine-core.js");
         const { openCache, readCache, writeCache, deleteCache, deletePartialChunks, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, cancelActiveLocalDownloads, registerLocalDlHandle, xhrText, xhrBinary, getBundledSfJs, updateProgressUI, inspectModelStorage } = require("engines/cache-download.js");
@@ -4729,9 +4729,8 @@
 
         // --- LOCAL ENGINE LOADER ---
         function resolveContextModelId(rawId = getEffectiveLocalModelId()) {
-            const activeVar = detectActiveVariant(getActiveGame());
             const m = getEngineById(rawId);
-            if (activeVar.requiresFairy) {
+            if (isFairyVariantContext(getActiveGame())) {
                 if (!m.isFairy || (m.requiresIsolation && !(isWasmThreadsSupported() && isWasmSimdSupported()))) {
                     return (isWasmThreadsSupported() && isWasmSimdSupported()) ? "fairy_mt" : "fairy_st";
                 }
@@ -4976,7 +4975,8 @@
                         }
                     }).then((bundle) => {
                         if (isStale()) return;
-                        if (getEffectiveLocalModelId() !== targetModel.id && getEffectiveLocalModelId() !== modelId) {
+                        const curCtxId = resolveContextModelId();
+                        if (curCtxId !== targetModel.id && curCtxId !== modelId) {
                             state.engineLoadingInProgress = false;
                             return;
                         }
@@ -5048,7 +5048,7 @@
                 if (m.format === "asmjs") {
                     const launch = (jsCode) => {
                         if (isStale()) return;
-                        if (getEffectiveLocalModelId() !== modelId) { state.engineLoadingInProgress = false; return; }
+                        if (resolveContextModelId() !== modelId) { state.engineLoadingInProgress = false; return; }
                         try {
                             updateProgressUI(95, "Initializing Worker", "Spawning thread...");
                             state.localEngine = buildAsmJsEngine(jsCode);
@@ -5101,7 +5101,7 @@
 
                     const launch = (jsCode, wasmBytes, workerJsCode = null) => {
                         if (isStale()) return;
-                        if (getEffectiveLocalModelId() !== modelId) { state.engineLoadingInProgress = false; return; }
+                        if (resolveContextModelId() !== modelId) { state.engineLoadingInProgress = false; return; }
                         try {
                             updateProgressUI(95, "Compiling WebAssembly", "Instantiating Worker...");
                             state.localEngine = m.isFairy

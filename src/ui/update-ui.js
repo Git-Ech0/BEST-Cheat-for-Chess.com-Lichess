@@ -1,7 +1,7 @@
 const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
 const { rgbToHex, hslToRgb } = require("../core/colors.js");
-const { isPuzzlePage, isLichessTrainingPage, getLichessTrainingRating, isPzStopRatingReached, isMultiplayerPuzzlePage, isMultiplayerMode, isAutoMoveOn, isSimMouseOn, isHumanModeActive, isSilentOn, getActiveGame, detectActiveVariant } = require("../core/config.js");
+const { isPuzzlePage, isLichessTrainingPage, getLichessTrainingRating, isPzStopRatingReached, isMultiplayerPuzzlePage, isMultiplayerMode, isAutoMoveOn, isSimMouseOn, isHumanModeActive, isSilentOn, getActiveGame, isFairyVariantContext } = require("../core/config.js");
 const { saveSetting } = require("../core/storage.js");
 const { getRawBoardFEN, sanitizeFEN } = require("../chess/board-fen.js");
 const { readRawClocks, fmtClockMs } = require("../analysis/clocks.js");
@@ -351,7 +351,7 @@ function syncAllUI() {
 function updateUI() {
     if (!state.ui?.panel) return;
     const isPz = isPuzzlePage();
-    const isFairyVar = !isPz && Boolean(detectActiveVariant(getActiveGame()).requiresFairy);
+    const isFairyVar = !isPz && isFairyVariantContext(getActiveGame());
     const nextModeAttr = isPz ? "puzzle" : (isFairyVar ? "variant" : "game");
     if (state.ui.panel.dataset.mode !== nextModeAttr) {
         state.ui.panel.dataset.mode = nextModeAttr;

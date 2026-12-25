@@ -1,7 +1,7 @@
 const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("./registry.js");
 const { state, settings } = require("../core/state.js");
-const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth, getActiveGame, detectActiveVariant, isWasmSupported, isWasmSimdSupported, isWasmThreadsSupported } = require("../core/config.js");
+const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth, getActiveGame, isFairyVariantContext, isWasmSupported, isWasmSimdSupported, isWasmThreadsSupported } = require("../core/config.js");
 const { saveSetting } = require("../core/storage.js");
 const { setEngineStatus, revokeEngineBlobUrls, buildWasmPatchedEngine, buildFairyEngine, buildAsmJsEngine, finalizeEngine, getEffectiveLocalModelId, onEngineWorkerError } = require("./engine-core.js");
 const { openCache, readCache, writeCache, deleteCache, deletePartialChunks, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, cancelActiveLocalDownloads, registerLocalDlHandle, xhrText, xhrBinary, getBundledSfJs, updateProgressUI, inspectModelStorage } = require("./cache-download.js");
@@ -19,9 +19,8 @@ const { t } = require("../i18n/index.js");
 
 // --- LOCAL ENGINE LOADER ---
 function resolveContextModelId(rawId = getEffectiveLocalModelId()) {
-    const activeVar = detectActiveVariant(getActiveGame());
     const m = getEngineById(rawId);
-    if (activeVar.requiresFairy) {
+    if (isFairyVariantContext(getActiveGame())) {
         if (!m.isFairy || (m.requiresIsolation && !(isWasmThreadsSupported() && isWasmSimdSupported()))) {
             return (isWasmThreadsSupported() && isWasmSimdSupported()) ? "fairy_mt" : "fairy_st";
         }
@@ -266,7 +265,8 @@ function loadLocalEngine(forceLoad = false) {
                 }
             }).then((bundle) => {
                 if (isStale()) return;
-                if (getEffectiveLocalModelId() !== targetModel.id && getEffectiveLocalModelId() !== modelId) {
+                const curCtxId = resolveContextModelId();
+                if (curCtxId !== targetModel.id && curCtxId !== modelId) {
                     state.engineLoadingInProgress = false;
                     return;
                 }
@@ -338,7 +338,7 @@ function loadLocalEngine(forceLoad = false) {
         if (m.format === "asmjs") {
             const launch = (jsCode) => {
                 if (isStale()) return;
-                if (getEffectiveLocalModelId() !== modelId) { state.engineLoadingInProgress = false; return; }
+                if (resolveContextModelId() !== modelId) { state.engineLoadingInProgress = false; return; }
                 try {
                     updateProgressUI(95, "Initializing Worker", "Spawning thread...");
                     state.localEngine = buildAsmJsEngine(jsCode);
@@ -391,7 +391,7 @@ function loadLocalEngine(forceLoad = false) {
 
             const launch = (jsCode, wasmBytes, workerJsCode = null) => {
                 if (isStale()) return;
-                if (getEffectiveLocalModelId() !== modelId) { state.engineLoadingInProgress = false; return; }
+                if (resolveContextModelId() !== modelId) { state.engineLoadingInProgress = false; return; }
                 try {
                     updateProgressUI(95, "Compiling WebAssembly", "Instantiating Worker...");
                     state.localEngine = m.isFairy

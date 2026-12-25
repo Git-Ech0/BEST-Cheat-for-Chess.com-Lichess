@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.2.1 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v19.2.2 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -2812,7 +2812,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     __BC.define("ui/templates/panel-html.js", function (module, exports, require) {
         const { LOCAL_ENGINES } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { getScriptVersion, isPuzzlePage, isMultiplayerPuzzlePage, isLichessTrainingPage, getActiveGame, detectActiveVariant, isWasmThreadsSupported, isWasmSimdSupported } = require("core/config.js");
+        const { getScriptVersion, isPuzzlePage, isMultiplayerPuzzlePage, isLichessTrainingPage, isFairyVariantContext, isWasmThreadsSupported, isWasmSimdSupported } = require("core/config.js");
         const { STREAMER_COUNTRIES } = require("features/cosmetics-streamer.js");
         const { MUSIC_ICONS } = require("features/music-player.js");
         const { t, tt, escapeHtml } = require("i18n/index.js");
@@ -2848,7 +2848,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const folded = (k) => Boolean(settings.collapsedSubpanels?.[k]);
             const foldBtn = (k, show) => `<button type="button" class="sub-fold-btn" data-fold="${k}" data-i18n-title="toggleSubpanel" aria-expanded="${folded(k) ? "false" : "true"}" title="${escapeHtml(tt("toggleSubpanel") || "Collapse / expand options")}" style="display:${show ? "inline-flex" : "none"};">▾</button>`;
             const isPzInit = isPuzzlePage();
-            const isFairyInit = !isPzInit && Boolean(detectActiveVariant(getActiveGame()).requiresFairy);
+            const isFairyInit = !isPzInit && isFairyVariantContext();
             const initMode = isPzInit ? "puzzle" : (isFairyInit ? "variant" : "game");
             const allowThreadsInit = isWasmThreadsSupported() && isWasmSimdSupported();
             const initModels = isFairyInit
@@ -4697,7 +4697,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { LOCAL_ENGINES, getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
         const { hexToRgb, rgbToHex, hslToRgb } = require("core/colors.js");
-        const { isIosDevice, isPuzzlePage, isSupportedScriptPage, isHumanModeActive, getActiveGame, detectActiveVariant, isWasmThreadsSupported, isWasmSimdSupported } = require("core/config.js");
+        const { isIosDevice, isPuzzlePage, isSupportedScriptPage, isHumanModeActive, getActiveGame, isFairyVariantContext, isWasmThreadsSupported, isWasmSimdSupported } = require("core/config.js");
         const { lsGet, getSiteKey, SITE_UI_DEFAULTS, saveSetting } = require("core/storage.js");
         const { Visuals } = require("visuals/visual-manager.js");
         const { getEffectiveLocalModelId } = require("engines/engine-core.js");
@@ -5089,7 +5089,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
         function updateLocalSettingsUI(opts = {}) {
             if (!state.shadow) return;
-            const isFairyVar = !isPuzzlePage() && Boolean(detectActiveVariant(getActiveGame()).requiresFairy);
+            const isFairyVar = !isPuzzlePage() && isFairyVariantContext(getActiveGame());
             const allowThreads = isWasmThreadsSupported() && isWasmSimdSupported();
             const allowedModels = isFairyVar
                 ? LOCAL_ENGINES.filter(e => e.isFairy && (!e.requiresIsolation || allowThreads))
@@ -5215,7 +5215,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 applyStorageUI(cachedStorage);
             } else if (modalOpen) {
                 inspectModelStorage(m, (storage) => {
-                    if (!state.shadow || uiGen !== state._localUiGen || effModelId !== getEffectiveLocalModelId()) return;
+                    const curSel = state.shadow?.getElementById?.("localModelSel")?.value;
+                    if (!state.shadow || uiGen !== state._localUiGen || (curSel && curSel !== effModelId)) return;
                     applyStorageUI(storage);
                 }, { force: Boolean(opts?.forceInspect) });
             } else {
@@ -7004,7 +7005,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
         function bindLocalModal(shadow) {
             state.ui.localBtn.onclick = () => {
-                loadModelSettings(settings.localModelId);
+                const activeSelId = shadow.getElementById("localModelSel")?.value || state._loadedModelId || settings.localModelId;
+                loadModelSettings(activeSelId);
                 syncLocalSettingsInputs();
                 openModalOv(state.ui.localModalOv);
                 updateLocalSettingsUI();
@@ -7123,7 +7125,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
             const sendOpt = (name, val) => {
                 if (!state.localEngine) return;
-                const m = getEngineById(settings.localModelId || "sf19_lite");
+                const activeSelId = state._loadedModelId || shadow.getElementById("localModelSel")?.value || settings.localModelId || "sf19_lite";
+                const m = getEngineById(activeSelId);
                 if (m.format === "onnx") return;
                 try { state.localEngine.postMessage(`setoption name ${name} value ${val}`); } catch (_) {}
             };
@@ -7218,9 +7221,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state._lobbyStandby = false;
                 state._cacheSaveWarning = "";
                 state._rtCacheSaveWarning = "";
-                saveSetting("localModelId", newId);
-                loadModelSettings(newId);
                 const m = getEngineById(newId);
+                if (!m.isFairy) saveSetting("localModelId", newId);
+                loadModelSettings(newId);
                 if (m.format !== "onnx") {
                     const preset = settings.localPerfPreset || "standard";
                     const autoD = preset === "low" ? Math.min(15, m.maxDepth) : (preset === "high" ? m.maxDepth : Math.min(18, m.maxDepth));
@@ -11688,7 +11691,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
         const { rgbToHex, hslToRgb } = require("core/colors.js");
-        const { isPuzzlePage, isLichessTrainingPage, getLichessTrainingRating, isPzStopRatingReached, isMultiplayerPuzzlePage, isMultiplayerMode, isAutoMoveOn, isSimMouseOn, isHumanModeActive, isSilentOn, getActiveGame, detectActiveVariant } = require("core/config.js");
+        const { isPuzzlePage, isLichessTrainingPage, getLichessTrainingRating, isPzStopRatingReached, isMultiplayerPuzzlePage, isMultiplayerMode, isAutoMoveOn, isSimMouseOn, isHumanModeActive, isSilentOn, getActiveGame, isFairyVariantContext } = require("core/config.js");
         const { saveSetting } = require("core/storage.js");
         const { getRawBoardFEN, sanitizeFEN } = require("chess/board-fen.js");
         const { readRawClocks, fmtClockMs } = require("analysis/clocks.js");
@@ -12038,7 +12041,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         function updateUI() {
             if (!state.ui?.panel) return;
             const isPz = isPuzzlePage();
-            const isFairyVar = !isPz && Boolean(detectActiveVariant(getActiveGame()).requiresFairy);
+            const isFairyVar = !isPz && isFairyVariantContext(getActiveGame());
             const nextModeAttr = isPz ? "puzzle" : (isFairyVar ? "variant" : "game");
             if (state.ui.panel.dataset.mode !== nextModeAttr) {
                 state.ui.panel.dataset.mode = nextModeAttr;

@@ -47,7 +47,7 @@ function setEngineStatus(status, detail = "") {
 
 function sendEngineInitCommands(eng) {
     if (!state.localEngine) return;
-    const m = getEngineById(eng || settings.localModelId);
+    const m = getEngineById(eng || state._loadedModelId || settings.localModelId);
     if (m.format === "onnx") return;
     const activeVar = detectActiveVariant(getActiveGame());
     const opts = state._availableEngineOptions;

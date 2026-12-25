@@ -3120,4 +3120,34 @@ test("Fairy variant pages restrict models to Fairy-Stockfish (ST only when non-i
       sb.ctx.navigator = prevNav;
     }
   }
+
+  // 5) Chess.com /variants and ALL /variants/* routes (hub, trailing slash, generic game slug, chess960, unknown variant, locale prefix)
+  //    MUST be detected as variant mode and expose ONLY Fairy-Stockfish.
+  for (const vPath of [
+    "/variants",
+    "/variants/",
+    "/variants/game/123456",
+    "/variants/chess960",
+    "/variants/4-player-chess",
+    "/es/variants/fog-of-war"
+  ]) {
+    const sb = createTestSandbox({ hostname: "www.chess.com", pathname: vPath });
+    const cfg = sb.reg.require("core/config.js");
+    assert.equal(cfg.isCcVariantsPage(), true, `${vPath} must match isCcVariantsPage()`);
+    assert.equal(cfg.isFairyVariantContext(), true, `${vPath} must match isFairyVariantContext()`);
+    const html = renderHtml(sb);
+    const opts = extractModelOpts(html);
+    assert.ok(html.includes('data-mode="variant"'), `${vPath} must render data-mode="variant"`);
+    assert.deepEqual(opts, ["fairy_st"], `${vPath} must restrict models to fairy_st when non-isolated`);
+
+    const { state, settings } = sb.reg.require("core/state.js");
+    settings.localModelId = "sf19_lite";
+    const sel = sb.makeEl("SELECT");
+    sel.dataset = {};
+    const els = { localModelSel: sel };
+    state.shadow = { getElementById: (id) => els[id] || null };
+    sb.reg.require("ui/theme.js").updateLocalSettingsUI();
+    assert.equal(sel.value, "fairy_st", `${vPath} updateLocalSettingsUI must select fairy_st`);
+    assert.ok(sel.innerHTML.includes('value="fairy_st"') && !sel.innerHTML.includes('value="sf19_lite"'));
+  }
 });

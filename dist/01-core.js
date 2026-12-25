@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.2.1 — 01-core.js
+// BEST Cheat for Chess.com & Lichess v19.2.2 — 01-core.js
 // Core Runtime, Engine Registry, State, Settings & Storage
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -1223,6 +1223,18 @@
             return { ..._VARIANT_INFO_MAP.chess };
         }
 
+        function isCcVariantsPage() {
+            if (typeof location === "undefined" || !String(location.hostname || "").includes("chess.com")) return false;
+            const p = getNormalizedPath();
+            return /^\/variants(\/|$)/.test(p) || Boolean(getCcVarBoardEl());
+        }
+
+        function isFairyVariantContext(game = null) {
+            if (isPuzzlePage()) return false;
+            if (isCcVariantsPage()) return true;
+            return Boolean(detectActiveVariant(game ?? getActiveGame()).requiresFairy);
+        }
+
         function detectActiveVariant(game = null) {
             try {
                 const isLichessHost = typeof location !== "undefined" && String(location.hostname || "").includes("lichess.org");
@@ -1355,6 +1367,8 @@
             isBoardFlipped,
             positionSquareEl,
             normalizeVariantKey,
+            isCcVariantsPage,
+            isFairyVariantContext,
             detectActiveVariant,
             isWasmSupported,
             isWasmSimdSupported,

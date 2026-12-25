@@ -56,7 +56,8 @@ function checkPerfPresetDeviation(changedKey) {
 
 function bindLocalModal(shadow) {
     state.ui.localBtn.onclick = () => {
-        loadModelSettings(settings.localModelId);
+        const activeSelId = shadow.getElementById("localModelSel")?.value || state._loadedModelId || settings.localModelId;
+        loadModelSettings(activeSelId);
         syncLocalSettingsInputs();
         openModalOv(state.ui.localModalOv);
         updateLocalSettingsUI();
@@ -175,7 +176,8 @@ function bindLocalModal(shadow) {
 
     const sendOpt = (name, val) => {
         if (!state.localEngine) return;
-        const m = getEngineById(settings.localModelId || "sf19_lite");
+        const activeSelId = state._loadedModelId || shadow.getElementById("localModelSel")?.value || settings.localModelId || "sf19_lite";
+        const m = getEngineById(activeSelId);
         if (m.format === "onnx") return;
         try { state.localEngine.postMessage(`setoption name ${name} value ${val}`); } catch (_) {}
     };
@@ -270,9 +272,9 @@ function bindLocalModal(shadow) {
         state._lobbyStandby = false;
         state._cacheSaveWarning = "";
         state._rtCacheSaveWarning = "";
-        saveSetting("localModelId", newId);
-        loadModelSettings(newId);
         const m = getEngineById(newId);
+        if (!m.isFairy) saveSetting("localModelId", newId);
+        loadModelSettings(newId);
         if (m.format !== "onnx") {
             const preset = settings.localPerfPreset || "standard";
             const autoD = preset === "low" ? Math.min(15, m.maxDepth) : (preset === "high" ? m.maxDepth : Math.min(18, m.maxDepth));
