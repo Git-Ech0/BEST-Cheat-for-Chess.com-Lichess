@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.2.0 — 06-openings.js
+// BEST Cheat for Chess.com & Lichess v19.2.1 — 06-openings.js
 // Lichess Explorer, Opening Repertoire & Player-Specific Opening Books
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================

@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.2.0 — 08-engines.js
+// BEST Cheat for Chess.com & Lichess v19.2.1 — 08-engines.js
 // WASM/ASM Engine Core, IndexedDB Downloader, Maia-3 ONNX Runtime & SF19 Grader
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -4711,7 +4711,7 @@
         const { RT } = require("core/runtime.js");
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth, isWasmSupported, isWasmSimdSupported, isWasmThreadsSupported } = require("core/config.js");
+        const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth, getActiveGame, detectActiveVariant, isWasmSupported, isWasmSimdSupported, isWasmThreadsSupported } = require("core/config.js");
         const { saveSetting } = require("core/storage.js");
         const { setEngineStatus, revokeEngineBlobUrls, buildWasmPatchedEngine, buildFairyEngine, buildAsmJsEngine, finalizeEngine, getEffectiveLocalModelId, onEngineWorkerError } = require("engines/engine-core.js");
         const { openCache, readCache, writeCache, deleteCache, deletePartialChunks, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, cancelActiveLocalDownloads, registerLocalDlHandle, xhrText, xhrBinary, getBundledSfJs, updateProgressUI, inspectModelStorage } = require("engines/cache-download.js");
@@ -4728,8 +4728,21 @@
         const { t } = require("i18n/index.js");
 
         // --- LOCAL ENGINE LOADER ---
+        function resolveContextModelId(rawId = getEffectiveLocalModelId()) {
+            const activeVar = detectActiveVariant(getActiveGame());
+            const m = getEngineById(rawId);
+            if (activeVar.requiresFairy) {
+                if (!m.isFairy || (m.requiresIsolation && !(isWasmThreadsSupported() && isWasmSimdSupported()))) {
+                    return (isWasmThreadsSupported() && isWasmSimdSupported()) ? "fairy_mt" : "fairy_st";
+                }
+                return m.id;
+            }
+            if (m.isFairy) return state._wasmBlockedByCsp ? "sf19_asm" : "sf19_lite";
+            return rawId;
+        }
+
         function loadLocalEngine(forceLoad = false) {
-            const requestedModelId = getEffectiveLocalModelId();
+            const requestedModelId = resolveContextModelId();
             if (!forceLoad && state.localEngine && !state._lobbyStandby && state.engineStatus === "ready" && state._loadedModelId === requestedModelId) {
                 sfDbg("LOCAL_LOAD_REUSE_READY", { modelId: requestedModelId });
                 return;
@@ -4798,8 +4811,8 @@
             state._fenceReadyPending = 0;
             state._pendingLocalDispatch = null;
             if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
-            const modelId = getEffectiveLocalModelId();
-            const m = getEngineById(modelId);
+            let modelId = requestedModelId;
+            let m = getEngineById(modelId);
             if (state._wasmBlockedByCsp && (m.format === "onnx" || m.isFairy)) {
                 failLoad("This site's Content Security Policy blocks WebAssembly in Workers. Standard Stockfish asm.js cannot play Fairy variants.");
                 return;
@@ -4810,8 +4823,8 @@
                     return;
                 }
                 if (m.requiresIsolation && !isWasmThreadsSupported()) {
-                    failLoad("Threaded Fairy-Stockfish requires cross-origin isolation (SharedArrayBuffer / COOP+COEP). Use Fairy-Stockfish ST via Shared Folder / Load File on Chess.com and non-isolated pages.");
-                    return;
+                    modelId = "fairy_st";
+                    m = getEngineById(modelId);
                 }
                 if (m.requiresSimd && !isWasmSimdSupported()) {
                     failLoad("This Fairy-Stockfish build requires WebAssembly SIMD, which is unavailable in this browser.");
@@ -5110,7 +5123,7 @@
                         }
                         const fetchRemoteJs = () => {
                             if (!m.jsUrl && !hasLocalSrv) {
-                                failLoad("Fairy-Stockfish ST requires a single-threaded build (largeboards=no). Import its .js and .wasm via Load File or configure Shared Folder URL (e.g. http://127.0.0.1:8787/local-engines).");
+                                failLoad("Fairy-Stockfish ST needs a local single-threaded .js + .wasm build (use Load File or Shared Folder URL; this page blocks threaded WASM).");
                                 return;
                             }
                             updateProgressUI(10, "Downloading JS Runner", "Starting transfer...");
@@ -5168,7 +5181,7 @@
                         if (isStale()) return;
                         const fetchRemoteWasm = () => {
                             if (!m.wasmUrl && !hasLocalSrv) {
-                                failLoad("Fairy-Stockfish ST requires a single-threaded .wasm file. Import it via Load File or configure Shared Folder URL.");
+                                failLoad("Fairy-Stockfish ST needs a local single-threaded .wasm file (use Load File or Shared Folder URL).");
                                 return;
                             }
                             updateProgressUI(15, "Downloading WASM Neural Weights", "Connecting...");
@@ -5258,7 +5271,8 @@
             invalidateStorageCache();
             state._cacheSaveWarning = "";
             state._rtCacheSaveWarning = "";
-            const m = getEngineById(settings.localModelId);
+            const uiSelId = state.shadow?.getElementById?.("localModelSel")?.value || resolveContextModelId();
+            const m = getEngineById(uiSelId);
             const force = !isLichessLobby();
             setEngineStatus("loading", "Clearing cache...");
             openCache((dbErr, db) => {
@@ -5290,7 +5304,8 @@
             invalidateStorageCache();
             state._cacheSaveWarning = "";
             state._rtCacheSaveWarning = "";
-            const m = getEngineById(settings.localModelId);
+            const uiSelId = state.shadow?.getElementById?.("localModelSel")?.value || resolveContextModelId();
+            const m = getEngineById(uiSelId);
             openCache((dbErr, db) => {
                 if (!db) { setEngineStatus("not_installed", ""); updateUI(); return; }
                 const finishUninstall = () => {

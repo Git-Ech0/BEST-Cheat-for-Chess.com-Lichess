@@ -1,7 +1,7 @@
-const { getEngineById } = require("../engines/registry.js");
+const { LOCAL_ENGINES, getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
 const { hexToRgb, rgbToHex, hslToRgb } = require("../core/colors.js");
-const { isIosDevice, isPuzzlePage, isSupportedScriptPage, isHumanModeActive } = require("../core/config.js");
+const { isIosDevice, isPuzzlePage, isSupportedScriptPage, isHumanModeActive, getActiveGame, detectActiveVariant, isWasmThreadsSupported, isWasmSimdSupported } = require("../core/config.js");
 const { lsGet, getSiteKey, SITE_UI_DEFAULTS, saveSetting } = require("../core/storage.js");
 const { Visuals } = require("../visuals/visual-manager.js");
 const { getEffectiveLocalModelId } = require("../engines/engine-core.js");
@@ -393,8 +393,26 @@ function syncLocalSettingsInputs() {
 
 function updateLocalSettingsUI(opts = {}) {
     if (!state.shadow) return;
-    const effModelId = getEffectiveLocalModelId();
-    const isCspFallback = effModelId !== (settings.localModelId || "sf19_lite");
+    const isFairyVar = !isPuzzlePage() && Boolean(detectActiveVariant(getActiveGame()).requiresFairy);
+    const allowThreads = isWasmThreadsSupported() && isWasmSimdSupported();
+    const allowedModels = isFairyVar
+        ? LOCAL_ENGINES.filter(e => e.isFairy && (!e.requiresIsolation || allowThreads))
+        : LOCAL_ENGINES.filter(e => !e.isFairy);
+    const selEl = state.shadow.getElementById("localModelSel");
+    const filterKey = isFairyVar ? (allowThreads ? "fairy_iso" : "fairy_st") : "standard";
+    const rawEffId = getEffectiveLocalModelId();
+    const uiModelId = allowedModels.some(e => e.id === rawEffId)
+        ? rawEffId
+        : (allowedModels[0]?.id || rawEffId);
+    if (selEl) {
+        if (selEl.dataset?.modelFilter !== filterKey) {
+            selEl.innerHTML = allowedModels.map(e => `<option value="${e.id}">${e.label}</option>`).join("");
+            if (selEl.dataset) selEl.dataset.modelFilter = filterKey;
+        }
+        if (selEl.value !== uiModelId) selEl.value = uiModelId;
+    }
+    const effModelId = uiModelId;
+    const isCspFallback = !isFairyVar && effModelId !== (settings.localModelId || "sf19_lite");
     const m = getEngineById(effModelId);
 
     const badgeEl       = state.shadow.getElementById("activeModelBadge");

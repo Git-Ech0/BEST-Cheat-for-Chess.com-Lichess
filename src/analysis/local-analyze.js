@@ -63,6 +63,14 @@ function analyzeLocal(fen, depth) {
     if (!state.localEngine || state.engineStatus !== "ready") {
         sfDbg("LOCAL_NOT_READY", { hasEngine: Boolean(state.localEngine), status: state.engineStatus, loading: state.engineLoadingInProgress, standby: Boolean(state._lobbyStandby) });
         if (isIosDevice() && !state.engineLoadingInProgress && state.engineStatus !== "loading") {
+            // Standard Cloud APIs do not understand Fairy variants — prompt to launch Fairy-Stockfish instead.
+            if (activeVar.requiresFairy) {
+                state.isThinking = false;
+                state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Variant", activeVar.key);
+                state.lastLiveResult = formatLiveResult("!", { text: "Needs Fairy-Stockfish", color: "#d29922" }, "", `Open Local Engines to launch Fairy-Stockfish for ${activeVar.key}.`);
+                updateUI();
+                return;
+            }
             // Avoid stalling forever on iOS when Local mode is paused or unloaded — fall back to Cloud automatically.
             require("./cloud-apis.js").analyzeCloud(fen, Math.min(18, depth), false);
             return;
@@ -89,7 +97,8 @@ function analyzeLocal(fen, depth) {
             state.graderQueue.unshift(yieldedFen);
         }
     }
-    const m = getEngineById(getEffectiveLocalModelId());
+    const effLocalId = state._loadedModelId || getEffectiveLocalModelId();
+    const m = getEngineById(effLocalId);
     if (activeVar.requiresFairy && !m.isFairy) {
         state.isThinking = false;
         state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Variant", activeVar.key);

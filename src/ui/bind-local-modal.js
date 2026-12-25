@@ -104,7 +104,8 @@ function bindLocalModal(shadow) {
     const inpImpFile = shadow.getElementById("inpLocalImportFile");
     if (btnExpFile) {
         btnExpFile.onclick = () => {
-            const m = getEngineById(settings.localModelId || "sf19_lite");
+            const activeSelId = shadow.getElementById("localModelSel")?.value || settings.localModelId || "sf19_lite";
+            const m = getEngineById(activeSelId);
             const isOnnx = m.format === "onnx";
             const key = isOnnx ? (m.cacheKey + "_onnx") : (m.format === "wasm" ? (m.cacheKey + "_wasm") : m.cacheKey);
             const fname = isOnnx ? `${m.cacheKey}.onnx` : (m.format === "wasm" ? `${m.cacheKey}.wasm` : `${m.cacheKey}.js`);
@@ -130,7 +131,8 @@ function bindLocalModal(shadow) {
             const file = e.target.files?.[0];
             e.target.value = "";
             if (!file) return;
-            const m = getEngineById(settings.localModelId || "sf19_lite");
+            const activeSelId = shadow.getElementById("localModelSel")?.value || settings.localModelId || "sf19_lite";
+            const m = getEngineById(activeSelId);
             const buf = await file.arrayBuffer();
             const bytes = new Uint8Array(buf);
             const fname = String(file.name || "").toLowerCase();

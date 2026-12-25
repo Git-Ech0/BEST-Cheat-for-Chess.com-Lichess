@@ -3018,3 +3018,106 @@ test("iOS Safari Maia-3 persistence: writeCache reports quota errors, retries st
   const cacheSrc = fs.readFileSync(path.join(REPO_ROOT, "src/engines/cache-download.js"), "utf8");
   assert.match(cacheSrc, /else if \(errored\)/);
 });
+
+test("Fairy variant pages restrict models to Fairy-Stockfish (ST only when non-isolated), hide non-applicable settings, and regular games hide Fairy models", () => {
+  const renderHtml = (sb) => sb.reg.require("ui/templates/panel-html.js").buildPanelHtml({
+    STOCKFISH_ICON: "<svg></svg>",
+    initLayout: "double",
+    savedW: "560px",
+    savedH: "auto",
+    initSize: { w: "560px", h: "auto", minW: 500 },
+    reportGeom: { x: "auto", y: 64, w: "276px", h: "auto", minW: 240, minH: 180, right: 340 },
+    isMini: false
+  });
+  const extractModelOpts = (html) => {
+    const m = html.match(/<select id="localModelSel"[^>]*>([\s\S]*?)<\/select>/);
+    return m ? Array.from(m[1].matchAll(/value="([^"]+)"/g)).map((x) => x[1]) : [];
+  };
+
+  // 1) Regular Chess.com game page excludes Fairy-Stockfish models
+  {
+    const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/game/live/12345" });
+    const html = renderHtml(sb);
+    const opts = extractModelOpts(html);
+    assert.ok(html.includes('data-mode="game"'));
+    assert.ok(opts.includes("sf19_lite") && opts.includes("maia3_5m"));
+    assert.ok(!opts.includes("fairy_st") && !opts.includes("fairy_mt"));
+  }
+
+  // 2) Chess.com /variants/crazyhouse (non-isolated) exposes ONLY fairy_st and sets data-mode="variant"
+  {
+    const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/variants/crazyhouse/game/123" });
+    const html = renderHtml(sb);
+    const opts = extractModelOpts(html);
+    assert.ok(html.includes('data-mode="variant"'));
+    assert.deepEqual(opts, ["fairy_st"]);
+    assert.ok(html.includes('id="wrapGameEngineExtras"') && html.includes('class="game-only-ctrl standard-only-ctrl" id="wrapGameEngineExtras"'));
+    assert.ok(html.includes('class="vis-card standard-only-ctrl" id="sectTacticalOverlays"'));
+    assert.ok(html.includes('class="mod-divider standard-only-ctrl"'));
+  }
+
+  // 3) Isolated variant page exposes both fairy_st and fairy_mt (no standard models)
+  {
+    const sb = createTestSandbox({ hostname: "lichess.org", pathname: "/abc12345" });
+    sb.ctx.crossOriginIsolated = true;
+    sb.ctx.SharedArrayBuffer = function SharedArrayBuffer() {};
+    sb.ctx.Atomics = {};
+    sb.ctx.WebAssembly = { validate: () => true };
+    const scriptEl = sb.makeEl("SCRIPT");
+    scriptEl.id = "page-init-data";
+    scriptEl.textContent = JSON.stringify({ data: { game: { variant: { key: "crazyhouse" } } } });
+    const roundEl = sb.makeEl("MAIN");
+    const origGetById = sb.document.getElementById;
+    const origQS = sb.document.querySelector;
+    sb.document.getElementById = (id) => (id === "page-init-data" ? scriptEl : origGetById(id));
+    sb.document.querySelector = (sel) => (String(sel).includes("main.round") ? roundEl : origQS(sel));
+    try {
+      const html = renderHtml(sb);
+      const opts = extractModelOpts(html);
+      assert.ok(html.includes('data-mode="variant"'));
+      assert.deepEqual(opts, ["fairy_st", "fairy_mt"]);
+    } finally {
+      sb.document.getElementById = origGetById;
+      sb.document.querySelector = origQS;
+    }
+  }
+
+  // 4) Running fairy_st worker works even when settings.localModelId is sf19_lite,
+  //    getActiveModelTitle reports Fairy-Stockfish ST, and iOS never falls back to Cloud on variants
+  {
+    const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/variants/crazyhouse/game/123" });
+    const prevNav = sb.ctx.navigator;
+    sb.ctx.navigator = { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1", maxTouchPoints: 5 };
+    const { state, settings } = sb.reg.require("core/state.js");
+    const { analyzeLocal } = sb.reg.require("analysis/local-analyze.js");
+    const { getActiveModelTitle } = sb.reg.require("analysis/dispatch.js");
+    const cloud = sb.reg.require("analysis/cloud-apis.js");
+    let cloudCalls = 0;
+    const origCloud = cloud.analyzeCloud;
+    cloud.analyzeCloud = () => { cloudCalls++; };
+    try {
+      settings.engineMode = "cloud";
+      settings.localModelId = "sf19_lite";
+      assert.equal(getActiveModelTitle(), "Fairy-Stockfish ST");
+
+      // Unloaded variant on iOS must NOT hit standard Cloud APIs
+      state.localEngine = null;
+      state.engineStatus = "not_installed";
+      state.engineLoadingInProgress = false;
+      analyzeLocal("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR[] w KQkq - 0 1", 12);
+      assert.equal(cloudCalls, 0);
+      assert.match(state.lastLiveResult, /Needs Fairy-Stockfish/);
+
+      // Loaded fairy_st worker must be accepted even if settings.localModelId is sf19_lite
+      const sent = [];
+      state.localEngine = { postMessage: (m) => sent.push(m) };
+      state._loadedModelId = "fairy_st";
+      state.engineStatus = "ready";
+      analyzeLocal("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR[] w KQkq - 0 1", 10);
+      assert.ok(sent.some((c) => String(c).startsWith("go ")), "ready fairy_st worker must receive go command");
+    } finally {
+      cloud.analyzeCloud = origCloud;
+      sb.ctx.navigator = prevNav;
+    }
+  }
+});

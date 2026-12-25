@@ -1,6 +1,6 @@
 const { LOCAL_ENGINES } = require("../../engines/registry");
 const { state, settings } = require("../../core/state");
-const { getScriptVersion, isPuzzlePage, isMultiplayerPuzzlePage, isLichessTrainingPage } = require("../../core/config");
+const { getScriptVersion, isPuzzlePage, isMultiplayerPuzzlePage, isLichessTrainingPage, getActiveGame, detectActiveVariant, isWasmThreadsSupported, isWasmSimdSupported } = require("../../core/config");
 const { STREAMER_COUNTRIES } = require("../../features/cosmetics-streamer");
 const { MUSIC_ICONS } = require("../../features/music-player");
 const { t, tt, escapeHtml } = require("../../i18n/index");
@@ -35,9 +35,19 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
     const style = renderStyles({ settings, savedW, savedH, initSize, reportGeom });
     const folded = (k) => Boolean(settings.collapsedSubpanels?.[k]);
     const foldBtn = (k, show) => `<button type="button" class="sub-fold-btn" data-fold="${k}" data-i18n-title="toggleSubpanel" aria-expanded="${folded(k) ? "false" : "true"}" title="${escapeHtml(tt("toggleSubpanel") || "Collapse / expand options")}" style="display:${show ? "inline-flex" : "none"};">▾</button>`;
+    const isPzInit = isPuzzlePage();
+    const isFairyInit = !isPzInit && Boolean(detectActiveVariant(getActiveGame()).requiresFairy);
+    const initMode = isPzInit ? "puzzle" : (isFairyInit ? "variant" : "game");
+    const allowThreadsInit = isWasmThreadsSupported() && isWasmSimdSupported();
+    const initModels = isFairyInit
+        ? LOCAL_ENGINES.filter(e => e.isFairy && (!e.requiresIsolation || allowThreadsInit))
+        : LOCAL_ENGINES.filter(e => !e.isFairy);
+    const initSelModel = initModels.some(e => e.id === (settings.localModelId || "sf19_lite"))
+        ? (settings.localModelId || "sf19_lite")
+        : (initModels[0]?.id || "sf19_lite");
     return `
 <style>${style}</style>
-<div id="enginePanel" data-design="${settings.uiDesign === "new" ? "new" : "old"}" data-layout="${initLayout}" data-compact="${settings.compactMode ? "true" : "false"}" data-tab="${state.activeMainTab || "engine"}" data-mode="${isPuzzlePage() ? "puzzle" : "game"}" class="${isMini ? "minified" : ""}${(!state.uiVisible && settings.streamerHideTargets?.panel !== false) ? " ui-hidden" : ""}">
+<div id="enginePanel" data-design="${settings.uiDesign === "new" ? "new" : "old"}" data-layout="${initLayout}" data-compact="${settings.compactMode ? "true" : "false"}" data-tab="${state.activeMainTab || "engine"}" data-mode="${initMode}" class="${isMini ? "minified" : ""}${(!state.uiVisible && settings.streamerHideTargets?.panel !== false) ? " ui-hidden" : ""}">
     <div id="miniHud" data-i18n-title="miniHud" title="Drag to move · Click to expand">
         <span id="hudIcon">${STOCKFISH_ICON}</span>
         <span id="hudScore" class="score-pill">0.0</span>
@@ -111,8 +121,8 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
             </div>
         </div>
         <div id="sessionMiniBar" class="game-only-ctrl" style="display:flex; align-items:center; justify-content:space-between; gap:6px; height:24px; min-height:24px; padding:0 9px; border-radius:6px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b); font-size:11px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; white-space:nowrap; overflow:hidden; flex-shrink:0;"><span data-i18n="sessionLbl" style="color:var(--bot-t-sec); font-weight:600;">Session:</span> <span><b>0W</b> - <b>0L</b> <span style="color:#8b949e; font-weight:700;">(+0)</span></span></div>
-        <div id="gradeBanner" data-i18n-title="gradeBanner" title="Click to open Report panel" style="display:none; align-items:center; justify-content:space-between; gap:6px; height:34px; min-height:34px; max-height:34px; padding:0 10px; border-radius:8px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); font-size:11.5px; cursor:pointer; user-select:none; overflow:hidden; white-space:nowrap; flex-shrink:0; box-sizing:border-box;"></div>
-        <div id="explainerBar" class="game-only-ctrl explainer-bar" data-open="false" style="display:none;">
+        <div id="gradeBanner" class="standard-only-ctrl" data-i18n-title="gradeBanner" title="Click to open Report panel" style="display:none; align-items:center; justify-content:space-between; gap:6px; height:34px; min-height:34px; max-height:34px; padding:0 10px; border-radius:8px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); font-size:11.5px; cursor:pointer; user-select:none; overflow:hidden; white-space:nowrap; flex-shrink:0; box-sizing:border-box;"></div>
+        <div id="explainerBar" class="game-only-ctrl standard-only-ctrl explainer-bar" data-open="false" style="display:none;">
             <div id="explainerHead" class="exp-head" role="button" tabindex="0" aria-expanded="false">
                 <span id="explainerIcon" class="exp-icon">i</span>
                 <span id="explainerHeadline" class="exp-headline" data-i18n="expWait">Play or analyze a position to see why.</span>
@@ -139,12 +149,12 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
         <div class="panel-col col-engine">
         <!-- Engine & Analysis Section -->
         <div class="sect" style="border-top:none; padding-top:0;">
-            <div class="sect-title game-only-ctrl" data-i18n="engineMode">Engine Mode</div>
-            <div class="seg-control game-only-ctrl" data-i18n-title="mode">
+            <div class="sect-title game-only-ctrl standard-only-ctrl" data-i18n="engineMode">Engine Mode</div>
+            <div class="seg-control game-only-ctrl standard-only-ctrl" data-i18n-title="mode">
                 <button id="segCloud" class="seg-btn ${settings.engineMode!=='local'?'active':''}" data-i18n="cloud">Cloud</button>
                 <button id="segLocal" class="seg-btn ${settings.engineMode==='local'?'active':''}" data-i18n="local">Local</button>
             </div>
-            <label class="switch-row game-only-ctrl" id="rowAutoFallback" style="display:${settings.engineMode !== "local" ? "flex" : "none"};" data-i18n-title="autoSwitch">
+            <label class="switch-row game-only-ctrl standard-only-ctrl" id="rowAutoFallback" style="display:${settings.engineMode !== "local" ? "flex" : "none"};" data-i18n-title="autoSwitch">
                 <span data-i18n="autoSwitch">Auto-Switch</span>
                 <input type="checkbox" id="chkAutoFallback" ${settings.autoFallback ? "checked" : ""}>
                 <span class="switch-pill"></span>
@@ -155,7 +165,7 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 <span class="switch-pill"></span>
             </label>
 
-            <div class="game-only-ctrl" id="wrapGameEngineExtras" style="display:flex; flex-direction:column; gap:var(--bot-gap, 7px);">
+            <div class="game-only-ctrl standard-only-ctrl" id="wrapGameEngineExtras" style="display:flex; flex-direction:column; gap:var(--bot-gap, 7px);">
             <div class="row" id="rowFocus" data-i18n-title="focus">
                 <label class="switch-lbl-wrap">${foldBtn("focus", settings.engineFocus === "custom")}<span id="lblFocusTitle" data-i18n="engineFocus">Engine Focus</span></label>
                 <select id="selFocus" style="width:146px; font-size:11.5px;">
@@ -279,7 +289,7 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
             </label>
             </div>
 
-            <div class="switch-row switch-row-foldable game-only-ctrl" id="rowGrade" data-i18n-title="grade">
+            <div class="switch-row switch-row-foldable game-only-ctrl standard-only-ctrl" id="rowGrade" data-i18n-title="grade">
                 ${foldBtn("grading", settings.moveGrading)}
                 <label class="switch-row-lbl" for="chkGrade">
                     <span data-i18n="moveGrading">Move Grading</span>
@@ -287,7 +297,7 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     <span class="switch-pill"></span>
                 </label>
             </div>
-            <div id="rowGradeOpts" class="sub-panel-card game-only-ctrl" style="display:${(settings.moveGrading && !folded("grading")) ? "flex" : "none"};">
+            <div id="rowGradeOpts" class="sub-panel-card game-only-ctrl standard-only-ctrl" style="display:${(settings.moveGrading && !folded("grading")) ? "flex" : "none"};">
                 <div class="row" id="rowGradeDepth" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeDepth">
                     <label style="color:var(--bot-t-sec); font-size:11.5px;"><span data-i18n="gradingDepth">Grading Depth</span> <span style="font-size:10.5px;">(10–20)</span></label>
                     <input type="number" id="inpGradeDepth" min="10" max="20" value="${settings.gradeDepth || 15}">
@@ -325,7 +335,7 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 <input type="checkbox" id="chkEvalBar" ${settings.showEvalBar ? "checked" : ""}>
                 <span class="switch-pill"></span>
             </label>
-            <label class="switch-row game-only-ctrl" id="rowMoveExplainer" data-i18n-title="moveExplainer">
+            <label class="switch-row game-only-ctrl standard-only-ctrl" id="rowMoveExplainer" data-i18n-title="moveExplainer">
                 <span data-i18n="moveExplainer">Move Explainer</span>
                 <input type="checkbox" id="chkMoveExplainer" ${settings.showMoveExplainer ? "checked" : ""}>
                 <span class="switch-pill"></span>
@@ -510,7 +520,7 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 </div>
             </div>
 
-            <div class="mod-divider">
+            <div class="mod-divider standard-only-ctrl">
                 <div class="sect-title" data-i18n="sectHumanTiming">Humanization &amp; Timing</div>
                 <div id="rowHumanSubWrap" class="human-sub-wrap game-only-ctrl" style="display:flex;">
                     <div class="switch-row switch-row-foldable" data-i18n-title="humanMode">
@@ -656,18 +666,18 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                         </div>
                     </div>
                 </div>
-                <label class="switch-row" id="rowAutoAbort" data-i18n-title="autoAbortLowGames">
+                <label class="switch-row standard-only-ctrl" id="rowAutoAbort" data-i18n-title="autoAbortLowGames">
                     <span data-i18n="autoAbortLbl">Auto-Abort Low-Game Accts</span>
                     <input type="checkbox" id="chkAutoAbort" ${settings.autoAbortLowGames ? "checked" : ""}>
                     <span class="switch-pill"></span>
                 </label>
-                <div class="sub-card-nested" id="rowAutoAbortGames" style="display:${settings.autoAbortLowGames ? "flex" : "none"};">
+                <div class="sub-card-nested standard-only-ctrl" id="rowAutoAbortGames" style="display:${settings.autoAbortLowGames ? "flex" : "none"};">
                     <div class="row">
                         <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="minGamesLbl">Min Games Threshold</label>
                         <input type="number" id="inpAutoAbortMinGames" style="width:56px;" min="1" max="5000" step="10" value="${settings.autoAbortMinGames ?? 150}">
                     </div>
                 </div>
-                <label class="switch-row" id="rowAutoDraw" data-i18n-title="autoDrawEnabled">
+                <label class="switch-row standard-only-ctrl" id="rowAutoDraw" data-i18n-title="autoDrawEnabled">
                     <span data-i18n="autoDrawLbl">Auto-Draw (Unwinnable)</span>
                     <input type="checkbox" id="chkAutoDraw" ${settings.autoDrawEnabled ? "checked" : ""}>
                     <span class="switch-pill"></span>
@@ -1348,19 +1358,19 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                         <option value="rank" data-i18n="mbModeRank" ${settings.multiBestBadgeMode==="rank"?"selected":""}># Only</option>
                     </select>
                 </div>
-                <label class="switch-row" data-i18n-title="hoverGhostBoard" title="Hover over an engine arrow to show semi-transparent ghost pieces 1–3 moves ahead.">
+                <label class="switch-row standard-only-ctrl" data-i18n-title="hoverGhostBoard" title="Hover over an engine arrow to show semi-transparent ghost pieces 1–3 moves ahead.">
                     <span data-i18n="hoverGhostBoard">Hover Ghost Board</span>
                     <input type="checkbox" id="chkGhostBoard" ${settings.showGhostBoard ? "checked" : ""}>
                     <span class="switch-pill"></span>
                 </label>
-                <div class="row" id="rowGhostPlies" style="display:${settings.showGhostBoard ? "flex" : "none"};">
+                <div class="row standard-only-ctrl" id="rowGhostPlies" style="display:${settings.showGhostBoard ? "flex" : "none"};">
                     <label data-i18n="ghostLookahead">Ghost Lookahead</label>
                     <div class="slider-group">
                         <input type="range" id="inpGhostPlies" min="2" max="6" step="1" value="${settings.ghostBoardPlies ?? 4}">
                         <span id="lblGhostPlies" style="width:46px; text-align:right; font-family:monospace;">${((settings.ghostBoardPlies ?? 4) / 2).toFixed(1)} ${t("mvShort")}</span>
                     </div>
                 </div>
-                <div class="row" id="rowGhostOpacity" style="display:${settings.showGhostBoard ? "flex" : "none"};">
+                <div class="row standard-only-ctrl" id="rowGhostOpacity" style="display:${settings.showGhostBoard ? "flex" : "none"};">
                     <label data-i18n="ghostOpacity">Ghost Opacity</label>
                     <div class="slider-group">
                         <input type="range" id="inpGhostOpacity" min="0.25" max="0.9" step="0.05" value="${settings.ghostBoardOpacity ?? 0.65}">
@@ -1445,7 +1455,7 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
             </div>
 
             <div class="modal-col">
-            <div class="vis-card" id="sectTacticalOverlays">
+            <div class="vis-card standard-only-ctrl" id="sectTacticalOverlays">
                 <div class="vis-card-title"><span data-i18n="tacticalOverlays">Tactical Overlays</span></div>
                 <div class="row" data-i18n-title="defSide">
                     <label data-i18n="defenseSide">Highlight Side</label>
@@ -1735,7 +1745,7 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     <span id="activeModelBadge" class="status-badge uninstalled">Ready</span>
                 </div>
                 <select id="localModelSel" style="width:100%; height:34px; font-size:12px; font-weight:600; padding:4px 8px; border-radius:6px;">
-                    ${LOCAL_ENGINES.map(e => `<option value="${e.id}"${(settings.localModelId||"sf19_lite")===e.id?" selected":""}>${e.label}</option>`).join("")}
+                    ${initModels.map(e => `<option value="${e.id}"${initSelModel===e.id?" selected":""}>${e.label}</option>`).join("")}
                 </select>
                 <div class="row" data-i18n-title="perfPreset" style="margin-top:6px;">
                     <label data-i18n="perfPreset">Performance Preset</label>

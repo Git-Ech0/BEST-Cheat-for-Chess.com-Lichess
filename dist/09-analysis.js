@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.2.0 — 09-analysis.js
+// BEST Cheat for Chess.com & Lichess v19.2.1 — 09-analysis.js
 // Humanization Gradient, Cloud APIs, Local Analysis, Move Explainer & Best-Move Dispatch
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -4391,6 +4391,14 @@
             if (!state.localEngine || state.engineStatus !== "ready") {
                 sfDbg("LOCAL_NOT_READY", { hasEngine: Boolean(state.localEngine), status: state.engineStatus, loading: state.engineLoadingInProgress, standby: Boolean(state._lobbyStandby) });
                 if (isIosDevice() && !state.engineLoadingInProgress && state.engineStatus !== "loading") {
+                    // Standard Cloud APIs do not understand Fairy variants — prompt to launch Fairy-Stockfish instead.
+                    if (activeVar.requiresFairy) {
+                        state.isThinking = false;
+                        state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Variant", activeVar.key);
+                        state.lastLiveResult = formatLiveResult("!", { text: "Needs Fairy-Stockfish", color: "#d29922" }, "", `Open Local Engines to launch Fairy-Stockfish for ${activeVar.key}.`);
+                        updateUI();
+                        return;
+                    }
                     // Avoid stalling forever on iOS when Local mode is paused or unloaded — fall back to Cloud automatically.
                     require("analysis/cloud-apis.js").analyzeCloud(fen, Math.min(18, depth), false);
                     return;
@@ -4417,7 +4425,8 @@
                     state.graderQueue.unshift(yieldedFen);
                 }
             }
-            const m = getEngineById(getEffectiveLocalModelId());
+            const effLocalId = state._loadedModelId || getEffectiveLocalModelId();
+            const m = getEngineById(effLocalId);
             if (activeVar.requiresFairy && !m.isFairy) {
                 state.isThinking = false;
                 state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Variant", activeVar.key);
@@ -5976,7 +5985,7 @@
     __BC.define("analysis/dispatch.js", function (module, exports, require) {
         const { LOCAL_ENGINES, getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, getActiveDepth, isAutoMoveOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, isVisibleDomEl, getActiveGame, isBoardFlipped, detectActiveVariant } = require("core/config.js");
+        const { sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, getActiveDepth, isAutoMoveOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, isVisibleDomEl, getActiveGame, isBoardFlipped, detectActiveVariant, isWasmThreadsSupported, isWasmSimdSupported } = require("core/config.js");
         const { _lichessSolStore } = require("hooks/lichess-puzzles.js");
         const { getRawBoardFEN, sanitizeFEN } = require("chess/board-fen.js");
         const { getClockTimesMs } = require("analysis/clocks.js");
@@ -6268,7 +6277,7 @@
             if (!isSilentOn()) updateUI();
             sfDbg("ANALYZE_START", { mode: settings.engineMode, model: getEffectiveLocalModelId(), depth, isRetry, fen: finalFEN });
 
-            if (settings.engineMode === "local") {
+            if (settings.engineMode === "local" || activeDispatchVar.requiresFairy) {
                 try { analyzeLocal(finalFEN, depth); }
                 catch (err) { sfDbg("ANALYZE_LOCAL_THROW", err?.message || String(err)); handleError("Local Analysis Error", err); }
             } else {
@@ -6365,9 +6374,16 @@
         }
 
         function getActiveModelTitle() {
-            if (settings.engineMode === "local") {
-                const m = LOCAL_ENGINES.find(e => e.id === getEffectiveLocalModelId());
-                return m ? m.label.replace(/\s*\(.*\)/, "").trim() : "Stockfish Local";
+            const activeVar = detectActiveVariant(getActiveGame());
+            if (settings.engineMode === "local" || activeVar.requiresFairy) {
+                const loaded = state._loadedModelId ? LOCAL_ENGINES.find(e => e.id === state._loadedModelId) : null;
+                if (loaded && (!activeVar.requiresFairy || loaded.isFairy)) {
+                    return loaded.label.replace(/\s*\(.*\)/, "").trim();
+                }
+                const m = activeVar.requiresFairy
+                    ? LOCAL_ENGINES.find(e => e.id === ((isWasmThreadsSupported() && isWasmSimdSupported()) ? "fairy_mt" : "fairy_st"))
+                    : LOCAL_ENGINES.find(e => e.id === getEffectiveLocalModelId());
+                return m ? m.label.replace(/\s*\(.*\)/, "").trim() : (activeVar.requiresFairy ? "Fairy-Stockfish" : "Stockfish Local");
             }
             if (state.lastCloudSource === "__book__" || state.lastCloudSource === "__trap__") {
                 return getCloudSourceLabel();

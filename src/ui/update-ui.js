@@ -1,7 +1,7 @@
 const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
 const { rgbToHex, hslToRgb } = require("../core/colors.js");
-const { isPuzzlePage, isLichessTrainingPage, getLichessTrainingRating, isPzStopRatingReached, isMultiplayerPuzzlePage, isMultiplayerMode, isAutoMoveOn, isSimMouseOn, isHumanModeActive, isSilentOn, getActiveGame } = require("../core/config.js");
+const { isPuzzlePage, isLichessTrainingPage, getLichessTrainingRating, isPzStopRatingReached, isMultiplayerPuzzlePage, isMultiplayerMode, isAutoMoveOn, isSimMouseOn, isHumanModeActive, isSilentOn, getActiveGame, detectActiveVariant } = require("../core/config.js");
 const { saveSetting } = require("../core/storage.js");
 const { getRawBoardFEN, sanitizeFEN } = require("../chess/board-fen.js");
 const { readRawClocks, fmtClockMs } = require("../analysis/clocks.js");
@@ -351,9 +351,11 @@ function syncAllUI() {
 function updateUI() {
     if (!state.ui?.panel) return;
     const isPz = isPuzzlePage();
-    const nextModeAttr = isPz ? "puzzle" : "game";
+    const isFairyVar = !isPz && Boolean(detectActiveVariant(getActiveGame()).requiresFairy);
+    const nextModeAttr = isPz ? "puzzle" : (isFairyVar ? "variant" : "game");
     if (state.ui.panel.dataset.mode !== nextModeAttr) {
         state.ui.panel.dataset.mode = nextModeAttr;
+        updateLocalSettingsUI();
         if (!state.ui.panel.classList.contains("minified") && !state._panelResizeActive) {
             if (typeof state._restorePanelDimensions === "function") state._restorePanelDimensions();
             else applyMenuPosition();
@@ -443,7 +445,7 @@ function updateUI() {
         }
         syncFoldBtn("scramble", Boolean(settings.scrambleMode));
         setDisp(state.ui.rowScrambleOpts, (settings.scrambleMode && !isFolded("scramble")) ? "flex" : "none");
-        setDisp(state.ui.rowDelayWindow, !settings.humanMode ? "flex" : "none");
+        setDisp(state.ui.rowDelayWindow, (isFairyVar || !settings.humanMode) ? "flex" : "none");
         if (state.ui.rowFocus) {
             const titleEl = state.shadow?.getElementById("lblFocusTitle");
             const wantTitle = isMaiaLocal ? t("humanFocus") : t("engineFocus");
@@ -641,7 +643,7 @@ function updateUI() {
             state.ui.liveOutput.innerHTML = displayLiveHtml;
         }
         if (state.ui.gradeBanner) {
-            if (!isPz && settings.moveGrading && !silentNow && !isOverlayHidden("grades")) {
+            if (!isPz && !isFairyVar && settings.moveGrading && !silentNow && !isOverlayHidden("grades")) {
                 const bannerSig = `${settings.language}|${settings.gradeDisplay}|${settings.gradeEngine}|${state.gradeBreakdownOpen ? 1 : 0}|${state.graderLoading ? state.graderDownloadTxt : 0}|${state.lastUserGrade?.uci || ""}:${state.lastUserGrade?.meta?.code || ""}|${state.lastOppGrade?.uci || ""}:${state.lastOppGrade?.meta?.code || ""}|${state.lastGrade?.uci || ""}:${state.lastGrade?.meta?.code || ""}|${state.gradeTally?.w?.moves || 0}:${state.gradeTally?.b?.moves || 0}`;
                 if (state._lastBannerSig !== bannerSig) {
                     state._lastBannerSig = bannerSig;
@@ -681,7 +683,7 @@ function updateUI() {
             }
         }
         if (state.ui.explainerBar) {
-            const showExp = Boolean(!isPz && settings.showMoveExplainer && !silentNow && !isOverlayHidden("grades"));
+            const showExp = Boolean(!isPz && !isFairyVar && settings.showMoveExplainer && !silentNow && !isOverlayHidden("grades"));
             if (showExp) {
                 setDisp(state.ui.explainerBar, "flex");
                 const isOpen = Boolean(state.explainerOpen);
@@ -801,7 +803,7 @@ function updateUI() {
     }
     if (state.ui.tallyPanel && state.ui.gradeBreakdown) {
         const inWsReport = Boolean(settings.uiDesign === "new" && state.activeWsTab === "grading");
-        if (!isPz && (state.gradeBreakdownOpen || inWsReport) && (settings.moveGrading || inWsReport) && !isUiTargetHidden("tally") && !silentNow && !isOverlayHidden("grades")) {
+        if (!isPz && !isFairyVar && (state.gradeBreakdownOpen || inWsReport) && (settings.moveGrading || inWsReport) && !isUiTargetHidden("tally") && !silentNow && !isOverlayHidden("grades")) {
             const tallyData = state.gradeTally || resetGradeTally();
             const tallySig = `${settings.language}|${settings.gradeDisplay}|${tallyData.w.moves}:${tallyData.b.moves}|${state.lastUserGrade?.uci || ""}:${state.lastUserGrade?.meta?.code || ""}|${state.lastOppGrade?.uci || ""}:${state.lastOppGrade?.meta?.code || ""}|${getCustomGradeCount()}`;
             if (state._lastTallySig !== tallySig) {
