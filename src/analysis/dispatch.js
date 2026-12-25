@@ -1,6 +1,6 @@
 const { LOCAL_ENGINES, getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
-const { sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, getActiveDepth, isAutoMoveOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, isVisibleDomEl, getActiveGame, isBoardFlipped } = require("../core/config.js");
+const { sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, getActiveDepth, isAutoMoveOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, isVisibleDomEl, getActiveGame, isBoardFlipped, detectActiveVariant } = require("../core/config.js");
 const { _lichessSolStore } = require("../hooks/lichess-puzzles.js");
 const { getRawBoardFEN, sanitizeFEN } = require("../chess/board-fen.js");
 const { getClockTimesMs } = require("./clocks.js");
@@ -204,10 +204,11 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
 
     const fPartsDisp = finalFEN.split(" ");
     const sideDisp = fPartsDisp[1] || "w";
-    const plyDisp = ((parseInt(fPartsDisp[5], 10) || 1) - 1) * 2 + (sideDisp === "b" ? 1 : 0);
+    const plyDisp = ((parseInt(fPartsDisp[4]?.includes("+") ? fPartsDisp[6] : fPartsDisp[5], 10) || 1) - 1) * 2 + (sideDisp === "b" ? 1 : 0);
     const isWhiteMove1 = sideDisp === "w" && plyDisp === 0;
 
-    const trapHit = (isPz || (settings.openingBook && settings.forceOpening)) ? null : getTrapBookMove(finalFEN);
+    const activeDispatchVar = detectActiveVariant(getActiveGame());
+    const trapHit = (isPz || !activeDispatchVar.isStandard || (settings.openingBook && settings.forceOpening)) ? null : getTrapBookMove(finalFEN);
     if (trapHit) {
         state.isThinking = false;
         if (settings.engineMode !== "local") state.lastCloudSource = "__trap__";
@@ -236,7 +237,7 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
         return;
     }
 
-    if (!isPz && settings.openingBook) {
+    if (!isPz && activeDispatchVar.isStandard && settings.openingBook) {
         if (!OpeningBook.loaded) OpeningBook.ensureLoaded();
         if (settings.playerBookEnabled && !PlayerOpeningBook.moves && !PlayerOpeningBook.loading) PlayerOpeningBook.ensureLoaded();
         const bookHit = OpeningRepertoire.pickMove(finalFEN);

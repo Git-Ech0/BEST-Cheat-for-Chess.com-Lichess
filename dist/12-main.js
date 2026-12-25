@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.1.0 — 12-main.js
+// BEST Cheat for Chess.com & Lichess v19.2.0 — 12-main.js
 // Main Tick Loop, Input Capture, Live Presence & Bootstrap Entrypoint
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -13,12 +13,12 @@
     __BC.define("main/tick-loop.js", function (module, exports, require) {
         const { RT } = require("core/runtime.js");
         const { state, settings } = require("core/state.js");
-        const { CONFIG, sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, isMultiplayerPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, isEvalBarOn, unwrapBoardEl, isVisibleDomEl, getActiveGame, isBoardFlipped } = require("core/config.js");
+        const { CONFIG, sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, isMultiplayerPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, isEvalBarOn, unwrapBoardEl, isVisibleDomEl, getActiveGame, isBoardFlipped, detectActiveVariant } = require("core/config.js");
         const { _wsState } = require("hooks/ws-capture.js");
         const { getRawBoardFEN, sanitizeFEN, fenToBoard64, detectMoveBetweenFens } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
         const { _cgCache, getCgDomMoves, getCgPlayingColor, isCgGameOver } = require("chess/chessground-adapter.js");
-        const { readRawClocks, isValidStandardFen } = require("analysis/clocks.js");
+        const { readRawClocks, isValidVariantFen } = require("analysis/clocks.js");
         const { isUiTargetHidden, isOverlayHidden, applyStreamerMode, applyCosmetics, injectAdBlockStyles, removeAdsFromDom } = require("features/cosmetics-streamer.js");
         const { PieceMods, BoardMods, SoundMods } = require("features/studio-mods.js");
         const { GameHistory } = require("features/game-history.js");
@@ -96,7 +96,10 @@
             } else if (!state.board || !state.board.isConnected || !(unwrapBoardEl(state.board)?.game || state.board.game)) {
                 const customBoard = document.querySelector("chess-board#board-primary, wc-chess-board#board-primary, chess-board, wc-chess-board");
                 const rawCustom = unwrapBoardEl(customBoard);
-                state.board = (customBoard && (rawCustom?.game || customBoard.game)) ? customBoard : (document.querySelector(CONFIG.BOARD_SEL) || customBoard);
+                const varBoard = (!customBoard || !(rawCustom?.game || customBoard.game))
+                    ? document.querySelector("[data-board-layers].TheBoard-layers, .TheBoard-layers")
+                    : null;
+                state.board = (customBoard && (rawCustom?.game || customBoard.game)) ? customBoard : (varBoard || document.querySelector(CONFIG.BOARD_SEL) || customBoard);
             }
 
             const game = getActiveGame();
@@ -278,7 +281,7 @@
                 _cgCache._lastSyncAt = 0;
 
 
-                state.fenHistory = (initFen && isValidStandardFen(initFen)) ? [initFen] : [];
+                state.fenHistory = (initFen && isValidVariantFen(initFen, detectActiveVariant(game))) ? [initFen] : [];
                 state.uciHistory = [];
                 state.uciHistoryValid = true;
                 const initKey = (fenToBoard64(initFen)?.join("") || "") + "|w";
@@ -580,7 +583,7 @@
                         state._ccBoardRef = state.board;
 
                         const currParts = clean.split(" ");
-                        const currPly = ((parseInt(currParts[5], 10) || 1) - 1) * 2 + (currParts[1] === "b" ? 1 : 0);
+                        const currPly = ((parseInt(currParts[4]?.includes("+") ? currParts[6] : currParts[5], 10) || 1) - 1) * 2 + (currParts[1] === "b" ? 1 : 0);
                         const liveViewFlag = typeof game?.isViewingLive === "function" ? game.isViewingLive() : null;
                         const isNewCcGame = Boolean(
                             !state.lastSeenFEN ||
@@ -589,7 +592,7 @@
                             ccBoardSwapped ||
                             (isStartFen && foundIdx === -1 && state.ccTimeline.length > 1 && ccInfo.domBrowsing !== true) ||
                             (isStartFen && foundIdx === 0 && state.ccTimeline.length > 1 && domMoveCount === 0 && currPly <= 1 && ccInfo.domBrowsing !== true) ||
-                            (currPly <= 1 && state.ccTimeline.length > 3 && domMoveCount <= 1 && ccInfo.domBrowsing !== true)
+                            (!game?._isCcVarProxy && currPly <= 1 && state.ccTimeline.length > 3 && domMoveCount <= 1 && ccInfo.domBrowsing !== true)
                         );
 
                         if (isNewCcGame) {
@@ -629,7 +632,7 @@
                             const prevFen = state.lastSeenFEN;
                             const mvInfo = detectMoveBetweenFens(prevFen, clean);
                             const prevParts = prevFen.split(" ");
-                            const prevPly = ((parseInt(prevParts[5], 10) || 1) - 1) * 2 + (prevParts[1] === "b" ? 1 : 0);
+                            const prevPly = ((parseInt(prevParts[4]?.includes("+") ? prevParts[6] : prevParts[5], 10) || 1) - 1) * 2 + (prevParts[1] === "b" ? 1 : 0);
                             // A live threefold/twofold repetition matches an earlier board+turn in ccTimeline
                             // even though the game moved forward. Never treat it as history browsing or truncate history.
                             const isForwardLiveRepeat = Boolean(
@@ -652,7 +655,7 @@
                                 } else {
                                     state.isBrowsingHistory = (foundIdx < state.ccTimeline.length - 1);
                                 }
-                            } else if (currPly < prevPly) {
+                            } else if (!game?._isCcVarProxy && currPly < prevPly) {
                                 const fwdMv = detectMoveBetweenFens(clean, state.ccTimeline[0].fen);
                                 if (fwdMv.singleHalfMove && fwdMv.uci) {
                                     state.ccTimeline[0].prevFen = clean;
@@ -916,7 +919,9 @@
                             const boardKey = clean.split(" ")[0];
                             const matchesExpected = Boolean(hs.readyToDrop || hs.isUnconditional || (hs.expectedNextFens && hs.expectedNextFens.has(boardKey)));
                             let hoverLegal = false;
-                            try { hoverLegal = Boolean(new ChessMini(clean).moveUCI(hs.move)); } catch (_) {}
+                            if (detectActiveVariant(game).isStandard) {
+                                try { hoverLegal = Boolean(new ChessMini(clean).moveUCI(hs.move)); } catch (_) {}
+                            }
                             if (!hoverLegal) {
                                 cancelHoverMove({ smooth: true });
                             } else if (matchesExpected) {
@@ -1444,7 +1449,7 @@
                     } else if (ev.type === "mouseup" || ev.type === "touchend" || ev.type === "touchcancel") {
                         if (typeof state._activeDragEnd === "function") state._activeDragEnd(ev);
                     }
-                    if (ev.cancelable && ev.type !== "touchmove") ev.preventDefault();
+                    if (ev.cancelable) ev.preventDefault();
                     ev.stopImmediatePropagation();
                     return;
                 }
@@ -1661,6 +1666,7 @@
         const { installChessComPuzzleHooks } = require("puzzles/solution-reader.js");
         const { toggleAutoQueue } = require("automation/auto-queue.js");
         const { GameHistory } = require("features/game-history.js");
+        const { resetCachedDb } = require("engines/cache-download.js");
         const { scheduleEnforceBounds } = require("ui/update-ui.js");
         const { mainLoop } = require("main/tick-loop.js");
         const { installInputCapture } = require("main/input-capture.js");
@@ -1678,6 +1684,7 @@
             initLivePresence();
 
             window.addEventListener("resize", scheduleEnforceBounds);
+            window.addEventListener("orientationchange", scheduleEnforceBounds);
             window.visualViewport?.addEventListener("resize", scheduleEnforceBounds);
             scheduleEnforceBounds();
 
@@ -1685,6 +1692,19 @@
                 if (settings.saveGameHistory && state.activeGameRecord && state.activeGameRecord.moves?.length > 0) {
                     GameHistory.saveRecord(state.activeGameRecord);
                 }
+            });
+            window.addEventListener("pageshow", (ev) => {
+                state._siteMouseDown = false;
+                state._uiDragging = false;
+                state._panelResizeActive = false;
+                if (ev?.persisted) {
+                    // iOS Safari BFCache restores leave suspended IndexedDB handles dead without firing onclose.
+                    resetCachedDb();
+                    state._playMoveInFlight = 0;
+                    state._hoverDropScheduled = false;
+                    state._hoverDropScheduledAt = 0;
+                }
+                scheduleEnforceBounds();
             });
 
             loadSettings();
@@ -1721,7 +1741,12 @@
                         state._hoverDropScheduled = false;
                         state._hoverDropScheduledAt = 0;
                     }
-                    if (document.hidden) state._siteMouseDown = false;
+                    if (document.hidden) {
+                        state._siteMouseDown = false;
+                    } else {
+                        state._uiDragging = false;
+                        scheduleEnforceBounds();
+                    }
                     try { tickWorker.postMessage(Boolean(document.hidden)); } catch (_) {}
                     try { mainLoop(); } catch (_) {}
                 };

@@ -11,9 +11,70 @@ const { getScrambleConfig, isUserTurn } = require("../analysis/dispatch.js");
 const { dispatchCurvedMouseSteps, watchCgPromoChoice, watchCcPromoChoice, dismissStaleCcPromo, deselectBoardSelection, cancelHoverMove, completeHoverDrop, isStartPosFen, isPremoveBlockingTurn, hasActivePremove, clearPendingPremove, getActiveBoardEl, dispatchBoardHoverPress, dispatchBoardHoverMove, dispatchBoardHoverRelease, getSqClientPt } = require("./hover-premove.js");
 const cancelOppTurnPrecompute = (...args) => require("./precompute.js").cancelOppTurnPrecompute(...args);
 
+function playCcVarDomClickMove(uci, boardElOverride = null) {
+    const boardEl = boardElOverride || getActiveBoardEl();
+    if (!boardEl || !uci || uci.length < 4) return false;
+    const isDrop = /^[pnbrq]@[a-h][1-8]$/i.test(uci);
+    const toSq = isDrop ? uci.slice(2, 4).toLowerCase() : uci.slice(2, 4).toLowerCase();
+    const toPt = getSqClientPt(boardEl, toSq, "center");
+    if (!toPt) return false;
+    const clickAt = (target, pt) => {
+        if (!target || !pt) return;
+        RT.syntheticActive = true;
+        try {
+            const init0 = { ...SimCursor.makeMouseInit(pt.x, pt.y, 0, true), button: 0, buttons: 0 };
+            const init1 = { ...init0, buttons: 1 };
+            const pd = SimCursor.createPointerEvent("pointerdown", { ...init1, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 });
+            if (pd) target.dispatchEvent(pd);
+            const md = SimCursor.createMouseEvent("mousedown", init1);
+            if (md) target.dispatchEvent(md);
+            const pu = SimCursor.createPointerEvent("pointerup", { ...init0, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
+            if (pu) target.dispatchEvent(pu);
+            const mu = SimCursor.createMouseEvent("mouseup", init0);
+            if (mu) target.dispatchEvent(mu);
+            const ck = SimCursor.createMouseEvent("click", init0);
+            if (ck) target.dispatchEvent(ck);
+        } catch (_) {} finally {
+            RT.syntheticActive = false;
+        }
+    };
+    const hitSqTarget = (pt) => {
+        try {
+            const el = document.elementFromPoint?.(pt.x, pt.y);
+            if (el && (el === boardEl || boardEl.contains?.(el))) return el;
+        } catch (_) {}
+        return boardEl.querySelector?.(".TheBoard-squares") || boardEl;
+    };
+    let srcTarget = null;
+    let srcPt = null;
+    if (isDrop) {
+        const dropPiece = uci[0].toUpperCase();
+        const myCol = (state.playingAs === 2 || isBoardFlipped(boardEl)) ? "6" : "5";
+        srcTarget = boardEl.querySelector?.(`.TheBoard-pieces .piece[data-bank][data-piece="${dropPiece}"][data-color="${myCol}"]`) || null;
+        if (!srcTarget) return false;
+        const r = srcTarget.getBoundingClientRect?.();
+        srcPt = (r && r.width > 0 && r.height > 0) ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : toPt;
+    } else {
+        const fromSq = uci.slice(0, 2).toLowerCase();
+        srcPt = getSqClientPt(boardEl, fromSq, "center");
+        if (!srcPt) return false;
+        srcTarget = hitSqTarget(srcPt);
+    }
+    clickAt(srcTarget, srcPt);
+    setTimeout(() => {
+        if (isCgSite()) return;
+        clickAt(hitSqTarget(toPt), toPt);
+        if (!isDrop && uci.length > 4) watchCcPromoChoice(uci);
+    }, 28);
+    return true;
+}
+
 function playCcDomClickMove(uci) {
     const boardEl = getActiveBoardEl();
     if (!boardEl || !uci || uci.length < 4) return false;
+    if (boardEl.classList?.contains?.("TheBoard-layers") || /^[pnbrq]@[a-h][1-8]$/i.test(uci)) {
+        return playCcVarDomClickMove(uci, boardEl);
+    }
     const fromSq = uci.slice(0, 2), toSq = uci.slice(2, 4);
     const fromPt = getSqClientPt(boardEl, fromSq, "center");
     const toPt = getSqClientPt(boardEl, toSq, "center");
@@ -380,11 +441,12 @@ function playMove(move, isManual = false) {
     }
 
     if (isCgSite()) {
-        const legals = typeof game.getLegalMoves === "function" ? game.getLegalMoves() : [];
-        const hasPromoChoice = legals.some(m => m.from === from && m.to === to && m.promotion);
+        const isDropMove = /^[pnbrq]@[a-h][1-8]$/i.test(move);
+        const legals = isDropMove ? [] : (typeof game.getLegalMoves === "function" ? game.getLegalMoves() : []);
+        const hasPromoChoice = !isDropMove && legals.some(m => m.from === from && m.to === to && m.promotion);
         const promotion = hasPromoChoice ? (move.length > 4 ? move.substring(4, 5).toLowerCase() : "q") : "";
-        const uci = from + to + promotion;
-        const match = legals.find(m => m.from === from && m.to === to && (!promotion || String(m.promotion || "").toLowerCase() === promotion));
+        const uci = isDropMove ? (move[0].toUpperCase() + move.slice(1).toLowerCase()) : (from + to + promotion);
+        const match = isDropMove ? null : legals.find(m => m.from === from && m.to === to && (!promotion || String(m.promotion || "").toLowerCase() === promotion));
         if (legals.length && !match) {
             state.currentBestMove = null;
             state.lastSanitizedBoardFEN = "";
@@ -447,7 +509,7 @@ function playMove(move, isManual = false) {
         // Underpromotions must bypass Lichess DOM auto-queen by sending exact 5-char UCI over WS.
         const isUnderpromoCg = Boolean(promotion && promotion !== "q");
         const minRemMouseCg = isFullSendCg ? 400 : 2000;
-        if (!isUnderpromoCg && isSimMouseOn() && !isMobileDevice() && !document.hidden && myRemCg >= minRemMouseCg && !instantScrCg) {
+        if (!isDropMove && !isUnderpromoCg && isSimMouseOn() && !isMobileDevice() && !document.hidden && myRemCg >= minRemMouseCg && !instantScrCg) {
             const myCgFlightId = performance.now();
             state._playMoveInFlight = myCgFlightId;
             const started = playCgDomClickMove(uci, true, () => {
@@ -481,6 +543,15 @@ function playMove(move, isManual = false) {
         }
 
         sendViaWs();
+        return;
+    }
+    if (game._isCcVarProxy) {
+        Visuals.onMovePlayed();
+        state.currentBestMove = null;
+        state.pendingManualMove = false;
+        const ok = playCcVarDomClickMove(move, game.getBoardEl?.() || state.board);
+        if (!ok) state.lastSanitizedBoardFEN = "";
+        else if (preFen) state._ccMovePending = { uci: move, preFen, at: performance.now() };
         return;
     }
     if (typeof game.getLegalMoves === "function") {
@@ -654,6 +725,7 @@ function playMove(move, isManual = false) {
 
 Object.assign(exports, {
     playCgDomClickMove,
+    playCcVarDomClickMove,
     playCcDomClickMove,
     playMove
 });

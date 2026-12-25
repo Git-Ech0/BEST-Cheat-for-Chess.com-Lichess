@@ -1,10 +1,14 @@
 const { state, settings } = require("./state.js");
 const getCgInitData = (...args) => require("../chess/chessground-adapter.js").getCgInitData(...args);
 const getCgGameProxy = (...args) => require("../chess/chessground-adapter.js").getCgGameProxy(...args);
+const getCcVarBoardEl = (...args) => require("../chess/cc-variants-adapter.js").getCcVarBoardEl(...args);
+const getCcVarGameProxy = (...args) => require("../chess/cc-variants-adapter.js").getCcVarGameProxy(...args);
+const isCcVarBoardFlipped = (...args) => require("../chess/cc-variants-adapter.js").isCcVarBoardFlipped(...args);
+const detectCcVarDomVariant = (...args) => require("../chess/cc-variants-adapter.js").detectCcVarDomVariant(...args);
 
 // --- CONFIGURATION ---
 const CONFIG = {
-    BOARD_SEL: ".round__app__board cg-container, .round__app__board cg-board, .puzzle__board cg-container, .puzzle__board cg-board, .puz-board cg-container, .puz-board cg-board, .storm__board cg-container, .storm__board cg-board, .racer__board cg-container, .racer__board cg-board, cg-board, chess-board, wc-chess-board, #board, .board",
+    BOARD_SEL: ".round__app__board cg-container, .round__app__board cg-board, .puzzle__board cg-container, .puzzle__board cg-board, .puz-board cg-container, .puz-board cg-board, .storm__board cg-container, .storm__board cg-board, .racer__board cg-container, .racer__board cg-board, cg-board, chess-board, wc-chess-board, [data-board-layers].TheBoard-layers, .TheBoard-layers, #board, .board",
     LOOP_MS: 25,
 
     API: { MAX_DEPTH: 18, MAX_TIME: 2000 }
@@ -224,7 +228,7 @@ function isSupportedScriptPage() {
         return Boolean(document.querySelector(".round__app__board cg-board, main.round cg-board"));
     }
     if (p === "/" || /^\/(analysis|practice|endgames|drills|solo-chess|lessons|vision|classroom|explorer|home|stats|settings|messages|friends|clubs|watch|tv|news|articles|forum|events|courses|terms|members|play\/online\/(tournaments|watch)|puzzles\/(leaderboard|stats|history))(\/|$)/.test(p)) return false;
-    return /^\/(play|game|live|challenge)(\/|$)/.test(p) || Boolean(document.querySelector("chess-board, wc-chess-board"));
+    return /^\/(play|game|live|challenge|variants)(\/|$)/.test(p) || Boolean(document.querySelector("chess-board, wc-chess-board, [data-board-layers].TheBoard-layers, .TheBoard-layers"));
 }
 
 function getActiveDepth() { return isPuzzlePage() ? Math.max(18, parseInt(settings.pzDepth, 10) || 18) : settings.depth; }
@@ -261,7 +265,9 @@ function getActiveGame() {
     if (state.board?.isConnected && (cur?.game || state.board.game)) return cur?.game || state.board.game;
     const cb = document.querySelector("chess-board#board-primary, wc-chess-board#board-primary, chess-board, wc-chess-board");
     const rawCb = unwrapBoardEl(cb);
-    return rawCb?.game || cb?.game || null;
+    if (rawCb?.game || cb?.game) return rawCb?.game || cb?.game;
+    if (getCcVarBoardEl()) return getCcVarGameProxy();
+    return null;
 }
 
 
@@ -272,6 +278,9 @@ function isBoardFlipped(boardEl) {
     if (cgWrap?.classList?.contains("orientation-black")) return true;
     if (cgWrap?.classList?.contains("orientation-white")) return false;
     if (isCgSite()) return false;
+    if (b?.classList?.contains?.("TheBoard-layers") || b?.closest?.(".TheBoard-layers")) {
+        return isCcVarBoardFlipped(b.classList?.contains?.("TheBoard-layers") ? b : b.closest(".TheBoard-layers"));
+    }
     if (!b) return false;
     const g = getActiveGame();
     if (g?.getPlayingAs) {
@@ -288,6 +297,143 @@ function positionSquareEl(el, alg, boardEl) {
     const rank = parseInt(alg[1], 10) - 1;
     el.style.left = ((flipped ? (7 - file) : file) * 12.5) + "%";
     el.style.top = ((flipped ? rank : (7 - rank)) * 12.5) + "%";
+}
+
+const _VARIANT_INFO_MAP = {
+    chess:         { key: "chess",         uciVariant: "chess",         isChess960: false, isStandard: true,  requiresFairy: false },
+    standard:      { key: "chess",         uciVariant: "chess",         isChess960: false, isStandard: true,  requiresFairy: false },
+    fromposition:  { key: "chess",         uciVariant: "chess",         isChess960: false, isStandard: true,  requiresFairy: false },
+    chess960:      { key: "chess960",      uciVariant: "chess",         isChess960: true,  isStandard: false, requiresFairy: false },
+    fischerrandom: { key: "chess960",      uciVariant: "chess",         isChess960: true,  isStandard: false, requiresFairy: false },
+    crazyhouse:    { key: "crazyhouse",    uciVariant: "crazyhouse",    isChess960: false, isStandard: false, requiresFairy: true  },
+    antichess:     { key: "antichess",     uciVariant: "antichess",     isChess960: false, isStandard: false, requiresFairy: true  },
+    giveaway:      { key: "giveaway",      uciVariant: "giveaway",      isChess960: false, isStandard: false, requiresFairy: true  },
+    atomic:        { key: "atomic",        uciVariant: "atomic",        isChess960: false, isStandard: false, requiresFairy: true  },
+    horde:         { key: "horde",         uciVariant: "horde",         isChess960: false, isStandard: false, requiresFairy: true  },
+    kingofthehill: { key: "kingofthehill", uciVariant: "kingofthehill", isChess960: false, isStandard: false, requiresFairy: true  },
+    koth:          { key: "kingofthehill", uciVariant: "kingofthehill", isChess960: false, isStandard: false, requiresFairy: true  },
+    racingkings:   { key: "racingkings",   uciVariant: "racingkings",   isChess960: false, isStandard: false, requiresFairy: true  },
+    "3check":      { key: "3check",        uciVariant: "3check",        isChess960: false, isStandard: false, requiresFairy: true  },
+    threecheck:    { key: "3check",        uciVariant: "3check",        isChess960: false, isStandard: false, requiresFairy: true  },
+    "5check":      { key: "5check",        uciVariant: "5check",        isChess960: false, isStandard: false, requiresFairy: true  },
+    fivecheck:     { key: "5check",        uciVariant: "5check",        isChess960: false, isStandard: false, requiresFairy: true  },
+    seirawan:      { key: "seirawan",      uciVariant: "seirawan",      isChess960: false, isStandard: false, requiresFairy: true  },
+    schess:        { key: "seirawan",      uciVariant: "seirawan",      isChess960: false, isStandard: false, requiresFairy: true  },
+    extinction:    { key: "extinction",    uciVariant: "extinction",    isChess960: false, isStandard: false, requiresFairy: true  },
+    losers:        { key: "losers",        uciVariant: "losers",        isChess960: false, isStandard: false, requiresFairy: true  }
+};
+
+function normalizeVariantKey(raw) {
+    if (!raw || typeof raw !== "string") return { ..._VARIANT_INFO_MAP.chess };
+    const clean = raw.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (!clean) return { ..._VARIANT_INFO_MAP.chess };
+    if (_VARIANT_INFO_MAP[clean]) return { ..._VARIANT_INFO_MAP[clean] };
+    if (clean.includes("fischer") || clean.includes("chess960") || clean.includes("960")) return { ..._VARIANT_INFO_MAP.chess960 };
+    if (clean.includes("crazyhouse")) return { ..._VARIANT_INFO_MAP.crazyhouse };
+    if (clean.includes("antichess")) return { ..._VARIANT_INFO_MAP.antichess };
+    if (clean.includes("giveaway")) return { ..._VARIANT_INFO_MAP.giveaway };
+    if (clean.includes("atomic")) return { ..._VARIANT_INFO_MAP.atomic };
+    if (clean.includes("horde")) return { ..._VARIANT_INFO_MAP.horde };
+    if (clean.includes("kingofthehill") || clean.includes("koth")) return { ..._VARIANT_INFO_MAP.kingofthehill };
+    if (clean.includes("racingkings")) return { ..._VARIANT_INFO_MAP.racingkings };
+    if (clean.includes("threecheck") || clean.includes("3check")) return { ..._VARIANT_INFO_MAP["3check"] };
+    if (clean.includes("fivecheck") || clean.includes("5check")) return { ..._VARIANT_INFO_MAP["5check"] };
+    if (clean.includes("seirawan") || clean.includes("schess")) return { ..._VARIANT_INFO_MAP.seirawan };
+    if (clean.includes("extinction")) return { ..._VARIANT_INFO_MAP.extinction };
+    if (clean.includes("losers")) return { ..._VARIANT_INFO_MAP.losers };
+    return { ..._VARIANT_INFO_MAP.chess };
+}
+
+function detectActiveVariant(game = null) {
+    try {
+        const isLichessHost = typeof location !== "undefined" && String(location.hostname || "").includes("lichess.org");
+        if (isCgSite() || isLichessHost) {
+            const init = getCgInitData();
+            const initVar = init?.data?.game?.variant?.key;
+            if (initVar) return normalizeVariantKey(initVar);
+            if (typeof document !== "undefined") {
+                const domEl = document.querySelector?.(".game__meta .setup .variant-link, .game__meta__infos .variant-link, .variant-link");
+                const txt = domEl?.textContent?.trim();
+                if (txt) {
+                    const parsed = normalizeVariantKey(txt);
+                    if (!parsed.isStandard) return parsed;
+                }
+                if (document.querySelector?.(".pocket-top, .pocket-bottom, .pocket")) return normalizeVariantKey("crazyhouse");
+            }
+            return { ..._VARIANT_INFO_MAP.chess };
+        }
+        const g = game || (() => {
+            const cb = typeof document !== "undefined" ? document.querySelector?.("chess-board#board-primary, wc-chess-board#board-primary, chess-board, wc-chess-board") : null;
+            const rawCb = unwrapBoardEl(cb);
+            return rawCb?.game || cb?.game || null;
+        })();
+        const rawCandidates = [
+            g?.getVariant?.(),
+            g?.getOptions?.()?.variant,
+            g?.getOptions?.()?.gameType,
+            g?.options?.variant,
+            g?.getHeaders?.()?.Variant,
+            g?.headers?.Variant
+        ];
+        for (const c of rawCandidates) {
+            if (typeof c === "string" && c.trim()) {
+                const parsed = normalizeVariantKey(c);
+                if (!parsed.isStandard || /^standard|chess$/i.test(c.trim())) return parsed;
+            }
+        }
+        const path = getNormalizedPath();
+        const vm = path.match(/^\/variants\/([^/]+)/);
+        if (vm && vm[1]) {
+            const parsed = normalizeVariantKey(vm[1]);
+            if (!parsed.isStandard) return parsed;
+        }
+        if (/^\/play\/online\/[^/]*960/.test(path)) return { ..._VARIANT_INFO_MAP.chess960 };
+        const ccVarBoard = getCcVarBoardEl();
+        if (ccVarBoard) {
+            const domVar = detectCcVarDomVariant(ccVarBoard);
+            if (!domVar.isStandard) return domVar;
+        }
+    } catch (_) {}
+    return { ..._VARIANT_INFO_MAP.chess };
+}
+
+function isWasmSupported() {
+    try {
+        return typeof WebAssembly === "object" &&
+            typeof WebAssembly.validate === "function" &&
+            WebAssembly.validate(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]));
+    } catch (_) {
+        return false;
+    }
+}
+
+function isWasmSimdSupported() {
+    try {
+        if (!isWasmSupported()) return false;
+        // Minimal module executing i32x4.splat(0)
+        return WebAssembly.validate(new Uint8Array([
+            0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+            0x01, 0x05, 0x01, 0x60, 0x00, 0x01, 0x7b,
+            0x03, 0x02, 0x01, 0x00,
+            0x0a, 0x0a, 0x01, 0x08, 0x00, 0x41, 0x00, 0xfd, 0x0f, 0x0b
+        ]));
+    } catch (_) {
+        return false;
+    }
+}
+
+function isWasmThreadsSupported() {
+    try {
+        const isolated = typeof crossOriginIsolated !== "undefined" ? Boolean(crossOriginIsolated) : false;
+        return Boolean(
+            isolated &&
+            typeof SharedArrayBuffer === "function" &&
+            typeof Atomics === "object" &&
+            isWasmSupported()
+        );
+    } catch (_) {
+        return false;
+    }
 }
 
 Object.assign(exports, {
@@ -328,5 +474,10 @@ Object.assign(exports, {
     isVisibleDomEl,
     getActiveGame,
     isBoardFlipped,
-    positionSquareEl
+    positionSquareEl,
+    normalizeVariantKey,
+    detectActiveVariant,
+    isWasmSupported,
+    isWasmSimdSupported,
+    isWasmThreadsSupported
 });

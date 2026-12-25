@@ -1,5 +1,5 @@
 const { RT } = require("../core/runtime.js");
-const { isPuzzlePage, isBoardFlipped } = require("../core/config.js");
+const { isPuzzlePage, isBoardFlipped, detectActiveVariant } = require("../core/config.js");
 const { _wsState } = require("../hooks/ws-capture.js");
 const { isAttackedBy, detectMoveBetweenFens } = require("./board-fen.js");
 const { ChessMini } = require("./chess-mini.js");
@@ -187,7 +187,8 @@ function readCgDomBoardState() {
         return null;
     }
     _cgCache.animSince = 0;
-    if (wKings !== 1 || bKings !== 1) return null;
+    const activeVarDom = detectActiveVariant();
+    if (!activeVarDom.requiresFairy && (wKings !== 1 || bKings !== 1)) return null;
 
     let lastMoverColor = null;
     const lastMoveSqs = [];
@@ -238,20 +239,24 @@ function readCgDomBoardState() {
         }
     }
     let fen = `${rowsFen} ${turn} ${castling || "-"} ${epSq} 0 1`;
-    let cm = new ChessMini(fen);
-    const oppKIdx = cm.b.indexOf(turn === "w" ? "k" : "K");
-    if (oppKIdx >= 0 && isAttackedBy(cm.b, oppKIdx, turn === "w")) {
-        if (!fbTurn) {
-            turn = (turn === "w") ? "b" : "w";
-            fen = `${rowsFen} ${turn} ${castling || "-"} - 0 1`;
-            cm = new ChessMini(fen);
-            const altOppK = cm.b.indexOf(turn === "w" ? "k" : "K");
-            if (altOppK >= 0 && isAttackedBy(cm.b, altOppK, turn === "w")) return null;
-        } else {
-            return null;
+    let cm = null;
+    let legals = [];
+    if (!activeVarDom.requiresFairy && !activeVarDom.isChess960) {
+        cm = new ChessMini(fen);
+        const oppKIdx = cm.b.indexOf(turn === "w" ? "k" : "K");
+        if (oppKIdx >= 0 && isAttackedBy(cm.b, oppKIdx, turn === "w")) {
+            if (!fbTurn) {
+                turn = (turn === "w") ? "b" : "w";
+                fen = `${rowsFen} ${turn} ${castling || "-"} - 0 1`;
+                cm = new ChessMini(fen);
+                const altOppK = cm.b.indexOf(turn === "w" ? "k" : "K");
+                if (altOppK >= 0 && isAttackedBy(cm.b, altOppK, turn === "w")) return null;
+            } else {
+                return null;
+            }
         }
+        legals = cm.genLegalMoves().map(m => ({ from: m.from, to: m.to, promotion: m.promotion }));
     }
-    const legals = cm.genLegalMoves().map(m => ({ from: m.from, to: m.to, promotion: m.promotion }));
     const nextBtn = document.querySelector(".puzzle__controls button[data-act='next']");
     const viewingHistory = Boolean(nextBtn && !nextBtn.disabled);
     const racerApp = document.querySelector(".racer-app, .racer");
@@ -264,10 +269,10 @@ function readCgDomBoardState() {
         stormNotActive ||
         notManipulable ||
         document.querySelector(".puzzle__feedback.win, .puzzle__feedback.loss, .puzzle__feedback.after, .storm--end, .racer--post, .racer__post, .racer__results") ||
-        legals.length === 0
+        (cm ? legals.length === 0 : false)
     );
     return {
-        fen: cm.fen(),
+        fen: cm ? cm.fen() : fen,
         turn,
         lastMoverColor,
         playingAs: flipped ? 2 : 1,
@@ -333,6 +338,43 @@ function syncCgState() {
         }
         _cgCache.lastSig = sig;
         _cgCache.startFen = startFen;
+        const activeVarSync = detectActiveVariant();
+        if (activeVarSync.requiresFairy || activeVarSync.isChess960) {
+            const normVarFen = (rawFen, plyIdx) => {
+                if (!rawFen) return startFen;
+                const ps = String(rawFen).trim().split(/\s+/);
+                if (ps.length >= 4) return ps.join(" ");
+                return `${ps[0]} ${(plyIdx % 2 === 1) ? "b" : "w"} - - 0 ${Math.floor(plyIdx / 2) + 1}`;
+            };
+            const timeline = [{ fen: normVarFen(startFen, 0), prevFen: null, mvInfo: null }];
+            for (let i = 1; i < initSteps.length; i++) {
+                const f = normVarFen(initSteps[i]?.fen, i);
+                const u = initSteps[i]?.uci || null;
+                timeline.push({ fen: f, prevFen: timeline[timeline.length - 1].fen, mvInfo: u ? { from: u.includes("@") ? null : u.slice(0, 2), to: u.includes("@") ? u.slice(2, 4) : u.slice(2, 4), uci: u, singleHalfMove: true, isDrop: u.includes("@") } : null });
+            }
+            for (let p = timeline.length; p <= totalTarget; p++) {
+                const wsFen = _wsState.lastFensByPly?.[p];
+                const wsUci = _wsState.lastMovesByPly[p] || null;
+                if (wsFen) {
+                    timeline.push({
+                        fen: normVarFen(wsFen, p),
+                        prevFen: timeline[timeline.length - 1].fen,
+                        mvInfo: wsUci ? { from: wsUci.includes("@") ? null : wsUci.slice(0, 2), to: wsUci.slice(2, 4), uci: wsUci, singleHalfMove: true, isDrop: wsUci.includes("@") } : null
+                    });
+                }
+            }
+            const safeViewed = !isBrowsing ? (timeline.length - 1) : Math.min(viewedPly, timeline.length - 1);
+            const tip = timeline[safeViewed] || timeline[timeline.length - 1];
+            const tipFen = tip.fen;
+            _cgCache.timeline = timeline;
+            _cgCache.latestPly = timeline.length - 1;
+            _cgCache.viewedPly = safeViewed;
+            _cgCache.fen = tipFen;
+            _cgCache.turn = (tipFen.split(" ")[1] === "b") ? "b" : "w";
+            _cgCache.legalMoves = [];
+            _cgCache.gameOver = isCgGameOver(hasResult);
+            return;
+        }
         const cm = new ChessMini(startFen);
         const timeline = [{ fen: cm.fen(), prevFen: null, mvInfo: null }];
         let ply = 0;
@@ -422,6 +464,7 @@ function getCgGameProxy() {
     const isPz = isPuzzlePage();
     return {
         _isCgProxy: true,
+        getVariant: () => detectActiveVariant().key,
         getFEN: () => _cgCache.pzInvalid ? null : _cgCache.fen,
         getTurn: () => _cgCache.turn,
         getPlayingAs: () => isPz ? (_cgCache.playingAs || (document.querySelector(".cg-wrap.orientation-black") ? 2 : 1)) : getCgPlayingColor(),

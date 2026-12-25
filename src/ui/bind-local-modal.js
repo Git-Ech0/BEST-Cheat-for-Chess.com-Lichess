@@ -23,8 +23,6 @@ function checkPerfPresetDeviation(changedKey) {
     let deviated = false;
     if (cur === "low") {
         deviated = Boolean(
-            (m.format !== "onnx" && settings.depth > 15) ||
-            (m.format !== "onnx" && changedKey === "depth" && state._lowPresetDepth !== undefined && settings.depth !== state._lowPresetDepth) ||
             (m.hasHash && settings.localHashMB !== 16) ||
             settings.moveGrading ||
             (changedKey === "gradeDepth" && settings.gradeDepth !== 12) ||
@@ -37,7 +35,6 @@ function checkPerfPresetDeviation(changedKey) {
         );
     } else if (cur === "standard") {
         deviated = Boolean(
-            (m.format !== "onnx" && settings.depth !== Math.min(18, m.maxDepth)) ||
             (m.hasHash && settings.localHashMB !== defHash) ||
             settings.moveGrading ||
             settings.gradeDepth !== 15 ||
@@ -48,7 +45,6 @@ function checkPerfPresetDeviation(changedKey) {
         );
     } else if (cur === "high") {
         if (changedKey === "localHashMB" && m.hasHash && settings.localHashMB !== Math.max(64, defHash)) deviated = true;
-        if (m.format !== "onnx" && changedKey === "depth" && settings.depth < Math.min(18, m.maxDepth)) deviated = true;
         if (changedKey === "gradeDepth" && settings.gradeDepth < 15) deviated = true;
     }
     if (deviated) {
@@ -137,24 +133,36 @@ function bindLocalModal(shadow) {
             const m = getEngineById(settings.localModelId || "sf19_lite");
             const buf = await file.arrayBuffer();
             const bytes = new Uint8Array(buf);
-            const key = m.format === "onnx" ? (m.cacheKey + "_onnx") : (m.format === "wasm" ? (m.cacheKey + "_wasm") : m.cacheKey);
+            const fname = String(file.name || "").toLowerCase();
+            const isWorkerJs = /\.worker\.js$/.test(fname);
+            const isJsFile = /\.m?js$/.test(fname);
+            const key = isWorkerJs
+                ? (m.cacheKey + "_worker_js")
+                : (m.format === "onnx"
+                    ? (m.cacheKey + "_onnx")
+                    : (m.format === "wasm"
+                        ? (isJsFile ? (m.cacheKey + "_js") : (m.cacheKey + "_wasm"))
+                        : m.cacheKey));
             openCache((_, db) => {
                 if (!db) return;
                 try {
                     invalidateStorageCache();
-                    const payload = m.format === "asmjs" ? new TextDecoder().decode(bytes) : bytes;
+                    const payload = (m.format === "asmjs" || isJsFile || isWorkerJs) ? new TextDecoder().decode(bytes) : buf;
                     const tx = db.transaction("engines", "readwrite");
                     const store = tx.objectStore("engines");
                     store.put(payload, key);
                     store.put({ exists: true, bytes: typeof payload === "string" ? payload.length : (payload.byteLength || payload.length || 0) }, "meta_v1_" + key);
-                    tx.oncomplete = () => {
-                        updateLocalSettingsUI({ forceInspect: true });
-                        loadLocalEngine(true);
-                    };
-                    tx.onerror = () => {
+                    const onWriteFail = () => {
                         setEngineStatus("error", "IndexedDB write failed (quota exceeded?). Use Shared Folder instead.");
                         updateLocalSettingsUI();
                     };
+                    tx.oncomplete = () => {
+                        state._cacheSaveWarning = "";
+                        updateLocalSettingsUI({ forceInspect: true });
+                        loadLocalEngine(true);
+                    };
+                    tx.onerror = onWriteFail;
+                    tx.onabort = onWriteFail;
                 } catch (err) {
                     setEngineStatus("error", err?.message || "IndexedDB write failed");
                     updateLocalSettingsUI();
@@ -176,11 +184,7 @@ function bindLocalModal(shadow) {
         const defHash = m.defaults?.hashMB ?? 64;
         saveSetting("localPerfPreset", preset);
         if (preset === "low") {
-            if (m.format !== "onnx" && settings.depth > 15) {
-                saveSetting("depth", 15);
-                if (state.ui.inpDepth) state.ui.inpDepth.value = 15;
-            }
-            state._lowPresetDepth = settings.depth;
+            if (m.format !== "onnx") saveSetting("depth", Math.min(15, m.maxDepth));
             if (m.hasHash) { ms("localHashMB", 16); sendOpt("Hash", 16); }
             saveSetting("moveGrading", false);
             saveSetting("gradeDepth", 12);
@@ -205,11 +209,7 @@ function bindLocalModal(shadow) {
             state.pendingGrades = []; state.graderQueue = []; state.graderCandQueue = [];
             if (!settings.autoSkill) destroyGraderEngine();
         } else if (preset === "standard") {
-            if (m.format !== "onnx") {
-                const stdD = Math.min(18, m.maxDepth);
-                saveSetting("depth", stdD);
-                if (state.ui.inpDepth) state.ui.inpDepth.value = stdD;
-            }
+            if (m.format !== "onnx") saveSetting("depth", Math.min(18, m.maxDepth));
             if (m.hasHash) { ms("localHashMB", defHash); sendOpt("Hash", defHash); }
             saveSetting("moveGrading", false);
             saveSetting("gradeDepth", 15);
@@ -233,6 +233,7 @@ function bindLocalModal(shadow) {
             state.pendingGrades = []; state.graderQueue = []; state.graderCandQueue = [];
             if (!settings.autoSkill) destroyGraderEngine();
         } else if (preset === "high") {
+            if (m.format !== "onnx") saveSetting("depth", m.maxDepth);
             const highHash = Math.max(64, defHash);
             if (m.hasHash && settings.localHashMB < highHash) {
                 ms("localHashMB", highHash);
@@ -265,19 +266,15 @@ function bindLocalModal(shadow) {
         state._cspSwitchAttempted = false;
         state._workerCrashTimes = [];
         state._lobbyStandby = false;
+        state._cacheSaveWarning = "";
+        state._rtCacheSaveWarning = "";
         saveSetting("localModelId", newId);
         loadModelSettings(newId);
         const m = getEngineById(newId);
         if (m.format !== "onnx") {
-            const maxCap = settings.localPerfPreset === "low" ? Math.min(15, m.maxDepth) : m.maxDepth;
-            if (settings.depth > maxCap) {
-                saveSetting("depth", maxCap);
-            } else if (settings.localPerfPreset === "standard") {
-                saveSetting("depth", Math.min(18, m.maxDepth));
-            } else if (settings.localPerfPreset === "low" && settings.depth < 2) {
-                saveSetting("depth", Math.min(15, m.maxDepth));
-            }
-            if (state.ui.inpDepth) state.ui.inpDepth.value = settings.depth;
+            const preset = settings.localPerfPreset || "standard";
+            const autoD = preset === "low" ? Math.min(15, m.maxDepth) : (preset === "high" ? m.maxDepth : Math.min(18, m.maxDepth));
+            saveSetting("depth", autoD);
         }
         if (settings.localPerfPreset === "low" && m.hasHash) saveModelSetting("localHashMB", 16, newId);
         syncLocalSettingsInputs();

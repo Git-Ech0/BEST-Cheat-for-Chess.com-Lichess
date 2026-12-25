@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.1.0 — 04-chess.js
+// BEST Cheat for Chess.com & Lichess v19.2.0 — 04-chess.js
 // ChessMini Engine, Board FEN Logic, Chessground Adapter & Clock Readers
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -120,11 +120,16 @@
             if (!fen) return null;
             const fenStr = typeof fen === "string" ? fen : String(fen);
             const spIdx = fenStr.indexOf(" ");
-            const boardPart = spIdx === -1 ? fenStr : fenStr.slice(0, spIdx);
+            let boardPart = spIdx === -1 ? fenStr : fenStr.slice(0, spIdx);
             if (!boardPart) return null;
             const hit = _fen64Cache.get(boardPart);
             if (hit) return hit.slice();
-            const rows = boardPart.split("/");
+            // Strip Crazyhouse pocket notation ([PNBRQpnbrq]) and promoted-piece markers (~)
+            let cleanBoard = boardPart;
+            const brIdx = cleanBoard.indexOf("[");
+            if (brIdx !== -1) cleanBoard = cleanBoard.slice(0, brIdx);
+            if (cleanBoard.includes("~")) cleanBoard = cleanBoard.replace(/~/g, "");
+            const rows = cleanBoard.split("/");
             if (rows.length !== 8) return null;
             const out = [];
             for (let ri = 0; ri < 8; ri++) {
@@ -165,6 +170,11 @@
                     if (isMoverPiece(a[i]) && b[i] === ".") froms.push({ idx: i, sq: sqOf(i), piece: a[i].toLowerCase(), raw: a[i] });
                     if (isMoverPiece(b[i])) tos.push({ idx: i, sq: sqOf(i), piece: b[i].toLowerCase(), raw: b[i] });
                 }
+            }
+            if (froms.length === 0 && tos.length === 1 && String(prevFen || "").includes("[")) {
+                const dropSq = tos[0].sq;
+                const dropPiece = tos[0].piece.toUpperCase();
+                return { from: null, to: dropSq, uci: `${dropPiece}@${dropSq}`, singleHalfMove: true, isDrop: true, wasCapture: false };
             }
             if (!tos.length || !froms.length || froms.length > 2 || tos.length > 2) return { to: null, uci: null, singleHalfMove: false };
             const toObj = tos.find(c => c.piece === "k") || tos[0];
@@ -490,7 +500,7 @@
     // --- module: chess/chessground-adapter.js ---
     __BC.define("chess/chessground-adapter.js", function (module, exports, require) {
         const { RT } = require("core/runtime.js");
-        const { isPuzzlePage, isBoardFlipped } = require("core/config.js");
+        const { isPuzzlePage, isBoardFlipped, detectActiveVariant } = require("core/config.js");
         const { _wsState } = require("hooks/ws-capture.js");
         const { isAttackedBy, detectMoveBetweenFens } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
@@ -678,7 +688,8 @@
                 return null;
             }
             _cgCache.animSince = 0;
-            if (wKings !== 1 || bKings !== 1) return null;
+            const activeVarDom = detectActiveVariant();
+            if (!activeVarDom.requiresFairy && (wKings !== 1 || bKings !== 1)) return null;
 
             let lastMoverColor = null;
             const lastMoveSqs = [];
@@ -729,20 +740,24 @@
                 }
             }
             let fen = `${rowsFen} ${turn} ${castling || "-"} ${epSq} 0 1`;
-            let cm = new ChessMini(fen);
-            const oppKIdx = cm.b.indexOf(turn === "w" ? "k" : "K");
-            if (oppKIdx >= 0 && isAttackedBy(cm.b, oppKIdx, turn === "w")) {
-                if (!fbTurn) {
-                    turn = (turn === "w") ? "b" : "w";
-                    fen = `${rowsFen} ${turn} ${castling || "-"} - 0 1`;
-                    cm = new ChessMini(fen);
-                    const altOppK = cm.b.indexOf(turn === "w" ? "k" : "K");
-                    if (altOppK >= 0 && isAttackedBy(cm.b, altOppK, turn === "w")) return null;
-                } else {
-                    return null;
+            let cm = null;
+            let legals = [];
+            if (!activeVarDom.requiresFairy && !activeVarDom.isChess960) {
+                cm = new ChessMini(fen);
+                const oppKIdx = cm.b.indexOf(turn === "w" ? "k" : "K");
+                if (oppKIdx >= 0 && isAttackedBy(cm.b, oppKIdx, turn === "w")) {
+                    if (!fbTurn) {
+                        turn = (turn === "w") ? "b" : "w";
+                        fen = `${rowsFen} ${turn} ${castling || "-"} - 0 1`;
+                        cm = new ChessMini(fen);
+                        const altOppK = cm.b.indexOf(turn === "w" ? "k" : "K");
+                        if (altOppK >= 0 && isAttackedBy(cm.b, altOppK, turn === "w")) return null;
+                    } else {
+                        return null;
+                    }
                 }
+                legals = cm.genLegalMoves().map(m => ({ from: m.from, to: m.to, promotion: m.promotion }));
             }
-            const legals = cm.genLegalMoves().map(m => ({ from: m.from, to: m.to, promotion: m.promotion }));
             const nextBtn = document.querySelector(".puzzle__controls button[data-act='next']");
             const viewingHistory = Boolean(nextBtn && !nextBtn.disabled);
             const racerApp = document.querySelector(".racer-app, .racer");
@@ -755,10 +770,10 @@
                 stormNotActive ||
                 notManipulable ||
                 document.querySelector(".puzzle__feedback.win, .puzzle__feedback.loss, .puzzle__feedback.after, .storm--end, .racer--post, .racer__post, .racer__results") ||
-                legals.length === 0
+                (cm ? legals.length === 0 : false)
             );
             return {
-                fen: cm.fen(),
+                fen: cm ? cm.fen() : fen,
                 turn,
                 lastMoverColor,
                 playingAs: flipped ? 2 : 1,
@@ -824,6 +839,43 @@
                 }
                 _cgCache.lastSig = sig;
                 _cgCache.startFen = startFen;
+                const activeVarSync = detectActiveVariant();
+                if (activeVarSync.requiresFairy || activeVarSync.isChess960) {
+                    const normVarFen = (rawFen, plyIdx) => {
+                        if (!rawFen) return startFen;
+                        const ps = String(rawFen).trim().split(/\s+/);
+                        if (ps.length >= 4) return ps.join(" ");
+                        return `${ps[0]} ${(plyIdx % 2 === 1) ? "b" : "w"} - - 0 ${Math.floor(plyIdx / 2) + 1}`;
+                    };
+                    const timeline = [{ fen: normVarFen(startFen, 0), prevFen: null, mvInfo: null }];
+                    for (let i = 1; i < initSteps.length; i++) {
+                        const f = normVarFen(initSteps[i]?.fen, i);
+                        const u = initSteps[i]?.uci || null;
+                        timeline.push({ fen: f, prevFen: timeline[timeline.length - 1].fen, mvInfo: u ? { from: u.includes("@") ? null : u.slice(0, 2), to: u.includes("@") ? u.slice(2, 4) : u.slice(2, 4), uci: u, singleHalfMove: true, isDrop: u.includes("@") } : null });
+                    }
+                    for (let p = timeline.length; p <= totalTarget; p++) {
+                        const wsFen = _wsState.lastFensByPly?.[p];
+                        const wsUci = _wsState.lastMovesByPly[p] || null;
+                        if (wsFen) {
+                            timeline.push({
+                                fen: normVarFen(wsFen, p),
+                                prevFen: timeline[timeline.length - 1].fen,
+                                mvInfo: wsUci ? { from: wsUci.includes("@") ? null : wsUci.slice(0, 2), to: wsUci.slice(2, 4), uci: wsUci, singleHalfMove: true, isDrop: wsUci.includes("@") } : null
+                            });
+                        }
+                    }
+                    const safeViewed = !isBrowsing ? (timeline.length - 1) : Math.min(viewedPly, timeline.length - 1);
+                    const tip = timeline[safeViewed] || timeline[timeline.length - 1];
+                    const tipFen = tip.fen;
+                    _cgCache.timeline = timeline;
+                    _cgCache.latestPly = timeline.length - 1;
+                    _cgCache.viewedPly = safeViewed;
+                    _cgCache.fen = tipFen;
+                    _cgCache.turn = (tipFen.split(" ")[1] === "b") ? "b" : "w";
+                    _cgCache.legalMoves = [];
+                    _cgCache.gameOver = isCgGameOver(hasResult);
+                    return;
+                }
                 const cm = new ChessMini(startFen);
                 const timeline = [{ fen: cm.fen(), prevFen: null, mvInfo: null }];
                 let ply = 0;
@@ -913,6 +965,7 @@
             const isPz = isPuzzlePage();
             return {
                 _isCgProxy: true,
+                getVariant: () => detectActiveVariant().key,
                 getFEN: () => _cgCache.pzInvalid ? null : _cgCache.fen,
                 getTurn: () => _cgCache.turn,
                 getPlayingAs: () => isPz ? (_cgCache.playingAs || (document.querySelector(".cg-wrap.orientation-black") ? 2 : 1)) : getCgPlayingColor(),
@@ -971,10 +1024,465 @@
         });
     });
 
+    // --- module: chess/cc-variants-adapter.js ---
+    __BC.define("chess/cc-variants-adapter.js", function (module, exports, require) {
+        const { RT } = require("core/runtime.js");
+        const { getNormalizedPath, isVisibleDomEl, normalizeVariantKey } = require("core/config.js");
+
+        const _CC_VAR_SEL = "[data-board-layers].TheBoard-layers, .TheBoard-layers";
+        const _ccVarCache = RT.ccVarCache || (RT.ccVarCache = {
+            path: "",
+            castling: null,
+            lastPieceCount: 0,
+            lastFen: "",
+            lastBoardPart: "",
+            lastTurn: "",
+            fullmove: 1
+        });
+
+        function resetCcVarCache() {
+            _ccVarCache.path = "";
+            _ccVarCache.castling = null;
+            _ccVarCache.lastPieceCount = 0;
+            _ccVarCache.lastFen = "";
+            _ccVarCache.lastBoardPart = "";
+            _ccVarCache.lastTurn = "";
+            _ccVarCache.fullmove = 1;
+        }
+
+        function getCcVarBoardEl() {
+            if (typeof document === "undefined") return null;
+            return document.querySelector?.(_CC_VAR_SEL) || null;
+        }
+
+        function parseRgbLuminance(str) {
+            const m = String(str || "").match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+            if (!m) return null;
+            return 0.2126 * Number(m[1]) + 0.7152 * Number(m[2]) + 0.0722 * Number(m[3]);
+        }
+
+        function parseTranslatePx(styleStr) {
+            const m = String(styleStr || "").match(/translate(?:3d)?\(\s*(-?[\d.]+)px\s*,\s*(-?[\d.]+)px/i);
+            if (!m) return null;
+            const x = parseFloat(m[1]);
+            const y = parseFloat(m[2]);
+            return (Number.isFinite(x) && Number.isFinite(y)) ? { x, y } : null;
+        }
+
+        function getBoxColor(boxEl) {
+            if (!boxEl) return null;
+            const pid = boxEl.querySelector?.(".player-identity-player[data-player]")?.getAttribute?.("data-player");
+            if (pid === "0") return "w";
+            if (pid === "2") return "b";
+            const bgTargets = [
+                boxEl.querySelector?.(".clock-face"),
+                boxEl.querySelector?.(".player-identity-avatar img")
+            ].filter(Boolean);
+            for (const el of bgTargets) {
+                const bg = el.style?.backgroundColor || "";
+                const lum = parseRgbLuminance(bg);
+                if (lum !== null) {
+                    if (lum >= 150) return "w";
+                    if (lum <= 125) return "b";
+                }
+            }
+            return null;
+        }
+
+        function getBoxActiveBrightness(boxEl) {
+            if (!boxEl) return null;
+            const targets = [
+                boxEl.querySelector?.(".clock-face"),
+                boxEl.querySelector?.(".player-identity-avatar img")
+            ].filter(Boolean);
+            for (const el of targets) {
+                const flt = String(el.style?.filter || "");
+                const m = flt.match(/brightness\(\s*([\d.]+)%\s*\)/i);
+                if (m) return parseFloat(m[1]);
+            }
+            return null;
+        }
+
+        function isCcVarBoardFlipped(boardEl = null) {
+            const b = boardEl || getCcVarBoardEl();
+            if (!b) return false;
+            const botBox = b.querySelector?.(".playerbox-bottom");
+            const topBox = b.querySelector?.(".playerbox-top");
+            const botCol = getBoxColor(botBox);
+            if (botCol === "b") return true;
+            if (botCol === "w") return false;
+            const topCol = getBoxColor(topBox);
+            if (topCol === "w") return true;
+            if (topCol === "b") return false;
+
+            const pieces = b.querySelectorAll?.(".TheBoard-pieces .piece[data-piece][data-color]") || [];
+            let wSum = 0, wN = 0, bSum = 0, bN = 0;
+            for (const p of pieces) {
+                if (p.hasAttribute?.("data-bank") || p.hasAttribute?.("data-dead")) continue;
+                const pos = parseTranslatePx(p.getAttribute?.("style") || p.style?.transform || "");
+                if (!pos || pos.x < -5 || pos.y < -5) continue;
+                const dc = p.getAttribute?.("data-color");
+                if (dc === "5") { wSum += pos.y; wN++; }
+                else if (dc === "6") { bSum += pos.y; bN++; }
+            }
+            if (wN > 0 && bN > 0) return (wSum / wN) < (bSum / bN);
+            return false;
+        }
+
+        function detectCcVarDomVariant(boardEl = null) {
+            const b = boardEl || getCcVarBoardEl();
+            const path = getNormalizedPath();
+            const vm = path.match(/^\/variants\/([^/]+)/);
+            if (vm && vm[1]) {
+                const parsed = normalizeVariantKey(vm[1]);
+                if (!parsed.isStandard) return parsed;
+            }
+            if (b) {
+                if (b.querySelector?.(".TheBoard-bankSquares, .TheBoard-pieces .piece[data-bank]")) {
+                    return normalizeVariantKey("crazyhouse");
+                }
+                if (b.querySelector?.(".TheBoard-pieces .piece[data-lives]")) {
+                    return normalizeVariantKey("3check");
+                }
+            }
+            return normalizeVariantKey("chess");
+        }
+
+        function readCcVarSquareSize(boardEl, pieceCoords) {
+            const rect = boardEl?.getBoundingClientRect?.();
+            if (rect && rect.width >= 64) return rect.width / 8;
+            const sqEl = boardEl?.querySelector?.(".TheBoard-squares .square");
+            const sqRect = sqEl?.getBoundingClientRect?.();
+            if (sqRect && sqRect.width >= 8) return sqRect.width;
+
+            const vals = [];
+            for (const pt of pieceCoords) {
+                if (pt.x > 1) vals.push(pt.x);
+                if (pt.y > 1) vals.push(pt.y);
+            }
+            if (vals.length) {
+                const maxV = Math.max(...vals);
+                const candidates = [];
+                const uniq = Array.from(new Set(vals.map((v) => Math.round(v * 100) / 100))).sort((a, b) => a - b);
+                if (uniq.length >= 2) {
+                    for (let i = 1; i < uniq.length; i++) {
+                        const diff = uniq[i] - uniq[i - 1];
+                        if (diff >= 12) candidates.push(diff);
+                    }
+                }
+                for (let k = 7; k >= 1; k--) candidates.push(maxV / k);
+                for (const step of candidates) {
+                    if (step < 12 || step > 240) continue;
+                    let ok = true;
+                    for (const v of vals) {
+                        const idx = Math.round(v / step);
+                        if (idx < 0 || idx > 7 || Math.abs(v - idx * step) > step * 0.08) { ok = false; break; }
+                    }
+                    if (ok) return step;
+                }
+            }
+            return 69;
+        }
+
+        function detectCcVarTurn(boardEl) {
+            const boxes = boardEl?.querySelectorAll?.(".playerbox-component") || [];
+            const activeColors = [];
+            for (const box of boxes) {
+                const br = getBoxActiveBrightness(box);
+                const col = getBoxColor(box);
+                if (br !== null && br >= 95 && col) activeColors.push(col);
+            }
+            if (activeColors.length === 1) return activeColors[0];
+
+            const hls = boardEl?.querySelectorAll?.(".TheBoard-squares .square[data-highlight]") || [];
+            let has5 = false, has6 = false;
+            for (const sq of hls) {
+                const v = sq.getAttribute?.("data-highlight");
+                if (v === "5") has5 = true;
+                else if (v === "6") has6 = true;
+            }
+            if (has5 && !has6) return "b";
+            if (has6 && !has5) return "w";
+            return "w";
+        }
+
+        function getCcVarHighlightedSquares(boardEl, flipped) {
+            const cols = boardEl?.querySelectorAll?.(".TheBoard-squares > div") || [];
+            const out = [];
+            for (let col = 0; col < Math.min(8, cols.length); col++) {
+                const sqs = cols[col].querySelectorAll?.(".square") || [];
+                for (let row = 0; row < Math.min(8, sqs.length); row++) {
+                    const hl = sqs[row].getAttribute?.("data-highlight");
+                    if (hl === "5" || hl === "6") {
+                        const f = flipped ? (7 - col) : col;
+                        const r = flipped ? (7 - row) : row;
+                        out.push({ r, f, hl });
+                    }
+                }
+            }
+            return out;
+        }
+
+        function deriveCcVarCastling(grid, variant, totalPieces) {
+            const curPath = typeof location !== "undefined" ? location.pathname : "";
+            if (_ccVarCache.path !== curPath || (totalPieces === 32 && _ccVarCache.lastPieceCount < 32)) {
+                _ccVarCache.path = curPath;
+                _ccVarCache.castling = null;
+                _ccVarCache.lastBoardPart = "";
+                _ccVarCache.lastTurn = "";
+                _ccVarCache.fullmove = 1;
+            }
+            _ccVarCache.lastPieceCount = totalPieces;
+
+            const wRow = grid[7];
+            const bRow = grid[0];
+            const wk = wRow.indexOf("K");
+            const bk = bRow.indexOf("k");
+
+            if (!variant.isChess960) {
+                let c = "";
+                if (wk === 4) {
+                    if (wRow[7] === "R") c += "K";
+                    if (wRow[0] === "R") c += "Q";
+                }
+                if (bk === 4) {
+                    if (bRow[7] === "r") c += "k";
+                    if (bRow[0] === "r") c += "q";
+                }
+                return c || "-";
+            }
+
+            if (!_ccVarCache.castling) {
+                const wRooks = [];
+                const bRooks = [];
+                for (let f = 0; f < 8; f++) {
+                    if (wRow[f] === "R") wRooks.push(f);
+                    if (bRow[f] === "r") bRooks.push(f);
+                }
+                if (wk > 0 && wk < 7 && wk === bk) {
+                    _ccVarCache.castling = {
+                        wk,
+                        bk,
+                        wLeft: wRooks.find((f) => f < wk) ?? -1,
+                        wRight: wRooks.slice().reverse().find((f) => f > wk) ?? -1,
+                        bLeft: bRooks.find((f) => f < bk) ?? -1,
+                        bRight: bRooks.slice().reverse().find((f) => f > bk) ?? -1
+                    };
+                } else {
+                    return "-";
+                }
+            }
+
+            const st = _ccVarCache.castling;
+            if (wk !== st.wk) { st.wLeft = -1; st.wRight = -1; }
+            else {
+                if (st.wLeft >= 0 && wRow[st.wLeft] !== "R") st.wLeft = -1;
+                if (st.wRight >= 0 && wRow[st.wRight] !== "R") st.wRight = -1;
+            }
+            if (bk !== st.bk) { st.bLeft = -1; st.bRight = -1; }
+            else {
+                if (st.bLeft >= 0 && bRow[st.bLeft] !== "r") st.bLeft = -1;
+                if (st.bRight >= 0 && bRow[st.bRight] !== "r") st.bRight = -1;
+            }
+
+            let c960 = "";
+            if (st.wRight >= 0) c960 += String.fromCharCode(65 + st.wRight);
+            if (st.wLeft >= 0) c960 += String.fromCharCode(65 + st.wLeft);
+            if (st.bRight >= 0) c960 += String.fromCharCode(97 + st.bRight);
+            if (st.bLeft >= 0) c960 += String.fromCharCode(97 + st.bLeft);
+            return c960 || "-";
+        }
+
+        function isCcVarGameOver(boardEl = null) {
+            if (typeof document === "undefined") return false;
+            const hardOver = document.querySelectorAll?.('.game-result-component, .game-over-modal-content, .game-over-modal-shell-content, .game-over-modal-shell-container, [class*="game-over-modal"], .daily-game-footer-game-over') || [];
+            for (const el of hardOver) {
+                if (isVisibleDomEl(el)) return true;
+            }
+            const modals = document.querySelectorAll?.(".modal-base-contentWrap") || [];
+            for (const m of modals) {
+                if (isVisibleDomEl(m) && /\b(won|lost|draw|checkmate|resign|time out|aborted|stalemate|rating|game over|victory|defeat)\b/i.test(m.textContent || "")) {
+                    return true;
+                }
+            }
+            if (boardEl) {
+                const livesEls = boardEl.querySelectorAll?.(".TheBoard-pieces .piece[data-piece='K'][data-lives]") || [];
+                for (const el of livesEls) {
+                    if (parseInt(el.getAttribute("data-lives"), 10) === 0) return true;
+                }
+            }
+            return false;
+        }
+
+        function readCcVarBoardState(variantOverride = null) {
+            const boardEl = getCcVarBoardEl();
+            if (!boardEl) return null;
+            if (boardEl.querySelector?.(".TheBoard-fogPreview")) return null;
+            const variant = variantOverride || detectCcVarDomVariant(boardEl);
+            const flipped = isCcVarBoardFlipped(boardEl);
+            const pieceEls = Array.from(boardEl.querySelectorAll?.(".TheBoard-pieces .piece[data-piece][data-color]") || []);
+            const onBoard = [];
+            const bankWhite = { Q: 0, R: 0, B: 0, N: 0, P: 0 };
+            const bankBlack = { Q: 0, R: 0, B: 0, N: 0, P: 0 };
+            let wLives = 3, bLives = 3;
+            let hasLives = false;
+            let totalPieces = 0;
+
+            for (const p of pieceEls) {
+                if (p.hasAttribute?.("data-dead")) continue;
+                const rawPiece = String(p.getAttribute?.("data-piece") || "").toUpperCase();
+                const dc = p.getAttribute?.("data-color");
+                if (!/^[PNBRQK]$/.test(rawPiece) || (dc !== "5" && dc !== "6")) continue;
+                const isW = dc === "5";
+
+                if (p.hasAttribute?.("data-bank")) {
+                    const cnt = Math.max(1, parseInt(p.getAttribute?.("count"), 10) || 1);
+                    totalPieces += cnt;
+                    if (rawPiece !== "K") {
+                        if (isW) bankWhite[rawPiece] += cnt;
+                        else bankBlack[rawPiece] += cnt;
+                    }
+                    continue;
+                }
+
+                const pos = parseTranslatePx(p.getAttribute?.("style") || p.style?.transform || "");
+                if (!pos) continue;
+                totalPieces++;
+                if (rawPiece === "K" && p.hasAttribute?.("data-lives")) {
+                    hasLives = true;
+                    const lv = parseInt(p.getAttribute?.("data-lives"), 10);
+                    if (Number.isFinite(lv)) {
+                        if (isW) wLives = lv;
+                        else bLives = lv;
+                    }
+                }
+                onBoard.push({ rawPiece, isW, x: pos.x, y: pos.y });
+            }
+
+            if (!onBoard.length) return null;
+            const sqSize = readCcVarSquareSize(boardEl, onBoard);
+            const tol = Math.max(3, sqSize * 0.12);
+            const grid = Array.from({ length: 8 }, () => new Array(8).fill("."));
+            let wKings = 0, bKings = 0;
+
+            for (const item of onBoard) {
+                const col = Math.round(item.x / sqSize);
+                const row = Math.round(item.y / sqSize);
+                if (col < 0 || col > 7 || row < 0 || row > 7) continue;
+                if (Math.abs(item.x - col * sqSize) > tol || Math.abs(item.y - row * sqSize) > tol) return null;
+                const ch = item.isW ? item.rawPiece : item.rawPiece.toLowerCase();
+                if (ch === "K") wKings++;
+                else if (ch === "k") bKings++;
+                const r = flipped ? (7 - row) : row;
+                const f = flipped ? (7 - col) : col;
+                grid[r][f] = ch;
+            }
+
+            if (!variant.requiresFairy && (wKings !== 1 || bKings !== 1)) return null;
+
+            let rowsFen = grid.map((r) => {
+                let s = "", emp = 0;
+                for (const c of r) {
+                    if (c === ".") emp++;
+                    else { if (emp) { s += emp; emp = 0; } s += c; }
+                }
+                if (emp) s += emp;
+                return s;
+            }).join("/");
+
+            let pocket = "";
+            const hasBanks = Boolean(boardEl.querySelector?.(".TheBoard-bankSquares, .TheBoard-pieces .piece[data-bank]"));
+            if (variant.key === "crazyhouse" || hasBanks) {
+                for (const k of ["Q", "R", "B", "N", "P"]) pocket += k.repeat(bankWhite[k]);
+                for (const k of ["Q", "R", "B", "N", "P"]) pocket += k.toLowerCase().repeat(bankBlack[k]);
+                if (variant.key === "crazyhouse" || pocket.length > 0) rowsFen += `[${pocket}]`;
+            }
+
+            const turn = detectCcVarTurn(boardEl);
+            const castling = deriveCcVarCastling(grid, variant, totalPieces);
+
+            let epSq = "-";
+            const hls = getCcVarHighlightedSquares(boardEl, flipped);
+            if (hls.length === 2 && hls[0].f === hls[1].f) {
+                const lastCol = hls[0].hl === "5" ? "w" : "b";
+                if (lastCol !== turn) {
+                    const dr = Math.abs(hls[0].r - hls[1].r);
+                    if (dr === 2) {
+                        const topR = Math.min(hls[0].r, hls[1].r);
+                        const botR = Math.max(hls[0].r, hls[1].r);
+                        if (lastCol === "w" && botR === 6 && topR === 4 && grid[4][hls[0].f] === "P") {
+                            epSq = String.fromCharCode(97 + hls[0].f) + "3";
+                        } else if (lastCol === "b" && topR === 1 && botR === 3 && grid[3][hls[0].f] === "p") {
+                            epSq = String.fromCharCode(97 + hls[0].f) + "6";
+                        }
+                    }
+                }
+            }
+
+            if (!_ccVarCache.fullmove || _ccVarCache.fullmove < 1) _ccVarCache.fullmove = 1;
+            if (rowsFen !== _ccVarCache.lastBoardPart) {
+                if (_ccVarCache.lastTurn === "b" && turn === "w") {
+                    _ccVarCache.fullmove += 1;
+                }
+                _ccVarCache.lastBoardPart = rowsFen;
+                _ccVarCache.lastTurn = turn;
+            }
+            // Fairy-Stockfish / python-chess 3check FEN: remaining_checks[WHITE]=bLives, remaining_checks[BLACK]=wLives.
+            const checkPart = (variant.key === "3check" || hasLives) ? ` ${bLives}+${wLives}` : "";
+            const fen = `${rowsFen} ${turn} ${castling} ${epSq}${checkPart} 0 ${_ccVarCache.fullmove}`;
+            _ccVarCache.lastFen = fen;
+
+            return {
+                fen,
+                turn,
+                playingAs: flipped ? 2 : 1,
+                flipped,
+                gameOver: isCcVarGameOver(boardEl),
+                variant,
+                sqSize,
+                hasBanks,
+                wLives,
+                bLives,
+                pocket
+            };
+        }
+
+        function getCcVarGameProxy() {
+            const boardEl = getCcVarBoardEl();
+            if (!boardEl) return null;
+            const snap = readCcVarBoardState();
+            return {
+                _isCcVarProxy: true,
+                getVariant: () => (snap?.variant || detectCcVarDomVariant(boardEl)).key,
+                getFEN: () => snap?.fen || null,
+                getTurn: () => snap?.turn || null,
+                getPlayingAs: () => snap?.playingAs ?? (isCcVarBoardFlipped(boardEl) ? 2 : 1),
+                isPlaying: () => Boolean(snap && !snap.gameOver),
+                isViewingLive: () => true,
+                isGameOver: () => Boolean(snap ? snap.gameOver : isCcVarGameOver(boardEl)),
+                getBoardEl: () => boardEl
+            };
+        }
+
+        Object.assign(exports, {
+            _CC_VAR_SEL,
+            _ccVarCache,
+            resetCcVarCache,
+            getCcVarBoardEl,
+            parseTranslatePx,
+            isCcVarBoardFlipped,
+            detectCcVarDomVariant,
+            detectCcVarTurn,
+            isCcVarGameOver,
+            readCcVarBoardState,
+            getCcVarGameProxy
+        });
+    });
+
     // --- module: analysis/clocks.js ---
     __BC.define("analysis/clocks.js", function (module, exports, require) {
         const { state } = require("core/state.js");
-        const { isCgSite, isBoardFlipped } = require("core/config.js");
+        const { isCgSite, isBoardFlipped, detectActiveVariant } = require("core/config.js");
         const { _wsState } = require("hooks/ws-capture.js");
         const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
         const { _cgCache, getCgInitData } = require("chess/chessground-adapter.js");
@@ -999,7 +1507,7 @@
 
         function fenPly(fen) {
             const parts = typeof fen === "string" ? fen.split(" ") : [];
-            const full = Number(parts[5]);
+            const full = Number(parts[4]?.includes("+") ? parts[6] : parts[5]);
             return Number.isSafeInteger(full) && full >= 1 && (parts[1] === "w" || parts[1] === "b")
                 ? (full - 1) * 2 + (parts[1] === "b" ? 1 : 0) : null;
         }
@@ -1025,6 +1533,18 @@
                     }
                 }
                 return (wMs !== null && bMs !== null) ? { wMs, bMs, metaIncMs } : null;
+            }
+
+            if (game?._isCcVarProxy) {
+                const bEl = game.getBoardEl?.() || document.querySelector(".TheBoard-layers");
+                const topEl = bEl?.querySelector?.(".playerbox-top .clock-face");
+                const botEl = bEl?.querySelector?.(".playerbox-bottom .clock-face");
+                const topMs = topEl ? parseClockStrMs(topEl.textContent) : null;
+                const botMs = botEl ? parseClockStrMs(botEl.textContent) : null;
+                if (topMs !== null && botMs !== null) {
+                    const playingBlack = (game.getPlayingAs?.() === 2) || isBoardFlipped(bEl);
+                    return { wMs: playingBlack ? topMs : botMs, bMs: playingBlack ? botMs : topMs, metaIncMs: null };
+                }
             }
 
             try {
@@ -1116,7 +1636,7 @@
 
             const parts = fen ? fen.split(" ") : [];
             const side = parts[1] || "w";
-            const moveNum = parseInt(parts[5], 10) || 1;
+            const moveNum = parseInt(parts[4]?.includes("+") ? parts[6] : parts[5], 10) || 1;
             const ply = (moveNum - 1) * 2 + (side === "b" ? 1 : 0);
 
             if (ply === 0) {
@@ -1169,12 +1689,22 @@
             return true;
         }
 
+        function isValidVariantFen(fen, variant = null) {
+            const v = variant || detectActiveVariant();
+            if (!v || !v.requiresFairy) return isValidStandardFen(fen);
+            const chkB64 = fenToBoard64(fen);
+            if (!chkB64) return false;
+            const side = (String(fen).trim().split(/\s+/)[1] || "w");
+            return side === "w" || side === "b";
+        }
+
         Object.assign(exports, {
             parseClockStrMs,
             readRawClocks,
             getClockTimesMs,
             fmtClockMs,
-            isValidStandardFen
+            isValidStandardFen,
+            isValidVariantFen
         });
     });
 

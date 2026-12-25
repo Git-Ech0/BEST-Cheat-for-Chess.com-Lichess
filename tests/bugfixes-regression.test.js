@@ -172,10 +172,10 @@ function createTestSandbox(opts = {}) {
     Blob, Proxy, Reflect, parseInt, parseFloat, isNaN, isFinite, encodeURIComponent, decodeURIComponent,
     document,
     location: {
-      hostname: "lichess.org",
+      hostname: opts.hostname || "lichess.org",
       pathname: opts.pathname || "/abc12345",
-      href: `https://lichess.org${opts.pathname || "/abc12345"}`,
-      origin: "https://lichess.org"
+      href: `https://${opts.hostname || "lichess.org"}${opts.pathname || "/abc12345"}`,
+      origin: `https://${opts.hostname || "lichess.org"}`
     },
     navigator: { userAgent: "Mozilla/5.0", hardwareConcurrency: 8, deviceMemory: 8 },
     performance: { now: () => 5000 },
@@ -2511,4 +2511,510 @@ test("Move Explainer detects real chess motifs concisely (no paragraphs), integr
   });
   assert.ok(html.includes('id="chkMoveExplainer"') && html.includes('id="explainerBar"'));
   assert.ok(html.includes('id="explainerTabBest"') && html.includes('id="explainerTabLast"'));
+});
+
+test("Fairy-Stockfish variants normalize accurately, support Crazyhouse drops/pockets, and send UCI_Variant/UCI_Chess960 cleanly", () => {
+  const sb = createTestSandbox({ pathname: "/game7777" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { normalizeVariantKey } = sb.reg.require("core/config.js");
+  const { fenToBoard64, detectMoveBetweenFens } = sb.reg.require("chess/board-fen.js");
+  const { isValidStandardFen, isValidVariantFen } = sb.reg.require("analysis/clocks.js");
+  const { sendEngineInitCommands, getEffectiveLocalModelId } = sb.reg.require("engines/engine-core.js");
+  const { getEngineById } = sb.reg.require("engines/registry.js");
+  const { analyzeLocal, handleLocalMessage } = sb.reg.require("analysis/local-analyze.js");
+
+  assert.equal(normalizeVariantKey("threeCheck").uciVariant, "3check");
+  assert.equal(normalizeVariantKey("three-check").uciVariant, "3check");
+  assert.equal(normalizeVariantKey("kingOfTheHill").uciVariant, "kingofthehill");
+  assert.equal(normalizeVariantKey("koth").uciVariant, "kingofthehill");
+  assert.equal(normalizeVariantKey("racingKings").uciVariant, "racingkings");
+  assert.equal(normalizeVariantKey("crazyhouse").uciVariant, "crazyhouse");
+  assert.equal(normalizeVariantKey("antichess").uciVariant, "antichess");
+  assert.equal(normalizeVariantKey("giveaway").uciVariant, "giveaway");
+  assert.equal(normalizeVariantKey("atomic").uciVariant, "atomic");
+  assert.equal(normalizeVariantKey("horde").uciVariant, "horde");
+  assert.equal(normalizeVariantKey("5check").uciVariant, "5check");
+  assert.equal(normalizeVariantKey("seirawan").uciVariant, "seirawan");
+  assert.equal(normalizeVariantKey("chess960").isChess960, true);
+  assert.equal(normalizeVariantKey("chess960").requiresFairy, false);
+  assert.equal(normalizeVariantKey("fischer-random").isChess960, true);
+
+  // Crazyhouse pocket & promoted-piece marker handling
+  const zhPrev = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR[P] w KQkq - 0 1";
+  const zhCurr = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPPPPPP/RNBQKBNR[] b KQkq - 0 1";
+  const zhB64 = fenToBoard64("rnbqkbnr/pppppppp/8/8/4Q~3/8/PPPPPPPP/RNBQKBNR[Np] w KQkq - 0 1");
+  assert.equal(zhB64.length, 64);
+  assert.equal(detectMoveBetweenFens(zhPrev, zhCurr).uci, "P@e4");
+
+  // Horde (no white king, pawns on rank 1) & Atomic (adjacent kings)
+  const hordeFen = "rnbqkbnr/pppppppp/8/1PP2PP1/PPPPPPPP/PPPPPPPP/PPPPPPPP/PPPPPPPP w kq - 0 1";
+  const atomicFen = "8/8/8/3kK3/8/8/8/8 w - - 0 1";
+  assert.equal(isValidStandardFen(hordeFen), false);
+  assert.equal(isValidVariantFen(hordeFen, normalizeVariantKey("horde")), true);
+  assert.equal(isValidStandardFen(atomicFen), false);
+  assert.equal(isValidVariantFen(atomicFen, normalizeVariantKey("atomic")), true);
+
+  // Registry and CSP fallback preservation for Fairy engines
+  assert.equal(getEngineById("fairy_st").isFairy, true);
+  assert.equal(getEngineById("fairy_mt").requiresIsolation, true);
+  state._wasmBlockedByCsp = true;
+  settings.localModelId = "fairy_st";
+  assert.equal(getEffectiveLocalModelId(), "fairy_st");
+  state._wasmBlockedByCsp = false;
+
+  // Dynamic UCI_Variant + UCI_Chess960 init and option advertisement filtering
+  const scriptEl = sb.makeEl("SCRIPT");
+  scriptEl.id = "page-init-data";
+  scriptEl.textContent = JSON.stringify({ data: { game: { variant: { key: "threeCheck" } } } });
+  const origGetById = sb.document.getElementById;
+  const origQS = sb.document.querySelector;
+  const roundEl = sb.makeEl("MAIN");
+  sb.document.getElementById = (id) => (id === "page-init-data" ? scriptEl : origGetById(id));
+  sb.document.querySelector = (sel) => (String(sel).includes("main.round") ? roundEl : origQS(sel));
+  const { RT } = sb.reg.require("core/runtime.js");
+  RT.cgCache.initData = undefined;
+  RT.cgCache.pathAtLoad = "";
+  try {
+    const sent = [];
+    state.localEngine = { postMessage: (m) => sent.push(m) };
+    state.engineStatus = "ready";
+    state._awaitingInitStage = "uci";
+    state._availableEngineOptions = new Set();
+    handleLocalMessage({ currentTarget: state.localEngine, data: "option name Hash type spin default 16 min 1 max 33554432" });
+    handleLocalMessage({ currentTarget: state.localEngine, data: "option name UCI_Variant type combo default chess var chess var 3check" });
+    handleLocalMessage({ currentTarget: state.localEngine, data: "option name UCI_Chess960 type check default false" });
+    sendEngineInitCommands("fairy_st");
+    assert.ok(sent.includes("setoption name UCI_Variant value 3check"));
+    assert.ok(sent.includes("setoption name UCI_Chess960 value false"));
+    assert.ok(sent.includes("setoption name Hash value 64"));
+    assert.ok(!sent.some((c) => c.startsWith("setoption name Contempt")));
+
+    // Standard Stockfish refuses Fairy variant gracefully
+    settings.localModelId = "sf19_lite";
+    state.lastMoveResult = "";
+    analyzeLocal(hordeFen, 12);
+    assert.match(state.lastLiveResult, /Needs Fairy-Stockfish/);
+  } finally {
+    sb.document.getElementById = origGetById;
+    sb.document.querySelector = origQS;
+  }
+});
+
+test("Chess.com /variants/* (.TheBoard-layers) adapter parses Crazyhouse, 3-Check, Chess960, clocks, drops, and rejects Fog of War", () => {
+  function makeMockNode({ cls = "", attrs = {}, style = {}, text = "", rect = { left: 100, top: 100, width: 552, height: 552 }, children = [] } = {}) {
+    const classSet = new Set(String(cls).split(/\s+/).filter(Boolean));
+    const attrMap = { ...attrs };
+    const dispatched = [];
+    const node = {
+      className: cls,
+      textContent: text,
+      style: { ...style },
+      children,
+      dispatched,
+      classList: {
+        contains: (c) => classSet.has(c),
+        add: (c) => classSet.add(c),
+        remove: (c) => classSet.delete(c)
+      },
+      hasAttribute: (k) => Object.prototype.hasOwnProperty.call(attrMap, k),
+      getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrMap, k) ? String(attrMap[k]) : (k === "style" ? (node.style.transform ? `transform: ${node.style.transform};` : "") : null)),
+      getBoundingClientRect: () => rect,
+      dispatchEvent: (ev) => { dispatched.push(ev); return true; },
+      contains: (other) => other === node || children.includes(other) || children.some((c) => c.contains?.(other)),
+      _qMap: {},
+      _qAllMap: {},
+      querySelector(sel) { return this._qMap[sel] ?? null; },
+      querySelectorAll(sel) { return this._qAllMap[sel] ?? []; }
+    };
+    return node;
+  }
+
+  function makePlayerBox(pid, bg, brightness, clockText) {
+    const idEl = makeMockNode({ cls: "player-identity-player playerbox-player", attrs: { "data-player": String(pid) } });
+    const clockEl = makeMockNode({ cls: "clock-face", style: { backgroundColor: bg, filter: `brightness(${brightness}%)` }, text: clockText });
+    const box = makeMockNode({ cls: `playerbox-component ${pid === "0" ? "playerbox-bottom" : "playerbox-top"}` });
+    box._qMap = {
+      ".player-identity-player[data-player]": idEl,
+      ".clock-face": clockEl
+    };
+    return { box, clockEl };
+  }
+
+  function makePiece(piece, color, x, y, extraAttrs = {}) {
+    const scale = Object.prototype.hasOwnProperty.call(extraAttrs, "data-bank") ? " scale(0.55536)" : "";
+    return makeMockNode({
+      cls: "piece BasePiece-component",
+      attrs: { "data-piece": piece, "data-color": String(color), ...extraAttrs },
+      style: { transform: `translate(${x}px, ${y}px)${scale}` },
+      rect: { left: 100 + x, top: 100 + y, width: 69, height: 69 }
+    });
+  }
+
+  function makeSqGrid(hlEntries = []) {
+    const cols = [];
+    for (let c = 0; c < 8; c++) {
+      const sqs = [];
+      for (let r = 0; r < 8; r++) {
+        const hit = hlEntries.find((h) => h.col === c && h.row === r);
+        sqs.push(makeMockNode({ cls: "square", attrs: hit ? { "data-highlight": String(hit.hl) } : {} }));
+      }
+      const colDiv = makeMockNode({ children: sqs });
+      colDiv._qAllMap = { ".square": sqs };
+      cols.push(colDiv);
+    }
+    return cols;
+  }
+
+  // 1) Crazyhouse live snapshot (White to move, pockets [BPqn], Black castling kq)
+  {
+    const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/variants/crazyhouse/game/123" });
+    const { state } = sb.reg.require("core/state.js");
+    const { detectActiveVariant, isSupportedScriptPage, getActiveGame } = sb.reg.require("core/config.js");
+    const { resetCcVarCache, readCcVarBoardState } = sb.reg.require("chess/cc-variants-adapter.js");
+    const { playCcVarDomClickMove } = sb.reg.require("automation/move-executor.js");
+    const { readRawClocks } = sb.reg.require("analysis/clocks.js");
+    resetCcVarCache();
+
+    const pieces = [
+      makePiece("R", 5, 0, 483), makePiece("N", 5, 69, 483), makePiece("B", 5, 138, 483),
+      makePiece("Q", 6, -68.064, 45.192, { count: "1", "data-illegal": "", "data-bank": "" }),
+      makePiece("K", 5, 345, 483), makePiece("B", 5, 345, 345),
+      makePiece("N", 6, -68.064, -5.936, { count: "1", "data-illegal": "", "data-bank": "" }),
+      makePiece("R", 5, 483, 483), makePiece("P", 5, 69, 345), makePiece("P", 5, 69, 414),
+      makePiece("P", 5, -68.064, 437.808, { count: "1", "data-bank": "" }),
+      makePiece("P", 5, 276, 414), makePiece("P", 5, 414, 345), makePiece("P", 5, 483, 414),
+      makePiece("P", 6, 0, 69, { "data-illegal": "" }), makePiece("P", 6, 69, 69, { "data-illegal": "" }),
+      makePiece("P", 6, 138, 69, { "data-illegal": "" }), makePiece("P", 6, 138, 138, { "data-illegal": "" }),
+      makePiece("P", 5, 138, 345), makePiece("P", 6, 345, 69, { "data-illegal": "" }),
+      makePiece("P", 6, 414, 69, { "data-illegal": "" }), makePiece("P", 6, 483, 69, { "data-illegal": "" }),
+      makePiece("R", 6, 0, 0, { "data-illegal": "" }), makePiece("N", 6, 207, 483, { "data-illegal": "" }),
+      makePiece("B", 6, 138, 0, { "data-illegal": "" }), makePiece("Q", 5, 276, 207),
+      makePiece("K", 6, 276, 0, { "data-illegal": "" }), makePiece("N", 6, 345, 138, { "data-illegal": "" }),
+      makePiece("R", 6, 483, 0, { "data-illegal": "" }), makePiece("P", 6, 276, 138, { "data-illegal": "" }),
+      makePiece("Q", 6, 414, 483, { "data-illegal": "" }),
+      makePiece("B", 5, -68.064, 488.936, { count: "1", "data-bank": "" })
+    ];
+    const bankW_B = pieces[pieces.length - 1];
+    const bot = makePlayerBox("0", "rgb(202, 202, 202)", 100, "1:28");
+    const top = makePlayerBox("2", "rgb(91, 88, 87)", 70, "2:14");
+    const boardEl = makeMockNode({ cls: "TheBoard-layers", attrs: { "data-board-layers": "" } });
+    const cols = makeSqGrid([{ col: 5, row: 6, hl: 6 }, { col: 5, row: 7, hl: 5 }, { col: 6, row: 7, hl: 6 }]);
+    const sqLayer = makeMockNode({ cls: "TheBoard-squares" });
+    boardEl._qMap = {
+      ".playerbox-bottom": bot.box,
+      ".playerbox-top": top.box,
+      ".playerbox-bottom .clock-face": bot.clockEl,
+      ".playerbox-top .clock-face": top.clockEl,
+      ".TheBoard-bankSquares, .TheBoard-pieces .piece[data-bank]": bankW_B,
+      ".TheBoard-squares": sqLayer,
+      '.TheBoard-pieces .piece[data-bank][data-piece="B"][data-color="5"]': bankW_B
+    };
+    boardEl._qAllMap = {
+      ".TheBoard-pieces .piece[data-piece][data-color]": pieces,
+      ".playerbox-component": [bot.box, top.box],
+      ".TheBoard-squares > div": cols
+    };
+    class MockMouseEvent { constructor(type, init = {}) { this.type = type; Object.assign(this, init); } }
+    sb.ctx.MouseEvent = MockMouseEvent;
+    sb.ctx.PointerEvent = MockMouseEvent;
+    const origQS = sb.document.querySelector;
+    sb.document.querySelector = (sel) => (String(sel).includes("TheBoard-layers") ? boardEl : origQS(sel));
+    sb.document.elementFromPoint = () => sqLayer;
+    try {
+      assert.equal(isSupportedScriptPage(), true);
+      assert.equal(detectActiveVariant().key, "crazyhouse");
+      const snap = readCcVarBoardState();
+      assert.ok(snap);
+      assert.equal(snap.playingAs, 1);
+      assert.equal(snap.turn, "w");
+      assert.equal(snap.pocket, "BPqn");
+      assert.equal(snap.fen, "r1b1k2r/ppp2ppp/2p1pn2/4Q3/8/1PP2BP1/1P2P2P/RNBn1KqR[BPqn] w kq - 0 1");
+
+      const game = getActiveGame();
+      assert.equal(game._isCcVarProxy, true);
+      const clks = readRawClocks(game, snap.fen);
+      assert.equal(clks.wMs, 88000);
+      assert.equal(clks.bMs, 134000);
+
+      state.playingAs = 1;
+      const dropOk = playCcVarDomClickMove("B@d2", boardEl);
+      assert.equal(dropOk, true);
+      assert.ok(bankW_B.dispatched.length >= 2);
+    } finally {
+      sb.document.querySelector = origQS;
+    }
+  }
+
+  // 2) 3-Check live snapshot (Black to move, data-lives order, 7-field FEN clock ply)
+  {
+    const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/variants/3-check/game/456" });
+    const { detectActiveVariant } = sb.reg.require("core/config.js");
+    const { resetCcVarCache, readCcVarBoardState } = sb.reg.require("chess/cc-variants-adapter.js");
+    const { getClockTimesMs } = sb.reg.require("analysis/clocks.js");
+    resetCcVarCache();
+
+    const pieces = [
+      makePiece("R", 5, 0, 483), makePiece("N", 5, 69, 483), makePiece("Q", 5, 207, 483),
+      makePiece("B", 5, 138, 276), makePiece("N", 5, 414, 483), makePiece("R", 5, 483, 483),
+      makePiece("P", 5, 0, 414), makePiece("P", 5, 69, 345), makePiece("P", 5, 138, 414),
+      makePiece("P", 5, 345, 414), makePiece("P", 5, 414, 414), makePiece("P", 5, 483, 414),
+      makePiece("P", 6, 0, 69), makePiece("P", 6, 138, 69), makePiece("P", 6, 207, 69),
+      makePiece("P", 6, 345, 69), makePiece("P", 6, 483, 69), makePiece("R", 6, 0, 0),
+      makePiece("N", 6, 69, 0), makePiece("Q", 6, 207, 0), makePiece("B", 5, 138, 483),
+      makePiece("K", 5, 276, 483, { "data-lives": "2" }), makePiece("P", 5, 207, 414),
+      makePiece("P", 5, 276, 276), makePiece("P", 6, 69, 69), makePiece("P", 6, 276, 207),
+      makePiece("P", 6, 414, 69), makePiece("B", 6, 138, 0),
+      makePiece("K", 6, 276, 69, { "data-lives": "1" }), makePiece("B", 6, 345, 0),
+      makePiece("N", 6, 414, 0), makePiece("R", 6, 483, 0)
+    ];
+    const bot = makePlayerBox("0", "rgb(202, 202, 202)", 70, "2:49");
+    const top = makePlayerBox("2", "rgb(91, 88, 87)", 100, "2:36");
+    const boardEl = makeMockNode({ cls: "TheBoard-layers", attrs: { "data-board-layers": "" } });
+    const cols = makeSqGrid([{ col: 1, row: 5, hl: 5 }, { col: 1, row: 6, hl: 5 }]);
+    boardEl._qMap = {
+      ".playerbox-bottom": bot.box,
+      ".playerbox-top": top.box,
+      ".playerbox-bottom .clock-face": bot.clockEl,
+      ".playerbox-top .clock-face": top.clockEl,
+      ".TheBoard-pieces .piece[data-lives]": pieces[21]
+    };
+    boardEl._qAllMap = {
+      ".TheBoard-pieces .piece[data-piece][data-color]": pieces,
+      ".playerbox-component": [bot.box, top.box],
+      ".TheBoard-squares > div": cols
+    };
+    const origQS = sb.document.querySelector;
+    sb.document.querySelector = (sel) => (String(sel).includes("TheBoard-layers") ? boardEl : origQS(sel));
+    try {
+      assert.equal(detectActiveVariant().key, "3check");
+      const snap = readCcVarBoardState();
+      assert.ok(snap);
+      assert.equal(snap.turn, "b");
+      assert.equal(snap.wLives, 2);
+      assert.equal(snap.bLives, 1);
+      // Fairy-Stockfish order: remaining_checks[WHITE]=bLives, remaining_checks[BLACK]=wLives
+      assert.ok(snap.fen.endsWith(" b KQ - 1+2 0 1"), `unexpected 3check fen: ${snap.fen}`);
+
+      const clks = getClockTimesMs({ _isCcVarProxy: true, getBoardEl: () => boardEl, getPlayingAs: () => 1 }, "8/8/8/8/8/8/8/8 b KQ - 1+2 0 9");
+      assert.equal(clks.wMs, 169000);
+      assert.equal(clks.bMs, 156000);
+      assert.equal(sb.reg.require("core/state.js").state._prevClockPly, 17);
+    } finally {
+      sb.document.querySelector = origQS;
+    }
+  }
+
+  // 3) Chess960 live snapshot (castled white king c1/d1, White to move) + Fog of War guard
+  {
+    const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/variants/chess960/game/789" });
+    const { detectActiveVariant } = sb.reg.require("core/config.js");
+    const { resetCcVarCache, readCcVarBoardState } = sb.reg.require("chess/cc-variants-adapter.js");
+    resetCcVarCache();
+
+    const pieces = [
+      makePiece("R", 5, 207, 483), makePiece("N", 5, 138, 345), makePiece("N", 5, 207, 345),
+      makePiece("K", 5, 138, 483), makePiece("B", 5, 276, 483), makePiece("B", 5, 345, 483),
+      makePiece("R", 5, 414, 483), makePiece("Q", 5, 483, 483),
+      makePiece("P", 5, 0, 414), makePiece("P", 5, 69, 414), makePiece("P", 5, 138, 414),
+      makePiece("P", 5, 207, 414), makePiece("P", 5, 276, 276), makePiece("P", 5, 345, 414),
+      makePiece("P", 5, 414, 345), makePiece("P", 5, 483, 414),
+      makePiece("P", 6, 0, 69), makePiece("P", 6, 69, 69), makePiece("P", 6, 138, 69),
+      makePiece("P", 6, 207, 69), makePiece("P", 6, 276, 69), makePiece("P", 6, 345, 138),
+      makePiece("P", 6, 414, 69), makePiece("P", 6, 483, 207),
+      makePiece("R", 6, 0, 0), makePiece("N", 6, 138, 138), makePiece("N", 6, 207, 138),
+      makePiece("K", 6, 207, 0), makePiece("B", 6, 414, 138), makePiece("B", 6, 345, 0),
+      makePiece("R", 6, 414, 0), makePiece("Q", 6, 483, 0)
+    ];
+    const bot = makePlayerBox("0", "rgb(202, 202, 202)", 100, "2:44");
+    const top = makePlayerBox("2", "rgb(91, 88, 87)", 70, "2:42");
+    const boardEl = makeMockNode({ cls: "TheBoard-layers", attrs: { "data-board-layers": "" } });
+    const cols = makeSqGrid([{ col: 7, row: 1, hl: 6 }, { col: 7, row: 3, hl: 6 }]);
+    boardEl._qMap = {
+      ".playerbox-bottom": bot.box,
+      ".playerbox-top": top.box,
+      ".playerbox-bottom .clock-face": bot.clockEl,
+      ".playerbox-top .clock-face": top.clockEl
+    };
+    boardEl._qAllMap = {
+      ".TheBoard-pieces .piece[data-piece][data-color]": pieces,
+      ".playerbox-component": [bot.box, top.box],
+      ".TheBoard-squares > div": cols
+    };
+    const origQS = sb.document.querySelector;
+    sb.document.querySelector = (sel) => (String(sel).includes("TheBoard-layers") ? boardEl : origQS(sel));
+    try {
+      const v = detectActiveVariant();
+      assert.equal(v.isChess960, true);
+      assert.equal(v.requiresFairy, false);
+      const snap = readCcVarBoardState();
+      assert.ok(snap);
+      assert.equal(snap.turn, "w");
+      assert.equal(snap.fen, "r2k1brq/ppppp1p1/2nn1pb1/7p/4P3/2NN2P1/PPPP1P1P/2KRBBRQ w - h6 0 1");
+
+      // Fullmove counter advances cleanly on b -> w transitions (prevents currPly < prevPly history bug)
+      bot.clockEl.style.filter = "brightness(70%)";
+      top.clockEl.style.filter = "brightness(100%)";
+      pieces[12].style.transform = "translate(276px, 207px)";
+      const snapB = readCcVarBoardState();
+      assert.ok(snapB && snapB.turn === "b" && snapB.fen.endsWith(" 0 1"), `expected b fullmove 1: ${snapB?.fen}`);
+      bot.clockEl.style.filter = "brightness(100%)";
+      top.clockEl.style.filter = "brightness(70%)";
+      pieces[23].style.transform = "translate(483px, 276px)";
+      const snapW2 = readCcVarBoardState();
+      assert.ok(snapW2 && snapW2.turn === "w" && snapW2.fen.endsWith(" 0 2"), `expected w fullmove 2: ${snapW2?.fen}`);
+
+      // Fog of War guard: partial DOM board must never produce a FEN
+      boardEl._qMap[".TheBoard-fogPreview"] = makeMockNode({ cls: "TheBoard-fogPreview" });
+      assert.equal(readCcVarBoardState(), null);
+    } finally {
+      sb.document.querySelector = origQS;
+    }
+  }
+});
+
+test("Chess.com tournament auto-queue detects and clicks .game-over-arena-button-button ('Next Arena Game') only when ready", () => {
+  const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/game/live/999001" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { checkAutoQueue } = sb.reg.require("automation/auto-queue.js");
+
+  let clicks = 0;
+  const arenaBtn = sb.makeEl("BUTTON");
+  arenaBtn.className = "cc-button-component_08ae8e4 cc-button-primary_08ae8e4 cc-button-xx-large_08ae8e4 cc-button-full_08ae8e4 game-over-arena-button-button";
+  arenaBtn.textContent = "Next Arena Game";
+  arenaBtn.innerText = "Next Arena Game";
+  arenaBtn.dataset = { disabled: "false", loading: "false" };
+  arenaBtn.click = () => { clicks++; };
+
+  const origQS = sb.document.querySelector;
+  const origQSA = sb.document.querySelectorAll;
+  sb.document.querySelector = (sel) => (String(sel).includes("game-over-arena-button") ? arenaBtn : origQS(sel));
+  sb.document.querySelectorAll = (sel) => (String(sel).includes("game-over-arena-button") ? [arenaBtn] : origQSA(sel));
+
+  try {
+    settings.autoQueue = true;
+    settings.autoRematch = false;
+    settings.autoQueueMinDelay = 0.5;
+    settings.autoQueueMaxDelay = 0.5;
+    settings.autoQueueMaxGames = 0;
+    state.autoQueuePlayedCount = 0;
+    state.queueTimeout = null;
+    state._autoQueuedGameKey = null;
+
+    // 1) Disabled / loading state must not queue
+    arenaBtn.dataset.disabled = "true";
+    checkAutoQueue();
+    assert.equal(sb.activeTimers.size, 0);
+    arenaBtn.dataset.disabled = "false";
+    arenaBtn.dataset.loading = "true";
+    checkAutoQueue();
+    assert.equal(sb.activeTimers.size, 0);
+
+    // 2) Ready arena button schedules and executes click once
+    arenaBtn.dataset.loading = "false";
+    checkAutoQueue();
+    assert.ok(state.queueTimeout && sb.activeTimers.size >= 1);
+    const entry = sb.activeTimers.get(state.queueTimeout);
+    sb.activeTimers.delete(state.queueTimeout);
+    entry.fn();
+    assert.equal(clicks, 1);
+    assert.equal(state.autoQueuePlayedCount, 1);
+  } finally {
+    sb.document.querySelector = origQS;
+    sb.document.querySelectorAll = origQSA;
+  }
+});
+
+test("Manual Search Depth UI is removed while performance presets manage depth internally", () => {
+  const sb = createTestSandbox();
+  const { settings } = sb.reg.require("core/state.js");
+  const { buildPanelHtml } = sb.reg.require("ui/templates/panel-html.js");
+  const html = buildPanelHtml({
+    STOCKFISH_ICON: "<svg></svg>",
+    initLayout: "double",
+    savedW: "560px",
+    savedH: "auto",
+    initSize: { w: "560px", h: "auto", minW: 500 },
+    reportGeom: { x: "auto", y: 64, w: "276px", h: "auto", minW: 240, minH: 180, right: 340 },
+    isMini: false
+  });
+  assert.ok(!html.includes('id="rowDepth"') && !html.includes('id="inpDepth"') && !html.includes('id="lblMaxDepth"'));
+  assert.equal(typeof settings.depth, "number");
+});
+
+test("iOS Safari Maia-3 persistence: writeCache reports quota errors, retries stale IDB handles, and surfaces RAM ONLY warning", () => {
+  const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/play/online" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { writeCache, isStaleIdbError, isQuotaIdbError, toExactArrayBuffer } = sb.reg.require("engines/cache-download.js");
+  const { updateLocalSettingsUI } = sb.reg.require("ui/theme.js");
+
+  assert.equal(isStaleIdbError({ name: "InvalidStateError", message: "IDBDatabase closing" }), true);
+  assert.equal(isStaleIdbError({ name: "UnknownError", message: "Connection to Indexed Database server lost" }), true);
+  assert.equal(isQuotaIdbError({ name: "QuotaExceededError", message: "Quota exceeded" }), true);
+
+  const sub = new Uint8Array([1, 2, 3, 4, 5]).subarray(1, 4);
+  const exact = toExactArrayBuffer(sub);
+  assert.equal(exact instanceof ArrayBuffer, true);
+  assert.equal(exact.byteLength, 3);
+  assert.deepEqual(Array.from(new Uint8Array(exact)), [2, 3, 4]);
+
+  // Quota abort must report ok:false + quota:true instead of silently succeeding
+  let quotaRes = null;
+  const quotaDb = {
+    transaction() {
+      const tx = {
+        error: { name: "QuotaExceededError", message: "Quota exceeded" },
+        oncomplete: null,
+        onerror: null,
+        onabort: null,
+        objectStore() {
+          return {
+            put() {
+              const req = { error: tx.error, onerror: null };
+              sb.ctx.setTimeout(() => { if (tx.onabort) tx.onabort(); }, 0);
+              return req;
+            }
+          };
+        }
+      };
+      return tx;
+    }
+  };
+  writeCache(quotaDb, "maia3_5m_onnx", new Uint8Array(8), (r) => { quotaRes = r; });
+  const qTimer = Array.from(sb.activeTimers.values())[0];
+  assert.ok(qTimer);
+  qTimer.fn();
+  assert.equal(quotaRes?.ok, false);
+  assert.equal(quotaRes?.quota, true);
+
+  // updateLocalSettingsUI surfaces RAM ONLY warning when cache persistence failed while ready
+  const badge = sb.makeEl("SPAN");
+  const phase = sb.makeEl("SPAN");
+  const detail = sb.makeEl("SPAN");
+  const fill = sb.makeEl("DIV");
+  const els = { activeModelBadge: badge, progressPhaseLabel: phase, progressDetailLabel: detail, localProgressFill: fill };
+  state.shadow = { getElementById: (id) => els[id] || null };
+  settings.localModelId = "maia3_5m";
+  state.engineStatus = "ready";
+  state._cacheSaveWarning = "Storage quota full — running in RAM only (not saved across refresh).";
+  updateLocalSettingsUI();
+  assert.equal(badge.textContent, "RAM ONLY");
+  assert.equal(detail.textContent, "Not Saved (RAM)");
+  assert.equal(phase.textContent, state._cacheSaveWarning);
+
+  // Separate runtime warning still triggers RAM ONLY even if ONNX warning is empty
+  state._cacheSaveWarning = "";
+  state._rtCacheSaveWarning = "Storage quota full — Maia-3 runtime not saved across refresh.";
+  updateLocalSettingsUI();
+  assert.equal(badge.textContent, "RAM ONLY");
+  assert.equal(phase.textContent, state._rtCacheSaveWarning);
+
+  // Verify lobby pre-cache path saves runtime bundle immediately while loadLocalEngine defers until transpile
+  const maia3Src = fs.readFileSync(path.join(REPO_ROOT, "src/engines/maia3.js"), "utf8");
+  const loaderSrc = fs.readFileSync(path.join(REPO_ROOT, "src/engines/loader.js"), "utf8");
+  assert.match(maia3Src, /if \(db && opts\.deferSave\)/);
+  assert.match(loaderSrc, /deferSave:\s*true/);
+
+  // Verify inspectEntryMeta never deletes metadata when hasCacheKey errors
+  const cacheSrc = fs.readFileSync(path.join(REPO_ROOT, "src/engines/cache-download.js"), "utf8");
+  assert.match(cacheSrc, /else if \(errored\)/);
 });

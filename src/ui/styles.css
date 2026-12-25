@@ -229,6 +229,7 @@
     align-items: center !important;
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06) inset !important;
     backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
     cursor: grab;
     touch-action: none;
 }
@@ -1972,7 +1973,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 .gv-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .gv-name { font-size: 11.5px; font-weight: 700; color: var(--bot-t); }
 .gv-desc { font-size: 10px; color: var(--bot-t-sec); line-height: 1.3; }
-#openingsModal { width: min(560px, 95vw); max-height: 90vh; }
+#openingsModal { width: min(560px, 95vw); max-height: 90vh; max-height: 90dvh; }
 .op-player-bar {
     display: flex; flex-direction: column; gap: 6px;
     padding: 8px 10px; border-radius: 9px;
@@ -1984,7 +1985,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 }
 .op-list {
     display: flex; flex-direction: column; gap: 5px;
-    max-height: 52vh; overflow-y: auto; padding-right: 2px;
+    max-height: 52vh; max-height: 52dvh; overflow-y: auto; padding-right: 2px;
     contain: layout style;
 }
 .op-row {
@@ -2429,6 +2430,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     min-height: {{REPORT_MIN_H}}px;
     max-width: calc(100vw - 24px);
     max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
     background: var(--bot-bg);
     color: var(--bot-t);
     border: 1px solid var(--bot-b);
@@ -2563,6 +2565,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     width: min(380px, 94vw);
     height: auto;
     max-height: 92vh;
+    max-height: 92dvh;
     display: flex;
     flex-direction: column;
     box-shadow: 0 24px 60px rgba(0,0,0,0.7);
@@ -2674,8 +2677,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 }
 @media (max-width: 640px) {
     #enginePanel:not(.minified) {
-        max-width: calc(100vw - 16px) !important;
-        max-height: calc(100dvh - 16px) !important;
+        max-width: calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)) !important;
+        max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important;
         border-radius: 16px;
     }
     #enginePanel[data-layout="double"] #heroGrid,
@@ -2754,10 +2757,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     #enginePanel, #tallyPanel { resize: none !important; }
     #panelHeader { padding: 10px 14px 7px 14px; }
     #panelContent { padding: 10px 16px 14px 16px; margin-right: 0; scrollbar-gutter: auto; }
-    .sf-panel-resize-handle[data-resize="n"] { height: 8px; left: 14px; right: 14px; }
-    .sf-panel-resize-handle[data-resize="s"] { height: 10px; left: 14px; right: 14px; }
+    button, .seg-btn, .switch-row, .switch-row-lbl, .gv-card, .sub-fold-btn {
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .sf-panel-resize-handle[data-resize="n"] { height: 12px; left: 14px; right: 14px; }
+    .sf-panel-resize-handle[data-resize="s"] { height: 12px; left: 14px; right: 14px; }
     .sf-panel-resize-handle[data-resize="e"],
-    .sf-panel-resize-handle[data-resize="w"] { width: 9px; top: 14px; bottom: 14px; }
+    .sf-panel-resize-handle[data-resize="w"] { width: 12px; top: 14px; bottom: 14px; }
     .row, .switch-row { min-height: 36px !important; }
     .sub-fold-btn { width: 24px; height: 24px; min-width: 24px; font-size: 12px; }
     .btn-action-primary, .btn-action-secondary, .lang-item, .music-ctrl-btn, .music-play-btn { min-height: 34px; }
@@ -2773,7 +2780,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     input[type=range]::-moz-range-thumb { width: 20px; height: 20px; }
     .dual-dot { width: 18px; height: 18px; }
 }
-@media (pointer: coarse) and (max-width: 640px) {
-    input[type="text"], input[type="number"], select, textarea { font-size: 16px !important; min-height: 32px; }
+@media (pointer: coarse) {
+    input[type="text"], input[type="number"], input[type="url"], input[type="search"], select, textarea { font-size: 16px !important; min-height: 32px; }
     input[type="number"] { min-width: 58px; }
 }

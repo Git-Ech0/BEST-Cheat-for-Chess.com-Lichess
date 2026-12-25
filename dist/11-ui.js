@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.1.0 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v19.2.0 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -242,6 +242,7 @@
     align-items: center !important;
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06) inset !important;
     backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
     cursor: grab;
     touch-action: none;
 }
@@ -1985,7 +1986,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 .gv-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .gv-name { font-size: 11.5px; font-weight: 700; color: var(--bot-t); }
 .gv-desc { font-size: 10px; color: var(--bot-t-sec); line-height: 1.3; }
-#openingsModal { width: min(560px, 95vw); max-height: 90vh; }
+#openingsModal { width: min(560px, 95vw); max-height: 90vh; max-height: 90dvh; }
 .op-player-bar {
     display: flex; flex-direction: column; gap: 6px;
     padding: 8px 10px; border-radius: 9px;
@@ -1997,7 +1998,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 }
 .op-list {
     display: flex; flex-direction: column; gap: 5px;
-    max-height: 52vh; overflow-y: auto; padding-right: 2px;
+    max-height: 52vh; max-height: 52dvh; overflow-y: auto; padding-right: 2px;
     contain: layout style;
 }
 .op-row {
@@ -2442,6 +2443,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     min-height: {{REPORT_MIN_H}}px;
     max-width: calc(100vw - 24px);
     max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
     background: var(--bot-bg);
     color: var(--bot-t);
     border: 1px solid var(--bot-b);
@@ -2576,6 +2578,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     width: min(380px, 94vw);
     height: auto;
     max-height: 92vh;
+    max-height: 92dvh;
     display: flex;
     flex-direction: column;
     box-shadow: 0 24px 60px rgba(0,0,0,0.7);
@@ -2687,8 +2690,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 }
 @media (max-width: 640px) {
     #enginePanel:not(.minified) {
-        max-width: calc(100vw - 16px) !important;
-        max-height: calc(100dvh - 16px) !important;
+        max-width: calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)) !important;
+        max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important;
         border-radius: 16px;
     }
     #enginePanel[data-layout="double"] #heroGrid,
@@ -2767,10 +2770,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     #enginePanel, #tallyPanel { resize: none !important; }
     #panelHeader { padding: 10px 14px 7px 14px; }
     #panelContent { padding: 10px 16px 14px 16px; margin-right: 0; scrollbar-gutter: auto; }
-    .sf-panel-resize-handle[data-resize="n"] { height: 8px; left: 14px; right: 14px; }
-    .sf-panel-resize-handle[data-resize="s"] { height: 10px; left: 14px; right: 14px; }
+    button, .seg-btn, .switch-row, .switch-row-lbl, .gv-card, .sub-fold-btn {
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .sf-panel-resize-handle[data-resize="n"] { height: 12px; left: 14px; right: 14px; }
+    .sf-panel-resize-handle[data-resize="s"] { height: 12px; left: 14px; right: 14px; }
     .sf-panel-resize-handle[data-resize="e"],
-    .sf-panel-resize-handle[data-resize="w"] { width: 9px; top: 14px; bottom: 14px; }
+    .sf-panel-resize-handle[data-resize="w"] { width: 12px; top: 14px; bottom: 14px; }
     .row, .switch-row { min-height: 36px !important; }
     .sub-fold-btn { width: 24px; height: 24px; min-width: 24px; font-size: 12px; }
     .btn-action-primary, .btn-action-secondary, .lang-item, .music-ctrl-btn, .music-play-btn { min-height: 34px; }
@@ -2786,8 +2793,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     input[type=range]::-moz-range-thumb { width: 20px; height: 20px; }
     .dual-dot { width: 18px; height: 18px; }
 }
-@media (pointer: coarse) and (max-width: 640px) {
-    input[type="text"], input[type="number"], select, textarea { font-size: 16px !important; min-height: 32px; }
+@media (pointer: coarse) {
+    input[type="text"], input[type="number"], input[type="url"], input[type="search"], select, textarea { font-size: 16px !important; min-height: 32px; }
     input[type="number"] { min-width: 58px; }
 }
 `;
@@ -2951,11 +2958,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         <input type="checkbox" id="chkRun" ${settings.autoRun ? "checked" : ""}>
                         <span class="switch-pill"></span>
                     </label>
-                    <div class="row game-only-ctrl" id="rowDepth" data-i18n-title="depth">
-                        <label><span data-i18n="searchDepth">Search Depth</span> <span style="color:var(--bot-t-sec); font-size:11px;">(max <span id="lblMaxDepth">25</span>)</span></label>
-                        <input type="number" id="inpDepth" min="1" max="25" value="${settings.depth}">
-                    </div>
-                    <div id="lblDepthNote" class="game-only-ctrl" style="display:none; font-size:10.5px; color:#d29922; text-align:right;"></div>
 
                     <div class="game-only-ctrl" id="wrapGameEngineExtras" style="display:flex; flex-direction:column; gap:var(--bot-gap, 7px);">
                     <div class="row" id="rowFocus" data-i18n-title="focus">
@@ -4677,7 +4679,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
         const { hexToRgb, rgbToHex, hslToRgb } = require("core/colors.js");
-        const { isPuzzlePage, isSupportedScriptPage, isHumanModeActive } = require("core/config.js");
+        const { isIosDevice, isPuzzlePage, isSupportedScriptPage, isHumanModeActive } = require("core/config.js");
         const { lsGet, getSiteKey, SITE_UI_DEFAULTS, saveSetting } = require("core/storage.js");
         const { Visuals } = require("visuals/visual-manager.js");
         const { getEffectiveLocalModelId } = require("engines/engine-core.js");
@@ -5107,6 +5109,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 }
                 const isCached = Boolean(storage?.isCached);
 
+                const saveWarn = state._cacheSaveWarning || state._rtCacheSaveWarning || "";
                 if (badgeEl) {
                     if (nowLoading) {
                         badgeEl.className = "status-badge downloading";
@@ -5114,6 +5117,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     } else if (nowError) {
                         badgeEl.className = "status-badge error";
                         badgeEl.textContent = "ERROR";
+                    } else if (nowReady && saveWarn) {
+                        badgeEl.className = "status-badge downloading";
+                        badgeEl.textContent = "RAM ONLY";
                     } else if (nowReady && state._lobbyStandby) {
                         badgeEl.className = "status-badge cached";
                         badgeEl.textContent = "CACHED";
@@ -5143,12 +5149,16 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         if (phaseEl) phaseEl.textContent = state.engineErrorDetail || "Initialization failed";
                         if (detailEl) detailEl.textContent = "Failed";
                         if (fillBar) { fillBar.style.width = "100%"; fillBar.style.background = "#f85149"; }
+                    } else if (nowReady && saveWarn) {
+                        if (phaseEl) phaseEl.textContent = saveWarn;
+                        if (detailEl) detailEl.textContent = "Not Saved (RAM)";
+                        if (fillBar) { fillBar.style.width = "100%"; fillBar.style.background = "#d29922"; }
                     } else if (nowReady) {
                         if (phaseEl) phaseEl.textContent = state._lobbyStandby ? "Cached (Ready for Game)" : (isCspFallback ? "Engine Ready (Pure-JS SF19 · Site CSP)" : "Engine Ready");
                         if (detailEl) detailEl.textContent = state._lobbyStandby ? "Standby on Lichess Home" : "Active in Worker";
                         if (fillBar) { fillBar.style.width = "100%"; fillBar.style.background = "linear-gradient(90deg, #238636, #2ea043, #3fb950)"; }
                     } else if (isCached) {
-                        if (phaseEl) phaseEl.textContent = "Cached (Offline Ready)";
+                        if (phaseEl) phaseEl.textContent = isIosDevice() ? "Saved on iOS (Tap to Launch)" : "Cached (Offline Ready)";
                         if (detailEl) detailEl.textContent = storage.totalMB > 0 ? `${storage.totalMB} MB` : "Ready";
                         if (fillBar) { fillBar.style.width = "100%"; fillBar.style.background = "linear-gradient(90deg, #1f6feb, #388bfd)"; }
                     } else if (settings.localServerUrl && /^https?:\/\//i.test(settings.localServerUrl)) {
@@ -5227,8 +5237,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 perfDesc.textContent = t(dMap[pKey] || "perfDescStandard");
             }
 
-            if (state.ui.inpDepth)    state.ui.inpDepth.max = m.maxDepth;
-            if (state.ui.lblMaxDepth) state.ui.lblMaxDepth.innerText = (settings.localPerfPreset === "low") ? Math.min(15, m.maxDepth) : m.maxDepth;
         }
 
 
@@ -5399,7 +5407,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 btnAnalyze: shadow.getElementById("btnAnalyze"),
                 segCloud: shadow.getElementById("segCloud"),
                 segLocal: shadow.getElementById("segLocal"),
-                inpDepth: shadow.getElementById("inpDepth"),
                 rowHumanSubWrap: shadow.getElementById("rowHumanSubWrap"),
                 chkAutoFallback: shadow.getElementById("chkAutoFallback"),
                 rowAutoFallback: shadow.getElementById("rowAutoFallback"),
@@ -5419,8 +5426,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 rowGhostOpacity: shadow.getElementById("rowGhostOpacity"),
                 inpGhostOpacity: shadow.getElementById("inpGhostOpacity"),
                 lblGhostOpacity: shadow.getElementById("lblGhostOpacity"),
-                rowDepth: shadow.getElementById("rowDepth"),
-                lblDepthNote: shadow.getElementById("lblDepthNote"),
                 rowFocus: shadow.getElementById("rowFocus"),
                 selFocus: shadow.getElementById("selFocus"),
                 lblFocusNote: shadow.getElementById("lblFocusNote"),
@@ -5580,7 +5585,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 inpMin: shadow.getElementById("inpMin"),
                 inpMax: shadow.getElementById("inpMax"),
                 btnReset: shadow.getElementById("btnReset"),
-                lblMaxDepth: shadow.getElementById("lblMaxDepth"),
                 wrapGameEngineExtras: shadow.getElementById("wrapGameEngineExtras"),
                 sectPuzzleControls: shadow.getElementById("sectPuzzleControls"),
                 sectGameFeatures: shadow.getElementById("sectGameFeatures"),
@@ -6834,8 +6838,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (type === "num") {
                     if (Number.isNaN(val)) return;
                     if (key === "depth") {
-                        const maxD = parseInt(state.ui.inpDepth?.max) || 25;
-                        val = Math.min(maxD, Math.max(1, Math.round(val)));
+                        val = Math.min(25, Math.max(1, Math.round(val)));
                     } else if (key === "minDelay" || key === "maxDelay") {
                         val = Math.min(180, Math.max(0, val));
                         if (String(e.target.value) !== "" && parseFloat(e.target.value) !== val) e.target.value = val;
@@ -6932,8 +6935,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             let deviated = false;
             if (cur === "low") {
                 deviated = Boolean(
-                    (m.format !== "onnx" && settings.depth > 15) ||
-                    (m.format !== "onnx" && changedKey === "depth" && state._lowPresetDepth !== undefined && settings.depth !== state._lowPresetDepth) ||
                     (m.hasHash && settings.localHashMB !== 16) ||
                     settings.moveGrading ||
                     (changedKey === "gradeDepth" && settings.gradeDepth !== 12) ||
@@ -6946,7 +6947,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 );
             } else if (cur === "standard") {
                 deviated = Boolean(
-                    (m.format !== "onnx" && settings.depth !== Math.min(18, m.maxDepth)) ||
                     (m.hasHash && settings.localHashMB !== defHash) ||
                     settings.moveGrading ||
                     settings.gradeDepth !== 15 ||
@@ -6957,7 +6957,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 );
             } else if (cur === "high") {
                 if (changedKey === "localHashMB" && m.hasHash && settings.localHashMB !== Math.max(64, defHash)) deviated = true;
-                if (m.format !== "onnx" && changedKey === "depth" && settings.depth < Math.min(18, m.maxDepth)) deviated = true;
                 if (changedKey === "gradeDepth" && settings.gradeDepth < 15) deviated = true;
             }
             if (deviated) {
@@ -7046,24 +7045,36 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     const m = getEngineById(settings.localModelId || "sf19_lite");
                     const buf = await file.arrayBuffer();
                     const bytes = new Uint8Array(buf);
-                    const key = m.format === "onnx" ? (m.cacheKey + "_onnx") : (m.format === "wasm" ? (m.cacheKey + "_wasm") : m.cacheKey);
+                    const fname = String(file.name || "").toLowerCase();
+                    const isWorkerJs = /\.worker\.js$/.test(fname);
+                    const isJsFile = /\.m?js$/.test(fname);
+                    const key = isWorkerJs
+                        ? (m.cacheKey + "_worker_js")
+                        : (m.format === "onnx"
+                            ? (m.cacheKey + "_onnx")
+                            : (m.format === "wasm"
+                                ? (isJsFile ? (m.cacheKey + "_js") : (m.cacheKey + "_wasm"))
+                                : m.cacheKey));
                     openCache((_, db) => {
                         if (!db) return;
                         try {
                             invalidateStorageCache();
-                            const payload = m.format === "asmjs" ? new TextDecoder().decode(bytes) : bytes;
+                            const payload = (m.format === "asmjs" || isJsFile || isWorkerJs) ? new TextDecoder().decode(bytes) : buf;
                             const tx = db.transaction("engines", "readwrite");
                             const store = tx.objectStore("engines");
                             store.put(payload, key);
                             store.put({ exists: true, bytes: typeof payload === "string" ? payload.length : (payload.byteLength || payload.length || 0) }, "meta_v1_" + key);
-                            tx.oncomplete = () => {
-                                updateLocalSettingsUI({ forceInspect: true });
-                                loadLocalEngine(true);
-                            };
-                            tx.onerror = () => {
+                            const onWriteFail = () => {
                                 setEngineStatus("error", "IndexedDB write failed (quota exceeded?). Use Shared Folder instead.");
                                 updateLocalSettingsUI();
                             };
+                            tx.oncomplete = () => {
+                                state._cacheSaveWarning = "";
+                                updateLocalSettingsUI({ forceInspect: true });
+                                loadLocalEngine(true);
+                            };
+                            tx.onerror = onWriteFail;
+                            tx.onabort = onWriteFail;
                         } catch (err) {
                             setEngineStatus("error", err?.message || "IndexedDB write failed");
                             updateLocalSettingsUI();
@@ -7085,11 +7096,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 const defHash = m.defaults?.hashMB ?? 64;
                 saveSetting("localPerfPreset", preset);
                 if (preset === "low") {
-                    if (m.format !== "onnx" && settings.depth > 15) {
-                        saveSetting("depth", 15);
-                        if (state.ui.inpDepth) state.ui.inpDepth.value = 15;
-                    }
-                    state._lowPresetDepth = settings.depth;
+                    if (m.format !== "onnx") saveSetting("depth", Math.min(15, m.maxDepth));
                     if (m.hasHash) { ms("localHashMB", 16); sendOpt("Hash", 16); }
                     saveSetting("moveGrading", false);
                     saveSetting("gradeDepth", 12);
@@ -7114,11 +7121,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     state.pendingGrades = []; state.graderQueue = []; state.graderCandQueue = [];
                     if (!settings.autoSkill) destroyGraderEngine();
                 } else if (preset === "standard") {
-                    if (m.format !== "onnx") {
-                        const stdD = Math.min(18, m.maxDepth);
-                        saveSetting("depth", stdD);
-                        if (state.ui.inpDepth) state.ui.inpDepth.value = stdD;
-                    }
+                    if (m.format !== "onnx") saveSetting("depth", Math.min(18, m.maxDepth));
                     if (m.hasHash) { ms("localHashMB", defHash); sendOpt("Hash", defHash); }
                     saveSetting("moveGrading", false);
                     saveSetting("gradeDepth", 15);
@@ -7142,6 +7145,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     state.pendingGrades = []; state.graderQueue = []; state.graderCandQueue = [];
                     if (!settings.autoSkill) destroyGraderEngine();
                 } else if (preset === "high") {
+                    if (m.format !== "onnx") saveSetting("depth", m.maxDepth);
                     const highHash = Math.max(64, defHash);
                     if (m.hasHash && settings.localHashMB < highHash) {
                         ms("localHashMB", highHash);
@@ -7174,19 +7178,15 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state._cspSwitchAttempted = false;
                 state._workerCrashTimes = [];
                 state._lobbyStandby = false;
+                state._cacheSaveWarning = "";
+                state._rtCacheSaveWarning = "";
                 saveSetting("localModelId", newId);
                 loadModelSettings(newId);
                 const m = getEngineById(newId);
                 if (m.format !== "onnx") {
-                    const maxCap = settings.localPerfPreset === "low" ? Math.min(15, m.maxDepth) : m.maxDepth;
-                    if (settings.depth > maxCap) {
-                        saveSetting("depth", maxCap);
-                    } else if (settings.localPerfPreset === "standard") {
-                        saveSetting("depth", Math.min(18, m.maxDepth));
-                    } else if (settings.localPerfPreset === "low" && settings.depth < 2) {
-                        saveSetting("depth", Math.min(15, m.maxDepth));
-                    }
-                    if (state.ui.inpDepth) state.ui.inpDepth.value = settings.depth;
+                    const preset = settings.localPerfPreset || "standard";
+                    const autoD = preset === "low" ? Math.min(15, m.maxDepth) : (preset === "high" ? m.maxDepth : Math.min(18, m.maxDepth));
+                    saveSetting("depth", autoD);
                 }
                 if (settings.localPerfPreset === "low" && m.hasHash) saveModelSetting("localHashMB", 16, newId);
                 syncLocalSettingsInputs();
@@ -8483,7 +8483,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                         ${selRow("Engine Mode", "engineMode", s)}
                                         ${swRow("Auto-Switch", "autoFallback", s)}
                                         ${swRow("Auto-Analyze", "autoRun", s)}
-                                        ${numRow("Search Depth", "depth", s)}
                                         ${selRow("Engine Focus", "engineFocus", s)}
                                         ${selRow("Maia-3 Human Focus", "maiaFocus", s)}
                                         ${rngRow("Focus Attack", "focusAttack", s, 0, 100)}
@@ -9180,7 +9179,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 applyTheme();
             };
 
-            bind(state.ui.inpDepth, "depth", "num");
             bind(state.ui.chkAutoFallback, "autoFallback", "chk");
             bind(state.ui.chkRun, "autoRun", "chk");
             const refreshOverlayVis = () => {
@@ -11746,7 +11744,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const setChk = (id, val) => { const el = g(id); if (el) el.checked = !!val; };
 
             // Main panel inputs
-            setVal("inpDepth",     settings.depth);
             setChk("chkAutoFallback", settings.autoFallback);
             setChk("chkRun",       settings.autoRun);
             setChk("chkStreamer",  settings.streamerMode);
@@ -12037,21 +12034,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setDisp(state.ui.rowFakeName, isPz ? "none" : "flex");
             setDisp(state.ui.rowFakeCountry, isPz ? "none" : "flex");
             const isMaiaLocal = (settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx");
-            let maxD = 18;
-            if (settings.engineMode === "local") maxD = getEngineById(settings.localModelId || "sf19_lite").maxDepth;
-            const dispMaxD = (settings.engineMode === "local" && settings.localPerfPreset === "low") ? Math.min(15, maxD) : maxD;
-
-            if (state.ui.lblMaxDepth && state.ui.lblMaxDepth.textContent !== String(dispMaxD)) state.ui.lblMaxDepth.textContent = dispMaxD;
-            if (state.ui.inpDepth) {
-                if (String(state.ui.inpDepth.max) !== String(maxD)) state.ui.inpDepth.max = maxD;
-                const showManualDepth = Boolean(!isPz && !isMaiaLocal);
-                if (state.ui.rowDepth) {
-                    setDisp(state.ui.rowDepth, showManualDepth ? "flex" : "none");
-                    setOp(state.ui.rowDepth, "1");
-                }
-                setDis(state.ui.inpDepth, false);
-                if (state.ui.lblDepthNote) setDisp(state.ui.lblDepthNote, "none");
-            }
             if (!isPz) {
                 const humanActive = isHumanModeActive();
                 setDisp(state.ui.rowAutoFallback, settings.engineMode !== "local" ? "flex" : "none");
@@ -12569,9 +12551,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         state.ui.hudGrade.style.display = "none";
                     }
                 }
-            }
-            if (state.ui.inpDepth && document.activeElement !== state.ui.inpDepth && state.shadow && state.shadow.activeElement !== state.ui.inpDepth) {
-                if (String(state.ui.inpDepth.value) !== String(settings.depth)) state.ui.inpDepth.value = settings.depth;
             }
         }
 

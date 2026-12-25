@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.1.0 — 10-puzzles-automation.js
+// BEST Cheat for Chess.com & Lichess v19.2.0 — 10-puzzles-automation.js
 // Puzzle Solvers, Hover/Premove, Opp-Turn Precompute, Move Execution & Auto-Queue
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -1074,7 +1074,7 @@
             if (isCgSite()) {
                 return document.querySelector(".puzzle__board cg-board, .puz-board cg-board, .storm__board cg-board, .racer__board cg-board, .round__app__board cg-board, cg-board");
             }
-            return state.board || document.querySelector("chess-board#board-primary, wc-chess-board#board-primary, chess-board, wc-chess-board");
+            return state.board || document.querySelector("chess-board#board-primary, wc-chess-board#board-primary, chess-board, wc-chess-board, [data-board-layers].TheBoard-layers, .TheBoard-layers");
         }
 
         // Returns a strictly off-board unplayable point (clamped inside viewport) so an aborted drag can NEVER trigger a legal move.
@@ -2403,7 +2403,7 @@
     __BC.define("automation/precompute.js", function (module, exports, require) {
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { isPuzzlePage, isAutoMoveOn, isSimMouseOn, getActiveGame } = require("core/config.js");
+        const { isPuzzlePage, isAutoMoveOn, isSimMouseOn, getActiveGame, detectActiveVariant } = require("core/config.js");
         const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
         const { getClockTimesMs, isValidStandardFen } = require("analysis/clocks.js");
@@ -2610,6 +2610,7 @@
         }
 
         async function runOppTurnPrecompute(oppFen, gen) {
+            if (!detectActiveVariant(getActiveGame()).isStandard) return;
             if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
             let cmOpp;
             try { cmOpp = new ChessMini(oppFen); } catch (_) { return; }
@@ -3122,6 +3123,7 @@
         }
 
         function scheduleOppTurnPrecompute(oppFen) {
+            if (!detectActiveVariant(getActiveGame()).isStandard) { cancelOppTurnPrecompute(); return; }
             if ((settings.localPerfPreset || "standard") === "low") { cancelOppTurnPrecompute(); return; }
             if (!oppFen || isStartPosFen(oppFen) || isPuzzlePage() || !isLiveGameActive() || !isAutoMoveOn() || isUserTurn(getActiveGame())) {
                 cancelOppTurnPrecompute();
@@ -3174,9 +3176,70 @@
         const { dispatchCurvedMouseSteps, watchCgPromoChoice, watchCcPromoChoice, dismissStaleCcPromo, deselectBoardSelection, cancelHoverMove, completeHoverDrop, isStartPosFen, isPremoveBlockingTurn, hasActivePremove, clearPendingPremove, getActiveBoardEl, dispatchBoardHoverPress, dispatchBoardHoverMove, dispatchBoardHoverRelease, getSqClientPt } = require("automation/hover-premove.js");
         const cancelOppTurnPrecompute = (...args) => require("automation/precompute.js").cancelOppTurnPrecompute(...args);
 
+        function playCcVarDomClickMove(uci, boardElOverride = null) {
+            const boardEl = boardElOverride || getActiveBoardEl();
+            if (!boardEl || !uci || uci.length < 4) return false;
+            const isDrop = /^[pnbrq]@[a-h][1-8]$/i.test(uci);
+            const toSq = isDrop ? uci.slice(2, 4).toLowerCase() : uci.slice(2, 4).toLowerCase();
+            const toPt = getSqClientPt(boardEl, toSq, "center");
+            if (!toPt) return false;
+            const clickAt = (target, pt) => {
+                if (!target || !pt) return;
+                RT.syntheticActive = true;
+                try {
+                    const init0 = { ...SimCursor.makeMouseInit(pt.x, pt.y, 0, true), button: 0, buttons: 0 };
+                    const init1 = { ...init0, buttons: 1 };
+                    const pd = SimCursor.createPointerEvent("pointerdown", { ...init1, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 });
+                    if (pd) target.dispatchEvent(pd);
+                    const md = SimCursor.createMouseEvent("mousedown", init1);
+                    if (md) target.dispatchEvent(md);
+                    const pu = SimCursor.createPointerEvent("pointerup", { ...init0, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
+                    if (pu) target.dispatchEvent(pu);
+                    const mu = SimCursor.createMouseEvent("mouseup", init0);
+                    if (mu) target.dispatchEvent(mu);
+                    const ck = SimCursor.createMouseEvent("click", init0);
+                    if (ck) target.dispatchEvent(ck);
+                } catch (_) {} finally {
+                    RT.syntheticActive = false;
+                }
+            };
+            const hitSqTarget = (pt) => {
+                try {
+                    const el = document.elementFromPoint?.(pt.x, pt.y);
+                    if (el && (el === boardEl || boardEl.contains?.(el))) return el;
+                } catch (_) {}
+                return boardEl.querySelector?.(".TheBoard-squares") || boardEl;
+            };
+            let srcTarget = null;
+            let srcPt = null;
+            if (isDrop) {
+                const dropPiece = uci[0].toUpperCase();
+                const myCol = (state.playingAs === 2 || isBoardFlipped(boardEl)) ? "6" : "5";
+                srcTarget = boardEl.querySelector?.(`.TheBoard-pieces .piece[data-bank][data-piece="${dropPiece}"][data-color="${myCol}"]`) || null;
+                if (!srcTarget) return false;
+                const r = srcTarget.getBoundingClientRect?.();
+                srcPt = (r && r.width > 0 && r.height > 0) ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : toPt;
+            } else {
+                const fromSq = uci.slice(0, 2).toLowerCase();
+                srcPt = getSqClientPt(boardEl, fromSq, "center");
+                if (!srcPt) return false;
+                srcTarget = hitSqTarget(srcPt);
+            }
+            clickAt(srcTarget, srcPt);
+            setTimeout(() => {
+                if (isCgSite()) return;
+                clickAt(hitSqTarget(toPt), toPt);
+                if (!isDrop && uci.length > 4) watchCcPromoChoice(uci);
+            }, 28);
+            return true;
+        }
+
         function playCcDomClickMove(uci) {
             const boardEl = getActiveBoardEl();
             if (!boardEl || !uci || uci.length < 4) return false;
+            if (boardEl.classList?.contains?.("TheBoard-layers") || /^[pnbrq]@[a-h][1-8]$/i.test(uci)) {
+                return playCcVarDomClickMove(uci, boardEl);
+            }
             const fromSq = uci.slice(0, 2), toSq = uci.slice(2, 4);
             const fromPt = getSqClientPt(boardEl, fromSq, "center");
             const toPt = getSqClientPt(boardEl, toSq, "center");
@@ -3543,11 +3606,12 @@
             }
 
             if (isCgSite()) {
-                const legals = typeof game.getLegalMoves === "function" ? game.getLegalMoves() : [];
-                const hasPromoChoice = legals.some(m => m.from === from && m.to === to && m.promotion);
+                const isDropMove = /^[pnbrq]@[a-h][1-8]$/i.test(move);
+                const legals = isDropMove ? [] : (typeof game.getLegalMoves === "function" ? game.getLegalMoves() : []);
+                const hasPromoChoice = !isDropMove && legals.some(m => m.from === from && m.to === to && m.promotion);
                 const promotion = hasPromoChoice ? (move.length > 4 ? move.substring(4, 5).toLowerCase() : "q") : "";
-                const uci = from + to + promotion;
-                const match = legals.find(m => m.from === from && m.to === to && (!promotion || String(m.promotion || "").toLowerCase() === promotion));
+                const uci = isDropMove ? (move[0].toUpperCase() + move.slice(1).toLowerCase()) : (from + to + promotion);
+                const match = isDropMove ? null : legals.find(m => m.from === from && m.to === to && (!promotion || String(m.promotion || "").toLowerCase() === promotion));
                 if (legals.length && !match) {
                     state.currentBestMove = null;
                     state.lastSanitizedBoardFEN = "";
@@ -3610,7 +3674,7 @@
                 // Underpromotions must bypass Lichess DOM auto-queen by sending exact 5-char UCI over WS.
                 const isUnderpromoCg = Boolean(promotion && promotion !== "q");
                 const minRemMouseCg = isFullSendCg ? 400 : 2000;
-                if (!isUnderpromoCg && isSimMouseOn() && !isMobileDevice() && !document.hidden && myRemCg >= minRemMouseCg && !instantScrCg) {
+                if (!isDropMove && !isUnderpromoCg && isSimMouseOn() && !isMobileDevice() && !document.hidden && myRemCg >= minRemMouseCg && !instantScrCg) {
                     const myCgFlightId = performance.now();
                     state._playMoveInFlight = myCgFlightId;
                     const started = playCgDomClickMove(uci, true, () => {
@@ -3644,6 +3708,15 @@
                 }
 
                 sendViaWs();
+                return;
+            }
+            if (game._isCcVarProxy) {
+                Visuals.onMovePlayed();
+                state.currentBestMove = null;
+                state.pendingManualMove = false;
+                const ok = playCcVarDomClickMove(move, game.getBoardEl?.() || state.board);
+                if (!ok) state.lastSanitizedBoardFEN = "";
+                else if (preFen) state._ccMovePending = { uci: move, preFen, at: performance.now() };
                 return;
             }
             if (typeof game.getLegalMoves === "function") {
@@ -3817,6 +3890,7 @@
 
         Object.assign(exports, {
             playCgDomClickMove,
+            playCcVarDomClickMove,
             playCcDomClickMove,
             playMove
         });
@@ -4186,7 +4260,7 @@
         const AQ_RM_ACCEPT_RE = /(accept.*rematch|rematch.*offer|aceptar.*revancha|accepter.*revanche|revancha.*ofrecida|revanche.*angeboten|принять.*реванш|rövanş.*kabul|接受再战)/i;
         const AQ_RM_DECLINE_RE = /decline|reject|rechazar|refuser|ablehnen|recusar|отклон|reddet/i;
         const AQ_RM_EXCL_RE = /decline|cancel|cancelar|annuler|abbrechen|отмена|отменить|отклон|iptal|recusar|rechazar|refuser|ablehnen|reddet|review/i;
-        const AQ_NEW_GAME_RE = /(\bnew\b|play again|\bnuev[oa]s?\b|\bnouve(?:au|lle)s?\b|\bneu(?:e|es|en|er)?\b|\bnov[oa]s?\b|\bnuov[oaie]\b|\bnieuwe?\b|\bnow[ayei]\b|новая|новый|новую|нове|нова|\byeni\b|\bny(?:tt|a|e)?\b|\bnov[áýé]\b|\bnou[ăa]?\b|\búj\b|\buusi\b|\bbaru\b|\bmới\b|新对局|新一局|新游戏|^新\s*\d|新しい|新規|새\s*게임|새\s*대국|جديد|جديدة|नया|नई)/i;
+        const AQ_NEW_GAME_RE = /(\bnew\b|play again|\bnext\s+(?:arena\s+game|tournament\s+game|arena|opponent|game)\b|\bnuev[oa]s?\b|\bnouve(?:au|lle)s?\b|\bneu(?:e|es|en|er)?\b|\bnov[oa]s?\b|\bnuov[oaie]\b|\bnieuwe?\b|\bnow[ayei]\b|новая|новый|новую|нове|нова|\byeni\b|\bny(?:tt|a|e)?\b|\bnov[áýé]\b|\bnou[ăa]?\b|\búj\b|\buusi\b|\bbaru\b|\bmới\b|新对局|新一局|新游戏|^新\s*\d|新しい|新規|새\s*게임|새\s*대국|جديد|جديدة|नया|नई)/i;
         const AQ_EXCL_BTN_RE = /(rematch|revancha|revanche|реванш|rövanş|rövans|rivincita|rewanż|再戦|재대결|再来一局|إعادة|review|revisión|révision|überprüfung|revisão|обзор|inceleme|analy|share|compartir|partager|teilen|partilhar|поделиться|paylaş|close|cerrar|fermer|schließen|fechar|cancel|cancelar|annuler|abbrechen|отмена|iptal|resign|abort|draw|\bnews\b|\bbot\b|\bcoach\b|\blesson|\bpuzzle|\barchive|\bsetting)/i;
 
         function checkAutoQueue() {
@@ -4403,7 +4477,7 @@
             }
 
             const isCcGameEndedOrAborted = () => {
-                if (document.querySelector('.game-result-component, .game-over-modal-content, .daily-game-footer-game-over, [class*="game-over-modal"], [class*="game-over-dialog"], [class*="game-result-"], [class*="game-over-buttons"], [class*="game-aborted"], [class*="aborted-message"], .game-over-message-component, .game-over-header-component, [data-cy="game-over-new-game-button"], [data-cy="new-game-button"]')) {
+                if (document.querySelector('.game-result-component, .game-over-modal-content, .daily-game-footer-game-over, [class*="game-over-modal"], [class*="game-over-dialog"], [class*="game-result-"], [class*="game-over-buttons"], .game-over-arena-button-button, [class*="game-over-arena-button"], [class*="game-aborted"], [class*="aborted-message"], .game-over-message-component, .game-over-header-component, [data-cy="game-over-new-game-button"], [data-cy="new-game-button"]')) {
                     return true;
                 }
                 if (getActiveGame()?.isGameOver?.()) return true;
@@ -4520,8 +4594,16 @@
             const excludeBtnRe = AQ_EXCL_BTN_RE;
 
             const findCcLiveBtn = () => {
+                const arenaBtn = Array.from(document.querySelectorAll('.game-over-arena-button-button, button[class*="game-over-arena-button"]')).find(b => {
+                    if (!isAutoQueueBtnReady(b)) return false;
+                    const txt = (b.innerText || b.textContent || "").replace(/\s+/g, " ").trim();
+                    const meta = `${txt} ${b.getAttribute("aria-label") || ""} ${b.dataset?.cy || ""}`;
+                    return !excludeBtnRe.test(meta);
+                });
+                if (arenaBtn) return arenaBtn;
+
                 const containers = Array.from(document.querySelectorAll(
-                    '[class*="game-over-modal"], [class*="game-over-dialog"], .game-over-modal-shell-container, .game-over-modal-shell-content, .game-over-modal-shell-buttons, .game-over-secondary-actions-row-component, .game-over-modal-content, .game-result-component, [class*="game-over-buttons"], [class*="game-aborted"], .live-game-buttons-component, [class*="live-game-buttons"], .game-controls-controller-component, .daily-game-footer-game-over'
+                    '[class*="game-over-modal"], [class*="game-over-dialog"], .game-over-modal-shell-container, .game-over-modal-shell-content, .game-over-modal-shell-buttons, .game-over-secondary-actions-row-component, .game-over-modal-content, .game-result-component, [class*="game-over-buttons"], [class*="game-over-arena"], [class*="game-aborted"], .live-game-buttons-component, [class*="live-game-buttons"], .game-controls-controller-component, .daily-game-footer-game-over'
                 ));
                 const seen = new Set();
                 const scopedBtns = [];
@@ -4777,11 +4859,11 @@
     // --- module: automation/game-transitions.js ---
     __BC.define("automation/game-transitions.js", function (module, exports, require) {
         const { state, settings } = require("core/state.js");
-        const { isCgSite, isPuzzlePage, isMultiplayerMode, isAutoMoveOn } = require("core/config.js");
+        const { isCgSite, isPuzzlePage, isMultiplayerMode, isAutoMoveOn, detectActiveVariant } = require("core/config.js");
         const { _wsState } = require("hooks/ws-capture.js");
         const { fenToBoard64 } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
-        const { readRawClocks, getClockTimesMs, isValidStandardFen } = require("analysis/clocks.js");
+        const { readRawClocks, getClockTimesMs, isValidVariantFen } = require("analysis/clocks.js");
         const { SoundMods } = require("features/studio-mods.js");
         const { GameHistory } = require("features/game-history.js");
         const { MoveAudio } = require("features/move-audio.js");
@@ -4830,7 +4912,7 @@
                     if (state.oppThinkHistory.length > 12) state.oppThinkHistory.shift();
                 }
                 if (!Array.isArray(state.fenHistory)) state.fenHistory = [];
-                if (isValidStandardFen(clean) && state.fenHistory[state.fenHistory.length - 1] !== clean) {
+                if (isValidVariantFen(clean, detectActiveVariant(game)) && state.fenHistory[state.fenHistory.length - 1] !== clean) {
                     state.fenHistory.push(clean);
                     if (state.fenHistory.length > 10) state.fenHistory.shift();
                 }
@@ -4940,8 +5022,9 @@
             state._premoveGraceUntil = (_hadPm && hasActivePremove(getActiveBoardEl())) ? (nowMs + _pmGraceMs) : 0;
             if (state._hoverState) {
                 const hs = state._hoverState;
+                const activeVarTr = detectActiveVariant(game);
                 const myTurnNow = !state.isBrowsingHistory && clean.split(" ")[1] === ((state.playingAs === 2) ? "b" : "w");
-                if (!myTurnNow) {
+                if (!myTurnNow || !activeVarTr.isStandard) {
                     cancelHoverMove({ smooth: false });
                 } else {
                     let hoverLegal = false;
@@ -5038,7 +5121,8 @@
         function checkAutoAbortLowGames(game, cleanFen) {
             const isOpeningFen = (fen) => {
                 const parts = (typeof fen === "string" ? fen : "").trim().split(/\s+/);
-                return parts.length === 6 && /^[wb]$/.test(parts[1]) && parts[5] === "1";
+                const hasChecks = Boolean(parts[4] && parts[4].includes("+"));
+                return (parts.length === 6 || (parts.length === 7 && hasChecks)) && /^[wb]$/.test(parts[1]) && (hasChecks ? parts[6] : parts[5]) === "1";
             };
             if (settings.autoAbortLowGames !== true || isPuzzlePage() || !isMultiplayerMode() || !isLiveGameActive() || state.isBrowsingHistory || !isOpeningFen(cleanFen)) return;
             const gKey = `${location.pathname}|${state._gameSessionSeq || 0}`;
@@ -5174,7 +5258,7 @@
             if (state._autoDrawCheckAt && (now - state._autoDrawCheckAt) < 1200) return;
             state._autoDrawCheckAt = now;
             const parts = (cleanFen || "").split(" ");
-            const ply = ((parseInt(parts[5], 10) || 1) - 1) * 2 + (parts[1] === "b" ? 1 : 0);
+            const ply = ((parseInt(parts[4]?.includes("+") ? parts[6] : parts[5], 10) || 1) - 1) * 2 + (parts[1] === "b" ? 1 : 0);
             // Never use an unknown or earlier position's evaluation for a draw action.
             const ev = getLatestEvalForYou(cleanFen, { requireCurrent: true });
             if (!Number.isFinite(ev)) return;

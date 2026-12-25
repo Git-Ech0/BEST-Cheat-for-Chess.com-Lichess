@@ -663,7 +663,6 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                                 ${selRow("Engine Mode", "engineMode", s)}
                                 ${swRow("Auto-Switch", "autoFallback", s)}
                                 ${swRow("Auto-Analyze", "autoRun", s)}
-                                ${numRow("Search Depth", "depth", s)}
                                 ${selRow("Engine Focus", "engineFocus", s)}
                                 ${selRow("Maia-3 Human Focus", "maiaFocus", s)}
                                 ${rngRow("Focus Attack", "focusAttack", s, 0, 100)}

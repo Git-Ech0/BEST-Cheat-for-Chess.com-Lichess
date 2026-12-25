@@ -1,11 +1,11 @@
 const { RT } = require("../core/runtime.js");
 const { state, settings } = require("../core/state.js");
-const { CONFIG, sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, isMultiplayerPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, isEvalBarOn, unwrapBoardEl, isVisibleDomEl, getActiveGame, isBoardFlipped } = require("../core/config.js");
+const { CONFIG, sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, isMultiplayerPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, isEvalBarOn, unwrapBoardEl, isVisibleDomEl, getActiveGame, isBoardFlipped, detectActiveVariant } = require("../core/config.js");
 const { _wsState } = require("../hooks/ws-capture.js");
 const { getRawBoardFEN, sanitizeFEN, fenToBoard64, detectMoveBetweenFens } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { _cgCache, getCgDomMoves, getCgPlayingColor, isCgGameOver } = require("../chess/chessground-adapter.js");
-const { readRawClocks, isValidStandardFen } = require("../analysis/clocks.js");
+const { readRawClocks, isValidVariantFen } = require("../analysis/clocks.js");
 const { isUiTargetHidden, isOverlayHidden, applyStreamerMode, applyCosmetics, injectAdBlockStyles, removeAdsFromDom } = require("../features/cosmetics-streamer.js");
 const { PieceMods, BoardMods, SoundMods } = require("../features/studio-mods.js");
 const { GameHistory } = require("../features/game-history.js");
@@ -83,7 +83,10 @@ function mainLoop() {
     } else if (!state.board || !state.board.isConnected || !(unwrapBoardEl(state.board)?.game || state.board.game)) {
         const customBoard = document.querySelector("chess-board#board-primary, wc-chess-board#board-primary, chess-board, wc-chess-board");
         const rawCustom = unwrapBoardEl(customBoard);
-        state.board = (customBoard && (rawCustom?.game || customBoard.game)) ? customBoard : (document.querySelector(CONFIG.BOARD_SEL) || customBoard);
+        const varBoard = (!customBoard || !(rawCustom?.game || customBoard.game))
+            ? document.querySelector("[data-board-layers].TheBoard-layers, .TheBoard-layers")
+            : null;
+        state.board = (customBoard && (rawCustom?.game || customBoard.game)) ? customBoard : (varBoard || document.querySelector(CONFIG.BOARD_SEL) || customBoard);
     }
 
     const game = getActiveGame();
@@ -265,7 +268,7 @@ function mainLoop() {
         _cgCache._lastSyncAt = 0;
 
 
-        state.fenHistory = (initFen && isValidStandardFen(initFen)) ? [initFen] : [];
+        state.fenHistory = (initFen && isValidVariantFen(initFen, detectActiveVariant(game))) ? [initFen] : [];
         state.uciHistory = [];
         state.uciHistoryValid = true;
         const initKey = (fenToBoard64(initFen)?.join("") || "") + "|w";
@@ -567,7 +570,7 @@ function mainLoop() {
                 state._ccBoardRef = state.board;
 
                 const currParts = clean.split(" ");
-                const currPly = ((parseInt(currParts[5], 10) || 1) - 1) * 2 + (currParts[1] === "b" ? 1 : 0);
+                const currPly = ((parseInt(currParts[4]?.includes("+") ? currParts[6] : currParts[5], 10) || 1) - 1) * 2 + (currParts[1] === "b" ? 1 : 0);
                 const liveViewFlag = typeof game?.isViewingLive === "function" ? game.isViewingLive() : null;
                 const isNewCcGame = Boolean(
                     !state.lastSeenFEN ||
@@ -576,7 +579,7 @@ function mainLoop() {
                     ccBoardSwapped ||
                     (isStartFen && foundIdx === -1 && state.ccTimeline.length > 1 && ccInfo.domBrowsing !== true) ||
                     (isStartFen && foundIdx === 0 && state.ccTimeline.length > 1 && domMoveCount === 0 && currPly <= 1 && ccInfo.domBrowsing !== true) ||
-                    (currPly <= 1 && state.ccTimeline.length > 3 && domMoveCount <= 1 && ccInfo.domBrowsing !== true)
+                    (!game?._isCcVarProxy && currPly <= 1 && state.ccTimeline.length > 3 && domMoveCount <= 1 && ccInfo.domBrowsing !== true)
                 );
 
                 if (isNewCcGame) {
@@ -616,7 +619,7 @@ function mainLoop() {
                     const prevFen = state.lastSeenFEN;
                     const mvInfo = detectMoveBetweenFens(prevFen, clean);
                     const prevParts = prevFen.split(" ");
-                    const prevPly = ((parseInt(prevParts[5], 10) || 1) - 1) * 2 + (prevParts[1] === "b" ? 1 : 0);
+                    const prevPly = ((parseInt(prevParts[4]?.includes("+") ? prevParts[6] : prevParts[5], 10) || 1) - 1) * 2 + (prevParts[1] === "b" ? 1 : 0);
                     // A live threefold/twofold repetition matches an earlier board+turn in ccTimeline
                     // even though the game moved forward. Never treat it as history browsing or truncate history.
                     const isForwardLiveRepeat = Boolean(
@@ -639,7 +642,7 @@ function mainLoop() {
                         } else {
                             state.isBrowsingHistory = (foundIdx < state.ccTimeline.length - 1);
                         }
-                    } else if (currPly < prevPly) {
+                    } else if (!game?._isCcVarProxy && currPly < prevPly) {
                         const fwdMv = detectMoveBetweenFens(clean, state.ccTimeline[0].fen);
                         if (fwdMv.singleHalfMove && fwdMv.uci) {
                             state.ccTimeline[0].prevFen = clean;
@@ -903,7 +906,9 @@ function mainLoop() {
                     const boardKey = clean.split(" ")[0];
                     const matchesExpected = Boolean(hs.readyToDrop || hs.isUnconditional || (hs.expectedNextFens && hs.expectedNextFens.has(boardKey)));
                     let hoverLegal = false;
-                    try { hoverLegal = Boolean(new ChessMini(clean).moveUCI(hs.move)); } catch (_) {}
+                    if (detectActiveVariant(game).isStandard) {
+                        try { hoverLegal = Boolean(new ChessMini(clean).moveUCI(hs.move)); } catch (_) {}
+                    }
                     if (!hoverLegal) {
                         cancelHoverMove({ smooth: true });
                     } else if (matchesExpected) {

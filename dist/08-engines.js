@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.1.0 — 08-engines.js
+// BEST Cheat for Chess.com & Lichess v19.2.0 — 08-engines.js
 // WASM/ASM Engine Core, IndexedDB Downloader, Maia-3 ONNX Runtime & SF19 Grader
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -14,7 +14,7 @@
         const { RT } = require("core/runtime.js");
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { sfDbg, isSafariOrWebKit, isIosDevice, isMobileDevice, isHumanModeActive, getActiveDepth } = require("core/config.js");
+        const { sfDbg, isSafariOrWebKit, isIosDevice, isMobileDevice, isHumanModeActive, getActiveDepth, detectActiveVariant, getActiveGame } = require("core/config.js");
         const { getRawBoardFEN, sanitizeFEN } = require("chess/board-fen.js");
         const openCache = (...args) => require("engines/cache-download.js").openCache(...args);
         const deleteCache = (...args) => require("engines/cache-download.js").deleteCache(...args);
@@ -62,22 +62,35 @@
             if (!state.localEngine) return;
             const m = getEngineById(eng || settings.localModelId);
             if (m.format === "onnx") return;
-            const cmds = ["ucinewgame"];
-            if (m.hasHash)         cmds.push(`setoption name Hash value ${settings.localHashMB}`);
-            if (m.hasMoveOverhead) cmds.push(`setoption name Move Overhead value ${settings.localMoveOverhead}`);
-            if (m.hasSlowMover)    cmds.push(`setoption name Slow Mover value ${settings.localSlowMover}`);
-            if (m.hasMinThink)     cmds.push(`setoption name Minimum Thinking Time value ${settings.localMinThinkTime}`);
-            const wantWDL = Boolean(m.hasWDL && (isHumanModeActive() || settings.localShowWDL));
-            if (m.hasWDL) {
+            const activeVar = detectActiveVariant(getActiveGame());
+            const opts = state._availableEngineOptions;
+            const hasOpt = (name) => !opts || opts.size === 0 || opts.has(name.toLowerCase());
+            const cmds = [];
+            if (m.isFairy) {
+                cmds.push(`setoption name UCI_Variant value ${activeVar.uciVariant}`);
+                if (hasOpt("UCI_Chess960")) cmds.push(`setoption name UCI_Chess960 value ${activeVar.isChess960 ? "true" : "false"}`);
+            } else if (activeVar.isChess960 && hasOpt("UCI_Chess960")) {
+                cmds.push("setoption name UCI_Chess960 value true");
+            } else if (activeVar.isStandard && opts && opts.has("uci_chess960")) {
+                cmds.push("setoption name UCI_Chess960 value false");
+            }
+            state._loadedVariantKey = activeVar.key;
+            cmds.push("ucinewgame");
+            if (m.hasHash && hasOpt("Hash")) cmds.push(`setoption name Hash value ${settings.localHashMB}`);
+            if (m.hasMoveOverhead && hasOpt("Move Overhead")) cmds.push(`setoption name Move Overhead value ${settings.localMoveOverhead}`);
+            if (m.hasSlowMover && hasOpt("Slow Mover")) cmds.push(`setoption name Slow Mover value ${settings.localSlowMover}`);
+            if (m.hasMinThink && hasOpt("Minimum Thinking Time")) cmds.push(`setoption name Minimum Thinking Time value ${settings.localMinThinkTime}`);
+            const wantWDL = Boolean(m.hasWDL && hasOpt("UCI_ShowWDL") && (isHumanModeActive() || settings.localShowWDL));
+            if (m.hasWDL && hasOpt("UCI_ShowWDL")) {
                 cmds.push(`setoption name UCI_ShowWDL value ${wantWDL}`);
                 state._lastShowWDL = wantWDL;
             }
-            if (m.hasSkillLevel)   cmds.push(`setoption name Skill Level value ${settings.localSkillLevel}`);
-            if (m.hasNNUE) {
+            if (m.hasSkillLevel && hasOpt("Skill Level")) cmds.push(`setoption name Skill Level value ${settings.localSkillLevel}`);
+            if (m.hasNNUE && hasOpt("UCI_LimitStrength")) {
                 cmds.push(`setoption name UCI_LimitStrength value ${settings.localLimitStrength}`);
-                cmds.push(`setoption name UCI_Elo value ${settings.localElo}`);
+                if (hasOpt("UCI_Elo")) cmds.push(`setoption name UCI_Elo value ${settings.localElo}`);
             }
-            if (m.hasContempt) cmds.push(`setoption name Contempt value ${settings.localContempt}`);
+            if (m.hasContempt && hasOpt("Contempt")) cmds.push(`setoption name Contempt value ${settings.localContempt}`);
             state._lastMultiPV = 1;
             cmds.push("setoption name MultiPV value 1");
             cmds.forEach(c => state.localEngine.postMessage(c));
@@ -290,12 +303,124 @@
             return new Worker(blobUrl);
         }
 
+        function buildFairyEngine(jsCode, wasmBytes, workerJsCode = null) {
+            revokeEngineBlobUrls();
+            if (!wasmBytes || !(wasmBytes.byteLength || wasmBytes.length)) {
+                throw new Error("Missing Fairy-Stockfish WASM binary payload");
+            }
+            const wasmView = ArrayBuffer.isView(wasmBytes)
+                ? new Uint8Array(wasmBytes.buffer, wasmBytes.byteOffset, wasmBytes.byteLength)
+                : new Uint8Array(wasmBytes);
+            const wasmCopyBuf = wasmView.slice().buffer;
+            const wasmBlobUrl = URL.createObjectURL(new Blob([wasmView], { type: "application/wasm" }));
+            const createdUrls = [wasmBlobUrl];
+            let pthreadWorkerBlobUrl = "";
+            if (typeof workerJsCode === "string" && workerJsCode.length > 0) {
+                pthreadWorkerBlobUrl = URL.createObjectURL(new Blob([workerJsCode], { type: "application/javascript" }));
+                createdUrls.push(pthreadWorkerBlobUrl);
+            }
+            const rawSelfJsBlobUrl = URL.createObjectURL(new Blob([jsCode], { type: "application/javascript" }));
+            createdUrls.push(rawSelfJsBlobUrl);
+
+            const fairyShim = `
+        var _wasmBlobUrl = ${JSON.stringify(wasmBlobUrl)};
+        var _pthreadWorkerBlobUrl = ${JSON.stringify(pthreadWorkerBlobUrl)};
+        var _rawSelfJsBlobUrl = ${JSON.stringify(rawSelfJsBlobUrl)};
+        var _wasmArrayBuf = null;
+        var _fairyInst = null;
+        var _fairyQueue = [];
+        var _fairyInitStarted = false;
+        var _origWorkerCtor = typeof self.Worker === "function" ? self.Worker : null;
+        if (_origWorkerCtor && _pthreadWorkerBlobUrl) {
+            self.Worker = function(url, opts) {
+                var u = String(url || "");
+                if (u.indexOf("stockfish.worker") !== -1 || u.slice(-10) === ".worker.js") {
+                    return new _origWorkerCtor(_pthreadWorkerBlobUrl, opts);
+                }
+                return new _origWorkerCtor(url, opts);
+            };
+            self.Worker.prototype = _origWorkerCtor.prototype;
+        }
+        function _fmtFairyErr(e) {
+            if (!e) return "Unknown Fairy worker error";
+            var inner = e.error || e.reason || null;
+            if (inner) return inner.stack || inner.message || String(inner);
+            return e.message || String(e);
+        }
+        self.addEventListener("error", function(err) {
+            self.postMessage("worker_err:" + _fmtFairyErr(err));
+        });
+        self.addEventListener("unhandledrejection", function(ev) {
+            self.postMessage("worker_err:Unhandled Rejection: " + _fmtFairyErr(ev));
+        });
+        function _bootFairyFactory() {
+            if (_fairyInitStarted) return;
+            _fairyInitStarted = true;
+            var factoryFn = (typeof Stockfish === "function") ? Stockfish : (typeof self.Stockfish === "function" ? self.Stockfish : null);
+            if (!factoryFn) return;
+            var modOpts = {
+                wasmBinary: _wasmArrayBuf ? new Uint8Array(_wasmArrayBuf) : undefined,
+                locateFile: function(file) {
+                    var f = String(file || "");
+                    if (f.indexOf(".wasm") !== -1) return _wasmBlobUrl;
+                    if (f.indexOf("stockfish.worker") !== -1 && _pthreadWorkerBlobUrl) return _pthreadWorkerBlobUrl;
+                    if (f.indexOf("stockfish.js") !== -1) return _rawSelfJsBlobUrl;
+                    return f;
+                },
+                mainScriptUrlOrBlob: _pthreadWorkerBlobUrl ? _rawSelfJsBlobUrl : undefined
+            };
+            Promise.resolve(factoryFn(modOpts)).then(function(inst) {
+                _fairyInst = inst;
+                if (inst && typeof inst.addMessageListener === "function") {
+                    inst.addMessageListener(function(line) { self.postMessage(line); });
+                }
+                while (_fairyQueue.length > 0) {
+                    var cmd = _fairyQueue.shift();
+                    if (inst && typeof inst.postMessage === "function") inst.postMessage(cmd);
+                }
+            }).catch(function(err) {
+                self.postMessage("worker_err:" + _fmtFairyErr(err));
+            });
+        }
+        var _origOnMsg = null;
+        self.addEventListener("message", function _fairyBridge(ev) {
+            var d = ev && ev.data;
+            if (d && d.__sfWasmBin__ === true && d.buffer) {
+                _wasmArrayBuf = d.buffer;
+                if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+                _bootFairyFactory();
+                return;
+            }
+            if (typeof Stockfish === "function" || typeof self.Stockfish === "function") {
+                if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+                if (_fairyInst && typeof _fairyInst.postMessage === "function") _fairyInst.postMessage(d);
+                else _fairyQueue.push(d);
+                if (_wasmArrayBuf) _bootFairyFactory();
+            }
+        }, true);
+        `;
+            const workerBlob = new Blob([fairyShim + "\n" + jsCode + "\nif (_wasmArrayBuf && typeof Stockfish === 'function') _bootFairyFactory();\n"], { type: "application/javascript" });
+            const workerBlobUrl = URL.createObjectURL(workerBlob);
+            createdUrls.push(workerBlobUrl);
+            state._engineBlobUrls = createdUrls;
+            sfDbg("LOCAL_WORKER_SPAWN", { format: "fairy_wasm", wasmBytes: wasmView.byteLength || 0, threaded: Boolean(pthreadWorkerBlobUrl) });
+            const workerSrc = isSafariOrWebKit() ? workerBlobUrl : (workerBlobUrl + "#" + encodeURIComponent(wasmBlobUrl));
+            const worker = new Worker(workerSrc);
+            try {
+                worker.postMessage({ __sfWasmBin__: true, buffer: wasmCopyBuf }, [wasmCopyBuf]);
+            } catch (_) {
+                try { worker.postMessage({ __sfWasmBin__: true, buffer: wasmCopyBuf }); } catch (__) {}
+            }
+            return worker;
+        }
+
         function finalizeEngine(modelId) {
             if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
             state.engineLoadingInProgress = false;
             state._loadedModelId = modelId;
             state._awaitingInitModelId = modelId;
             state._awaitingInitStage = "uci";
+            state._availableEngineOptions = new Set();
             setEngineStatus("loading", "Initializing engine...");
             RT.engineInitTimer = setTimeout(() => {
                 RT.engineInitTimer = null;
@@ -319,7 +444,7 @@
             const selId = settings.localModelId || "sf19_lite";
             if (state._wasmBlockedByCsp) {
                 const m = getEngineById(selId);
-                if (m.format === "wasm") return "sf19_asm";
+                if (m.format === "wasm" && !m.isFairy) return "sf19_asm";
             }
             return selId;
         }
@@ -355,7 +480,7 @@
             if (isWasmCspError(errDetail) || mobileWasmFail) {
                 state._wasmBlockedByCsp = true;
                 const curM = getEngineById(settings.localModelId || "sf19_lite");
-                if (!state._cspSwitchAttempted && curM.format === "wasm" && settings.engineMode === "local") {
+                if (!state._cspSwitchAttempted && curM.format === "wasm" && !curM.isFairy && settings.engineMode === "local") {
                     state._cspSwitchAttempted = true;
                     const retryFenCsp = state.pendingFen || state.lastSentFEN || sanitizeFEN(getRawBoardFEN());
                     if (retryFenCsp) {
@@ -436,6 +561,7 @@
             sendEngineInitCommands,
             revokeEngineBlobUrls,
             buildWasmPatchedEngine,
+            buildFairyEngine,
             isWasmCspError,
             buildAsmJsEngine,
             finalizeEngine,
@@ -448,7 +574,7 @@
     // --- module: engines/cache-download.js ---
     __BC.define("engines/cache-download.js", function (module, exports, require) {
         const { state, settings } = require("core/state.js");
-        const { _pageWin, sfDbg } = require("core/config.js");
+        const { _pageWin, sfDbg, isIosDevice } = require("core/config.js");
         const getActiveModelTitle = (...args) => require("analysis/dispatch.js").getActiveModelTitle(...args);
         const formatMoveResult = (...args) => require("analysis/dispatch.js").formatMoveResult(...args);
         const formatLiveResult = (...args) => require("analysis/dispatch.js").formatLiveResult(...args);
@@ -464,6 +590,47 @@
 
         function invalidateStorageCache() {
             _storageInfoCache.clear();
+        }
+
+        function resetCachedDb() {
+            if (_cachedDb) {
+                try { _cachedDb.close(); } catch (_) {}
+                _cachedDb = null;
+            }
+        }
+
+        function isStaleIdbError(err) {
+            const name = String(err?.name || "");
+            const msg = String(err?.message || err || "");
+            return /InvalidStateError|UnknownError|TransactionInactiveError/i.test(name) ||
+                /connection|closed|server lost|database is closing/i.test(msg);
+        }
+
+        function isQuotaIdbError(err) {
+            const name = String(err?.name || "");
+            const msg = String(err?.message || err || "");
+            return /QuotaExceededError/i.test(name) || /quota|no space|storage limit|disk full/i.test(msg);
+        }
+
+        function toExactArrayBuffer(data) {
+            if (!data) return null;
+            if (data instanceof ArrayBuffer) return data;
+            if (ArrayBuffer.isView(data)) {
+                return (data.byteOffset === 0 && data.byteLength === data.buffer.byteLength)
+                    ? data.buffer
+                    : data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+            }
+            return null;
+        }
+
+        function requestPersistentStorageOnce() {
+            if (state._persistStorageRequested) return;
+            state._persistStorageRequested = true;
+            try {
+                if (typeof navigator !== "undefined" && navigator.storage && typeof navigator.storage.persist === "function") {
+                    Promise.resolve(navigator.storage.persist()).catch(() => {});
+                }
+            } catch (_) {}
         }
 
         function computePayloadByteLength(data) {
@@ -499,14 +666,17 @@
             } catch (_) {}
         }
 
-        function openCache(cb) {
-            if (_cachedDb) {
+        function openCache(cb, opts = {}) {
+            if (opts?.forceReopen) {
+                resetCachedDb();
+            } else if (_cachedDb) {
                 cb(null, _cachedDb);
                 return;
             }
             _openWaiters.push(cb);
             if (_openInFlight) return;
             _openInFlight = true;
+            requestPersistentStorageOnce();
             const flush = (err, db) => {
                 _openInFlight = false;
                 const waiters = _openWaiters;
@@ -545,7 +715,7 @@
             }
         }
 
-        function readCache(db, key, cb) {
+        function readCache(db, key, cb, _retried = false) {
             const t0 = state._sfDebug ? performance.now() : 0;
             try {
                 const req = db.transaction("engines", "readonly").objectStore("engines").get(key);
@@ -560,44 +730,99 @@
                     }
                     cb(null, res);
                 };
-                req.onerror = () => cb(null, null);
-            } catch (e) { cb(null, null); }
+                req.onerror = () => {
+                    if (!_retried && isStaleIdbError(req.error)) {
+                        openCache((_, freshDb) => {
+                            if (freshDb) readCache(freshDb, key, cb, true);
+                            else cb(null, null);
+                        }, { forceReopen: true });
+                        return;
+                    }
+                    cb(null, null);
+                };
+            } catch (e) {
+                if (!_retried && isStaleIdbError(e)) {
+                    openCache((_, freshDb) => {
+                        if (freshDb) readCache(freshDb, key, cb, true);
+                        else cb(null, null);
+                    }, { forceReopen: true });
+                    return;
+                }
+                cb(null, null);
+            }
         }
 
-        function hasCacheKey(db, key, cb) {
+        function hasCacheKey(db, key, cb, _retried = false) {
             try {
                 const store = db.transaction("engines", "readonly").objectStore("engines");
                 if (typeof store.getKey === "function") {
                     const req = store.getKey(key);
-                    req.onsuccess = (e) => cb(e.target.result !== undefined);
-                    req.onerror = () => cb(false);
+                    req.onsuccess = (e) => cb(e.target.result !== undefined, false);
+                    req.onerror = () => {
+                        if (!_retried && isStaleIdbError(req.error)) {
+                            openCache((_, freshDb) => {
+                                if (freshDb) hasCacheKey(freshDb, key, cb, true);
+                                else cb(false, true);
+                            }, { forceReopen: true });
+                            return;
+                        }
+                        cb(false, true);
+                    };
                     return;
                 }
-            } catch (_) {}
-            readCache(db, key, (_, data) => cb(Boolean(data)));
+            } catch (e) {
+                if (!_retried && isStaleIdbError(e)) {
+                    openCache((_, freshDb) => {
+                        if (freshDb) hasCacheKey(freshDb, key, cb, true);
+                        else cb(false, true);
+                    }, { forceReopen: true });
+                    return;
+                }
+                cb(false, true);
+                return;
+            }
+            readCache(db, key, (_, data) => cb(Boolean(data), false));
         }
 
-        function writeCache(db, key, data) {
+        function writeCache(db, key, data, cb = null, _retried = false) {
             invalidateStorageCache();
+            let settled = false;
+            const finish = (res) => {
+                if (settled) return;
+                settled = true;
+                if (typeof cb === "function") cb(res);
+            };
+            const handleFailure = (err) => {
+                if (!_retried && isStaleIdbError(err)) {
+                    openCache((_, freshDb) => {
+                        if (freshDb) writeCache(freshDb, key, data, cb, true);
+                        else finish({ ok: false, error: err?.message || String(err || "IndexedDB reopen failed"), errorName: err?.name || "UnknownError", quota: false });
+                    }, { forceReopen: true });
+                    return;
+                }
+                const quota = isQuotaIdbError(err);
+                try { console.warn("[BestChess] IndexedDB write failed for", key, err?.name || err || ""); } catch (_) {}
+                finish({ ok: false, error: err?.message || String(err || "IndexedDB write failed"), errorName: err?.name || "Error", quota });
+            };
+            const storedVal = (ArrayBuffer.isView(data) || data instanceof ArrayBuffer) ? (toExactArrayBuffer(data) || data) : data;
             try {
                 const tx = db.transaction("engines", "readwrite");
-                tx.onerror = () => {
-                    try { console.warn("[BestChess] IndexedDB write failed for", key, tx.error?.name || tx.error || ""); } catch (_) {}
-                };
-                tx.onabort = () => {
-                    try { console.warn("[BestChess] IndexedDB write aborted for", key, tx.error?.name || tx.error || ""); } catch (_) {}
-                };
+                let lastErr = null;
+                tx.oncomplete = () => finish({ ok: true, error: "", errorName: "", quota: false });
+                tx.onerror = () => { lastErr = tx.error || lastErr; handleFailure(lastErr || new Error("IndexedDB write error")); };
+                tx.onabort = () => { lastErr = tx.error || lastErr; handleFailure(lastErr || new Error("IndexedDB write aborted")); };
                 const store = tx.objectStore("engines");
-                store.put(data, key);
+                const req = store.put(storedVal, key);
+                if (req) req.onerror = () => { lastErr = req.error || lastErr; };
                 if (isMetaTrackedKey(key)) {
-                    store.put(buildCacheMeta(key, data), CACHE_META_PREFIX + key);
+                    store.put(buildCacheMeta(key, storedVal), CACHE_META_PREFIX + key);
                 }
             } catch (e) {
-                try { console.warn("[BestChess] IndexedDB write error for", key, e?.message || e); } catch (_) {}
+                handleFailure(e);
             }
         }
 
-        function deleteCache(db, key, cb) {
+        function deleteCache(db, key, cb, _retried = false) {
             invalidateStorageCache();
             try {
                 const tx = db.transaction("engines", "readwrite");
@@ -607,16 +832,30 @@
                     try { store.delete(CACHE_META_PREFIX + key); } catch (_) {}
                 }
                 tx.oncomplete = () => cb && cb();
-                req.onerror = () => cb && cb();
-            } catch (e) { cb && cb(); }
+                tx.onerror = () => cb && cb();
+                tx.onabort = () => cb && cb();
+                if (req) req.onerror = () => cb && cb();
+            } catch (e) {
+                if (!_retried && isStaleIdbError(e)) {
+                    openCache((_, freshDb) => {
+                        if (freshDb) deleteCache(freshDb, key, cb, true);
+                        else cb && cb();
+                    }, { forceReopen: true });
+                    return;
+                }
+                cb && cb();
+            }
         }
 
         function inspectEntryMeta(db, key, cb) {
             readCache(db, CACHE_META_PREFIX + key, (_, meta) => {
                 if (meta && typeof meta === "object" && meta.exists === true && typeof meta.bytes === "number") {
-                    hasCacheKey(db, key, (exists) => {
+                    hasCacheKey(db, key, (exists, errored) => {
                         if (exists) {
                             cb({ exists: true, bytes: meta.bytes, hasBundle: meta.hasBundle });
+                        } else if (errored) {
+                            // Never purge metadata when IDB errored (e.g. iOS Safari suspended connection).
+                            cb({ exists: false, bytes: 0, hasBundle: false });
                         } else {
                             try {
                                 const tx = db.transaction("engines", "readwrite");
@@ -1469,9 +1708,10 @@
                     }
 
                     const db = opts.db || null;
-                    // Skip duplicating huge (>120 MB) models into hundreds of IDB partial chunks
-                    // to prevent 2x disk/WAL bloat and quota aborts in Chromium and Firefox.
-                    const resumeKey = (!opts.skipIdbWrite && opts.cacheKey && total >= 8 * 1024 * 1024 && total <= 120 * 1024 * 1024) ? opts.cacheKey : "";
+                    // Skip duplicating large models into hundreds of IDB partial chunks to prevent
+                    // 2x disk/WAL bloat and quota aborts (much stricter cap on iOS Safari WebKit).
+                    const maxResumeBytes = isIosDevice() ? (10 * 1024 * 1024) : (120 * 1024 * 1024);
+                    const resumeKey = (!opts.skipIdbWrite && opts.cacheKey && total >= 8 * 1024 * 1024 && total <= maxResumeBytes) ? opts.cacheKey : "";
                     let canResume = false;
                     if (db && resumeKey) {
                         const meta = await new Promise(res => readCache(db, `dl_p_meta_${resumeKey}`, (_, v) => res(v)));
@@ -1545,7 +1785,7 @@
                                 out.set(slice, task.start);
                                 completedBytes += task.expectedLen;
                                 if (db && resumeKey) {
-                                    writeCache(db, `dl_p_${resumeKey}_${task.start}_${task.end}`, new Uint8Array(slice));
+                                    writeCache(db, `dl_p_${resumeKey}_${task.start}_${task.end}`, slice.slice().buffer);
                                 }
                                 report();
                             } catch (err) {
@@ -1561,7 +1801,7 @@
                     if (aborted) return;
                     if (!isValidBinaryPayload(out, url)) throw new Error("Invalid binary payload: " + url);
                     if (db && resumeKey) {
-                        deletePartialChunks(db, resumeKey);
+                        await new Promise(res => deletePartialChunks(db, resumeKey, res));
                     }
                     if (aborted) return;
                     if (progCb) progCb(100, `${(total / 1048576).toFixed(2)}/${(total / 1048576).toFixed(2)} MB (100%)`, total, total);
@@ -1980,21 +2220,28 @@
                 } else {
                     const jsKey = model.cacheKey + "_js";
                     const wasmKey = model.cacheKey + "_wasm";
+                    const workerKey = model.workerUrl ? (model.cacheKey + "_worker_js") : "";
                     const isBundled = (model.id === "sf19_lite" && !!getBundledSfJs());
                     const finishWasm = (jsMeta) => {
                         inspectEntryMeta(db, wasmKey, (wasmMeta) => {
-                            const hasJs = isBundled || Boolean(jsMeta.exists && jsMeta.bytes > 0);
-                            const wasmBytes = wasmMeta.bytes || 0;
-                            const hasWasm = Boolean(wasmMeta.exists && wasmBytes > 10000);
-                            const jsText = isBundled ? "📦 Bundled (@resource)" : (jsMeta.exists ? `💾 Saved in IndexedDB (${(jsMeta.bytes / 1024).toFixed(1)} KB)` : "○ Not Downloaded");
-                            const wasmMB = wasmBytes > 0 ? (wasmBytes / 1048576).toFixed(2) : 0;
-                            const wasmText = wasmMeta.exists ? `💾 Saved in IndexedDB (${wasmMB} MB)` : "○ Not Downloaded";
-                            finish({
-                                isCached: hasJs && hasWasm,
-                                jsStatus: jsText,
-                                wasmStatus: wasmText,
-                                totalMB: wasmMB
-                            });
+                            const finishAll = (workerMeta) => {
+                                const hasJs = isBundled || Boolean(jsMeta.exists && jsMeta.bytes > 0);
+                                const hasWorker = !workerKey || Boolean(workerMeta?.exists && workerMeta.bytes > 0);
+                                const wasmBytes = wasmMeta.bytes || 0;
+                                const hasWasm = Boolean(wasmMeta.exists && wasmBytes > 10000);
+                                const jsBase = isBundled ? "📦 Bundled (@resource)" : (jsMeta.exists ? `💾 Saved in IndexedDB (${(jsMeta.bytes / 1024).toFixed(1)} KB)` : "○ Not Downloaded");
+                                const jsText = workerKey ? `${jsBase}${hasWorker ? " + Worker" : " (Worker missing)"}` : jsBase;
+                                const wasmMB = wasmBytes > 0 ? (wasmBytes / 1048576).toFixed(2) : 0;
+                                const wasmText = wasmMeta.exists ? `💾 Saved in IndexedDB (${wasmMB} MB)` : "○ Not Downloaded";
+                                finish({
+                                    isCached: hasJs && hasWasm && hasWorker,
+                                    jsStatus: jsText,
+                                    wasmStatus: wasmText,
+                                    totalMB: wasmMB
+                                });
+                            };
+                            if (workerKey) inspectEntryMeta(db, workerKey, finishAll);
+                            else finishAll(null);
                         });
                     };
                     if (isBundled) finishWasm({ exists: true, bytes: 0 });
@@ -2017,6 +2264,10 @@
             deletePartialChunks,
             recordCacheMeta,
             invalidateStorageCache,
+            resetCachedDb,
+            isStaleIdbError,
+            isQuotaIdbError,
+            toExactArrayBuffer,
             peekModelStorage,
             formatTransferRate,
             gmRequest,
@@ -2041,7 +2292,7 @@
     __BC.define("engines/maia3.js", function (module, exports, require) {
         const { state } = require("core/state.js");
         const { revokeEngineBlobUrls } = require("engines/engine-core.js");
-        const { readCache, writeCache, registerLocalDlHandle, xhrBinary, updateProgressUI, gmFetchTextPromise } = require("engines/cache-download.js");
+        const { readCache, writeCache, deleteCache, toExactArrayBuffer, registerLocalDlHandle, xhrBinary, updateProgressUI, gmFetchTextPromise } = require("engines/cache-download.js");
 
         async function buildMaia3RuntimeBundle(db, isCancelled = () => false, opts = {}) {
             const cacheKey = "maia3_js_bundle_v020_ort1220_r5";
@@ -2156,8 +2407,22 @@
 
             const wasmLen = ortWasm ? (ortWasm.byteLength || ortWasm.length || 0) : 0;
             if (wasmLen < 100000) throw new Error(`Invalid ONNX Runtime WASM size (${wasmLen} bytes)`);
-            const bundle = { entryUrl: ENTRY_URL, ortEntryUrl: ORT_ESM_URL, chessEsmUrl: CHESS_ESM_URL, ortMjsUrl: ORT_MJS_URL, modules, ortMjs, ortWasm };
-            if (db) writeCache(db, cacheKey, bundle);
+            const wasmBuf = toExactArrayBuffer(ortWasm) || ortWasm;
+            const bundle = { entryUrl: ENTRY_URL, ortEntryUrl: ORT_ESM_URL, chessEsmUrl: CHESS_ESM_URL, ortMjsUrl: ORT_MJS_URL, modules, ortMjs, ortWasm: wasmBuf };
+            // Defer persisting only when the caller explicitly passes deferSave (before spawnMaia3Worker transpiles it once).
+            if (db && opts.deferSave) {
+                bundle._needsInitialSave = true;
+            } else if (db) {
+                writeCache(db, cacheKey, bundle, (res) => {
+                    if (res?.ok) {
+                        state._rtCacheSaveWarning = "";
+                    } else {
+                        state._rtCacheSaveWarning = res?.quota
+                            ? "Storage quota full — Maia-3 runtime not saved across refresh."
+                            : `Runtime cache save failed (${res?.errorName || "IDB error"}) — running in RAM only.`;
+                    }
+                });
+            }
             return bundle;
         }
 
@@ -2710,11 +2975,21 @@
                 if (!cjsCode) continue;
                 parts.push(`__modFactories[${JSON.stringify(modUrl)}] = async function(__req, __reqDef, __exp, __dyn) {\n"use strict";\n`, cjsCode, "\n};\n");
             }
-            if (didTranspile && db) {
-                const slimBundle = { ...bundle };
+            if ((didTranspile || bundle._needsInitialSave) && db) {
+                const slimBundle = { ...bundle, ortWasm: rawWasm.slice().buffer };
                 delete slimBundle.ortMjs;
                 delete slimBundle.modules;
-                writeCache(db, "maia3_js_bundle_v020_ort1220_r5", slimBundle);
+                delete slimBundle._needsInitialSave;
+                writeCache(db, "maia3_js_bundle_v020_ort1220_r5", slimBundle, (res) => {
+                    if (res?.ok) {
+                        state._rtCacheSaveWarning = "";
+                        try { deleteCache(db, "ort_mjs_1220"); } catch (_) {}
+                    } else {
+                        state._rtCacheSaveWarning = res?.quota
+                            ? "Storage quota full — Maia-3 runtime not saved across refresh."
+                            : `Runtime cache save failed (${res?.errorName || "IDB error"}) — running in RAM only.`;
+                    }
+                });
             }
 
             parts.push(
@@ -2782,7 +3057,7 @@
                 const inst = new Maia3({
                     variant,
                     intraOpNumThreads: 1,
-                    graphOptimizationLevel: variant === "79m" ? "basic" : "all",
+                    graphOptimizationLevel: (variant === "79m" || (d.isIos && variant !== "5m")) ? "basic" : "all",
                     onProgress: (loaded, total) => {
                         self.postMessage({ type: "progress", loaded, total });
                     }
@@ -2932,7 +3207,7 @@
     __BC.define("engines/grader.js", function (module, exports, require) {
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { isCgSite, getNormalizedPath, isSafariOrWebKit, isIosDevice, isMobileDevice, isPuzzlePage, isSilentOn, getActiveGame } = require("core/config.js");
+        const { isCgSite, getNormalizedPath, isSafariOrWebKit, isIosDevice, isMobileDevice, isPuzzlePage, isSilentOn, getActiveGame, detectActiveVariant } = require("core/config.js");
         const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
         const { _cgCache } = require("chess/chessground-adapter.js");
@@ -3045,7 +3320,7 @@
 
         function precacheGraderAssets() {
             // Avoid background WASM downloads on iOS WebKit where extra memory causes Jetsam tab-reload loops.
-            if (isIosDevice()) return;
+            if (isIosDevice() || detectActiveVariant().requiresFairy) return;
             if (state._graderPrecaching || state.graderLoading || state.graderReady) return;
             if (state.engineLoadingInProgress || (settings.engineMode === "local" && state.engineStatus === "loading" && !state._lobbyStandby)) return;
             const needed = settings.moveGrading || settings.autoSkill || (settings.showMultiBest && isMaiaLocalActive()) || isMaiaFocusVerifyNeeded() || state._replayGradingActive;
@@ -3085,7 +3360,7 @@
         }
 
         function initGraderEngine() {
-            if (isLichessLobby() || (isPuzzlePage() && !state._replayGradingActive)) return;
+            if (isLichessLobby() || (isPuzzlePage() && !state._replayGradingActive) || detectActiveVariant().requiresFairy) return;
             if (!state._replayGradingActive && settings.engineMode === "local" && (state.engineLoadingInProgress || (state.engineStatus === "loading" && !state._lobbyStandby))) return;
             // Skip automatic background WASM grader on iOS to prevent WebKit Jetsam OOM reload loops (especially on Lichess).
             if (isIosDevice() && !state._replayGradingActive) return;
@@ -3594,7 +3869,7 @@
         }
 
         function pumpGraderQueue() {
-            if (isPuzzlePage() && !state._replayGradingActive) return;
+            if ((isPuzzlePage() && !state._replayGradingActive) || detectActiveVariant().requiresFairy) return;
             const wantMaiaCand = Boolean(settings.showMultiBest && isMaiaLocalActive());
             const wantCandRefine = Boolean(settings.showMultiBest && !isSilentOn() && (settings.moveGrading || wantMaiaCand));
             if (!settings.moveGrading && !settings.autoSkill && !wantMaiaCand && !state._replayGradingActive) return;
@@ -4436,9 +4711,9 @@
         const { RT } = require("core/runtime.js");
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth } = require("core/config.js");
+        const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth, isWasmSupported, isWasmSimdSupported, isWasmThreadsSupported } = require("core/config.js");
         const { saveSetting } = require("core/storage.js");
-        const { setEngineStatus, revokeEngineBlobUrls, buildWasmPatchedEngine, buildAsmJsEngine, finalizeEngine, getEffectiveLocalModelId, onEngineWorkerError } = require("engines/engine-core.js");
+        const { setEngineStatus, revokeEngineBlobUrls, buildWasmPatchedEngine, buildFairyEngine, buildAsmJsEngine, finalizeEngine, getEffectiveLocalModelId, onEngineWorkerError } = require("engines/engine-core.js");
         const { openCache, readCache, writeCache, deleteCache, deletePartialChunks, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, cancelActiveLocalDownloads, registerLocalDlHandle, xhrText, xhrBinary, getBundledSfJs, updateProgressUI, inspectModelStorage } = require("engines/cache-download.js");
         const { buildMaia3RuntimeBundle, spawnMaia3Worker } = require("engines/maia3.js");
         const { destroyGraderEngine, isLichessLobby, precacheGraderAssets } = require("engines/grader.js");
@@ -4465,17 +4740,28 @@
                 state.engineLoadingInProgress = false;
                 if (!state._iosLocalPaused) {
                     state._iosLocalPaused = true;
+                    const iosModel = getEngineById(requestedModelId);
                     setEngineStatus("not_installed", "");
                     if (settings.engineMode === "local") {
                         state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "iOS Safe", "Cloud / Tap");
-                        state.lastLiveResult = formatLiveResult("0.0", { text: "Paused on iOS", color: "#d29922" }, "", "Use Cloud mode on iOS to prevent page refreshes.");
+                        state.lastLiveResult = formatLiveResult("0.0", { text: "Paused on iOS", color: "#d29922" }, "", "Tap Install / Launch in Local Engines or use Cloud mode.");
                     }
                     updateUI();
+                    inspectModelStorage(iosModel, (storage) => {
+                        if (state._iosLocalPaused && storage?.isCached && settings.engineMode === "local" && state.engineStatus === "not_installed") {
+                            state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Cached", "Tap Launch");
+                            state.lastLiveResult = formatLiveResult("0.0", { text: "Saved (Tap to Launch)", color: "#58a6ff" }, "", "Cached locally on iOS — open Local Engines to launch.");
+                            updateLocalSettingsUI();
+                            updateUI();
+                        }
+                    });
                 }
                 return;
             }
             if (forceLoad) {
                 state._iosLocalPaused = false;
+                state._cacheSaveWarning = "";
+                state._rtCacheSaveWarning = "";
                 cancelActiveLocalDownloads();
             }
             const dlGen = (state._localDlGen = (state._localDlGen || 0) + 1);
@@ -4514,9 +4800,23 @@
             if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
             const modelId = getEffectiveLocalModelId();
             const m = getEngineById(modelId);
-            if (state._wasmBlockedByCsp && m.format === "onnx") {
-                failLoad("This site's Content Security Policy blocks WebAssembly/ONNX in Workers. Use Stockfish 19 asm.js (Zero WASM) or Cloud mode.");
+            if (state._wasmBlockedByCsp && (m.format === "onnx" || m.isFairy)) {
+                failLoad("This site's Content Security Policy blocks WebAssembly in Workers. Standard Stockfish asm.js cannot play Fairy variants.");
                 return;
+            }
+            if (m.isFairy) {
+                if (!isWasmSupported()) {
+                    failLoad("WebAssembly is unavailable in this browser (required for Fairy-Stockfish).");
+                    return;
+                }
+                if (m.requiresIsolation && !isWasmThreadsSupported()) {
+                    failLoad("Threaded Fairy-Stockfish requires cross-origin isolation (SharedArrayBuffer / COOP+COEP). Use Fairy-Stockfish ST via Shared Folder / Load File on Chess.com and non-isolated pages.");
+                    return;
+                }
+                if (m.requiresSimd && !isWasmSimdSupported()) {
+                    failLoad("This Fairy-Stockfish build requires WebAssembly SIMD, which is unavailable in this browser.");
+                    return;
+                }
             }
             if (!forceLoad && isLichessLobby()) {
                 inspectModelStorage(m, (storage) => {
@@ -4568,8 +4868,14 @@
                                     registerLocalDlHandle(xhrBinary(
                                         onnxUrl,
                                         (bytes) => {
-                                            writeCache(db, onnxKey, bytes);
-                                            finishCacheOnly();
+                                            writeCache(db, onnxKey, bytes, (res) => {
+                                                if (!res?.ok) {
+                                                    failLoad(res?.quota ? "Storage quota full — could not save Maia-3." : (`Maia-3 cache save failed: ${res?.errorName || res?.error || "IDB error"}`));
+                                                    return;
+                                                }
+                                                state._cacheSaveWarning = "";
+                                                finishCacheOnly();
+                                            });
                                         },
                                         (e) => failLoad(e?.message || "Maia-3 download failed"),
                                         (pct, txt) => {
@@ -4651,6 +4957,7 @@
                         destroyGraderEngine();
                     }
                     buildMaia3RuntimeBundle(db, isStale, {
+                        deferSave: true,
                         progCb: (pct, phase, detail) => {
                             if (!isStale()) updateProgressUI(Math.min(35, pct), phase, detail);
                         }
@@ -4703,18 +5010,19 @@
                         };
                         armMaiaWatchdog();
                         const rawOrt = w._ortWasmBytes;
-                        const wasmCopy = rawOrt?.byteLength
-                            ? ((rawOrt.byteOffset === 0 && rawOrt.byteLength === rawOrt.buffer.byteLength) ? rawOrt.buffer : rawOrt.buffer.slice(rawOrt.byteOffset, rawOrt.byteOffset + rawOrt.byteLength))
-                            : null;
+                        // Always clone before transferring so an in-flight IDB structured clone of bundle.ortWasm can never detach.
+                        const wasmCopy = rawOrt?.byteLength ? rawOrt.slice().buffer : null;
                         w._ortWasmBytes = null;
+                        const initPayload = { type: "init", variant: targetModel.maiaVariant || "5m", isIos: isIosDevice() };
                         if (wasmCopy) {
+                            initPayload.ortWasm = wasmCopy;
                             try {
-                                w.postMessage({ type: "init", variant: targetModel.maiaVariant || "5m", ortWasm: wasmCopy }, [wasmCopy]);
+                                w.postMessage(initPayload, [wasmCopy]);
                             } catch (_) {
-                                w.postMessage({ type: "init", variant: targetModel.maiaVariant || "5m", ortWasm: wasmCopy });
+                                w.postMessage(initPayload);
                             }
                         } else {
-                            w.postMessage({ type: "init", variant: targetModel.maiaVariant || "5m" });
+                            w.postMessage(initPayload);
                         }
                         updateUI();
                         updateLocalSettingsUI();
@@ -4770,15 +5078,22 @@
                         ));
                     }
                 } else {
-                    const jsKey   = m.cacheKey + "_js";
-                    const wasmKey = m.cacheKey + "_wasm";
+                    const jsKey     = m.cacheKey + "_js";
+                    const wasmKey   = m.cacheKey + "_wasm";
+                    const workerKey = m.workerUrl ? (m.cacheKey + "_worker_js") : "";
+                    const jsAliases = m.fileAliasesJs || [m.cacheKey + ".js"];
+                    const wasmAliases = m.fileAliasesWasm || [m.cacheKey + ".wasm"];
+                    const workerAliases = m.fileAliasesWorker || [m.cacheKey + ".worker.js"];
+                    const hasLocalSrv = Boolean(settings.localServerUrl && /^https?:\/\//i.test(settings.localServerUrl));
 
-                    const launch = (jsCode, wasmBytes) => {
+                    const launch = (jsCode, wasmBytes, workerJsCode = null) => {
                         if (isStale()) return;
                         if (getEffectiveLocalModelId() !== modelId) { state.engineLoadingInProgress = false; return; }
                         try {
                             updateProgressUI(95, "Compiling WebAssembly", "Instantiating Worker...");
-                            state.localEngine = buildWasmPatchedEngine(jsCode, wasmBytes);
+                            state.localEngine = m.isFairy
+                                ? buildFairyEngine(jsCode, wasmBytes, workerJsCode)
+                                : buildWasmPatchedEngine(jsCode, wasmBytes);
                             state.localEngine.onerror = onEngineWorkerError;
                             state.localEngine.onmessage = handleLocalMessage;
                             finalizeEngine(modelId);
@@ -4793,6 +5108,19 @@
                             const bundled = getBundledSfJs();
                             if (bundled && !/^\s*(?:<!doctype\s+html|<html|<head|<body)/i.test(bundled)) { cb(bundled); return; }
                         }
+                        const fetchRemoteJs = () => {
+                            if (!m.jsUrl && !hasLocalSrv) {
+                                failLoad("Fairy-Stockfish ST requires a single-threaded build (largeboards=no). Import its .js and .wasm via Load File or configure Shared Folder URL (e.g. http://127.0.0.1:8787/local-engines).");
+                                return;
+                            }
+                            updateProgressUI(10, "Downloading JS Runner", "Starting transfer...");
+                            registerLocalDlHandle(xhrText(m.jsUrl || jsAliases[0],
+                                (js) => { if (db) writeCache(db, jsKey, js); if (!isStale()) cb(js); },
+                                (e)  => failLoad(m.jsUrl ? ("JS download failed: " + e.message) : "Missing Fairy-Stockfish ST .js in Shared Folder or IndexedDB."),
+                                (pct, text) => { if (!isStale()) updateProgressUI(Math.round(pct * 0.15), "Downloading JS Runner", text); },
+                                jsAliases
+                            ));
+                        };
                         if (db) {
                             readCache(db, jsKey, (_, cachedJs) => {
                                 if (isStale()) return;
@@ -4800,70 +5128,88 @@
                                     recordCacheMeta(db, jsKey, cachedJs);
                                     cb(cachedJs);
                                 } else {
-                                    updateProgressUI(10, "Downloading JS Runner", "Starting transfer...");
-                                    registerLocalDlHandle(xhrText(m.jsUrl,
-                                        (js) => { writeCache(db, jsKey, js); if (!isStale()) cb(js); },
-                                        (e)  => failLoad("JS download failed: " + e.message),
-                                        (pct, text) => { if (!isStale()) updateProgressUI(Math.round(pct * 0.15), "Downloading JS Runner", text); },
-                                        [m.cacheKey + ".js"]
-                                    ));
+                                    fetchRemoteJs();
                                 }
                             });
                         } else {
-                            registerLocalDlHandle(xhrText(m.jsUrl, cb,
-                                (e) => failLoad("JS download failed: " + e.message),
-                                (pct, text) => { if (!isStale()) updateProgressUI(Math.round(pct * 0.15), "Downloading JS Runner", text); },
-                                [m.cacheKey + ".js"]
+                            fetchRemoteJs();
+                        }
+                    };
+
+                    const getWorkerJs = (jsCode, wasmBytes, cb) => {
+                        if (isStale()) return;
+                        if (!workerKey) { cb(jsCode, wasmBytes, null); return; }
+                        const fetchRemoteWorker = () => {
+                            updateProgressUI(92, "Downloading Worker Script", "stockfish.worker.js");
+                            registerLocalDlHandle(xhrText(m.workerUrl,
+                                (wjs) => { if (db) writeCache(db, workerKey, wjs); if (!isStale()) cb(jsCode, wasmBytes, wjs); },
+                                (e) => failLoad("Worker JS download failed: " + e.message),
+                                null,
+                                workerAliases
                             ));
+                        };
+                        if (db) {
+                            readCache(db, workerKey, (_, cachedWjs) => {
+                                if (isStale()) return;
+                                if (cachedWjs) {
+                                    recordCacheMeta(db, workerKey, cachedWjs);
+                                    cb(jsCode, wasmBytes, cachedWjs);
+                                } else {
+                                    fetchRemoteWorker();
+                                }
+                            });
+                        } else {
+                            fetchRemoteWorker();
                         }
                     };
 
                     const skipIdbForServer = Boolean(settings.localServerUrl && settings.localServerDirect);
                     const getWasm = (jsCode, cb) => {
                         if (isStale()) return;
+                        const fetchRemoteWasm = () => {
+                            if (!m.wasmUrl && !hasLocalSrv) {
+                                failLoad("Fairy-Stockfish ST requires a single-threaded .wasm file. Import it via Load File or configure Shared Folder URL.");
+                                return;
+                            }
+                            updateProgressUI(15, "Downloading WASM Neural Weights", "Connecting...");
+                            registerLocalDlHandle(xhrBinary(m.wasmUrl || wasmAliases[0],
+                                (bytes) => {
+                                    if (!skipIdbForServer && db) writeCache(db, wasmKey, bytes);
+                                    if (isStale()) return;
+                                    updateProgressUI(90, skipIdbForServer ? "Loaded from Shared Folder" : "Saved WASM to IndexedDB", "Done");
+                                    cb(jsCode, bytes);
+                                },
+                                (e) => failLoad(m.wasmUrl ? ("WASM failed: " + e.message) : "Missing Fairy-Stockfish ST .wasm in Shared Folder or IndexedDB."),
+                                (pct, txt) => {
+                                    if (isStale()) return;
+                                    const overallPct = 15 + Math.round(pct * 0.75);
+                                    updateProgressUI(overallPct, "Downloading WASM Neural Weights", txt);
+                                },
+                                wasmAliases,
+                                { db, cacheKey: m.cacheKey + "_wasm_dl", skipIdbWrite: skipIdbForServer, approxBytes: m.approxBytes || 0 }
+                            ));
+                        };
                         if (db) {
                             readCache(db, wasmKey, (_, cachedWasm) => {
                                 if (isStale()) return;
                                 const cwBytes = cachedWasm ? (cachedWasm instanceof Uint8Array ? cachedWasm : new Uint8Array(cachedWasm)) : null;
-                                if (cwBytes && isValidBinaryPayload(cwBytes, m.wasmUrl)) {
+                                if (cwBytes && isValidBinaryPayload(cwBytes, m.wasmUrl || ".wasm")) {
                                     recordCacheMeta(db, wasmKey, cwBytes);
                                     updateProgressUI(85, "Found in Local Storage", "Loading cached WASM...");
                                     cb(jsCode, cwBytes);
                                 } else {
                                     if (cachedWasm) deleteCache(db, wasmKey);
-                                    updateProgressUI(15, "Downloading WASM Neural Weights", "Connecting...");
-                                    registerLocalDlHandle(xhrBinary(m.wasmUrl,
-                                        (bytes) => {
-                                            if (!skipIdbForServer) writeCache(db, wasmKey, bytes);
-                                            if (isStale()) return;
-                                            updateProgressUI(90, skipIdbForServer ? "Loaded from Shared Folder" : "Saved WASM to IndexedDB", "Done");
-                                            cb(jsCode, bytes);
-                                        },
-                                        (e) => failLoad("WASM failed: " + e.message),
-                                        (pct, txt) => {
-                                            if (isStale()) return;
-                                            const overallPct = 15 + Math.round(pct * 0.75);
-                                            updateProgressUI(overallPct, "Downloading WASM Neural Weights", txt);
-                                        },
-                                        [m.cacheKey + ".wasm"],
-                                        { db, cacheKey: m.cacheKey + "_wasm_dl", skipIdbWrite: skipIdbForServer, approxBytes: m.approxBytes || 0 }
-                                    ));
+                                    fetchRemoteWasm();
                                 }
                             });
                         } else {
-                            registerLocalDlHandle(xhrBinary(m.wasmUrl,
-                                (bytes) => cb(jsCode, bytes),
-                                (e)     => failLoad(e.message),
-                                (pct, text) => { if (!isStale()) updateProgressUI(pct, "Downloading WASM Neural Weights", text); },
-                                [m.cacheKey + ".wasm"],
-                                { approxBytes: m.approxBytes || 0 }
-                            ));
+                            fetchRemoteWasm();
                         }
                     };
 
                     getJs((jsCode) => {
                         if (!jsCode || isStale()) return;
-                        getWasm(jsCode, launch);
+                        getWasm(jsCode, (jc, wb) => getWorkerJs(jc, wb, launch));
                     });
                 }
             });
@@ -4910,6 +5256,8 @@
         function reinstallEngine() {
             resetLocalLoaderRuntime();
             invalidateStorageCache();
+            state._cacheSaveWarning = "";
+            state._rtCacheSaveWarning = "";
             const m = getEngineById(settings.localModelId);
             const force = !isLichessLobby();
             setEngineStatus("loading", "Clearing cache...");
@@ -4920,12 +5268,14 @@
                         deletePartialChunks(db, "ort_wasm_1220", () =>
                             deleteCache(db, "ort_mjs_1220", () =>
                                 deleteCache(db, m.cacheKey + "_js", () =>
-                                    deleteCache(db, m.cacheKey + "_wasm", () =>
-                                        deleteCache(db, m.cacheKey + "_onnx", () => {
-                                            const finishReinstall = () => deleteCache(db, m.cacheKey, () => loadLocalEngine(force));
-                                            if (m.format === "onnx") deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishReinstall);
-                                            else finishReinstall();
-                                        })
+                                    deleteCache(db, m.cacheKey + "_worker_js", () =>
+                                        deleteCache(db, m.cacheKey + "_wasm", () =>
+                                            deleteCache(db, m.cacheKey + "_onnx", () => {
+                                                const finishReinstall = () => deleteCache(db, m.cacheKey, () => loadLocalEngine(force));
+                                                if (m.format === "onnx") deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishReinstall);
+                                                else finishReinstall();
+                                            })
+                                        )
                                     )
                                 )
                             )
@@ -4938,6 +5288,8 @@
         function uninstallEngine() {
             resetLocalLoaderRuntime();
             invalidateStorageCache();
+            state._cacheSaveWarning = "";
+            state._rtCacheSaveWarning = "";
             const m = getEngineById(settings.localModelId);
             openCache((dbErr, db) => {
                 if (!db) { setEngineStatus("not_installed", ""); updateUI(); return; }
@@ -4948,13 +5300,15 @@
                 };
                 const clearModelKeys = () => {
                     deleteCache(db, m.cacheKey + "_js", () =>
-                        deleteCache(db, m.cacheKey + "_wasm", () =>
-                            deleteCache(db, m.cacheKey + "_onnx", () =>
-                                deleteCache(db, m.cacheKey, () => {
+                        deleteCache(db, m.cacheKey + "_worker_js", () =>
+                            deleteCache(db, m.cacheKey + "_wasm", () =>
+                                deleteCache(db, m.cacheKey + "_onnx", () =>
+                                    deleteCache(db, m.cacheKey, () => {
                                     if (m.format === "onnx") {
-                                        deleteCache(db, "ort_mjs_1220", () => deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishUninstall));
-                                    } else finishUninstall();
-                                })
+                                            deleteCache(db, "ort_mjs_1220", () => deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishUninstall));
+                                        } else finishUninstall();
+                                    })
+                                )
                             )
                         )
                     );

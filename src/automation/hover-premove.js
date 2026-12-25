@@ -222,7 +222,7 @@ function getActiveBoardEl() {
     if (isCgSite()) {
         return document.querySelector(".puzzle__board cg-board, .puz-board cg-board, .storm__board cg-board, .racer__board cg-board, .round__app__board cg-board, cg-board");
     }
-    return state.board || document.querySelector("chess-board#board-primary, wc-chess-board#board-primary, chess-board, wc-chess-board");
+    return state.board || document.querySelector("chess-board#board-primary, wc-chess-board#board-primary, chess-board, wc-chess-board, [data-board-layers].TheBoard-layers, .TheBoard-layers");
 }
 
 // Returns a strictly off-board unplayable point (clamped inside viewport) so an aborted drag can NEVER trigger a legal move.

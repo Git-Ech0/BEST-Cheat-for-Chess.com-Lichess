@@ -1,5 +1,5 @@
 const { state } = require("../core/state.js");
-const { isCgSite, isBoardFlipped } = require("../core/config.js");
+const { isCgSite, isBoardFlipped, detectActiveVariant } = require("../core/config.js");
 const { _wsState } = require("../hooks/ws-capture.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { _cgCache, getCgInitData } = require("../chess/chessground-adapter.js");
@@ -24,7 +24,7 @@ function parseClockStrMs(txt) {
 
 function fenPly(fen) {
     const parts = typeof fen === "string" ? fen.split(" ") : [];
-    const full = Number(parts[5]);
+    const full = Number(parts[4]?.includes("+") ? parts[6] : parts[5]);
     return Number.isSafeInteger(full) && full >= 1 && (parts[1] === "w" || parts[1] === "b")
         ? (full - 1) * 2 + (parts[1] === "b" ? 1 : 0) : null;
 }
@@ -50,6 +50,18 @@ function readRawClocks(game, fen = state.lastSeenFEN) {
             }
         }
         return (wMs !== null && bMs !== null) ? { wMs, bMs, metaIncMs } : null;
+    }
+
+    if (game?._isCcVarProxy) {
+        const bEl = game.getBoardEl?.() || document.querySelector(".TheBoard-layers");
+        const topEl = bEl?.querySelector?.(".playerbox-top .clock-face");
+        const botEl = bEl?.querySelector?.(".playerbox-bottom .clock-face");
+        const topMs = topEl ? parseClockStrMs(topEl.textContent) : null;
+        const botMs = botEl ? parseClockStrMs(botEl.textContent) : null;
+        if (topMs !== null && botMs !== null) {
+            const playingBlack = (game.getPlayingAs?.() === 2) || isBoardFlipped(bEl);
+            return { wMs: playingBlack ? topMs : botMs, bMs: playingBlack ? botMs : topMs, metaIncMs: null };
+        }
     }
 
     try {
@@ -141,7 +153,7 @@ function getClockTimesMs(game, fen) {
 
     const parts = fen ? fen.split(" ") : [];
     const side = parts[1] || "w";
-    const moveNum = parseInt(parts[5], 10) || 1;
+    const moveNum = parseInt(parts[4]?.includes("+") ? parts[6] : parts[5], 10) || 1;
     const ply = (moveNum - 1) * 2 + (side === "b" ? 1 : 0);
 
     if (ply === 0) {
@@ -194,10 +206,20 @@ function isValidStandardFen(fen) {
     return true;
 }
 
+function isValidVariantFen(fen, variant = null) {
+    const v = variant || detectActiveVariant();
+    if (!v || !v.requiresFairy) return isValidStandardFen(fen);
+    const chkB64 = fenToBoard64(fen);
+    if (!chkB64) return false;
+    const side = (String(fen).trim().split(/\s+/)[1] || "w");
+    return side === "w" || side === "b";
+}
+
 Object.assign(exports, {
     parseClockStrMs,
     readRawClocks,
     getClockTimesMs,
     fmtClockMs,
-    isValidStandardFen
+    isValidStandardFen,
+    isValidVariantFen
 });

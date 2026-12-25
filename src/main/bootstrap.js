@@ -6,6 +6,7 @@ const { applyStreamerMode, initAdRemover } = require("../features/cosmetics-stre
 const { installChessComPuzzleHooks } = require("../puzzles/solution-reader");
 const { toggleAutoQueue } = require("../automation/auto-queue");
 const { GameHistory } = require("../features/game-history");
+const { resetCachedDb } = require("../engines/cache-download");
 const { scheduleEnforceBounds } = require("../ui/update-ui");
 const { mainLoop } = require("./tick-loop");
 const { installInputCapture } = require("./input-capture");
@@ -23,6 +24,7 @@ function boot() {
     initLivePresence();
 
     window.addEventListener("resize", scheduleEnforceBounds);
+    window.addEventListener("orientationchange", scheduleEnforceBounds);
     window.visualViewport?.addEventListener("resize", scheduleEnforceBounds);
     scheduleEnforceBounds();
 
@@ -30,6 +32,19 @@ function boot() {
         if (settings.saveGameHistory && state.activeGameRecord && state.activeGameRecord.moves?.length > 0) {
             GameHistory.saveRecord(state.activeGameRecord);
         }
+    });
+    window.addEventListener("pageshow", (ev) => {
+        state._siteMouseDown = false;
+        state._uiDragging = false;
+        state._panelResizeActive = false;
+        if (ev?.persisted) {
+            // iOS Safari BFCache restores leave suspended IndexedDB handles dead without firing onclose.
+            resetCachedDb();
+            state._playMoveInFlight = 0;
+            state._hoverDropScheduled = false;
+            state._hoverDropScheduledAt = 0;
+        }
+        scheduleEnforceBounds();
     });
 
     loadSettings();
@@ -66,7 +81,12 @@ function boot() {
                 state._hoverDropScheduled = false;
                 state._hoverDropScheduledAt = 0;
             }
-            if (document.hidden) state._siteMouseDown = false;
+            if (document.hidden) {
+                state._siteMouseDown = false;
+            } else {
+                state._uiDragging = false;
+                scheduleEnforceBounds();
+            }
             try { tickWorker.postMessage(Boolean(document.hidden)); } catch (_) {}
             try { mainLoop(); } catch (_) {}
         };

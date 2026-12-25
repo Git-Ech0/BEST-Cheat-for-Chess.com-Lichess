@@ -129,7 +129,6 @@ function bindVisualsModal(shadow) {
         applyTheme();
     };
 
-    bind(state.ui.inpDepth, "depth", "num");
     bind(state.ui.chkAutoFallback, "autoFallback", "chk");
     bind(state.ui.chkRun, "autoRun", "chk");
     const refreshOverlayVis = () => {

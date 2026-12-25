@@ -95,7 +95,6 @@ function syncAllUI() {
     const setChk = (id, val) => { const el = g(id); if (el) el.checked = !!val; };
 
     // Main panel inputs
-    setVal("inpDepth",     settings.depth);
     setChk("chkAutoFallback", settings.autoFallback);
     setChk("chkRun",       settings.autoRun);
     setChk("chkStreamer",  settings.streamerMode);
@@ -386,21 +385,6 @@ function updateUI() {
     setDisp(state.ui.rowFakeName, isPz ? "none" : "flex");
     setDisp(state.ui.rowFakeCountry, isPz ? "none" : "flex");
     const isMaiaLocal = (settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx");
-    let maxD = 18;
-    if (settings.engineMode === "local") maxD = getEngineById(settings.localModelId || "sf19_lite").maxDepth;
-    const dispMaxD = (settings.engineMode === "local" && settings.localPerfPreset === "low") ? Math.min(15, maxD) : maxD;
-
-    if (state.ui.lblMaxDepth && state.ui.lblMaxDepth.textContent !== String(dispMaxD)) state.ui.lblMaxDepth.textContent = dispMaxD;
-    if (state.ui.inpDepth) {
-        if (String(state.ui.inpDepth.max) !== String(maxD)) state.ui.inpDepth.max = maxD;
-        const showManualDepth = Boolean(!isPz && !isMaiaLocal);
-        if (state.ui.rowDepth) {
-            setDisp(state.ui.rowDepth, showManualDepth ? "flex" : "none");
-            setOp(state.ui.rowDepth, "1");
-        }
-        setDis(state.ui.inpDepth, false);
-        if (state.ui.lblDepthNote) setDisp(state.ui.lblDepthNote, "none");
-    }
     if (!isPz) {
         const humanActive = isHumanModeActive();
         setDisp(state.ui.rowAutoFallback, settings.engineMode !== "local" ? "flex" : "none");
@@ -918,9 +902,6 @@ function updateUI() {
                 state.ui.hudGrade.style.display = "none";
             }
         }
-    }
-    if (state.ui.inpDepth && document.activeElement !== state.ui.inpDepth && state.shadow && state.shadow.activeElement !== state.ui.inpDepth) {
-        if (String(state.ui.inpDepth.value) !== String(settings.depth)) state.ui.inpDepth.value = settings.depth;
     }
 }
 

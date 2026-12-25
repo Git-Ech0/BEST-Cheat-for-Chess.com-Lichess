@@ -90,9 +90,35 @@ function buildArrowPathD(start, elbow, endLineX, endLineY, isKnight) {
     return `M ${start.x} ${start.y} L ${eInX} ${eInY} Q ${elbow.x} ${elbow.y} ${eOutX} ${eOutY} L ${endLineX} ${endLineY}`;
 }
 
+function drawDropOverlay(move, id, color, clsName, opacity = 0.85, labelText = "", zIndex = 200, visKey = "") {
+    if (!state.board || !move || !move.includes("@") || move.length < 4) return false;
+    const isFlipped = isBoardFlipped(state.board);
+    const to = move.substring(2, 4).toLowerCase();
+    const file = to.charCodeAt(0) - 97, rank = parseInt(to[1], 10) - 1;
+    if (file < 0 || file > 7 || Number.isNaN(rank) || rank < 0 || rank > 7) return true;
+    const leftPct = ((isFlipped ? (7 - file) : file) * 12.5) + "%";
+    const topPct = ((isFlipped ? rank : (7 - rank)) * 12.5) + "%";
+    const box = document.createElement("div");
+    box.className = `${clsName} ${id}`.trim();
+    box.dataset.move = move;
+    box.dataset.flip = String(isFlipped);
+    if (visKey) box.dataset.visKey = visKey;
+    box.style.cssText = `position:absolute; display:flex !important; align-items:center; justify-content:center; left:${leftPct}; top:${topPct}; width:12.5%; height:12.5%; pointer-events:none !important; z-index:${zIndex}; box-sizing:border-box; border:3px solid ${color}; border-radius:6px; background:transparent; opacity:${opacity};`;
+    const badge = document.createElement("div");
+    badge.textContent = labelText || `${move[0].toUpperCase()}@`;
+    badge.style.cssText = `padding:2px 5px; border-radius:6px; background:${color}; color:#0d1117; font-weight:900; font-size:11px; line-height:1; border:1.5px solid #fff; box-shadow:0 1px 4px rgba(0,0,0,0.65); font-family:ui-monospace,SFMono-Regular,Menlo,monospace;`;
+    box.appendChild(badge);
+    state.board.appendChild(box);
+    return true;
+}
+
 function drawPVArrow(move, id, color, index) {
     state.board = document.querySelector(CONFIG.BOARD_SEL);
     if (!state.board) return;
+    if (move.includes("@")) {
+        drawDropOverlay(move, id, color, "board-pv-arrow pv-arrow", Math.min(1, Math.max(0.35, (settings.arrowOpacity ?? 0.85) * 0.9)), settings.pvShowNumbers ? `${index}:${move[0].toUpperCase()}@` : `${move[0].toUpperCase()}@`, 900);
+        return;
+    }
     const isFlipped = isBoardFlipped(state.board);
     const from = move.substring(0, 2), to = move.substring(2, 4);
     const getCoords = (sq) => {
@@ -164,7 +190,8 @@ function drawOutline(move, id, visKey = "") {
     const color = settings.highlightColor || "#58a6ff";
     const op = settings.arrowOpacity ?? 0.85;
     const wPx = Math.min(6, Math.max(1, parseFloat(settings.outlineWidth) || 2));
-    for (const sq of [move.slice(0, 2), move.slice(2, 4)]) {
+    const sqs = move.includes("@") ? [move.slice(2, 4)] : [move.slice(0, 2), move.slice(2, 4)];
+    for (const sq of sqs) {
         const file = sq.charCodeAt(0) - 97, rank = parseInt(sq[1], 10) - 1;
         const leftPct = ((isFlipped ? (7 - file) : file) * 12.5) + "%";
         const topPct = ((isFlipped ? rank : (7 - rank)) * 12.5) + "%";
@@ -182,6 +209,10 @@ function drawArrow(move, id, visKey = "") {
     state.board = document.querySelector(CONFIG.BOARD_SEL);
     if (!state.board) return;
     const color = settings.highlightColor, opacity = settings.arrowOpacity ?? 0.85, width = settings.arrowWidth || 15;
+    if (move.includes("@")) {
+        drawDropOverlay(move, id, color, "board-highlight", opacity, `${move[0].toUpperCase()}@`, 200, visKey || `${isBoardFlipped(state.board)}|arrow|${color}|${settings.outlineWidth || 2}|${opacity}`);
+        return;
+    }
     const isFlipped = isBoardFlipped(state.board);
     const from = move.substring(0, 2), to = move.substring(2, 4);
     const getCoords = (sq) => {
@@ -813,7 +844,7 @@ function pickFocusMove(bestMove, mpv, fen) {
     const isPv1AnyMate = (pv1.type === "mate" && pv1.rawVal > 0);
     const geom = analyzeBoardGeometry(b64, side);
     const fParts = (fen || "").split(" ");
-    const ply = ((parseInt(fParts[5], 10) || 1) - 1) * 2 + (side === "b" ? 1 : 0);
+    const ply = ((parseInt(fParts[4]?.includes("+") ? fParts[6] : fParts[5], 10) || 1) - 1) * 2 + (side === "b" ? 1 : 0);
     const isWhite = (side === "w");
     const budgets = getFocusBudgets(focus, pv1.cpMover);
     const isSacFocus = (focus === "brilliant" || focus === "hyper_brilliant");
@@ -895,7 +926,7 @@ function pickMaiaFocusMove(cands, fen, focusOverride = null, evalMap = null) {
     if (!b64) return sorted[0];
     const fParts = String(fen).split(" ");
     const side = fParts[1] || "w";
-    const ply = ((parseInt(fParts[5], 10) || 1) - 1) * 2 + (side === "b" ? 1 : 0);
+    const ply = ((parseInt(fParts[4]?.includes("+") ? fParts[6] : fParts[5], 10) || 1) - 1) * 2 + (side === "b" ? 1 : 0);
     const geom = analyzeBoardGeometry(b64, side);
     const hasEvalMap = Boolean(evalMap && typeof evalMap.get === "function" && evalMap.size > 0);
     const baseEval = hasEvalMap ? evalMap.get(sorted[0].uci) : null;
@@ -1094,8 +1125,12 @@ const MultiBest = {
 
         for (let i = resolved.length - 1; i >= 0; i--) {
             const { c, meta, rankNum } = resolved[i];
-            const from = c.move.slice(0, 2), to = c.move.slice(2, 4);
             const arrowColor = (badgeMode === "rank") ? "#388bfd" : (meta?.color || (rankNum === 1 ? "#81b64c" : "#58a6ff"));
+            if (c.move.includes("@")) {
+                drawDropOverlay(c.move, "", arrowColor, "board-multibest-el", Math.min(1, Math.max(0.35, settings.arrowOpacity ?? 0.85)), badgeMode === "rank" ? `#${rankNum} ${c.move[0].toUpperCase()}@` : `${c.move[0].toUpperCase()}@`, 180 + (resolved.length - i));
+                continue;
+            }
+            const from = c.move.slice(0, 2), to = c.move.slice(2, 4);
 
             const opacity = Math.min(1, Math.max(0.25, (settings.arrowOpacity ?? 0.85) * Math.max(0.58, 1 - (rankNum - 1) * 0.10)));
             const scale = ((settings.arrowWidth || 15) / 15) * (rankNum === 1 ? 1 : Math.max(0.74, 0.88 - (rankNum - 2) * 0.04));

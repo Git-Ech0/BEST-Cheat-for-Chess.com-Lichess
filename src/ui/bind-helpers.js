@@ -74,8 +74,7 @@ function bindSettingControl(el, key, type = "val") {
         if (type === "num") {
             if (Number.isNaN(val)) return;
             if (key === "depth") {
-                const maxD = parseInt(state.ui.inpDepth?.max) || 25;
-                val = Math.min(maxD, Math.max(1, Math.round(val)));
+                val = Math.min(25, Math.max(1, Math.round(val)));
             } else if (key === "minDelay" || key === "maxDelay") {
                 val = Math.min(180, Math.max(0, val));
                 if (String(e.target.value) !== "" && parseFloat(e.target.value) !== val) e.target.value = val;

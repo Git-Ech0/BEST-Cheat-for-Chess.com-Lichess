@@ -25,3 +25,7 @@ Keep these rules active on every task and commit in this repository.
 - Never guess, assume, estimate, or fabricate code, file paths, selectors, APIs, outputs, or runtime behavior.
 - Always read target files verbatim before patching or making factual claims about them.
 - If required code, behavior, or intent is missing or ambiguous, **stop and ask the user** before making edits.
+
+## 5. Never Create Releases
+- **NEVER** create GitHub Releases, git release tags, or run `npm run release` / `scripts/release.mjs` / `@ide:release`.
+- Do **not** propose or trigger releases under any circumstances—only bump the three version manifests, rebuild `dist/`, run tests, and commit to the branch.

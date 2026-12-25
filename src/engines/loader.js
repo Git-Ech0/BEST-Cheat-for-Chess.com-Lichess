@@ -1,9 +1,9 @@
 const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("./registry.js");
 const { state, settings } = require("../core/state.js");
-const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth } = require("../core/config.js");
+const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth, isWasmSupported, isWasmSimdSupported, isWasmThreadsSupported } = require("../core/config.js");
 const { saveSetting } = require("../core/storage.js");
-const { setEngineStatus, revokeEngineBlobUrls, buildWasmPatchedEngine, buildAsmJsEngine, finalizeEngine, getEffectiveLocalModelId, onEngineWorkerError } = require("./engine-core.js");
+const { setEngineStatus, revokeEngineBlobUrls, buildWasmPatchedEngine, buildFairyEngine, buildAsmJsEngine, finalizeEngine, getEffectiveLocalModelId, onEngineWorkerError } = require("./engine-core.js");
 const { openCache, readCache, writeCache, deleteCache, deletePartialChunks, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, cancelActiveLocalDownloads, registerLocalDlHandle, xhrText, xhrBinary, getBundledSfJs, updateProgressUI, inspectModelStorage } = require("./cache-download.js");
 const { buildMaia3RuntimeBundle, spawnMaia3Worker } = require("./maia3.js");
 const { destroyGraderEngine, isLichessLobby, precacheGraderAssets } = require("./grader.js");
@@ -30,17 +30,28 @@ function loadLocalEngine(forceLoad = false) {
         state.engineLoadingInProgress = false;
         if (!state._iosLocalPaused) {
             state._iosLocalPaused = true;
+            const iosModel = getEngineById(requestedModelId);
             setEngineStatus("not_installed", "");
             if (settings.engineMode === "local") {
                 state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "iOS Safe", "Cloud / Tap");
-                state.lastLiveResult = formatLiveResult("0.0", { text: "Paused on iOS", color: "#d29922" }, "", "Use Cloud mode on iOS to prevent page refreshes.");
+                state.lastLiveResult = formatLiveResult("0.0", { text: "Paused on iOS", color: "#d29922" }, "", "Tap Install / Launch in Local Engines or use Cloud mode.");
             }
             updateUI();
+            inspectModelStorage(iosModel, (storage) => {
+                if (state._iosLocalPaused && storage?.isCached && settings.engineMode === "local" && state.engineStatus === "not_installed") {
+                    state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Cached", "Tap Launch");
+                    state.lastLiveResult = formatLiveResult("0.0", { text: "Saved (Tap to Launch)", color: "#58a6ff" }, "", "Cached locally on iOS — open Local Engines to launch.");
+                    updateLocalSettingsUI();
+                    updateUI();
+                }
+            });
         }
         return;
     }
     if (forceLoad) {
         state._iosLocalPaused = false;
+        state._cacheSaveWarning = "";
+        state._rtCacheSaveWarning = "";
         cancelActiveLocalDownloads();
     }
     const dlGen = (state._localDlGen = (state._localDlGen || 0) + 1);
@@ -79,9 +90,23 @@ function loadLocalEngine(forceLoad = false) {
     if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
     const modelId = getEffectiveLocalModelId();
     const m = getEngineById(modelId);
-    if (state._wasmBlockedByCsp && m.format === "onnx") {
-        failLoad("This site's Content Security Policy blocks WebAssembly/ONNX in Workers. Use Stockfish 19 asm.js (Zero WASM) or Cloud mode.");
+    if (state._wasmBlockedByCsp && (m.format === "onnx" || m.isFairy)) {
+        failLoad("This site's Content Security Policy blocks WebAssembly in Workers. Standard Stockfish asm.js cannot play Fairy variants.");
         return;
+    }
+    if (m.isFairy) {
+        if (!isWasmSupported()) {
+            failLoad("WebAssembly is unavailable in this browser (required for Fairy-Stockfish).");
+            return;
+        }
+        if (m.requiresIsolation && !isWasmThreadsSupported()) {
+            failLoad("Threaded Fairy-Stockfish requires cross-origin isolation (SharedArrayBuffer / COOP+COEP). Use Fairy-Stockfish ST via Shared Folder / Load File on Chess.com and non-isolated pages.");
+            return;
+        }
+        if (m.requiresSimd && !isWasmSimdSupported()) {
+            failLoad("This Fairy-Stockfish build requires WebAssembly SIMD, which is unavailable in this browser.");
+            return;
+        }
     }
     if (!forceLoad && isLichessLobby()) {
         inspectModelStorage(m, (storage) => {
@@ -133,8 +158,14 @@ function loadLocalEngine(forceLoad = false) {
                             registerLocalDlHandle(xhrBinary(
                                 onnxUrl,
                                 (bytes) => {
-                                    writeCache(db, onnxKey, bytes);
-                                    finishCacheOnly();
+                                    writeCache(db, onnxKey, bytes, (res) => {
+                                        if (!res?.ok) {
+                                            failLoad(res?.quota ? "Storage quota full — could not save Maia-3." : (`Maia-3 cache save failed: ${res?.errorName || res?.error || "IDB error"}`));
+                                            return;
+                                        }
+                                        state._cacheSaveWarning = "";
+                                        finishCacheOnly();
+                                    });
                                 },
                                 (e) => failLoad(e?.message || "Maia-3 download failed"),
                                 (pct, txt) => {
@@ -216,6 +247,7 @@ function loadLocalEngine(forceLoad = false) {
                 destroyGraderEngine();
             }
             buildMaia3RuntimeBundle(db, isStale, {
+                deferSave: true,
                 progCb: (pct, phase, detail) => {
                     if (!isStale()) updateProgressUI(Math.min(35, pct), phase, detail);
                 }
@@ -268,18 +300,19 @@ function loadLocalEngine(forceLoad = false) {
                 };
                 armMaiaWatchdog();
                 const rawOrt = w._ortWasmBytes;
-                const wasmCopy = rawOrt?.byteLength
-                    ? ((rawOrt.byteOffset === 0 && rawOrt.byteLength === rawOrt.buffer.byteLength) ? rawOrt.buffer : rawOrt.buffer.slice(rawOrt.byteOffset, rawOrt.byteOffset + rawOrt.byteLength))
-                    : null;
+                // Always clone before transferring so an in-flight IDB structured clone of bundle.ortWasm can never detach.
+                const wasmCopy = rawOrt?.byteLength ? rawOrt.slice().buffer : null;
                 w._ortWasmBytes = null;
+                const initPayload = { type: "init", variant: targetModel.maiaVariant || "5m", isIos: isIosDevice() };
                 if (wasmCopy) {
+                    initPayload.ortWasm = wasmCopy;
                     try {
-                        w.postMessage({ type: "init", variant: targetModel.maiaVariant || "5m", ortWasm: wasmCopy }, [wasmCopy]);
+                        w.postMessage(initPayload, [wasmCopy]);
                     } catch (_) {
-                        w.postMessage({ type: "init", variant: targetModel.maiaVariant || "5m", ortWasm: wasmCopy });
+                        w.postMessage(initPayload);
                     }
                 } else {
-                    w.postMessage({ type: "init", variant: targetModel.maiaVariant || "5m" });
+                    w.postMessage(initPayload);
                 }
                 updateUI();
                 updateLocalSettingsUI();
@@ -335,15 +368,22 @@ function loadLocalEngine(forceLoad = false) {
                 ));
             }
         } else {
-            const jsKey   = m.cacheKey + "_js";
-            const wasmKey = m.cacheKey + "_wasm";
+            const jsKey     = m.cacheKey + "_js";
+            const wasmKey   = m.cacheKey + "_wasm";
+            const workerKey = m.workerUrl ? (m.cacheKey + "_worker_js") : "";
+            const jsAliases = m.fileAliasesJs || [m.cacheKey + ".js"];
+            const wasmAliases = m.fileAliasesWasm || [m.cacheKey + ".wasm"];
+            const workerAliases = m.fileAliasesWorker || [m.cacheKey + ".worker.js"];
+            const hasLocalSrv = Boolean(settings.localServerUrl && /^https?:\/\//i.test(settings.localServerUrl));
 
-            const launch = (jsCode, wasmBytes) => {
+            const launch = (jsCode, wasmBytes, workerJsCode = null) => {
                 if (isStale()) return;
                 if (getEffectiveLocalModelId() !== modelId) { state.engineLoadingInProgress = false; return; }
                 try {
                     updateProgressUI(95, "Compiling WebAssembly", "Instantiating Worker...");
-                    state.localEngine = buildWasmPatchedEngine(jsCode, wasmBytes);
+                    state.localEngine = m.isFairy
+                        ? buildFairyEngine(jsCode, wasmBytes, workerJsCode)
+                        : buildWasmPatchedEngine(jsCode, wasmBytes);
                     state.localEngine.onerror = onEngineWorkerError;
                     state.localEngine.onmessage = handleLocalMessage;
                     finalizeEngine(modelId);
@@ -358,6 +398,19 @@ function loadLocalEngine(forceLoad = false) {
                     const bundled = getBundledSfJs();
                     if (bundled && !/^\s*(?:<!doctype\s+html|<html|<head|<body)/i.test(bundled)) { cb(bundled); return; }
                 }
+                const fetchRemoteJs = () => {
+                    if (!m.jsUrl && !hasLocalSrv) {
+                        failLoad("Fairy-Stockfish ST requires a single-threaded build (largeboards=no). Import its .js and .wasm via Load File or configure Shared Folder URL (e.g. http://127.0.0.1:8787/local-engines).");
+                        return;
+                    }
+                    updateProgressUI(10, "Downloading JS Runner", "Starting transfer...");
+                    registerLocalDlHandle(xhrText(m.jsUrl || jsAliases[0],
+                        (js) => { if (db) writeCache(db, jsKey, js); if (!isStale()) cb(js); },
+                        (e)  => failLoad(m.jsUrl ? ("JS download failed: " + e.message) : "Missing Fairy-Stockfish ST .js in Shared Folder or IndexedDB."),
+                        (pct, text) => { if (!isStale()) updateProgressUI(Math.round(pct * 0.15), "Downloading JS Runner", text); },
+                        jsAliases
+                    ));
+                };
                 if (db) {
                     readCache(db, jsKey, (_, cachedJs) => {
                         if (isStale()) return;
@@ -365,70 +418,88 @@ function loadLocalEngine(forceLoad = false) {
                             recordCacheMeta(db, jsKey, cachedJs);
                             cb(cachedJs);
                         } else {
-                            updateProgressUI(10, "Downloading JS Runner", "Starting transfer...");
-                            registerLocalDlHandle(xhrText(m.jsUrl,
-                                (js) => { writeCache(db, jsKey, js); if (!isStale()) cb(js); },
-                                (e)  => failLoad("JS download failed: " + e.message),
-                                (pct, text) => { if (!isStale()) updateProgressUI(Math.round(pct * 0.15), "Downloading JS Runner", text); },
-                                [m.cacheKey + ".js"]
-                            ));
+                            fetchRemoteJs();
                         }
                     });
                 } else {
-                    registerLocalDlHandle(xhrText(m.jsUrl, cb,
-                        (e) => failLoad("JS download failed: " + e.message),
-                        (pct, text) => { if (!isStale()) updateProgressUI(Math.round(pct * 0.15), "Downloading JS Runner", text); },
-                        [m.cacheKey + ".js"]
+                    fetchRemoteJs();
+                }
+            };
+
+            const getWorkerJs = (jsCode, wasmBytes, cb) => {
+                if (isStale()) return;
+                if (!workerKey) { cb(jsCode, wasmBytes, null); return; }
+                const fetchRemoteWorker = () => {
+                    updateProgressUI(92, "Downloading Worker Script", "stockfish.worker.js");
+                    registerLocalDlHandle(xhrText(m.workerUrl,
+                        (wjs) => { if (db) writeCache(db, workerKey, wjs); if (!isStale()) cb(jsCode, wasmBytes, wjs); },
+                        (e) => failLoad("Worker JS download failed: " + e.message),
+                        null,
+                        workerAliases
                     ));
+                };
+                if (db) {
+                    readCache(db, workerKey, (_, cachedWjs) => {
+                        if (isStale()) return;
+                        if (cachedWjs) {
+                            recordCacheMeta(db, workerKey, cachedWjs);
+                            cb(jsCode, wasmBytes, cachedWjs);
+                        } else {
+                            fetchRemoteWorker();
+                        }
+                    });
+                } else {
+                    fetchRemoteWorker();
                 }
             };
 
             const skipIdbForServer = Boolean(settings.localServerUrl && settings.localServerDirect);
             const getWasm = (jsCode, cb) => {
                 if (isStale()) return;
+                const fetchRemoteWasm = () => {
+                    if (!m.wasmUrl && !hasLocalSrv) {
+                        failLoad("Fairy-Stockfish ST requires a single-threaded .wasm file. Import it via Load File or configure Shared Folder URL.");
+                        return;
+                    }
+                    updateProgressUI(15, "Downloading WASM Neural Weights", "Connecting...");
+                    registerLocalDlHandle(xhrBinary(m.wasmUrl || wasmAliases[0],
+                        (bytes) => {
+                            if (!skipIdbForServer && db) writeCache(db, wasmKey, bytes);
+                            if (isStale()) return;
+                            updateProgressUI(90, skipIdbForServer ? "Loaded from Shared Folder" : "Saved WASM to IndexedDB", "Done");
+                            cb(jsCode, bytes);
+                        },
+                        (e) => failLoad(m.wasmUrl ? ("WASM failed: " + e.message) : "Missing Fairy-Stockfish ST .wasm in Shared Folder or IndexedDB."),
+                        (pct, txt) => {
+                            if (isStale()) return;
+                            const overallPct = 15 + Math.round(pct * 0.75);
+                            updateProgressUI(overallPct, "Downloading WASM Neural Weights", txt);
+                        },
+                        wasmAliases,
+                        { db, cacheKey: m.cacheKey + "_wasm_dl", skipIdbWrite: skipIdbForServer, approxBytes: m.approxBytes || 0 }
+                    ));
+                };
                 if (db) {
                     readCache(db, wasmKey, (_, cachedWasm) => {
                         if (isStale()) return;
                         const cwBytes = cachedWasm ? (cachedWasm instanceof Uint8Array ? cachedWasm : new Uint8Array(cachedWasm)) : null;
-                        if (cwBytes && isValidBinaryPayload(cwBytes, m.wasmUrl)) {
+                        if (cwBytes && isValidBinaryPayload(cwBytes, m.wasmUrl || ".wasm")) {
                             recordCacheMeta(db, wasmKey, cwBytes);
                             updateProgressUI(85, "Found in Local Storage", "Loading cached WASM...");
                             cb(jsCode, cwBytes);
                         } else {
                             if (cachedWasm) deleteCache(db, wasmKey);
-                            updateProgressUI(15, "Downloading WASM Neural Weights", "Connecting...");
-                            registerLocalDlHandle(xhrBinary(m.wasmUrl,
-                                (bytes) => {
-                                    if (!skipIdbForServer) writeCache(db, wasmKey, bytes);
-                                    if (isStale()) return;
-                                    updateProgressUI(90, skipIdbForServer ? "Loaded from Shared Folder" : "Saved WASM to IndexedDB", "Done");
-                                    cb(jsCode, bytes);
-                                },
-                                (e) => failLoad("WASM failed: " + e.message),
-                                (pct, txt) => {
-                                    if (isStale()) return;
-                                    const overallPct = 15 + Math.round(pct * 0.75);
-                                    updateProgressUI(overallPct, "Downloading WASM Neural Weights", txt);
-                                },
-                                [m.cacheKey + ".wasm"],
-                                { db, cacheKey: m.cacheKey + "_wasm_dl", skipIdbWrite: skipIdbForServer, approxBytes: m.approxBytes || 0 }
-                            ));
+                            fetchRemoteWasm();
                         }
                     });
                 } else {
-                    registerLocalDlHandle(xhrBinary(m.wasmUrl,
-                        (bytes) => cb(jsCode, bytes),
-                        (e)     => failLoad(e.message),
-                        (pct, text) => { if (!isStale()) updateProgressUI(pct, "Downloading WASM Neural Weights", text); },
-                        [m.cacheKey + ".wasm"],
-                        { approxBytes: m.approxBytes || 0 }
-                    ));
+                    fetchRemoteWasm();
                 }
             };
 
             getJs((jsCode) => {
                 if (!jsCode || isStale()) return;
-                getWasm(jsCode, launch);
+                getWasm(jsCode, (jc, wb) => getWorkerJs(jc, wb, launch));
             });
         }
     });
@@ -475,6 +546,8 @@ function cancelLocalDownload() {
 function reinstallEngine() {
     resetLocalLoaderRuntime();
     invalidateStorageCache();
+    state._cacheSaveWarning = "";
+    state._rtCacheSaveWarning = "";
     const m = getEngineById(settings.localModelId);
     const force = !isLichessLobby();
     setEngineStatus("loading", "Clearing cache...");
@@ -485,12 +558,14 @@ function reinstallEngine() {
                 deletePartialChunks(db, "ort_wasm_1220", () =>
                     deleteCache(db, "ort_mjs_1220", () =>
                         deleteCache(db, m.cacheKey + "_js", () =>
-                            deleteCache(db, m.cacheKey + "_wasm", () =>
-                                deleteCache(db, m.cacheKey + "_onnx", () => {
-                                    const finishReinstall = () => deleteCache(db, m.cacheKey, () => loadLocalEngine(force));
-                                    if (m.format === "onnx") deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishReinstall);
-                                    else finishReinstall();
-                                })
+                            deleteCache(db, m.cacheKey + "_worker_js", () =>
+                                deleteCache(db, m.cacheKey + "_wasm", () =>
+                                    deleteCache(db, m.cacheKey + "_onnx", () => {
+                                        const finishReinstall = () => deleteCache(db, m.cacheKey, () => loadLocalEngine(force));
+                                        if (m.format === "onnx") deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishReinstall);
+                                        else finishReinstall();
+                                    })
+                                )
                             )
                         )
                     )
@@ -503,6 +578,8 @@ function reinstallEngine() {
 function uninstallEngine() {
     resetLocalLoaderRuntime();
     invalidateStorageCache();
+    state._cacheSaveWarning = "";
+    state._rtCacheSaveWarning = "";
     const m = getEngineById(settings.localModelId);
     openCache((dbErr, db) => {
         if (!db) { setEngineStatus("not_installed", ""); updateUI(); return; }
@@ -513,13 +590,15 @@ function uninstallEngine() {
         };
         const clearModelKeys = () => {
             deleteCache(db, m.cacheKey + "_js", () =>
-                deleteCache(db, m.cacheKey + "_wasm", () =>
-                    deleteCache(db, m.cacheKey + "_onnx", () =>
-                        deleteCache(db, m.cacheKey, () => {
+                deleteCache(db, m.cacheKey + "_worker_js", () =>
+                    deleteCache(db, m.cacheKey + "_wasm", () =>
+                        deleteCache(db, m.cacheKey + "_onnx", () =>
+                            deleteCache(db, m.cacheKey, () => {
                             if (m.format === "onnx") {
-                                deleteCache(db, "ort_mjs_1220", () => deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishUninstall));
-                            } else finishUninstall();
-                        })
+                                    deleteCache(db, "ort_mjs_1220", () => deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishUninstall));
+                                } else finishUninstall();
+                            })
+                        )
                     )
                 )
             );

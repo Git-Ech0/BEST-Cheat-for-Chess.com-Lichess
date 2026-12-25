@@ -1,7 +1,7 @@
 const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("./registry.js");
 const { state, settings } = require("../core/state.js");
-const { sfDbg, isSafariOrWebKit, isIosDevice, isMobileDevice, isHumanModeActive, getActiveDepth } = require("../core/config.js");
+const { sfDbg, isSafariOrWebKit, isIosDevice, isMobileDevice, isHumanModeActive, getActiveDepth, detectActiveVariant, getActiveGame } = require("../core/config.js");
 const { getRawBoardFEN, sanitizeFEN } = require("../chess/board-fen.js");
 const openCache = (...args) => require("./cache-download.js").openCache(...args);
 const deleteCache = (...args) => require("./cache-download.js").deleteCache(...args);
@@ -49,22 +49,35 @@ function sendEngineInitCommands(eng) {
     if (!state.localEngine) return;
     const m = getEngineById(eng || settings.localModelId);
     if (m.format === "onnx") return;
-    const cmds = ["ucinewgame"];
-    if (m.hasHash)         cmds.push(`setoption name Hash value ${settings.localHashMB}`);
-    if (m.hasMoveOverhead) cmds.push(`setoption name Move Overhead value ${settings.localMoveOverhead}`);
-    if (m.hasSlowMover)    cmds.push(`setoption name Slow Mover value ${settings.localSlowMover}`);
-    if (m.hasMinThink)     cmds.push(`setoption name Minimum Thinking Time value ${settings.localMinThinkTime}`);
-    const wantWDL = Boolean(m.hasWDL && (isHumanModeActive() || settings.localShowWDL));
-    if (m.hasWDL) {
+    const activeVar = detectActiveVariant(getActiveGame());
+    const opts = state._availableEngineOptions;
+    const hasOpt = (name) => !opts || opts.size === 0 || opts.has(name.toLowerCase());
+    const cmds = [];
+    if (m.isFairy) {
+        cmds.push(`setoption name UCI_Variant value ${activeVar.uciVariant}`);
+        if (hasOpt("UCI_Chess960")) cmds.push(`setoption name UCI_Chess960 value ${activeVar.isChess960 ? "true" : "false"}`);
+    } else if (activeVar.isChess960 && hasOpt("UCI_Chess960")) {
+        cmds.push("setoption name UCI_Chess960 value true");
+    } else if (activeVar.isStandard && opts && opts.has("uci_chess960")) {
+        cmds.push("setoption name UCI_Chess960 value false");
+    }
+    state._loadedVariantKey = activeVar.key;
+    cmds.push("ucinewgame");
+    if (m.hasHash && hasOpt("Hash")) cmds.push(`setoption name Hash value ${settings.localHashMB}`);
+    if (m.hasMoveOverhead && hasOpt("Move Overhead")) cmds.push(`setoption name Move Overhead value ${settings.localMoveOverhead}`);
+    if (m.hasSlowMover && hasOpt("Slow Mover")) cmds.push(`setoption name Slow Mover value ${settings.localSlowMover}`);
+    if (m.hasMinThink && hasOpt("Minimum Thinking Time")) cmds.push(`setoption name Minimum Thinking Time value ${settings.localMinThinkTime}`);
+    const wantWDL = Boolean(m.hasWDL && hasOpt("UCI_ShowWDL") && (isHumanModeActive() || settings.localShowWDL));
+    if (m.hasWDL && hasOpt("UCI_ShowWDL")) {
         cmds.push(`setoption name UCI_ShowWDL value ${wantWDL}`);
         state._lastShowWDL = wantWDL;
     }
-    if (m.hasSkillLevel)   cmds.push(`setoption name Skill Level value ${settings.localSkillLevel}`);
-    if (m.hasNNUE) {
+    if (m.hasSkillLevel && hasOpt("Skill Level")) cmds.push(`setoption name Skill Level value ${settings.localSkillLevel}`);
+    if (m.hasNNUE && hasOpt("UCI_LimitStrength")) {
         cmds.push(`setoption name UCI_LimitStrength value ${settings.localLimitStrength}`);
-        cmds.push(`setoption name UCI_Elo value ${settings.localElo}`);
+        if (hasOpt("UCI_Elo")) cmds.push(`setoption name UCI_Elo value ${settings.localElo}`);
     }
-    if (m.hasContempt) cmds.push(`setoption name Contempt value ${settings.localContempt}`);
+    if (m.hasContempt && hasOpt("Contempt")) cmds.push(`setoption name Contempt value ${settings.localContempt}`);
     state._lastMultiPV = 1;
     cmds.push("setoption name MultiPV value 1");
     cmds.forEach(c => state.localEngine.postMessage(c));
@@ -277,12 +290,124 @@ self.postMessage("worker_err:Unhandled Rejection: " + _fmtWorkerErr(ev));
     return new Worker(blobUrl);
 }
 
+function buildFairyEngine(jsCode, wasmBytes, workerJsCode = null) {
+    revokeEngineBlobUrls();
+    if (!wasmBytes || !(wasmBytes.byteLength || wasmBytes.length)) {
+        throw new Error("Missing Fairy-Stockfish WASM binary payload");
+    }
+    const wasmView = ArrayBuffer.isView(wasmBytes)
+        ? new Uint8Array(wasmBytes.buffer, wasmBytes.byteOffset, wasmBytes.byteLength)
+        : new Uint8Array(wasmBytes);
+    const wasmCopyBuf = wasmView.slice().buffer;
+    const wasmBlobUrl = URL.createObjectURL(new Blob([wasmView], { type: "application/wasm" }));
+    const createdUrls = [wasmBlobUrl];
+    let pthreadWorkerBlobUrl = "";
+    if (typeof workerJsCode === "string" && workerJsCode.length > 0) {
+        pthreadWorkerBlobUrl = URL.createObjectURL(new Blob([workerJsCode], { type: "application/javascript" }));
+        createdUrls.push(pthreadWorkerBlobUrl);
+    }
+    const rawSelfJsBlobUrl = URL.createObjectURL(new Blob([jsCode], { type: "application/javascript" }));
+    createdUrls.push(rawSelfJsBlobUrl);
+
+    const fairyShim = `
+var _wasmBlobUrl = ${JSON.stringify(wasmBlobUrl)};
+var _pthreadWorkerBlobUrl = ${JSON.stringify(pthreadWorkerBlobUrl)};
+var _rawSelfJsBlobUrl = ${JSON.stringify(rawSelfJsBlobUrl)};
+var _wasmArrayBuf = null;
+var _fairyInst = null;
+var _fairyQueue = [];
+var _fairyInitStarted = false;
+var _origWorkerCtor = typeof self.Worker === "function" ? self.Worker : null;
+if (_origWorkerCtor && _pthreadWorkerBlobUrl) {
+    self.Worker = function(url, opts) {
+        var u = String(url || "");
+        if (u.indexOf("stockfish.worker") !== -1 || u.slice(-10) === ".worker.js") {
+            return new _origWorkerCtor(_pthreadWorkerBlobUrl, opts);
+        }
+        return new _origWorkerCtor(url, opts);
+    };
+    self.Worker.prototype = _origWorkerCtor.prototype;
+}
+function _fmtFairyErr(e) {
+    if (!e) return "Unknown Fairy worker error";
+    var inner = e.error || e.reason || null;
+    if (inner) return inner.stack || inner.message || String(inner);
+    return e.message || String(e);
+}
+self.addEventListener("error", function(err) {
+    self.postMessage("worker_err:" + _fmtFairyErr(err));
+});
+self.addEventListener("unhandledrejection", function(ev) {
+    self.postMessage("worker_err:Unhandled Rejection: " + _fmtFairyErr(ev));
+});
+function _bootFairyFactory() {
+    if (_fairyInitStarted) return;
+    _fairyInitStarted = true;
+    var factoryFn = (typeof Stockfish === "function") ? Stockfish : (typeof self.Stockfish === "function" ? self.Stockfish : null);
+    if (!factoryFn) return;
+    var modOpts = {
+        wasmBinary: _wasmArrayBuf ? new Uint8Array(_wasmArrayBuf) : undefined,
+        locateFile: function(file) {
+            var f = String(file || "");
+            if (f.indexOf(".wasm") !== -1) return _wasmBlobUrl;
+            if (f.indexOf("stockfish.worker") !== -1 && _pthreadWorkerBlobUrl) return _pthreadWorkerBlobUrl;
+            if (f.indexOf("stockfish.js") !== -1) return _rawSelfJsBlobUrl;
+            return f;
+        },
+        mainScriptUrlOrBlob: _pthreadWorkerBlobUrl ? _rawSelfJsBlobUrl : undefined
+    };
+    Promise.resolve(factoryFn(modOpts)).then(function(inst) {
+        _fairyInst = inst;
+        if (inst && typeof inst.addMessageListener === "function") {
+            inst.addMessageListener(function(line) { self.postMessage(line); });
+        }
+        while (_fairyQueue.length > 0) {
+            var cmd = _fairyQueue.shift();
+            if (inst && typeof inst.postMessage === "function") inst.postMessage(cmd);
+        }
+    }).catch(function(err) {
+        self.postMessage("worker_err:" + _fmtFairyErr(err));
+    });
+}
+var _origOnMsg = null;
+self.addEventListener("message", function _fairyBridge(ev) {
+    var d = ev && ev.data;
+    if (d && d.__sfWasmBin__ === true && d.buffer) {
+        _wasmArrayBuf = d.buffer;
+        if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+        _bootFairyFactory();
+        return;
+    }
+    if (typeof Stockfish === "function" || typeof self.Stockfish === "function") {
+        if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+        if (_fairyInst && typeof _fairyInst.postMessage === "function") _fairyInst.postMessage(d);
+        else _fairyQueue.push(d);
+        if (_wasmArrayBuf) _bootFairyFactory();
+    }
+}, true);
+`;
+    const workerBlob = new Blob([fairyShim + "\n" + jsCode + "\nif (_wasmArrayBuf && typeof Stockfish === 'function') _bootFairyFactory();\n"], { type: "application/javascript" });
+    const workerBlobUrl = URL.createObjectURL(workerBlob);
+    createdUrls.push(workerBlobUrl);
+    state._engineBlobUrls = createdUrls;
+    sfDbg("LOCAL_WORKER_SPAWN", { format: "fairy_wasm", wasmBytes: wasmView.byteLength || 0, threaded: Boolean(pthreadWorkerBlobUrl) });
+    const workerSrc = isSafariOrWebKit() ? workerBlobUrl : (workerBlobUrl + "#" + encodeURIComponent(wasmBlobUrl));
+    const worker = new Worker(workerSrc);
+    try {
+        worker.postMessage({ __sfWasmBin__: true, buffer: wasmCopyBuf }, [wasmCopyBuf]);
+    } catch (_) {
+        try { worker.postMessage({ __sfWasmBin__: true, buffer: wasmCopyBuf }); } catch (__) {}
+    }
+    return worker;
+}
+
 function finalizeEngine(modelId) {
     if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
     state.engineLoadingInProgress = false;
     state._loadedModelId = modelId;
     state._awaitingInitModelId = modelId;
     state._awaitingInitStage = "uci";
+    state._availableEngineOptions = new Set();
     setEngineStatus("loading", "Initializing engine...");
     RT.engineInitTimer = setTimeout(() => {
         RT.engineInitTimer = null;
@@ -306,7 +431,7 @@ function getEffectiveLocalModelId() {
     const selId = settings.localModelId || "sf19_lite";
     if (state._wasmBlockedByCsp) {
         const m = getEngineById(selId);
-        if (m.format === "wasm") return "sf19_asm";
+        if (m.format === "wasm" && !m.isFairy) return "sf19_asm";
     }
     return selId;
 }
@@ -342,7 +467,7 @@ function recoverLocalEngineCrash(errDetail) {
     if (isWasmCspError(errDetail) || mobileWasmFail) {
         state._wasmBlockedByCsp = true;
         const curM = getEngineById(settings.localModelId || "sf19_lite");
-        if (!state._cspSwitchAttempted && curM.format === "wasm" && settings.engineMode === "local") {
+        if (!state._cspSwitchAttempted && curM.format === "wasm" && !curM.isFairy && settings.engineMode === "local") {
             state._cspSwitchAttempted = true;
             const retryFenCsp = state.pendingFen || state.lastSentFEN || sanitizeFEN(getRawBoardFEN());
             if (retryFenCsp) {
@@ -423,6 +548,7 @@ Object.assign(exports, {
     sendEngineInitCommands,
     revokeEngineBlobUrls,
     buildWasmPatchedEngine,
+    buildFairyEngine,
     isWasmCspError,
     buildAsmJsEngine,
     finalizeEngine,

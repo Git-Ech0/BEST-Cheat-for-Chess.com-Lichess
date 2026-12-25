@@ -321,7 +321,7 @@ function installInputCapture() {
             } else if (ev.type === "mouseup" || ev.type === "touchend" || ev.type === "touchcancel") {
                 if (typeof state._activeDragEnd === "function") state._activeDragEnd(ev);
             }
-            if (ev.cancelable && ev.type !== "touchmove") ev.preventDefault();
+            if (ev.cancelable) ev.preventDefault();
             ev.stopImmediatePropagation();
             return;
         }

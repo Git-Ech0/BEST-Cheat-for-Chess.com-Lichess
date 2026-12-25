@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.1.0 — 09-analysis.js
+// BEST Cheat for Chess.com & Lichess v19.2.0 — 09-analysis.js
 // Humanization Gradient, Cloud APIs, Local Analysis, Move Explainer & Best-Move Dispatch
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -4329,16 +4329,16 @@
         const { RT } = require("core/runtime.js");
         const { getEngineById } = require("engines/registry.js");
         const { state, HUMAN_PRESETS, settings } = require("core/state.js");
-        const { sfDbg, isIosDevice, isPuzzlePage, isAutoRunOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, getActiveGame } = require("core/config.js");
+        const { sfDbg, isIosDevice, isPuzzlePage, isAutoRunOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, getActiveGame, detectActiveVariant } = require("core/config.js");
         const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
-        const { getClockTimesMs, isValidStandardFen } = require("analysis/clocks.js");
+        const { getClockTimesMs, isValidStandardFen, isValidVariantFen } = require("analysis/clocks.js");
         const { Visuals } = require("visuals/visual-manager.js");
         const { isMaiaLocalActive, getTargetGradeDepth } = require("visuals/grade-promo-visuals.js");
         const { PV, getMultiBestCount, buildCandidatesFromMultiPV, scoreFocusCandidate, pickFocusMove, pickMaiaFocusMove } = require("visuals/pv-multibest.js");
         const { EvalBar, getEvalStatusData } = require("visuals/eval-bar.js");
         const { setEngineStatus, sendEngineInitCommands, revokeEngineBlobUrls, isWasmCspError, getEffectiveLocalModelId, recoverLocalEngineCrash } = require("engines/engine-core.js");
-        const { readCache, deleteCache, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, registerLocalDlHandle, xhrBinary, updateProgressUI } = require("engines/cache-download.js");
+        const { readCache, writeCache, deleteCache, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, registerLocalDlHandle, xhrBinary, updateProgressUI } = require("engines/cache-download.js");
         const { initGraderEngine, pumpGraderQueue } = require("engines/grader.js");
         const { loadLocalEngine } = require("engines/loader.js");
         const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, computeOpponentFingerprint, computePositionLandscape, computeNarrativeAffect, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, getSkillReductionProfile, eloToHumanPreset, pickAutoSkillMove, computeHumanTiming, computeHumanGradientDecision, avoidUnnecessaryRepetition, pickMaiaCandidate, isCheckmateMove } = require("analysis/human-gradient.js");
@@ -4381,8 +4381,9 @@
         }
 
         function analyzeLocal(fen, depth) {
-            if (!isValidStandardFen(fen)) {
-                sfDbg("LOCAL_INVALID_FEN", { fen });
+            const activeVar = detectActiveVariant(getActiveGame());
+            if (!isValidVariantFen(fen, activeVar)) {
+                sfDbg("LOCAL_INVALID_FEN", { fen, variant: activeVar.key });
                 state.isThinking = false;
                 state.lastSanitizedBoardFEN = "";
                 return;
@@ -4417,6 +4418,13 @@
                 }
             }
             const m = getEngineById(getEffectiveLocalModelId());
+            if (activeVar.requiresFairy && !m.isFairy) {
+                state.isThinking = false;
+                state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Variant", activeVar.key);
+                state.lastLiveResult = formatLiveResult("!", { text: "Needs Fairy-Stockfish", color: "#d29922" }, "", `Select Fairy-Stockfish ST/MT for ${activeVar.key}.`);
+                updateUI();
+                return;
+            }
             if (m.format === "onnx") {
                 const ctx = prepareCloudHumanContext(fen, 1, 1);
                 const reqId = (state._maiaRequestSeq = (state._maiaRequestSeq || 0) + 1);
@@ -4585,6 +4593,15 @@
             const wasSearching = Boolean(state.isLocalSearching);
             const searchToken = (state._localSearchSeq = (state._localSearchSeq || 0) + 1);
             const cmds = [];
+            const varChanged = Boolean((m.isFairy || !activeVar.isStandard) && state._loadedVariantKey !== activeVar.key);
+            if (varChanged) {
+                if (m.isFairy) cmds.push(`setoption name UCI_Variant value ${activeVar.uciVariant}`);
+                if (!state._availableEngineOptions?.size || state._availableEngineOptions.has("uci_chess960")) {
+                    cmds.push(`setoption name UCI_Chess960 value ${activeVar.isChess960 ? "true" : "false"}`);
+                }
+                cmds.push("ucinewgame");
+                state._loadedVariantKey = activeVar.key;
+            }
             state.isLocalSearching = true;
 
             const isPz = isPuzzlePage();
@@ -4596,7 +4613,7 @@
             const fParts = fen.split(" ");
             const fBoard = fParts[0] || "";
             const sideToMove = fParts[1] || "w";
-            const fMoveNum = parseInt(fParts[5], 10) || 1;
+            const fMoveNum = parseInt(fParts[4]?.includes("+") ? fParts[6] : fParts[5], 10) || 1;
             const fPly = (fMoveNum - 1) * 2 + (sideToMove === "b" ? 1 : 0);
 
             const myMs = clocks ? (sideToMove === "w" ? clocks.wMs : clocks.bMs) : 180000;
@@ -4660,7 +4677,8 @@
             const timeDepthBonus = !clocks ? 0 : (effectiveMs >= 420000 ? 5 : (effectiveMs >= 240000 ? 4 : (effectiveMs >= 120000 ? 2 : (effectiveMs >= 60000 ? 1 : 0))));
             const { paceMs, taper, fastScale } = computeClockPacing(effectiveMs, myMs, matPhase, scr, Boolean(clocks));
             const scrambleDrop = effectiveMs < 15000 ? Math.round((15000 - effectiveMs) / 3800) : 0;
-            const legalLen = typeof game?.getLegalMoves === "function" ? game.getLegalMoves().length : 20;
+            const rawLegalLen = typeof game?.getLegalMoves === "function" ? game.getLegalMoves().length : 20;
+            const legalLen = (rawLegalLen === 0 && (activeVar.requiresFairy || activeVar.isChess960)) ? 20 : rawLegalLen;
 
             let activeHumanElo = null;
             if (useHuman && settings.autoSkill) {
@@ -4699,7 +4717,7 @@
             const tankCapMs = Math.round(Math.min(11500, Math.min(myMs * 0.11, effectiveMs * 0.048 * (0.55 + 0.45 * fastScale) * preset.tankScale * (0.85 + Math.random() * 0.35))));
 
             let useHistory = false;
-            if (!isPz && state.uciHistoryValid && Array.isArray(state.uciHistory) && state.uciHistory.length === fPly) {
+            if (!isPz && !activeVar.requiresFairy && !activeVar.isChess960 && state.uciHistoryValid && Array.isArray(state.uciHistory) && state.uciHistory.length === fPly) {
                 try {
                     const cmHist = new ChessMini();
                     let okHist = true;
@@ -4807,6 +4825,7 @@
                 matPhase,
                 ply: fPly,
                 legalCount: legalLen,
+                isStandardVariant: activeVar.isStandard,
                 b64: b64Now,
                 side: sideToMove,
                 hasClock: Boolean(clocks),
@@ -5022,20 +5041,22 @@
                                     return;
                                 }
                                 if (db && isOnnx && !skipIdbWrite) {
-                                    try {
-                                        invalidateStorageCache();
-                                        state._maiaInitStage = "saving";
-                                        state._lastDlProgressAt = performance.now();
-                                        updateProgressUI(98, `Saving ${getActiveModelTitle()}`, `Writing ${((bytes.byteLength || bytes.length || 0) / 1048576).toFixed(1)} MB to IndexedDB...`);
-                                        const tx = db.transaction("engines", "readwrite");
-                                        const store = tx.objectStore("engines");
-                                        store.put(bytes, onnxKey);
-                                        store.put({ exists: true, bytes: bytes.byteLength || bytes.length || 0 }, "meta_v1_" + onnxKey);
-                                        tx.oncomplete = () => replyBuf(bytes, 200);
-                                        tx.onerror = () => replyBuf(bytes, 200);
-                                        tx.onabort = () => replyBuf(bytes, 200);
-                                        return;
-                                    } catch (_) {}
+                                    state._maiaInitStage = "saving";
+                                    state._lastDlProgressAt = performance.now();
+                                    updateProgressUI(98, `Saving ${getActiveModelTitle()}`, `Writing ${((bytes.byteLength || bytes.length || 0) / 1048576).toFixed(1)} MB to IndexedDB...`);
+                                    writeCache(db, onnxKey, bytes, (res) => {
+                                        if (!res?.ok) {
+                                            state._cacheSaveWarning = res?.quota
+                                                ? "Storage quota full — running in RAM only (not saved across refresh)."
+                                                : `Cache save failed (${res?.errorName || res?.error || "IDB error"}) — running in RAM only.`;
+                                            try { console.warn("[BestChess] Maia-3 ONNX cache save failed:", state._cacheSaveWarning); } catch (_) {}
+                                            updateLocalSettingsUI();
+                                        } else {
+                                            state._cacheSaveWarning = "";
+                                        }
+                                        replyBuf(bytes, 200);
+                                    });
+                                    return;
                                 }
                                 replyBuf(bytes, 200);
                             },
@@ -5058,9 +5079,13 @@
                         state._maiaInitStage = "downloading";
                         updateProgressUI(Math.max(state._loadingPct || 35, 35), `Loading ${getActiveModelTitle()}`, "Checking model cache...");
                         readCache(db, onnxKey, (_, cached) => {
-                            const cBytes = cached ? (cached instanceof Uint8Array ? cached : new Uint8Array(cached)) : null;
+                            let cBytes = null;
+                            try {
+                                cBytes = cached ? (cached instanceof Uint8Array ? cached : new Uint8Array(cached)) : null;
+                            } catch (_) { cBytes = null; }
                             sfDbg("LOCAL_ONNX_READ", { modelId: modelInfo?.id || m.id, key: onnxKey, bytes: cBytes?.byteLength || 0 });
                             if (cBytes && isValidBinaryPayload(cBytes, d.url)) {
+                                state._cacheSaveWarning = "";
                                 recordCacheMeta(db, onnxKey, cBytes);
                                 updateProgressUI(92, "Found ONNX in IndexedDB", "Loading cached weights...");
                                 replyBuf(cBytes, 200);
@@ -5420,6 +5445,14 @@
                 return;
             }
 
+            if (state._awaitingInitStage === "uci" && msg.startsWith("option name ")) {
+                const optM = msg.match(/^option name (.+?) type /);
+                if (optM && optM[1]) {
+                    if (!state._availableEngineOptions) state._availableEngineOptions = new Set();
+                    state._availableEngineOptions.add(optM[1].trim().toLowerCase());
+                }
+                return;
+            }
 
             if (msg === "uciok" || msg.startsWith("uciok")) {
                 if (state._awaitingInitStage === "uci") {
@@ -5610,7 +5643,7 @@
                             postToLocal("stop");
                         }
                         const mpv1Now = state.localMultiPV?.[1];
-                        if (isHumanModeActive() && !tr.stopSent && mpv1Now && (
+                        if (isHumanModeActive() && !tr.stopSent && tr.isStandardVariant !== false && mpv1Now && (
                             (mpv1Now.type === "mate" && mpv1Now.rawVal === 1 && (dNum >= 2 || isCheckmateMove(tr.fen, mpv1Now.move))) ||
                             (mpv1Now.move && dNum >= 1 && isCheckmateMove(tr.fen, mpv1Now.move))
                         )) {
@@ -5903,7 +5936,8 @@
                             applyHumanTiming(timingDecision.targetTotalMs);
                         }
                     }
-                    if (state.lastSentFEN) {
+                    const msgVar = detectActiveVariant(getActiveGame());
+                    if (state.lastSentFEN && !msgVar.requiresFairy && !msgVar.isChess960) {
                         let moveLegal = true;
                         try {
                             moveLegal = new ChessMini(state.lastSentFEN).moveUCI(chosenMove);
@@ -5942,7 +5976,7 @@
     __BC.define("analysis/dispatch.js", function (module, exports, require) {
         const { LOCAL_ENGINES, getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, getActiveDepth, isAutoMoveOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, isVisibleDomEl, getActiveGame, isBoardFlipped } = require("core/config.js");
+        const { sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, getActiveDepth, isAutoMoveOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, isVisibleDomEl, getActiveGame, isBoardFlipped, detectActiveVariant } = require("core/config.js");
         const { _lichessSolStore } = require("hooks/lichess-puzzles.js");
         const { getRawBoardFEN, sanitizeFEN } = require("chess/board-fen.js");
         const { getClockTimesMs } = require("analysis/clocks.js");
@@ -6146,10 +6180,11 @@
 
             const fPartsDisp = finalFEN.split(" ");
             const sideDisp = fPartsDisp[1] || "w";
-            const plyDisp = ((parseInt(fPartsDisp[5], 10) || 1) - 1) * 2 + (sideDisp === "b" ? 1 : 0);
+            const plyDisp = ((parseInt(fPartsDisp[4]?.includes("+") ? fPartsDisp[6] : fPartsDisp[5], 10) || 1) - 1) * 2 + (sideDisp === "b" ? 1 : 0);
             const isWhiteMove1 = sideDisp === "w" && plyDisp === 0;
 
-            const trapHit = (isPz || (settings.openingBook && settings.forceOpening)) ? null : getTrapBookMove(finalFEN);
+            const activeDispatchVar = detectActiveVariant(getActiveGame());
+            const trapHit = (isPz || !activeDispatchVar.isStandard || (settings.openingBook && settings.forceOpening)) ? null : getTrapBookMove(finalFEN);
             if (trapHit) {
                 state.isThinking = false;
                 if (settings.engineMode !== "local") state.lastCloudSource = "__trap__";
@@ -6178,7 +6213,7 @@
                 return;
             }
 
-            if (!isPz && settings.openingBook) {
+            if (!isPz && activeDispatchVar.isStandard && settings.openingBook) {
                 if (!OpeningBook.loaded) OpeningBook.ensureLoaded();
                 if (settings.playerBookEnabled && !PlayerOpeningBook.moves && !PlayerOpeningBook.loading) PlayerOpeningBook.ensureLoaded();
                 const bookHit = OpeningRepertoire.pickMove(finalFEN);

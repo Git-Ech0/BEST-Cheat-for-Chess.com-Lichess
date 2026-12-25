@@ -1,7 +1,7 @@
 const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
 const { hexToRgb, rgbToHex, hslToRgb } = require("../core/colors.js");
-const { isPuzzlePage, isSupportedScriptPage, isHumanModeActive } = require("../core/config.js");
+const { isIosDevice, isPuzzlePage, isSupportedScriptPage, isHumanModeActive } = require("../core/config.js");
 const { lsGet, getSiteKey, SITE_UI_DEFAULTS, saveSetting } = require("../core/storage.js");
 const { Visuals } = require("../visuals/visual-manager.js");
 const { getEffectiveLocalModelId } = require("../engines/engine-core.js");
@@ -431,6 +431,7 @@ function updateLocalSettingsUI(opts = {}) {
         }
         const isCached = Boolean(storage?.isCached);
 
+        const saveWarn = state._cacheSaveWarning || state._rtCacheSaveWarning || "";
         if (badgeEl) {
             if (nowLoading) {
                 badgeEl.className = "status-badge downloading";
@@ -438,6 +439,9 @@ function updateLocalSettingsUI(opts = {}) {
             } else if (nowError) {
                 badgeEl.className = "status-badge error";
                 badgeEl.textContent = "ERROR";
+            } else if (nowReady && saveWarn) {
+                badgeEl.className = "status-badge downloading";
+                badgeEl.textContent = "RAM ONLY";
             } else if (nowReady && state._lobbyStandby) {
                 badgeEl.className = "status-badge cached";
                 badgeEl.textContent = "CACHED";
@@ -467,12 +471,16 @@ function updateLocalSettingsUI(opts = {}) {
                 if (phaseEl) phaseEl.textContent = state.engineErrorDetail || "Initialization failed";
                 if (detailEl) detailEl.textContent = "Failed";
                 if (fillBar) { fillBar.style.width = "100%"; fillBar.style.background = "#f85149"; }
+            } else if (nowReady && saveWarn) {
+                if (phaseEl) phaseEl.textContent = saveWarn;
+                if (detailEl) detailEl.textContent = "Not Saved (RAM)";
+                if (fillBar) { fillBar.style.width = "100%"; fillBar.style.background = "#d29922"; }
             } else if (nowReady) {
                 if (phaseEl) phaseEl.textContent = state._lobbyStandby ? "Cached (Ready for Game)" : (isCspFallback ? "Engine Ready (Pure-JS SF19 · Site CSP)" : "Engine Ready");
                 if (detailEl) detailEl.textContent = state._lobbyStandby ? "Standby on Lichess Home" : "Active in Worker";
                 if (fillBar) { fillBar.style.width = "100%"; fillBar.style.background = "linear-gradient(90deg, #238636, #2ea043, #3fb950)"; }
             } else if (isCached) {
-                if (phaseEl) phaseEl.textContent = "Cached (Offline Ready)";
+                if (phaseEl) phaseEl.textContent = isIosDevice() ? "Saved on iOS (Tap to Launch)" : "Cached (Offline Ready)";
                 if (detailEl) detailEl.textContent = storage.totalMB > 0 ? `${storage.totalMB} MB` : "Ready";
                 if (fillBar) { fillBar.style.width = "100%"; fillBar.style.background = "linear-gradient(90deg, #1f6feb, #388bfd)"; }
             } else if (settings.localServerUrl && /^https?:\/\//i.test(settings.localServerUrl)) {
@@ -551,8 +559,6 @@ function updateLocalSettingsUI(opts = {}) {
         perfDesc.textContent = t(dMap[pKey] || "perfDescStandard");
     }
 
-    if (state.ui.inpDepth)    state.ui.inpDepth.max = m.maxDepth;
-    if (state.ui.lblMaxDepth) state.ui.lblMaxDepth.innerText = (settings.localPerfPreset === "low") ? Math.min(15, m.maxDepth) : m.maxDepth;
 }
 
 

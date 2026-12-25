@@ -360,7 +360,7 @@ const AQ_RM_WORD_RE = /\b(rematch|revancha|revanche|реванш|rövanş|rövan
 const AQ_RM_ACCEPT_RE = /(accept.*rematch|rematch.*offer|aceptar.*revancha|accepter.*revanche|revancha.*ofrecida|revanche.*angeboten|принять.*реванш|rövanş.*kabul|接受再战)/i;
 const AQ_RM_DECLINE_RE = /decline|reject|rechazar|refuser|ablehnen|recusar|отклон|reddet/i;
 const AQ_RM_EXCL_RE = /decline|cancel|cancelar|annuler|abbrechen|отмена|отменить|отклон|iptal|recusar|rechazar|refuser|ablehnen|reddet|review/i;
-const AQ_NEW_GAME_RE = /(\bnew\b|play again|\bnuev[oa]s?\b|\bnouve(?:au|lle)s?\b|\bneu(?:e|es|en|er)?\b|\bnov[oa]s?\b|\bnuov[oaie]\b|\bnieuwe?\b|\bnow[ayei]\b|новая|новый|новую|нове|нова|\byeni\b|\bny(?:tt|a|e)?\b|\bnov[áýé]\b|\bnou[ăa]?\b|\búj\b|\buusi\b|\bbaru\b|\bmới\b|新对局|新一局|新游戏|^新\s*\d|新しい|新規|새\s*게임|새\s*대국|جديد|جديدة|नया|नई)/i;
+const AQ_NEW_GAME_RE = /(\bnew\b|play again|\bnext\s+(?:arena\s+game|tournament\s+game|arena|opponent|game)\b|\bnuev[oa]s?\b|\bnouve(?:au|lle)s?\b|\bneu(?:e|es|en|er)?\b|\bnov[oa]s?\b|\bnuov[oaie]\b|\bnieuwe?\b|\bnow[ayei]\b|новая|новый|новую|нове|нова|\byeni\b|\bny(?:tt|a|e)?\b|\bnov[áýé]\b|\bnou[ăa]?\b|\búj\b|\buusi\b|\bbaru\b|\bmới\b|新对局|新一局|新游戏|^新\s*\d|新しい|新規|새\s*게임|새\s*대국|جديد|جديدة|नया|नई)/i;
 const AQ_EXCL_BTN_RE = /(rematch|revancha|revanche|реванш|rövanş|rövans|rivincita|rewanż|再戦|재대결|再来一局|إعادة|review|revisión|révision|überprüfung|revisão|обзор|inceleme|analy|share|compartir|partager|teilen|partilhar|поделиться|paylaş|close|cerrar|fermer|schließen|fechar|cancel|cancelar|annuler|abbrechen|отмена|iptal|resign|abort|draw|\bnews\b|\bbot\b|\bcoach\b|\blesson|\bpuzzle|\barchive|\bsetting)/i;
 
 function checkAutoQueue() {
@@ -577,7 +577,7 @@ function checkAutoQueue() {
     }
 
     const isCcGameEndedOrAborted = () => {
-        if (document.querySelector('.game-result-component, .game-over-modal-content, .daily-game-footer-game-over, [class*="game-over-modal"], [class*="game-over-dialog"], [class*="game-result-"], [class*="game-over-buttons"], [class*="game-aborted"], [class*="aborted-message"], .game-over-message-component, .game-over-header-component, [data-cy="game-over-new-game-button"], [data-cy="new-game-button"]')) {
+        if (document.querySelector('.game-result-component, .game-over-modal-content, .daily-game-footer-game-over, [class*="game-over-modal"], [class*="game-over-dialog"], [class*="game-result-"], [class*="game-over-buttons"], .game-over-arena-button-button, [class*="game-over-arena-button"], [class*="game-aborted"], [class*="aborted-message"], .game-over-message-component, .game-over-header-component, [data-cy="game-over-new-game-button"], [data-cy="new-game-button"]')) {
             return true;
         }
         if (getActiveGame()?.isGameOver?.()) return true;
@@ -694,8 +694,16 @@ function checkAutoQueue() {
     const excludeBtnRe = AQ_EXCL_BTN_RE;
 
     const findCcLiveBtn = () => {
+        const arenaBtn = Array.from(document.querySelectorAll('.game-over-arena-button-button, button[class*="game-over-arena-button"]')).find(b => {
+            if (!isAutoQueueBtnReady(b)) return false;
+            const txt = (b.innerText || b.textContent || "").replace(/\s+/g, " ").trim();
+            const meta = `${txt} ${b.getAttribute("aria-label") || ""} ${b.dataset?.cy || ""}`;
+            return !excludeBtnRe.test(meta);
+        });
+        if (arenaBtn) return arenaBtn;
+
         const containers = Array.from(document.querySelectorAll(
-            '[class*="game-over-modal"], [class*="game-over-dialog"], .game-over-modal-shell-container, .game-over-modal-shell-content, .game-over-modal-shell-buttons, .game-over-secondary-actions-row-component, .game-over-modal-content, .game-result-component, [class*="game-over-buttons"], [class*="game-aborted"], .live-game-buttons-component, [class*="live-game-buttons"], .game-controls-controller-component, .daily-game-footer-game-over'
+            '[class*="game-over-modal"], [class*="game-over-dialog"], .game-over-modal-shell-container, .game-over-modal-shell-content, .game-over-modal-shell-buttons, .game-over-secondary-actions-row-component, .game-over-modal-content, .game-result-component, [class*="game-over-buttons"], [class*="game-over-arena"], [class*="game-aborted"], .live-game-buttons-component, [class*="live-game-buttons"], .game-controls-controller-component, .daily-game-footer-game-over'
         ));
         const seen = new Set();
         const scopedBtns = [];

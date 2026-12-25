@@ -49,7 +49,7 @@ const Visuals = {
             }
             const cb = document.querySelector("chess-board, wc-chess-board");
             state.board = (cb && cb.game) ? cb : (document.querySelector(CONFIG.BOARD_SEL) || cb);
-            if (state.board?.game?.markings) {
+            if (state.board?.game?.markings && !String(move).includes("@")) {
                 try {
                     state.board.game.markings.addOne({
                         type: "arrow",
@@ -60,11 +60,11 @@ const Visuals = {
                         }
                     });
                 } catch (_) {}
+                const vis = { id, move, type, interval: null, timeoutId: null, isFading: false, timerStarted: false, isNative: true };
+                state.visuals.push(vis);
+                if (type === 'bestmove' && !settings.highlightPersist) Visuals.startTimer(id);
+                return;
             }
-            const vis = { id, move, type, interval: null, timeoutId: null, isFading: false, timerStarted: false, isNative: true };
-            state.visuals.push(vis);
-            if (type === 'bestmove' && !settings.highlightPersist) Visuals.startTimer(id);
-            return;
         }
 
         Visuals.draw(id, move);

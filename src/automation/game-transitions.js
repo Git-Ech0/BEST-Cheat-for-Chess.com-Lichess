@@ -1,9 +1,9 @@
 const { state, settings } = require("../core/state.js");
-const { isCgSite, isPuzzlePage, isMultiplayerMode, isAutoMoveOn } = require("../core/config.js");
+const { isCgSite, isPuzzlePage, isMultiplayerMode, isAutoMoveOn, detectActiveVariant } = require("../core/config.js");
 const { _wsState } = require("../hooks/ws-capture.js");
 const { fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
-const { readRawClocks, getClockTimesMs, isValidStandardFen } = require("../analysis/clocks.js");
+const { readRawClocks, getClockTimesMs, isValidVariantFen } = require("../analysis/clocks.js");
 const { SoundMods } = require("../features/studio-mods.js");
 const { GameHistory } = require("../features/game-history.js");
 const { MoveAudio } = require("../features/move-audio.js");
@@ -52,7 +52,7 @@ function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, tim
             if (state.oppThinkHistory.length > 12) state.oppThinkHistory.shift();
         }
         if (!Array.isArray(state.fenHistory)) state.fenHistory = [];
-        if (isValidStandardFen(clean) && state.fenHistory[state.fenHistory.length - 1] !== clean) {
+        if (isValidVariantFen(clean, detectActiveVariant(game)) && state.fenHistory[state.fenHistory.length - 1] !== clean) {
             state.fenHistory.push(clean);
             if (state.fenHistory.length > 10) state.fenHistory.shift();
         }
@@ -162,8 +162,9 @@ function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, tim
     state._premoveGraceUntil = (_hadPm && hasActivePremove(getActiveBoardEl())) ? (nowMs + _pmGraceMs) : 0;
     if (state._hoverState) {
         const hs = state._hoverState;
+        const activeVarTr = detectActiveVariant(game);
         const myTurnNow = !state.isBrowsingHistory && clean.split(" ")[1] === ((state.playingAs === 2) ? "b" : "w");
-        if (!myTurnNow) {
+        if (!myTurnNow || !activeVarTr.isStandard) {
             cancelHoverMove({ smooth: false });
         } else {
             let hoverLegal = false;
@@ -260,7 +261,8 @@ function getCcDomMoveInfo() {
 function checkAutoAbortLowGames(game, cleanFen) {
     const isOpeningFen = (fen) => {
         const parts = (typeof fen === "string" ? fen : "").trim().split(/\s+/);
-        return parts.length === 6 && /^[wb]$/.test(parts[1]) && parts[5] === "1";
+        const hasChecks = Boolean(parts[4] && parts[4].includes("+"));
+        return (parts.length === 6 || (parts.length === 7 && hasChecks)) && /^[wb]$/.test(parts[1]) && (hasChecks ? parts[6] : parts[5]) === "1";
     };
     if (settings.autoAbortLowGames !== true || isPuzzlePage() || !isMultiplayerMode() || !isLiveGameActive() || state.isBrowsingHistory || !isOpeningFen(cleanFen)) return;
     const gKey = `${location.pathname}|${state._gameSessionSeq || 0}`;
@@ -396,7 +398,7 @@ function checkAutoDraw(cleanFen) {
     if (state._autoDrawCheckAt && (now - state._autoDrawCheckAt) < 1200) return;
     state._autoDrawCheckAt = now;
     const parts = (cleanFen || "").split(" ");
-    const ply = ((parseInt(parts[5], 10) || 1) - 1) * 2 + (parts[1] === "b" ? 1 : 0);
+    const ply = ((parseInt(parts[4]?.includes("+") ? parts[6] : parts[5], 10) || 1) - 1) * 2 + (parts[1] === "b" ? 1 : 0);
     // Never use an unknown or earlier position's evaluation for a draw action.
     const ev = getLatestEvalForYou(cleanFen, { requireCurrent: true });
     if (!Number.isFinite(ev)) return;

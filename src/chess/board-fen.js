@@ -107,11 +107,16 @@ function fenToBoard64(fen) {
     if (!fen) return null;
     const fenStr = typeof fen === "string" ? fen : String(fen);
     const spIdx = fenStr.indexOf(" ");
-    const boardPart = spIdx === -1 ? fenStr : fenStr.slice(0, spIdx);
+    let boardPart = spIdx === -1 ? fenStr : fenStr.slice(0, spIdx);
     if (!boardPart) return null;
     const hit = _fen64Cache.get(boardPart);
     if (hit) return hit.slice();
-    const rows = boardPart.split("/");
+    // Strip Crazyhouse pocket notation ([PNBRQpnbrq]) and promoted-piece markers (~)
+    let cleanBoard = boardPart;
+    const brIdx = cleanBoard.indexOf("[");
+    if (brIdx !== -1) cleanBoard = cleanBoard.slice(0, brIdx);
+    if (cleanBoard.includes("~")) cleanBoard = cleanBoard.replace(/~/g, "");
+    const rows = cleanBoard.split("/");
     if (rows.length !== 8) return null;
     const out = [];
     for (let ri = 0; ri < 8; ri++) {
@@ -152,6 +157,11 @@ function detectMoveBetweenFens(prevFen, currFen) {
             if (isMoverPiece(a[i]) && b[i] === ".") froms.push({ idx: i, sq: sqOf(i), piece: a[i].toLowerCase(), raw: a[i] });
             if (isMoverPiece(b[i])) tos.push({ idx: i, sq: sqOf(i), piece: b[i].toLowerCase(), raw: b[i] });
         }
+    }
+    if (froms.length === 0 && tos.length === 1 && String(prevFen || "").includes("[")) {
+        const dropSq = tos[0].sq;
+        const dropPiece = tos[0].piece.toUpperCase();
+        return { from: null, to: dropSq, uci: `${dropPiece}@${dropSq}`, singleHalfMove: true, isDrop: true, wasCapture: false };
     }
     if (!tos.length || !froms.length || froms.length > 2 || tos.length > 2) return { to: null, uci: null, singleHalfMove: false };
     const toObj = tos.find(c => c.piece === "k") || tos[0];

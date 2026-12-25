@@ -1,6 +1,6 @@
 const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
-const { isPuzzlePage, isAutoMoveOn, isSimMouseOn, getActiveGame } = require("../core/config.js");
+const { isPuzzlePage, isAutoMoveOn, isSimMouseOn, getActiveGame, detectActiveVariant } = require("../core/config.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { getClockTimesMs, isValidStandardFen } = require("../analysis/clocks.js");
@@ -207,6 +207,7 @@ function probeCloudPrecompute(fenStr, depth, gen, fastScr = false, timeoutMs = 0
 }
 
 async function runOppTurnPrecompute(oppFen, gen) {
+    if (!detectActiveVariant(getActiveGame()).isStandard) return;
     if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isAutoMoveOn()) return;
     let cmOpp;
     try { cmOpp = new ChessMini(oppFen); } catch (_) { return; }
@@ -719,6 +720,7 @@ async function runOppTurnPrecompute(oppFen, gen) {
 }
 
 function scheduleOppTurnPrecompute(oppFen) {
+    if (!detectActiveVariant(getActiveGame()).isStandard) { cancelOppTurnPrecompute(); return; }
     if ((settings.localPerfPreset || "standard") === "low") { cancelOppTurnPrecompute(); return; }
     if (!oppFen || isStartPosFen(oppFen) || isPuzzlePage() || !isLiveGameActive() || !isAutoMoveOn() || isUserTurn(getActiveGame())) {
         cancelOppTurnPrecompute();

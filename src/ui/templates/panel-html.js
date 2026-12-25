@@ -154,11 +154,6 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 <input type="checkbox" id="chkRun" ${settings.autoRun ? "checked" : ""}>
                 <span class="switch-pill"></span>
             </label>
-            <div class="row game-only-ctrl" id="rowDepth" data-i18n-title="depth">
-                <label><span data-i18n="searchDepth">Search Depth</span> <span style="color:var(--bot-t-sec); font-size:11px;">(max <span id="lblMaxDepth">25</span>)</span></label>
-                <input type="number" id="inpDepth" min="1" max="25" value="${settings.depth}">
-            </div>
-            <div id="lblDepthNote" class="game-only-ctrl" style="display:none; font-size:10.5px; color:#d29922; text-align:right;"></div>
 
             <div class="game-only-ctrl" id="wrapGameEngineExtras" style="display:flex; flex-direction:column; gap:var(--bot-gap, 7px);">
             <div class="row" id="rowFocus" data-i18n-title="focus">

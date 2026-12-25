@@ -1,5 +1,5 @@
 const { state, settings } = require("../core/state.js");
-const { _pageWin, sfDbg } = require("../core/config.js");
+const { _pageWin, sfDbg, isIosDevice } = require("../core/config.js");
 const getActiveModelTitle = (...args) => require("../analysis/dispatch.js").getActiveModelTitle(...args);
 const formatMoveResult = (...args) => require("../analysis/dispatch.js").formatMoveResult(...args);
 const formatLiveResult = (...args) => require("../analysis/dispatch.js").formatLiveResult(...args);
@@ -15,6 +15,47 @@ const _storageInfoCache = new Map();
 
 function invalidateStorageCache() {
     _storageInfoCache.clear();
+}
+
+function resetCachedDb() {
+    if (_cachedDb) {
+        try { _cachedDb.close(); } catch (_) {}
+        _cachedDb = null;
+    }
+}
+
+function isStaleIdbError(err) {
+    const name = String(err?.name || "");
+    const msg = String(err?.message || err || "");
+    return /InvalidStateError|UnknownError|TransactionInactiveError/i.test(name) ||
+        /connection|closed|server lost|database is closing/i.test(msg);
+}
+
+function isQuotaIdbError(err) {
+    const name = String(err?.name || "");
+    const msg = String(err?.message || err || "");
+    return /QuotaExceededError/i.test(name) || /quota|no space|storage limit|disk full/i.test(msg);
+}
+
+function toExactArrayBuffer(data) {
+    if (!data) return null;
+    if (data instanceof ArrayBuffer) return data;
+    if (ArrayBuffer.isView(data)) {
+        return (data.byteOffset === 0 && data.byteLength === data.buffer.byteLength)
+            ? data.buffer
+            : data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+    }
+    return null;
+}
+
+function requestPersistentStorageOnce() {
+    if (state._persistStorageRequested) return;
+    state._persistStorageRequested = true;
+    try {
+        if (typeof navigator !== "undefined" && navigator.storage && typeof navigator.storage.persist === "function") {
+            Promise.resolve(navigator.storage.persist()).catch(() => {});
+        }
+    } catch (_) {}
 }
 
 function computePayloadByteLength(data) {
@@ -50,14 +91,17 @@ function recordCacheMeta(db, key, data) {
     } catch (_) {}
 }
 
-function openCache(cb) {
-    if (_cachedDb) {
+function openCache(cb, opts = {}) {
+    if (opts?.forceReopen) {
+        resetCachedDb();
+    } else if (_cachedDb) {
         cb(null, _cachedDb);
         return;
     }
     _openWaiters.push(cb);
     if (_openInFlight) return;
     _openInFlight = true;
+    requestPersistentStorageOnce();
     const flush = (err, db) => {
         _openInFlight = false;
         const waiters = _openWaiters;
@@ -96,7 +140,7 @@ function openCache(cb) {
     }
 }
 
-function readCache(db, key, cb) {
+function readCache(db, key, cb, _retried = false) {
     const t0 = state._sfDebug ? performance.now() : 0;
     try {
         const req = db.transaction("engines", "readonly").objectStore("engines").get(key);
@@ -111,44 +155,99 @@ function readCache(db, key, cb) {
             }
             cb(null, res);
         };
-        req.onerror = () => cb(null, null);
-    } catch (e) { cb(null, null); }
+        req.onerror = () => {
+            if (!_retried && isStaleIdbError(req.error)) {
+                openCache((_, freshDb) => {
+                    if (freshDb) readCache(freshDb, key, cb, true);
+                    else cb(null, null);
+                }, { forceReopen: true });
+                return;
+            }
+            cb(null, null);
+        };
+    } catch (e) {
+        if (!_retried && isStaleIdbError(e)) {
+            openCache((_, freshDb) => {
+                if (freshDb) readCache(freshDb, key, cb, true);
+                else cb(null, null);
+            }, { forceReopen: true });
+            return;
+        }
+        cb(null, null);
+    }
 }
 
-function hasCacheKey(db, key, cb) {
+function hasCacheKey(db, key, cb, _retried = false) {
     try {
         const store = db.transaction("engines", "readonly").objectStore("engines");
         if (typeof store.getKey === "function") {
             const req = store.getKey(key);
-            req.onsuccess = (e) => cb(e.target.result !== undefined);
-            req.onerror = () => cb(false);
+            req.onsuccess = (e) => cb(e.target.result !== undefined, false);
+            req.onerror = () => {
+                if (!_retried && isStaleIdbError(req.error)) {
+                    openCache((_, freshDb) => {
+                        if (freshDb) hasCacheKey(freshDb, key, cb, true);
+                        else cb(false, true);
+                    }, { forceReopen: true });
+                    return;
+                }
+                cb(false, true);
+            };
             return;
         }
-    } catch (_) {}
-    readCache(db, key, (_, data) => cb(Boolean(data)));
+    } catch (e) {
+        if (!_retried && isStaleIdbError(e)) {
+            openCache((_, freshDb) => {
+                if (freshDb) hasCacheKey(freshDb, key, cb, true);
+                else cb(false, true);
+            }, { forceReopen: true });
+            return;
+        }
+        cb(false, true);
+        return;
+    }
+    readCache(db, key, (_, data) => cb(Boolean(data), false));
 }
 
-function writeCache(db, key, data) {
+function writeCache(db, key, data, cb = null, _retried = false) {
     invalidateStorageCache();
+    let settled = false;
+    const finish = (res) => {
+        if (settled) return;
+        settled = true;
+        if (typeof cb === "function") cb(res);
+    };
+    const handleFailure = (err) => {
+        if (!_retried && isStaleIdbError(err)) {
+            openCache((_, freshDb) => {
+                if (freshDb) writeCache(freshDb, key, data, cb, true);
+                else finish({ ok: false, error: err?.message || String(err || "IndexedDB reopen failed"), errorName: err?.name || "UnknownError", quota: false });
+            }, { forceReopen: true });
+            return;
+        }
+        const quota = isQuotaIdbError(err);
+        try { console.warn("[BestChess] IndexedDB write failed for", key, err?.name || err || ""); } catch (_) {}
+        finish({ ok: false, error: err?.message || String(err || "IndexedDB write failed"), errorName: err?.name || "Error", quota });
+    };
+    const storedVal = (ArrayBuffer.isView(data) || data instanceof ArrayBuffer) ? (toExactArrayBuffer(data) || data) : data;
     try {
         const tx = db.transaction("engines", "readwrite");
-        tx.onerror = () => {
-            try { console.warn("[BestChess] IndexedDB write failed for", key, tx.error?.name || tx.error || ""); } catch (_) {}
-        };
-        tx.onabort = () => {
-            try { console.warn("[BestChess] IndexedDB write aborted for", key, tx.error?.name || tx.error || ""); } catch (_) {}
-        };
+        let lastErr = null;
+        tx.oncomplete = () => finish({ ok: true, error: "", errorName: "", quota: false });
+        tx.onerror = () => { lastErr = tx.error || lastErr; handleFailure(lastErr || new Error("IndexedDB write error")); };
+        tx.onabort = () => { lastErr = tx.error || lastErr; handleFailure(lastErr || new Error("IndexedDB write aborted")); };
         const store = tx.objectStore("engines");
-        store.put(data, key);
+        const req = store.put(storedVal, key);
+        if (req) req.onerror = () => { lastErr = req.error || lastErr; };
         if (isMetaTrackedKey(key)) {
-            store.put(buildCacheMeta(key, data), CACHE_META_PREFIX + key);
+            store.put(buildCacheMeta(key, storedVal), CACHE_META_PREFIX + key);
         }
     } catch (e) {
-        try { console.warn("[BestChess] IndexedDB write error for", key, e?.message || e); } catch (_) {}
+        handleFailure(e);
     }
 }
 
-function deleteCache(db, key, cb) {
+function deleteCache(db, key, cb, _retried = false) {
     invalidateStorageCache();
     try {
         const tx = db.transaction("engines", "readwrite");
@@ -158,16 +257,30 @@ function deleteCache(db, key, cb) {
             try { store.delete(CACHE_META_PREFIX + key); } catch (_) {}
         }
         tx.oncomplete = () => cb && cb();
-        req.onerror = () => cb && cb();
-    } catch (e) { cb && cb(); }
+        tx.onerror = () => cb && cb();
+        tx.onabort = () => cb && cb();
+        if (req) req.onerror = () => cb && cb();
+    } catch (e) {
+        if (!_retried && isStaleIdbError(e)) {
+            openCache((_, freshDb) => {
+                if (freshDb) deleteCache(freshDb, key, cb, true);
+                else cb && cb();
+            }, { forceReopen: true });
+            return;
+        }
+        cb && cb();
+    }
 }
 
 function inspectEntryMeta(db, key, cb) {
     readCache(db, CACHE_META_PREFIX + key, (_, meta) => {
         if (meta && typeof meta === "object" && meta.exists === true && typeof meta.bytes === "number") {
-            hasCacheKey(db, key, (exists) => {
+            hasCacheKey(db, key, (exists, errored) => {
                 if (exists) {
                     cb({ exists: true, bytes: meta.bytes, hasBundle: meta.hasBundle });
+                } else if (errored) {
+                    // Never purge metadata when IDB errored (e.g. iOS Safari suspended connection).
+                    cb({ exists: false, bytes: 0, hasBundle: false });
                 } else {
                     try {
                         const tx = db.transaction("engines", "readwrite");
@@ -1020,9 +1133,10 @@ function xhrBinaryChunked(url, cb, errCb, progCb, opts = {}) {
             }
 
             const db = opts.db || null;
-            // Skip duplicating huge (>120 MB) models into hundreds of IDB partial chunks
-            // to prevent 2x disk/WAL bloat and quota aborts in Chromium and Firefox.
-            const resumeKey = (!opts.skipIdbWrite && opts.cacheKey && total >= 8 * 1024 * 1024 && total <= 120 * 1024 * 1024) ? opts.cacheKey : "";
+            // Skip duplicating large models into hundreds of IDB partial chunks to prevent
+            // 2x disk/WAL bloat and quota aborts (much stricter cap on iOS Safari WebKit).
+            const maxResumeBytes = isIosDevice() ? (10 * 1024 * 1024) : (120 * 1024 * 1024);
+            const resumeKey = (!opts.skipIdbWrite && opts.cacheKey && total >= 8 * 1024 * 1024 && total <= maxResumeBytes) ? opts.cacheKey : "";
             let canResume = false;
             if (db && resumeKey) {
                 const meta = await new Promise(res => readCache(db, `dl_p_meta_${resumeKey}`, (_, v) => res(v)));
@@ -1096,7 +1210,7 @@ function xhrBinaryChunked(url, cb, errCb, progCb, opts = {}) {
                         out.set(slice, task.start);
                         completedBytes += task.expectedLen;
                         if (db && resumeKey) {
-                            writeCache(db, `dl_p_${resumeKey}_${task.start}_${task.end}`, new Uint8Array(slice));
+                            writeCache(db, `dl_p_${resumeKey}_${task.start}_${task.end}`, slice.slice().buffer);
                         }
                         report();
                     } catch (err) {
@@ -1112,7 +1226,7 @@ function xhrBinaryChunked(url, cb, errCb, progCb, opts = {}) {
             if (aborted) return;
             if (!isValidBinaryPayload(out, url)) throw new Error("Invalid binary payload: " + url);
             if (db && resumeKey) {
-                deletePartialChunks(db, resumeKey);
+                await new Promise(res => deletePartialChunks(db, resumeKey, res));
             }
             if (aborted) return;
             if (progCb) progCb(100, `${(total / 1048576).toFixed(2)}/${(total / 1048576).toFixed(2)} MB (100%)`, total, total);
@@ -1531,21 +1645,28 @@ function inspectModelStorage(model, cb, opts = {}) {
         } else {
             const jsKey = model.cacheKey + "_js";
             const wasmKey = model.cacheKey + "_wasm";
+            const workerKey = model.workerUrl ? (model.cacheKey + "_worker_js") : "";
             const isBundled = (model.id === "sf19_lite" && !!getBundledSfJs());
             const finishWasm = (jsMeta) => {
                 inspectEntryMeta(db, wasmKey, (wasmMeta) => {
-                    const hasJs = isBundled || Boolean(jsMeta.exists && jsMeta.bytes > 0);
-                    const wasmBytes = wasmMeta.bytes || 0;
-                    const hasWasm = Boolean(wasmMeta.exists && wasmBytes > 10000);
-                    const jsText = isBundled ? "📦 Bundled (@resource)" : (jsMeta.exists ? `💾 Saved in IndexedDB (${(jsMeta.bytes / 1024).toFixed(1)} KB)` : "○ Not Downloaded");
-                    const wasmMB = wasmBytes > 0 ? (wasmBytes / 1048576).toFixed(2) : 0;
-                    const wasmText = wasmMeta.exists ? `💾 Saved in IndexedDB (${wasmMB} MB)` : "○ Not Downloaded";
-                    finish({
-                        isCached: hasJs && hasWasm,
-                        jsStatus: jsText,
-                        wasmStatus: wasmText,
-                        totalMB: wasmMB
-                    });
+                    const finishAll = (workerMeta) => {
+                        const hasJs = isBundled || Boolean(jsMeta.exists && jsMeta.bytes > 0);
+                        const hasWorker = !workerKey || Boolean(workerMeta?.exists && workerMeta.bytes > 0);
+                        const wasmBytes = wasmMeta.bytes || 0;
+                        const hasWasm = Boolean(wasmMeta.exists && wasmBytes > 10000);
+                        const jsBase = isBundled ? "📦 Bundled (@resource)" : (jsMeta.exists ? `💾 Saved in IndexedDB (${(jsMeta.bytes / 1024).toFixed(1)} KB)` : "○ Not Downloaded");
+                        const jsText = workerKey ? `${jsBase}${hasWorker ? " + Worker" : " (Worker missing)"}` : jsBase;
+                        const wasmMB = wasmBytes > 0 ? (wasmBytes / 1048576).toFixed(2) : 0;
+                        const wasmText = wasmMeta.exists ? `💾 Saved in IndexedDB (${wasmMB} MB)` : "○ Not Downloaded";
+                        finish({
+                            isCached: hasJs && hasWasm && hasWorker,
+                            jsStatus: jsText,
+                            wasmStatus: wasmText,
+                            totalMB: wasmMB
+                        });
+                    };
+                    if (workerKey) inspectEntryMeta(db, workerKey, finishAll);
+                    else finishAll(null);
                 });
             };
             if (isBundled) finishWasm({ exists: true, bytes: 0 });
@@ -1568,6 +1689,10 @@ Object.assign(exports, {
     deletePartialChunks,
     recordCacheMeta,
     invalidateStorageCache,
+    resetCachedDb,
+    isStaleIdbError,
+    isQuotaIdbError,
+    toExactArrayBuffer,
     peekModelStorage,
     formatTransferRate,
     gmRequest,
