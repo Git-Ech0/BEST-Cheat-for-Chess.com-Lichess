@@ -113,7 +113,7 @@ function syncAllUI() {
         const k = btn.dataset?.cardfold;
         if (k) btn.setAttribute("aria-expanded", isFolded(k) ? "false" : "true");
     });
-    if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = settings.streamerMode ? "flex" : "none";
+    if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none";
     if (g("rowHumanPreset")) g("rowHumanPreset").style.display = (settings.humanMode && !isFolded("human")) ? "flex" : "none";
     if (g("rowHumanTimeScale")) g("rowHumanTimeScale").style.display = (settings.humanMode && !isFolded("human")) ? "flex" : "none";
     if (g("rowScrambleOpts")) g("rowScrambleOpts").style.display = (settings.scrambleMode && !isFolded("scramble")) ? "flex" : "none";
@@ -221,6 +221,10 @@ function syncAllUI() {
     if (g("lblAutoSkillEndurance")) g("lblAutoSkillEndurance").textContent = `${Math.round(Number(settings.autoSkillEndurance ?? 50))}%`;
     if (g("rowAutoSkillEndurance")) g("rowAutoSkillEndurance").style.display = (settings.autoSkill && settings.autoSkillFatigue) ? "flex" : "none";
     if (g("rowAutoSkillOpts")) g("rowAutoSkillOpts").style.display = (settings.autoSkill && !isFolded("autoSkill")) ? "flex" : "none";
+    const curD = Math.min(25, Math.max(1, parseInt(settings.depth, 10) || 18));
+    if (g("rowEngineDepth")) g("rowEngineDepth").style.display = settings.autoSkill ? "none" : "flex";
+    setVal("inpEngineDepth", curD);
+    if (g("lblEngineDepth")) g("lblEngineDepth").textContent = String(curD);
     if (typeof state._renderAutoSkillSlider === "function") state._renderAutoSkillSlider(true);
     setChk("chkPV",        (!isPuzzlePage() && isFairyVariantContext(getActiveGame())) ? settings.varShowPVArrows : settings.showPVArrows);
     setChk("chkMultiBest", settings.showMultiBest);
@@ -536,6 +540,10 @@ function updateUI() {
         }
         syncFoldBtn("autoSkill", Boolean(settings.autoSkill));
         setDisp(state.ui.rowAutoSkillOpts, (settings.autoSkill && !isFolded("autoSkill")) ? "flex" : "none");
+        setDisp(state.ui.rowEngineDepth, settings.autoSkill ? "none" : "flex");
+        const curDepthUi = Math.min(25, Math.max(1, parseInt(settings.depth, 10) || 18));
+        if (state.ui.inpEngineDepth && state.ui.inpEngineDepth.value !== String(curDepthUi)) state.ui.inpEngineDepth.value = String(curDepthUi);
+        if (state.ui.lblEngineDepth && state.ui.lblEngineDepth.textContent !== String(curDepthUi)) state.ui.lblEngineDepth.textContent = String(curDepthUi);
         if (state.ui.lblAutoSkillMode && settings.autoSkill) {
             const drvKey = isMaiaLocal
                 ? "autoSkillDriveMaia"
@@ -573,7 +581,8 @@ function updateUI() {
         setDisp(state.ui.rowGradeDisplay, settings.moveGrading ? "flex" : "none");
         setDisp(state.ui.rowGradeEngine, settings.moveGrading ? "flex" : "none");
         setDisp(state.ui.rowGradeVariants, settings.moveGrading ? "flex" : "none");
-        setDisp(state.ui.rowStreamerOpts, settings.streamerMode ? "flex" : "none");
+        syncFoldBtn("streamer", Boolean(settings.streamerMode));
+        setDisp(state.ui.rowStreamerOpts, (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none");
         setDisp(state.ui.rowStreamerStyle, "flex");
         syncFoldBtn("moveAudio", Boolean(settings.moveAudio));
         setDisp(state.ui.rowMoveAudioOpts, (settings.moveAudio && !isFolded("moveAudio")) ? "flex" : "none");
@@ -634,7 +643,8 @@ function updateUI() {
         setDis(state.ui.inpPzQueueMax, hQueuePz);
         setDisp(state.ui.lblPzQueueHumanStatus, (mpPz && settings.autoQueue && hQueuePz) ? "block" : "none");
         setDisp(state.ui.rowPzMoveKeybind, settings.pzAutoMove ? "none" : "flex");
-        setDisp(state.ui.rowStreamerOpts, settings.streamerMode ? "flex" : "none");
+        syncFoldBtn("streamer", Boolean(settings.streamerMode));
+        setDisp(state.ui.rowStreamerOpts, (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none");
         setDisp(state.ui.rowStreamerStyle, "none");
         syncFoldBtn("moveAudio", Boolean(settings.moveAudio));
         setDisp(state.ui.rowMoveAudioOpts, (settings.moveAudio && !isFolded("moveAudio")) ? "flex" : "none");

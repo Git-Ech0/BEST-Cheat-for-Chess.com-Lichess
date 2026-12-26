@@ -1075,15 +1075,17 @@ function mainLoop() {
                 }
                 const hoverVerifying = Boolean(state._hoverState && state._hoverState.phase === "verifying");
                 const activeVarLoop = isFairyVarNow ? detectActiveVariant(game) : null;
+                const varPreboardOrOver = Boolean(isFairyVarNow && game?._isCcVarProxy && (game.isGameOver?.() || !game.isPlaying?.()));
                 const varUnsupportedNow = Boolean(
                     isFairyVarNow && activeVarLoop && (
                         activeVarLoop.isLobby ||
+                        varPreboardOrOver ||
                         activeVarLoop.supported === false ||
                         (state.engineStatus === "ready" && state._availableUciVariants?.size > 0 && !resolveUciVariantName(activeVarLoop, state._availableUciVariants).supported)
                     )
                 );
                 if (varUnsupportedNow) {
-                    const blockedKey = activeVarLoop.key || "lobby";
+                    const blockedKey = varPreboardOrOver ? "preboard_or_over" : (activeVarLoop.key || "lobby");
                     if (state._varUnsupportedClearedKey !== blockedKey) {
                         state._varUnsupportedClearedKey = blockedKey;
                         if (state._autoMoveTimerId) { clearTimeout(state._autoMoveTimerId); state._autoMoveTimerId = null; }
@@ -1096,8 +1098,8 @@ function mainLoop() {
                         Visuals.removeByType('bestmove');
                         Visuals.removeByType('analysis');
                         PV.clear();
-                        EvalBar.destroy();
-                        if (activeVarLoop.supported === false || (!activeVarLoop.isLobby && state._availableUciVariants?.size > 0)) {
+                        if (!varPreboardOrOver) EvalBar.destroy();
+                        if (!varPreboardOrOver && (activeVarLoop.supported === false || (!activeVarLoop.isLobby && state._availableUciVariants?.size > 0))) {
                             const safeLbl = escapeHtml(activeVarLoop.label || "Variant");
                             state.lastMoveResult = formatMoveResult(safeLbl, "Unsupported", "--");
                             state.lastLiveResult = formatLiveResult("!", { text: "Variant Unsupported", color: "#f85149" }, "", `${safeLbl} is not supported by the active engine.`);

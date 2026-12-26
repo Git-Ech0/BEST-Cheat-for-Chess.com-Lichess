@@ -268,6 +268,13 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     </div>
                 </div>
             </div>
+            <div class="row" id="rowEngineDepth" style="display:${settings.autoSkill ? "none" : "flex"};" data-i18n-title="depth">
+                <label data-i18n="searchDepth">Search Depth</label>
+                <div class="slider-group">
+                    <input type="range" id="inpEngineDepth" min="1" max="25" step="1" value="${Math.min(25, Math.max(1, parseInt(settings.depth, 10) || 18))}">
+                    <span id="lblEngineDepth" style="width:24px; text-align:right; font-family:monospace;">${Math.min(25, Math.max(1, parseInt(settings.depth, 10) || 18))}</span>
+                </div>
+            </div>
             <label class="switch-row" id="rowOpeningBook" data-i18n-title="openingBook">
                 <span data-i18n="openingBook">Opening Book (Varied)</span>
                 <input type="checkbox" id="chkOpeningBook" ${settings.openingBook ? "checked" : ""}>
@@ -778,15 +785,16 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
             </div>
         </div>
 
-        <div class="sect" id="sectSharedVisuals" data-card="mainVisuals" data-collapsed="${folded("mainVisuals") ? "true" : "false"}">
-            <div class="sect-title sect-title-row is-collapsible" data-cardfold-hdr="mainVisuals" data-i18n-title="streamer">
-                <span style="display:inline-flex; align-items:center; gap:5px; min-width:0;">${cardFoldBtn("mainVisuals")}<span data-i18n="streamerMode">Advanced Visuals</span></span>
-                <label class="switch-row-lbl" for="chkStreamer" id="chkStreamerRow" style="flex:0 0 auto; width:auto; margin:0;">
+        <div class="sect" id="sectSharedVisuals">
+            <div class="switch-row switch-row-foldable" id="chkStreamerRow" data-i18n-title="streamer">
+                ${foldBtn("streamer", settings.streamerMode)}
+                <label class="switch-row-lbl" for="chkStreamer">
+                    <span data-i18n="streamerMode">Advanced Visuals</span>
                     <input type="checkbox" id="chkStreamer" ${settings.streamerMode ? "checked" : ""}>
                     <span class="switch-pill"></span>
                 </label>
             </div>
-            <div id="rowStreamerOpts" style="display:${settings.streamerMode ? "flex" : "none"}; flex-direction:column; gap:5px; padding:7px 9px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+            <div id="rowStreamerOpts" style="display:${(settings.streamerMode && !folded("streamer")) ? "flex" : "none"}; flex-direction:column; gap:5px; padding:7px 9px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
                 <div class="row game-only-ctrl" id="rowStreamerStyle" data-i18n-title="streamerStyle">
                     <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="streamerStyle">Privacy Style</label>
                     <select id="selStreamerStyle" style="width:128px; font-size:11.5px;">

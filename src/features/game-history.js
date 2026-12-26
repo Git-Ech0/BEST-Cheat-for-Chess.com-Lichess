@@ -503,11 +503,14 @@ const GameHistory = {
             const readCcVarPlayer = (sel) => {
                 const box = document.querySelector(sel);
                 if (!box) return null;
-                const uEl = box.querySelector('.player-identity-name, .player-identity-player, .cc-user-username-component');
+                const uEl = box.querySelector('.player-identity-username, .player-identity-name, a.player-identity-avatar, .cc-user-username-component');
                 const rEl = box.querySelector('.player-identity-rating, .rating');
+                const rawName = uEl
+                    ? (uEl.dataset?.sfOrigText || (uEl.tagName === "A" ? (uEl.getAttribute("href") || "").split("/member/")[1] : uEl.textContent) || "")
+                    : "";
                 return {
-                    name: uEl ? (uEl.dataset?.sfOrigText || uEl.textContent).replace(/\s+/g, " ").trim() : "",
-                    elo: parseElo(rEl?.textContent || box.textContent || ""),
+                    name: rawName.replace(/\s+/g, " ").trim(),
+                    elo: parseElo(rEl?.textContent || ""),
                     title: ""
                 };
             };
@@ -532,8 +535,20 @@ const GameHistory = {
                 }
             } catch (_) {}
             if (!timeControl) {
-                const tcEl = document.querySelector(".game-info-component, .time-control-component");
-                if (tcEl) timeControl = tcEl.textContent.replace(/\s+/g, " ").trim().slice(0, 40);
+                if (game?._isCcVarProxy) {
+                    const clksTc = getClockTimesMs(game, state.lastSeenFEN || "");
+                    if (clksTc && clksTc.wMs > 0) {
+                        const mins = Math.max(0, Math.round(Math.max(clksTc.wMs, clksTc.bMs) / 60000));
+                        const incS = Math.round((clksTc.incMs || 0) / 1000);
+                        if (mins > 0 || incS > 0) timeControl = `${mins}+${incS}`;
+                    }
+                } else {
+                    const tcEl = document.querySelector(".time-control-component, .game-info-component");
+                    if (tcEl) {
+                        const rawTc = (tcEl.textContent || "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+                        if (rawTc && rawTc.length <= 40) timeControl = rawTc;
+                    }
+                }
             }
             const opEl = document.querySelector(".eco-opening-name, .opening-name-component, [data-cy='opening-name']");
             if (opEl) opening = opEl.textContent.replace(/\s+/g, " ").trim();
@@ -704,6 +719,9 @@ const GameHistory = {
         const mate = afterSnap?.isCheckmate ? (afterSnap.side === "w" ? -999 : 999) : (afterSnap?.mate ?? null);
         const winPctW = afterSnap ? evalToWinPct(evalWhite, mate, "w") : null;
 
+        const safeThinkMs = (typeof thinkMs === "number" && Number.isFinite(thinkMs) && thinkMs >= 0 && thinkMs <= 600000)
+            ? Math.round(thinkMs)
+            : null;
         rec.moves.push({
             ply,
             moveNum,
@@ -712,7 +730,7 @@ const GameHistory = {
             san,
             prevFen,
             fen: currFen,
-            thinkMs: (typeof thinkMs === "number" && Number.isFinite(thinkMs)) ? Math.max(0, Math.round(thinkMs)) : null,
+            thinkMs: (rec.moves.length === 0 && safeThinkMs !== null && safeThinkMs > 30000) ? null : safeThinkMs,
             clockWMs: clocks?.wMs ?? null,
             clockBMs: clocks?.bMs ?? null,
             evalWhite,
@@ -989,11 +1007,12 @@ const GameHistory = {
     },
 
     fmtMs(ms) {
-        if (typeof ms !== "number" || Number.isNaN(ms)) return "--";
-        if (ms < 1000) return `${Math.round(ms)}ms`;
-        if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`;
-        const m = Math.floor(ms / 60000);
-        const s = Math.round((ms % 60000) / 1000);
+        if (typeof ms !== "number" || !Number.isFinite(ms)) return "--";
+        const c = Math.max(0, ms);
+        if (c < 1000) return `${Math.round(c)}ms`;
+        if (c < 60000) return `${(c / 1000).toFixed(1)}s`;
+        const m = Math.floor(c / 60000);
+        const s = Math.round((c % 60000) / 1000);
         return `${m}m ${s}s`;
     },
 

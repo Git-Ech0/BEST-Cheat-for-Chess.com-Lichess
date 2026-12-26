@@ -310,11 +310,15 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
     if (!isSilentOn()) updateUI();
     sfDbg("ANALYZE_START", { mode: settings.engineMode, model: getEffectiveLocalModelId(), depth, isRetry, fen: finalFEN });
 
+    const activeDispatchM = getEngineById(state._loadedModelId || getEffectiveLocalModelId());
+    const safeDispatchDepth = (!isPz && !isVarCtx && activeDispatchM.format !== "onnx" && depth === 1 && settings.autoSkill)
+        ? Math.min(18, activeDispatchM.maxDepth)
+        : depth;
     if (settings.engineMode === "local" || isFairyVariantContext(getActiveGame())) {
-        try { analyzeLocal(finalFEN, depth); }
+        try { analyzeLocal(finalFEN, safeDispatchDepth); }
         catch (err) { sfDbg("ANALYZE_LOCAL_THROW", err?.message || String(err)); handleError("Local Analysis Error", err); }
     } else {
-        analyzeCloud(finalFEN, depth, isRetry);
+        analyzeCloud(finalFEN, safeDispatchDepth, isRetry);
     }
 
 }

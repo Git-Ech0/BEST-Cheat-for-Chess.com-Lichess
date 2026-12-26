@@ -2171,19 +2171,22 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 .panel-col { display: flex; flex-direction: column; min-width: 0; }
 #panelTabs { display: none; }
 #enginePanel[data-layout="double"] #heroGrid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
     gap: 8px;
 }
 #enginePanel[data-layout="double"] #panelGrid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 12px;
-    align-items: start;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+#enginePanel[data-layout="double"] .panel-col {
+    width: 100%;
+    min-width: 0;
 }
 #enginePanel[data-layout="double"] .btn-stack {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    display: flex;
     gap: 8px;
 }
 #enginePanel[data-layout="tabs"] #panelTabs {

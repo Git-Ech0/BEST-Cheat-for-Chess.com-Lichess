@@ -153,8 +153,14 @@ function applyStreamerMode() {
         #board-layout-player-bottom .player-row-avatar,
         #board-layout-player-top .cc-avatar-component,
         #board-layout-player-bottom .cc-avatar-component,
+        .playerbox-top .player-identity-username,
+        .playerbox-bottom .player-identity-username:not([data-sf-unblur="1"]),
         .playerbox-top .player-identity-name,
         .playerbox-bottom .player-identity-name:not([data-sf-unblur="1"]),
+        .playerbox-top .player-identity-rating,
+        .playerbox-bottom .player-identity-rating,
+        .playerbox-top .player-identity-flag,
+        .playerbox-bottom .player-identity-flag:not([data-sf-unblur="1"]):not(.sf-fake-flag),
         .playerbox-top .player-identity-avatar,
         .playerbox-bottom .player-identity-avatar,
         [data-test-element="user-tagline-username"]:not([data-sf-unblur="1"]),
@@ -365,6 +371,7 @@ function applyStreamerIdentity(fakeName, fakeCountry) {
             '.player-bottom .user-tagline-compact-username, ' +
             '#board-layout-player-bottom .user-tagline-component .user-username-component, ' +
             '#board-layout-player-bottom .user-tagline-compact-theatre .user-username-link, ' +
+            '.playerbox-bottom .player-identity-username, ' +
             '.playerbox-bottom .player-identity-name, ' +
             'a[data-user-activity-key="profile"] .sidebar-link-text'
         );

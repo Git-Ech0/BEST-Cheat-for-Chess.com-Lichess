@@ -324,12 +324,7 @@ function bindMainControls(shadow) {
     if (state.ui.chkStreamer) {
         state.ui.chkStreamer.onchange = (e) => {
             saveSetting("streamerMode", e.target.checked);
-            if (e.target.checked && settings.collapsedSubpanels?.mainVisuals) {
-                saveSetting("collapsedSubpanels", { ...(settings.collapsedSubpanels || {}), mainVisuals: false });
-                shadow.querySelectorAll('[data-card="mainVisuals"]').forEach((c) => { c.dataset.collapsed = "false"; });
-                shadow.querySelectorAll('.card-fold-btn[data-cardfold="mainVisuals"]').forEach((b) => b.setAttribute("aria-expanded", "true"));
-            }
-            if (state.ui.rowStreamerOpts) state.ui.rowStreamerOpts.style.display = e.target.checked ? "flex" : "none";
+            if (state.ui.rowStreamerOpts) state.ui.rowStreamerOpts.style.display = (e.target.checked && !settings.collapsedSubpanels?.streamer) ? "flex" : "none";
             applyStreamerMode();
             applyCosmetics();
             MouseMods.applyStyle();
@@ -781,10 +776,18 @@ function bindMainControls(shadow) {
         updateUI();
     };
 
+    if (state.ui.inpEngineDepth) {
+        state.ui.inpEngineDepth.addEventListener("input", (e) => {
+            const v = Math.min(25, Math.max(1, parseInt(e.target.value, 10) || 18));
+            saveSetting("depth", v);
+            if (state.ui.lblEngineDepth) state.ui.lblEngineDepth.textContent = String(v);
+        });
+    }
     if (state.ui.chkAutoSkill) {
         state.ui.chkAutoSkill.onchange = (e) => {
             saveSetting("autoSkill", e.target.checked);
             if (state.ui.rowAutoSkillOpts) state.ui.rowAutoSkillOpts.style.display = (e.target.checked && !settings.collapsedSubpanels?.autoSkill) ? "flex" : "none";
+            if (state.ui.rowEngineDepth) state.ui.rowEngineDepth.style.display = e.target.checked ? "none" : "flex";
             if (state.ui.lblAutoSkillLive) state.ui.lblAutoSkillLive.style.display = e.target.checked ? "inline" : "none";
             if (e.target.checked) {
                 initGraderEngine();

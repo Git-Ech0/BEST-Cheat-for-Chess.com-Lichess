@@ -183,15 +183,34 @@ function readCcVarSquareSize(boardEl, pieceCoords) {
     return 69;
 }
 
-function detectCcVarTurn(boardEl) {
-    const boxes = boardEl?.querySelectorAll?.(".playerbox-component") || [];
+function getCcVarClockState(boardEl) {
+    const boxes = Array.from(boardEl?.querySelectorAll?.(".playerbox-component") || []);
     const activeColors = [];
+    let dimmedCount = 0;
+    let measuredCount = 0;
     for (const box of boxes) {
         const br = getBoxActiveBrightness(box);
         const col = getBoxColor(box);
-        if (br !== null && br >= 95 && col) activeColors.push(col);
+        if (br !== null) {
+            measuredCount++;
+            if (br >= 95 && col) activeColors.push(col);
+            else if (br < 95) dimmedCount++;
+        }
     }
-    if (activeColors.length === 1) return activeColors[0];
+    if (activeColors.length === 1) {
+        return { state: "active", activeColor: activeColors[0], activeCount: 1, dimmedCount, measuredCount, totalBoxes: boxes.length };
+    }
+    // Both clocks explicitly dimmed (e.g. brightness(70%)) means preboard (not started) or game ended.
+    if (dimmedCount >= 2 || (boxes.length >= 2 && measuredCount >= 2 && activeColors.length === 0)) {
+        return { state: "inactive", activeColor: null, activeCount: activeColors.length, dimmedCount, measuredCount, totalBoxes: boxes.length };
+    }
+    return { state: "unknown", activeColor: null, activeCount: activeColors.length, dimmedCount, measuredCount, totalBoxes: boxes.length };
+}
+
+function detectCcVarTurn(boardEl) {
+    const clk = getCcVarClockState(boardEl);
+    if (clk.state === "active" && clk.activeColor) return clk.activeColor;
+    if (clk.state === "inactive") return null;
 
     const hls = boardEl?.querySelectorAll?.(".TheBoard-squares .square[data-highlight]") || [];
     let has5 = false, has6 = false;
@@ -363,6 +382,7 @@ function readCcVarBoardState(variantOverride = null) {
     const tol = Math.max(3, sqSize * 0.12);
     const grid = Array.from({ length: 8 }, () => new Array(8).fill("."));
     let wKings = 0, bKings = 0;
+    let wOnBoard = 0, bOnBoard = 0;
 
     for (const item of onBoard) {
         const col = Math.round(item.x / sqSize);
@@ -370,6 +390,8 @@ function readCcVarBoardState(variantOverride = null) {
         if (col < 0 || col > 7 || row < 0 || row > 7) continue;
         if (Math.abs(item.x - col * sqSize) > tol || Math.abs(item.y - row * sqSize) > tol) return null;
         const ch = item.isW ? item.rawPiece : item.rawPiece.toLowerCase();
+        if (item.isW) wOnBoard++;
+        else bOnBoard++;
         if (ch === "K") wKings++;
         else if (ch === "k") bKings++;
         const r = flipped ? (7 - row) : row;
@@ -397,7 +419,9 @@ function readCcVarBoardState(variantOverride = null) {
         if (variant.key === "crazyhouse" || pocket.length > 0) rowsFen += `[${pocket}]`;
     }
 
-    const turn = detectCcVarTurn(boardEl);
+    const clkState = getCcVarClockState(boardEl);
+    const activeTurn = detectCcVarTurn(boardEl);
+    const turn = activeTurn || _ccVarCache.lastTurn || "w";
     const castling = deriveCcVarCastling(grid, variant, totalPieces);
 
     let epSq = "-";
@@ -431,12 +455,16 @@ function readCcVarBoardState(variantOverride = null) {
     const fen = `${rowsFen} ${turn} ${castling} ${epSq}${checkPart} 0 ${_ccVarCache.fullmove}`;
     _ccVarCache.lastFen = fen;
 
+    const sideEliminated = Boolean(wOnBoard === 0 || bOnBoard === 0);
+    const gameOver = Boolean(isCcVarGameOver(boardEl) || sideEliminated);
     return {
         fen,
         turn,
+        activeTurn: gameOver ? null : activeTurn,
+        clockState: clkState.state,
         playingAs: flipped ? 2 : 1,
         flipped,
-        gameOver: isCcVarGameOver(boardEl),
+        gameOver,
         variant,
         sqSize,
         hasBanks,
@@ -454,9 +482,9 @@ function getCcVarGameProxy() {
         _isCcVarProxy: true,
         getVariant: () => (snap?.variant || detectCcVarDomVariant(boardEl)).key,
         getFEN: () => snap?.fen || null,
-        getTurn: () => snap?.turn || null,
+        getTurn: () => snap ? snap.activeTurn : null,
         getPlayingAs: () => snap?.playingAs ?? (isCcVarBoardFlipped(boardEl) ? 2 : 1),
-        isPlaying: () => Boolean(snap && !snap.gameOver),
+        isPlaying: () => Boolean(snap && !snap.gameOver && snap.clockState !== "inactive" && snap.activeTurn !== null),
         isViewingLive: () => true,
         isGameOver: () => Boolean(snap ? snap.gameOver : isCcVarGameOver(boardEl)),
         getBoardEl: () => boardEl
@@ -469,6 +497,7 @@ Object.assign(exports, {
     resetCcVarCache,
     getCcVarBoardEl,
     parseTranslatePx,
+    getCcVarClockState,
     isCcVarBoardFlipped,
     detectCcVarDomVariant,
     detectCcVarTurn,

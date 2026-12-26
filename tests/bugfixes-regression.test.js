@@ -2924,11 +2924,12 @@ test("Chess.com tournament auto-queue detects and clicks .game-over-arena-button
   }
 });
 
-test("Manual Search Depth UI is removed while performance presets manage depth internally", () => {
+test("Standard Search Depth UI is shown when Auto-Skill is off and hidden when Auto-Skill is on", () => {
   const sb = createTestSandbox();
   const { settings } = sb.reg.require("core/state.js");
   const { buildPanelHtml } = sb.reg.require("ui/templates/panel-html.js");
-  const html = buildPanelHtml({
+  settings.autoSkill = false;
+  const htmlOff = buildPanelHtml({
     STOCKFISH_ICON: "<svg></svg>",
     initLayout: "double",
     savedW: "560px",
@@ -2937,7 +2938,18 @@ test("Manual Search Depth UI is removed while performance presets manage depth i
     reportGeom: { x: "auto", y: 64, w: "276px", h: "auto", minW: 240, minH: 180, right: 340 },
     isMini: false
   });
-  assert.ok(!html.includes('id="rowDepth"') && !html.includes('id="inpDepth"') && !html.includes('id="lblMaxDepth"'));
+  assert.ok(htmlOff.includes('id="rowEngineDepth"') && htmlOff.includes('id="inpEngineDepth"') && /id="rowEngineDepth"[^>]*display:flex/.test(htmlOff));
+  settings.autoSkill = true;
+  const htmlOn = buildPanelHtml({
+    STOCKFISH_ICON: "<svg></svg>",
+    initLayout: "double",
+    savedW: "560px",
+    savedH: "auto",
+    initSize: { w: "560px", h: "auto", minW: 500 },
+    reportGeom: { x: "auto", y: 64, w: "276px", h: "auto", minW: 240, minH: 180, right: 340 },
+    isMini: false
+  });
+  assert.ok(/id="rowEngineDepth"[^>]*display:none/.test(htmlOn));
   assert.equal(typeof settings.depth, "number");
 });
 
@@ -3408,7 +3420,7 @@ test("Fairy variant pages restrict models to Fairy-Stockfish (ST only when non-i
       assert.ok(!htmlAtom.includes('id="chkVarPV"'), "Duplicate PV Arrows toggle must be removed from Variant Controls");
       assert.ok(!htmlAtom.includes("zero COOP/COEP; pure-JS fallback"), "Wasted boilerplate text must be removed from Variant Controls");
       assert.ok(htmlAtom.includes('id="chkVarSimulateMouse"'), "Variant Controls must include Simulate Mouse");
-      assert.ok(htmlAtom.includes('data-cardfold="varControls"') && htmlAtom.includes('data-cardfold="mainVisuals"'));
+      assert.ok(htmlAtom.includes('data-cardfold="varControls"') && htmlAtom.includes('data-fold="streamer"'));
       assert.ok(htmlAtom.includes('id="rowPV"'), "Visuals modal #rowPV stays available & wired to varShowPVArrows on variants");
       assert.ok(/class="[^"]*standard-only-ctrl[^"]*"[^>]*id="rowMultiBest"|id="rowMultiBest"[^>]*class="[^"]*standard-only-ctrl/.test(htmlAtom));
       const stylesCss = fs.readFileSync(path.join(REPO_ROOT, "src/ui/styles.css"), "utf8");
@@ -3431,18 +3443,86 @@ test("Fairy variant pages restrict models to Fairy-Stockfish (ST only when non-i
       const graderSrc = fs.readFileSync(path.join(REPO_ROOT, "src/engines/grader.js"), "utf8");
       assert.ok(graderSrc.includes("detectActiveVariant") && graderSrc.includes("rg.startFen.includes(\"[\")"));
 
-      // Single "Advanced Visuals" header (no duplicate title row), variant single-column heroGrid/panelGrid & sim-mouse/arrow isolation
+      // Original Advanced Visuals single switch row restored, double-column CSS matches single column,
+      // variant preboard/clock brightness detection & .player-identity-username selectors, Fairy MultiPV & SF Auto-Skill calibration.
       const advVisHits = htmlAtom.match(/data-i18n="streamerMode"/g) || [];
       assert.equal(advVisHits.length, 1, `Expected 1 Advanced Visuals label, got ${advVisHits.length}`);
+      assert.ok(htmlAtom.includes('id="chkStreamerRow"') && !htmlAtom.includes('data-card="mainVisuals"'));
       assert.ok(stylesCss.includes('#enginePanel[data-mode="variant"][data-layout] #heroGrid'));
+      assert.ok(/#enginePanel\[data-layout="double"\]\s*#panelGrid\s*\{[^}]*flex-direction:\s*column/.test(stylesCss), "double layout must match single column");
       const simSrc = fs.readFileSync(path.join(REPO_ROOT, "src/visuals/sim-cursor.js"), "utf8");
       assert.ok(simSrc.includes("getBoardGridEl") && simSrc.includes("isFairyVariantContext()"));
       const mvExecSrc = fs.readFileSync(path.join(REPO_ROOT, "src/automation/move-executor.js"), "utf8");
       assert.ok(mvExecSrc.includes("forceInstant") && mvExecSrc.includes("getBoardGridEl(boardEl)"));
       const tickSrc = fs.readFileSync(path.join(REPO_ROOT, "src/main/tick-loop.js"), "utf8");
       assert.ok(tickSrc.includes("!state._playMoveInFlight && (nowMs - cp.at) >= retryWait"));
+      assert.ok(tickSrc.includes("varPreboardOrOver"));
       const prMod = sbAtom.reg.require("ui/panel-resize.js");
       assert.equal(prMod.getActivePanelProfile({ dataset: { mode: "variant", design: "old" } }, "double", () => false), "single");
+
+      // cc-variants-adapter detects inactive/preboard clocks (both brightness(70%)) so bot never moves before game starts
+      const ccVarMod = sbAtom.reg.require("chess/cc-variants-adapter.js");
+      const mkBox = (pid, br) => ({
+        querySelector: (s) => {
+          if (s.includes("data-player")) return { getAttribute: () => pid };
+          if (s.includes("clock-face")) return { style: { filter: `brightness(${br}%)`, backgroundColor: pid === "0" ? "rgb(202, 202, 202)" : "rgb(91, 88, 87)" } };
+          return null;
+        }
+      });
+      const inactiveBoard = { querySelectorAll: (s) => s.includes("playerbox-component") ? [mkBox("0", 70), mkBox("2", 70)] : [] };
+      assert.equal(ccVarMod.getCcVarClockState(inactiveBoard).state, "inactive");
+      assert.equal(ccVarMod.detectCcVarTurn(inactiveBoard), null);
+      const activeBoard = { querySelectorAll: (s) => s.includes("playerbox-component") ? [mkBox("0", 100), mkBox("2", 70)] : [] };
+      assert.equal(ccVarMod.getCcVarClockState(activeBoard).state, "active");
+      assert.equal(ccVarMod.detectCcVarTurn(activeBoard), "w");
+
+      // Real Chess.com Variants username selector present in game-history.js and cosmetics-streamer.js
+      assert.ok(ghSrc.includes(".player-identity-username"));
+      const cosSrc = fs.readFileSync(path.join(REPO_ROOT, "src/features/cosmetics-streamer.js"), "utf8");
+      assert.ok(cosSrc.includes(".player-identity-username"));
+
+      // SF Auto-Skill calibration has no 340-pt cliff below 2600, disables LimitStrength at >=2850,
+      // and never stays permalocked at depth 1 when Auto-Skill is ON (e.g. stale Maia depth=1 leak).
+      const laMod = sbAtom.reg.require("analysis/local-analyze.js");
+      assert.equal(laMod.computeSfCalElo(2600), 2600);
+      assert.ok(laMod.computeSfCalElo(2590) >= 2580, "Must not suffer a 340-pt cliff below 2600");
+      assert.equal(laMod.computeSfCalElo(2200) > 2100, true);
+      const hiCmds = [];
+      laMod.applyAutoSkillUciCmds(hiCmds, { hasNNUE: true, hasSkillLevel: true }, 2900, { level: 50, eloDrop: 0 }, 18, false);
+      assert.ok(hiCmds.includes("setoption name UCI_LimitStrength value false"));
+
+      const sbDepthLock = createTestSandbox({ hostname: "www.chess.com", pathname: "/play/online" });
+      const stDL = sbDepthLock.reg.require("core/state.js").state;
+      const setDL = sbDepthLock.reg.require("core/state.js").settings;
+      const sentDL = [];
+      setDL.autoSkill = true;
+      setDL.humanMode = false;
+      setDL.autoSkillMin = 2800;
+      setDL.autoSkillAvg = 2900;
+      setDL.autoSkillMax = 3000;
+      setDL.depth = 1;
+      setDL.skillReduction = 50;
+      stDL.engineStatus = "ready";
+      stDL._loadedModelId = "sf19_lite";
+      stDL.localEngine = { postMessage: (c) => sentDL.push(c) };
+      stDL.gradeSnapshots["rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"] = { evalWhite: "0.00", side: "w", depth: 15 };
+      sbDepthLock.reg.require("analysis/local-analyze.js").analyzeLocal("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 1);
+      assert.ok(!sentDL.includes("go depth 1"), `Auto-Skill must never lock Stockfish at depth 1, got: ${sentDL.join(", ")}`);
+      assert.ok(sentDL.includes("go depth 18"), `Expected recovered depth 18 for Auto-Skill, got: ${sentDL.join(", ")}`);
+      assert.equal(sbDepthLock.reg.require("analysis/human-gradient.js").applySkillReductionToPreset({ maxHumanDepth: 5 }, { level: 100, depthDrop: 5, modScale: 3.2, extraLossCp: 260 }).maxHumanDepth, 4);
+
+      // Fairy-Stockfish MultiPV enabled for varHumanMode & preset depth variation
+      setLeak.varHumanMode = true;
+      setLeak.varHumanPreset = "beginner";
+      setLeak.varDepth = 16;
+      const sentVH = [];
+      stLeak.localEngine = { postMessage: (c) => sentVH.push(c) };
+      stLeak._lastMultiPV = 1;
+      stLeak.isLocalSearching = false;
+      stLeak._pendingFenceToken = 0;
+      laMod.analyzeLocal("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 16);
+      assert.ok(sentVH.some((c) => c === "setoption name MultiPV value 5"), `Expected MultiPV 5 for beginner varHumanMode, got: ${sentVH.join(", ")}`);
+      assert.ok(sentVH.some((c) => c === "go depth 5"), `Expected depth cap 5 for beginner varHumanMode, got: ${sentVH.join(", ")}`);
     }
   }
 });

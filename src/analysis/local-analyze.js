@@ -32,6 +32,41 @@ function postToLocal(cmd) {
     try { state.localEngine.postMessage(cmd); return true; } catch (_) { return false; }
 }
 
+// Smooth SF19 Auto-Skill calibration: zero drop at >=2600 Elo, gentle taper below (no 340-pt cliff).
+function computeSfCalElo(effAutoElo) {
+    const e = Number(effAutoElo) || 1500;
+    if (e >= 2600) return Math.min(3190, Math.round(e));
+    if (e <= 1660) return Math.round(Math.max(1000, e - 120));
+    const t = (e - 1660) / (2600 - 1660);
+    return Math.round(e - 120 * (1 - t));
+}
+
+function applyAutoSkillUciCmds(targetCmds, m, autoElo, sr, maxDepth, isScramble = false) {
+    const srDrop = sr?.eloDrop || 0;
+    const effAutoElo = Math.max(150, (Number(autoElo) || 1500) - srDrop);
+    const sfCalElo = computeSfCalElo(effAutoElo);
+    let cappedDepth = null;
+    if ((sr?.level ?? 50) <= 50 && effAutoElo >= 2850) {
+        if (m.hasNNUE) targetCmds.push("setoption name UCI_LimitStrength value false");
+        if (m.hasSkillLevel) targetCmds.push("setoption name Skill Level value 20");
+    } else if (m.hasNNUE && sfCalElo >= 1320) {
+        targetCmds.push("setoption name UCI_LimitStrength value true");
+        targetCmds.push(`setoption name UCI_Elo value ${Math.min(3190, Math.max(1320, sfCalElo))}`);
+        if (m.hasSkillLevel) targetCmds.push("setoption name Skill Level value 20");
+    } else {
+        if (m.hasNNUE) targetCmds.push("setoption name UCI_LimitStrength value false");
+        if (m.hasSkillLevel) {
+            const sk = Math.round(4 + ((Math.min(1660, Math.max(600, effAutoElo)) - 600) / 1060) * 8);
+            targetCmds.push(`setoption name Skill Level value ${Math.min(20, Math.max(4, sk))}`);
+        }
+        if (!isScramble && effAutoElo < 1660) {
+            const capD = Math.max(6, Math.min(12, Math.round(6 + ((effAutoElo - 600) / 1060) * 6)));
+            cappedDepth = Math.min(maxDepth, capD);
+        }
+    }
+    return { effAutoElo, sfCalElo, cappedDepth };
+}
+
 // A rolling FEN cache is not proof of where the recorded moves began.
 // Verify that the complete recorded sequence actually reaches this position.
 function hasMatchingUciHistory(fen) {
@@ -280,9 +315,21 @@ function analyzeLocal(fen, depth) {
     const isVarMode = isFairyVariantContext(getActiveGame());
     const srLocal = isVarMode ? { level: 0, depthDrop: 0 } : getSkillReductionProfile();
     const effMaxD = (!isVarMode && settings.localPerfPreset === "low") ? Math.min(15, m.maxDepth) : m.maxDepth;
-    let actualDepth = Math.min(isVarMode ? (parseInt(settings.varDepth, 10) || depth || 16) : depth, effMaxD);
-    if (!isPuzzlePage() && !isVarMode && srLocal.depthDrop > 0) {
-        actualDepth = Math.max(1, actualDepth - srLocal.depthDrop);
+    const varPresetDepthCapMap = {
+        beginner: 5, novice: 7, casual: 9, intermediate: 11, club: 13,
+        expert: 15, master: 17, tal: 18, hikaru: 18, gm: 22, stealth: 22
+    };
+    const rawVarDepth = parseInt(settings.varDepth, 10) || depth || 16;
+    const varPresetCap = (isVarMode && settings.varHumanMode)
+        ? (varPresetDepthCapMap[settings.varHumanPreset || "master"] || 17)
+        : 22;
+    // Never let a stale Maia depth=1 lock standard Stockfish when Auto-Skill manages strength.
+    const rawStdDepth = (!isVarMode && !isPuzzlePage() && settings.autoSkill && (!Number.isFinite(depth) || depth <= 1))
+        ? Math.min(18, effMaxD)
+        : (parseInt(depth, 10) || 18);
+    let actualDepth = Math.min(isVarMode ? Math.min(rawVarDepth, varPresetCap) : rawStdDepth, effMaxD);
+    if (!isPuzzlePage() && !isVarMode && !settings.autoSkill && srLocal.depthDrop > 0) {
+        actualDepth = Math.max(4, actualDepth - srLocal.depthDrop);
     }
 
     // Clear and stop any lingering opp-turn precompute job so it can NEVER swallow the foreground bestmove.
@@ -490,7 +537,19 @@ function analyzeLocal(fen, depth) {
                 : (!useHuman ? nonHumanPV : Math.max(mbWant, !settings.humanMode ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV))))));
     const wantMultiPV = midCrunch ? Math.min(rawWantPV, Math.max(mbWant, isScramble ? 1 : 2)) : rawWantPV;
 
-    const finalMultiPV = isVarMode ? 1 : Math.min(wantMultiPV, Math.max(1, legalLen));
+    const varPresetPvMap = {
+        beginner: 5, novice: 5, casual: 5, intermediate: 4, club: 4,
+        expert: 3, master: 3, tal: 3, hikaru: 3, gm: 3, stealth: 2
+    };
+    const varWantPV = isVarMode
+        ? (isScramble
+            ? 1
+            : Math.max(
+                (!isSilentOn() && settings.showMultiBest) ? getMultiBestCount() : 1,
+                useVarHuman ? (varPresetPvMap[settings.varHumanPreset || "master"] || 3) : 1
+            ))
+        : wantMultiPV;
+    const finalMultiPV = Math.min(varWantPV, Math.max(1, legalLen));
     const scrCapMs = isFullSendMode
         ? 22
         : (scr.maxMs <= 0 ? 18 : Math.max(20, Math.min(55, Math.round(scr.minMs * 0.16 + 20))));
@@ -656,23 +715,8 @@ function analyzeLocal(fen, depth) {
         const autoElo = computeAutoSkillElo(evForYou);
         state._activeAutoSkillElo = autoElo;
         state._activeAutoSkillEval = evForYou;
-        const effAutoElo = Math.max(150, autoElo - srLocal.eloDrop);
-        const sfCalElo = effAutoElo >= 2600 ? effAutoElo : Math.round(Math.max(1000, effAutoElo - 340));
-        if (m.hasNNUE && sfCalElo >= 1320) {
-            cmds.push("setoption name UCI_LimitStrength value true");
-            cmds.push(`setoption name UCI_Elo value ${Math.min(3190, Math.max(1320, sfCalElo))}`);
-            if (m.hasSkillLevel) cmds.push("setoption name Skill Level value 20");
-        } else {
-            if (m.hasNNUE) cmds.push("setoption name UCI_LimitStrength value false");
-            if (m.hasSkillLevel) {
-                const sk = Math.round(4 + ((Math.min(1660, Math.max(600, autoElo)) - 600) / 1060) * 8);
-                cmds.push(`setoption name Skill Level value ${Math.min(20, Math.max(4, sk))}`);
-            }
-            if (!isScramble && autoElo < 1660) {
-                const capD = Math.max(5, Math.min(10, Math.round(5 + ((autoElo - 600) / 1060) * 5)));
-                goFinalCmd = `go depth ${Math.min(actualDepth, capD)}`;
-            }
-        }
+        const cal = applyAutoSkillUciCmds(cmds, m, autoElo, srLocal, actualDepth, isScramble);
+        if (cal.cappedDepth !== null) goFinalCmd = `go depth ${cal.cappedDepth}`;
     }
     const varCapMs = (useVarHuman && clocks)
         ? Math.round(Math.min(Math.max(260, paceMs * 0.95), Math.max(220, myMs * (myMs <= 25000 ? 0.04 : 0.10)), 6500))
@@ -871,7 +915,9 @@ function handleLocalMessage(e) {
             state.isThinking = false;
             state.lastSanitizedBoardFEN = shouldResume ? liveFen : "";
             if (shouldResume) {
-                require("./dispatch.js").analyze(1, liveFen, true);
+                const resumeM = getEngineById(state._loadedModelId || getEffectiveLocalModelId());
+                const resumeDepth = resumeM.format === "onnx" ? 1 : require("../core/config.js").getActiveDepth();
+                require("./dispatch.js").analyze(resumeDepth, liveFen, true);
             }
             return;
         }
@@ -1247,7 +1293,11 @@ function handleLocalMessage(e) {
             }
             const liveGame = getActiveGame();
             const liveFen = (!isPuzzlePage() && !state.isBrowsingHistory && state.lastSeenFEN) ? state.lastSeenFEN : state.pendingFen;
-            const pDepth = state.pendingDepth || require("../core/config.js").getActiveDepth();
+            const activeResumeM = getEngineById(state._loadedModelId || getEffectiveLocalModelId());
+            const rawPendingD = state.pendingDepth;
+            const pDepth = (activeResumeM.format !== "onnx" && rawPendingD === 1)
+                ? require("../core/config.js").getActiveDepth()
+                : (rawPendingD || require("../core/config.js").getActiveDepth());
             const shouldResume = Boolean(
                 liveFen &&
                 state.pendingFen &&
@@ -1574,19 +1624,12 @@ function handleLocalMessage(e) {
             state._activeAutoSkillEval = evForYou;
             tr.phase = "deep";
             const m = tr.modelRef || getEngineById(settings.localModelId || "sf19_lite");
-            const sfCalElo = autoElo >= 2600 ? autoElo : Math.round(Math.max(1000, autoElo - 340));
+            const srEval = getSkillReductionProfile();
             const cmds2 = [];
-            if (m.hasNNUE && sfCalElo >= 1320) {
-                cmds2.push("setoption name UCI_LimitStrength value true");
-                cmds2.push(`setoption name UCI_Elo value ${Math.min(3190, Math.max(1320, sfCalElo))}`);
-                if (m.hasSkillLevel) cmds2.push("setoption name Skill Level value 20");
-            } else {
-                if (m.hasNNUE) cmds2.push("setoption name UCI_LimitStrength value false");
-                if (m.hasSkillLevel) {
-                    const sk = Math.round(4 + ((Math.min(1660, Math.max(600, autoElo)) - 600) / 1060) * 8);
-                    cmds2.push(`setoption name Skill Level value ${Math.min(20, Math.max(4, sk))}`);
-                }
-            }
+            const depthMatchGo = String(tr.goDeepCmd || "").match(/go depth (\d+)/);
+            const baseGoDepth = depthMatchGo ? parseInt(depthMatchGo[1], 10) : (settings.depth || 18);
+            const cal2 = applyAutoSkillUciCmds(cmds2, m, autoElo, srEval, baseGoDepth, Boolean(tr.isScramble));
+            const goCmd2 = cal2.cappedDepth !== null ? `go depth ${cal2.cappedDepth}` : tr.goDeepCmd;
             const wantMPV = tr.expectedMultiPV || 1;
             if (state._lastMultiPV !== wantMPV) {
                 cmds2.push(`setoption name MultiPV value ${wantMPV}`);
@@ -1596,7 +1639,7 @@ function handleLocalMessage(e) {
             if (settings.humanMode && state.localStartClocks && tr.armStopTimer && tr.routineCapMs) {
                 tr.armStopTimer(tr.routineCapMs);
             }
-            cmds2.push(tr.posCmd, tr.goDeepCmd);
+            cmds2.push(tr.posCmd, goCmd2);
             state.lastLiveResult = formatLiveResult("...", { text: `Analyzing (${autoElo} Elo)...`, color: "#58a6ff" }, "", "Calculating...");
             updateUI();
             cmds2.forEach(c => postToLocal(c));
@@ -1635,11 +1678,45 @@ function handleLocalMessage(e) {
                 state.calculatedDelay = (Math.max(0, ms) / 1000).toFixed(2);
             };
             if (isVarMsg) {
+                const vPresetName = settings.varHumanPreset || "master";
+                const vMpvList = Object.keys(state.localMultiPV || {})
+                    .sort((a, b) => Number(a) - Number(b))
+                    .map((k) => state.localMultiPV[k])
+                    .filter((p) => p && p.move);
+                if (useHumanTiming && vMpvList.length >= 2) {
+                    const top = vMpvList[0];
+                    const isTopMate = top.type === "mate" && top.rawVal > 0;
+                    const cpBandMap = {
+                        beginner: 220, novice: 165, casual: 120, intermediate: 85,
+                        club: 55, expert: 32, master: 18, tal: 28, hikaru: 14, gm: 8, stealth: 0
+                    };
+                    const maxDrop = cpBandMap[vPresetName] ?? 18;
+                    const mixProbMap = {
+                        beginner: 0.55, novice: 0.45, casual: 0.36, intermediate: 0.28,
+                        club: 0.20, expert: 0.14, master: 0.08, tal: 0.18, hikaru: 0.06, gm: 0.03, stealth: 0
+                    };
+                    const mixProb = mixProbMap[vPresetName] ?? 0.08;
+                    if (!isTopMate && maxDrop > 0 && Math.random() < mixProb) {
+                        const viable = vMpvList.slice(1).filter((c) => {
+                            if (c.type === "mate" && c.rawVal < 0) return false;
+                            return (typeof c.cpMover === "number" && typeof top.cpMover === "number")
+                                ? (top.cpMover - c.cpMover) <= maxDrop
+                                : false;
+                        });
+                        if (viable.length) {
+                            const pick = viable[Math.floor(Math.random() * viable.length)];
+                            chosenMove = pick.move;
+                            chosenMate = pick.type === "mate" ? pick.whiteVal : null;
+                            chosenEval = pick.type === "mate" ? null : (pick.whiteVal / 100).toFixed(2);
+                            if (pick.pv) chosenPV = pick.pv.split(" ");
+                        }
+                    }
+                }
                 if (useHumanTiming) {
                     const vTiming = computeVariantHumanTiming(
                         chosenMove,
-                        state.localMultiPV?.[1] || null,
-                        state.searchTrace || {},
+                        vMpvList.find((p) => p.move === chosenMove) || state.localMultiPV?.[1] || null,
+                        { ...(state.searchTrace || {}), multiPV: state.localMultiPV || {} },
                         state.localStartClocks,
                         detectActiveVariant(getActiveGame())
                     );
@@ -1666,8 +1743,7 @@ function handleLocalMessage(e) {
                     state._activeAutoSkillElo = autoElo;
                     state._activeAutoSkillEval = evForYou;
                     const mCur = getEngineById(settings.localModelId || "sf19_lite");
-                    const needsSubFloorPick = srCur.level > 50 && (autoElo - srCur.eloDrop) < 1320;
-                    if ((needsSubFloorPick || (!mCur.hasNNUE && !mCur.hasSkillLevel)) && Object.keys(state.localMultiPV || {}).length > 1) {
+                    if ((!mCur.hasNNUE && !mCur.hasSkillLevel) && Object.keys(state.localMultiPV || {}).length > 1) {
                         picked = pickAutoSkillMove(bestMove, state.localMultiPV, state.lastSentFEN, autoElo);
                     }
                 } else if (srCur.level > 50 && Object.keys(state.localMultiPV || {}).length > 1) {
@@ -1719,6 +1795,8 @@ function handleLocalMessage(e) {
 }
 
 Object.assign(exports, {
+    computeSfCalElo,
+    applyAutoSkillUciCmds,
     analyzeLocal,
     handleLocalMessage
 });

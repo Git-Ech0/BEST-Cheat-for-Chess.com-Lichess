@@ -1743,6 +1743,13 @@
                 settings.autoQueueMinDelay = Math.max(0.5, Number(settings.autoQueueDelay) || 2);
                 settings.autoQueueMaxDelay = Math.max(settings.autoQueueMinDelay, Number(settings.autoQueueDelay) || 2);
             }
+            const parsedDepth = parseInt(settings.depth, 10);
+            if (!Number.isFinite(parsedDepth) || parsedDepth < 1 || parsedDepth > 30 || (settings.autoSkill && parsedDepth === 1)) {
+                settings.depth = DEFAULT_SETTINGS.depth;
+                gmSave("bot_depth", settings.depth);
+            } else {
+                settings.depth = parsedDepth;
+            }
             loadModelSettings(isFairyVariantContext() ? (settings.varModelId || "fairy_st") : (settings.localModelId || "sf19_lite"));
             let savedQCount;
             try { savedQCount = GM_getValue("bot_autoQueuePlayedCount"); } catch(_) {}

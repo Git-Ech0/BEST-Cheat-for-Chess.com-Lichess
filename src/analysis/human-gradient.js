@@ -844,7 +844,7 @@ function applySkillReductionToPreset(basePreset, sr = getSkillReductionProfile()
         baseBudget: Math.min(850, Math.round((basePreset.baseBudget || 30) * s + sr.extraLossCp)),
         minEvenFloor: Math.max(-950, Math.round((basePreset.minEvenFloor || -65) - sr.extraLossCp * 1.8)),
         minDepthAdj: Math.max(-12, (basePreset.minDepthAdj || 0) - sr.depthDrop),
-        maxHumanDepth: Math.max(1, (basePreset.maxHumanDepth || 18) - sr.depthDrop)
+        maxHumanDepth: Math.max(4, (basePreset.maxHumanDepth || 18) - sr.depthDrop)
     };
 }
 
@@ -2464,9 +2464,61 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
         }
     }
 
-    let mult = vPaceMult * checkUrgency;
-    let tag = "VAR-PACE";
-    if ((vKey === "antichess" || vKey === "giveaway") && isCapture) {
+    // MultiPV spread & PV depth complexity for Fairy-Stockfish positional pacing
+    const mpvMap = tr?.multiPV || state.localMultiPV || {};
+    const mpv1 = mpvMap[1] || pvObj || null;
+    const mpv2 = mpvMap[2] || null;
+    const varGap12 = (mpv1 && mpv2 && typeof mpv1.cpMover === "number" && typeof mpv2.cpMover === "number")
+        ? Math.max(0, mpv1.cpMover - mpv2.cpMover)
+        : null;
+    const pvLen = mpv1?.pv ? String(mpv1.pv).trim().split(/\s+/).filter(Boolean).length : 0;
+
+    // Variant-specific positional signals covering all supported Fairy variants
+    let posMult = 1.0;
+    let posTag = "";
+    if (b64) {
+        if (vKey === "kingofthehill") {
+            const wk = b64.indexOf("K"), bk = b64.indexOf("k");
+            const hillDist = (idx) => {
+                if (idx < 0) return 9;
+                const r = idx >> 3, c = idx & 7;
+                return Math.min(
+                    Math.max(Math.abs(r - 3), Math.abs(c - 3)),
+                    Math.max(Math.abs(r - 3), Math.abs(c - 4)),
+                    Math.max(Math.abs(r - 4), Math.abs(c - 3)),
+                    Math.max(Math.abs(r - 4), Math.abs(c - 4))
+                );
+            };
+            const dMin = Math.min(hillDist(wk), hillDist(bk));
+            if (dMin <= 1) { posMult = 1.18; posTag = "HILL-RACE"; }
+        } else if (vKey === "racingkings") {
+            const wk = b64.indexOf("K"), bk = b64.indexOf("k");
+            const wRank = wk >= 0 ? (8 - (wk >> 3)) : 1;
+            const bRank = bk >= 0 ? (8 - (bk >> 3)) : 1;
+            if (Math.max(wRank, bRank) >= 6) { posMult = 1.15; posTag = "KING-RACE"; }
+        } else if (vKey === "extinction") {
+            const counts = {};
+            for (const ch of b64) {
+                if (ch !== "." && ch.toLowerCase() !== "p") counts[ch] = (counts[ch] || 0) + 1;
+            }
+            if (Object.values(counts).some((c) => c === 1)) { posMult = 1.22; posTag = "EXTINCT"; }
+        } else if (vKey === "crazyhouse") {
+            const brIdx = fen.indexOf("[");
+            const pocketCnt = brIdx !== -1 ? fen.slice(brIdx + 1, fen.indexOf("]", brIdx)).length : 0;
+            if (pocketCnt >= 4) { posMult = 1.16; posTag = "POCKET"; }
+        } else if (vKey === "horde") {
+            let wPawns = 0;
+            for (const ch of b64) if (ch === "P") wPawns++;
+            if (wPawns <= 14) { posMult = 1.14; posTag = "END-HORDE"; }
+        } else if (vKey === "seirawan") {
+            const brIdx = fen.indexOf("[");
+            if (brIdx !== -1) { posMult = 1.10; posTag = "GATE"; }
+        }
+    }
+
+    let mult = vPaceMult * checkUrgency * posMult;
+    let tag = posTag || "VAR-PACE";
+    if ((vKey === "antichess" || vKey === "giveaway" || vKey === "losers") && isCapture) {
         mult *= 0.52;
         tag = "FORCE-CAP";
     } else if (isRecapture) {
@@ -2481,6 +2533,12 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
     } else if (isCapture && vKey === "atomic") {
         mult *= 0.82;
         tag = "BOOM";
+    } else if (varGap12 !== null && varGap12 <= 30 && pvLen >= 3) {
+        mult *= 1.18;
+        tag = "GAP-CLOSE";
+    } else if (varGap12 !== null && varGap12 >= 180) {
+        mult *= 0.76;
+        tag = "GAP-CLEAR";
     }
 
     const flips = tr?.flipCount || 0;

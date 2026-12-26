@@ -2184,19 +2184,22 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 .panel-col { display: flex; flex-direction: column; min-width: 0; }
 #panelTabs { display: none; }
 #enginePanel[data-layout="double"] #heroGrid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
     gap: 8px;
 }
 #enginePanel[data-layout="double"] #panelGrid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 12px;
-    align-items: start;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+#enginePanel[data-layout="double"] .panel-col {
+    width: 100%;
+    min-width: 0;
 }
 #enginePanel[data-layout="double"] .btn-stack {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    display: flex;
     gap: 8px;
 }
 #enginePanel[data-layout="tabs"] #panelTabs {
@@ -3167,6 +3170,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             </div>
                         </div>
                     </div>
+                    <div class="row" id="rowEngineDepth" style="display:${settings.autoSkill ? "none" : "flex"};" data-i18n-title="depth">
+                        <label data-i18n="searchDepth">Search Depth</label>
+                        <div class="slider-group">
+                            <input type="range" id="inpEngineDepth" min="1" max="25" step="1" value="${Math.min(25, Math.max(1, parseInt(settings.depth, 10) || 18))}">
+                            <span id="lblEngineDepth" style="width:24px; text-align:right; font-family:monospace;">${Math.min(25, Math.max(1, parseInt(settings.depth, 10) || 18))}</span>
+                        </div>
+                    </div>
                     <label class="switch-row" id="rowOpeningBook" data-i18n-title="openingBook">
                         <span data-i18n="openingBook">Opening Book (Varied)</span>
                         <input type="checkbox" id="chkOpeningBook" ${settings.openingBook ? "checked" : ""}>
@@ -3677,15 +3687,16 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     </div>
                 </div>
 
-                <div class="sect" id="sectSharedVisuals" data-card="mainVisuals" data-collapsed="${folded("mainVisuals") ? "true" : "false"}">
-                    <div class="sect-title sect-title-row is-collapsible" data-cardfold-hdr="mainVisuals" data-i18n-title="streamer">
-                        <span style="display:inline-flex; align-items:center; gap:5px; min-width:0;">${cardFoldBtn("mainVisuals")}<span data-i18n="streamerMode">Advanced Visuals</span></span>
-                        <label class="switch-row-lbl" for="chkStreamer" id="chkStreamerRow" style="flex:0 0 auto; width:auto; margin:0;">
+                <div class="sect" id="sectSharedVisuals">
+                    <div class="switch-row switch-row-foldable" id="chkStreamerRow" data-i18n-title="streamer">
+                        ${foldBtn("streamer", settings.streamerMode)}
+                        <label class="switch-row-lbl" for="chkStreamer">
+                            <span data-i18n="streamerMode">Advanced Visuals</span>
                             <input type="checkbox" id="chkStreamer" ${settings.streamerMode ? "checked" : ""}>
                             <span class="switch-pill"></span>
                         </label>
                     </div>
-                    <div id="rowStreamerOpts" style="display:${settings.streamerMode ? "flex" : "none"}; flex-direction:column; gap:5px; padding:7px 9px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                    <div id="rowStreamerOpts" style="display:${(settings.streamerMode && !folded("streamer")) ? "flex" : "none"}; flex-direction:column; gap:5px; padding:7px 9px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
                         <div class="row game-only-ctrl" id="rowStreamerStyle" data-i18n-title="streamerStyle">
                             <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="streamerStyle">Privacy Style</label>
                             <select id="selStreamerStyle" style="width:128px; font-size:11.5px;">
@@ -5668,6 +5679,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 lblFocusTol: shadow.getElementById("lblFocusTol"),
                 chkAutoSkill: shadow.getElementById("chkAutoSkill"),
                 rowAutoSkillOpts: shadow.getElementById("rowAutoSkillOpts"),
+                rowEngineDepth: shadow.getElementById("rowEngineDepth"),
+                inpEngineDepth: shadow.getElementById("inpEngineDepth"),
+                lblEngineDepth: shadow.getElementById("lblEngineDepth"),
                 chkAutoSkillFatigue: shadow.getElementById("chkAutoSkillFatigue"),
                 rowAutoSkillEndurance: shadow.getElementById("rowAutoSkillEndurance"),
                 inpAutoSkillEndurance: shadow.getElementById("inpAutoSkillEndurance"),
@@ -7448,6 +7462,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     const preset = settings.localPerfPreset || "standard";
                     const autoD = preset === "low" ? Math.min(15, m.maxDepth) : (preset === "high" ? m.maxDepth : Math.min(18, m.maxDepth));
                     saveSetting("depth", autoD);
+                    if (state.pendingDepth === 1) state.pendingDepth = null;
                 }
                 if (settings.localPerfPreset === "low" && m.hasHash) saveModelSetting("localHashMB", 16, newId);
                 syncLocalSettingsInputs();
@@ -10466,12 +10481,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (state.ui.chkStreamer) {
                 state.ui.chkStreamer.onchange = (e) => {
                     saveSetting("streamerMode", e.target.checked);
-                    if (e.target.checked && settings.collapsedSubpanels?.mainVisuals) {
-                        saveSetting("collapsedSubpanels", { ...(settings.collapsedSubpanels || {}), mainVisuals: false });
-                        shadow.querySelectorAll('[data-card="mainVisuals"]').forEach((c) => { c.dataset.collapsed = "false"; });
-                        shadow.querySelectorAll('.card-fold-btn[data-cardfold="mainVisuals"]').forEach((b) => b.setAttribute("aria-expanded", "true"));
-                    }
-                    if (state.ui.rowStreamerOpts) state.ui.rowStreamerOpts.style.display = e.target.checked ? "flex" : "none";
+                    if (state.ui.rowStreamerOpts) state.ui.rowStreamerOpts.style.display = (e.target.checked && !settings.collapsedSubpanels?.streamer) ? "flex" : "none";
                     applyStreamerMode();
                     applyCosmetics();
                     MouseMods.applyStyle();
@@ -10923,10 +10933,18 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 updateUI();
             };
 
+            if (state.ui.inpEngineDepth) {
+                state.ui.inpEngineDepth.addEventListener("input", (e) => {
+                    const v = Math.min(25, Math.max(1, parseInt(e.target.value, 10) || 18));
+                    saveSetting("depth", v);
+                    if (state.ui.lblEngineDepth) state.ui.lblEngineDepth.textContent = String(v);
+                });
+            }
             if (state.ui.chkAutoSkill) {
                 state.ui.chkAutoSkill.onchange = (e) => {
                     saveSetting("autoSkill", e.target.checked);
                     if (state.ui.rowAutoSkillOpts) state.ui.rowAutoSkillOpts.style.display = (e.target.checked && !settings.collapsedSubpanels?.autoSkill) ? "flex" : "none";
+                    if (state.ui.rowEngineDepth) state.ui.rowEngineDepth.style.display = e.target.checked ? "none" : "flex";
                     if (state.ui.lblAutoSkillLive) state.ui.lblAutoSkillLive.style.display = e.target.checked ? "inline" : "none";
                     if (e.target.checked) {
                         initGraderEngine();
@@ -12180,7 +12198,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 const k = btn.dataset?.cardfold;
                 if (k) btn.setAttribute("aria-expanded", isFolded(k) ? "false" : "true");
             });
-            if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = settings.streamerMode ? "flex" : "none";
+            if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none";
             if (g("rowHumanPreset")) g("rowHumanPreset").style.display = (settings.humanMode && !isFolded("human")) ? "flex" : "none";
             if (g("rowHumanTimeScale")) g("rowHumanTimeScale").style.display = (settings.humanMode && !isFolded("human")) ? "flex" : "none";
             if (g("rowScrambleOpts")) g("rowScrambleOpts").style.display = (settings.scrambleMode && !isFolded("scramble")) ? "flex" : "none";
@@ -12288,6 +12306,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (g("lblAutoSkillEndurance")) g("lblAutoSkillEndurance").textContent = `${Math.round(Number(settings.autoSkillEndurance ?? 50))}%`;
             if (g("rowAutoSkillEndurance")) g("rowAutoSkillEndurance").style.display = (settings.autoSkill && settings.autoSkillFatigue) ? "flex" : "none";
             if (g("rowAutoSkillOpts")) g("rowAutoSkillOpts").style.display = (settings.autoSkill && !isFolded("autoSkill")) ? "flex" : "none";
+            const curD = Math.min(25, Math.max(1, parseInt(settings.depth, 10) || 18));
+            if (g("rowEngineDepth")) g("rowEngineDepth").style.display = settings.autoSkill ? "none" : "flex";
+            setVal("inpEngineDepth", curD);
+            if (g("lblEngineDepth")) g("lblEngineDepth").textContent = String(curD);
             if (typeof state._renderAutoSkillSlider === "function") state._renderAutoSkillSlider(true);
             setChk("chkPV",        (!isPuzzlePage() && isFairyVariantContext(getActiveGame())) ? settings.varShowPVArrows : settings.showPVArrows);
             setChk("chkMultiBest", settings.showMultiBest);
@@ -12603,6 +12625,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 }
                 syncFoldBtn("autoSkill", Boolean(settings.autoSkill));
                 setDisp(state.ui.rowAutoSkillOpts, (settings.autoSkill && !isFolded("autoSkill")) ? "flex" : "none");
+                setDisp(state.ui.rowEngineDepth, settings.autoSkill ? "none" : "flex");
+                const curDepthUi = Math.min(25, Math.max(1, parseInt(settings.depth, 10) || 18));
+                if (state.ui.inpEngineDepth && state.ui.inpEngineDepth.value !== String(curDepthUi)) state.ui.inpEngineDepth.value = String(curDepthUi);
+                if (state.ui.lblEngineDepth && state.ui.lblEngineDepth.textContent !== String(curDepthUi)) state.ui.lblEngineDepth.textContent = String(curDepthUi);
                 if (state.ui.lblAutoSkillMode && settings.autoSkill) {
                     const drvKey = isMaiaLocal
                         ? "autoSkillDriveMaia"
@@ -12640,7 +12666,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setDisp(state.ui.rowGradeDisplay, settings.moveGrading ? "flex" : "none");
                 setDisp(state.ui.rowGradeEngine, settings.moveGrading ? "flex" : "none");
                 setDisp(state.ui.rowGradeVariants, settings.moveGrading ? "flex" : "none");
-                setDisp(state.ui.rowStreamerOpts, settings.streamerMode ? "flex" : "none");
+                syncFoldBtn("streamer", Boolean(settings.streamerMode));
+                setDisp(state.ui.rowStreamerOpts, (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none");
                 setDisp(state.ui.rowStreamerStyle, "flex");
                 syncFoldBtn("moveAudio", Boolean(settings.moveAudio));
                 setDisp(state.ui.rowMoveAudioOpts, (settings.moveAudio && !isFolded("moveAudio")) ? "flex" : "none");
@@ -12701,7 +12728,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setDis(state.ui.inpPzQueueMax, hQueuePz);
                 setDisp(state.ui.lblPzQueueHumanStatus, (mpPz && settings.autoQueue && hQueuePz) ? "block" : "none");
                 setDisp(state.ui.rowPzMoveKeybind, settings.pzAutoMove ? "none" : "flex");
-                setDisp(state.ui.rowStreamerOpts, settings.streamerMode ? "flex" : "none");
+                syncFoldBtn("streamer", Boolean(settings.streamerMode));
+                setDisp(state.ui.rowStreamerOpts, (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none");
                 setDisp(state.ui.rowStreamerStyle, "none");
                 syncFoldBtn("moveAudio", Boolean(settings.moveAudio));
                 setDisp(state.ui.rowMoveAudioOpts, (settings.moveAudio && !isFolded("moveAudio")) ? "flex" : "none");

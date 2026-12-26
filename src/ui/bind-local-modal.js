@@ -280,6 +280,7 @@ function bindLocalModal(shadow) {
             const preset = settings.localPerfPreset || "standard";
             const autoD = preset === "low" ? Math.min(15, m.maxDepth) : (preset === "high" ? m.maxDepth : Math.min(18, m.maxDepth));
             saveSetting("depth", autoD);
+            if (state.pendingDepth === 1) state.pendingDepth = null;
         }
         if (settings.localPerfPreset === "low" && m.hasHash) saveModelSetting("localHashMB", 16, newId);
         syncLocalSettingsInputs();
