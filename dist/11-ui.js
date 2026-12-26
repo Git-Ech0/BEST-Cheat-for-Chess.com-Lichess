@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.2.2 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v19.3.0 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -2194,13 +2194,34 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 #enginePanel[data-mode="puzzle"][data-layout] #sectPuzzleControls {
     display: flex !important;
 }
-#enginePanel[data-mode="variant"] .standard-only-ctrl,
+#enginePanel:not([data-mode="variant"]) .variant-only-ctrl {
+    display: none !important;
+}
+#enginePanel[data-mode="variant"][data-layout] .game-only-ctrl,
+#enginePanel[data-mode="variant"][data-layout] .standard-only-ctrl,
+#enginePanel[data-mode="variant"][data-layout] .puzzle-only-ctrl,
+#enginePanel[data-mode="variant"][data-layout] #panelTabs,
 #enginePanel[data-mode="variant"] ~ #tallyPanel,
 #enginePanel[data-mode="variant"][data-design="new"] #wsTopBar #gradeBanner,
 #enginePanel[data-mode="variant"][data-design="new"] #wsTopBar #explainerBar,
 #enginePanel[data-mode="variant"][data-design="new"] .ws-nav-btn[data-wstab="openings"],
+#enginePanel[data-mode="variant"][data-design="new"] .ws-nav-btn[data-wstab="play"],
 #enginePanel[data-mode="variant"][data-design="new"] .ws-nav-btn[data-wstab="grading"] {
     display: none !important;
+}
+#enginePanel[data-mode="variant"][data-layout] #sectVariantControls {
+    display: flex !important;
+    border-top: none !important;
+    padding-top: 0 !important;
+}
+#enginePanel[data-mode="variant"][data-layout] #panelGrid {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 8px !important;
+}
+#enginePanel[data-mode="variant"][data-layout] .col-engine,
+#enginePanel[data-mode="variant"][data-layout] .col-features {
+    display: flex !important;
 }
 
 /* === UNIFIED SIDEBAR WORKSPACE ("NEW" UI DESIGN) === */
@@ -3268,6 +3289,50 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         </div>
                     </div>
                     <div id="pzPaceDisplay" style="font-size:11px; color:#58a6ff; font-family:monospace; text-align:right;">${t("pzPaceReady")}</div>
+                </div>
+                <!-- Variant Panel Controls (shown exclusively on Fairy/Variant pages — completely isolated from standard settings) -->
+                <div class="sect variant-only-ctrl" id="sectVariantControls">
+                    <div class="sect-title">Variant Controls</div>
+                    <div class="toggle-list">
+                        <label class="switch-row">
+                            <span>Auto-Run</span>
+                            <input type="checkbox" id="chkVarRun" ${settings.varAutoRun !== false ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <label class="switch-row">
+                            <span>Auto-Move</span>
+                            <input type="checkbox" id="chkVarMove" ${settings.varAutoMove ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <div class="row" id="rowVarMoveKeybind" style="display:${settings.varAutoMove ? "none" : "flex"};">
+                            <label>Manual Move Key</label>
+                            <button type="button" id="btnVarMoveKeybind" style="width:90px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${escapeHtml(settings.varMoveKeybind || "None")}</button>
+                        </div>
+                        <div class="row" id="rowVarDelayWindow">
+                            <label>Delay Window (s)</label>
+                            <div style="display:flex; align-items:center; gap:5px;">
+                                <input type="number" id="inpVarMin" style="width:52px;" min="0" max="180" step="0.1" value="${settings.varMinDelay ?? 0}">
+                                <span style="color:var(--bot-t-sec); font-size:10.5px;">–</span>
+                                <input type="number" id="inpVarMax" style="width:52px;" min="0" max="180" step="0.1" value="${settings.varMaxDelay ?? 0}">
+                            </div>
+                        </div>
+                        <label class="switch-row">
+                            <span>Eval Bar</span>
+                            <input type="checkbox" id="chkVarEvalBar" ${settings.varShowEvalBar !== false ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <label class="switch-row">
+                            <span>PV Arrows</span>
+                            <input type="checkbox" id="chkVarPV" ${settings.varShowPVArrows ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <div class="row" style="margin-top:2px;">
+                            <label style="color:var(--bot-t-sec); font-size:11px;">Engine</label>
+                            <button type="button" id="btnVarOpenModels" style="height:26px; padding:0 10px; background:rgba(88,166,255,0.14); color:#58a6ff; border:1px solid rgba(88,166,255,0.35); border-radius:6px; font-size:11px; font-weight:600; cursor:pointer;">Fairy-Stockfish Setup</button>
+                        </div>
+                    </div>
+                    <div id="varDelayDisplay" style="font-size:11px; color:#58a6ff; font-family:monospace; text-align:right;">${t("delayInstant")}</div>
+                    <div style="font-size:10px; color:var(--bot-t-sec); line-height:1.35; margin-top:2px;">Isolated from regular game settings. Chess.com blocks threaded WASM (COOP/COEP), so single-threaded Fairy-Stockfish (.js + .wasm) must be loaded via Load File or Shared Folder URL.</div>
                 </div>
                 <!-- Automation & Timing -->
                 <div class="sect game-only-ctrl" id="sectGameFeatures">
@@ -5624,6 +5689,18 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 btnReset: shadow.getElementById("btnReset"),
                 wrapGameEngineExtras: shadow.getElementById("wrapGameEngineExtras"),
                 sectPuzzleControls: shadow.getElementById("sectPuzzleControls"),
+                sectVariantControls: shadow.getElementById("sectVariantControls"),
+                chkVarRun: shadow.getElementById("chkVarRun"),
+                chkVarMove: shadow.getElementById("chkVarMove"),
+                rowVarMoveKeybind: shadow.getElementById("rowVarMoveKeybind"),
+                btnVarMoveKeybind: shadow.getElementById("btnVarMoveKeybind"),
+                rowVarDelayWindow: shadow.getElementById("rowVarDelayWindow"),
+                inpVarMin: shadow.getElementById("inpVarMin"),
+                inpVarMax: shadow.getElementById("inpVarMax"),
+                chkVarEvalBar: shadow.getElementById("chkVarEvalBar"),
+                chkVarPV: shadow.getElementById("chkVarPV"),
+                btnVarOpenModels: shadow.getElementById("btnVarOpenModels"),
+                varDelayDisplay: shadow.getElementById("varDelayDisplay"),
                 sectGameFeatures: shadow.getElementById("sectGameFeatures"),
                 chkPzMove: shadow.getElementById("chkPzMove"),
                 segPzSpeed: shadow.getElementById("segPzSpeed"),
@@ -7222,7 +7299,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state._cacheSaveWarning = "";
                 state._rtCacheSaveWarning = "";
                 const m = getEngineById(newId);
-                if (!m.isFairy) saveSetting("localModelId", newId);
+                if (m.isFairy) saveSetting("varModelId", newId);
+                else saveSetting("localModelId", newId);
                 loadModelSettings(newId);
                 if (m.format !== "onnx") {
                     const preset = settings.localPerfPreset || "standard";
@@ -11009,6 +11087,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 const lbl = (!settings[key] || settings[key] === "None") ? t("none") : settings[key];
                 if (key === "moveKeybind" && state.ui.btnMoveKeybind) state.ui.btnMoveKeybind.innerText = lbl;
                 if (key === "pzMoveKeybind" && state.ui.btnPzMoveKeybind) state.ui.btnPzMoveKeybind.innerText = lbl;
+                if (key === "varMoveKeybind" && state.ui.btnVarMoveKeybind) state.ui.btnVarMoveKeybind.innerText = lbl;
                 if (key === "uiKeybind") {
                     if (state.ui.btnUiKeybind) state.ui.btnUiKeybind.innerText = lbl;
                 }
@@ -11044,7 +11123,65 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             state._bindKeyButton = bindKeyButton;
             bindKeyButton(state.ui.btnMoveKeybind, "moveKeybind");
             bindKeyButton(state.ui.btnPzMoveKeybind, "pzMoveKeybind");
+            bindKeyButton(state.ui.btnVarMoveKeybind, "varMoveKeybind");
             bindKeyButton(state.ui.btnUiKeybind, "uiKeybind");
+            bind(state.ui.chkVarRun, "varAutoRun", "chk");
+            if (state.ui.chkVarMove) {
+                bind(state.ui.chkVarMove, "varAutoMove", "chk");
+                state.ui.chkVarMove.addEventListener("change", (e) => {
+                    if (state.ui.rowVarMoveKeybind) state.ui.rowVarMoveKeybind.style.display = e.target.checked ? "none" : "flex";
+                    if (e.target.checked) triggerAutoMove();
+                    updateUI();
+                });
+            }
+            bind(state.ui.chkVarEvalBar, "varShowEvalBar", "chk");
+            bind(state.ui.chkVarPV, "varShowPVArrows", "chk");
+            if (state.ui.chkVarPV) {
+                state.ui.chkVarPV.addEventListener("change", (e) => {
+                    if (!e.target.checked) PV.clear();
+                    else if (state.currentPV?.length) PV.update(state.currentPV);
+                });
+            }
+            if (state.ui.btnVarOpenModels) {
+                state.ui.btnVarOpenModels.onclick = () => {
+                    openModalOv(state.ui.localModalOv);
+                    updateLocalSettingsUI({ forceInspect: true });
+                };
+            }
+            const syncVarDelayInputs = () => {
+                if (state.ui.inpVarMin) state.ui.inpVarMin.value = settings.varMinDelay ?? 0;
+                if (state.ui.inpVarMax) state.ui.inpVarMax.value = settings.varMaxDelay ?? 0;
+                updateCalculatedDelay();
+            };
+            if (state.ui.inpVarMin) {
+                state.ui.inpVarMin.addEventListener("input", () => {
+                    const raw = parseFloat(state.ui.inpVarMin.value);
+                    if (!Number.isNaN(raw)) {
+                        saveSetting("varMinDelay", Math.min(180, Math.max(0, raw)));
+                        updateCalculatedDelay();
+                    }
+                });
+                state.ui.inpVarMin.addEventListener("change", () => {
+                    const minV = Math.min(180, Math.max(0, parseFloat(state.ui.inpVarMin.value) || 0));
+                    saveSetting("varMinDelay", minV);
+                    if (minV > (parseFloat(settings.varMaxDelay) || 0)) saveSetting("varMaxDelay", minV);
+                    syncVarDelayInputs();
+                });
+            }
+            if (state.ui.inpVarMax) {
+                state.ui.inpVarMax.addEventListener("input", () => {
+                    const raw = parseFloat(state.ui.inpVarMax.value);
+                    if (!Number.isNaN(raw)) {
+                        saveSetting("varMaxDelay", Math.min(180, Math.max(0, raw)));
+                        updateCalculatedDelay();
+                    }
+                });
+                state.ui.inpVarMax.addEventListener("change", () => {
+                    const maxV = Math.min(180, Math.max(0, parseFloat(state.ui.inpVarMax.value) || 0));
+                    saveSetting("varMaxDelay", Math.max(parseFloat(settings.varMinDelay) || 0, maxV));
+                    syncVarDelayInputs();
+                });
+            }
 
             let pendingHideKey = "";
             const setHideConfirmStatus = (msg, col = "var(--bot-t-sec)") => {
@@ -11335,6 +11472,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (pEngine) {
                     saveAndMove(getEl(".col-engine > .sect"), pEngine);
                     saveAndMove(getEl("#sectPuzzleControls"), pEngine);
+                    saveAndMove(getEl("#sectVariantControls"), pEngine);
                     saveAndMove(getEl("#panelInner > .btn-stack"), pEngine);
                 }
 
@@ -11935,6 +12073,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (g("rowDelayWindow")) g("rowDelayWindow").style.display = !settings.humanMode ? "flex" : "none";
             setVal("inpMin",       settings.minDelay);
             setVal("inpMax",       settings.maxDelay);
+            setChk("chkVarRun",    settings.varAutoRun !== false);
+            setChk("chkVarMove",   settings.varAutoMove);
+            setChk("chkVarEvalBar", settings.varShowEvalBar !== false);
+            setChk("chkVarPV",     settings.varShowPVArrows);
+            setVal("inpVarMin",    settings.varMinDelay ?? 0);
+            setVal("inpVarMax",    settings.varMaxDelay ?? 0);
+            if (g("rowVarMoveKeybind")) g("rowVarMoveKeybind").style.display = settings.varAutoMove ? "none" : "flex";
+            if (g("btnVarMoveKeybind")) g("btnVarMoveKeybind").textContent = (!settings.varMoveKeybind || settings.varMoveKeybind === "None") ? t("none") : settings.varMoveKeybind;
             setChk("chkPzMove",    settings.pzAutoMove);
             setChk("chkPzBarelyBeat", settings.pzBarelyBeat);
             setChk("chkPzStopRating", settings.pzStopRatingEnabled);
@@ -12077,7 +12223,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setDisp(state.ui.rowFakeName, isPz ? "none" : "flex");
             setDisp(state.ui.rowFakeCountry, isPz ? "none" : "flex");
             const isMaiaLocal = (settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx");
-            if (!isPz) {
+            if (!isPz && !isFairyVar) {
                 const humanActive = isHumanModeActive();
                 setDisp(state.ui.rowAutoFallback, settings.engineMode !== "local" ? "flex" : "none");
                 syncFoldBtn("autoMove", Boolean(settings.autoMove));
@@ -12234,6 +12380,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setDis(state.ui.inpQueueMin, hQueue);
                 setDis(state.ui.inpQueueMax, hQueue);
                 setDisp(state.ui.lblQueueHumanStatus, (mpMode && settings.autoQueue && hQueue) ? "block" : "none");
+            } else if (isFairyVar) {
+                setDisp(state.ui.rowVarMoveKeybind, settings.varAutoMove ? "none" : "flex");
+                if (state.ui.varDelayDisplay) {
+                    const minV = Math.max(0, parseFloat(settings.varMinDelay) || 0);
+                    const maxV = Math.max(minV, parseFloat(settings.varMaxDelay) || 0);
+                    const vTxt = (minV === 0 && maxV === 0) ? t("delayInstant") : `${t("nextDelayLbl")} ${state.calculatedDelay || "0.0"}s`;
+                    if (state.ui.varDelayDisplay.textContent !== vTxt) state.ui.varDelayDisplay.textContent = vTxt;
+                }
             } else {
                 const mpPz = isMultiplayerPuzzlePage();
                 const hQueuePz = Boolean(settings.autoQueueHumanDelay);

@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.2.2 — 01-core.js
+// BEST Cheat for Chess.com & Lichess v19.3.0 — 01-core.js
 // Core Runtime, Engine Registry, State, Settings & Storage
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -776,6 +776,15 @@
             themePrimary: "#2ea043",
             menuOpacity: 0.96,
             menuPosition: "top-right",
+            varAutoRun: true,
+            varAutoMove: false,
+            varAutoHover: true,
+            varMinDelay: 0,
+            varMaxDelay: 0,
+            varMoveKeybind: "None",
+            varShowEvalBar: true,
+            varShowPVArrows: false,
+            varModelId: "fairy_st",
             localModelId: "sf19_lite",
             localPerfPreset: "standard",
             localHashMB: 64,
@@ -1110,15 +1119,23 @@
             return /^\/(play|game|live|challenge|variants)(\/|$)/.test(p) || Boolean(document.querySelector("chess-board, wc-chess-board, [data-board-layers].TheBoard-layers, .TheBoard-layers"));
         }
 
-        function getActiveDepth() { return isPuzzlePage() ? Math.max(18, parseInt(settings.pzDepth, 10) || 18) : settings.depth; }
-        function isAutoRunOn() { return isPuzzlePage() ? true : Boolean(settings.autoRun); }
-        function isAutoMoveOn() { return isPuzzlePage() ? Boolean(settings.pzAutoMove) : Boolean(settings.autoMove); }
-        function isSimMouseOn() { return !isPuzzlePage() && isAutoMoveOn() && Boolean(settings.simulateMouse); }
+        function getActiveDepth() { return isPuzzlePage() ? Math.max(18, parseInt(settings.pzDepth, 10) || 18) : (isFairyVariantContext() ? 18 : settings.depth); }
+        function isAutoRunOn() { return isPuzzlePage() ? true : (isFairyVariantContext() ? Boolean(settings.varAutoRun) : Boolean(settings.autoRun)); }
+        function isAutoMoveOn() { return isPuzzlePage() ? Boolean(settings.pzAutoMove) : (isFairyVariantContext() ? Boolean(settings.varAutoMove) : Boolean(settings.autoMove)); }
+        function isSimMouseOn() { return !isPuzzlePage() && !isFairyVariantContext() && isAutoMoveOn() && Boolean(settings.simulateMouse); }
         function shouldLeadSimMouse() { return isSimMouseOn() && !isMobileDevice() && !document.hidden; }
-        function isHumanModeActive() { return !isPuzzlePage() && Boolean(settings.humanMode); }
+        function isHumanModeActive() { return !isPuzzlePage() && !isFairyVariantContext() && Boolean(settings.humanMode); }
         function isSilentOn() { return Boolean(settings.streamerMode && settings.streamerHideOverlays); }
-        function isEvalBarOn() { return isPuzzlePage() ? false : Boolean(settings.showEvalBar); }
-        function getMoveKeybind() { return isPuzzlePage() ? (settings.pzMoveKeybind || "None") : (settings.moveKeybind || "None"); }
+        function isEvalBarOn() { return isPuzzlePage() ? false : (isFairyVariantContext() ? Boolean(settings.varShowEvalBar) : Boolean(settings.showEvalBar)); }
+        function isPvArrowsOn() { return isFairyVariantContext() ? Boolean(settings.varShowPVArrows) : Boolean(settings.showPVArrows); }
+        function getMoveKeybind() { return isPuzzlePage() ? (settings.pzMoveKeybind || "None") : (isFairyVariantContext() ? (settings.varMoveKeybind || "None") : (settings.moveKeybind || "None")); }
+        function getActiveDelayWindow() {
+            const rawMin = isFairyVariantContext() ? settings.varMinDelay : settings.minDelay;
+            const rawMax = isFairyVariantContext() ? settings.varMaxDelay : settings.maxDelay;
+            const minSec = Math.min(180, Math.max(0, parseFloat(rawMin) || 0));
+            const maxSec = Math.min(180, Math.max(minSec, parseFloat(rawMax) || 0));
+            return { minSec, maxSec };
+        }
 
         function unwrapBoardEl(el) {
             if (!el) return null;
@@ -1360,7 +1377,9 @@
             isHumanModeActive,
             isSilentOn,
             isEvalBarOn,
+            isPvArrowsOn,
             getMoveKeybind,
+            getActiveDelayWindow,
             unwrapBoardEl,
             isVisibleDomEl,
             getActiveGame,
@@ -1396,6 +1415,7 @@
         };
         function normalizeSettingValue(key, val) {
             if (key === "localModelId") return VALID_MODEL_IDS.has(val) ? val : DEFAULT_SETTINGS.localModelId;
+            if (key === "varModelId") return (VALID_MODEL_IDS.has(val) && getEngineById(val).isFairy) ? val : DEFAULT_SETTINGS.varModelId;
             if (key === "language") return VALID_LANGUAGES.has(val) ? val : DEFAULT_SETTINGS.language;
             if (key === "panelLayout") return VALID_LAYOUTS.has(val) ? val : DEFAULT_SETTINGS.panelLayout;
             if (key === "uiDesign") return VALID_UI_DESIGNS.has(val) ? val : DEFAULT_SETTINGS.uiDesign;
@@ -1674,6 +1694,8 @@
             autoRematchDeclineChance: [0, 100],
             minDelay: [0, 180],
             maxDelay: [0, 180],
+            varMinDelay: [0, 180],
+            varMaxDelay: [0, 180],
             focusAttack: [0, 100],
             focusSafety: [0, 100],
             focusSimplify: [0, 100],
@@ -1964,7 +1986,8 @@
                     { id: "auto_move", label: "Auto-Move, Mouse & Premove", keys: ["autoMove", "moveKeybind", "simulateMouse", "simThinkMarkings", "simCuriosity", "autoPremove", "premoveScrambleOnly", "autoHover", "minDelay", "maxDelay"] },
                     { id: "auto_human", label: "Human Timing & Scramble", keys: ["humanMode", "humanPreset", "humanTimingMode", "humanTimeScale", "scrambleMode", "scrambleThresholdSec", "scrambleMinDelay", "scrambleMaxDelay", "scramblePremoveMode"] },
                     { id: "auto_queue", label: "Auto-Queue, Rematch & Match", keys: ["autoQueue", "autoQueueHumanDelay", "autoQueueDelay", "autoQueueMinDelay", "autoQueueMaxDelay", "autoQueueMaxGames", "autoRematch", "autoRematchMode", "autoRematchDelay", "autoRematchDeclineChance", "autoAbortLowGames", "autoAbortMinGames", "autoDrawEnabled"] },
-                    { id: "auto_puzzles", label: "Puzzles", keys: ["pzDepth", "pzAutoMove", "pzMoveKeybind", "pzSpeed", "pzBarelyBeat", "pzStopRatingEnabled", "pzStopRating"] }
+                    { id: "auto_puzzles", label: "Puzzles", keys: ["pzDepth", "pzAutoMove", "pzMoveKeybind", "pzSpeed", "pzBarelyBeat", "pzStopRatingEnabled", "pzStopRating"] },
+                    { id: "auto_variants", label: "Variants (Isolated)", keys: ["varAutoRun", "varAutoMove", "varAutoHover", "varMinDelay", "varMaxDelay", "varMoveKeybind", "varShowEvalBar", "varShowPVArrows", "varModelId"] }
                 ]
             },
             {

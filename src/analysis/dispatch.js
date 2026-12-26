@@ -1,6 +1,6 @@
 const { LOCAL_ENGINES, getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
-const { sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, getActiveDepth, isAutoMoveOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, isVisibleDomEl, getActiveGame, isBoardFlipped, detectActiveVariant, isFairyVariantContext, isWasmThreadsSupported, isWasmSimdSupported } = require("../core/config.js");
+const { sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, getActiveDepth, isAutoMoveOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, isEvalBarOn, isPvArrowsOn, getActiveDelayWindow, isVisibleDomEl, getActiveGame, isBoardFlipped, detectActiveVariant, isFairyVariantContext, isWasmThreadsSupported, isWasmSimdSupported } = require("../core/config.js");
 const { _lichessSolStore } = require("../hooks/lichess-puzzles.js");
 const { getRawBoardFEN, sanitizeFEN } = require("../chess/board-fen.js");
 const { getClockTimesMs } = require("./clocks.js");
@@ -48,6 +48,7 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
         state.currentCloudRequest = null;
     }
     const isPz = isPuzzlePage();
+    const isVarCtx = !isPz && isFairyVariantContext(getActiveGame());
     if (isPz) depth = getActiveDepth();
     let finalFEN = fenOverride || sanitizeFEN(getRawBoardFEN());
     if (!finalFEN) return;
@@ -66,19 +67,18 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
         state._chosenDelayMs = 0;
         state.moveTargetTime = performance.now();
         state.calculatedDelay = "0.00";
-    } else if (settings.humanMode) {
+    } else if (!isVarCtx && settings.humanMode) {
         // Keep moveTargetTime infinite and display "..." until applyHumanTiming computes the real delay
         // so the HUD never flashes 0.00s and auto-move cannot fire prematurely on retry/edge paths.
         state._chosenDelayMs = 0;
         state.moveTargetTime = Infinity;
         state.calculatedDelay = "...";
     } else {
-        const minSec = Math.min(180, Math.max(0, parseFloat(settings.minDelay) || 0));
-        const maxSec = Math.min(180, Math.max(minSec, parseFloat(settings.maxDelay) || 0));
+        const { minSec, maxSec } = getActiveDelayWindow();
         const minMs = minSec * 1000;
         const maxMs = maxSec * 1000;
         let delay = Math.random() * (maxMs - minMs) + minMs;
-        if (settings.scrambleMode) {
+        if (!isVarCtx && settings.scrambleMode) {
             const clksNow = getClockTimesMs(getActiveGame(), finalFEN);
             const sideNow = (finalFEN.split(" ")[1] || "w");
             const myMsNow = clksNow ? (sideNow === "w" ? clksNow.wMs : clksNow.bMs) : null;
@@ -439,20 +439,21 @@ function formatLiveResult(scoreTxt, statusData, durHtml, pvStr) {
 }
 
 function updateCalculatedDelay() {
-    const min = Math.max(0, parseFloat(settings.minDelay) || 0);
-    const max = Math.max(min, parseFloat(settings.maxDelay) || 0);
+    const { minSec: min, maxSec: max } = getActiveDelayWindow();
+    const tgtEl = isFairyVariantContext() ? state.ui.varDelayDisplay : state.ui.delayDisplay;
     if (min === 0 && max === 0) {
         state.calculatedDelay = "0.0";
-        if (state.ui.delayDisplay) state.ui.delayDisplay.textContent = t("delayInstant");
+        if (tgtEl) tgtEl.textContent = t("delayInstant");
     } else {
         const d = (Math.random() * (max - min) + min).toFixed(2);
         state.calculatedDelay = d;
-        if (state.ui.delayDisplay) state.ui.delayDisplay.textContent = `${t("nextDelayLbl")} ${d}s`;
+        if (tgtEl) tgtEl.textContent = `${t("nextDelayLbl")} ${d}s`;
     }
 }
 
 function processBestMove(bestMove, evalScore, mate, continuationArr, winChance, duration, depth = null, isFinal = false) {
     const isPz = isPuzzlePage();
+    const isVarCtx = !isPz && isFairyVariantContext(getActiveGame());
     sfDbg("BESTMOVE", {
         bestMove,
         isFinal,
@@ -479,9 +480,9 @@ function processBestMove(bestMove, evalScore, mate, continuationArr, winChance, 
     if (!isSilentOn()) {
         if (isFinal || !state.isThinking) Visuals.add(bestMove, 'bestmove');
         else Visuals.add(bestMove, 'analysis');
-        if (settings.showPVArrows) PV.update(state.currentPV);
+        if (isPvArrowsOn()) PV.update(state.currentPV);
         else PV.clear();
-        if (!isPz && settings.showMultiBest && state.lastCandidates?.length) MultiBest.update(state.lastCandidates, state.lastSentFEN);
+        if (!isPz && !isVarCtx && settings.showMultiBest && state.lastCandidates?.length) MultiBest.update(state.lastCandidates, state.lastSentFEN);
         else MultiBest.clear();
     }
     const evalNum = (evalScore !== null && evalScore !== undefined) ? parseFloat(evalScore) : null;
@@ -521,8 +522,8 @@ function processBestMove(bestMove, evalScore, mate, continuationArr, winChance, 
     state.lastMoveResult = formatMoveResult(activeTitle, wcHtml, bestMove || "--");
     state.lastLiveResult = formatLiveResult(scoreTxt, statusData, durHtml, pvStr);
 
-    const humanTimingActive = !isPz && Boolean(settings.humanMode);
-    if (!isPz && !isHumanModeActive() && state.lastSentFEN) {
+    const humanTimingActive = !isPz && !isVarCtx && Boolean(settings.humanMode);
+    if (!isPz && !isVarCtx && !isHumanModeActive() && state.lastSentFEN) {
         state._lastPlayedAnalyzedFen = state.lastSentFEN;
         state._lastPlayedAnalyzedMove = bestMove;
         if (Array.isArray(continuationArr) && continuationArr.length >= 2 && continuationArr[0]?.slice(0, 4) === bestMove?.slice(0, 4)) {
@@ -535,7 +536,7 @@ function processBestMove(bestMove, evalScore, mate, continuationArr, winChance, 
         state.calculatedDelay = (Math.max(0, state.moveTargetTime - performance.now()) / 1000).toFixed(2);
     } else if (!humanTimingActive) {
         let effDelayMs = state._chosenDelayMs || 0;
-        if (state.searchTrace?.isScramble) {
+        if (!isVarCtx && state.searchTrace?.isScramble) {
             const scrCfg = getScrambleConfig();
             if (settings.scramblePremoveMode === "fullsend" || scrCfg.maxMs <= 0) {
                 effDelayMs = 0;
@@ -554,7 +555,7 @@ function processBestMove(bestMove, evalScore, mate, continuationArr, winChance, 
         if (state.calculatedDelay === "...") state.calculatedDelay = (fbMs / 1000).toFixed(2);
     }
 
-    if (!isPz && settings.moveGrading) {
+    if (!isPz && !isVarCtx && settings.moveGrading) {
         const mLocal = settings.engineMode === "local" ? getEngineById(settings.localModelId || "sf19_lite") : null;
         const fullStrength = (!mLocal || mLocal.format !== "onnx") &&
             !settings.autoSkill && !settings.searchMoves.trim() &&
@@ -580,7 +581,7 @@ function processBestMove(bestMove, evalScore, mate, continuationArr, winChance, 
         pumpGraderQueue();
     }
     if (isFinal && !isPuzzlePage() && typeof SoundMods !== "undefined") SoundMods.play("ready");
-    if (isFinal && bestMove && settings.moveAudio && typeof MoveAudio !== "undefined") {
+    if (isFinal && !isVarCtx && bestMove && settings.moveAudio && typeof MoveAudio !== "undefined") {
         MoveAudio.speakBest(bestMove, state.lastSentFEN);
     }
     if (isAutoMoveOn()) {

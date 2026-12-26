@@ -18,16 +18,19 @@ const updateUI = (...args) => require("../ui/update-ui.js").updateUI(...args);
 const { t } = require("../i18n/index.js");
 
 // --- LOCAL ENGINE LOADER ---
-function resolveContextModelId(rawId = getEffectiveLocalModelId()) {
-    const m = getEngineById(rawId);
+function resolveContextModelId(rawId = null) {
     if (isFairyVariantContext(getActiveGame())) {
-        if (!m.isFairy || (m.requiresIsolation && !(isWasmThreadsSupported() && isWasmSimdSupported()))) {
+        const prefVarId = rawId || settings.varModelId || "fairy_st";
+        const vm = getEngineById(prefVarId);
+        if (!vm.isFairy || (vm.requiresIsolation && !(isWasmThreadsSupported() && isWasmSimdSupported()))) {
             return (isWasmThreadsSupported() && isWasmSimdSupported()) ? "fairy_mt" : "fairy_st";
         }
-        return m.id;
+        return vm.id;
     }
+    const baseId = rawId || getEffectiveLocalModelId();
+    const m = getEngineById(baseId);
     if (m.isFairy) return state._wasmBlockedByCsp ? "sf19_asm" : "sf19_lite";
-    return rawId;
+    return baseId;
 }
 
 function loadLocalEngine(forceLoad = false) {

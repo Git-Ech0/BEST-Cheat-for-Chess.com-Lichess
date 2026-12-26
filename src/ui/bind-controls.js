@@ -1111,6 +1111,7 @@ function bindMainControls(shadow) {
         const lbl = (!settings[key] || settings[key] === "None") ? t("none") : settings[key];
         if (key === "moveKeybind" && state.ui.btnMoveKeybind) state.ui.btnMoveKeybind.innerText = lbl;
         if (key === "pzMoveKeybind" && state.ui.btnPzMoveKeybind) state.ui.btnPzMoveKeybind.innerText = lbl;
+        if (key === "varMoveKeybind" && state.ui.btnVarMoveKeybind) state.ui.btnVarMoveKeybind.innerText = lbl;
         if (key === "uiKeybind") {
             if (state.ui.btnUiKeybind) state.ui.btnUiKeybind.innerText = lbl;
         }
@@ -1146,7 +1147,65 @@ function bindMainControls(shadow) {
     state._bindKeyButton = bindKeyButton;
     bindKeyButton(state.ui.btnMoveKeybind, "moveKeybind");
     bindKeyButton(state.ui.btnPzMoveKeybind, "pzMoveKeybind");
+    bindKeyButton(state.ui.btnVarMoveKeybind, "varMoveKeybind");
     bindKeyButton(state.ui.btnUiKeybind, "uiKeybind");
+    bind(state.ui.chkVarRun, "varAutoRun", "chk");
+    if (state.ui.chkVarMove) {
+        bind(state.ui.chkVarMove, "varAutoMove", "chk");
+        state.ui.chkVarMove.addEventListener("change", (e) => {
+            if (state.ui.rowVarMoveKeybind) state.ui.rowVarMoveKeybind.style.display = e.target.checked ? "none" : "flex";
+            if (e.target.checked) triggerAutoMove();
+            updateUI();
+        });
+    }
+    bind(state.ui.chkVarEvalBar, "varShowEvalBar", "chk");
+    bind(state.ui.chkVarPV, "varShowPVArrows", "chk");
+    if (state.ui.chkVarPV) {
+        state.ui.chkVarPV.addEventListener("change", (e) => {
+            if (!e.target.checked) PV.clear();
+            else if (state.currentPV?.length) PV.update(state.currentPV);
+        });
+    }
+    if (state.ui.btnVarOpenModels) {
+        state.ui.btnVarOpenModels.onclick = () => {
+            openModalOv(state.ui.localModalOv);
+            updateLocalSettingsUI({ forceInspect: true });
+        };
+    }
+    const syncVarDelayInputs = () => {
+        if (state.ui.inpVarMin) state.ui.inpVarMin.value = settings.varMinDelay ?? 0;
+        if (state.ui.inpVarMax) state.ui.inpVarMax.value = settings.varMaxDelay ?? 0;
+        updateCalculatedDelay();
+    };
+    if (state.ui.inpVarMin) {
+        state.ui.inpVarMin.addEventListener("input", () => {
+            const raw = parseFloat(state.ui.inpVarMin.value);
+            if (!Number.isNaN(raw)) {
+                saveSetting("varMinDelay", Math.min(180, Math.max(0, raw)));
+                updateCalculatedDelay();
+            }
+        });
+        state.ui.inpVarMin.addEventListener("change", () => {
+            const minV = Math.min(180, Math.max(0, parseFloat(state.ui.inpVarMin.value) || 0));
+            saveSetting("varMinDelay", minV);
+            if (minV > (parseFloat(settings.varMaxDelay) || 0)) saveSetting("varMaxDelay", minV);
+            syncVarDelayInputs();
+        });
+    }
+    if (state.ui.inpVarMax) {
+        state.ui.inpVarMax.addEventListener("input", () => {
+            const raw = parseFloat(state.ui.inpVarMax.value);
+            if (!Number.isNaN(raw)) {
+                saveSetting("varMaxDelay", Math.min(180, Math.max(0, raw)));
+                updateCalculatedDelay();
+            }
+        });
+        state.ui.inpVarMax.addEventListener("change", () => {
+            const maxV = Math.min(180, Math.max(0, parseFloat(state.ui.inpVarMax.value) || 0));
+            saveSetting("varMaxDelay", Math.max(parseFloat(settings.varMinDelay) || 0, maxV));
+            syncVarDelayInputs();
+        });
+    }
 
     let pendingHideKey = "";
     const setHideConfirmStatus = (msg, col = "var(--bot-t-sec)") => {

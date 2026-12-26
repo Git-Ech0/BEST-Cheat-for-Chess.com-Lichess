@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.2.2 — 07-visuals.js
+// BEST Cheat for Chess.com & Lichess v19.3.0 — 07-visuals.js
 // Visual Overlays, Simulated Cursor, Tactical Pins, Ghost Board, PV & Eval Bar
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -4192,7 +4192,7 @@
     // --- module: visuals/ghost-board.js ---
     __BC.define("visuals/ghost-board.js", function (module, exports, require) {
         const { state, settings } = require("core/state.js");
-        const { CONFIG, isPuzzlePage, isSilentOn, isBoardFlipped } = require("core/config.js");
+        const { CONFIG, isPuzzlePage, isSilentOn, isBoardFlipped, isFairyVariantContext } = require("core/config.js");
         const { getRawBoardFEN, sanitizeFEN, fenToBoard64 } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
         const { isOverlayHidden } = require("features/cosmetics-streamer.js");
@@ -4220,7 +4220,7 @@
                 const onMove = (ev) => {
                     if (!ev.isTrusted || ev._sfSim) return;
                     this._lastClientPt = { x: ev.clientX, y: ev.clientY };
-                    if (!settings.showGhostBoard || isSilentOn() || isOverlayHidden("ghost") || isPuzzlePage()) {
+                    if (!settings.showGhostBoard || isSilentOn() || isOverlayHidden("ghost") || isPuzzlePage() || isFairyVariantContext()) {
                         if (this._activeArrow) this.clear();
                         return;
                     }

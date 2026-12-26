@@ -114,6 +114,7 @@ function initWorkspaceLayout(shadow) {
         if (pEngine) {
             saveAndMove(getEl(".col-engine > .sect"), pEngine);
             saveAndMove(getEl("#sectPuzzleControls"), pEngine);
+            saveAndMove(getEl("#sectVariantControls"), pEngine);
             saveAndMove(getEl("#panelInner > .btn-stack"), pEngine);
         }
 

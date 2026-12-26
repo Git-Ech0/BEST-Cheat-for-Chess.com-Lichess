@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.2.2 — 08-engines.js
+// BEST Cheat for Chess.com & Lichess v19.3.0 — 08-engines.js
 // WASM/ASM Engine Core, IndexedDB Downloader, Maia-3 ONNX Runtime & SF19 Grader
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -3207,7 +3207,7 @@
     __BC.define("engines/grader.js", function (module, exports, require) {
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { isCgSite, getNormalizedPath, isSafariOrWebKit, isIosDevice, isMobileDevice, isPuzzlePage, isSilentOn, getActiveGame, detectActiveVariant } = require("core/config.js");
+        const { isCgSite, getNormalizedPath, isSafariOrWebKit, isIosDevice, isMobileDevice, isPuzzlePage, isSilentOn, getActiveGame, isFairyVariantContext } = require("core/config.js");
         const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
         const { _cgCache } = require("chess/chessground-adapter.js");
@@ -3320,7 +3320,7 @@
 
         function precacheGraderAssets() {
             // Avoid background WASM downloads on iOS WebKit where extra memory causes Jetsam tab-reload loops.
-            if (isIosDevice() || detectActiveVariant().requiresFairy) return;
+            if (isIosDevice() || isFairyVariantContext()) return;
             if (state._graderPrecaching || state.graderLoading || state.graderReady) return;
             if (state.engineLoadingInProgress || (settings.engineMode === "local" && state.engineStatus === "loading" && !state._lobbyStandby)) return;
             const needed = settings.moveGrading || settings.autoSkill || (settings.showMultiBest && isMaiaLocalActive()) || isMaiaFocusVerifyNeeded() || state._replayGradingActive;
@@ -3360,7 +3360,7 @@
         }
 
         function initGraderEngine() {
-            if (isLichessLobby() || (isPuzzlePage() && !state._replayGradingActive) || detectActiveVariant().requiresFairy) return;
+            if (isLichessLobby() || (isPuzzlePage() && !state._replayGradingActive) || isFairyVariantContext()) return;
             if (!state._replayGradingActive && settings.engineMode === "local" && (state.engineLoadingInProgress || (state.engineStatus === "loading" && !state._lobbyStandby))) return;
             // Skip automatic background WASM grader on iOS to prevent WebKit Jetsam OOM reload loops (especially on Lichess).
             if (isIosDevice() && !state._replayGradingActive) return;
@@ -4728,16 +4728,19 @@
         const { t } = require("i18n/index.js");
 
         // --- LOCAL ENGINE LOADER ---
-        function resolveContextModelId(rawId = getEffectiveLocalModelId()) {
-            const m = getEngineById(rawId);
+        function resolveContextModelId(rawId = null) {
             if (isFairyVariantContext(getActiveGame())) {
-                if (!m.isFairy || (m.requiresIsolation && !(isWasmThreadsSupported() && isWasmSimdSupported()))) {
+                const prefVarId = rawId || settings.varModelId || "fairy_st";
+                const vm = getEngineById(prefVarId);
+                if (!vm.isFairy || (vm.requiresIsolation && !(isWasmThreadsSupported() && isWasmSimdSupported()))) {
                     return (isWasmThreadsSupported() && isWasmSimdSupported()) ? "fairy_mt" : "fairy_st";
                 }
-                return m.id;
+                return vm.id;
             }
+            const baseId = rawId || getEffectiveLocalModelId();
+            const m = getEngineById(baseId);
             if (m.isFairy) return state._wasmBlockedByCsp ? "sf19_asm" : "sf19_lite";
-            return rawId;
+            return baseId;
         }
 
         function loadLocalEngine(forceLoad = false) {

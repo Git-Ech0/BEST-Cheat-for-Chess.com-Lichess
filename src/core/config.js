@@ -231,15 +231,23 @@ function isSupportedScriptPage() {
     return /^\/(play|game|live|challenge|variants)(\/|$)/.test(p) || Boolean(document.querySelector("chess-board, wc-chess-board, [data-board-layers].TheBoard-layers, .TheBoard-layers"));
 }
 
-function getActiveDepth() { return isPuzzlePage() ? Math.max(18, parseInt(settings.pzDepth, 10) || 18) : settings.depth; }
-function isAutoRunOn() { return isPuzzlePage() ? true : Boolean(settings.autoRun); }
-function isAutoMoveOn() { return isPuzzlePage() ? Boolean(settings.pzAutoMove) : Boolean(settings.autoMove); }
-function isSimMouseOn() { return !isPuzzlePage() && isAutoMoveOn() && Boolean(settings.simulateMouse); }
+function getActiveDepth() { return isPuzzlePage() ? Math.max(18, parseInt(settings.pzDepth, 10) || 18) : (isFairyVariantContext() ? 18 : settings.depth); }
+function isAutoRunOn() { return isPuzzlePage() ? true : (isFairyVariantContext() ? Boolean(settings.varAutoRun) : Boolean(settings.autoRun)); }
+function isAutoMoveOn() { return isPuzzlePage() ? Boolean(settings.pzAutoMove) : (isFairyVariantContext() ? Boolean(settings.varAutoMove) : Boolean(settings.autoMove)); }
+function isSimMouseOn() { return !isPuzzlePage() && !isFairyVariantContext() && isAutoMoveOn() && Boolean(settings.simulateMouse); }
 function shouldLeadSimMouse() { return isSimMouseOn() && !isMobileDevice() && !document.hidden; }
-function isHumanModeActive() { return !isPuzzlePage() && Boolean(settings.humanMode); }
+function isHumanModeActive() { return !isPuzzlePage() && !isFairyVariantContext() && Boolean(settings.humanMode); }
 function isSilentOn() { return Boolean(settings.streamerMode && settings.streamerHideOverlays); }
-function isEvalBarOn() { return isPuzzlePage() ? false : Boolean(settings.showEvalBar); }
-function getMoveKeybind() { return isPuzzlePage() ? (settings.pzMoveKeybind || "None") : (settings.moveKeybind || "None"); }
+function isEvalBarOn() { return isPuzzlePage() ? false : (isFairyVariantContext() ? Boolean(settings.varShowEvalBar) : Boolean(settings.showEvalBar)); }
+function isPvArrowsOn() { return isFairyVariantContext() ? Boolean(settings.varShowPVArrows) : Boolean(settings.showPVArrows); }
+function getMoveKeybind() { return isPuzzlePage() ? (settings.pzMoveKeybind || "None") : (isFairyVariantContext() ? (settings.varMoveKeybind || "None") : (settings.moveKeybind || "None")); }
+function getActiveDelayWindow() {
+    const rawMin = isFairyVariantContext() ? settings.varMinDelay : settings.minDelay;
+    const rawMax = isFairyVariantContext() ? settings.varMaxDelay : settings.maxDelay;
+    const minSec = Math.min(180, Math.max(0, parseFloat(rawMin) || 0));
+    const maxSec = Math.min(180, Math.max(minSec, parseFloat(rawMax) || 0));
+    return { minSec, maxSec };
+}
 
 function unwrapBoardEl(el) {
     if (!el) return null;
@@ -481,7 +489,9 @@ Object.assign(exports, {
     isHumanModeActive,
     isSilentOn,
     isEvalBarOn,
+    isPvArrowsOn,
     getMoveKeybind,
+    getActiveDelayWindow,
     unwrapBoardEl,
     isVisibleDomEl,
     getActiveGame,

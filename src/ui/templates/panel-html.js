@@ -457,6 +457,50 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
             </div>
             <div id="pzPaceDisplay" style="font-size:11px; color:#58a6ff; font-family:monospace; text-align:right;">${t("pzPaceReady")}</div>
         </div>
+        <!-- Variant Panel Controls (shown exclusively on Fairy/Variant pages — completely isolated from standard settings) -->
+        <div class="sect variant-only-ctrl" id="sectVariantControls">
+            <div class="sect-title">Variant Controls</div>
+            <div class="toggle-list">
+                <label class="switch-row">
+                    <span>Auto-Run</span>
+                    <input type="checkbox" id="chkVarRun" ${settings.varAutoRun !== false ? "checked" : ""}>
+                    <span class="switch-pill"></span>
+                </label>
+                <label class="switch-row">
+                    <span>Auto-Move</span>
+                    <input type="checkbox" id="chkVarMove" ${settings.varAutoMove ? "checked" : ""}>
+                    <span class="switch-pill"></span>
+                </label>
+                <div class="row" id="rowVarMoveKeybind" style="display:${settings.varAutoMove ? "none" : "flex"};">
+                    <label>Manual Move Key</label>
+                    <button type="button" id="btnVarMoveKeybind" style="width:90px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${escapeHtml(settings.varMoveKeybind || "None")}</button>
+                </div>
+                <div class="row" id="rowVarDelayWindow">
+                    <label>Delay Window (s)</label>
+                    <div style="display:flex; align-items:center; gap:5px;">
+                        <input type="number" id="inpVarMin" style="width:52px;" min="0" max="180" step="0.1" value="${settings.varMinDelay ?? 0}">
+                        <span style="color:var(--bot-t-sec); font-size:10.5px;">–</span>
+                        <input type="number" id="inpVarMax" style="width:52px;" min="0" max="180" step="0.1" value="${settings.varMaxDelay ?? 0}">
+                    </div>
+                </div>
+                <label class="switch-row">
+                    <span>Eval Bar</span>
+                    <input type="checkbox" id="chkVarEvalBar" ${settings.varShowEvalBar !== false ? "checked" : ""}>
+                    <span class="switch-pill"></span>
+                </label>
+                <label class="switch-row">
+                    <span>PV Arrows</span>
+                    <input type="checkbox" id="chkVarPV" ${settings.varShowPVArrows ? "checked" : ""}>
+                    <span class="switch-pill"></span>
+                </label>
+                <div class="row" style="margin-top:2px;">
+                    <label style="color:var(--bot-t-sec); font-size:11px;">Engine</label>
+                    <button type="button" id="btnVarOpenModels" style="height:26px; padding:0 10px; background:rgba(88,166,255,0.14); color:#58a6ff; border:1px solid rgba(88,166,255,0.35); border-radius:6px; font-size:11px; font-weight:600; cursor:pointer;">Fairy-Stockfish Setup</button>
+                </div>
+            </div>
+            <div id="varDelayDisplay" style="font-size:11px; color:#58a6ff; font-family:monospace; text-align:right;">${t("delayInstant")}</div>
+            <div style="font-size:10px; color:var(--bot-t-sec); line-height:1.35; margin-top:2px;">Isolated from regular game settings. Chess.com blocks threaded WASM (COOP/COEP), so single-threaded Fairy-Stockfish (.js + .wasm) must be loaded via Load File or Shared Folder URL.</div>
+        </div>
         <!-- Automation & Timing -->
         <div class="sect game-only-ctrl" id="sectGameFeatures">
             <div class="sect-title" data-i18n="sectMoveExec">Move Execution</div>

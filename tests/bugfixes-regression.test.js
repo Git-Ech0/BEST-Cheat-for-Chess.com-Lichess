@@ -3150,4 +3150,53 @@ test("Fairy variant pages restrict models to Fairy-Stockfish (ST only when non-i
     assert.equal(sel.value, "fairy_st", `${vPath} updateLocalSettingsUI must select fairy_st`);
     assert.ok(sel.innerHTML.includes('value="fairy_st"') && !sel.innerHTML.includes('value="sf19_lite"'));
   }
+
+  // 6) Variant settings are completely isolated from standard game settings, and engineStatus==="error" never clears lastSanitizedBoardFEN
+  {
+    const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/variants/crazyhouse/game/123" });
+    const cfg = sb.reg.require("core/config.js");
+    const { state, settings } = sb.reg.require("core/state.js");
+    const { analyzeLocal } = sb.reg.require("analysis/local-analyze.js");
+
+    settings.autoRun = false;
+    settings.autoMove = true;
+    settings.humanMode = true;
+    settings.simulateMouse = true;
+    settings.showEvalBar = false;
+    settings.showPVArrows = true;
+    settings.minDelay = 9;
+    settings.maxDelay = 12;
+    settings.moveKeybind = "M";
+
+    settings.varAutoRun = true;
+    settings.varAutoMove = false;
+    settings.varShowEvalBar = true;
+    settings.varShowPVArrows = false;
+    settings.varMinDelay = 0.5;
+    settings.varMaxDelay = 1.5;
+    settings.varMoveKeybind = "V";
+
+    assert.equal(cfg.isAutoRunOn(), true);
+    assert.equal(cfg.isAutoMoveOn(), false);
+    assert.equal(cfg.isHumanModeActive(), false);
+    assert.equal(cfg.isSimMouseOn(), false);
+    assert.equal(cfg.isEvalBarOn(), true);
+    assert.equal(cfg.isPvArrowsOn(), false);
+    assert.equal(cfg.getMoveKeybind(), "V");
+    const varWin = cfg.getActiveDelayWindow();
+    assert.equal(varWin.minSec, 0.5);
+    assert.equal(varWin.maxSec, 1.5);
+
+    // Error state must NOT clear lastSanitizedBoardFEN (prevents 40Hz retry/lag loop)
+    const testFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR[] w KQkq - 0 1";
+    state.localEngine = null;
+    state.engineStatus = "error";
+    state.lastSanitizedBoardFEN = testFen;
+    analyzeLocal(testFen, 14);
+    assert.equal(state.lastSanitizedBoardFEN, testFen);
+
+    // #sectVariantControls is rendered in HTML
+    const html = renderHtml(sb);
+    assert.ok(html.includes('id="sectVariantControls"') && html.includes('id="chkVarRun"') && html.includes('id="inpVarMin"'));
+  }
 });

@@ -16,6 +16,7 @@ const clampNum = (raw, fallback, min, max) => {
 };
 function normalizeSettingValue(key, val) {
     if (key === "localModelId") return VALID_MODEL_IDS.has(val) ? val : DEFAULT_SETTINGS.localModelId;
+    if (key === "varModelId") return (VALID_MODEL_IDS.has(val) && getEngineById(val).isFairy) ? val : DEFAULT_SETTINGS.varModelId;
     if (key === "language") return VALID_LANGUAGES.has(val) ? val : DEFAULT_SETTINGS.language;
     if (key === "panelLayout") return VALID_LAYOUTS.has(val) ? val : DEFAULT_SETTINGS.panelLayout;
     if (key === "uiDesign") return VALID_UI_DESIGNS.has(val) ? val : DEFAULT_SETTINGS.uiDesign;
@@ -294,6 +295,8 @@ const NUMERIC_SETTING_LIMITS = {
     autoRematchDeclineChance: [0, 100],
     minDelay: [0, 180],
     maxDelay: [0, 180],
+    varMinDelay: [0, 180],
+    varMaxDelay: [0, 180],
     focusAttack: [0, 100],
     focusSafety: [0, 100],
     focusSimplify: [0, 100],
@@ -584,7 +587,8 @@ const CONFIG_SECTIONS = [
             { id: "auto_move", label: "Auto-Move, Mouse & Premove", keys: ["autoMove", "moveKeybind", "simulateMouse", "simThinkMarkings", "simCuriosity", "autoPremove", "premoveScrambleOnly", "autoHover", "minDelay", "maxDelay"] },
             { id: "auto_human", label: "Human Timing & Scramble", keys: ["humanMode", "humanPreset", "humanTimingMode", "humanTimeScale", "scrambleMode", "scrambleThresholdSec", "scrambleMinDelay", "scrambleMaxDelay", "scramblePremoveMode"] },
             { id: "auto_queue", label: "Auto-Queue, Rematch & Match", keys: ["autoQueue", "autoQueueHumanDelay", "autoQueueDelay", "autoQueueMinDelay", "autoQueueMaxDelay", "autoQueueMaxGames", "autoRematch", "autoRematchMode", "autoRematchDelay", "autoRematchDeclineChance", "autoAbortLowGames", "autoAbortMinGames", "autoDrawEnabled"] },
-            { id: "auto_puzzles", label: "Puzzles", keys: ["pzDepth", "pzAutoMove", "pzMoveKeybind", "pzSpeed", "pzBarelyBeat", "pzStopRatingEnabled", "pzStopRating"] }
+            { id: "auto_puzzles", label: "Puzzles", keys: ["pzDepth", "pzAutoMove", "pzMoveKeybind", "pzSpeed", "pzBarelyBeat", "pzStopRatingEnabled", "pzStopRating"] },
+            { id: "auto_variants", label: "Variants (Isolated)", keys: ["varAutoRun", "varAutoMove", "varAutoHover", "varMinDelay", "varMaxDelay", "varMoveKeybind", "varShowEvalBar", "varShowPVArrows", "varModelId"] }
         ]
     },
     {

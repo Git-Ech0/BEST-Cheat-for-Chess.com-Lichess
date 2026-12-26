@@ -66,9 +66,12 @@ function analyzeLocal(fen, depth) {
             // Standard Cloud APIs do not understand Fairy variants — prompt to launch Fairy-Stockfish instead.
             if (isFairyVariantContext(getActiveGame())) {
                 state.isThinking = false;
-                state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Variant", activeVar.key);
-                state.lastLiveResult = formatLiveResult("!", { text: "Needs Fairy-Stockfish", color: "#d29922" }, "", `Open Local Engines to launch Fairy-Stockfish for ${activeVar.key}.`);
-                updateUI();
+                if (state.engineStatus !== "error") {
+                    const msg = `Open Local Engines to launch Fairy-Stockfish for ${activeVar.key}.`;
+                    state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Variant", activeVar.key);
+                    state.lastLiveResult = formatLiveResult("!", { text: "Needs Fairy-Stockfish", color: "#d29922" }, "", msg);
+                    updateUI();
+                }
                 return;
             }
             // Avoid stalling forever on iOS when Local mode is paused or unloaded — fall back to Cloud automatically.
@@ -78,9 +81,8 @@ function analyzeLocal(fen, depth) {
         state.pendingFen = fen;
         state.pendingDepth = depth;
         state.isThinking = false;
-        if (state.engineStatus === "error") {
-            state.lastSanitizedBoardFEN = "";
-        } else if (!isIosDevice() && !state.localEngine && !state.engineLoadingInProgress && state.engineStatus !== "loading") {
+        // Never clear lastSanitizedBoardFEN while engineStatus === "error" — that caused a 40Hz retry/lag loop!
+        if (state.engineStatus !== "error" && !isIosDevice() && !state.localEngine && !state.engineLoadingInProgress && state.engineStatus !== "loading") {
             loadLocalEngine();
         }
         return;
@@ -257,10 +259,11 @@ function analyzeLocal(fen, depth) {
         stopSent: false,
         tier: null
     };
-    const srLocal = getSkillReductionProfile();
-    const effMaxD = settings.localPerfPreset === "low" ? Math.min(15, m.maxDepth) : m.maxDepth;
+    const isVarMode = isFairyVariantContext(getActiveGame());
+    const srLocal = isVarMode ? { level: 0, depthDrop: 0 } : getSkillReductionProfile();
+    const effMaxD = (!isVarMode && settings.localPerfPreset === "low") ? Math.min(15, m.maxDepth) : m.maxDepth;
     let actualDepth = Math.min(depth, effMaxD);
-    if (!isPuzzlePage() && srLocal.depthDrop > 0) {
+    if (!isPuzzlePage() && !isVarMode && srLocal.depthDrop > 0) {
         actualDepth = Math.max(1, actualDepth - srLocal.depthDrop);
     }
 
@@ -286,9 +289,9 @@ function analyzeLocal(fen, depth) {
     state.isLocalSearching = true;
 
     const isPz = isPuzzlePage();
-    const useHuman = isHumanModeActive();
+    const useHuman = !isVarMode && isHumanModeActive();
     const game = getActiveGame();
-    const clocks = (!isPz && (settings.humanMode || settings.scrambleMode)) ? getClockTimesMs(game, fen) : null;
+    const clocks = (!isPz && !isVarMode && (settings.humanMode || settings.scrambleMode)) ? getClockTimesMs(game, fen) : null;
     state.localStartClocks = clocks;
 
     const fParts = fen.split(" ");
@@ -302,7 +305,7 @@ function analyzeLocal(fen, depth) {
     const incMs = clocks ? clocks.incMs : 0;
     const effectiveMs = myMs + incMs * 16;
     const scr = getScrambleConfig();
-    const isScramble = Boolean(!isPz && settings.scrambleMode && clocks && myMs <= scr.threshMs);
+    const isScramble = Boolean(!isPz && !isVarMode && settings.scrambleMode && clocks && myMs <= scr.threshMs);
 
     // Check if opponent walked into our calculated PV line or surprised us
     let onPlannedLine = false;
@@ -433,11 +436,11 @@ function analyzeLocal(fen, depth) {
     if ((isScramble || (clocks && myMs <= 22000 && incMs < 2000)) && actualDepth > 8) {
         actualDepth = Math.min(actualDepth, isScramble ? scrCapD : 8);
     }
-    const mbWant = (!isPz && !isSilentOn() && settings.showMultiBest) ? getMultiBestCount() : 1;
-    const srMultiActive = Boolean(!isPz && srLocal.level > 50);
-    const focusActive = Boolean(!isPz && ((settings.engineFocus && settings.engineFocus !== "balanced") || settings.playInsufficientDraw));
-    const needFocusMulti = !useHuman && ((!isPz && settings.autoSkill) || srMultiActive || mbWant > 1 || focusActive);
-    const nonHumanPV = (!isPz && (settings.autoSkill || srMultiActive || focusActive))
+    const mbWant = (!isPz && !isVarMode && !isSilentOn() && settings.showMultiBest) ? getMultiBestCount() : 1;
+    const srMultiActive = Boolean(!isPz && !isVarMode && srLocal.level > 50);
+    const focusActive = Boolean(!isPz && !isVarMode && ((settings.engineFocus && settings.engineFocus !== "balanced") || settings.playInsufficientDraw));
+    const needFocusMulti = !isVarMode && !useHuman && ((!isPz && settings.autoSkill) || srMultiActive || mbWant > 1 || focusActive);
+    const nonHumanPV = (!isPz && !isVarMode && (settings.autoSkill || srMultiActive || focusActive))
         ? (settings.engineFocus === "hyper_brilliant" ? 7 : (settings.engineFocus === "brilliant" ? 6 : 5))
         : mbWant;
     const crunchLowClock = Boolean(useHuman && clocks && myMs <= 22000 && incMs < 2000);
@@ -453,7 +456,7 @@ function analyzeLocal(fen, depth) {
                 : (!useHuman ? nonHumanPV : Math.max(mbWant, !settings.humanMode ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV))))));
     const wantMultiPV = midCrunch ? Math.min(rawWantPV, Math.max(mbWant, isScramble ? 1 : 2)) : rawWantPV;
 
-    const finalMultiPV = Math.min(wantMultiPV, Math.max(1, legalLen));
+    const finalMultiPV = isVarMode ? 1 : Math.min(wantMultiPV, Math.max(1, legalLen));
     const scrCapMs = isFullSendMode
         ? 22
         : (scr.maxMs <= 0 ? 18 : Math.max(20, Math.min(55, Math.round(scr.minMs * 0.16 + 20))));

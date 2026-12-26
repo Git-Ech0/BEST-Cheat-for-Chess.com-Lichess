@@ -2181,13 +2181,34 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 #enginePanel[data-mode="puzzle"][data-layout] #sectPuzzleControls {
     display: flex !important;
 }
-#enginePanel[data-mode="variant"] .standard-only-ctrl,
+#enginePanel:not([data-mode="variant"]) .variant-only-ctrl {
+    display: none !important;
+}
+#enginePanel[data-mode="variant"][data-layout] .game-only-ctrl,
+#enginePanel[data-mode="variant"][data-layout] .standard-only-ctrl,
+#enginePanel[data-mode="variant"][data-layout] .puzzle-only-ctrl,
+#enginePanel[data-mode="variant"][data-layout] #panelTabs,
 #enginePanel[data-mode="variant"] ~ #tallyPanel,
 #enginePanel[data-mode="variant"][data-design="new"] #wsTopBar #gradeBanner,
 #enginePanel[data-mode="variant"][data-design="new"] #wsTopBar #explainerBar,
 #enginePanel[data-mode="variant"][data-design="new"] .ws-nav-btn[data-wstab="openings"],
+#enginePanel[data-mode="variant"][data-design="new"] .ws-nav-btn[data-wstab="play"],
 #enginePanel[data-mode="variant"][data-design="new"] .ws-nav-btn[data-wstab="grading"] {
     display: none !important;
+}
+#enginePanel[data-mode="variant"][data-layout] #sectVariantControls {
+    display: flex !important;
+    border-top: none !important;
+    padding-top: 0 !important;
+}
+#enginePanel[data-mode="variant"][data-layout] #panelGrid {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 8px !important;
+}
+#enginePanel[data-mode="variant"][data-layout] .col-engine,
+#enginePanel[data-mode="variant"][data-layout] .col-features {
+    display: flex !important;
 }
 
 /* === UNIFIED SIDEBAR WORKSPACE ("NEW" UI DESIGN) === */

@@ -245,6 +245,14 @@ function syncAllUI() {
     if (g("rowDelayWindow")) g("rowDelayWindow").style.display = !settings.humanMode ? "flex" : "none";
     setVal("inpMin",       settings.minDelay);
     setVal("inpMax",       settings.maxDelay);
+    setChk("chkVarRun",    settings.varAutoRun !== false);
+    setChk("chkVarMove",   settings.varAutoMove);
+    setChk("chkVarEvalBar", settings.varShowEvalBar !== false);
+    setChk("chkVarPV",     settings.varShowPVArrows);
+    setVal("inpVarMin",    settings.varMinDelay ?? 0);
+    setVal("inpVarMax",    settings.varMaxDelay ?? 0);
+    if (g("rowVarMoveKeybind")) g("rowVarMoveKeybind").style.display = settings.varAutoMove ? "none" : "flex";
+    if (g("btnVarMoveKeybind")) g("btnVarMoveKeybind").textContent = (!settings.varMoveKeybind || settings.varMoveKeybind === "None") ? t("none") : settings.varMoveKeybind;
     setChk("chkPzMove",    settings.pzAutoMove);
     setChk("chkPzBarelyBeat", settings.pzBarelyBeat);
     setChk("chkPzStopRating", settings.pzStopRatingEnabled);
@@ -387,7 +395,7 @@ function updateUI() {
     setDisp(state.ui.rowFakeName, isPz ? "none" : "flex");
     setDisp(state.ui.rowFakeCountry, isPz ? "none" : "flex");
     const isMaiaLocal = (settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx");
-    if (!isPz) {
+    if (!isPz && !isFairyVar) {
         const humanActive = isHumanModeActive();
         setDisp(state.ui.rowAutoFallback, settings.engineMode !== "local" ? "flex" : "none");
         syncFoldBtn("autoMove", Boolean(settings.autoMove));
@@ -544,6 +552,14 @@ function updateUI() {
         setDis(state.ui.inpQueueMin, hQueue);
         setDis(state.ui.inpQueueMax, hQueue);
         setDisp(state.ui.lblQueueHumanStatus, (mpMode && settings.autoQueue && hQueue) ? "block" : "none");
+    } else if (isFairyVar) {
+        setDisp(state.ui.rowVarMoveKeybind, settings.varAutoMove ? "none" : "flex");
+        if (state.ui.varDelayDisplay) {
+            const minV = Math.max(0, parseFloat(settings.varMinDelay) || 0);
+            const maxV = Math.max(minV, parseFloat(settings.varMaxDelay) || 0);
+            const vTxt = (minV === 0 && maxV === 0) ? t("delayInstant") : `${t("nextDelayLbl")} ${state.calculatedDelay || "0.0"}s`;
+            if (state.ui.varDelayDisplay.textContent !== vTxt) state.ui.varDelayDisplay.textContent = vTxt;
+        }
     } else {
         const mpPz = isMultiplayerPuzzlePage();
         const hQueuePz = Boolean(settings.autoQueueHumanDelay);

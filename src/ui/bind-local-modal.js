@@ -273,7 +273,8 @@ function bindLocalModal(shadow) {
         state._cacheSaveWarning = "";
         state._rtCacheSaveWarning = "";
         const m = getEngineById(newId);
-        if (!m.isFairy) saveSetting("localModelId", newId);
+        if (m.isFairy) saveSetting("varModelId", newId);
+        else saveSetting("localModelId", newId);
         loadModelSettings(newId);
         if (m.format !== "onnx") {
             const preset = settings.localPerfPreset || "standard";

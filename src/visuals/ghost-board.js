@@ -1,5 +1,5 @@
 const { state, settings } = require("../core/state.js");
-const { CONFIG, isPuzzlePage, isSilentOn, isBoardFlipped } = require("../core/config.js");
+const { CONFIG, isPuzzlePage, isSilentOn, isBoardFlipped, isFairyVariantContext } = require("../core/config.js");
 const { getRawBoardFEN, sanitizeFEN, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { isOverlayHidden } = require("../features/cosmetics-streamer.js");
@@ -27,7 +27,7 @@ const GhostBoard = {
         const onMove = (ev) => {
             if (!ev.isTrusted || ev._sfSim) return;
             this._lastClientPt = { x: ev.clientX, y: ev.clientY };
-            if (!settings.showGhostBoard || isSilentOn() || isOverlayHidden("ghost") || isPuzzlePage()) {
+            if (!settings.showGhostBoard || isSilentOn() || isOverlayHidden("ghost") || isPuzzlePage() || isFairyVariantContext()) {
                 if (this._activeArrow) this.clear();
                 return;
             }
