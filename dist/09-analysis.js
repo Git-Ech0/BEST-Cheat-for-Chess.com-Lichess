@@ -5250,8 +5250,9 @@
             const mbWant = (!isPz && !isVarMode && !isSilentOn() && settings.showMultiBest) ? getMultiBestCount() : 1;
             const srMultiActive = Boolean(!isPz && !isVarMode && srLocal.level > 50);
             const focusActive = Boolean(!isPz && !isVarMode && ((settings.engineFocus && settings.engineFocus !== "balanced") || settings.playInsufficientDraw));
-            const needFocusMulti = !isVarMode && !useHuman && ((!isPz && settings.autoSkill) || srMultiActive || mbWant > 1 || focusActive);
-            const nonHumanPV = (!isPz && !isVarMode && (settings.autoSkill || srMultiActive || focusActive))
+            const needAutoSkillMultiPV = Boolean(!isPz && !isVarMode && settings.autoSkill && !m.hasNNUE && !m.hasSkillLevel);
+            const needFocusMulti = !isVarMode && !useHuman && (needAutoSkillMultiPV || srMultiActive || mbWant > 1 || focusActive);
+            const nonHumanPV = (!isPz && !isVarMode && (needAutoSkillMultiPV || srMultiActive || focusActive))
                 ? (settings.engineFocus === "hyper_brilliant" ? 7 : (settings.engineFocus === "brilliant" ? 6 : 5))
                 : mbWant;
             const crunchLowClock = Boolean(useHuman && clocks && myMs <= 22000 && incMs < 2000);
