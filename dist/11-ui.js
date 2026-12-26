@@ -10929,6 +10929,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 saveSetting("autoSkillMin", settings.autoSkillMin);
                 saveSetting("autoSkillMax", settings.autoSkillMax);
                 saveSetting("autoSkillAvg", settings.autoSkillAvg);
+                state._smoothedSfAutoElo = null;
+                state._smoothedMaiaAutoElo = null;
+                state._activeAutoSkillElo = null;
                 updateUI();
             };
 
@@ -10966,7 +10969,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     saveSetting("autoSkillFatigue", on);
                     if (state.ui.rowAutoSkillEndurance) state.ui.rowAutoSkillEndurance.style.display = on ? "flex" : "none";
                     state._smoothedMaiaAutoElo = null;
+                    state._smoothedSfAutoElo = null;
                     state._lastMaiaFatigueState = on;
+                    state._lastSfFatigueState = on;
                     const evNow = (typeof state._activeAutoSkillEval === "number")
                         ? state._activeAutoSkillEval
                         : getLatestEvalForYou(state.lastSeenFEN);
@@ -10990,6 +10995,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     const v = Math.min(100, Math.max(0, Math.round(Number(raw))));
                     saveSetting("autoSkillEndurance", Number.isFinite(v) ? v : 50);
                     state._smoothedMaiaAutoElo = null;
+                    state._smoothedSfAutoElo = null;
                     const evNow = (typeof state._activeAutoSkillEval === "number")
                         ? state._activeAutoSkillEval
                         : getLatestEvalForYou(state.lastSeenFEN);
@@ -11031,6 +11037,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 settings.autoSkillAvg = res.avgE;
                 settings.autoSkillMax = res.maxE;
                 state._smoothedMaiaAutoElo = null;
+                state._smoothedSfAutoElo = null;
                 if (state.ui.lblAutoSkillGoalNote) {
                     state.ui.lblAutoSkillGoalNote.style.display = "block";
                     state.ui.lblAutoSkillGoalNote.textContent = res.summary;
@@ -12652,7 +12659,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     setDisp(state.ui.lblAutoSkillLive, settings.autoSkill ? "inline" : "none");
                     if (settings.autoSkill) {
                         const ev = (typeof state._activeAutoSkillEval === "number") ? state._activeAutoSkillEval : getLatestEvalForYou(state.lastSeenFEN);
-                        const elo = computeAutoSkillElo(ev);
+                        const elo = (typeof state._activeAutoSkillElo === "number" && Number.isFinite(state._activeAutoSkillElo))
+                            ? state._activeAutoSkillElo
+                            : computeAutoSkillElo(ev);
                         const dropSuffix = (fatInfo && fatInfo.dropElo > 0) ? ` -${fatInfo.dropElo}` : "";
                         const nextTxt = `${elo}${dropSuffix} (${ev > 0 ? "+" : ""}${ev.toFixed(1)})`;
                         if (state.ui.lblAutoSkillLive.textContent !== nextTxt) state.ui.lblAutoSkillLive.textContent = nextTxt;

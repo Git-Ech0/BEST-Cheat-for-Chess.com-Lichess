@@ -100,17 +100,17 @@ const state = {
 };
 
 const HUMAN_PRESETS = {
-    beginner:     { targetTop1: 0.16, targetAcpl: 120, temp: 52, critMissRate: 0.56, maxCritLoss: 320, baseBudget: 260, minEvenFloor: -320, tankScale: 0.25, minDepthAdj: -8, maxHumanDepth: 5  },
-    novice:       { targetTop1: 0.21, targetAcpl: 92,  temp: 42, critMissRate: 0.46, maxCritLoss: 250, baseBudget: 200, minEvenFloor: -260, tankScale: 0.35, minDepthAdj: -7, maxHumanDepth: 6  },
-    casual:       { targetTop1: 0.26, targetAcpl: 72,  temp: 32, critMissRate: 0.36, maxCritLoss: 195, baseBudget: 155, minEvenFloor: -210, tankScale: 0.45, minDepthAdj: -6, maxHumanDepth: 7  },
-    intermediate: { targetTop1: 0.30, targetAcpl: 56,  temp: 26, critMissRate: 0.30, maxCritLoss: 160, baseBudget: 120, minEvenFloor: -175, tankScale: 0.55, minDepthAdj: -5, maxHumanDepth: 8  },
-    club:         { targetTop1: 0.35, targetAcpl: 42,  temp: 21, critMissRate: 0.22, maxCritLoss: 130, baseBudget: 90,  minEvenFloor: -140, tankScale: 0.65, minDepthAdj: -3, maxHumanDepth: 10 },
-    expert:       { targetTop1: 0.41, targetAcpl: 26,  temp: 15, critMissRate: 0.14, maxCritLoss: 95,  baseBudget: 50,  minEvenFloor: -95,  tankScale: 0.80, minDepthAdj: -2, maxHumanDepth: 13 },
-    master:       { targetTop1: 0.46, targetAcpl: 17,  temp: 12, critMissRate: 0.08, maxCritLoss: 75,  baseBudget: 34,  minEvenFloor: -65,  tankScale: 1.00, minDepthAdj:  0, maxHumanDepth: 17 },
-    tal:          { targetTop1: 0.49, targetAcpl: 18,  temp: 13, critMissRate: 0.07, maxCritLoss: 75,  baseBudget: 42,  minEvenFloor: -70,  tankScale: 1.08, minDepthAdj:  1, maxHumanDepth: 19 },
-    hikaru:       { targetTop1: 0.54, targetAcpl: 12,  temp: 9,  critMissRate: 0.04, maxCritLoss: 55,  baseBudget: 24,  minEvenFloor: -45,  tankScale: 1.15, minDepthAdj:  1, maxHumanDepth: 20 },
-    gm:           { targetTop1: 0.65, targetAcpl: 8,   temp: 6,  critMissRate: 0.02, maxCritLoss: 35,  baseBudget: 12,  minEvenFloor: -25,  tankScale: 1.20, minDepthAdj:  3, maxHumanDepth: 22 },
-    stealth:      { targetTop1: 0.78, targetAcpl: 4,   temp: 3,  critMissRate: 0.00, maxCritLoss: 0,   baseBudget: 5,   minEvenFloor: -10,  tankScale: 1.10, minDepthAdj:  4, maxHumanDepth: 25 }
+    beginner:     { targetTop1: 0.22, targetAcpl: 95,  temp: 38, critMissRate: 0.22, maxCritLoss: 165, baseBudget: 145, minEvenFloor: -170, tankScale: 0.25, minDepthAdj: -6, maxHumanDepth: 8  },
+    novice:       { targetTop1: 0.28, targetAcpl: 72,  temp: 30, critMissRate: 0.17, maxCritLoss: 130, baseBudget: 115, minEvenFloor: -135, tankScale: 0.35, minDepthAdj: -5, maxHumanDepth: 9  },
+    casual:       { targetTop1: 0.34, targetAcpl: 55,  temp: 24, critMissRate: 0.12, maxCritLoss: 100, baseBudget: 88,  minEvenFloor: -105, tankScale: 0.45, minDepthAdj: -4, maxHumanDepth: 10 },
+    intermediate: { targetTop1: 0.39, targetAcpl: 42,  temp: 19, critMissRate: 0.09, maxCritLoss: 80,  baseBudget: 68,  minEvenFloor: -85,  tankScale: 0.55, minDepthAdj: -3, maxHumanDepth: 11 },
+    club:         { targetTop1: 0.44, targetAcpl: 30,  temp: 15, critMissRate: 0.06, maxCritLoss: 62,  baseBudget: 50,  minEvenFloor: -65,  tankScale: 0.65, minDepthAdj: -2, maxHumanDepth: 12 },
+    expert:       { targetTop1: 0.50, targetAcpl: 20,  temp: 12, critMissRate: 0.03, maxCritLoss: 48,  baseBudget: 34,  minEvenFloor: -48,  tankScale: 0.80, minDepthAdj: -1, maxHumanDepth: 14 },
+    master:       { targetTop1: 0.56, targetAcpl: 13,  temp: 9,  critMissRate: 0.015, maxCritLoss: 36, baseBudget: 24,  minEvenFloor: -36,  tankScale: 1.00, minDepthAdj:  0, maxHumanDepth: 17 },
+    tal:          { targetTop1: 0.57, targetAcpl: 15,  temp: 10, critMissRate: 0.02, maxCritLoss: 42,  baseBudget: 32,  minEvenFloor: -42,  tankScale: 1.08, minDepthAdj:  1, maxHumanDepth: 19 },
+    hikaru:       { targetTop1: 0.63, targetAcpl: 10,  temp: 7,  critMissRate: 0.01, maxCritLoss: 28,  baseBudget: 18,  minEvenFloor: -28,  tankScale: 1.15, minDepthAdj:  1, maxHumanDepth: 20 },
+    gm:           { targetTop1: 0.72, targetAcpl: 6,   temp: 5,  critMissRate: 0.005, maxCritLoss: 20, baseBudget: 10,  minEvenFloor: -18,  tankScale: 1.20, minDepthAdj:  3, maxHumanDepth: 22 },
+    stealth:      { targetTop1: 0.82, targetAcpl: 4,   temp: 3,  critMissRate: 0.00, maxCritLoss: 0,   baseBudget: 5,   minEvenFloor: -10,  tankScale: 1.10, minDepthAdj:  4, maxHumanDepth: 25 }
 };
 
 const DEFAULT_SETTINGS = {
@@ -241,9 +241,9 @@ const DEFAULT_SETTINGS = {
     autoSkillTcSec: 0,
     autoSkillTcIncMin: 0,
     autoSkillTcIncSec: 0,
-    autoSkillMin: 1000,
+    autoSkillMin: 1320,
     autoSkillAvg: 1600,
-    autoSkillMax: 2400,
+    autoSkillMax: 2200,
     pzDepth: 14,
     pzAutoMove: true,
     pzMoveKeybind: "None",

@@ -13,7 +13,7 @@ const { setEngineStatus, sendEngineInitCommands, revokeEngineBlobUrls, isWasmCsp
 const { readCache, writeCache, deleteCache, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, registerLocalDlHandle, xhrBinary, updateProgressUI } = require("../engines/cache-download.js");
 const { initGraderEngine, pumpGraderQueue } = require("../engines/grader.js");
 const { loadLocalEngine } = require("../engines/loader.js");
-const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, computeOpponentFingerprint, computePositionLandscape, computeNarrativeAffect, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, getSkillReductionProfile, eloToHumanPreset, pickAutoSkillMove, computeHumanTiming, computeHumanGradientDecision, computeVariantMaterialPhase, computeVariantHumanTiming, avoidUnnecessaryRepetition, pickMaiaCandidate, isCheckmateMove } = require("./human-gradient.js");
+const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, computeOpponentFingerprint, computePositionLandscape, computeNarrativeAffect, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, smoothAutoSkillElo, getSkillReductionProfile, eloToHumanPreset, pickAutoSkillMove, computeHumanTiming, computeHumanGradientDecision, computeVariantMaterialPhase, computeVariantHumanTiming, avoidUnnecessaryRepetition, pickMaiaCandidate, isCheckmateMove } = require("./human-gradient.js");
 const { prepareCloudHumanContext } = require("./cloud-apis.js");
 const getScrambleConfig = (...args) => require("./dispatch.js").getScrambleConfig(...args);
 const computeClockPacing = (...args) => require("./dispatch.js").computeClockPacing(...args);
@@ -32,13 +32,11 @@ function postToLocal(cmd) {
     try { state.localEngine.postMessage(cmd); return true; } catch (_) { return false; }
 }
 
-// Smooth SF19 Auto-Skill calibration: zero drop at >=2600 Elo, gentle taper below (no 340-pt cliff).
+// Stockfish NNUE UCI_Elo is already calibrated for 1320-3190 — avoid subtracting an extra -120 penalty.
 function computeSfCalElo(effAutoElo) {
     const e = Number(effAutoElo) || 1500;
-    if (e >= 2600) return Math.min(3190, Math.round(e));
-    if (e <= 1660) return Math.round(Math.max(1000, e - 120));
-    const t = (e - 1660) / (2600 - 1660);
-    return Math.round(e - 120 * (1 - t));
+    if (e >= 1320) return Math.min(3190, Math.round(e));
+    return Math.round(Math.max(1000, e));
 }
 
 function applyAutoSkillUciCmds(targetCmds, m, autoElo, sr, maxDepth, isScramble = false) {
@@ -56,11 +54,11 @@ function applyAutoSkillUciCmds(targetCmds, m, autoElo, sr, maxDepth, isScramble 
     } else {
         if (m.hasNNUE) targetCmds.push("setoption name UCI_LimitStrength value false");
         if (m.hasSkillLevel) {
-            const sk = Math.round(4 + ((Math.min(1660, Math.max(600, effAutoElo)) - 600) / 1060) * 8);
+            const sk = Math.round(4 + ((Math.min(1320, Math.max(600, effAutoElo)) - 600) / 720) * 8);
             targetCmds.push(`setoption name Skill Level value ${Math.min(20, Math.max(4, sk))}`);
         }
-        if (!isScramble && effAutoElo < 1660) {
-            const capD = Math.max(6, Math.min(12, Math.round(6 + ((effAutoElo - 600) / 1060) * 6)));
+        if (!isScramble && effAutoElo < 1320) {
+            const capD = Math.max(8, Math.min(13, Math.round(8 + ((effAutoElo - 600) / 720) * 5)));
             cappedDepth = Math.min(maxDepth, capD);
         }
     }
@@ -184,14 +182,7 @@ function analyzeLocal(fen, depth) {
         if (settings.autoSkill) {
             const evForYou = getLatestEvalForYou(fen);
             const rawAutoElo = Math.min(2600, Math.max(600, computeAutoSkillElo(evForYou)));
-            // Smooth Maia-3 Auto-Skill Elo across moves to avoid wild jumps when eval fluctuates.
-            if (typeof state._smoothedMaiaAutoElo === "number" && Number.isFinite(state._smoothedMaiaAutoElo)) {
-                const delta = Math.max(-120, Math.min(120, (rawAutoElo - state._smoothedMaiaAutoElo) * 0.45));
-                elo = Math.round(Math.min(2600, Math.max(600, state._smoothedMaiaAutoElo + delta)));
-            } else {
-                elo = rawAutoElo;
-            }
-            state._smoothedMaiaAutoElo = elo;
+            elo = Math.min(2600, Math.max(600, smoothAutoSkillElo(rawAutoElo, "maia")));
             state._activeAutoSkillElo = elo;
             state._activeAutoSkillEval = evForYou;
         } else {
@@ -448,7 +439,7 @@ function analyzeLocal(fen, depth) {
 
     let activeHumanElo = null;
     if (useHuman && settings.autoSkill) {
-        activeHumanElo = computeAutoSkillElo(getLatestEvalForYou(fen));
+        activeHumanElo = smoothAutoSkillElo(computeAutoSkillElo(getLatestEvalForYou(fen)), "sf", { preview: true });
         state._activeAutoSkillElo = activeHumanElo;
     }
     const preset = (useHuman && settings.autoSkill)
@@ -456,7 +447,9 @@ function analyzeLocal(fen, depth) {
         : (HUMAN_PRESETS[settings.humanPreset] || HUMAN_PRESETS.master);
     const depthAdj = useHuman ? preset.minDepthAdj : 0;
     const midTimeBoost = Math.round(timeDepthBonus * (1 - openingFactor * 0.65));
-    const humanCeiling = useHuman ? (preset.maxHumanDepth || 25) : 25;
+    const rawHumanCeiling = useHuman ? (preset.maxHumanDepth || 25) : 25;
+    // Keep Auto-Skill searches deep enough to avoid shallow tactical blindness.
+    const humanCeiling = (useHuman && settings.autoSkill) ? Math.max(10, rawHumanCeiling) : rawHumanCeiling;
 
     const isFullSendMode = !isVarMode && settings.scramblePremoveMode === "fullsend";
     const midCeiling = matPhase >= 0.50 ? 22 : (19 + Math.min(2, Math.floor(timeDepthBonus / 2)));
@@ -682,7 +675,7 @@ function analyzeLocal(fen, depth) {
                 cmds.push("setoption name MultiPV value 1");
                 state._lastMultiPV = 1;
             }
-            cmds.push(posCmd, "go depth 9");
+            cmds.push(posCmd, "go depth 11");
             state.lastLiveResult = formatLiveResult("...", { text: "Auto-Skill Check...", color: "#58a6ff" }, "", "Measuring position...");
             updateUI();
             if (wasSearching) {
@@ -712,7 +705,7 @@ function analyzeLocal(fen, depth) {
             return;
         }
         const evForYou = getLatestEvalForYou(fen);
-        const autoElo = computeAutoSkillElo(evForYou);
+        const autoElo = smoothAutoSkillElo(computeAutoSkillElo(evForYou), "sf", { preview: true });
         state._activeAutoSkillElo = autoElo;
         state._activeAutoSkillEval = evForYou;
         const cal = applyAutoSkillUciCmds(cmds, m, autoElo, srLocal, actualDepth, isScramble);
@@ -1619,7 +1612,7 @@ function handleLocalMessage(e) {
             }
             const pv1 = state.localMultiPV?.[1];
             const evForYou = getEvalForYouFromPV(pv1, tr.fen);
-            const autoElo = computeAutoSkillElo(evForYou);
+            const autoElo = smoothAutoSkillElo(computeAutoSkillElo(evForYou), "sf");
             state._activeAutoSkillElo = autoElo;
             state._activeAutoSkillEval = evForYou;
             tr.phase = "deep";
@@ -1739,7 +1732,7 @@ function handleLocalMessage(e) {
                 } else if (settings.autoSkill) {
                     const pv1 = state.localMultiPV?.[1];
                     const evForYou = getEvalForYouFromPV(pv1, state.lastSentFEN);
-                    const autoElo = computeAutoSkillElo(evForYou);
+                    const autoElo = smoothAutoSkillElo(computeAutoSkillElo(evForYou), "sf");
                     state._activeAutoSkillElo = autoElo;
                     state._activeAutoSkillEval = evForYou;
                     const mCur = getEngineById(settings.localModelId || "sf19_lite");

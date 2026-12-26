@@ -638,13 +638,54 @@ function computeAutoSkillElo(evalForYou = 0) {
     // A collapsed range is a fixed setting, not a division-by-zero case.
     if (minE === maxE) return minE;
 
-    const ev = Number.isFinite(evalForYou) ? Math.max(-7, Math.min(7, evalForYou)) : 0;
-    const u = Math.max(0, Math.min(1, (-ev + 7) / 14));
+    // Deadband normal opening/noise swings (|ev| <= 0.4) at avgE and use a gentler ±9 span
+    // so small tactical fluctuations never whipsaw playing strength.
+    const rawEv = Number.isFinite(evalForYou) ? evalForYou : 0;
+    const absEv = Math.abs(rawEv);
+    const ev = absEv <= 0.4 ? 0 : Math.max(-9, Math.min(9, Math.sign(rawEv) * (absEv - 0.4)));
+    const u = Math.max(0, Math.min(1, (-ev + 9) / 18));
     const p = Math.max(0.01, Math.min(0.99, (avgE - minE) / (maxE - minE)));
     const k = Math.log(p) / Math.log(0.5);
     const s = 0.5 - 0.5 * Math.cos(Math.PI * u);
     const shaped = Math.pow(s, k);
     return Math.round(Math.min(maxE, Math.max(minE, minE + (maxE - minE) * shaped)));
+}
+
+function smoothAutoSkillElo(rawElo, engineKey = "sf", opts = {}) {
+    const { minE, maxE } = getAutoSkillRange({ includeFatigue: true });
+    const target = Math.round(Math.min(maxE, Math.max(minE, Number(rawElo) || minE)));
+    const curGameSeq = state._gameSessionSeq || 0;
+    const curFatigueOn = Boolean(settings.autoSkillFatigue);
+    const isMaia = engineKey === "maia";
+    const valKey = isMaia ? "_smoothedMaiaAutoElo" : "_smoothedSfAutoElo";
+    const seqKey = isMaia ? "_smoothedMaiaGameSeq" : "_smoothedSfGameSeq";
+    const fatKey = isMaia ? "_lastMaiaFatigueState" : "_lastSfFatigueState";
+    const genKey = isMaia ? "_smoothedMaiaLastGen" : "_smoothedSfLastGen";
+    if (state[seqKey] !== curGameSeq || state[fatKey] !== curFatigueOn) {
+        state[valKey] = null;
+        state[genKey] = -1;
+        state[seqKey] = curGameSeq;
+        state[fatKey] = curFatigueOn;
+    }
+    const prev = state[valKey];
+    const hasPrev = typeof prev === "number" && Number.isFinite(prev);
+    if (opts.preview) {
+        return hasPrev ? Math.round(Math.min(maxE, Math.max(minE, prev))) : target;
+    }
+    const curGen = typeof state._activeSearchGen === "number" ? state._activeSearchGen : null;
+    if (!opts.force && curGen !== null && state[genKey] === curGen && hasPrev) {
+        return Math.round(Math.min(maxE, Math.max(minE, prev)));
+    }
+    let next = target;
+    if (hasPrev) {
+        const gain = isMaia ? 0.35 : 0.30;
+        const maxStep = isMaia ? 85 : 80;
+        const delta = Math.max(-maxStep, Math.min(maxStep, (target - prev) * gain));
+        next = Math.round(Math.min(maxE, Math.max(minE, prev + delta)));
+    }
+    state[valKey] = next;
+    if (curGen !== null) state[genKey] = curGen;
+    return next;
 }
 
 function _lerpAnchors(anchors, x) {
@@ -727,8 +768,8 @@ function computeGoalRatingAutoSkillPreset(goalElo, opts = {}) {
     // 3) Engine-family calibration: Maia-3 aligns directly with Lichess Blitz; SF/Cloud don't flag and play more uniformly.
     let rawCenter = targetLichessBlitz;
     if (!isMaia) {
-        const sfTcOffset = _lerpAnchors([[60, -220], [180, -110], [600, -60], [1800, 0]], effSec);
-        const sfExtAdj = _lerpAnchors([[600, -90], [1200, -40], [2000, 0], [2600, 40], [3000, 80]], targetLichessBlitz);
+        const sfTcOffset = _lerpAnchors([[60, -120], [180, -55], [600, -25], [1800, 0]], effSec);
+        const sfExtAdj = _lerpAnchors([[600, -50], [1200, -20], [2000, 0], [2600, 40], [3000, 80]], targetLichessBlitz);
         rawCenter = targetLichessBlitz + sfTcOffset + sfExtAdj;
     }
 
@@ -797,7 +838,7 @@ function getSkillReductionProfile(rawVal) {
         extraLossCp: Math.round(u * 260),
         eloDrop: Math.round(u * 450),
         depthDrop: Math.round(u * 5),
-        maiaTempBoost: u * 1.65,
+        maiaTempBoost: u * 1.15,
         maiaBadBias: u,
         skipMoveMod: false
     };
@@ -1870,7 +1911,7 @@ function computeHumanGradientDecision(bestMove, mpv, fen, clocks, opts = {}) {
     let suspWeight = suspWeightMap[activePresetName] ?? 0.65;
     if (settings.autoSkill) {
         const evForYou = getEvalForYouFromPV(pv1, fen);
-        const autoElo = computeAutoSkillElo(evForYou);
+        const autoElo = smoothAutoSkillElo(computeAutoSkillElo(evForYou), "sf");
         state._activeAutoSkillElo = autoElo;
         state._activeAutoSkillEval = evForYou;
         const dyn = eloToHumanPreset(Math.max(600, autoElo - sr.eloDrop));
@@ -1986,11 +2027,13 @@ function computeHumanGradientDecision(bestMove, mpv, fen, clocks, opts = {}) {
     const formFactor = state.gameFormFactor || 1.0;
     const effTargetTop1 = Math.min(0.88, Math.max(0.10, preset.targetTop1 * (2 - formFactor)));
     const effTargetAcpl = Math.max(3, (preset.targetAcpl || 15) * formFactor);
-    const curTop1Rate = (state.nonForcedCount || 0) >= 3 ? (state.top1Count / state.nonForcedCount) : effTargetTop1;
+    // Wait until >= 8 non-forced moves before gently nudging pacing toward target top-1 / ACPL
+    // so clean opening moves never trigger a forced blunder right out of theory.
+    const curTop1Rate = (state.nonForcedCount || 0) >= 8 ? (state.top1Count / state.nonForcedCount) : effTargetTop1;
     const top1Excess = Math.max(0, curTop1Rate - effTargetTop1);
-    const curAcpl = (state.humanMoveCount || 0) >= 3 ? ((state.humanCpLossSum || 0) / state.humanMoveCount) : effTargetAcpl;
+    const curAcpl = (state.humanMoveCount || 0) >= 8 ? ((state.humanCpLossSum || 0) / state.humanMoveCount) : effTargetAcpl;
     const acplDeficit = Math.max(0, effTargetAcpl - curAcpl);
-    const acplSurplus = Math.max(0, curAcpl - effTargetAcpl * 1.35);
+    const acplSurplus = Math.max(0, curAcpl - effTargetAcpl * 1.25);
 
     let chosenInv = { shallowRank: 1, rankJump: 0, cpGainFromShallow: 0, isHiddenEngineTactic: false, isPoisonedTrap: false };
 
@@ -2024,27 +2067,27 @@ function computeHumanGradientDecision(bestMove, mpv, fen, clocks, opts = {}) {
         const freePieceFloor = (activePresetName === "beginner" || activePresetName === "novice") ? 5 : 3;
         const isFreeBigPiece = pv1Feat.isFreeCapture && (pv1Feat.capVal || 0) >= freePieceFloor;
         const skipCritMissInOpening = isHighTier && (tr.ply || 0) <= 4;
-        const acplBoost = acplDeficit > 4 ? Math.min(0.24, acplDeficit / 85) : (acplSurplus > 10 ? -Math.min(0.18, acplSurplus / 100) : 0);
+        const acplBoost = acplDeficit > 8 ? Math.min(0.05, acplDeficit / 260) : (acplSurplus > 8 ? -Math.min(0.10, acplSurplus / 80) : 0);
         if (!pickedCritMiss && gap12Live >= 40 && !pv1Feat.isRecapture && !isFreeBigPiece && !skipCritMissInOpening && preset.critMissRate > 0) {
             let safeFloor, maxLoss, missChance;
-            const maxLossCap = Math.min(900, 320 + sr.extraLossCp);
-            const missCap = Math.min(0.96, 0.84 + (sr.level > 50 ? 0.12 : 0));
+            const maxLossCap = Math.min(900, 190 + sr.extraLossCp);
+            const missCap = Math.min(0.92, sr.level >= 75 ? 0.85 : 0.35);
             if (cp >= 140) {
-                safeFloor = sr.level >= 75 ? Math.max(-650, cp - preset.maxCritLoss) : (isHighTier ? Math.max(95, cp - preset.maxCritLoss) : (cp >= 250 ? 60 : Math.max(15, cp - preset.maxCritLoss)));
-                maxLoss = Math.min(maxLossCap, isHighTier ? preset.maxCritLoss : (isUncertain ? (preset.maxCritLoss + 70) : (preset.maxCritLoss + 35)));
-                missChance = isHotMomentum ? preset.critMissRate * 0.72 : Math.min(missCap, preset.critMissRate + (isHighTier ? 0.02 : 0.10));
+                safeFloor = sr.level >= 75 ? Math.max(-650, cp - preset.maxCritLoss) : (isHighTier ? Math.max(95, cp - preset.maxCritLoss) : Math.max(30, cp - preset.maxCritLoss));
+                maxLoss = Math.min(maxLossCap, isHighTier ? preset.maxCritLoss : (isUncertain ? (preset.maxCritLoss + 25) : preset.maxCritLoss));
+                missChance = isHotMomentum ? preset.critMissRate * 0.72 : Math.min(missCap, preset.critMissRate + (isHighTier ? 0.005 : 0.02));
             } else if (cp <= -100) {
                 safeFloor = cp - preset.maxCritLoss;
                 maxLoss = Math.min(maxLossCap, preset.maxCritLoss);
-                missChance = Math.min(missCap, preset.critMissRate + (isHighTier ? 0.03 : 0.08));
+                missChance = Math.min(missCap, preset.critMissRate + (isHighTier ? 0.005 : 0.02));
             } else {
-                safeFloor = sr.level >= 75 ? preset.minEvenFloor : (isHighTier ? preset.minEvenFloor : Math.max(-280, preset.minEvenFloor));
-                maxLoss = Math.min(maxLossCap, isHighTier ? preset.maxCritLoss : (isUncertain ? (preset.maxCritLoss + 55) : preset.maxCritLoss));
+                safeFloor = sr.level >= 75 ? preset.minEvenFloor : Math.max(-180, preset.minEvenFloor);
+                maxLoss = Math.min(maxLossCap, isHighTier ? preset.maxCritLoss : (isUncertain ? (preset.maxCritLoss + 20) : preset.maxCritLoss));
                 missChance = (isUncertain && !isHighTier)
-                    ? Math.min(missCap, preset.critMissRate + 0.14)
+                    ? Math.min(missCap, preset.critMissRate + 0.03)
                     : (isHotMomentum ? preset.critMissRate * 0.68 : preset.critMissRate);
             }
-            if (landscape.sharpness >= 0.55 && !isHighTier) missChance = Math.min(missCap, missChance + 0.06);
+            if (landscape.sharpness >= 0.55 && !isHighTier) missChance = Math.min(missCap, missChance + 0.02);
             if (panic >= 0.74 && sr.level < 80) missChance *= 0.65;
             missChance = Math.max(0.0, Math.min(missCap, missChance + acplBoost));
 
@@ -2053,13 +2096,12 @@ function computeHumanGradientDecision(bestMove, mpv, fen, clocks, opts = {}) {
                 .map((p, i) => ({ p, rank: i + 2 }))
                 .filter(x => depthOk(x.p))
                 .map(x => ({ p: x.p, ...scoreHumanIntent(x.p, x.rank, cp), loss: pv1.cpMover - x.p.cpMover }))
-                .filter(x => x.loss >= 35 && x.loss <= maxLoss && x.p.cpMover >= safeFloor && (allowQueenDrop || !hangsQueenMove(x.p.move, x.feat)) && x.feat.score >= (sr.level >= 75 ? -80 : (isLowTier ? -30 : -16)) && !(cp >= -60 && x.feat.repCount >= 1));
+                .filter(x => x.loss >= 20 && x.loss <= maxLoss && x.p.cpMover >= safeFloor && (allowQueenDrop || !hangsQueenMove(x.p.move, x.feat)) && x.feat.score >= (sr.level >= 75 ? -80 : (isLowTier ? -26 : -14)) && !(cp >= -60 && x.feat.repCount >= 1));
 
             if (critAlts.length > 0 && Math.random() < missChance) {
-                critAlts.sort((a, b) => b.h - a.h);
-                const pickIdx = isLowTier
-                    ? Math.floor(Math.random() * critAlts.length)
-                    : ((critAlts.length > 1 && Math.random() < 0.36) ? 1 : 0);
+                // Prefer smaller natural inaccuracies over jumping straight to the biggest blunder.
+                critAlts.sort((a, b) => (a.loss - b.loss) * 0.8 + (b.h - a.h) * 0.2);
+                const pickIdx = (critAlts.length > 1 && Math.random() < 0.28) ? 1 : 0;
                 chosenObj = critAlts[pickIdx].p;
                 chosenMove = critAlts[pickIdx].p.move;
                 chosenInv = critAlts[pickIdx].inv;
@@ -2069,14 +2111,14 @@ function computeHumanGradientDecision(bestMove, mpv, fen, clocks, opts = {}) {
 
         if (!pickedCritMiss) {
             let budgetCp;
-            if (cp < -120) budgetCp = Math.round(preset.baseBudget * (isHighTier ? 1.15 : 1.40));
-            else if (cp > 140) budgetCp = Math.max(isHighTier ? 22 : 65, Math.round(preset.baseBudget * (isHighTier ? 1.35 : 1.80)));
-            else budgetCp = Math.round(preset.baseBudget * (1 - 0.30 * endgameFactor) * (1 - 0.40 * panic) * (1 + (isHighTier ? 0.08 : 0.25) * landscape.sharpness));
+            if (cp < -120) budgetCp = Math.round(preset.baseBudget * (isHighTier ? 1.05 : 1.15));
+            else if (cp > 140) budgetCp = Math.max(isHighTier ? 18 : 38, Math.round(preset.baseBudget * (isHighTier ? 1.15 : 1.25)));
+            else budgetCp = Math.round(preset.baseBudget * (1 - 0.30 * endgameFactor) * (1 - 0.40 * panic) * (1 + (isHighTier ? 0.06 : 0.16) * landscape.sharpness));
 
-            if (acplDeficit > 4 && activePresetName !== "stealth") {
-                budgetCp = Math.round(budgetCp * (1 + Math.min(1.05, acplDeficit / Math.max(8, effTargetAcpl))));
-            } else if (acplSurplus > 10) {
-                budgetCp = Math.max(8, Math.round(budgetCp * 0.72));
+            if (acplDeficit > 8 && activePresetName !== "stealth") {
+                budgetCp = Math.round(budgetCp * (1 + Math.min(0.25, acplDeficit / Math.max(16, effTargetAcpl * 2))));
+            } else if (acplSurplus > 8) {
+                budgetCp = Math.max(8, Math.round(budgetCp * 0.65));
             }
             if (isHighTier && (tr.ply || 0) <= 8) budgetCp = Math.min(budgetCp, activePresetName === "hikaru" ? 26 : 18);
 
@@ -2100,13 +2142,13 @@ function computeHumanGradientDecision(bestMove, mpv, fen, clocks, opts = {}) {
             }
 
             const hasCleanAlt = cands.some(c => c.idx > 0 && c.feat.score >= -10);
-            const lossSlope = acplDeficit > 5 ? (isHighTier ? 0.85 : 0.45) : (isHighTier ? 1.20 : 0.65);
-            const iprNudge = (acplDeficit > 4 && hasCleanAlt && activePresetName !== "stealth") ? -Math.min(28, acplDeficit * 1.4) : 0;
+            const lossSlope = acplDeficit > 8 ? (isHighTier ? 1.15 : 0.80) : (isHighTier ? 1.35 : 0.95);
+            const iprNudge = (acplDeficit > 8 && hasCleanAlt && activePresetName !== "stealth") ? -Math.min(6, acplDeficit * 0.25) : 0;
             cands.forEach(c => {
-                const effLoss = Math.max(0, c.cpLoss - (isHighTier ? 5 : 10));
-                const top1Adj = (c.idx === 0 && hasCleanAlt && (top1Excess > 0 || iprNudge < 0))
-                    ? (-(top1Excess * (isHighTier ? 45 : 110) + (isHighTier ? 4 : 10)) + iprNudge) : 0;
-                const altFloorPenalty = (c.idx > 0 && c.feat.score < -10) ? -22 : 0;
+                const effLoss = Math.max(0, c.cpLoss - (isHighTier ? 3 : 6));
+                const top1Adj = (c.idx === 0 && hasCleanAlt && (top1Excess > 0.08 || iprNudge < 0))
+                    ? (-(top1Excess * (isHighTier ? 24 : 45) + (isHighTier ? 2 : 4)) + iprNudge) : 0;
+                const altFloorPenalty = (c.idx > 0 && c.feat.score < -10) ? -24 : 0;
                 c.utility = c.h + top1Adj + altFloorPenalty - effLoss * lossSlope;
             });
 
@@ -2208,14 +2250,20 @@ function pickMaiaCandidate(cands, temp, topP = 0.95, skillReductionVal = null) {
             if (acc >= effTopP) break;
         }
     }
+    // Filter out near-zero-probability random blunders when plausible moves exist.
+    if (sr.level < 90 && pool.length > 4 && (sorted[0]?.probability || 0) >= 0.20) {
+        const trimmed = pool.filter((c, i) => i < 4 || (c.probability || 0) >= 0.005);
+        if (trimmed.length >= 2) pool = trimmed;
+    }
     if (!pool.length) pool = cands;
     const invT = 1 / Math.max(0.05, effTemp);
     const maxRank = Math.max(1, pool.length - 1);
     const weights = pool.map((c, idx) => {
         const baseW = Math.pow(Math.max(1e-7, c.probability || 0), invT);
         if (sr.maiaBadBias <= 0) return baseW;
-        // Shift weight toward lower-ranked candidates so Skill Reduction > 50% can drop Maia-3 well below Elo 600.
-        const rankTilt = 1 + sr.maiaBadBias * 3.0 * (idx / maxRank);
+        // Gently shift weight toward plausible lower-ranked moves so Skill Reduction > 50% softens play without random hangs.
+        const rankFrac = idx / maxRank;
+        const rankTilt = 1 + sr.maiaBadBias * (sr.level >= 95 ? 3.0 * rankFrac : 1.6 * Math.pow(rankFrac, 0.7));
         return baseW * rankTilt;
     });
     const sum = weights.reduce((a, b) => a + b, 0) || 1;
@@ -2602,6 +2650,7 @@ Object.assign(exports, {
     getEvalForYouFromPV,
     getAutoSkillTimeControlSpec,
     computeAutoSkillElo,
+    smoothAutoSkillElo,
     computeGoalRatingAutoSkillPreset,
     getSkillReductionProfile,
     applySkillReductionToPreset,

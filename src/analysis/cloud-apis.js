@@ -6,7 +6,7 @@ const { getClockTimesMs } = require("./clocks.js");
 const { getMultiBestCount, buildCandidatesFromMultiPV, pickFocusMove } = require("../visuals/pv-multibest.js");
 const { gmRequest } = require("../engines/cache-download.js");
 const { triggerFallback } = require("../engines/loader.js");
-const { analyzeBoardGeometry, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, getSkillReductionProfile, eloToHumanPreset, pickAutoSkillMove, computeHumanGradientDecision, avoidUnnecessaryRepetition, isCheckmateMove } = require("./human-gradient.js");
+const { analyzeBoardGeometry, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, smoothAutoSkillElo, getSkillReductionProfile, eloToHumanPreset, pickAutoSkillMove, computeHumanGradientDecision, avoidUnnecessaryRepetition, isCheckmateMove } = require("./human-gradient.js");
 const analyze = (...args) => require("./dispatch.js").analyze(...args);
 const getScrambleConfig = (...args) => require("./dispatch.js").getScrambleConfig(...args);
 const computeClockPacing = (...args) => require("./dispatch.js").computeClockPacing(...args);
@@ -93,14 +93,15 @@ function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
     const useHuman = isHumanModeActive();
     let activeHumanElo = null;
     if (useHuman && settings.autoSkill) {
-        activeHumanElo = computeAutoSkillElo(getLatestEvalForYou(fen));
+        activeHumanElo = smoothAutoSkillElo(computeAutoSkillElo(getLatestEvalForYou(fen)), "sf", { preview: true });
         state._activeAutoSkillElo = activeHumanElo;
     }
     const preset = (useHuman && settings.autoSkill)
         ? eloToHumanPreset(activeHumanElo)
         : (HUMAN_PRESETS[settings.humanPreset] || HUMAN_PRESETS.master);
     const depthAdj = useHuman ? preset.minDepthAdj : 0;
-    const humanMaxD = useHuman ? (preset.maxHumanDepth || maxApiDepth) : maxApiDepth;
+    const rawHumanMaxD = useHuman ? (preset.maxHumanDepth || maxApiDepth) : maxApiDepth;
+    const humanMaxD = (useHuman && settings.autoSkill) ? Math.max(10, rawHumanMaxD) : rawHumanMaxD;
     const isFullSendCloud = settings.scramblePremoveMode === "fullsend";
     const scrCapD = isFullSendCloud ? 4 : 6;
 
@@ -131,8 +132,8 @@ function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
         actualDepth = Math.min(actualDepth, isScramble ? scrCapD : 8);
     }
     const srCloud = getSkillReductionProfile();
-    if (!isPz && srCloud.depthDrop > 0) {
-        actualDepth = Math.max(1, actualDepth - srCloud.depthDrop);
+    if (!isPz && !settings.autoSkill && srCloud.depthDrop > 0) {
+        actualDepth = Math.max(4, actualDepth - srCloud.depthDrop);
     }
     const mbWant = (!isPz && !isSilentOn() && settings.showMultiBest) ? getMultiBestCount() : 1;
     const srMultiCloud = Boolean(!isPz && srCloud.level > 50);
@@ -308,7 +309,7 @@ function finalizeCloudHumanMove(fallbackObj, sentFEN, depth, duration) {
             picked = pv1 || null;
         } else if (settings.autoSkill) {
             const evForYou = getEvalForYouFromPV(pv1, sentFEN);
-            const autoElo = computeAutoSkillElo(evForYou);
+            const autoElo = smoothAutoSkillElo(computeAutoSkillElo(evForYou), "sf");
             state._activeAutoSkillElo = autoElo;
             state._activeAutoSkillEval = evForYou;
             picked = pickAutoSkillMove(chosenMove, mpv, sentFEN, autoElo);

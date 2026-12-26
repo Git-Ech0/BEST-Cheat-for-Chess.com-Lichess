@@ -3569,6 +3569,31 @@ test("Fairy variant pages restrict models to Fairy-Stockfish (ST only when non-i
       assert.equal(maMod.formatSanForSpeech("b4"), "B 4");
       assert.equal(maMod.formatSanForSpeech("a4"), "A 4");
       assert.equal(maMod.formatUciForSpeech("e2e4", "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 3+3 0 1"), "E 4");
+
+      // Playing strength calibration: no -120 SF cliff at 1400, EMA smoothing for SF Auto-Skill,
+      // ±0.4 deadband at avgE, sane default autoSkillMin >= SF19 floor, and low critMissRate defaults.
+      const { DEFAULT_SETTINGS: defS, HUMAN_PRESETS: hPresets } = sbDepthLock.reg.require("core/state.js");
+      assert.ok(defS.autoSkillMin >= 1320, `default autoSkillMin (${defS.autoSkillMin}) must match SF19 1320 floor`);
+      assert.ok(hPresets.club.critMissRate <= 0.08 && hPresets.intermediate.critMissRate <= 0.12 && hPresets.master.critMissRate <= 0.02);
+      assert.equal(laMod.computeSfCalElo(1500), 1500);
+      assert.equal(laMod.computeSfCalElo(1320), 1320);
+      const midCmds = [];
+      laMod.applyAutoSkillUciCmds(midCmds, { hasNNUE: true, hasSkillLevel: true }, 1400, { level: 50, eloDrop: 0 }, 18, false);
+      assert.ok(midCmds.includes("setoption name UCI_LimitStrength value true") && midCmds.includes("setoption name UCI_Elo value 1400"), `1400 Elo must use UCI_LimitStrength instead of Skill Level cliff, got: ${midCmds.join(", ")}`);
+      const hgMod = sbDepthLock.reg.require("analysis/human-gradient.js");
+      setDL.autoSkillMin = 1320; setDL.autoSkillAvg = 1600; setDL.autoSkillMax = 2200;
+      assert.equal(hgMod.computeAutoSkillElo(0.35), 1600, "small eval noise inside ±0.4 deadband must stay at avgE");
+      stDL._smoothedSfAutoElo = 1600;
+      stDL._smoothedSfGameSeq = stDL._gameSessionSeq || 0;
+      stDL._lastSfFatigueState = Boolean(setDL.autoSkillFatigue);
+      stDL._activeSearchGen = 42;
+      const previewElo = hgMod.smoothAutoSkillElo(2200, "sf", { preview: true });
+      assert.equal(previewElo, 1600, "preview must not advance smoothed Elo");
+      const smoothedJump = hgMod.smoothAutoSkillElo(2200, "sf");
+      assert.ok(smoothedJump <= 1680 && smoothedJump > 1600, `SF Auto-Skill EMA must clamp single-move jump, got ${smoothedJump}`);
+      assert.equal(hgMod.smoothAutoSkillElo(2200, "sf"), smoothedJump, "same search gen must not double-step EMA");
+      const cloudSrc = fs.readFileSync(path.join(REPO_ROOT, "src/analysis/cloud-apis.js"), "utf8");
+      assert.ok(cloudSrc.includes("smoothAutoSkillElo(") && cloudSrc.includes("actualDepth = Math.max(4, actualDepth - srCloud.depthDrop)"));
     }
   }
 });

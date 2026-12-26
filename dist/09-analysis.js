@@ -651,13 +651,54 @@
             // A collapsed range is a fixed setting, not a division-by-zero case.
             if (minE === maxE) return minE;
 
-            const ev = Number.isFinite(evalForYou) ? Math.max(-7, Math.min(7, evalForYou)) : 0;
-            const u = Math.max(0, Math.min(1, (-ev + 7) / 14));
+            // Deadband normal opening/noise swings (|ev| <= 0.4) at avgE and use a gentler ±9 span
+            // so small tactical fluctuations never whipsaw playing strength.
+            const rawEv = Number.isFinite(evalForYou) ? evalForYou : 0;
+            const absEv = Math.abs(rawEv);
+            const ev = absEv <= 0.4 ? 0 : Math.max(-9, Math.min(9, Math.sign(rawEv) * (absEv - 0.4)));
+            const u = Math.max(0, Math.min(1, (-ev + 9) / 18));
             const p = Math.max(0.01, Math.min(0.99, (avgE - minE) / (maxE - minE)));
             const k = Math.log(p) / Math.log(0.5);
             const s = 0.5 - 0.5 * Math.cos(Math.PI * u);
             const shaped = Math.pow(s, k);
             return Math.round(Math.min(maxE, Math.max(minE, minE + (maxE - minE) * shaped)));
+        }
+
+        function smoothAutoSkillElo(rawElo, engineKey = "sf", opts = {}) {
+            const { minE, maxE } = getAutoSkillRange({ includeFatigue: true });
+            const target = Math.round(Math.min(maxE, Math.max(minE, Number(rawElo) || minE)));
+            const curGameSeq = state._gameSessionSeq || 0;
+            const curFatigueOn = Boolean(settings.autoSkillFatigue);
+            const isMaia = engineKey === "maia";
+            const valKey = isMaia ? "_smoothedMaiaAutoElo" : "_smoothedSfAutoElo";
+            const seqKey = isMaia ? "_smoothedMaiaGameSeq" : "_smoothedSfGameSeq";
+            const fatKey = isMaia ? "_lastMaiaFatigueState" : "_lastSfFatigueState";
+            const genKey = isMaia ? "_smoothedMaiaLastGen" : "_smoothedSfLastGen";
+            if (state[seqKey] !== curGameSeq || state[fatKey] !== curFatigueOn) {
+                state[valKey] = null;
+                state[genKey] = -1;
+                state[seqKey] = curGameSeq;
+                state[fatKey] = curFatigueOn;
+            }
+            const prev = state[valKey];
+            const hasPrev = typeof prev === "number" && Number.isFinite(prev);
+            if (opts.preview) {
+                return hasPrev ? Math.round(Math.min(maxE, Math.max(minE, prev))) : target;
+            }
+            const curGen = typeof state._activeSearchGen === "number" ? state._activeSearchGen : null;
+            if (!opts.force && curGen !== null && state[genKey] === curGen && hasPrev) {
+                return Math.round(Math.min(maxE, Math.max(minE, prev)));
+            }
+            let next = target;
+            if (hasPrev) {
+                const gain = isMaia ? 0.35 : 0.30;
+                const maxStep = isMaia ? 85 : 80;
+                const delta = Math.max(-maxStep, Math.min(maxStep, (target - prev) * gain));
+                next = Math.round(Math.min(maxE, Math.max(minE, prev + delta)));
+            }
+            state[valKey] = next;
+            if (curGen !== null) state[genKey] = curGen;
+            return next;
         }
 
         function _lerpAnchors(anchors, x) {
@@ -740,8 +781,8 @@
             // 3) Engine-family calibration: Maia-3 aligns directly with Lichess Blitz; SF/Cloud don't flag and play more uniformly.
             let rawCenter = targetLichessBlitz;
             if (!isMaia) {
-                const sfTcOffset = _lerpAnchors([[60, -220], [180, -110], [600, -60], [1800, 0]], effSec);
-                const sfExtAdj = _lerpAnchors([[600, -90], [1200, -40], [2000, 0], [2600, 40], [3000, 80]], targetLichessBlitz);
+                const sfTcOffset = _lerpAnchors([[60, -120], [180, -55], [600, -25], [1800, 0]], effSec);
+                const sfExtAdj = _lerpAnchors([[600, -50], [1200, -20], [2000, 0], [2600, 40], [3000, 80]], targetLichessBlitz);
                 rawCenter = targetLichessBlitz + sfTcOffset + sfExtAdj;
             }
 
@@ -810,7 +851,7 @@
                 extraLossCp: Math.round(u * 260),
                 eloDrop: Math.round(u * 450),
                 depthDrop: Math.round(u * 5),
-                maiaTempBoost: u * 1.65,
+                maiaTempBoost: u * 1.15,
                 maiaBadBias: u,
                 skipMoveMod: false
             };
@@ -1883,7 +1924,7 @@
             let suspWeight = suspWeightMap[activePresetName] ?? 0.65;
             if (settings.autoSkill) {
                 const evForYou = getEvalForYouFromPV(pv1, fen);
-                const autoElo = computeAutoSkillElo(evForYou);
+                const autoElo = smoothAutoSkillElo(computeAutoSkillElo(evForYou), "sf");
                 state._activeAutoSkillElo = autoElo;
                 state._activeAutoSkillEval = evForYou;
                 const dyn = eloToHumanPreset(Math.max(600, autoElo - sr.eloDrop));
@@ -1999,11 +2040,13 @@
             const formFactor = state.gameFormFactor || 1.0;
             const effTargetTop1 = Math.min(0.88, Math.max(0.10, preset.targetTop1 * (2 - formFactor)));
             const effTargetAcpl = Math.max(3, (preset.targetAcpl || 15) * formFactor);
-            const curTop1Rate = (state.nonForcedCount || 0) >= 3 ? (state.top1Count / state.nonForcedCount) : effTargetTop1;
+            // Wait until >= 8 non-forced moves before gently nudging pacing toward target top-1 / ACPL
+            // so clean opening moves never trigger a forced blunder right out of theory.
+            const curTop1Rate = (state.nonForcedCount || 0) >= 8 ? (state.top1Count / state.nonForcedCount) : effTargetTop1;
             const top1Excess = Math.max(0, curTop1Rate - effTargetTop1);
-            const curAcpl = (state.humanMoveCount || 0) >= 3 ? ((state.humanCpLossSum || 0) / state.humanMoveCount) : effTargetAcpl;
+            const curAcpl = (state.humanMoveCount || 0) >= 8 ? ((state.humanCpLossSum || 0) / state.humanMoveCount) : effTargetAcpl;
             const acplDeficit = Math.max(0, effTargetAcpl - curAcpl);
-            const acplSurplus = Math.max(0, curAcpl - effTargetAcpl * 1.35);
+            const acplSurplus = Math.max(0, curAcpl - effTargetAcpl * 1.25);
 
             let chosenInv = { shallowRank: 1, rankJump: 0, cpGainFromShallow: 0, isHiddenEngineTactic: false, isPoisonedTrap: false };
 
@@ -2037,27 +2080,27 @@
                 const freePieceFloor = (activePresetName === "beginner" || activePresetName === "novice") ? 5 : 3;
                 const isFreeBigPiece = pv1Feat.isFreeCapture && (pv1Feat.capVal || 0) >= freePieceFloor;
                 const skipCritMissInOpening = isHighTier && (tr.ply || 0) <= 4;
-                const acplBoost = acplDeficit > 4 ? Math.min(0.24, acplDeficit / 85) : (acplSurplus > 10 ? -Math.min(0.18, acplSurplus / 100) : 0);
+                const acplBoost = acplDeficit > 8 ? Math.min(0.05, acplDeficit / 260) : (acplSurplus > 8 ? -Math.min(0.10, acplSurplus / 80) : 0);
                 if (!pickedCritMiss && gap12Live >= 40 && !pv1Feat.isRecapture && !isFreeBigPiece && !skipCritMissInOpening && preset.critMissRate > 0) {
                     let safeFloor, maxLoss, missChance;
-                    const maxLossCap = Math.min(900, 320 + sr.extraLossCp);
-                    const missCap = Math.min(0.96, 0.84 + (sr.level > 50 ? 0.12 : 0));
+                    const maxLossCap = Math.min(900, 190 + sr.extraLossCp);
+                    const missCap = Math.min(0.92, sr.level >= 75 ? 0.85 : 0.35);
                     if (cp >= 140) {
-                        safeFloor = sr.level >= 75 ? Math.max(-650, cp - preset.maxCritLoss) : (isHighTier ? Math.max(95, cp - preset.maxCritLoss) : (cp >= 250 ? 60 : Math.max(15, cp - preset.maxCritLoss)));
-                        maxLoss = Math.min(maxLossCap, isHighTier ? preset.maxCritLoss : (isUncertain ? (preset.maxCritLoss + 70) : (preset.maxCritLoss + 35)));
-                        missChance = isHotMomentum ? preset.critMissRate * 0.72 : Math.min(missCap, preset.critMissRate + (isHighTier ? 0.02 : 0.10));
+                        safeFloor = sr.level >= 75 ? Math.max(-650, cp - preset.maxCritLoss) : (isHighTier ? Math.max(95, cp - preset.maxCritLoss) : Math.max(30, cp - preset.maxCritLoss));
+                        maxLoss = Math.min(maxLossCap, isHighTier ? preset.maxCritLoss : (isUncertain ? (preset.maxCritLoss + 25) : preset.maxCritLoss));
+                        missChance = isHotMomentum ? preset.critMissRate * 0.72 : Math.min(missCap, preset.critMissRate + (isHighTier ? 0.005 : 0.02));
                     } else if (cp <= -100) {
                         safeFloor = cp - preset.maxCritLoss;
                         maxLoss = Math.min(maxLossCap, preset.maxCritLoss);
-                        missChance = Math.min(missCap, preset.critMissRate + (isHighTier ? 0.03 : 0.08));
+                        missChance = Math.min(missCap, preset.critMissRate + (isHighTier ? 0.005 : 0.02));
                     } else {
-                        safeFloor = sr.level >= 75 ? preset.minEvenFloor : (isHighTier ? preset.minEvenFloor : Math.max(-280, preset.minEvenFloor));
-                        maxLoss = Math.min(maxLossCap, isHighTier ? preset.maxCritLoss : (isUncertain ? (preset.maxCritLoss + 55) : preset.maxCritLoss));
+                        safeFloor = sr.level >= 75 ? preset.minEvenFloor : Math.max(-180, preset.minEvenFloor);
+                        maxLoss = Math.min(maxLossCap, isHighTier ? preset.maxCritLoss : (isUncertain ? (preset.maxCritLoss + 20) : preset.maxCritLoss));
                         missChance = (isUncertain && !isHighTier)
-                            ? Math.min(missCap, preset.critMissRate + 0.14)
+                            ? Math.min(missCap, preset.critMissRate + 0.03)
                             : (isHotMomentum ? preset.critMissRate * 0.68 : preset.critMissRate);
                     }
-                    if (landscape.sharpness >= 0.55 && !isHighTier) missChance = Math.min(missCap, missChance + 0.06);
+                    if (landscape.sharpness >= 0.55 && !isHighTier) missChance = Math.min(missCap, missChance + 0.02);
                     if (panic >= 0.74 && sr.level < 80) missChance *= 0.65;
                     missChance = Math.max(0.0, Math.min(missCap, missChance + acplBoost));
 
@@ -2066,13 +2109,12 @@
                         .map((p, i) => ({ p, rank: i + 2 }))
                         .filter(x => depthOk(x.p))
                         .map(x => ({ p: x.p, ...scoreHumanIntent(x.p, x.rank, cp), loss: pv1.cpMover - x.p.cpMover }))
-                        .filter(x => x.loss >= 35 && x.loss <= maxLoss && x.p.cpMover >= safeFloor && (allowQueenDrop || !hangsQueenMove(x.p.move, x.feat)) && x.feat.score >= (sr.level >= 75 ? -80 : (isLowTier ? -30 : -16)) && !(cp >= -60 && x.feat.repCount >= 1));
+                        .filter(x => x.loss >= 20 && x.loss <= maxLoss && x.p.cpMover >= safeFloor && (allowQueenDrop || !hangsQueenMove(x.p.move, x.feat)) && x.feat.score >= (sr.level >= 75 ? -80 : (isLowTier ? -26 : -14)) && !(cp >= -60 && x.feat.repCount >= 1));
 
                     if (critAlts.length > 0 && Math.random() < missChance) {
-                        critAlts.sort((a, b) => b.h - a.h);
-                        const pickIdx = isLowTier
-                            ? Math.floor(Math.random() * critAlts.length)
-                            : ((critAlts.length > 1 && Math.random() < 0.36) ? 1 : 0);
+                        // Prefer smaller natural inaccuracies over jumping straight to the biggest blunder.
+                        critAlts.sort((a, b) => (a.loss - b.loss) * 0.8 + (b.h - a.h) * 0.2);
+                        const pickIdx = (critAlts.length > 1 && Math.random() < 0.28) ? 1 : 0;
                         chosenObj = critAlts[pickIdx].p;
                         chosenMove = critAlts[pickIdx].p.move;
                         chosenInv = critAlts[pickIdx].inv;
@@ -2082,14 +2124,14 @@
 
                 if (!pickedCritMiss) {
                     let budgetCp;
-                    if (cp < -120) budgetCp = Math.round(preset.baseBudget * (isHighTier ? 1.15 : 1.40));
-                    else if (cp > 140) budgetCp = Math.max(isHighTier ? 22 : 65, Math.round(preset.baseBudget * (isHighTier ? 1.35 : 1.80)));
-                    else budgetCp = Math.round(preset.baseBudget * (1 - 0.30 * endgameFactor) * (1 - 0.40 * panic) * (1 + (isHighTier ? 0.08 : 0.25) * landscape.sharpness));
+                    if (cp < -120) budgetCp = Math.round(preset.baseBudget * (isHighTier ? 1.05 : 1.15));
+                    else if (cp > 140) budgetCp = Math.max(isHighTier ? 18 : 38, Math.round(preset.baseBudget * (isHighTier ? 1.15 : 1.25)));
+                    else budgetCp = Math.round(preset.baseBudget * (1 - 0.30 * endgameFactor) * (1 - 0.40 * panic) * (1 + (isHighTier ? 0.06 : 0.16) * landscape.sharpness));
 
-                    if (acplDeficit > 4 && activePresetName !== "stealth") {
-                        budgetCp = Math.round(budgetCp * (1 + Math.min(1.05, acplDeficit / Math.max(8, effTargetAcpl))));
-                    } else if (acplSurplus > 10) {
-                        budgetCp = Math.max(8, Math.round(budgetCp * 0.72));
+                    if (acplDeficit > 8 && activePresetName !== "stealth") {
+                        budgetCp = Math.round(budgetCp * (1 + Math.min(0.25, acplDeficit / Math.max(16, effTargetAcpl * 2))));
+                    } else if (acplSurplus > 8) {
+                        budgetCp = Math.max(8, Math.round(budgetCp * 0.65));
                     }
                     if (isHighTier && (tr.ply || 0) <= 8) budgetCp = Math.min(budgetCp, activePresetName === "hikaru" ? 26 : 18);
 
@@ -2113,13 +2155,13 @@
                     }
 
                     const hasCleanAlt = cands.some(c => c.idx > 0 && c.feat.score >= -10);
-                    const lossSlope = acplDeficit > 5 ? (isHighTier ? 0.85 : 0.45) : (isHighTier ? 1.20 : 0.65);
-                    const iprNudge = (acplDeficit > 4 && hasCleanAlt && activePresetName !== "stealth") ? -Math.min(28, acplDeficit * 1.4) : 0;
+                    const lossSlope = acplDeficit > 8 ? (isHighTier ? 1.15 : 0.80) : (isHighTier ? 1.35 : 0.95);
+                    const iprNudge = (acplDeficit > 8 && hasCleanAlt && activePresetName !== "stealth") ? -Math.min(6, acplDeficit * 0.25) : 0;
                     cands.forEach(c => {
-                        const effLoss = Math.max(0, c.cpLoss - (isHighTier ? 5 : 10));
-                        const top1Adj = (c.idx === 0 && hasCleanAlt && (top1Excess > 0 || iprNudge < 0))
-                            ? (-(top1Excess * (isHighTier ? 45 : 110) + (isHighTier ? 4 : 10)) + iprNudge) : 0;
-                        const altFloorPenalty = (c.idx > 0 && c.feat.score < -10) ? -22 : 0;
+                        const effLoss = Math.max(0, c.cpLoss - (isHighTier ? 3 : 6));
+                        const top1Adj = (c.idx === 0 && hasCleanAlt && (top1Excess > 0.08 || iprNudge < 0))
+                            ? (-(top1Excess * (isHighTier ? 24 : 45) + (isHighTier ? 2 : 4)) + iprNudge) : 0;
+                        const altFloorPenalty = (c.idx > 0 && c.feat.score < -10) ? -24 : 0;
                         c.utility = c.h + top1Adj + altFloorPenalty - effLoss * lossSlope;
                     });
 
@@ -2221,14 +2263,20 @@
                     if (acc >= effTopP) break;
                 }
             }
+            // Filter out near-zero-probability random blunders when plausible moves exist.
+            if (sr.level < 90 && pool.length > 4 && (sorted[0]?.probability || 0) >= 0.20) {
+                const trimmed = pool.filter((c, i) => i < 4 || (c.probability || 0) >= 0.005);
+                if (trimmed.length >= 2) pool = trimmed;
+            }
             if (!pool.length) pool = cands;
             const invT = 1 / Math.max(0.05, effTemp);
             const maxRank = Math.max(1, pool.length - 1);
             const weights = pool.map((c, idx) => {
                 const baseW = Math.pow(Math.max(1e-7, c.probability || 0), invT);
                 if (sr.maiaBadBias <= 0) return baseW;
-                // Shift weight toward lower-ranked candidates so Skill Reduction > 50% can drop Maia-3 well below Elo 600.
-                const rankTilt = 1 + sr.maiaBadBias * 3.0 * (idx / maxRank);
+                // Gently shift weight toward plausible lower-ranked moves so Skill Reduction > 50% softens play without random hangs.
+                const rankFrac = idx / maxRank;
+                const rankTilt = 1 + sr.maiaBadBias * (sr.level >= 95 ? 3.0 * rankFrac : 1.6 * Math.pow(rankFrac, 0.7));
                 return baseW * rankTilt;
             });
             const sum = weights.reduce((a, b) => a + b, 0) || 1;
@@ -2615,6 +2663,7 @@
             getEvalForYouFromPV,
             getAutoSkillTimeControlSpec,
             computeAutoSkillElo,
+            smoothAutoSkillElo,
             computeGoalRatingAutoSkillPreset,
             getSkillReductionProfile,
             applySkillReductionToPreset,
@@ -3643,7 +3692,7 @@
         const { getMultiBestCount, buildCandidatesFromMultiPV, pickFocusMove } = require("visuals/pv-multibest.js");
         const { gmRequest } = require("engines/cache-download.js");
         const { triggerFallback } = require("engines/loader.js");
-        const { analyzeBoardGeometry, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, getSkillReductionProfile, eloToHumanPreset, pickAutoSkillMove, computeHumanGradientDecision, avoidUnnecessaryRepetition, isCheckmateMove } = require("analysis/human-gradient.js");
+        const { analyzeBoardGeometry, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, smoothAutoSkillElo, getSkillReductionProfile, eloToHumanPreset, pickAutoSkillMove, computeHumanGradientDecision, avoidUnnecessaryRepetition, isCheckmateMove } = require("analysis/human-gradient.js");
         const analyze = (...args) => require("analysis/dispatch.js").analyze(...args);
         const getScrambleConfig = (...args) => require("analysis/dispatch.js").getScrambleConfig(...args);
         const computeClockPacing = (...args) => require("analysis/dispatch.js").computeClockPacing(...args);
@@ -3730,14 +3779,15 @@
             const useHuman = isHumanModeActive();
             let activeHumanElo = null;
             if (useHuman && settings.autoSkill) {
-                activeHumanElo = computeAutoSkillElo(getLatestEvalForYou(fen));
+                activeHumanElo = smoothAutoSkillElo(computeAutoSkillElo(getLatestEvalForYou(fen)), "sf", { preview: true });
                 state._activeAutoSkillElo = activeHumanElo;
             }
             const preset = (useHuman && settings.autoSkill)
                 ? eloToHumanPreset(activeHumanElo)
                 : (HUMAN_PRESETS[settings.humanPreset] || HUMAN_PRESETS.master);
             const depthAdj = useHuman ? preset.minDepthAdj : 0;
-            const humanMaxD = useHuman ? (preset.maxHumanDepth || maxApiDepth) : maxApiDepth;
+            const rawHumanMaxD = useHuman ? (preset.maxHumanDepth || maxApiDepth) : maxApiDepth;
+            const humanMaxD = (useHuman && settings.autoSkill) ? Math.max(10, rawHumanMaxD) : rawHumanMaxD;
             const isFullSendCloud = settings.scramblePremoveMode === "fullsend";
             const scrCapD = isFullSendCloud ? 4 : 6;
 
@@ -3768,8 +3818,8 @@
                 actualDepth = Math.min(actualDepth, isScramble ? scrCapD : 8);
             }
             const srCloud = getSkillReductionProfile();
-            if (!isPz && srCloud.depthDrop > 0) {
-                actualDepth = Math.max(1, actualDepth - srCloud.depthDrop);
+            if (!isPz && !settings.autoSkill && srCloud.depthDrop > 0) {
+                actualDepth = Math.max(4, actualDepth - srCloud.depthDrop);
             }
             const mbWant = (!isPz && !isSilentOn() && settings.showMultiBest) ? getMultiBestCount() : 1;
             const srMultiCloud = Boolean(!isPz && srCloud.level > 50);
@@ -3945,7 +3995,7 @@
                     picked = pv1 || null;
                 } else if (settings.autoSkill) {
                     const evForYou = getEvalForYouFromPV(pv1, sentFEN);
-                    const autoElo = computeAutoSkillElo(evForYou);
+                    const autoElo = smoothAutoSkillElo(computeAutoSkillElo(evForYou), "sf");
                     state._activeAutoSkillElo = autoElo;
                     state._activeAutoSkillEval = evForYou;
                     picked = pickAutoSkillMove(chosenMove, mpv, sentFEN, autoElo);
@@ -4700,7 +4750,7 @@
         const { readCache, writeCache, deleteCache, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, registerLocalDlHandle, xhrBinary, updateProgressUI } = require("engines/cache-download.js");
         const { initGraderEngine, pumpGraderQueue } = require("engines/grader.js");
         const { loadLocalEngine } = require("engines/loader.js");
-        const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, computeOpponentFingerprint, computePositionLandscape, computeNarrativeAffect, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, getSkillReductionProfile, eloToHumanPreset, pickAutoSkillMove, computeHumanTiming, computeHumanGradientDecision, computeVariantMaterialPhase, computeVariantHumanTiming, avoidUnnecessaryRepetition, pickMaiaCandidate, isCheckmateMove } = require("analysis/human-gradient.js");
+        const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, computeOpponentFingerprint, computePositionLandscape, computeNarrativeAffect, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, smoothAutoSkillElo, getSkillReductionProfile, eloToHumanPreset, pickAutoSkillMove, computeHumanTiming, computeHumanGradientDecision, computeVariantMaterialPhase, computeVariantHumanTiming, avoidUnnecessaryRepetition, pickMaiaCandidate, isCheckmateMove } = require("analysis/human-gradient.js");
         const { prepareCloudHumanContext } = require("analysis/cloud-apis.js");
         const getScrambleConfig = (...args) => require("analysis/dispatch.js").getScrambleConfig(...args);
         const computeClockPacing = (...args) => require("analysis/dispatch.js").computeClockPacing(...args);
@@ -4719,13 +4769,11 @@
             try { state.localEngine.postMessage(cmd); return true; } catch (_) { return false; }
         }
 
-        // Smooth SF19 Auto-Skill calibration: zero drop at >=2600 Elo, gentle taper below (no 340-pt cliff).
+        // Stockfish NNUE UCI_Elo is already calibrated for 1320-3190 — avoid subtracting an extra -120 penalty.
         function computeSfCalElo(effAutoElo) {
             const e = Number(effAutoElo) || 1500;
-            if (e >= 2600) return Math.min(3190, Math.round(e));
-            if (e <= 1660) return Math.round(Math.max(1000, e - 120));
-            const t = (e - 1660) / (2600 - 1660);
-            return Math.round(e - 120 * (1 - t));
+            if (e >= 1320) return Math.min(3190, Math.round(e));
+            return Math.round(Math.max(1000, e));
         }
 
         function applyAutoSkillUciCmds(targetCmds, m, autoElo, sr, maxDepth, isScramble = false) {
@@ -4743,11 +4791,11 @@
             } else {
                 if (m.hasNNUE) targetCmds.push("setoption name UCI_LimitStrength value false");
                 if (m.hasSkillLevel) {
-                    const sk = Math.round(4 + ((Math.min(1660, Math.max(600, effAutoElo)) - 600) / 1060) * 8);
+                    const sk = Math.round(4 + ((Math.min(1320, Math.max(600, effAutoElo)) - 600) / 720) * 8);
                     targetCmds.push(`setoption name Skill Level value ${Math.min(20, Math.max(4, sk))}`);
                 }
-                if (!isScramble && effAutoElo < 1660) {
-                    const capD = Math.max(6, Math.min(12, Math.round(6 + ((effAutoElo - 600) / 1060) * 6)));
+                if (!isScramble && effAutoElo < 1320) {
+                    const capD = Math.max(8, Math.min(13, Math.round(8 + ((effAutoElo - 600) / 720) * 5)));
                     cappedDepth = Math.min(maxDepth, capD);
                 }
             }
@@ -4871,14 +4919,7 @@
                 if (settings.autoSkill) {
                     const evForYou = getLatestEvalForYou(fen);
                     const rawAutoElo = Math.min(2600, Math.max(600, computeAutoSkillElo(evForYou)));
-                    // Smooth Maia-3 Auto-Skill Elo across moves to avoid wild jumps when eval fluctuates.
-                    if (typeof state._smoothedMaiaAutoElo === "number" && Number.isFinite(state._smoothedMaiaAutoElo)) {
-                        const delta = Math.max(-120, Math.min(120, (rawAutoElo - state._smoothedMaiaAutoElo) * 0.45));
-                        elo = Math.round(Math.min(2600, Math.max(600, state._smoothedMaiaAutoElo + delta)));
-                    } else {
-                        elo = rawAutoElo;
-                    }
-                    state._smoothedMaiaAutoElo = elo;
+                    elo = Math.min(2600, Math.max(600, smoothAutoSkillElo(rawAutoElo, "maia")));
                     state._activeAutoSkillElo = elo;
                     state._activeAutoSkillEval = evForYou;
                 } else {
@@ -5135,7 +5176,7 @@
 
             let activeHumanElo = null;
             if (useHuman && settings.autoSkill) {
-                activeHumanElo = computeAutoSkillElo(getLatestEvalForYou(fen));
+                activeHumanElo = smoothAutoSkillElo(computeAutoSkillElo(getLatestEvalForYou(fen)), "sf", { preview: true });
                 state._activeAutoSkillElo = activeHumanElo;
             }
             const preset = (useHuman && settings.autoSkill)
@@ -5143,7 +5184,9 @@
                 : (HUMAN_PRESETS[settings.humanPreset] || HUMAN_PRESETS.master);
             const depthAdj = useHuman ? preset.minDepthAdj : 0;
             const midTimeBoost = Math.round(timeDepthBonus * (1 - openingFactor * 0.65));
-            const humanCeiling = useHuman ? (preset.maxHumanDepth || 25) : 25;
+            const rawHumanCeiling = useHuman ? (preset.maxHumanDepth || 25) : 25;
+            // Keep Auto-Skill searches deep enough to avoid shallow tactical blindness.
+            const humanCeiling = (useHuman && settings.autoSkill) ? Math.max(10, rawHumanCeiling) : rawHumanCeiling;
 
             const isFullSendMode = !isVarMode && settings.scramblePremoveMode === "fullsend";
             const midCeiling = matPhase >= 0.50 ? 22 : (19 + Math.min(2, Math.floor(timeDepthBonus / 2)));
@@ -5369,7 +5412,7 @@
                         cmds.push("setoption name MultiPV value 1");
                         state._lastMultiPV = 1;
                     }
-                    cmds.push(posCmd, "go depth 9");
+                    cmds.push(posCmd, "go depth 11");
                     state.lastLiveResult = formatLiveResult("...", { text: "Auto-Skill Check...", color: "#58a6ff" }, "", "Measuring position...");
                     updateUI();
                     if (wasSearching) {
@@ -5399,7 +5442,7 @@
                     return;
                 }
                 const evForYou = getLatestEvalForYou(fen);
-                const autoElo = computeAutoSkillElo(evForYou);
+                const autoElo = smoothAutoSkillElo(computeAutoSkillElo(evForYou), "sf", { preview: true });
                 state._activeAutoSkillElo = autoElo;
                 state._activeAutoSkillEval = evForYou;
                 const cal = applyAutoSkillUciCmds(cmds, m, autoElo, srLocal, actualDepth, isScramble);
@@ -6306,7 +6349,7 @@
                     }
                     const pv1 = state.localMultiPV?.[1];
                     const evForYou = getEvalForYouFromPV(pv1, tr.fen);
-                    const autoElo = computeAutoSkillElo(evForYou);
+                    const autoElo = smoothAutoSkillElo(computeAutoSkillElo(evForYou), "sf");
                     state._activeAutoSkillElo = autoElo;
                     state._activeAutoSkillEval = evForYou;
                     tr.phase = "deep";
@@ -6426,7 +6469,7 @@
                         } else if (settings.autoSkill) {
                             const pv1 = state.localMultiPV?.[1];
                             const evForYou = getEvalForYouFromPV(pv1, state.lastSentFEN);
-                            const autoElo = computeAutoSkillElo(evForYou);
+                            const autoElo = smoothAutoSkillElo(computeAutoSkillElo(evForYou), "sf");
                             state._activeAutoSkillElo = autoElo;
                             state._activeAutoSkillEval = evForYou;
                             const mCur = getEngineById(settings.localModelId || "sf19_lite");

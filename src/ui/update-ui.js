@@ -568,7 +568,9 @@ function updateUI() {
             setDisp(state.ui.lblAutoSkillLive, settings.autoSkill ? "inline" : "none");
             if (settings.autoSkill) {
                 const ev = (typeof state._activeAutoSkillEval === "number") ? state._activeAutoSkillEval : getLatestEvalForYou(state.lastSeenFEN);
-                const elo = computeAutoSkillElo(ev);
+                const elo = (typeof state._activeAutoSkillElo === "number" && Number.isFinite(state._activeAutoSkillElo))
+                    ? state._activeAutoSkillElo
+                    : computeAutoSkillElo(ev);
                 const dropSuffix = (fatInfo && fatInfo.dropElo > 0) ? ` -${fatInfo.dropElo}` : "";
                 const nextTxt = `${elo}${dropSuffix} (${ev > 0 ? "+" : ""}${ev.toFixed(1)})`;
                 if (state.ui.lblAutoSkillLive.textContent !== nextTxt) state.ui.lblAutoSkillLive.textContent = nextTxt;
