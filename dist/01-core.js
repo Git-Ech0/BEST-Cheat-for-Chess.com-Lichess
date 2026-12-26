@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.3.0 — 01-core.js
+// BEST Cheat for Chess.com & Lichess v19.3.1 — 01-core.js
 // Core Runtime, Engine Registry, State, Settings & Storage
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -354,31 +354,32 @@
             },
             {
                 id:              "fairy_st",
-                label:           "Fairy-Stockfish ST (All Variants · Local/Import)",
-                cdn:             "local",
+                label:           "Fairy-Stockfish ST (MV-SF10 WASM · Works Everywhere)",
+                cdn:             "cdnjs",
                 format:          "wasm",
                 cacheKey:        "fairy_st",
                 isFairy:         true,
                 hasVariant:      true,
                 hasChess960:     true,
-                apiStyle:        "emscripten_factory",
+                apiStyle:        "worker",
                 requiresIsolation: false,
                 requiresSimd:    false,
-                jsUrl:           "",
-                wasmUrl:         "",
-                fileAliasesJs:   ["fairy-stockfish-single.js", "fairy-stockfish.js", "stockfish.js"],
+                jsUrl:           "https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.wasm.js",
+                wasmUrl:         "https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.wasm",
+                asmFallbackUrl:  "https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js",
+                fileAliasesJs:   ["fairy-stockfish-single.js", "fairy-stockfish.js", "stockfish.wasm.js", "stockfish.js"],
                 fileAliasesWasm: ["fairy-stockfish-single.wasm", "fairy-stockfish.wasm", "stockfish.wasm"],
-                approxBytes:     1640000,
+                approxBytes:     580000,
                 maxDepth:        20,
                 hasHash:         true,
-                hasMoveOverhead: true,
-                hasSlowMover:    false,
+                hasMoveOverhead: false,
+                hasSlowMover:    true,
                 hasSkillLevel:   true,
                 hasNNUE:         false,
                 hasWDL:          false,
                 hasContempt:     true,
                 hasMinThink:     true,
-                defaults: { hashMB: 64, moveOverhead: 100, skillLevel: 20, contempt: 24, minThinkTime: 20 },
+                defaults: { hashMB: 64, slowMover: 100, skillLevel: 20, contempt: 24, minThinkTime: 20 },
             },
             {
                 id:              "fairy_mt",

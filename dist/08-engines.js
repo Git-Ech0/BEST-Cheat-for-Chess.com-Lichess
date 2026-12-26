@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.3.0 — 08-engines.js
+// BEST Cheat for Chess.com & Lichess v19.3.1 — 08-engines.js
 // WASM/ASM Engine Core, IndexedDB Downloader, Maia-3 ONNX Runtime & SF19 Grader
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -67,7 +67,13 @@
             const hasOpt = (name) => !opts || opts.size === 0 || opts.has(name.toLowerCase());
             const cmds = [];
             if (m.isFairy) {
-                cmds.push(`setoption name UCI_Variant value ${activeVar.uciVariant}`);
+                let targetUciVar = activeVar.uciVariant;
+                const availVars = state._availableUciVariants;
+                if (availVars && availVars.size > 0 && !availVars.has(targetUciVar)) {
+                    if (targetUciVar === "antichess" && availVars.has("giveaway")) targetUciVar = "giveaway";
+                    else if (targetUciVar === "giveaway" && availVars.has("antichess")) targetUciVar = "antichess";
+                }
+                cmds.push(`setoption name UCI_Variant value ${targetUciVar}`);
                 if (hasOpt("UCI_Chess960")) cmds.push(`setoption name UCI_Chess960 value ${activeVar.isChess960 ? "true" : "false"}`);
             } else if (activeVar.isChess960 && hasOpt("UCI_Chess960")) {
                 cmds.push("setoption name UCI_Chess960 value true");
@@ -421,6 +427,7 @@
             state._awaitingInitModelId = modelId;
             state._awaitingInitStage = "uci";
             state._availableEngineOptions = new Set();
+            state._availableUciVariants = new Set();
             setEngineStatus("loading", "Initializing engine...");
             RT.engineInitTimer = setTimeout(() => {
                 RT.engineInitTimer = null;
@@ -4815,22 +4822,26 @@
             if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
             let modelId = requestedModelId;
             let m = getEngineById(modelId);
-            if (state._wasmBlockedByCsp && (m.format === "onnx" || m.isFairy)) {
+            if (state._wasmBlockedByCsp && m.format === "onnx") {
+                failLoad("This site's Content Security Policy blocks WebAssembly in Workers.");
+                return;
+            }
+            if (state._wasmBlockedByCsp && m.isFairy && !m.asmFallbackUrl) {
                 failLoad("This site's Content Security Policy blocks WebAssembly in Workers. Standard Stockfish asm.js cannot play Fairy variants.");
                 return;
             }
             if (m.isFairy) {
-                if (!isWasmSupported()) {
-                    failLoad("WebAssembly is unavailable in this browser (required for Fairy-Stockfish).");
-                    return;
-                }
                 if (m.requiresIsolation && !isWasmThreadsSupported()) {
                     modelId = "fairy_st";
                     m = getEngineById(modelId);
                 }
-                if (m.requiresSimd && !isWasmSimdSupported()) {
-                    failLoad("This Fairy-Stockfish build requires WebAssembly SIMD, which is unavailable in this browser.");
+                if (!isWasmSupported() && !m.asmFallbackUrl) {
+                    failLoad("WebAssembly is unavailable in this browser (required for Fairy-Stockfish).");
                     return;
+                }
+                if (m.requiresSimd && !isWasmSimdSupported()) {
+                    modelId = "fairy_st";
+                    m = getEngineById(modelId);
                 }
             }
             if (!forceLoad && isLichessLobby()) {
@@ -5048,7 +5059,10 @@
                     });
                     return;
                 }
-                if (m.format === "asmjs") {
+                const useFairyAsmFallback = Boolean(m.isFairy && m.asmFallbackUrl && (state._wasmBlockedByCsp || !isWasmSupported()));
+                if (m.format === "asmjs" || useFairyAsmFallback) {
+                    const asmKey = useFairyAsmFallback ? (m.cacheKey + "_asm_js") : m.cacheKey;
+                    const asmUrl = useFairyAsmFallback ? m.asmFallbackUrl : m.jsUrl;
                     const launch = (jsCode) => {
                         if (isStale()) return;
                         if (resolveContextModelId() !== modelId) { state.engineLoadingInProgress = false; return; }
@@ -5063,33 +5077,33 @@
                         }
                     };
                     if (db) {
-                        readCache(db, m.cacheKey, (_, cached) => {
+                        readCache(db, asmKey, (_, cached) => {
                             if (isStale()) return;
                             if (cached) {
-                                recordCacheMeta(db, m.cacheKey, cached);
+                                recordCacheMeta(db, asmKey, cached);
                                 updateProgressUI(80, "Found in Local Storage", "Loading cached JS...");
                                 launch(cached);
                             } else {
-                                updateProgressUI(10, "Connecting to CDN", m.jsUrl);
-                                registerLocalDlHandle(xhrText(m.jsUrl,
+                                updateProgressUI(10, "Connecting to CDN", asmUrl);
+                                registerLocalDlHandle(xhrText(asmUrl,
                                     (js) => {
-                                        if (db) writeCache(db, m.cacheKey, js);
+                                        if (db) writeCache(db, asmKey, js);
                                         if (isStale()) return;
                                         updateProgressUI(85, "Saved to Local Cache", "Launching engine...");
                                         launch(js);
                                     },
                                     (e) => failLoad("Download failed: " + e.message),
                                     (pct, text) => { if (!isStale()) updateProgressUI(pct, "Downloading Engine JavaScript", text); },
-                                    [m.cacheKey + ".js"],
+                                    [asmKey + ".js"],
                                     { approxBytes: m.approxBytes || 0 }
                                 ));
                             }
                         });
                     } else {
-                        registerLocalDlHandle(xhrText(m.jsUrl, launch,
+                        registerLocalDlHandle(xhrText(asmUrl, launch,
                             (e) => failLoad(e.message),
                             (pct, text) => { if (!isStale()) updateProgressUI(pct, "Downloading Engine JavaScript", text); },
-                            [m.cacheKey + ".js"],
+                            [asmKey + ".js"],
                             { approxBytes: m.approxBytes || 0 }
                         ));
                     }
@@ -5107,7 +5121,11 @@
                         if (resolveContextModelId() !== modelId) { state.engineLoadingInProgress = false; return; }
                         try {
                             updateProgressUI(95, "Compiling WebAssembly", "Instantiating Worker...");
-                            state.localEngine = m.isFairy
+                            const looksLikeFactory = Boolean(
+                                m.apiStyle === "emscripten_factory" ||
+                                (m.isFairy && /self\.Stockfish\s*=|function\s+Stockfish\s*\(|var\s+Stockfish\s*=/.test(String(jsCode || "")))
+                            );
+                            state.localEngine = looksLikeFactory
                                 ? buildFairyEngine(jsCode, wasmBytes, workerJsCode)
                                 : buildWasmPatchedEngine(jsCode, wasmBytes);
                             state.localEngine.onerror = onEngineWorkerError;

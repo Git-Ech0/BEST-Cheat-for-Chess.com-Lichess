@@ -3199,4 +3199,26 @@ test("Fairy variant pages restrict models to Fairy-Stockfish (ST only when non-i
     const html = renderHtml(sb);
     assert.ok(html.includes('id="sectVariantControls"') && html.includes('id="chkVarRun"') && html.includes('id="inpVarMin"'));
   }
+
+  // 7) fairy_st points to verified single-threaded cdnjs Multi-Variant SF10 WASM + pure-JS fallback,
+  //    and antichess maps to giveaway when engine reports giveaway without antichess.
+  {
+    const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/variants/antichess/game/123" });
+    const reg = sb.reg.require("engines/registry.js");
+    const { state } = sb.reg.require("core/state.js");
+    const { sendEngineInitCommands } = sb.reg.require("engines/engine-core.js");
+    const fst = reg.getEngineById("fairy_st");
+    assert.equal(fst.apiStyle, "worker");
+    assert.equal(fst.requiresIsolation, false);
+    assert.match(fst.jsUrl, /^https:\/\/cdnjs\.cloudflare\.com\/ajax\/libs\/stockfish\.js\/10\.0\.2\/stockfish\.wasm\.js$/);
+    assert.match(fst.wasmUrl, /^https:\/\/cdnjs\.cloudflare\.com\/ajax\/libs\/stockfish\.js\/10\.0\.2\/stockfish\.wasm$/);
+    assert.match(fst.asmFallbackUrl, /^https:\/\/cdnjs\.cloudflare\.com\/ajax\/libs\/stockfish\.js\/10\.0\.2\/stockfish\.js$/);
+
+    const cmds = [];
+    state.localEngine = { postMessage: (c) => cmds.push(c) };
+    state._availableEngineOptions = new Set(["uci_variant", "uci_chess960", "hash", "slow mover"]);
+    state._availableUciVariants = new Set(["chess", "giveaway", "atomic", "crazyhouse", "horde", "kingofthehill", "racingkings", "3check"]);
+    sendEngineInitCommands("fairy_st");
+    assert.ok(cmds.includes("setoption name UCI_Variant value giveaway"));
+  }
 });

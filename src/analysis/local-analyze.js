@@ -279,7 +279,15 @@ function analyzeLocal(fen, depth) {
     const cmds = [];
     const varChanged = Boolean((m.isFairy || !activeVar.isStandard) && state._loadedVariantKey !== activeVar.key);
     if (varChanged) {
-        if (m.isFairy) cmds.push(`setoption name UCI_Variant value ${activeVar.uciVariant}`);
+        if (m.isFairy) {
+            let targetUciVar = activeVar.uciVariant;
+            const availVars = state._availableUciVariants;
+            if (availVars && availVars.size > 0 && !availVars.has(targetUciVar)) {
+                if (targetUciVar === "antichess" && availVars.has("giveaway")) targetUciVar = "giveaway";
+                else if (targetUciVar === "giveaway" && availVars.has("antichess")) targetUciVar = "antichess";
+            }
+            cmds.push(`setoption name UCI_Variant value ${targetUciVar}`);
+        }
         if (!state._availableEngineOptions?.size || state._availableEngineOptions.has("uci_chess960")) {
             cmds.push(`setoption name UCI_Chess960 value ${activeVar.isChess960 ? "true" : "false"}`);
         }
@@ -1132,8 +1140,13 @@ function handleLocalMessage(e) {
     if (state._awaitingInitStage === "uci" && msg.startsWith("option name ")) {
         const optM = msg.match(/^option name (.+?) type /);
         if (optM && optM[1]) {
+            const optName = optM[1].trim().toLowerCase();
             if (!state._availableEngineOptions) state._availableEngineOptions = new Set();
-            state._availableEngineOptions.add(optM[1].trim().toLowerCase());
+            state._availableEngineOptions.add(optName);
+            if (optName === "uci_variant") {
+                const vars = Array.from(msg.matchAll(/\bvar\s+([^\s]+)/gi)).map((x) => x[1].toLowerCase());
+                state._availableUciVariants = new Set(vars);
+            }
         }
         return;
     }

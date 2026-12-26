@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.3.0 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v19.3.1 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -3332,7 +3332,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         </div>
                     </div>
                     <div id="varDelayDisplay" style="font-size:11px; color:#58a6ff; font-family:monospace; text-align:right;">${t("delayInstant")}</div>
-                    <div style="font-size:10px; color:var(--bot-t-sec); line-height:1.35; margin-top:2px;">Isolated from regular game settings. Chess.com blocks threaded WASM (COOP/COEP), so single-threaded Fairy-Stockfish (.js + .wasm) must be loaded via Load File or Shared Folder URL.</div>
+                    <div style="font-size:10px; color:var(--bot-t-sec); line-height:1.35; margin-top:2px;">Isolated from regular game settings. Uses single-threaded Multi-Variant Stockfish 10 WASM (no COOP/COEP needed; pure-JS fallback on strict CSP/iOS). Custom Fairy-Stockfish ST builds also work via Load File.</div>
                 </div>
                 <!-- Automation & Timing -->
                 <div class="sect game-only-ctrl" id="sectGameFeatures">

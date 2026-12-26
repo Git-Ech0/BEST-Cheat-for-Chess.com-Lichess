@@ -54,7 +54,13 @@ function sendEngineInitCommands(eng) {
     const hasOpt = (name) => !opts || opts.size === 0 || opts.has(name.toLowerCase());
     const cmds = [];
     if (m.isFairy) {
-        cmds.push(`setoption name UCI_Variant value ${activeVar.uciVariant}`);
+        let targetUciVar = activeVar.uciVariant;
+        const availVars = state._availableUciVariants;
+        if (availVars && availVars.size > 0 && !availVars.has(targetUciVar)) {
+            if (targetUciVar === "antichess" && availVars.has("giveaway")) targetUciVar = "giveaway";
+            else if (targetUciVar === "giveaway" && availVars.has("antichess")) targetUciVar = "antichess";
+        }
+        cmds.push(`setoption name UCI_Variant value ${targetUciVar}`);
         if (hasOpt("UCI_Chess960")) cmds.push(`setoption name UCI_Chess960 value ${activeVar.isChess960 ? "true" : "false"}`);
     } else if (activeVar.isChess960 && hasOpt("UCI_Chess960")) {
         cmds.push("setoption name UCI_Chess960 value true");
@@ -408,6 +414,7 @@ function finalizeEngine(modelId) {
     state._awaitingInitModelId = modelId;
     state._awaitingInitStage = "uci";
     state._availableEngineOptions = new Set();
+    state._availableUciVariants = new Set();
     setEngineStatus("loading", "Initializing engine...");
     RT.engineInitTimer = setTimeout(() => {
         RT.engineInitTimer = null;

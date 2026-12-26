@@ -1,6 +1,6 @@
 {
   "name": "best-cheat-for-chess-lichess",
-  "version": "19.3.0",
+  "version": "19.3.1",
   "private": true,
   "description": "Modular source repository for BEST Cheat for Chess.com & Lichess (Stockfish 19, Maia-3 & Humanization) with GreasyFork loader integration.",
   "license": "UNLICENSED",
