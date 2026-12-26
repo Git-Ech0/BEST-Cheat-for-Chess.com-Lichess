@@ -702,9 +702,12 @@
 }
 .sect-title-row {
     display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    width: 100%;
 }
 .var-active-badge {
     font-size: 9.5px;
@@ -713,6 +716,7 @@
     padding: 1px 6px;
     border-radius: 999px;
     white-space: nowrap;
+    flex-shrink: 0;
     max-width: 148px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2258,7 +2262,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 #enginePanel[data-mode="variant"][data-layout] .standard-only-ctrl,
 #enginePanel[data-mode="variant"][data-layout] .puzzle-only-ctrl,
 #enginePanel[data-mode="variant"][data-layout] #sectSharedAudio,
-#enginePanel[data-mode="variant"][data-layout] #sectSharedVisuals,
 #enginePanel[data-mode="variant"][data-layout] #panelTabs,
 #enginePanel[data-mode="variant"] ~ #tallyPanel,
 #enginePanel[data-mode="variant"][data-design="new"] #wsTopBar #gradeBanner,
@@ -3236,7 +3239,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     </label>
                 </div>
 
-                <div class="sect" id="sectSharedAudio">
+                <div class="sect" id="sectSharedAudio" data-card="mainAudio" data-collapsed="${folded("mainAudio") ? "true" : "false"}">
+                    <div class="sect-title is-collapsible" data-cardfold-hdr="mainAudio"><span style="display:inline-flex; align-items:center; gap:5px;">${cardFoldBtn("mainAudio")}<span data-i18n="moveAudioLbl">Move Audio (TTS)</span></span></div>
                     <div class="switch-row switch-row-foldable" id="rowMoveAudio" data-i18n-title="moveAudio">
                         ${foldBtn("moveAudio", settings.moveAudio)}
                         <label class="switch-row-lbl" for="chkMoveAudio">
@@ -3282,8 +3286,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 </div>
                 <div class="panel-col col-features">
                 <!-- Puzzle Panel Controls (shown exclusively on Puzzle pages) -->
-                <div class="sect puzzle-only-ctrl" id="sectPuzzleControls">
-                    <div class="sect-title" data-i18n="puzzleControls">Puzzle Controls</div>
+                <div class="sect puzzle-only-ctrl" id="sectPuzzleControls" data-card="mainPuzzle" data-collapsed="${folded("mainPuzzle") ? "true" : "false"}">
+                    <div class="sect-title is-collapsible" data-cardfold-hdr="mainPuzzle"><span style="display:inline-flex; align-items:center; gap:5px;">${cardFoldBtn("mainPuzzle")}<span data-i18n="puzzleControls">Puzzle Controls</span></span></div>
                     <div class="toggle-list">
                         <label class="switch-row" data-i18n-title="autoMove">
                             <span data-i18n="autoSolve">Auto-Solve</span>
@@ -3352,8 +3356,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     <div id="pzPaceDisplay" style="font-size:11px; color:#58a6ff; font-family:monospace; text-align:right;">${t("pzPaceReady")}</div>
                 </div>
                 <!-- Variant Panel Controls (shown exclusively on Fairy/Variant pages — completely isolated from standard settings) -->
-                <div class="sect variant-only-ctrl" id="sectVariantControls">
-                    <div class="sect-title sect-title-row"><span>Variant Controls</span><span id="varActiveBadge" class="var-active-badge" data-state="${escapeHtml(initVarDisp.state)}">${escapeHtml(initVarDisp.text)}</span></div>
+                <div class="sect variant-only-ctrl" id="sectVariantControls" data-card="varControls" data-collapsed="${folded("varControls") ? "true" : "false"}">
+                    <div class="sect-title sect-title-row is-collapsible" data-cardfold-hdr="varControls"><span style="display:inline-flex; align-items:center; gap:5px; min-width:0;">${cardFoldBtn("varControls")}<span>Variant Controls</span></span><span id="varActiveBadge" class="var-active-badge" data-state="${escapeHtml(initVarDisp.state)}">${escapeHtml(initVarDisp.text)}</span></div>
                     <div class="toggle-list">
                         <label class="switch-row">
                             <span>Auto-Run</span>
@@ -3370,6 +3374,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         <label class="switch-row">
                             <span>Auto-Move</span>
                             <input type="checkbox" id="chkVarMove" ${settings.varAutoMove ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <label class="switch-row" id="rowVarSimulateMouse" style="display:${settings.varAutoMove ? "flex" : "none"}; padding-left:10px;">
+                            <span style="color:var(--bot-t-sec); font-size:11.5px;">Simulate Mouse</span>
+                            <input type="checkbox" id="chkVarSimulateMouse" ${settings.varSimulateMouse ? "checked" : ""}>
                             <span class="switch-pill"></span>
                         </label>
                         <div class="row" id="rowVarMoveKeybind" style="display:${settings.varAutoMove ? "none" : "flex"};">
@@ -3433,18 +3442,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <input type="checkbox" id="chkVarEvalBar" ${settings.varShowEvalBar !== false ? "checked" : ""}>
                             <span class="switch-pill"></span>
                         </label>
-                        <label class="switch-row">
-                            <span>PV Arrows</span>
-                            <input type="checkbox" id="chkVarPV" ${settings.varShowPVArrows ? "checked" : ""}>
-                            <span class="switch-pill"></span>
-                        </label>
                     </div>
                     <div id="varDelayDisplay" style="font-size:11px; color:#58a6ff; font-family:monospace; text-align:right;">${t("delayInstant")}</div>
-                    <div style="font-size:10px; color:var(--bot-t-sec); line-height:1.35; margin-top:2px;">Isolated from regular game settings. Uses single-threaded MV-SF10 WASM (zero COOP/COEP; pure-JS fallback on strict CSP/iOS).</div>
                 </div>
                 <!-- Automation & Timing -->
-                <div class="sect game-only-ctrl" id="sectGameFeatures">
-                    <div class="sect-title" data-i18n="sectMoveExec">Move Execution</div>
+                <div class="sect game-only-ctrl" id="sectGameFeatures" data-card="mainFeatures" data-collapsed="${folded("mainFeatures") ? "true" : "false"}">
+                    <div class="sect-title is-collapsible" data-cardfold-hdr="mainFeatures"><span style="display:inline-flex; align-items:center; gap:5px;">${cardFoldBtn("mainFeatures")}<span data-i18n="sectMoveExec">Move Execution</span></span></div>
                     <div class="toggle-list">
                         <div class="switch-row switch-row-foldable" data-i18n-title="autoMove">
                             ${foldBtn("autoMove", settings.autoMove)}
@@ -3670,7 +3673,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     </div>
                 </div>
 
-                <div class="sect" id="sectSharedVisuals">
+                <div class="sect" id="sectSharedVisuals" data-card="mainVisuals" data-collapsed="${folded("mainVisuals") ? "true" : "false"}">
+                    <div class="sect-title is-collapsible" data-cardfold-hdr="mainVisuals"><span style="display:inline-flex; align-items:center; gap:5px;">${cardFoldBtn("mainVisuals")}<span data-i18n="streamerMode">Advanced Visuals</span></span></div>
                     <div class="switch-row switch-row-foldable" id="chkStreamerRow" data-i18n-title="streamer">
                         ${foldBtn("streamer", settings.streamerMode)}
                         <label class="switch-row-lbl" for="chkStreamer">
@@ -4318,9 +4322,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                 <span id="lblOutlineW" style="width:32px; text-align:right; font-family:monospace;">${settings.outlineWidth || 2}px</span>
                             </div>
                         </div>
-                        <label class="switch-row standard-only-ctrl" id="rowPV" data-i18n-title="pv">
+                        <label class="switch-row" id="rowPV" data-i18n-title="pv">
                             <span data-i18n="showBestLine">Show Best Line Arrows</span>
-                            <input type="checkbox" id="chkPV" ${settings.showPVArrows ? "checked" : ""}>
+                            <input type="checkbox" id="chkPV" ${(isFairyInit ? settings.varShowPVArrows : settings.showPVArrows) ? "checked" : ""}>
                             <span class="switch-pill"></span>
                         </label>
                         <label class="switch-row standard-only-ctrl" id="rowMultiBest" data-i18n-title="multiBest">
@@ -5815,6 +5819,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 inpVarDepth: shadow.getElementById("inpVarDepth"),
                 lblVarDepth: shadow.getElementById("lblVarDepth"),
                 chkVarMove: shadow.getElementById("chkVarMove"),
+                rowVarSimulateMouse: shadow.getElementById("rowVarSimulateMouse"),
+                chkVarSimulateMouse: shadow.getElementById("chkVarSimulateMouse"),
                 rowVarMoveKeybind: shadow.getElementById("rowVarMoveKeybind"),
                 btnVarMoveKeybind: shadow.getElementById("btnVarMoveKeybind"),
                 chkVarHumanMode: shadow.getElementById("chkVarHumanMode"),
@@ -7011,7 +7017,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     __BC.define("ui/bind-helpers.js", function (module, exports, require) {
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { isSilentOn, isEvalBarOn } = require("core/config.js");
+        const { isSilentOn, isEvalBarOn, isPvArrowsOn } = require("core/config.js");
         const { saveSetting } = require("core/storage.js");
         const { isOverlayHidden } = require("features/cosmetics-streamer.js");
         const { OpeningBook } = require("chess/openings-book.js");
@@ -7102,8 +7108,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     if (isEvalBarOn()) EvalBar.create();
                     else EvalBar.destroy();
                 }
-                if (key === "showPVArrows") {
-                    if (val && !isSilentOn() && !isOverlayHidden("arrows")) PV.update(state.currentPV);
+                if (key === "showPVArrows" || key === "varShowPVArrows") {
+                    if (isPvArrowsOn() && !isSilentOn() && !isOverlayHidden("arrows")) PV.update(state.currentPV);
                     else PV.clear();
                 }
                 if (key === "showMultiBest") {
@@ -9319,7 +9325,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
         const { hexToRgb, rgbToHsl } = require("core/colors.js");
-        const { getScriptVersion, getActiveDepth, isSimMouseOn, isSilentOn, isEvalBarOn, isPvArrowsOn, isPuzzlePage, isSupportedScriptPage, getActiveGame } = require("core/config.js");
+        const { getScriptVersion, getActiveDepth, isSimMouseOn, isSilentOn, isEvalBarOn, isPvArrowsOn, isPuzzlePage, isSupportedScriptPage, getActiveGame, isFairyVariantContext } = require("core/config.js");
         const { getSiteKey, gmSave, saveSetting, CONFIG_SECTIONS, getAllConfigSectionIds, filterConfigBySections, getAvailableSectionsForConfig, exportConfigPayload, parseImportedConfig, diffImportedConfig, applyImportedConfig } = require("core/storage.js");
         const { isOverlayHidden, applyStreamerMode, applyCosmetics } = require("features/cosmetics-streamer.js");
         const { PieceMods, BoardMods, MouseMods } = require("features/studio-mods.js");
@@ -9610,7 +9616,15 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (shadow.getElementById("btnGvAll")) shadow.getElementById("btnGvAll").onclick = () => setCustomGradePreset(CUSTOM_GRADE_DEFS.map(d => d.code));
             updateGradeVariantsBtn();
 
-            bind(state.ui.chkPV, "showPVArrows", "chk");
+            if (state.ui.chkPV) {
+                state.ui.chkPV.addEventListener("change", (e) => {
+                    const on = Boolean(e.target.checked);
+                    saveSetting(isFairyVariantContext(getActiveGame()) ? "varShowPVArrows" : "showPVArrows", on);
+                    if (isPvArrowsOn() && !isSilentOn() && !isOverlayHidden("arrows")) PV.update(state.currentPV);
+                    else PV.clear();
+                    updateUI();
+                });
+            }
             bind(state.ui.chkMultiBest, "showMultiBest", "chk");
             if (state.ui.inpMultiBestCount) {
                 state.ui.inpMultiBestCount.oninput = (e) => {
@@ -11305,7 +11319,16 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 bind(state.ui.chkVarMove, "varAutoMove", "chk");
                 state.ui.chkVarMove.addEventListener("change", (e) => {
                     if (state.ui.rowVarMoveKeybind) state.ui.rowVarMoveKeybind.style.display = e.target.checked ? "none" : "flex";
+                    if (state.ui.rowVarSimulateMouse) state.ui.rowVarSimulateMouse.style.display = e.target.checked ? "flex" : "none";
+                    if (!e.target.checked) SimCursor.hide();
                     if (e.target.checked) triggerAutoMove();
+                    updateUI();
+                });
+            }
+            if (state.ui.chkVarSimulateMouse) {
+                bind(state.ui.chkVarSimulateMouse, "varSimulateMouse", "chk");
+                state.ui.chkVarSimulateMouse.addEventListener("change", (e) => {
+                    if (!e.target.checked) SimCursor.hide();
                     updateUI();
                 });
             }
@@ -11356,13 +11379,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 });
             }
             bind(state.ui.chkVarEvalBar, "varShowEvalBar", "chk");
-            bind(state.ui.chkVarPV, "varShowPVArrows", "chk");
-            if (state.ui.chkVarPV) {
-                state.ui.chkVarPV.addEventListener("change", (e) => {
-                    if (!e.target.checked) PV.clear();
-                    else if (state.currentPV?.length) PV.update(state.currentPV);
-                });
-            }
             const syncVarDelayInputs = () => {
                 if (state.ui.inpVarMin) state.ui.inpVarMin.value = settings.varMinDelay ?? 0;
                 if (state.ui.inpVarMax) state.ui.inpVarMax.value = settings.varMaxDelay ?? 0;
@@ -12157,6 +12173,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (k) btn.setAttribute("aria-expanded", isFolded(k) ? "false" : "true");
             });
             if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none";
+            if (g("rowHumanPreset")) g("rowHumanPreset").style.display = (settings.humanMode && !isFolded("human")) ? "flex" : "none";
+            if (g("rowHumanTimeScale")) g("rowHumanTimeScale").style.display = (settings.humanMode && !isFolded("human")) ? "flex" : "none";
+            if (g("rowScrambleOpts")) g("rowScrambleOpts").style.display = (settings.scrambleMode && !isFolded("scramble")) ? "flex" : "none";
+            if (g("rowFocusCustom")) g("rowFocusCustom").style.display = (settings.engineFocus === "custom" && !isFolded("focus")) ? "flex" : "none";
+            if (g("rowVarHumanOpts")) g("rowVarHumanOpts").style.display = (settings.varHumanMode && !isFolded("varHuman")) ? "flex" : "none";
+            if (g("rowVarScrambleOpts")) g("rowVarScrambleOpts").style.display = (settings.varScrambleMode && !isFolded("varScramble")) ? "flex" : "none";
             if (g("rowHumanSubWrap")) g("rowHumanSubWrap").style.display = "flex";
             setChk("chkMoveAudio", settings.moveAudio);
             if (g("rowMoveAudioOpts")) g("rowMoveAudioOpts").style.display = (settings.moveAudio && !isFolded("moveAudio")) ? "flex" : "none";
@@ -12259,7 +12281,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (g("rowAutoSkillEndurance")) g("rowAutoSkillEndurance").style.display = (settings.autoSkill && settings.autoSkillFatigue) ? "flex" : "none";
             if (g("rowAutoSkillOpts")) g("rowAutoSkillOpts").style.display = (settings.autoSkill && !isFolded("autoSkill")) ? "flex" : "none";
             if (typeof state._renderAutoSkillSlider === "function") state._renderAutoSkillSlider(true);
-            setChk("chkPV",        settings.showPVArrows);
+            setChk("chkPV",        (!isPuzzlePage() && isFairyVariantContext(getActiveGame())) ? settings.varShowPVArrows : settings.showPVArrows);
             setChk("chkMultiBest", settings.showMultiBest);
             setVal("inpMultiBestCount", settings.multiBestCount ?? 3);
             if (g("lblMultiBestCount")) g("lblMultiBestCount").textContent = settings.multiBestCount ?? 3;
@@ -12300,6 +12322,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setVal("inpVarDepth",  settings.varDepth ?? 16);
             if (g("lblVarDepth")) g("lblVarDepth").textContent = String(settings.varDepth ?? 16);
             setChk("chkVarMove",   settings.varAutoMove);
+            setChk("chkVarSimulateMouse", settings.varSimulateMouse);
+            if (g("rowVarSimulateMouse")) g("rowVarSimulateMouse").style.display = settings.varAutoMove ? "flex" : "none";
             setChk("chkVarHumanMode", settings.varHumanMode);
             setVal("selVarHumanPreset", settings.varHumanPreset || "master");
             setVal("inpVarHumanTimeScale", settings.varHumanTimeScale ?? 1);
@@ -12309,7 +12333,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setVal("inpVarScrambleMin", settings.varScrambleMinDelay ?? 0.2);
             setVal("inpVarScrambleMax", settings.varScrambleMaxDelay ?? 0.7);
             setChk("chkVarEvalBar", settings.varShowEvalBar !== false);
-            setChk("chkVarPV",     settings.varShowPVArrows);
             setVal("inpVarMin",    settings.varMinDelay ?? 0);
             setVal("inpVarMax",    settings.varMaxDelay ?? 0);
             if (g("rowVarDelayWindow")) g("rowVarDelayWindow").style.display = settings.varHumanMode ? "none" : "flex";
@@ -12631,6 +12654,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     if (state.ui.varActiveBadge.dataset.state !== vDisp.state) state.ui.varActiveBadge.dataset.state = vDisp.state;
                 }
                 setDisp(state.ui.rowVarMoveKeybind, settings.varAutoMove ? "none" : "flex");
+                setDisp(state.ui.rowVarSimulateMouse, settings.varAutoMove ? "flex" : "none");
+                if (state.ui.chkPV) state.ui.chkPV.checked = Boolean(settings.varShowPVArrows);
                 syncFoldBtn("varHuman", Boolean(settings.varHumanMode));
                 setDisp(state.ui.rowVarHumanOpts, (settings.varHumanMode && !isFolded("varHuman")) ? "flex" : "none");
                 syncFoldBtn("varScramble", Boolean(settings.varScrambleMode));

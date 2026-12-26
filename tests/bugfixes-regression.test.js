@@ -3402,13 +3402,22 @@ test("Fairy variant pages restrict models to Fairy-Stockfish (ST only when non-i
       assert.equal(metaV.variant, "atomic");
       assert.equal(metaV.isVariant, true);
 
-      // Variant HTML isolates dead standard controls (#rowPV, #rowMultiBest) from Visuals modal
-      assert.ok(htmlAtom.includes('id="rowPV"') && /class="[^"]*standard-only-ctrl[^"]*"[^>]*id="rowPV"|id="rowPV"[^>]*class="[^"]*standard-only-ctrl/.test(htmlAtom));
+      // Variant Controls drops duplicate PV Arrows & boilerplate note, adds Simulate Mouse, and restores Advanced Visuals
+      assert.ok(!htmlAtom.includes('id="chkVarPV"'), "Duplicate PV Arrows toggle must be removed from Variant Controls");
+      assert.ok(!htmlAtom.includes("zero COOP/COEP; pure-JS fallback"), "Wasted boilerplate text must be removed from Variant Controls");
+      assert.ok(htmlAtom.includes('id="chkVarSimulateMouse"'), "Variant Controls must include Simulate Mouse");
+      assert.ok(htmlAtom.includes('data-cardfold="varControls"') && htmlAtom.includes('data-cardfold="mainVisuals"'));
+      assert.ok(htmlAtom.includes('id="rowPV"'), "Visuals modal #rowPV stays available & wired to varShowPVArrows on variants");
       assert.ok(/class="[^"]*standard-only-ctrl[^"]*"[^>]*id="rowMultiBest"|id="rowMultiBest"[^>]*class="[^"]*standard-only-ctrl/.test(htmlAtom));
       const stylesCss = fs.readFileSync(path.join(REPO_ROOT, "src/ui/styles.css"), "utf8");
       assert.ok(stylesCss.includes('#enginePanel[data-mode="variant"][data-layout] #sectSharedAudio'));
-      assert.ok(stylesCss.includes('#enginePanel[data-mode="variant"][data-layout] #sectSharedVisuals'));
+      assert.ok(!stylesCss.includes('#enginePanel[data-mode="variant"][data-layout] #sectSharedVisuals'), "Advanced Visuals must remain visible in variant mode");
       assert.ok(stylesCss.includes('.vis-card[data-collapsed="true"] > .vis-card-title'));
+
+      // ccVarGameProxy returning fallback "chess" must NOT mask /variants Lobby detection
+      const sbProxyLobby = createTestSandbox({ hostname: "www.chess.com", pathname: "/variants" });
+      const cfgPL = sbProxyLobby.reg.require("core/config.js");
+      assert.equal(cfgPL.detectActiveVariant({ _isCcVarProxy: true, getVariant: () => "chess" }).isLobby, true);
 
       // EvalBar supports Chess.com Variants .TheBoard-layers selector
       const evalBarSrc = fs.readFileSync(path.join(REPO_ROOT, "src/visuals/eval-bar.js"), "utf8");

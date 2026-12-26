@@ -229,6 +229,8 @@ function collectUiRefs(shadow, panel) {
         inpVarDepth: shadow.getElementById("inpVarDepth"),
         lblVarDepth: shadow.getElementById("lblVarDepth"),
         chkVarMove: shadow.getElementById("chkVarMove"),
+        rowVarSimulateMouse: shadow.getElementById("rowVarSimulateMouse"),
+        chkVarSimulateMouse: shadow.getElementById("chkVarSimulateMouse"),
         rowVarMoveKeybind: shadow.getElementById("rowVarMoveKeybind"),
         btnVarMoveKeybind: shadow.getElementById("btnVarMoveKeybind"),
         chkVarHumanMode: shadow.getElementById("chkVarHumanMode"),

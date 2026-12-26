@@ -1180,7 +1180,16 @@ function bindMainControls(shadow) {
         bind(state.ui.chkVarMove, "varAutoMove", "chk");
         state.ui.chkVarMove.addEventListener("change", (e) => {
             if (state.ui.rowVarMoveKeybind) state.ui.rowVarMoveKeybind.style.display = e.target.checked ? "none" : "flex";
+            if (state.ui.rowVarSimulateMouse) state.ui.rowVarSimulateMouse.style.display = e.target.checked ? "flex" : "none";
+            if (!e.target.checked) SimCursor.hide();
             if (e.target.checked) triggerAutoMove();
+            updateUI();
+        });
+    }
+    if (state.ui.chkVarSimulateMouse) {
+        bind(state.ui.chkVarSimulateMouse, "varSimulateMouse", "chk");
+        state.ui.chkVarSimulateMouse.addEventListener("change", (e) => {
+            if (!e.target.checked) SimCursor.hide();
             updateUI();
         });
     }
@@ -1231,13 +1240,6 @@ function bindMainControls(shadow) {
         });
     }
     bind(state.ui.chkVarEvalBar, "varShowEvalBar", "chk");
-    bind(state.ui.chkVarPV, "varShowPVArrows", "chk");
-    if (state.ui.chkVarPV) {
-        state.ui.chkVarPV.addEventListener("change", (e) => {
-            if (!e.target.checked) PV.clear();
-            else if (state.currentPV?.length) PV.update(state.currentPV);
-        });
-    }
     const syncVarDelayInputs = () => {
         if (state.ui.inpVarMin) state.ui.inpVarMin.value = settings.varMinDelay ?? 0;
         if (state.ui.inpVarMax) state.ui.inpVarMax.value = settings.varMaxDelay ?? 0;

@@ -779,6 +779,7 @@
             menuPosition: "top-right",
             varAutoRun: true,
             varAutoMove: false,
+            varSimulateMouse: false,
             varAutoHover: true,
             varDepth: 16,
             varMinDelay: 0,
@@ -1136,7 +1137,7 @@
         }
         function isAutoRunOn() { return isPuzzlePage() ? true : (isFairyVariantContext() ? Boolean(settings.varAutoRun) : Boolean(settings.autoRun)); }
         function isAutoMoveOn() { return isPuzzlePage() ? Boolean(settings.pzAutoMove) : (isFairyVariantContext() ? Boolean(settings.varAutoMove) : Boolean(settings.autoMove)); }
-        function isSimMouseOn() { return !isPuzzlePage() && !isFairyVariantContext() && isAutoMoveOn() && Boolean(settings.simulateMouse); }
+        function isSimMouseOn() { return !isPuzzlePage() && isAutoMoveOn() && Boolean(isFairyVariantContext() ? settings.varSimulateMouse : settings.simulateMouse); }
         function shouldLeadSimMouse() { return isSimMouseOn() && !isMobileDevice() && !document.hidden; }
         function isHumanModeActive() { return !isPuzzlePage() && !isFairyVariantContext() && Boolean(settings.humanMode); }
         function isSilentOn() { return Boolean(settings.streamerMode && settings.streamerHideOverlays); }
@@ -1338,23 +1339,28 @@
                     const rawCb = unwrapBoardEl(cb);
                     return rawCb?.game || cb?.game || null;
                 })();
-                const rawCandidates = [
-                    g?.getVariant?.(),
-                    g?.getOptions?.()?.variant,
-                    g?.getOptions?.()?.gameType,
-                    g?.options?.variant,
-                    g?.getHeaders?.()?.Variant,
-                    g?.headers?.Variant
-                ];
-                for (const c of rawCandidates) {
-                    if (typeof c === "string" && c.trim()) {
-                        if (!isKnownVariantString(c)) return makeUnsupportedVariant(c);
-                        const parsed = normalizeVariantKey(c);
-                        if (!parsed.isStandard || /^(standard|chess)$/i.test(c.trim())) return parsed;
+                // Skip rawCandidates for ccVarGameProxy so a fallback "chess" never masks /variants lobby,
+                // .TheBoard-fogPreview, or URL/DOM variant detection (e.g. Giveaway on /variants/game/*).
+                if (!g?._isCcVarProxy) {
+                    const rawCandidates = [
+                        g?.getVariant?.(),
+                        g?.getOptions?.()?.variant,
+                        g?.getOptions?.()?.gameType,
+                        g?.options?.variant,
+                        g?.getHeaders?.()?.Variant,
+                        g?.headers?.Variant
+                    ];
+                    for (const c of rawCandidates) {
+                        if (typeof c === "string" && c.trim()) {
+                            if (!isKnownVariantString(c)) return makeUnsupportedVariant(c);
+                            const parsed = normalizeVariantKey(c);
+                            if (!parsed.isStandard || /^(standard|chess)$/i.test(c.trim())) return parsed;
+                        }
                     }
                 }
                 const path = getNormalizedPath();
                 const ccVarBoard = getCcVarBoardEl();
+                const ccVarVisible = Boolean(ccVarBoard && isVisibleDomEl(ccVarBoard));
                 if (ccVarBoard?.querySelector?.(".TheBoard-fogPreview")) {
                     return makeUnsupportedVariant("fog-of-war");
                 }
@@ -1369,10 +1375,14 @@
                     }
                 }
                 if (/^\/play\/online\/[^/]*960/.test(path)) return { ..._VARIANT_INFO_MAP.chess960 };
+                if (/^\/variants\/?$/.test(path) && !ccVarVisible) {
+                    return { ..._VARIANT_INFO_MAP.chess, isLobby: true, label: "Lobby" };
+                }
                 if (ccVarBoard) {
                     const domVar = detectCcVarDomVariant(ccVarBoard);
                     if (!domVar.isStandard) return domVar;
                     if (/^\/variants(\/|$)/.test(path)) {
+                        if (!ccVarVisible) return { ..._VARIANT_INFO_MAP.chess, isLobby: true, label: "Lobby" };
                         return { ..._VARIANT_INFO_MAP.chess, isAutoFallback: true, label: "Auto (Standard)" };
                     }
                 }
@@ -1380,7 +1390,7 @@
                     return { ..._VARIANT_INFO_MAP.chess, isLobby: true, label: "Lobby" };
                 }
                 if (vm && vm[1] && _CC_VAR_NON_VARIANT_SLUGS.has(vm[1].toLowerCase())) {
-                    return { ..._VARIANT_INFO_MAP.chess, isLobby: !ccVarBoard, isAutoFallback: Boolean(ccVarBoard), label: ccVarBoard ? "Auto (Standard)" : "Lobby" };
+                    return { ..._VARIANT_INFO_MAP.chess, isLobby: !ccVarVisible, isAutoFallback: ccVarVisible, label: ccVarVisible ? "Auto (Standard)" : "Lobby" };
                 }
             } catch (_) {}
             return { ..._VARIANT_INFO_MAP.chess };
@@ -2087,7 +2097,7 @@
                     { id: "auto_human", label: "Human Timing & Scramble", keys: ["humanMode", "humanPreset", "humanTimingMode", "humanTimeScale", "scrambleMode", "scrambleThresholdSec", "scrambleMinDelay", "scrambleMaxDelay", "scramblePremoveMode"] },
                     { id: "auto_queue", label: "Auto-Queue, Rematch & Match", keys: ["autoQueue", "autoQueueHumanDelay", "autoQueueDelay", "autoQueueMinDelay", "autoQueueMaxDelay", "autoQueueMaxGames", "autoRematch", "autoRematchMode", "autoRematchDelay", "autoRematchDeclineChance", "autoAbortLowGames", "autoAbortMinGames", "autoDrawEnabled"] },
                     { id: "auto_puzzles", label: "Puzzles", keys: ["pzDepth", "pzAutoMove", "pzMoveKeybind", "pzSpeed", "pzBarelyBeat", "pzStopRatingEnabled", "pzStopRating"] },
-                    { id: "auto_variants", label: "Variants (Isolated)", keys: ["varAutoRun", "varAutoMove", "varAutoHover", "varDepth", "varMinDelay", "varMaxDelay", "varMoveKeybind", "varHumanMode", "varHumanPreset", "varHumanTimeScale", "varScrambleMode", "varScrambleThresholdSec", "varScrambleMinDelay", "varScrambleMaxDelay", "varShowEvalBar", "varShowPVArrows", "varModelId"] }
+                    { id: "auto_variants", label: "Variants (Isolated)", keys: ["varAutoRun", "varAutoMove", "varSimulateMouse", "varAutoHover", "varDepth", "varMinDelay", "varMaxDelay", "varMoveKeybind", "varHumanMode", "varHumanPreset", "varHumanTimeScale", "varScrambleMode", "varScrambleThresholdSec", "varScrambleMinDelay", "varScrambleMaxDelay", "varShowEvalBar", "varShowPVArrows", "varModelId"] }
                 ]
             },
             {

@@ -593,7 +593,7 @@ const CONFIG_SECTIONS = [
             { id: "auto_human", label: "Human Timing & Scramble", keys: ["humanMode", "humanPreset", "humanTimingMode", "humanTimeScale", "scrambleMode", "scrambleThresholdSec", "scrambleMinDelay", "scrambleMaxDelay", "scramblePremoveMode"] },
             { id: "auto_queue", label: "Auto-Queue, Rematch & Match", keys: ["autoQueue", "autoQueueHumanDelay", "autoQueueDelay", "autoQueueMinDelay", "autoQueueMaxDelay", "autoQueueMaxGames", "autoRematch", "autoRematchMode", "autoRematchDelay", "autoRematchDeclineChance", "autoAbortLowGames", "autoAbortMinGames", "autoDrawEnabled"] },
             { id: "auto_puzzles", label: "Puzzles", keys: ["pzDepth", "pzAutoMove", "pzMoveKeybind", "pzSpeed", "pzBarelyBeat", "pzStopRatingEnabled", "pzStopRating"] },
-            { id: "auto_variants", label: "Variants (Isolated)", keys: ["varAutoRun", "varAutoMove", "varAutoHover", "varDepth", "varMinDelay", "varMaxDelay", "varMoveKeybind", "varHumanMode", "varHumanPreset", "varHumanTimeScale", "varScrambleMode", "varScrambleThresholdSec", "varScrambleMinDelay", "varScrambleMaxDelay", "varShowEvalBar", "varShowPVArrows", "varModelId"] }
+            { id: "auto_variants", label: "Variants (Isolated)", keys: ["varAutoRun", "varAutoMove", "varSimulateMouse", "varAutoHover", "varDepth", "varMinDelay", "varMaxDelay", "varMoveKeybind", "varHumanMode", "varHumanPreset", "varHumanTimeScale", "varScrambleMode", "varScrambleThresholdSec", "varScrambleMinDelay", "varScrambleMaxDelay", "varShowEvalBar", "varShowPVArrows", "varModelId"] }
         ]
     },
     {

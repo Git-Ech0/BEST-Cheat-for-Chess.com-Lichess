@@ -6583,7 +6583,7 @@
                     return;
                 }
             }
-            const trapHit = (isPz || !activeDispatchVar.isStandard || (settings.openingBook && settings.forceOpening)) ? null : getTrapBookMove(finalFEN);
+            const trapHit = (isPz || isVarCtx || !activeDispatchVar.isStandard || (settings.openingBook && settings.forceOpening)) ? null : getTrapBookMove(finalFEN);
             if (trapHit) {
                 state.isThinking = false;
                 if (settings.engineMode !== "local") state.lastCloudSource = "__trap__";
@@ -6612,7 +6612,7 @@
                 return;
             }
 
-            if (!isPz && activeDispatchVar.isStandard && settings.openingBook) {
+            if (!isPz && !isVarCtx && activeDispatchVar.isStandard && settings.openingBook) {
                 if (!OpeningBook.loaded) OpeningBook.ensureLoaded();
                 if (settings.playerBookEnabled && !PlayerOpeningBook.moves && !PlayerOpeningBook.loading) PlayerOpeningBook.ensureLoaded();
                 const bookHit = OpeningRepertoire.pickMove(finalFEN);

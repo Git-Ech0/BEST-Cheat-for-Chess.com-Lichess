@@ -60,6 +60,43 @@ function playCcVarDomClickMove(uci, boardElOverride = null) {
         if (!srcPt) return false;
         srcTarget = hitSqTarget(srcPt);
     }
+    const useCurvedVar = Boolean(isSimMouseOn() && !isMobileDevice() && !document.hidden);
+    if (useCurvedVar) {
+        const curStart = SimCursor.getLivePt(boardEl);
+        const sqW = Math.max(24, (boardEl.getBoundingClientRect?.().width || 440) / 8);
+        const preDist = Math.hypot(srcPt.x - curStart.x, srcPt.y - curStart.y);
+        const dragDist = Math.hypot(toPt.x - srcPt.x, toPt.y - srcPt.y);
+        const preMs = Math.max(120, preDist / 1.25, 95 + 58 * Math.log2(1 + preDist / sqW));
+        const dragMs = Math.max(140, dragDist / 1.15, 105 + 62 * Math.log2(1 + dragDist / sqW));
+        const myFlight = performance.now();
+        state._playMoveInFlight = myFlight;
+        const clearFlight = () => { if (state._playMoveInFlight === myFlight) state._playMoveInFlight = 0; SimCursor.setDragging(false); SimCursor.active = false; };
+        dispatchCurvedMouseSteps(curStart, srcPt, preMs,
+            (x, y) => SimCursor.move(x, y, false),
+            () => {
+                if (!boardEl.isConnected || !isSimMouseOn()) { clearFlight(); return; }
+                clickAt(srcTarget, srcPt);
+                SimCursor.setDragging(true);
+                setTimeout(() => {
+                    if (!boardEl.isConnected || !isSimMouseOn()) { clearFlight(); return; }
+                    dispatchCurvedMouseSteps(srcPt, toPt, dragMs,
+                        (x, y) => SimCursor.move(x, y, true),
+                        () => {
+                            if (boardEl.isConnected) clickAt(hitSqTarget(toPt), toPt);
+                            if (!isDrop && uci.length > 4) watchCcPromoChoice(uci);
+                            SimCursor.coastFrom(toPt, toPt.x - srcPt.x, toPt.y - srcPt.y);
+                            clearFlight();
+                        },
+                        clearFlight,
+                        { kind: "drag" }
+                    );
+                }, 32);
+            },
+            clearFlight,
+            { kind: "move" }
+        );
+        return true;
+    }
     clickAt(srcTarget, srcPt);
     setTimeout(() => {
         if (isCgSite() || !boardEl.isConnected) return;

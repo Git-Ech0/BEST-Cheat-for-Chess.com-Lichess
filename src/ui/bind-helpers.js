@@ -1,6 +1,6 @@
 const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
-const { isSilentOn, isEvalBarOn } = require("../core/config.js");
+const { isSilentOn, isEvalBarOn, isPvArrowsOn } = require("../core/config.js");
 const { saveSetting } = require("../core/storage.js");
 const { isOverlayHidden } = require("../features/cosmetics-streamer.js");
 const { OpeningBook } = require("../chess/openings-book.js");
@@ -91,8 +91,8 @@ function bindSettingControl(el, key, type = "val") {
             if (isEvalBarOn()) EvalBar.create();
             else EvalBar.destroy();
         }
-        if (key === "showPVArrows") {
-            if (val && !isSilentOn() && !isOverlayHidden("arrows")) PV.update(state.currentPV);
+        if (key === "showPVArrows" || key === "varShowPVArrows") {
+            if (isPvArrowsOn() && !isSilentOn() && !isOverlayHidden("arrows")) PV.update(state.currentPV);
             else PV.clear();
         }
         if (key === "showMultiBest") {

@@ -114,6 +114,12 @@ function syncAllUI() {
         if (k) btn.setAttribute("aria-expanded", isFolded(k) ? "false" : "true");
     });
     if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none";
+    if (g("rowHumanPreset")) g("rowHumanPreset").style.display = (settings.humanMode && !isFolded("human")) ? "flex" : "none";
+    if (g("rowHumanTimeScale")) g("rowHumanTimeScale").style.display = (settings.humanMode && !isFolded("human")) ? "flex" : "none";
+    if (g("rowScrambleOpts")) g("rowScrambleOpts").style.display = (settings.scrambleMode && !isFolded("scramble")) ? "flex" : "none";
+    if (g("rowFocusCustom")) g("rowFocusCustom").style.display = (settings.engineFocus === "custom" && !isFolded("focus")) ? "flex" : "none";
+    if (g("rowVarHumanOpts")) g("rowVarHumanOpts").style.display = (settings.varHumanMode && !isFolded("varHuman")) ? "flex" : "none";
+    if (g("rowVarScrambleOpts")) g("rowVarScrambleOpts").style.display = (settings.varScrambleMode && !isFolded("varScramble")) ? "flex" : "none";
     if (g("rowHumanSubWrap")) g("rowHumanSubWrap").style.display = "flex";
     setChk("chkMoveAudio", settings.moveAudio);
     if (g("rowMoveAudioOpts")) g("rowMoveAudioOpts").style.display = (settings.moveAudio && !isFolded("moveAudio")) ? "flex" : "none";
@@ -216,7 +222,7 @@ function syncAllUI() {
     if (g("rowAutoSkillEndurance")) g("rowAutoSkillEndurance").style.display = (settings.autoSkill && settings.autoSkillFatigue) ? "flex" : "none";
     if (g("rowAutoSkillOpts")) g("rowAutoSkillOpts").style.display = (settings.autoSkill && !isFolded("autoSkill")) ? "flex" : "none";
     if (typeof state._renderAutoSkillSlider === "function") state._renderAutoSkillSlider(true);
-    setChk("chkPV",        settings.showPVArrows);
+    setChk("chkPV",        (!isPuzzlePage() && isFairyVariantContext(getActiveGame())) ? settings.varShowPVArrows : settings.showPVArrows);
     setChk("chkMultiBest", settings.showMultiBest);
     setVal("inpMultiBestCount", settings.multiBestCount ?? 3);
     if (g("lblMultiBestCount")) g("lblMultiBestCount").textContent = settings.multiBestCount ?? 3;
@@ -257,6 +263,8 @@ function syncAllUI() {
     setVal("inpVarDepth",  settings.varDepth ?? 16);
     if (g("lblVarDepth")) g("lblVarDepth").textContent = String(settings.varDepth ?? 16);
     setChk("chkVarMove",   settings.varAutoMove);
+    setChk("chkVarSimulateMouse", settings.varSimulateMouse);
+    if (g("rowVarSimulateMouse")) g("rowVarSimulateMouse").style.display = settings.varAutoMove ? "flex" : "none";
     setChk("chkVarHumanMode", settings.varHumanMode);
     setVal("selVarHumanPreset", settings.varHumanPreset || "master");
     setVal("inpVarHumanTimeScale", settings.varHumanTimeScale ?? 1);
@@ -266,7 +274,6 @@ function syncAllUI() {
     setVal("inpVarScrambleMin", settings.varScrambleMinDelay ?? 0.2);
     setVal("inpVarScrambleMax", settings.varScrambleMaxDelay ?? 0.7);
     setChk("chkVarEvalBar", settings.varShowEvalBar !== false);
-    setChk("chkVarPV",     settings.varShowPVArrows);
     setVal("inpVarMin",    settings.varMinDelay ?? 0);
     setVal("inpVarMax",    settings.varMaxDelay ?? 0);
     if (g("rowVarDelayWindow")) g("rowVarDelayWindow").style.display = settings.varHumanMode ? "none" : "flex";
@@ -588,6 +595,8 @@ function updateUI() {
             if (state.ui.varActiveBadge.dataset.state !== vDisp.state) state.ui.varActiveBadge.dataset.state = vDisp.state;
         }
         setDisp(state.ui.rowVarMoveKeybind, settings.varAutoMove ? "none" : "flex");
+        setDisp(state.ui.rowVarSimulateMouse, settings.varAutoMove ? "flex" : "none");
+        if (state.ui.chkPV) state.ui.chkPV.checked = Boolean(settings.varShowPVArrows);
         syncFoldBtn("varHuman", Boolean(settings.varHumanMode));
         setDisp(state.ui.rowVarHumanOpts, (settings.varHumanMode && !isFolded("varHuman")) ? "flex" : "none");
         syncFoldBtn("varScramble", Boolean(settings.varScrambleMode));

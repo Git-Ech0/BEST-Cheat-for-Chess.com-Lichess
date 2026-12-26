@@ -1,7 +1,7 @@
 const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
 const { hexToRgb, rgbToHsl } = require("../core/colors.js");
-const { getScriptVersion, getActiveDepth, isSimMouseOn, isSilentOn, isEvalBarOn, isPvArrowsOn, isPuzzlePage, isSupportedScriptPage, getActiveGame } = require("../core/config.js");
+const { getScriptVersion, getActiveDepth, isSimMouseOn, isSilentOn, isEvalBarOn, isPvArrowsOn, isPuzzlePage, isSupportedScriptPage, getActiveGame, isFairyVariantContext } = require("../core/config.js");
 const { getSiteKey, gmSave, saveSetting, CONFIG_SECTIONS, getAllConfigSectionIds, filterConfigBySections, getAvailableSectionsForConfig, exportConfigPayload, parseImportedConfig, diffImportedConfig, applyImportedConfig } = require("../core/storage.js");
 const { isOverlayHidden, applyStreamerMode, applyCosmetics } = require("../features/cosmetics-streamer.js");
 const { PieceMods, BoardMods, MouseMods } = require("../features/studio-mods.js");
@@ -292,7 +292,15 @@ function bindVisualsModal(shadow) {
     if (shadow.getElementById("btnGvAll")) shadow.getElementById("btnGvAll").onclick = () => setCustomGradePreset(CUSTOM_GRADE_DEFS.map(d => d.code));
     updateGradeVariantsBtn();
 
-    bind(state.ui.chkPV, "showPVArrows", "chk");
+    if (state.ui.chkPV) {
+        state.ui.chkPV.addEventListener("change", (e) => {
+            const on = Boolean(e.target.checked);
+            saveSetting(isFairyVariantContext(getActiveGame()) ? "varShowPVArrows" : "showPVArrows", on);
+            if (isPvArrowsOn() && !isSilentOn() && !isOverlayHidden("arrows")) PV.update(state.currentPV);
+            else PV.clear();
+            updateUI();
+        });
+    }
     bind(state.ui.chkMultiBest, "showMultiBest", "chk");
     if (state.ui.inpMultiBestCount) {
         state.ui.inpMultiBestCount.oninput = (e) => {

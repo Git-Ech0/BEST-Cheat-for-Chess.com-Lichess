@@ -117,6 +117,33 @@ function detectCcVarDomVariant(boardEl = null) {
             return normalizeVariantKey("3check");
         }
     }
+    if (typeof document !== "undefined") {
+        const titleEls = document.querySelectorAll?.('[data-variant], .variant-name, .game-header-title, .game-overview-variant, h1') || [];
+        const candidates = [];
+        for (const el of titleEls) {
+            const attrV = el?.getAttribute?.("data-variant");
+            if (attrV) candidates.push(attrV);
+            const txt = (el?.textContent || "").trim();
+            if (txt && txt.length <= 60) candidates.push(txt);
+        }
+        if (document.title) candidates.push(document.title);
+        for (const raw of candidates) {
+            const low = String(raw || "").toLowerCase();
+            if (/\bgiveaway\b/.test(low)) return normalizeVariantKey("giveaway");
+            if (/\bantichess\b/.test(low)) return normalizeVariantKey("antichess");
+            if (/\batomic\b/.test(low)) return normalizeVariantKey("atomic");
+            if (/\bcrazyhouse\b/.test(low)) return normalizeVariantKey("crazyhouse");
+            if (/\bhorde\b/.test(low)) return normalizeVariantKey("horde");
+            if (/\bking of the hill\b|\bkoth\b/.test(low)) return normalizeVariantKey("kingofthehill");
+            if (/\bracing kings\b/.test(low)) return normalizeVariantKey("racingkings");
+            if (/\b3[\s-]*check\b|\bthree[\s-]*check\b/.test(low)) return normalizeVariantKey("3check");
+            if (/\b5[\s-]*check\b|\bfive[\s-]*check\b/.test(low)) return normalizeVariantKey("5check");
+            if (/\bseirawan\b|\bs-chess\b/.test(low)) return normalizeVariantKey("seirawan");
+            if (/\bextinction\b/.test(low)) return normalizeVariantKey("extinction");
+            if (/\blosers\b/.test(low)) return normalizeVariantKey("losers");
+            if (/\bchess\s*960\b|\bfischer\s*random\b/.test(low)) return normalizeVariantKey("chess960");
+        }
+    }
     return normalizeVariantKey("chess");
 }
 

@@ -344,7 +344,8 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
             </label>
         </div>
 
-        <div class="sect" id="sectSharedAudio">
+        <div class="sect" id="sectSharedAudio" data-card="mainAudio" data-collapsed="${folded("mainAudio") ? "true" : "false"}">
+            <div class="sect-title is-collapsible" data-cardfold-hdr="mainAudio"><span style="display:inline-flex; align-items:center; gap:5px;">${cardFoldBtn("mainAudio")}<span data-i18n="moveAudioLbl">Move Audio (TTS)</span></span></div>
             <div class="switch-row switch-row-foldable" id="rowMoveAudio" data-i18n-title="moveAudio">
                 ${foldBtn("moveAudio", settings.moveAudio)}
                 <label class="switch-row-lbl" for="chkMoveAudio">
@@ -390,8 +391,8 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
         </div>
         <div class="panel-col col-features">
         <!-- Puzzle Panel Controls (shown exclusively on Puzzle pages) -->
-        <div class="sect puzzle-only-ctrl" id="sectPuzzleControls">
-            <div class="sect-title" data-i18n="puzzleControls">Puzzle Controls</div>
+        <div class="sect puzzle-only-ctrl" id="sectPuzzleControls" data-card="mainPuzzle" data-collapsed="${folded("mainPuzzle") ? "true" : "false"}">
+            <div class="sect-title is-collapsible" data-cardfold-hdr="mainPuzzle"><span style="display:inline-flex; align-items:center; gap:5px;">${cardFoldBtn("mainPuzzle")}<span data-i18n="puzzleControls">Puzzle Controls</span></span></div>
             <div class="toggle-list">
                 <label class="switch-row" data-i18n-title="autoMove">
                     <span data-i18n="autoSolve">Auto-Solve</span>
@@ -460,8 +461,8 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
             <div id="pzPaceDisplay" style="font-size:11px; color:#58a6ff; font-family:monospace; text-align:right;">${t("pzPaceReady")}</div>
         </div>
         <!-- Variant Panel Controls (shown exclusively on Fairy/Variant pages — completely isolated from standard settings) -->
-        <div class="sect variant-only-ctrl" id="sectVariantControls">
-            <div class="sect-title sect-title-row"><span>Variant Controls</span><span id="varActiveBadge" class="var-active-badge" data-state="${escapeHtml(initVarDisp.state)}">${escapeHtml(initVarDisp.text)}</span></div>
+        <div class="sect variant-only-ctrl" id="sectVariantControls" data-card="varControls" data-collapsed="${folded("varControls") ? "true" : "false"}">
+            <div class="sect-title sect-title-row is-collapsible" data-cardfold-hdr="varControls"><span style="display:inline-flex; align-items:center; gap:5px; min-width:0;">${cardFoldBtn("varControls")}<span>Variant Controls</span></span><span id="varActiveBadge" class="var-active-badge" data-state="${escapeHtml(initVarDisp.state)}">${escapeHtml(initVarDisp.text)}</span></div>
             <div class="toggle-list">
                 <label class="switch-row">
                     <span>Auto-Run</span>
@@ -478,6 +479,11 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 <label class="switch-row">
                     <span>Auto-Move</span>
                     <input type="checkbox" id="chkVarMove" ${settings.varAutoMove ? "checked" : ""}>
+                    <span class="switch-pill"></span>
+                </label>
+                <label class="switch-row" id="rowVarSimulateMouse" style="display:${settings.varAutoMove ? "flex" : "none"}; padding-left:10px;">
+                    <span style="color:var(--bot-t-sec); font-size:11.5px;">Simulate Mouse</span>
+                    <input type="checkbox" id="chkVarSimulateMouse" ${settings.varSimulateMouse ? "checked" : ""}>
                     <span class="switch-pill"></span>
                 </label>
                 <div class="row" id="rowVarMoveKeybind" style="display:${settings.varAutoMove ? "none" : "flex"};">
@@ -541,18 +547,12 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     <input type="checkbox" id="chkVarEvalBar" ${settings.varShowEvalBar !== false ? "checked" : ""}>
                     <span class="switch-pill"></span>
                 </label>
-                <label class="switch-row">
-                    <span>PV Arrows</span>
-                    <input type="checkbox" id="chkVarPV" ${settings.varShowPVArrows ? "checked" : ""}>
-                    <span class="switch-pill"></span>
-                </label>
             </div>
             <div id="varDelayDisplay" style="font-size:11px; color:#58a6ff; font-family:monospace; text-align:right;">${t("delayInstant")}</div>
-            <div style="font-size:10px; color:var(--bot-t-sec); line-height:1.35; margin-top:2px;">Isolated from regular game settings. Uses single-threaded MV-SF10 WASM (zero COOP/COEP; pure-JS fallback on strict CSP/iOS).</div>
         </div>
         <!-- Automation & Timing -->
-        <div class="sect game-only-ctrl" id="sectGameFeatures">
-            <div class="sect-title" data-i18n="sectMoveExec">Move Execution</div>
+        <div class="sect game-only-ctrl" id="sectGameFeatures" data-card="mainFeatures" data-collapsed="${folded("mainFeatures") ? "true" : "false"}">
+            <div class="sect-title is-collapsible" data-cardfold-hdr="mainFeatures"><span style="display:inline-flex; align-items:center; gap:5px;">${cardFoldBtn("mainFeatures")}<span data-i18n="sectMoveExec">Move Execution</span></span></div>
             <div class="toggle-list">
                 <div class="switch-row switch-row-foldable" data-i18n-title="autoMove">
                     ${foldBtn("autoMove", settings.autoMove)}
@@ -778,7 +778,8 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
             </div>
         </div>
 
-        <div class="sect" id="sectSharedVisuals">
+        <div class="sect" id="sectSharedVisuals" data-card="mainVisuals" data-collapsed="${folded("mainVisuals") ? "true" : "false"}">
+            <div class="sect-title is-collapsible" data-cardfold-hdr="mainVisuals"><span style="display:inline-flex; align-items:center; gap:5px;">${cardFoldBtn("mainVisuals")}<span data-i18n="streamerMode">Advanced Visuals</span></span></div>
             <div class="switch-row switch-row-foldable" id="chkStreamerRow" data-i18n-title="streamer">
                 ${foldBtn("streamer", settings.streamerMode)}
                 <label class="switch-row-lbl" for="chkStreamer">
@@ -1426,9 +1427,9 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                         <span id="lblOutlineW" style="width:32px; text-align:right; font-family:monospace;">${settings.outlineWidth || 2}px</span>
                     </div>
                 </div>
-                <label class="switch-row standard-only-ctrl" id="rowPV" data-i18n-title="pv">
+                <label class="switch-row" id="rowPV" data-i18n-title="pv">
                     <span data-i18n="showBestLine">Show Best Line Arrows</span>
-                    <input type="checkbox" id="chkPV" ${settings.showPVArrows ? "checked" : ""}>
+                    <input type="checkbox" id="chkPV" ${(isFairyInit ? settings.varShowPVArrows : settings.showPVArrows) ? "checked" : ""}>
                     <span class="switch-pill"></span>
                 </label>
                 <label class="switch-row standard-only-ctrl" id="rowMultiBest" data-i18n-title="multiBest">

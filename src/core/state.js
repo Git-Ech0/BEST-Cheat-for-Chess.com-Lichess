@@ -353,6 +353,7 @@ const DEFAULT_SETTINGS = {
     menuPosition: "top-right",
     varAutoRun: true,
     varAutoMove: false,
+    varSimulateMouse: false,
     varAutoHover: true,
     varDepth: 16,
     varMinDelay: 0,
