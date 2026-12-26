@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.4.0 — 10-puzzles-automation.js
+// BEST Cheat for Chess.com & Lichess v19.5.0 — 10-puzzles-automation.js
 // Puzzle Solvers, Hover/Premove, Opp-Turn Precompute, Move Execution & Auto-Queue
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -3227,7 +3227,7 @@
             }
             clickAt(srcTarget, srcPt);
             setTimeout(() => {
-                if (isCgSite()) return;
+                if (isCgSite() || !boardEl.isConnected) return;
                 clickAt(hitSqTarget(toPt), toPt);
                 if (!isDrop && uci.length > 4) watchCcPromoChoice(uci);
             }, 28);
@@ -3256,6 +3256,7 @@
         }
 
         function playCgDomClickMove(move, curved = false, onFinished = null) {
+            if (!move || move.length < 4 || String(move).includes("@")) return false;
             const boardEl = document.querySelector(".puzzle__board cg-board, .puz-board cg-board, .storm__board cg-board, .racer__board cg-board, .round__app__board cg-board, cg-board");
             if (!boardEl) {
                 sfDbg("CG_CLICK_NO_BOARD", { move, curved });
@@ -4859,7 +4860,7 @@
     // --- module: automation/game-transitions.js ---
     __BC.define("automation/game-transitions.js", function (module, exports, require) {
         const { state, settings } = require("core/state.js");
-        const { isCgSite, isPuzzlePage, isMultiplayerMode, isAutoMoveOn, detectActiveVariant } = require("core/config.js");
+        const { isCgSite, isPuzzlePage, isMultiplayerMode, isAutoMoveOn, detectActiveVariant, isFairyVariantContext } = require("core/config.js");
         const { _wsState } = require("hooks/ws-capture.js");
         const { fenToBoard64 } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
@@ -4938,7 +4939,7 @@
                                 }
                             }
                         }
-                    } else if (prevParts[1] === currParts[1] && prevParts[1] !== myChar) {
+                    } else if (!isFairyVariantContext(game) && prevParts[1] === currParts[1] && prevParts[1] !== myChar) {
                         let matched2Ply = false;
                         if (state.plannedPV.length >= 2) {
                             try {
@@ -4999,7 +5000,7 @@
                 try { state.currentCloudRequest.abort(); } catch (_) {}
                 state.currentCloudRequest = null;
             }
-            if (settings.humanMode) getClockTimesMs(game, clean);
+            if (isFairyVariantContext(game) ? settings.varHumanMode : settings.humanMode) getClockTimesMs(game, clean);
             if (state.isBrowsingHistory) {
                 Visuals.removeByType('bestmove');
                 Visuals.removeByType('analysis');
@@ -5073,7 +5074,7 @@
                 else SoundMods.play("move");
             }
             syncGradingToViewedState(clean, timelineEntry);
-            if (trackMove && !isPuzzlePage() && isLiveGameActive() && !isUserTurn(game) && isAutoMoveOn()) {
+            if (trackMove && !isPuzzlePage() && !isFairyVariantContext(game) && isLiveGameActive() && !isUserTurn(game) && isAutoMoveOn()) {
                 scheduleOppTurnPrecompute(clean);
             }
         }

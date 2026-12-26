@@ -1,7 +1,7 @@
 const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
 const { hexToRgb, rgbToHsl } = require("../core/colors.js");
-const { getScriptVersion, getActiveDepth, isSimMouseOn, isSilentOn, isPuzzlePage, isSupportedScriptPage, getActiveGame } = require("../core/config.js");
+const { getScriptVersion, getActiveDepth, isSimMouseOn, isSilentOn, isEvalBarOn, isPvArrowsOn, isPuzzlePage, isSupportedScriptPage, getActiveGame } = require("../core/config.js");
 const { getSiteKey, gmSave, saveSetting, CONFIG_SECTIONS, getAllConfigSectionIds, filterConfigBySections, getAvailableSectionsForConfig, exportConfigPayload, parseImportedConfig, diffImportedConfig, applyImportedConfig } = require("../core/storage.js");
 const { isOverlayHidden, applyStreamerMode, applyCosmetics } = require("../features/cosmetics-streamer.js");
 const { PieceMods, BoardMods, MouseMods } = require("../features/studio-mods.js");
@@ -141,7 +141,7 @@ function bindVisualsModal(shadow) {
             PromoVisual.clear();
         } else {
             if (state.currentBestMove) Visuals.add(state.currentBestMove, 'bestmove');
-            if (settings.showPVArrows) PV.update(state.currentPV);
+            if (isPvArrowsOn()) PV.update(state.currentPV);
             if (settings.showMultiBest && state.lastCandidates?.length) MultiBest.update(state.lastCandidates, state.lastSentFEN);
             PromoVisual.draw();
         }
@@ -159,7 +159,7 @@ function bindVisualsModal(shadow) {
         if (silent || isOverlayHidden("grades")) GradeVisual.clear();
         else if (settings.moveGrading) GradeVisual.sync();
         if (silent || isOverlayHidden("evalBar")) EvalBar.destroy();
-        else if (settings.showEvalBar) EvalBar.create();
+        else if (isEvalBarOn()) EvalBar.create();
     };
     state._refreshOverlayVis = refreshOverlayVis;
 
@@ -377,7 +377,7 @@ function bindVisualsModal(shadow) {
             saveSetting("arrowWidth", v);
             if (state.ui.lblArrowW) state.ui.lblArrowW.textContent = v;
             if (settings.visualType === "arrow" && state.currentBestMove) { Visuals.removeByType("bestmove"); Visuals.add(state.currentBestMove, "bestmove"); }
-            if (settings.showPVArrows) { PV.clear(); PV.update(state.currentPV); }
+            if (isPvArrowsOn()) { PV.clear(); PV.update(state.currentPV); }
             if (settings.showMultiBest) { MultiBest.draw(); }
         };
     }
@@ -387,7 +387,7 @@ function bindVisualsModal(shadow) {
             saveSetting("arrowOpacity", v);
             if (state.ui.lblArrowOp) state.ui.lblArrowOp.textContent = Math.round(v * 100) + "%";
             if (settings.visualType === "arrow" && state.currentBestMove) { Visuals.removeByType("bestmove"); Visuals.add(state.currentBestMove, "bestmove"); }
-            if (settings.showPVArrows) { PV.clear(); PV.update(state.currentPV); }
+            if (isPvArrowsOn()) { PV.clear(); PV.update(state.currentPV); }
             if (settings.showMultiBest) { MultiBest.draw(); }
         };
     }

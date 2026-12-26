@@ -313,28 +313,64 @@ function positionSquareEl(el, alg, boardEl) {
 }
 
 const _VARIANT_INFO_MAP = {
-    chess:         { key: "chess",         uciVariant: "chess",         isChess960: false, isStandard: true,  requiresFairy: false },
-    standard:      { key: "chess",         uciVariant: "chess",         isChess960: false, isStandard: true,  requiresFairy: false },
-    fromposition:  { key: "chess",         uciVariant: "chess",         isChess960: false, isStandard: true,  requiresFairy: false },
-    chess960:      { key: "chess960",      uciVariant: "chess",         isChess960: true,  isStandard: false, requiresFairy: false },
-    fischerrandom: { key: "chess960",      uciVariant: "chess",         isChess960: true,  isStandard: false, requiresFairy: false },
-    crazyhouse:    { key: "crazyhouse",    uciVariant: "crazyhouse",    isChess960: false, isStandard: false, requiresFairy: true  },
-    antichess:     { key: "antichess",     uciVariant: "antichess",     isChess960: false, isStandard: false, requiresFairy: true  },
-    giveaway:      { key: "giveaway",      uciVariant: "giveaway",      isChess960: false, isStandard: false, requiresFairy: true  },
-    atomic:        { key: "atomic",        uciVariant: "atomic",        isChess960: false, isStandard: false, requiresFairy: true  },
-    horde:         { key: "horde",         uciVariant: "horde",         isChess960: false, isStandard: false, requiresFairy: true  },
-    kingofthehill: { key: "kingofthehill", uciVariant: "kingofthehill", isChess960: false, isStandard: false, requiresFairy: true  },
-    koth:          { key: "kingofthehill", uciVariant: "kingofthehill", isChess960: false, isStandard: false, requiresFairy: true  },
-    racingkings:   { key: "racingkings",   uciVariant: "racingkings",   isChess960: false, isStandard: false, requiresFairy: true  },
-    "3check":      { key: "3check",        uciVariant: "3check",        isChess960: false, isStandard: false, requiresFairy: true  },
-    threecheck:    { key: "3check",        uciVariant: "3check",        isChess960: false, isStandard: false, requiresFairy: true  },
-    "5check":      { key: "5check",        uciVariant: "5check",        isChess960: false, isStandard: false, requiresFairy: true  },
-    fivecheck:     { key: "5check",        uciVariant: "5check",        isChess960: false, isStandard: false, requiresFairy: true  },
-    seirawan:      { key: "seirawan",      uciVariant: "seirawan",      isChess960: false, isStandard: false, requiresFairy: true  },
-    schess:        { key: "seirawan",      uciVariant: "seirawan",      isChess960: false, isStandard: false, requiresFairy: true  },
-    extinction:    { key: "extinction",    uciVariant: "extinction",    isChess960: false, isStandard: false, requiresFairy: true  },
-    losers:        { key: "losers",        uciVariant: "losers",        isChess960: false, isStandard: false, requiresFairy: true  }
+    chess:         { key: "chess",         label: "Standard",         uciVariant: "chess",         isChess960: false, isStandard: true,  requiresFairy: false, supported: true },
+    standard:      { key: "chess",         label: "Standard",         uciVariant: "chess",         isChess960: false, isStandard: true,  requiresFairy: false, supported: true },
+    fromposition:  { key: "chess",         label: "Standard",         uciVariant: "chess",         isChess960: false, isStandard: true,  requiresFairy: false, supported: true },
+    chess960:      { key: "chess960",      label: "Chess960",         uciVariant: "chess",         isChess960: true,  isStandard: false, requiresFairy: false, supported: true },
+    fischerrandom: { key: "chess960",      label: "Chess960",         uciVariant: "chess",         isChess960: true,  isStandard: false, requiresFairy: false, supported: true },
+    crazyhouse:    { key: "crazyhouse",    label: "Crazyhouse",       uciVariant: "crazyhouse",    isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
+    antichess:     { key: "antichess",     label: "Antichess",        uciVariant: "antichess",     isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
+    giveaway:      { key: "giveaway",      label: "Giveaway",         uciVariant: "giveaway",      isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
+    atomic:        { key: "atomic",        label: "Atomic",           uciVariant: "atomic",        isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
+    horde:         { key: "horde",         label: "Horde",            uciVariant: "horde",         isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
+    kingofthehill: { key: "kingofthehill", label: "King of the Hill", uciVariant: "kingofthehill", isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
+    koth:          { key: "kingofthehill", label: "King of the Hill", uciVariant: "kingofthehill", isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
+    racingkings:   { key: "racingkings",   label: "Racing Kings",     uciVariant: "racingkings",   isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
+    "3check":      { key: "3check",        label: "3-Check",          uciVariant: "3check",        isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
+    threecheck:    { key: "3check",        label: "3-Check",          uciVariant: "3check",        isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
+    "5check":      { key: "5check",        label: "5-Check",          uciVariant: "5check",        isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
+    fivecheck:     { key: "5check",        label: "5-Check",          uciVariant: "5check",        isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
+    seirawan:      { key: "seirawan",      label: "Seirawan",         uciVariant: "seirawan",      isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
+    schess:        { key: "seirawan",      label: "Seirawan",         uciVariant: "seirawan",      isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
+    extinction:    { key: "extinction",    label: "Extinction",       uciVariant: "extinction",    isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
+    losers:        { key: "losers",        label: "Losers",           uciVariant: "losers",        isChess960: false, isStandard: false, requiresFairy: true,  supported: true }
 };
+
+const _CC_VAR_NON_VARIANT_SLUGS = new Set([
+    "game", "custom", "hub", "play", "leaderboard", "puzzles", "stats", "rules", "help", "tournaments", "watch", "learn"
+]);
+
+function formatVariantSlugLabel(raw) {
+    const cleaned = String(raw || "").trim().replace(/[-_]+/g, " ").replace(/\s+/g, " ");
+    if (!cleaned) return "Unknown";
+    return cleaned.replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+}
+
+function makeUnsupportedVariant(raw) {
+    const slug = String(raw || "unknown").trim().toLowerCase().replace(/[^a-z0-9-]/g, "") || "unknown";
+    return {
+        key: slug,
+        label: formatVariantSlugLabel(raw),
+        uciVariant: slug,
+        isChess960: false,
+        isStandard: false,
+        requiresFairy: true,
+        supported: false
+    };
+}
+
+function resolveUciVariantName(variant, availVars = null) {
+    const v = variant || _VARIANT_INFO_MAP.chess;
+    if (v.supported === false) return { uciVariant: v.uciVariant || v.key || "unknown", supported: false };
+    let target = String(v.uciVariant || v.key || "chess").toLowerCase();
+    if (availVars && availVars.size > 0) {
+        if (availVars.has(target)) return { uciVariant: target, supported: true };
+        if (target === "antichess" && availVars.has("giveaway")) return { uciVariant: "giveaway", supported: true };
+        if (target === "giveaway" && availVars.has("antichess")) return { uciVariant: "antichess", supported: true };
+        return { uciVariant: target, supported: false };
+    }
+    return { uciVariant: target, supported: true };
+}
 
 function normalizeVariantKey(raw) {
     if (!raw || typeof raw !== "string") return { ..._VARIANT_INFO_MAP.chess };
@@ -357,6 +393,14 @@ function normalizeVariantKey(raw) {
     return { ..._VARIANT_INFO_MAP.chess };
 }
 
+function isKnownVariantString(raw) {
+    if (!raw || typeof raw !== "string") return false;
+    const clean = raw.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (!clean) return false;
+    if (_VARIANT_INFO_MAP[clean]) return true;
+    return /^(960|fischer|fischerrandom|chess960|crazyhouse|antichess|giveaway|atomic|horde|kingofthehill|koth|racingkings|threecheck|3check|fivecheck|5check|seirawan|schess|extinction|losers)(chess)?$/.test(clean);
+}
+
 function isCcVariantsPage() {
     if (typeof location === "undefined" || !String(location.hostname || "").includes("chess.com")) return false;
     const p = getNormalizedPath();
@@ -366,7 +410,8 @@ function isCcVariantsPage() {
 function isFairyVariantContext(game = null) {
     if (isPuzzlePage()) return false;
     if (isCcVariantsPage()) return true;
-    return Boolean(detectActiveVariant(game ?? getActiveGame()).requiresFairy);
+    const v = detectActiveVariant(game ?? getActiveGame());
+    return Boolean(v.requiresFairy || v.supported === false);
 }
 
 function detectActiveVariant(game = null) {
@@ -375,11 +420,15 @@ function detectActiveVariant(game = null) {
         if (isCgSite() || isLichessHost) {
             const init = getCgInitData();
             const initVar = init?.data?.game?.variant?.key;
-            if (initVar) return normalizeVariantKey(initVar);
+            if (initVar) {
+                if (!isKnownVariantString(initVar)) return makeUnsupportedVariant(init?.data?.game?.variant?.name || initVar);
+                return normalizeVariantKey(initVar);
+            }
             if (typeof document !== "undefined") {
                 const domEl = document.querySelector?.(".game__meta .setup .variant-link, .game__meta__infos .variant-link, .variant-link");
                 const txt = domEl?.textContent?.trim();
                 if (txt) {
+                    if (!isKnownVariantString(txt)) return makeUnsupportedVariant(txt);
                     const parsed = normalizeVariantKey(txt);
                     if (!parsed.isStandard) return parsed;
                 }
@@ -402,24 +451,54 @@ function detectActiveVariant(game = null) {
         ];
         for (const c of rawCandidates) {
             if (typeof c === "string" && c.trim()) {
+                if (!isKnownVariantString(c)) return makeUnsupportedVariant(c);
                 const parsed = normalizeVariantKey(c);
-                if (!parsed.isStandard || /^standard|chess$/i.test(c.trim())) return parsed;
+                if (!parsed.isStandard || /^(standard|chess)$/i.test(c.trim())) return parsed;
             }
         }
         const path = getNormalizedPath();
+        const ccVarBoard = getCcVarBoardEl();
+        if (ccVarBoard?.querySelector?.(".TheBoard-fogPreview")) {
+            return makeUnsupportedVariant("fog-of-war");
+        }
         const vm = path.match(/^\/variants\/([^/]+)/);
         if (vm && vm[1]) {
-            const parsed = normalizeVariantKey(vm[1]);
-            if (!parsed.isStandard) return parsed;
+            const slug = vm[1].toLowerCase();
+            if (!_CC_VAR_NON_VARIANT_SLUGS.has(slug)) {
+                if (!isKnownVariantString(slug)) return makeUnsupportedVariant(slug);
+                const parsed = normalizeVariantKey(slug);
+                if (!parsed.isStandard) return parsed;
+                return parsed;
+            }
         }
         if (/^\/play\/online\/[^/]*960/.test(path)) return { ..._VARIANT_INFO_MAP.chess960 };
-        const ccVarBoard = getCcVarBoardEl();
         if (ccVarBoard) {
             const domVar = detectCcVarDomVariant(ccVarBoard);
             if (!domVar.isStandard) return domVar;
+            if (/^\/variants(\/|$)/.test(path)) {
+                return { ..._VARIANT_INFO_MAP.chess, isAutoFallback: true, label: "Auto (Standard)" };
+            }
+        }
+        if (/^\/variants\/?$/.test(path)) {
+            return { ..._VARIANT_INFO_MAP.chess, isLobby: true, label: "Lobby" };
+        }
+        if (vm && vm[1] && _CC_VAR_NON_VARIANT_SLUGS.has(vm[1].toLowerCase())) {
+            return { ..._VARIANT_INFO_MAP.chess, isLobby: !ccVarBoard, isAutoFallback: Boolean(ccVarBoard), label: ccVarBoard ? "Auto (Standard)" : "Lobby" };
         }
     } catch (_) {}
     return { ..._VARIANT_INFO_MAP.chess };
+}
+
+function getVariantDisplayInfo(game = null) {
+    const v = detectActiveVariant(game);
+    if (v.isLobby) return { text: "Lobby", state: "idle", variant: v };
+    if (v.supported === false) return { text: `${v.label} · Unsupported`, state: "bad", variant: v };
+    const avail = state._availableUciVariants;
+    if (v.requiresFairy && avail && avail.size > 0 && !resolveUciVariantName(v, avail).supported) {
+        return { text: `${v.label} · Unsupported`, state: "bad", variant: v };
+    }
+    if (v.isAutoFallback) return { text: v.label || "Auto (Standard)", state: "warn", variant: v };
+    return { text: v.label || "Standard", state: "ok", variant: v };
 }
 
 function isWasmSupported() {
@@ -503,9 +582,11 @@ Object.assign(exports, {
     isBoardFlipped,
     positionSquareEl,
     normalizeVariantKey,
+    resolveUciVariantName,
     isCcVariantsPage,
     isFairyVariantContext,
     detectActiveVariant,
+    getVariantDisplayInfo,
     isWasmSupported,
     isWasmSimdSupported,
     isWasmThreadsSupported

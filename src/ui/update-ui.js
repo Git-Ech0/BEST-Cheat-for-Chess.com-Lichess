@@ -1,7 +1,7 @@
 const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
 const { rgbToHex, hslToRgb } = require("../core/colors.js");
-const { isPuzzlePage, isLichessTrainingPage, getLichessTrainingRating, isPzStopRatingReached, isMultiplayerPuzzlePage, isMultiplayerMode, isAutoMoveOn, isSimMouseOn, isHumanModeActive, isSilentOn, getActiveGame, isFairyVariantContext } = require("../core/config.js");
+const { isPuzzlePage, isLichessTrainingPage, getLichessTrainingRating, isPzStopRatingReached, isMultiplayerPuzzlePage, isMultiplayerMode, isAutoMoveOn, isSimMouseOn, isHumanModeActive, isSilentOn, getActiveGame, isFairyVariantContext, getVariantDisplayInfo } = require("../core/config.js");
 const { saveSetting } = require("../core/storage.js");
 const { getRawBoardFEN, sanitizeFEN } = require("../chess/board-fen.js");
 const { readRawClocks, fmtClockMs } = require("../analysis/clocks.js");
@@ -564,6 +564,11 @@ function updateUI() {
         setDis(state.ui.inpQueueMax, hQueue);
         setDisp(state.ui.lblQueueHumanStatus, (mpMode && settings.autoQueue && hQueue) ? "block" : "none");
     } else if (isFairyVar) {
+        if (state.ui.varActiveBadge) {
+            const vDisp = getVariantDisplayInfo(getActiveGame());
+            if (state.ui.varActiveBadge.textContent !== vDisp.text) state.ui.varActiveBadge.textContent = vDisp.text;
+            if (state.ui.varActiveBadge.dataset.state !== vDisp.state) state.ui.varActiveBadge.dataset.state = vDisp.state;
+        }
         setDisp(state.ui.rowVarMoveKeybind, settings.varAutoMove ? "none" : "flex");
         syncFoldBtn("varHuman", Boolean(settings.varHumanMode));
         setDisp(state.ui.rowVarHumanOpts, (settings.varHumanMode && !isFolded("varHuman")) ? "flex" : "none");
@@ -572,8 +577,9 @@ function updateUI() {
         setDisp(state.ui.rowVarDelayWindow, settings.varHumanMode ? "none" : "flex");
         if (state.ui.varClockDisplay && settings.varHumanMode) {
             const rawV = readRawClocks(getActiveGame());
+            const incSecV = rawV ? Math.round((rawV.metaIncMs !== null ? rawV.metaIncMs : (state._detectedIncMs || 0)) / 1000) : 0;
             const vClkTxt = rawV
-                ? `W ${fmtClockMs(rawV.wMs)} · B ${fmtClockMs(rawV.bMs)}`
+                ? `W ${fmtClockMs(rawV.wMs)} · B ${fmtClockMs(rawV.bMs)} · +${incSecV}s`
                 : t("clockNotFound");
             if (state.ui.varClockDisplay.textContent !== vClkTxt) state.ui.varClockDisplay.textContent = vClkTxt;
         }

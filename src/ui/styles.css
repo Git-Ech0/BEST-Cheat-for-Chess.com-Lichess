@@ -687,6 +687,47 @@
     letter-spacing: 0.06em;
     margin-bottom: 1px;
 }
+.sect-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.var-active-badge {
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    padding: 1px 6px;
+    border-radius: 999px;
+    white-space: nowrap;
+    max-width: 148px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-transform: none;
+    border: 1px solid rgba(88, 166, 255, 0.35);
+    background: rgba(88, 166, 255, 0.14);
+    color: #58a6ff;
+}
+.var-active-badge[data-state="ok"] {
+    border-color: rgba(63, 185, 80, 0.4);
+    background: rgba(63, 185, 80, 0.14);
+    color: #3fb950;
+}
+.var-active-badge[data-state="warn"] {
+    border-color: rgba(210, 153, 34, 0.45);
+    background: rgba(210, 153, 34, 0.14);
+    color: #d29922;
+}
+.var-active-badge[data-state="bad"] {
+    border-color: rgba(248, 81, 73, 0.45);
+    background: rgba(248, 81, 73, 0.16);
+    color: #f85149;
+}
+.var-active-badge[data-state="idle"] {
+    border-color: rgba(139, 148, 158, 0.35);
+    background: rgba(139, 148, 158, 0.12);
+    color: var(--bot-t-sec);
+}
 
 .row {
     display: flex;

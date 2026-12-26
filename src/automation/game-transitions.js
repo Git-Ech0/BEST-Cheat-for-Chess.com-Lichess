@@ -1,5 +1,5 @@
 const { state, settings } = require("../core/state.js");
-const { isCgSite, isPuzzlePage, isMultiplayerMode, isAutoMoveOn, detectActiveVariant } = require("../core/config.js");
+const { isCgSite, isPuzzlePage, isMultiplayerMode, isAutoMoveOn, detectActiveVariant, isFairyVariantContext } = require("../core/config.js");
 const { _wsState } = require("../hooks/ws-capture.js");
 const { fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
@@ -78,7 +78,7 @@ function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, tim
                         }
                     }
                 }
-            } else if (prevParts[1] === currParts[1] && prevParts[1] !== myChar) {
+            } else if (!isFairyVariantContext(game) && prevParts[1] === currParts[1] && prevParts[1] !== myChar) {
                 let matched2Ply = false;
                 if (state.plannedPV.length >= 2) {
                     try {
@@ -139,7 +139,7 @@ function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, tim
         try { state.currentCloudRequest.abort(); } catch (_) {}
         state.currentCloudRequest = null;
     }
-    if (settings.humanMode) getClockTimesMs(game, clean);
+    if (isFairyVariantContext(game) ? settings.varHumanMode : settings.humanMode) getClockTimesMs(game, clean);
     if (state.isBrowsingHistory) {
         Visuals.removeByType('bestmove');
         Visuals.removeByType('analysis');
@@ -213,7 +213,7 @@ function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, tim
         else SoundMods.play("move");
     }
     syncGradingToViewedState(clean, timelineEntry);
-    if (trackMove && !isPuzzlePage() && isLiveGameActive() && !isUserTurn(game) && isAutoMoveOn()) {
+    if (trackMove && !isPuzzlePage() && !isFairyVariantContext(game) && isLiveGameActive() && !isUserTurn(game) && isAutoMoveOn()) {
         scheduleOppTurnPrecompute(clean);
     }
 }

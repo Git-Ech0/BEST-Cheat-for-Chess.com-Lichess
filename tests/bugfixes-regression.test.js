@@ -3249,4 +3249,146 @@ test("Fairy variant pages restrict models to Fairy-Stockfish (ST only when non-i
     assert.ok(html.includes('id="inpVarDepth"') && html.includes('id="chkVarHumanMode"') && html.includes('id="chkVarScrambleMode"'));
     assert.ok(html.includes('data-cardfold="visHighlights"') && html.includes('data-cardfold="advSurface"'));
   }
+
+  // 9) Concise #varActiveBadge, unsupported-variant blocking, and universal variant human timing
+  {
+    // Supported variant badge shows exact name
+    const sbAtom = createTestSandbox({ hostname: "www.chess.com", pathname: "/variants/atomic/game/123" });
+    const cfgAtom = sbAtom.reg.require("core/config.js");
+    assert.equal(cfgAtom.getVariantDisplayInfo().text, "Atomic");
+    assert.equal(cfgAtom.getVariantDisplayInfo().state, "ok");
+    const htmlAtom = renderHtml(sbAtom);
+    assert.ok(htmlAtom.includes('id="varActiveBadge"') && htmlAtom.includes('>Atomic</span>'));
+
+    // Lobby hub badge shows Lobby
+    const sbLobby = createTestSandbox({ hostname: "www.chess.com", pathname: "/variants" });
+    const dispLobby = sbLobby.reg.require("core/config.js").getVariantDisplayInfo();
+    assert.equal(dispLobby.text, "Lobby");
+    assert.equal(dispLobby.state, "idle");
+
+    // Unsupported variants return supported:false and MUST NOT run analyze() or analyzeLocal()
+    for (const uPath of ["/variants/4-player-chess", "/es/variants/fog-of-war", "/variants/duck-chess/game/99", "/variants/spell-chess", "/variants/crazyhouse-960", "/variants/team-crazyhouse", "/variants/atomic-960"]) {
+      const sbU = createTestSandbox({ hostname: "www.chess.com", pathname: uPath });
+      const cfgU = sbU.reg.require("core/config.js");
+      const vU = cfgU.detectActiveVariant();
+      assert.equal(vU.supported, false, `${uPath} must be marked unsupported`);
+      assert.equal(cfgU.getVariantDisplayInfo().state, "bad");
+      const { state } = sbU.reg.require("core/state.js");
+      const sent = [];
+      state.localEngine = { postMessage: (m) => sent.push(m) };
+      state._loadedModelId = "fairy_st";
+      state.engineStatus = "ready";
+      const fenU = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+      state.lastSanitizedBoardFEN = fenU;
+      sbU.reg.require("analysis/local-analyze.js").analyzeLocal(fenU, 12);
+      assert.equal(sent.length, 0, `${uPath} must not send engine commands`);
+      assert.equal(state.lastSanitizedBoardFEN, fenU, `${uPath} must not clear lastSanitizedBoardFEN`);
+      sbU.reg.require("analysis/dispatch.js").analyze(12, fenU, false);
+      assert.equal(sent.length, 0, `${uPath} analyze() must abort without running`);
+      assert.equal(state.isThinking, false);
+    }
+
+    // Engine missing a variant in _availableUciVariants must block cleanly
+    {
+      const sbSr = createTestSandbox({ hostname: "www.chess.com", pathname: "/variants/seirawan/game/55" });
+      const { state } = sbSr.reg.require("core/state.js");
+      const cfgSr = sbSr.reg.require("core/config.js");
+      state._loadedModelId = "fairy_st";
+      state.engineStatus = "ready";
+      state._availableUciVariants = new Set(["chess", "giveaway", "atomic", "crazyhouse", "horde", "kingofthehill", "racingkings", "3check"]);
+      assert.equal(cfgSr.getVariantDisplayInfo().state, "bad");
+      const sent = [];
+      state.localEngine = { postMessage: (m) => sent.push(m) };
+      sbSr.reg.require("analysis/local-analyze.js").analyzeLocal("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 10);
+      assert.equal(sent.length, 0);
+    }
+
+    // computeVariantHumanTiming handles Crazyhouse drops, Antichess captures, Horde material, KOTH hill-win,
+    // Racing Kings finish, 3-check urgency, white start wait, and low-clock scramble anti-flag cap
+    {
+      const hg = sbAtom.reg.require("analysis/human-gradient.js");
+      const { settings } = sbAtom.reg.require("core/state.js");
+      settings.varHumanMode = true;
+      settings.varScrambleMode = true;
+      settings.varScrambleThresholdSec = 10;
+      settings.varScrambleMinDelay = 0.2;
+      settings.varScrambleMaxDelay = 0.7;
+      settings.varHumanTimeScale = 1.0;
+
+      const zhPhase = hg.computeVariantMaterialPhase("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR[QRN] w KQkq - 0 1", "crazyhouse");
+      assert.ok(zhPhase < 0.15);
+      const hordePhase = hg.computeVariantMaterialPhase("rnbqkbnr/pppppppp/8/1PP2PP1/PPPPPPPP/PPPPPPPP/PPPPPPPP/PPPPPPPP w kq - 0 1", "horde");
+      assert.ok(hordePhase < 0.25, `Horde start phase should be low, got ${hordePhase}`);
+
+      const clks = { wMs: 180000, bMs: 180000, incMs: 0 };
+      const zhDrop = hg.computeVariantHumanTiming("N@f3", { type: "cp", rawVal: 30 }, { fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR[N] w KQkq - 0 5", side: "w", ply: 8 }, clks, { key: "crazyhouse" }, { randFn: () => 0.5 });
+      assert.ok(zhDrop.targetTotalMs > 100 && zhDrop.tag.startsWith("DROP"));
+
+      const kothWin = hg.computeVariantHumanTiming("e4e5", { type: "cp", rawVal: 999 }, { fen: "4k3/8/8/8/4K3/8/8/8 w - - 0 20", side: "w", ply: 38 }, clks, { key: "kingofthehill" }, { randFn: () => 0.5 });
+      assert.equal(kothWin.tag.replace("*", ""), "HILL-WIN");
+
+      const rkWin = hg.computeVariantHumanTiming("e7e8", { type: "cp", rawVal: 999 }, { fen: "8/4K3/8/8/8/8/8/4k3 w - - 0 14", side: "w", ply: 26 }, clks, { key: "racingkings" }, { randFn: () => 0.5 });
+      assert.equal(rkWin.tag.replace("*", ""), "RACE-WIN");
+
+      const acCap = hg.computeVariantHumanTiming("e4d5", { type: "cp", rawVal: 10 }, { fen: "4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 10", side: "w", ply: 18 }, clks, { key: "antichess" }, { randFn: () => 0.5 });
+      assert.equal(acCap.tag.replace("*", ""), "FORCE-CAP");
+
+      const chk3 = hg.computeVariantHumanTiming("e4e5", { type: "cp", rawVal: 40 }, { fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1+3 0 6", side: "w", ply: 10 }, clks, { key: "3check" }, { randFn: () => 0.5 });
+      assert.ok(chk3.targetTotalMs > 150);
+
+      // Atomic exploding capture removing black king triggers instant goal snap (no false normal check)
+      const atomWin = hg.computeVariantHumanTiming("d5e7", { type: "cp", rawVal: 999 }, { fen: "4k3/4p3/8/3N4/8/8/8/4K3 w - - 0 12", side: "w", ply: 22 }, clks, { key: "atomic" }, { randFn: () => 0.5 });
+      assert.equal(atomWin.tag.replace("*", ""), "SNAP-M1");
+
+      // Crazyhouse drop giving check detects DROP-CHK tag (N@d6 attacks e8)
+      const zhChk = hg.computeVariantHumanTiming("N@d6", { type: "cp", rawVal: 120 }, { fen: "4k3/8/8/8/8/8/8/4K3[N] w - - 0 12", side: "w", ply: 22 }, clks, { key: "crazyhouse" }, { randFn: () => 0.5 });
+      assert.equal(zhChk.tag.replace("*", ""), "DROP-CHK");
+
+      // 3-check final check win triggers CHK-WIN
+      const chk3Win = hg.computeVariantHumanTiming("d1e2", { type: "cp", rawVal: 999 }, { fen: "4k3/8/8/8/8/8/8/3RK3 w - - 1+3 0 12", side: "w", ply: 22 }, clks, { key: "3check" }, { randFn: () => 0.5 });
+      assert.equal(chk3Win.tag.replace("*", ""), "CHK-WIN");
+
+      // Low-clock anti-flag cap: with 350ms left, scramble must stay strictly below clock minus overhead
+      const scrLow = hg.computeVariantHumanTiming("e4e5", { type: "cp", rawVal: 0 }, { fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 10", side: "w", ply: 18, isScramble: true }, { wMs: 350, bMs: 5000, incMs: 0 }, { key: "atomic" }, { randFn: () => 0.9 });
+      assert.ok(scrLow.targetTotalMs <= 210, `Low-clock scramble ${scrLow.targetTotalMs}ms must not flag 350ms clock`);
+
+      // Standard humanMode / scramblePremoveMode must NOT leak into variant goDeepCmd
+      const { state: stLeak, settings: setLeak } = sbAtom.reg.require("core/state.js");
+      setLeak.humanMode = true;
+      setLeak.scramblePremoveMode = "fullsend";
+      setLeak.varHumanMode = false;
+      setLeak.varScrambleMode = false;
+      setLeak.varDepth = 11;
+      const sentV = [];
+      stLeak.localEngine = { postMessage: (c) => sentV.push(c) };
+      stLeak._loadedModelId = "fairy_st";
+      stLeak._loadedVariantKey = "atomic";
+      stLeak.engineStatus = "ready";
+      stLeak._availableUciVariants = new Set(["chess", "giveaway", "atomic", "crazyhouse", "horde", "kingofthehill", "racingkings", "3check"]);
+      sbAtom.reg.require("analysis/local-analyze.js").analyzeLocal("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 11);
+      assert.ok(sentV.includes("go depth 11"), `Expected isolated go depth 11, got: ${sentV.join(", ")}`);
+
+      // PV.update uses isolated varShowPVArrows (ignores standard showPVArrows=false)
+      setLeak.showPVArrows = false;
+      setLeak.varShowPVArrows = true;
+      const pvMod = sbAtom.reg.require("visuals/pv-multibest.js");
+      let pvCleared = false;
+      const origClear = pvMod.PV.clear;
+      const origDraw = pvMod.PV.draw;
+      pvMod.PV.clear = () => { pvCleared = true; };
+      pvMod.PV.draw = () => {};
+      try {
+        pvMod.PV.update(["e2e4", "e7e5"]);
+        assert.equal(pvCleared, false, "PV.update must honor varShowPVArrows=true even when showPVArrows=false");
+      } finally {
+        if (pvMod.PV.interval) { clearInterval(pvMod.PV.interval); pvMod.PV.interval = null; }
+        pvMod.PV.clear = origClear;
+        pvMod.PV.draw = origDraw;
+      }
+
+      // playCgDomClickMove safely rejects Crazyhouse drop moves instead of clicking NaN coordinates
+      const mvExec = sbAtom.reg.require("automation/move-executor.js");
+      assert.equal(mvExec.playCgDomClickMove("N@f3", false), false);
+    }
+  }
 });

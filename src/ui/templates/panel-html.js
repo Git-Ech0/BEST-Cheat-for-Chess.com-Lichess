@@ -1,6 +1,6 @@
 const { LOCAL_ENGINES } = require("../../engines/registry");
 const { state, settings } = require("../../core/state");
-const { getScriptVersion, isPuzzlePage, isMultiplayerPuzzlePage, isLichessTrainingPage, isFairyVariantContext, isWasmThreadsSupported, isWasmSimdSupported } = require("../../core/config");
+const { getScriptVersion, isPuzzlePage, isMultiplayerPuzzlePage, isLichessTrainingPage, isFairyVariantContext, getVariantDisplayInfo, isWasmThreadsSupported, isWasmSimdSupported } = require("../../core/config");
 const { STREAMER_COUNTRIES } = require("../../features/cosmetics-streamer");
 const { MUSIC_ICONS } = require("../../features/music-player");
 const { t, tt, escapeHtml } = require("../../i18n/index");
@@ -39,6 +39,7 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
     const isPzInit = isPuzzlePage();
     const isFairyInit = !isPzInit && isFairyVariantContext();
     const initMode = isPzInit ? "puzzle" : (isFairyInit ? "variant" : "game");
+    const initVarDisp = isFairyInit ? getVariantDisplayInfo() : { text: "Standard", state: "ok" };
     const allowThreadsInit = isWasmThreadsSupported() && isWasmSimdSupported();
     const initModels = isFairyInit
         ? LOCAL_ENGINES.filter(e => e.isFairy && (!e.requiresIsolation || allowThreadsInit))
@@ -460,7 +461,7 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
         </div>
         <!-- Variant Panel Controls (shown exclusively on Fairy/Variant pages — completely isolated from standard settings) -->
         <div class="sect variant-only-ctrl" id="sectVariantControls">
-            <div class="sect-title">Variant Controls</div>
+            <div class="sect-title sect-title-row"><span>Variant Controls</span><span id="varActiveBadge" class="var-active-badge" data-state="${escapeHtml(initVarDisp.state)}">${escapeHtml(initVarDisp.text)}</span></div>
             <div class="toggle-list">
                 <label class="switch-row">
                     <span>Auto-Run</span>

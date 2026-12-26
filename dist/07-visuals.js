@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.4.0 — 07-visuals.js
+// BEST Cheat for Chess.com & Lichess v19.5.0 — 07-visuals.js
 // Visual Overlays, Simulated Cursor, Tactical Pins, Ghost Board, PV & Eval Bar
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -47,7 +47,7 @@
                 if (!settings.highlightPersist && settings.visualDuration <= 0) return;
 
                 if (settings.visualType === "nativeArrow") {
-                    if (isCgSite()) {
+                    if (isCgSite() && !String(move).includes("@")) {
                         state.board = document.querySelector(CONFIG.BOARD_SEL);
                         drawCgNativeArrow(move, id);
                         const interval = setInterval(() => {
@@ -2940,7 +2940,7 @@
     __BC.define("visuals/pv-multibest.js", function (module, exports, require) {
         const { state, settings } = require("core/state.js");
         const { hexToRgb } = require("core/colors.js");
-        const { CONFIG, isPuzzlePage, isHumanModeActive, isSilentOn, getActiveGame, isBoardFlipped } = require("core/config.js");
+        const { CONFIG, isPuzzlePage, isHumanModeActive, isSilentOn, isPvArrowsOn, getActiveGame, isBoardFlipped } = require("core/config.js");
         const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
         const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
         const { OpeningBook } = require("chess/openings-book.js");
@@ -2964,7 +2964,7 @@
             lastMoves: [],
             update: (pvMoves) => {
                 PV.lastMoves = pvMoves || [];
-                if (!settings.showPVArrows || isSilentOn() || isStreamerHideOverlays()) { PV.clear(); return; }
+                if (!isPvArrowsOn() || isSilentOn() || isStreamerHideOverlays()) { PV.clear(); return; }
                 PV.draw();
                 if (!PV.interval) PV.interval = setInterval(PV.draw, 250);
             },
@@ -2980,7 +2980,7 @@
             draw: () => {
                 if (!state.board || !state.board.isConnected) state.board = document.querySelector(CONFIG.BOARD_SEL);
                 if (!state.board) return;
-                if (!settings.showPVArrows || isSilentOn() || isStreamerHideOverlays() || !PV.lastMoves.length) { PV.clear(); return; }
+                if (!isPvArrowsOn() || isSilentOn() || isStreamerHideOverlays() || !PV.lastMoves.length) { PV.clear(); return; }
                 const curFlip = String(isBoardFlipped(state.board));
                 const limit = Math.min(PV.lastMoves.length, settings.pvDepth);
                 const pvSig = `${curFlip}|${limit}|${settings.highlightColor}|${settings.pvCustomGradient}|${settings.pvStartColor}|${settings.pvEndColor}|${settings.pvShowNumbers}|${settings.arrowWidth}|${settings.arrowOpacity}|${PV.lastMoves.slice(0, limit).join(",")}`;

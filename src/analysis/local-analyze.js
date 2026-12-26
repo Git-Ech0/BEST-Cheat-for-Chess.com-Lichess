@@ -1,7 +1,7 @@
 const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("../engines/registry.js");
 const { state, HUMAN_PRESETS, settings } = require("../core/state.js");
-const { sfDbg, isIosDevice, isPuzzlePage, isAutoRunOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, getActiveGame, detectActiveVariant, isFairyVariantContext } = require("../core/config.js");
+const { sfDbg, isIosDevice, isPuzzlePage, isAutoRunOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, getActiveGame, detectActiveVariant, resolveUciVariantName, isFairyVariantContext } = require("../core/config.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { getClockTimesMs, isValidStandardFen, isValidVariantFen } = require("./clocks.js");
@@ -13,7 +13,7 @@ const { setEngineStatus, sendEngineInitCommands, revokeEngineBlobUrls, isWasmCsp
 const { readCache, writeCache, deleteCache, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, registerLocalDlHandle, xhrBinary, updateProgressUI } = require("../engines/cache-download.js");
 const { initGraderEngine, pumpGraderQueue } = require("../engines/grader.js");
 const { loadLocalEngine } = require("../engines/loader.js");
-const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, computeOpponentFingerprint, computePositionLandscape, computeNarrativeAffect, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, getSkillReductionProfile, eloToHumanPreset, pickAutoSkillMove, computeHumanTiming, computeHumanGradientDecision, avoidUnnecessaryRepetition, pickMaiaCandidate, isCheckmateMove } = require("./human-gradient.js");
+const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, computeOpponentFingerprint, computePositionLandscape, computeNarrativeAffect, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, getSkillReductionProfile, eloToHumanPreset, pickAutoSkillMove, computeHumanTiming, computeHumanGradientDecision, computeVariantMaterialPhase, computeVariantHumanTiming, avoidUnnecessaryRepetition, pickMaiaCandidate, isCheckmateMove } = require("./human-gradient.js");
 const { prepareCloudHumanContext } = require("./cloud-apis.js");
 const getScrambleConfig = (...args) => require("./dispatch.js").getScrambleConfig(...args);
 const computeClockPacing = (...args) => require("./dispatch.js").computeClockPacing(...args);
@@ -54,6 +54,16 @@ function hasMatchingUciHistory(fen) {
 
 function analyzeLocal(fen, depth) {
     const activeVar = detectActiveVariant(getActiveGame());
+    if (activeVar.isLobby || activeVar.supported === false) {
+        state.isThinking = false;
+        state.currentBestMove = null;
+        if (activeVar.supported === false) {
+            state.lastMoveResult = formatMoveResult(activeVar.label || "Variant", "Unsupported", "--");
+            state.lastLiveResult = formatLiveResult("!", { text: "Variant Unsupported", color: "#f85149" }, "", `${activeVar.label || "This variant"} is not supported.`);
+            updateUI();
+        }
+        return;
+    }
     if (!isValidVariantFen(fen, activeVar)) {
         sfDbg("LOCAL_INVALID_FEN", { fen, variant: activeVar.key });
         state.isThinking = false;
@@ -105,6 +115,14 @@ function analyzeLocal(fen, depth) {
         state.isThinking = false;
         state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Variant", activeVar.key);
         state.lastLiveResult = formatLiveResult("!", { text: "Needs Fairy-Stockfish", color: "#d29922" }, "", `Select Fairy-Stockfish ST/MT for ${activeVar.key}.`);
+        updateUI();
+        return;
+    }
+    if (m.isFairy && state._availableUciVariants?.size > 0 && !resolveUciVariantName(activeVar, state._availableUciVariants).supported) {
+        state.isThinking = false;
+        state.currentBestMove = null;
+        state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Unsupported", "--");
+        state.lastLiveResult = formatLiveResult("!", { text: "Variant Unsupported", color: "#f85149" }, "", `${activeVar.label || activeVar.key} is not supported by ${getActiveModelTitle()}.`);
         updateUI();
         return;
     }
@@ -281,13 +299,13 @@ function analyzeLocal(fen, depth) {
     const varChanged = Boolean((m.isFairy || !activeVar.isStandard) && state._loadedVariantKey !== activeVar.key);
     if (varChanged) {
         if (m.isFairy) {
-            let targetUciVar = activeVar.uciVariant;
-            const availVars = state._availableUciVariants;
-            if (availVars && availVars.size > 0 && !availVars.has(targetUciVar)) {
-                if (targetUciVar === "antichess" && availVars.has("giveaway")) targetUciVar = "giveaway";
-                else if (targetUciVar === "giveaway" && availVars.has("antichess")) targetUciVar = "antichess";
+            const resVar = resolveUciVariantName(activeVar, state._availableUciVariants);
+            if (!resVar.supported) {
+                state.isThinking = false;
+                state.isLocalSearching = false;
+                return;
             }
-            preVarCmds.push(`setoption name UCI_Variant value ${targetUciVar}`);
+            preVarCmds.push(`setoption name UCI_Variant value ${resVar.uciVariant}`);
         }
         if (!state._availableEngineOptions?.size || state._availableEngineOptions.has("uci_chess960")) {
             preVarCmds.push(`setoption name UCI_Chess960 value ${activeVar.isChess960 ? "true" : "false"}`);
@@ -347,10 +365,14 @@ function analyzeLocal(fen, depth) {
         surpriseBase += 0.35;
     }
 
-    const wMap = { q: 4, r: 2, b: 1, n: 1 };
-    let mSum = 0;
-    for (const ch of fBoard) { const w = wMap[ch.toLowerCase()]; if (w) mSum += w; }
-    const matPhase = 1 - Math.min(24, mSum) / 24;
+    const matPhase = isVarMode
+        ? computeVariantMaterialPhase(fen, activeVar.key)
+        : (() => {
+            const wMap = { q: 4, r: 2, b: 1, n: 1 };
+            let mSum = 0;
+            for (const ch of fBoard) { const w = wMap[ch.toLowerCase()]; if (w) mSum += w; }
+            return 1 - Math.min(24, mSum) / 24;
+        })();
     const isEndgame = matPhase >= 0.72;
     const openingFactor = Math.exp(-Math.pow(fPly / 8, 2));
     // Update 2D Spatial Attention Heatmap (64 squares)
@@ -372,7 +394,7 @@ function analyzeLocal(fen, depth) {
     state.plannedStreak = onPlannedLine ? (state.plannedStreak || 0) + 1 : 0;
 
     const timeDepthBonus = !clocks ? 0 : (effectiveMs >= 420000 ? 5 : (effectiveMs >= 240000 ? 4 : (effectiveMs >= 120000 ? 2 : (effectiveMs >= 60000 ? 1 : 0))));
-    const { paceMs, taper, fastScale } = computeClockPacing(effectiveMs, myMs, matPhase, scr, Boolean(clocks));
+    const { paceMs, taper, fastScale } = computeClockPacing(effectiveMs, myMs, matPhase, scr, Boolean(clocks), isVarMode ? settings.varHumanTimeScale : settings.humanTimeScale);
     const scrambleDrop = effectiveMs < 15000 ? Math.round((15000 - effectiveMs) / 3800) : 0;
     const rawLegalLen = typeof game?.getLegalMoves === "function" ? game.getLegalMoves().length : 20;
     const legalLen = (rawLegalLen === 0 && (activeVar.requiresFairy || activeVar.isChess960)) ? 20 : rawLegalLen;
@@ -389,7 +411,7 @@ function analyzeLocal(fen, depth) {
     const midTimeBoost = Math.round(timeDepthBonus * (1 - openingFactor * 0.65));
     const humanCeiling = useHuman ? (preset.maxHumanDepth || 25) : 25;
 
-    const isFullSendMode = settings.scramblePremoveMode === "fullsend";
+    const isFullSendMode = !isVarMode && settings.scramblePremoveMode === "fullsend";
     const midCeiling = matPhase >= 0.50 ? 22 : (19 + Math.min(2, Math.floor(timeDepthBonus / 2)));
     const scrCapD = isFullSendMode ? 3 : (scr.maxMs <= 100 ? 4 : 5);
     const tankMaxD = isScramble
@@ -431,12 +453,15 @@ function analyzeLocal(fen, depth) {
             state.uciHistoryValid = false;
         }
     }
+    if ((isScramble || (clocks && myMs <= 22000 && incMs < 2000)) && actualDepth > 8) {
+        actualDepth = Math.min(actualDepth, isScramble ? scrCapD : 8);
+    }
     const posCmd = useHistory
         ? (state.uciHistory.length > 0 ? `position startpos moves ${state.uciHistory.join(" ")}` : "position startpos")
         : `position fen ${fen}`;
     const goDeepCmd = isScramble
         ? `go depth ${Math.min(actualDepth, scrCapD)}`
-        : ((!isPz && settings.humanMode && clocks)
+        : ((!isPz && !isVarMode && settings.humanMode && clocks)
             ? (useHuman && humanCeiling <= 13
                 ? `go depth ${tankMaxD}`
                 : `go wtime ${clocks.wMs} btime ${clocks.bMs} winc ${clocks.incMs} binc ${clocks.incMs}`)
@@ -445,10 +470,6 @@ function analyzeLocal(fen, depth) {
     const pNameNow = preset.name || settings.humanPreset || "master";
     const maxPVForPreset = (pNameNow === "hikaru" || pNameNow === "gm" || pNameNow === "stealth") ? 3 : ((pNameNow === "beginner" || pNameNow === "novice" || pNameNow === "casual" || pNameNow === "intermediate" || pNameNow === "club") ? 7 : 5);
     const isFastBookOrForced = (!settings.showMultiBest && fPly <= 2) || legalLen <= 1;
-
-    if ((isScramble || (clocks && myMs <= 22000 && incMs < 2000)) && actualDepth > 8) {
-        actualDepth = Math.min(actualDepth, isScramble ? scrCapD : 8);
-    }
     const mbWant = (!isPz && !isVarMode && !isSilentOn() && settings.showMultiBest) ? getMultiBestCount() : 1;
     const srMultiActive = Boolean(!isPz && !isVarMode && srLocal.level > 50);
     const focusActive = Boolean(!isPz && !isVarMode && ((settings.engineFocus && settings.engineFocus !== "balanced") || settings.playInsufficientDraw));
@@ -523,6 +544,7 @@ function analyzeLocal(fen, depth) {
         ply: fPly,
         legalCount: legalLen,
         isStandardVariant: activeVar.isStandard,
+        variantKey: activeVar.key,
         b64: b64Now,
         side: sideToMove,
         hasClock: Boolean(clocks),
@@ -652,7 +674,12 @@ function analyzeLocal(fen, depth) {
             }
         }
     }
-    const armMs = (!isPz && ((!isVarMode && settings.humanMode && clocks) || isScramble)) ? routineCapMs : 0;
+    const varCapMs = (useVarHuman && clocks)
+        ? Math.round(Math.min(Math.max(260, paceMs * 0.95), Math.max(220, myMs * (myMs <= 25000 ? 0.04 : 0.10)), 6500))
+        : routineCapMs;
+    const armMs = (!isPz && ((useVarHuman && clocks) || (!isVarMode && settings.humanMode && clocks) || isScramble))
+        ? (isVarMode && !isScramble ? varCapMs : routineCapMs)
+        : 0;
     const needFence = wasSearching || varChanged;
     cmds.push(posCmd, goFinalCmd);
     state.lastLiveResult = formatLiveResult("...", { text: "Analyzing...", color: "#58a6ff" }, "", "Calculating...");
@@ -1503,7 +1530,7 @@ function handleLocalMessage(e) {
                 state.localPV = pv; state.localDepth = depth;
                 if (pv) state.currentPV = pv.split(" ");
                 if (!isSilentOn()) {
-                    const graderCoveringCur = Boolean(!isPuzzlePage() && settings.moveGrading && state.graderReady && (state.gradeSnapshots?.[state.lastSentFEN] || (state.graderSearching && state.graderActiveFen === state.lastSeenFEN && !state.graderActiveIsCand && (state.graderLiveDepth || 0) >= 5)));
+                    const graderCoveringCur = Boolean(!isPuzzlePage() && !isFairyVariantContext() && settings.moveGrading && state.graderReady && (state.gradeSnapshots?.[state.lastSentFEN] || (state.graderSearching && state.graderActiveFen === state.lastSeenFEN && !state.graderActiveIsCand && (state.graderLiveDepth || 0) >= 5)));
                     if (!graderCoveringCur) {
                         EvalBar.update(type === "mate" ? null : parseFloat(state.localEval), type === "mate" ? whiteVal : null);
                     }
@@ -1586,6 +1613,12 @@ function handleLocalMessage(e) {
         const parts = msg.split(" ");
         const bestMove = parts[1];
         if (bestMove && bestMove !== "(none)") {
+            const bmVar = detectActiveVariant(getActiveGame());
+            if (isFairyVariantContext(getActiveGame()) && (bmVar.isLobby || bmVar.supported === false || (state._availableUciVariants?.size > 0 && !resolveUciVariantName(bmVar, state._availableUciVariants).supported))) {
+                state.currentBestMove = null;
+                updateUI();
+                return;
+            }
             let chosenMove = bestMove;
             let chosenEval = state.localEval;
             let chosenMate = state.localMate;
@@ -1603,26 +1636,14 @@ function handleLocalMessage(e) {
             };
             if (isVarMsg) {
                 if (useHumanTiming) {
-                    const trV = state.searchTrace || {};
-                    const clksV = state.localStartClocks;
-                    const sideV = trV.side || "w";
-                    const myMsV = clksV ? (sideV === "w" ? clksV.wMs : clksV.bMs) : 180000;
-                    const incMsV = clksV ? (clksV.incMs || 0) : 0;
-                    const scrCfgV = getScrambleConfig();
-                    let targetMs;
-                    if (trV.isScramble) {
-                        targetMs = scrCfgV.maxMs <= 0 ? 0 : Math.round(scrCfgV.minMs + Math.random() * Math.max(0, scrCfgV.maxMs - scrCfgV.minMs));
-                        state.lastTelemetryTag = "SCRAMBLE";
-                    } else {
-                        const { paceMs } = computeClockPacing(myMsV + incMsV * 16, myMsV, trV.matPhase || 0.25, scrCfgV, Boolean(clksV), settings.varHumanTimeScale);
-                        const presetV = HUMAN_PRESETS[settings.varHumanPreset] || HUMAN_PRESETS.master;
-                        const flipBoost = (trV.flipCount || 0) >= 2 ? 1.38 : 1.0;
-                        const jitter = 0.62 + Math.random() * 0.85;
-                        const tankAdd = (trV.flipCount >= 2 && Math.random() < 0.25) ? (presetV.tankScale || 1) * 1100 : 0;
-                        targetMs = Math.round(Math.min(myMsV * 0.16, Math.max(180, paceMs * flipBoost * jitter + tankAdd)));
-                        state.lastTelemetryTag = flipBoost > 1 ? "THINK" : "HUMAN";
-                    }
-                    applyHumanTiming(targetMs);
+                    const vTiming = computeVariantHumanTiming(
+                        chosenMove,
+                        state.localMultiPV?.[1] || null,
+                        state.searchTrace || {},
+                        state.localStartClocks,
+                        detectActiveVariant(getActiveGame())
+                    );
+                    applyHumanTiming(vTiming.targetTotalMs);
                 }
             } else if (isHumanModeActive()) {
                 const decision = computeHumanGradientDecision(bestMove, state.localMultiPV, state.lastSentFEN, state.localStartClocks, { pickMove: true });
@@ -1693,7 +1714,7 @@ function handleLocalMessage(e) {
             }
         }
         updateUI();
-        if (!isPuzzlePage() && settings.moveGrading) pumpGraderQueue();
+        if (!isPuzzlePage() && !isFairyVariantContext() && settings.moveGrading) pumpGraderQueue();
     }
 }
 

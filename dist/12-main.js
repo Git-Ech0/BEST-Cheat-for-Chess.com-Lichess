@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.4.0 — 12-main.js
+// BEST Cheat for Chess.com & Lichess v19.5.0 — 12-main.js
 // Main Tick Loop, Input Capture, Live Presence & Bootstrap Entrypoint
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -13,7 +13,7 @@
     __BC.define("main/tick-loop.js", function (module, exports, require) {
         const { RT } = require("core/runtime.js");
         const { state, settings } = require("core/state.js");
-        const { CONFIG, sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, isMultiplayerPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, isEvalBarOn, unwrapBoardEl, isVisibleDomEl, getActiveGame, isBoardFlipped, detectActiveVariant, isFairyVariantContext } = require("core/config.js");
+        const { CONFIG, sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, isMultiplayerPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, isEvalBarOn, unwrapBoardEl, isVisibleDomEl, getActiveGame, isBoardFlipped, detectActiveVariant, resolveUciVariantName, isFairyVariantContext } = require("core/config.js");
         const { _wsState } = require("hooks/ws-capture.js");
         const { getRawBoardFEN, sanitizeFEN, fenToBoard64, detectMoveBetweenFens } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
@@ -33,7 +33,8 @@
         const { recoverLocalEngineCrash } = require("engines/engine-core.js");
         const { destroyGraderEngine, isLichessLobby, pumpGraderQueue, enqueueGraderFen, syncGradingToViewedState } = require("engines/grader.js");
         const { loadLocalEngine } = require("engines/loader.js");
-        const { analyze, getScrambleConfig, isUserTurn, triggerAutoMove } = require("analysis/dispatch.js");
+        const { analyze, getScrambleConfig, formatMoveResult, formatLiveResult, isUserTurn, triggerAutoMove } = require("analysis/dispatch.js");
+        const { escapeHtml } = require("i18n/index.js");
         const { getLichessPuzzleSolutionObj } = require("puzzles/solution-reader.js");
         const { readPuzzleBattleMetrics } = require("puzzles/puzzle-pace.js");
         const { getActiveBoardEl, deselectBoardSelection, cancelHoverMove, acceptHoverMove, isStartPosFen, isPremoveBlockingTurn, hasActivePremove, clearPendingPremove, watchCcPromoChoice, dismissStaleCcPromo } = require("automation/hover-premove.js");
@@ -1003,11 +1004,11 @@
                             state.lastSanitizedBoardFEN = "";
                         }
                         if (
-                            isTurn && !state.isBrowsingHistory && settings.autoRun && !pmGraceActive && !activePmOnBoard && !startPosLocked && !state._hoverState &&
+                            isTurn && !state.isBrowsingHistory && isAutoRunOn() && !state._varUnsupportedClearedKey && !pmGraceActive && !activePmOnBoard && !startPosLocked && !state._hoverState &&
                             !state._playMoveInFlight && !state.isThinking && !state.currentBestMove &&
                             (nowMs - (state._lastPlayMoveAt || 0)) >= (state.searchTrace?.isScramble ? 90 : (document.hidden ? 900 : 1500)) &&
                             clean === state.lastSanitizedBoardFEN &&
-                            !(settings.engineMode === "local" && (state.engineLoadingInProgress || state.engineStatus === "loading" || state.engineStatus === "error"))
+                            !((settings.engineMode === "local" || isFairyVarNow) && (state.engineLoadingInProgress || state.engineStatus === "loading" || state.engineStatus === "error"))
                         ) {
                             if (!state._turnIdleSince) state._turnIdleSince = nowMs;
                             const idleLim = state.searchTrace?.isScramble ? 70 : (document.hidden ? 200 : 950);
@@ -1081,16 +1082,48 @@
                             }
                         }
                         const hoverVerifying = Boolean(state._hoverState && state._hoverState.phase === "verifying");
-                        const engBlockedNow = Boolean((settings.engineMode === "local" || isFairyVarNow) && (state.engineLoadingInProgress || state.engineStatus === "loading" || state.engineStatus === "error"));
+                        const activeVarLoop = isFairyVarNow ? detectActiveVariant(game) : null;
+                        const varUnsupportedNow = Boolean(
+                            isFairyVarNow && activeVarLoop && (
+                                activeVarLoop.isLobby ||
+                                activeVarLoop.supported === false ||
+                                (state.engineStatus === "ready" && state._availableUciVariants?.size > 0 && !resolveUciVariantName(activeVarLoop, state._availableUciVariants).supported)
+                            )
+                        );
+                        if (varUnsupportedNow) {
+                            const blockedKey = activeVarLoop.key || "lobby";
+                            if (state._varUnsupportedClearedKey !== blockedKey) {
+                                state._varUnsupportedClearedKey = blockedKey;
+                                if (state._autoMoveTimerId) { clearTimeout(state._autoMoveTimerId); state._autoMoveTimerId = null; }
+                                if (state.isLocalSearching && state.localEngine) {
+                                    try { state.localEngine.postMessage("stop"); } catch (_) {}
+                                    state.isLocalSearching = false;
+                                }
+                                state.isThinking = false;
+                                state.currentBestMove = null;
+                                Visuals.removeByType('bestmove');
+                                Visuals.removeByType('analysis');
+                                PV.clear();
+                                EvalBar.destroy();
+                                if (activeVarLoop.supported === false || (!activeVarLoop.isLobby && state._availableUciVariants?.size > 0)) {
+                                    const safeLbl = escapeHtml(activeVarLoop.label || "Variant");
+                                    state.lastMoveResult = formatMoveResult(safeLbl, "Unsupported", "--");
+                                    state.lastLiveResult = formatLiveResult("!", { text: "Variant Unsupported", color: "#f85149" }, "", `${safeLbl} is not supported by the active engine.`);
+                                }
+                            }
+                        } else if (state._varUnsupportedClearedKey) {
+                            state._varUnsupportedClearedKey = "";
+                        }
+                        const engBlockedNow = Boolean(varUnsupportedNow || ((settings.engineMode === "local" || isFairyVarNow) && (state.engineLoadingInProgress || state.engineStatus === "loading" || state.engineStatus === "error")));
                         const needAnalyzeNow = Boolean(!engBlockedNow && !pmGraceActive && !activePmOnBoard && !startPosLocked && isAutoRunOn() && isTurn && !state.isBrowsingHistory && (!state._hoverState || hoverVerifying) && clean !== state.lastSanitizedBoardFEN);
                         const needPlayNow = Boolean(
-                            !pmGraceActive && !activePmOnBoard && !startPosLocked && isAutoMoveOn() && isTurn && !state.isBrowsingHistory && !state.isThinking && !state._hoverState &&
+                            !varUnsupportedNow && !pmGraceActive && !activePmOnBoard && !startPosLocked && isAutoMoveOn() && isTurn && !state.isBrowsingHistory && !state.isThinking && !state._hoverState &&
                             !state._playMoveInFlight && state.currentBestMove && state.lastSentFEN &&
                             clean.split(" ")[0] === state.lastSentFEN.split(" ")[0] &&
                             (!Number.isFinite(state.moveTargetTime) || nowMs >= state.moveTargetTime)
                         );
                         const boardReadyForPlay = (needAnalyzeNow || needPlayNow) ? checkBoardReady() : false;
-                        if (needAnalyzeNow && boardReadyForPlay) analyze(settings.depth);
+                        if (needAnalyzeNow && boardReadyForPlay) analyze(getActiveDepth());
                         if (needPlayNow && boardReadyForPlay) {
                             if (state._autoMoveTimerId) {
                                 clearTimeout(state._autoMoveTimerId);

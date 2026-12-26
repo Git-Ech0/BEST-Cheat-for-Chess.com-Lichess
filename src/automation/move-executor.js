@@ -62,7 +62,7 @@ function playCcVarDomClickMove(uci, boardElOverride = null) {
     }
     clickAt(srcTarget, srcPt);
     setTimeout(() => {
-        if (isCgSite()) return;
+        if (isCgSite() || !boardEl.isConnected) return;
         clickAt(hitSqTarget(toPt), toPt);
         if (!isDrop && uci.length > 4) watchCcPromoChoice(uci);
     }, 28);
@@ -91,6 +91,7 @@ function playCcDomClickMove(uci) {
 }
 
 function playCgDomClickMove(move, curved = false, onFinished = null) {
+    if (!move || move.length < 4 || String(move).includes("@")) return false;
     const boardEl = document.querySelector(".puzzle__board cg-board, .puz-board cg-board, .storm__board cg-board, .racer__board cg-board, .round__app__board cg-board, cg-board");
     if (!boardEl) {
         sfDbg("CG_CLICK_NO_BOARD", { move, curved });

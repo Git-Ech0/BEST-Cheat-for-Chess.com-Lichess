@@ -1,6 +1,6 @@
 const { state, settings } = require("../core/state.js");
 const { hexToRgb } = require("../core/colors.js");
-const { CONFIG, isPuzzlePage, isHumanModeActive, isSilentOn, getActiveGame, isBoardFlipped } = require("../core/config.js");
+const { CONFIG, isPuzzlePage, isHumanModeActive, isSilentOn, isPvArrowsOn, getActiveGame, isBoardFlipped } = require("../core/config.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { isStreamerHideOverlays } = require("../features/cosmetics-streamer.js");
 const { OpeningBook } = require("../chess/openings-book.js");
@@ -24,7 +24,7 @@ const PV = {
     lastMoves: [],
     update: (pvMoves) => {
         PV.lastMoves = pvMoves || [];
-        if (!settings.showPVArrows || isSilentOn() || isStreamerHideOverlays()) { PV.clear(); return; }
+        if (!isPvArrowsOn() || isSilentOn() || isStreamerHideOverlays()) { PV.clear(); return; }
         PV.draw();
         if (!PV.interval) PV.interval = setInterval(PV.draw, 250);
     },
@@ -40,7 +40,7 @@ const PV = {
     draw: () => {
         if (!state.board || !state.board.isConnected) state.board = document.querySelector(CONFIG.BOARD_SEL);
         if (!state.board) return;
-        if (!settings.showPVArrows || isSilentOn() || isStreamerHideOverlays() || !PV.lastMoves.length) { PV.clear(); return; }
+        if (!isPvArrowsOn() || isSilentOn() || isStreamerHideOverlays() || !PV.lastMoves.length) { PV.clear(); return; }
         const curFlip = String(isBoardFlipped(state.board));
         const limit = Math.min(PV.lastMoves.length, settings.pvDepth);
         const pvSig = `${curFlip}|${limit}|${settings.highlightColor}|${settings.pvCustomGradient}|${settings.pvStartColor}|${settings.pvEndColor}|${settings.pvShowNumbers}|${settings.arrowWidth}|${settings.arrowOpacity}|${PV.lastMoves.slice(0, limit).join(",")}`;

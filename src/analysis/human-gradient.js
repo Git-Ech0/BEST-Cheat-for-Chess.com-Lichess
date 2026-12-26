@@ -2227,7 +2227,308 @@ function pickMaiaCandidate(cands, temp, topP = 0.95, skillReductionVal = null) {
     return pool[0];
 }
 
+function computeVariantMaterialPhase(fen, variantKey) {
+    const fBoard = String(fen || "").split(" ")[0] || "";
+    const brIdx = fBoard.indexOf("[");
+    const boardOnly = brIdx === -1 ? fBoard : fBoard.slice(0, brIdx);
+    const pocketStr = brIdx === -1 ? "" : fBoard.slice(brIdx + 1).replace(/\]$/, "");
+    if (variantKey === "horde") {
+        let pcs = 0;
+        for (const ch of boardOnly) {
+            if (/[pnbrqkPNBRQK]/.test(ch)) pcs++;
+        }
+        return Math.max(0, Math.min(1, 1 - pcs / 52));
+    }
+    if (variantKey === "racingkings") {
+        let wkR = 0, bkR = 0;
+        const rows = boardOnly.split("/");
+        for (let r = 0; r < rows.length; r++) {
+            if (rows[r].includes("K")) wkR = 7 - r;
+            if (rows[r].includes("k")) bkR = 7 - r;
+        }
+        return Math.max(0, Math.min(1, Math.max(wkR, bkR) / 7));
+    }
+    const wMap = { q: 4, r: 2, b: 1, n: 1 };
+    let mSum = 0;
+    for (const ch of boardOnly) {
+        const w = wMap[ch.toLowerCase()];
+        if (w) mSum += w;
+    }
+    if (variantKey === "crazyhouse" && pocketStr) {
+        for (const ch of pocketStr) {
+            const w = wMap[ch.toLowerCase()];
+            if (w) mSum += w * 0.85;
+        }
+    }
+    if (variantKey === "antichess" || variantKey === "giveaway") {
+        let pcs = 0;
+        for (const ch of boardOnly) {
+            if (/[pnbrqkPNBRQK]/.test(ch)) pcs++;
+        }
+        return Math.max(0, Math.min(1, 1 - pcs / 32));
+    }
+    return Math.max(0, Math.min(1, 1 - Math.min(24, mSum) / 24));
+}
+
+function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts = {}) {
+    const rand = typeof opts.randFn === "function" ? opts.randFn : Math.random;
+    const nowMs = typeof opts.nowMs === "number" ? opts.nowMs : performance.now();
+    const vKey = String(variant?.key || variant?.uciVariant || "chess").toLowerCase();
+    const fen = tr?.fen || state.lastSentFEN || "";
+    const parts = fen.split(" ");
+    const side = tr?.side || parts[1] || "w";
+    const ply = Number.isFinite(tr?.ply) ? tr.ply : (((parseInt(parts[4]?.includes("+") ? parts[6] : parts[5], 10) || 1) - 1) * 2 + (side === "b" ? 1 : 0));
+    const hasClock = Boolean(clocks && Number.isFinite(side === "w" ? clocks.wMs : clocks.bMs));
+    const myMs = hasClock ? (side === "w" ? clocks.wMs : clocks.bMs) : 180000;
+    const incMs = hasClock ? (clocks.incMs || 0) : 0;
+    const scr = getScrambleConfig();
+    const scale = getHumanTimeScale(settings.varHumanTimeScale);
+    const snapScale = Math.min(1.5, Math.max(0.5, scale));
+    const isScramble = Boolean(settings.varScrambleMode && (tr?.isScramble || (hasClock && myMs <= scr.threshMs)));
+    const overhead = Math.max(25, Math.min(80, settings.localMoveOverhead || 60));
+
+    const record = (ms, tag) => {
+        const clamped = Math.max(0, Math.round(ms));
+        const actualElapsed = Math.max(0, nowMs - (state.analysisStartTime || nowMs));
+        state.lastTelemetryTag = actualElapsed > clamped + 90 ? (tag + "*") : tag;
+        state._lastTargetThinkMs = clamped;
+        if (!state.recentThinkTimes) state.recentThinkTimes = [];
+        state.recentThinkTimes.push(Math.round(Math.max(clamped, actualElapsed)));
+        if (state.recentThinkTimes.length > 8) state.recentThinkTimes.shift();
+        return { targetTotalMs: clamped, tag: state.lastTelemetryTag };
+    };
+
+    const uci = String(chosenMove || "");
+    const isDrop = uci.includes("@");
+    const toSq = isDrop ? uci.slice(2, 4) : uci.slice(2, 4);
+    const b64 = tr?.b64 || (fen ? fenToBoard64(fen) : null);
+    let isCapture = false;
+    let givesCheck = false;
+    let isInstantGoal = false;
+    const mateVal = (pvObj && pvObj.type === "mate") ? pvObj.rawVal : 0;
+    if (mateVal === 1) isInstantGoal = true;
+
+    let isWinningCheckGoal = false;
+    if (uci.length >= 4 && b64 && /^[a-h][1-8]$/.test(toSq)) {
+        const tf = toSq.charCodeAt(0) - 97;
+        const tRow = 8 - parseInt(toSq[1], 10);
+        const toIdx = tRow * 8 + tf;
+        if (toIdx >= 0 && toIdx < 64 && isDrop) {
+            const dropCh = side === "w" ? uci[0].toUpperCase() : uci[0].toLowerCase();
+            if (/^[pnbrq]$/i.test(dropCh)) {
+                const nb = b64.slice();
+                nb[toIdx] = dropCh;
+                const ek = nb.indexOf(side === "w" ? "k" : "K");
+                if (ek >= 0) givesCheck = isAttackedBy(nb, ek, side === "w");
+            }
+        } else if (toIdx >= 0 && toIdx < 64) {
+            const ff = uci.charCodeAt(0) - 97;
+            const fRow = 8 - parseInt(uci[1], 10);
+            const fromIdx = fRow * 8 + ff;
+            if (fromIdx >= 0 && fromIdx < 64) {
+                const rawP = b64[fromIdx];
+                const pLow = rawP.toLowerCase();
+                isCapture = b64[toIdx] !== "." || (pLow === "p" && ff !== tf);
+                if (vKey === "kingofthehill" && pLow === "k" && (toSq === "d4" || toSq === "e4" || toSq === "d5" || toSq === "e5")) {
+                    isInstantGoal = true;
+                }
+                if (vKey === "racingkings" && pLow === "k" && toSq[1] === "8") {
+                    isInstantGoal = true;
+                }
+                if (vKey !== "antichess" && vKey !== "giveaway" && vKey !== "racingkings") {
+                    const nb = b64.slice();
+                    if (vKey === "atomic" && isCapture) {
+                        nb[fromIdx] = ".";
+                        nb[toIdx] = ".";
+                        for (let dr = -1; dr <= 1; dr++) {
+                            for (let df = -1; df <= 1; df++) {
+                                const rr = tRow + dr, cc = tf + df;
+                                if (rr < 0 || rr > 7 || cc < 0 || cc > 7) continue;
+                                const idx = rr * 8 + cc;
+                                if (nb[idx] !== "." && nb[idx].toLowerCase() !== "p") nb[idx] = ".";
+                            }
+                        }
+                        const wk = nb.indexOf("K"), bk = nb.indexOf("k");
+                        const kingsAdj = wk >= 0 && bk >= 0 && Math.abs((wk >> 3) - (bk >> 3)) <= 1 && Math.abs((wk & 7) - (bk & 7)) <= 1;
+                        if (wk < 0 || bk < 0) isInstantGoal = true;
+                        else if (!kingsAdj) givesCheck = isAttackedBy(nb, side === "w" ? bk : wk, side === "w");
+                    } else {
+                        nb[toIdx] = uci.length > 4 ? (side === "w" ? uci[4].toUpperCase() : uci[4].toLowerCase()) : rawP;
+                        nb[fromIdx] = ".";
+                        const wk = nb.indexOf("K"), bk = nb.indexOf("k");
+                        const kingsAdj = vKey === "atomic" && wk >= 0 && bk >= 0 && Math.abs((wk >> 3) - (bk >> 3)) <= 1 && Math.abs((wk & 7) - (bk & 7)) <= 1;
+                        const ek = side === "w" ? bk : wk;
+                        if (ek >= 0 && !kingsAdj) givesCheck = isAttackedBy(nb, ek, side === "w");
+                    }
+                }
+            }
+        }
+    }
+    if ((vKey === "3check" || vKey === "5check") && givesCheck && parts[4] && parts[4].includes("+")) {
+        const [rcW, rcB] = parts[4].split("+").map((x) => parseInt(x, 10));
+        if ((side === "w" && rcW === 1) || (side === "b" && rcB === 1)) {
+            isInstantGoal = true;
+            isWinningCheckGoal = true;
+        }
+    }
+
+    const isRecapture = Boolean(!isDrop && isCapture && tr?.oppRecapturedUs);
+    const legalCount = Number.isFinite(tr?.legalCount) ? tr.legalCount : 20;
+    const isOnlyMove = legalCount <= 1;
+
+    if (isScramble) {
+        if (scr.maxMs <= 0) return record(0, "SCRAM-0");
+        const lowScale = myMs < 11500 ? Math.max(0.12, Math.min(1.0, (myMs - 150) / 11350)) : 1.0;
+        const sMin = scr.minMs <= 0 ? 0 : Math.max(10, scr.minMs * lowScale);
+        const sMaxBase = Math.max(sMin, scr.maxMs * lowScale);
+        const sMax = myMs <= 10000 ? Math.min(sMaxBase, Math.max(sMin, myMs * 0.045)) : sMaxBase;
+        if (sMax <= 0) return record(0, "SCRAM-0");
+        const sSpan = Math.max(20, sMax - sMin);
+        let rawScr, tag;
+        if (isOnlyMove) {
+            rawScr = scr.minMs <= 0 ? Math.min(sMax, 20) : Math.min(sMax, Math.max(25, sMin * (0.55 + rand() * 0.35)));
+            tag = "SCRAM-ONLY";
+        } else if (isInstantGoal) {
+            rawScr = scr.minMs <= 0 ? Math.min(sMax, 25) : Math.min(sMax, Math.max(30, sMin * (0.60 + rand() * 0.35)));
+            tag = "SCRAM-M1";
+        } else if (isRecapture || (isCapture && (vKey === "antichess" || vKey === "giveaway"))) {
+            rawScr = sMin + sSpan * Math.pow(rand(), 2.1) * 0.40;
+            tag = "SCRAM-CAP";
+        } else if ((tr?.flipCount || 0) >= 2 || (tr?.maxEvalSwing || 0) >= 120) {
+            rawScr = sMin + sSpan * (0.45 + rand() * 0.45);
+            tag = "SCRAM-SHOCK";
+        } else if (rand() < 0.45) {
+            rawScr = sMin + sSpan * (0.05 + rand() * 0.30);
+            tag = "SCRAM-FAST";
+        } else {
+            rawScr = sMin + sSpan * (0.42 + rand() * 0.45);
+            tag = "SCRAM-SCAN";
+        }
+        const safeCap = Math.max(0, Math.min(myMs * 0.12, myMs - overhead - 80));
+        return record(Math.min(safeCap, Math.max(sMin, rawScr)), tag);
+    }
+
+    if (isOnlyMove) {
+        return record(Math.round(130 + rand() * 190), "ONLY-MOVE");
+    }
+
+    const paceFactorMap = {
+        racingkings: 0.68,
+        antichess: 0.72,
+        giveaway: 0.72,
+        crazyhouse: 0.78,
+        kingofthehill: 0.80,
+        "3check": 0.82,
+        "5check": 0.84,
+        atomic: 0.84,
+        horde: 0.85,
+        seirawan: 0.85,
+        extinction: 0.85,
+        losers: 0.82,
+        chess960: 0.95,
+        chess: 0.95
+    };
+    const vPaceMult = paceFactorMap[vKey] ?? 0.85;
+
+    if (ply === 0 && side === "w") {
+        const startClks = hasClock ? { wMs: myMs, incMs } : null;
+        return record(computeWhiteFirstMoveDelayMs(startClks, false, rand, scale) * Math.max(0.85, vPaceMult), "START-WAIT");
+    }
+
+    if (isInstantGoal) {
+        const snapMs = (160 + rand() * 300) * snapScale;
+        const safeCap = Math.max(120, Math.min(myMs * 0.22, myMs - overhead - 180));
+        const goalTag = isWinningCheckGoal ? "CHK-WIN" : (vKey === "kingofthehill" ? "HILL-WIN" : (vKey === "racingkings" ? "RACE-WIN" : "SNAP-M1"));
+        return record(Math.min(safeCap, snapMs), goalTag);
+    }
+
+    const matPhase = computeVariantMaterialPhase(fen, vKey);
+    const { paceMs, taper } = require("./dispatch.js").computeClockPacing(myMs + incMs * 16, myMs, matPhase, scr, hasClock, scale);
+    const tcTotalEst = hasClock ? (myMs + incMs * 25) : 180000;
+    const isBullet = hasClock && tcTotalEst < 110000;
+    const isBlitz = hasClock && tcTotalEst >= 110000 && tcTotalEst < 360000;
+    const presetV = HUMAN_PRESETS[settings.varHumanPreset] || HUMAN_PRESETS.master;
+
+    if (ply <= 3 && !givesCheck && (tr?.flipCount || 0) < 2) {
+        const openClks = hasClock ? { wMs: myMs, bMs: myMs, incMs } : null;
+        const openMs = computeOpeningMoveDelayMs(ply, openClks, { randFn: rand, timeScale: scale }) * vPaceMult;
+        return record(Math.max(150, openMs), "OPEN");
+    }
+
+    // 3-check / 5-check urgency when either player has <= 1 check left
+    let checkUrgency = 1.0;
+    if ((vKey === "3check" || vKey === "5check") && parts[4] && parts[4].includes("+")) {
+        const [rcW, rcB] = parts[4].split("+").map((x) => parseInt(x, 10));
+        if (Number.isFinite(rcW) && Number.isFinite(rcB) && (rcW <= 1 || rcB <= 1)) {
+            checkUrgency = 1.24;
+        }
+    }
+
+    let mult = vPaceMult * checkUrgency;
+    let tag = "VAR-PACE";
+    if ((vKey === "antichess" || vKey === "giveaway") && isCapture) {
+        mult *= 0.52;
+        tag = "FORCE-CAP";
+    } else if (isRecapture) {
+        mult *= 0.56;
+        tag = "RECAP";
+    } else if (isDrop) {
+        mult *= (givesCheck ? 0.78 : 0.92);
+        tag = givesCheck ? "DROP-CHK" : "DROP";
+    } else if (givesCheck) {
+        mult *= 0.86;
+        tag = "CHECK";
+    } else if (isCapture && vKey === "atomic") {
+        mult *= 0.82;
+        tag = "BOOM";
+    }
+
+    const flips = tr?.flipCount || 0;
+    const swing = tr?.maxEvalSwing || 0;
+    const isVolatile = flips >= 2 || swing >= 120;
+    if (isVolatile) {
+        mult *= 1.32;
+        tag = "THINK";
+    }
+
+    // Preset variance & tank modulation
+    const sigma = Math.min(0.42, Math.max(0.20, 0.24 + (presetV.tankScale || 1) * 0.06));
+    const u1 = Math.max(1e-6, rand()), u2 = rand();
+    const z = Math.max(-1.45, Math.min(1.55, Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)));
+    let targetMs = paceMs * mult * Math.exp(z * sigma);
+
+    if (isVolatile && !isBullet && myMs > 25000 && rand() < Math.min(0.35, 0.16 * (presetV.tankScale || 1))) {
+        targetMs += (700 + rand() * 1400) * (presetV.tankScale || 1) * Math.max(0.5, scale);
+        tag = "TANK";
+    }
+
+    // Anti-metronome contrast
+    const rec = Array.isArray(state.recentThinkTimes) ? state.recentThinkTimes : [];
+    if (rec.length >= 4 && !isVolatile && ply >= 6) {
+        const win4 = rec.slice(-4);
+        const mean = win4.reduce((a, b) => a + b, 0) / win4.length;
+        const std = Math.sqrt(win4.reduce((a, b) => a + (b - mean) * (b - mean), 0) / win4.length);
+        if (mean > 120 && (std / mean) < 0.25 && Math.abs(targetMs - mean) < mean * 0.22) {
+            targetMs *= (rand() < 0.55 ? (0.58 + rand() * 0.14) : (1.30 + rand() * 0.30));
+        }
+    }
+
+    if (settings.varScrambleMode && taper > 0) {
+        const scrTarget = scr.minMs + rand() * Math.max(0, scr.maxMs - scr.minMs);
+        targetMs = targetMs * (1 - 0.85 * taper) + scrTarget * (0.85 * taper);
+    }
+
+    const normalFloor = Math.round((isBullet ? 150 : (isBlitz ? 210 : 320)) * Math.min(1.5, Math.max(0.45, scale)));
+    const baseCap = isBullet ? 2400 : (isBlitz ? 5200 : 8800);
+    const safeMyMs = Number.isFinite(myMs) && myMs > 0 ? myMs : 60000;
+    const safeCapMs = Math.max(150, Math.min(Math.round(baseCap * Math.max(0.5, scale)), safeMyMs * (isBullet ? 0.09 : 0.15), safeMyMs - overhead - 220));
+    targetMs = Math.min(safeCapMs, Math.max(Math.min(normalFloor, safeCapMs), targetMs));
+    return record(targetMs, tag);
+}
+
 Object.assign(exports, {
+    computeVariantMaterialPhase,
+    computeVariantHumanTiming,
     analyzeMoveFeatures,
     analyzeBoardGeometry,
     getAttackedSquares,

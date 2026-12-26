@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.4.0 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v19.5.0 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -699,6 +699,47 @@
     text-transform: uppercase;
     letter-spacing: 0.06em;
     margin-bottom: 1px;
+}
+.sect-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.var-active-badge {
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    padding: 1px 6px;
+    border-radius: 999px;
+    white-space: nowrap;
+    max-width: 148px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-transform: none;
+    border: 1px solid rgba(88, 166, 255, 0.35);
+    background: rgba(88, 166, 255, 0.14);
+    color: #58a6ff;
+}
+.var-active-badge[data-state="ok"] {
+    border-color: rgba(63, 185, 80, 0.4);
+    background: rgba(63, 185, 80, 0.14);
+    color: #3fb950;
+}
+.var-active-badge[data-state="warn"] {
+    border-color: rgba(210, 153, 34, 0.45);
+    background: rgba(210, 153, 34, 0.14);
+    color: #d29922;
+}
+.var-active-badge[data-state="bad"] {
+    border-color: rgba(248, 81, 73, 0.45);
+    background: rgba(248, 81, 73, 0.16);
+    color: #f85149;
+}
+.var-active-badge[data-state="idle"] {
+    border-color: rgba(139, 148, 158, 0.35);
+    background: rgba(139, 148, 158, 0.12);
+    color: var(--bot-t-sec);
 }
 
 .row {
@@ -2842,7 +2883,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     __BC.define("ui/templates/panel-html.js", function (module, exports, require) {
         const { LOCAL_ENGINES } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { getScriptVersion, isPuzzlePage, isMultiplayerPuzzlePage, isLichessTrainingPage, isFairyVariantContext, isWasmThreadsSupported, isWasmSimdSupported } = require("core/config.js");
+        const { getScriptVersion, isPuzzlePage, isMultiplayerPuzzlePage, isLichessTrainingPage, isFairyVariantContext, getVariantDisplayInfo, isWasmThreadsSupported, isWasmSimdSupported } = require("core/config.js");
         const { STREAMER_COUNTRIES } = require("features/cosmetics-streamer.js");
         const { MUSIC_ICONS } = require("features/music-player.js");
         const { t, tt, escapeHtml } = require("i18n/index.js");
@@ -2881,6 +2922,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const isPzInit = isPuzzlePage();
             const isFairyInit = !isPzInit && isFairyVariantContext();
             const initMode = isPzInit ? "puzzle" : (isFairyInit ? "variant" : "game");
+            const initVarDisp = isFairyInit ? getVariantDisplayInfo() : { text: "Standard", state: "ok" };
             const allowThreadsInit = isWasmThreadsSupported() && isWasmSimdSupported();
             const initModels = isFairyInit
                 ? LOCAL_ENGINES.filter(e => e.isFairy && (!e.requiresIsolation || allowThreadsInit))
@@ -3302,7 +3344,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 </div>
                 <!-- Variant Panel Controls (shown exclusively on Fairy/Variant pages — completely isolated from standard settings) -->
                 <div class="sect variant-only-ctrl" id="sectVariantControls">
-                    <div class="sect-title">Variant Controls</div>
+                    <div class="sect-title sect-title-row"><span>Variant Controls</span><span id="varActiveBadge" class="var-active-badge" data-state="${escapeHtml(initVarDisp.state)}">${escapeHtml(initVarDisp.text)}</span></div>
                     <div class="toggle-list">
                         <label class="switch-row">
                             <span>Auto-Run</span>
@@ -5759,6 +5801,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 wrapGameEngineExtras: shadow.getElementById("wrapGameEngineExtras"),
                 sectPuzzleControls: shadow.getElementById("sectPuzzleControls"),
                 sectVariantControls: shadow.getElementById("sectVariantControls"),
+                varActiveBadge: shadow.getElementById("varActiveBadge"),
                 chkVarRun: shadow.getElementById("chkVarRun"),
                 inpVarDepth: shadow.getElementById("inpVarDepth"),
                 lblVarDepth: shadow.getElementById("lblVarDepth"),
@@ -9267,7 +9310,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
         const { hexToRgb, rgbToHsl } = require("core/colors.js");
-        const { getScriptVersion, getActiveDepth, isSimMouseOn, isSilentOn, isPuzzlePage, isSupportedScriptPage, getActiveGame } = require("core/config.js");
+        const { getScriptVersion, getActiveDepth, isSimMouseOn, isSilentOn, isEvalBarOn, isPvArrowsOn, isPuzzlePage, isSupportedScriptPage, getActiveGame } = require("core/config.js");
         const { getSiteKey, gmSave, saveSetting, CONFIG_SECTIONS, getAllConfigSectionIds, filterConfigBySections, getAvailableSectionsForConfig, exportConfigPayload, parseImportedConfig, diffImportedConfig, applyImportedConfig } = require("core/storage.js");
         const { isOverlayHidden, applyStreamerMode, applyCosmetics } = require("features/cosmetics-streamer.js");
         const { PieceMods, BoardMods, MouseMods } = require("features/studio-mods.js");
@@ -9407,7 +9450,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     PromoVisual.clear();
                 } else {
                     if (state.currentBestMove) Visuals.add(state.currentBestMove, 'bestmove');
-                    if (settings.showPVArrows) PV.update(state.currentPV);
+                    if (isPvArrowsOn()) PV.update(state.currentPV);
                     if (settings.showMultiBest && state.lastCandidates?.length) MultiBest.update(state.lastCandidates, state.lastSentFEN);
                     PromoVisual.draw();
                 }
@@ -9425,7 +9468,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (silent || isOverlayHidden("grades")) GradeVisual.clear();
                 else if (settings.moveGrading) GradeVisual.sync();
                 if (silent || isOverlayHidden("evalBar")) EvalBar.destroy();
-                else if (settings.showEvalBar) EvalBar.create();
+                else if (isEvalBarOn()) EvalBar.create();
             };
             state._refreshOverlayVis = refreshOverlayVis;
 
@@ -9643,7 +9686,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     saveSetting("arrowWidth", v);
                     if (state.ui.lblArrowW) state.ui.lblArrowW.textContent = v;
                     if (settings.visualType === "arrow" && state.currentBestMove) { Visuals.removeByType("bestmove"); Visuals.add(state.currentBestMove, "bestmove"); }
-                    if (settings.showPVArrows) { PV.clear(); PV.update(state.currentPV); }
+                    if (isPvArrowsOn()) { PV.clear(); PV.update(state.currentPV); }
                     if (settings.showMultiBest) { MultiBest.draw(); }
                 };
             }
@@ -9653,7 +9696,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     saveSetting("arrowOpacity", v);
                     if (state.ui.lblArrowOp) state.ui.lblArrowOp.textContent = Math.round(v * 100) + "%";
                     if (settings.visualType === "arrow" && state.currentBestMove) { Visuals.removeByType("bestmove"); Visuals.add(state.currentBestMove, "bestmove"); }
-                    if (settings.showPVArrows) { PV.clear(); PV.update(state.currentPV); }
+                    if (isPvArrowsOn()) { PV.clear(); PV.update(state.currentPV); }
                     if (settings.showMultiBest) { MultiBest.draw(); }
                 };
             }
@@ -11992,7 +12035,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
         const { rgbToHex, hslToRgb } = require("core/colors.js");
-        const { isPuzzlePage, isLichessTrainingPage, getLichessTrainingRating, isPzStopRatingReached, isMultiplayerPuzzlePage, isMultiplayerMode, isAutoMoveOn, isSimMouseOn, isHumanModeActive, isSilentOn, getActiveGame, isFairyVariantContext } = require("core/config.js");
+        const { isPuzzlePage, isLichessTrainingPage, getLichessTrainingRating, isPzStopRatingReached, isMultiplayerPuzzlePage, isMultiplayerMode, isAutoMoveOn, isSimMouseOn, isHumanModeActive, isSilentOn, getActiveGame, isFairyVariantContext, getVariantDisplayInfo } = require("core/config.js");
         const { saveSetting } = require("core/storage.js");
         const { getRawBoardFEN, sanitizeFEN } = require("chess/board-fen.js");
         const { readRawClocks, fmtClockMs } = require("analysis/clocks.js");
@@ -12555,6 +12598,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setDis(state.ui.inpQueueMax, hQueue);
                 setDisp(state.ui.lblQueueHumanStatus, (mpMode && settings.autoQueue && hQueue) ? "block" : "none");
             } else if (isFairyVar) {
+                if (state.ui.varActiveBadge) {
+                    const vDisp = getVariantDisplayInfo(getActiveGame());
+                    if (state.ui.varActiveBadge.textContent !== vDisp.text) state.ui.varActiveBadge.textContent = vDisp.text;
+                    if (state.ui.varActiveBadge.dataset.state !== vDisp.state) state.ui.varActiveBadge.dataset.state = vDisp.state;
+                }
                 setDisp(state.ui.rowVarMoveKeybind, settings.varAutoMove ? "none" : "flex");
                 syncFoldBtn("varHuman", Boolean(settings.varHumanMode));
                 setDisp(state.ui.rowVarHumanOpts, (settings.varHumanMode && !isFolded("varHuman")) ? "flex" : "none");
@@ -12563,8 +12611,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setDisp(state.ui.rowVarDelayWindow, settings.varHumanMode ? "none" : "flex");
                 if (state.ui.varClockDisplay && settings.varHumanMode) {
                     const rawV = readRawClocks(getActiveGame());
+                    const incSecV = rawV ? Math.round((rawV.metaIncMs !== null ? rawV.metaIncMs : (state._detectedIncMs || 0)) / 1000) : 0;
                     const vClkTxt = rawV
-                        ? `W ${fmtClockMs(rawV.wMs)} · B ${fmtClockMs(rawV.bMs)}`
+                        ? `W ${fmtClockMs(rawV.wMs)} · B ${fmtClockMs(rawV.bMs)} · +${incSecV}s`
                         : t("clockNotFound");
                     if (state.ui.varClockDisplay.textContent !== vClkTxt) state.ui.varClockDisplay.textContent = vClkTxt;
                 }

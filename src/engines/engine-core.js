@@ -1,7 +1,7 @@
 const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("./registry.js");
 const { state, settings } = require("../core/state.js");
-const { sfDbg, isSafariOrWebKit, isIosDevice, isMobileDevice, isHumanModeActive, getActiveDepth, detectActiveVariant, getActiveGame } = require("../core/config.js");
+const { sfDbg, isSafariOrWebKit, isIosDevice, isMobileDevice, isHumanModeActive, getActiveDepth, detectActiveVariant, resolveUciVariantName, getActiveGame } = require("../core/config.js");
 const { getRawBoardFEN, sanitizeFEN } = require("../chess/board-fen.js");
 const openCache = (...args) => require("./cache-download.js").openCache(...args);
 const deleteCache = (...args) => require("./cache-download.js").deleteCache(...args);
@@ -54,13 +54,10 @@ function sendEngineInitCommands(eng) {
     const hasOpt = (name) => !opts || opts.size === 0 || opts.has(name.toLowerCase());
     const cmds = [];
     if (m.isFairy) {
-        let targetUciVar = activeVar.uciVariant;
-        const availVars = state._availableUciVariants;
-        if (availVars && availVars.size > 0 && !availVars.has(targetUciVar)) {
-            if (targetUciVar === "antichess" && availVars.has("giveaway")) targetUciVar = "giveaway";
-            else if (targetUciVar === "giveaway" && availVars.has("antichess")) targetUciVar = "antichess";
+        const resVar = resolveUciVariantName(activeVar, state._availableUciVariants);
+        if (resVar.supported) {
+            cmds.push(`setoption name UCI_Variant value ${resVar.uciVariant}`);
         }
-        cmds.push(`setoption name UCI_Variant value ${targetUciVar}`);
         if (hasOpt("UCI_Chess960")) cmds.push(`setoption name UCI_Chess960 value ${activeVar.isChess960 ? "true" : "false"}`);
     } else if (activeVar.isChess960 && hasOpt("UCI_Chess960")) {
         cmds.push("setoption name UCI_Chess960 value true");

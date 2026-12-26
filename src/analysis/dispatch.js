@@ -1,6 +1,6 @@
 const { LOCAL_ENGINES, getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
-const { sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, getActiveDepth, isAutoMoveOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, isEvalBarOn, isPvArrowsOn, getActiveDelayWindow, isVisibleDomEl, getActiveGame, isBoardFlipped, detectActiveVariant, isFairyVariantContext, isWasmThreadsSupported, isWasmSimdSupported } = require("../core/config.js");
+const { sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, getActiveDepth, isAutoMoveOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, isEvalBarOn, isPvArrowsOn, getActiveDelayWindow, isVisibleDomEl, getActiveGame, isBoardFlipped, detectActiveVariant, resolveUciVariantName, isFairyVariantContext, isWasmThreadsSupported, isWasmSimdSupported } = require("../core/config.js");
 const { _lichessSolStore } = require("../hooks/lichess-puzzles.js");
 const { getRawBoardFEN, sanitizeFEN } = require("../chess/board-fen.js");
 const { getClockTimesMs } = require("./clocks.js");
@@ -209,6 +209,23 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
     const isWhiteMove1 = sideDisp === "w" && plyDisp === 0;
 
     const activeDispatchVar = detectActiveVariant(getActiveGame());
+    if (!isPz && isVarCtx) {
+        const engReadyVars = (state.engineStatus === "ready" && getEngineById(state._loadedModelId || settings.varModelId || "fairy_st").isFairy)
+            ? state._availableUciVariants
+            : null;
+        const varOk = activeDispatchVar.supported !== false && !activeDispatchVar.isLobby && resolveUciVariantName(activeDispatchVar, engReadyVars).supported;
+        if (!varOk) {
+            state.isThinking = false;
+            state.currentBestMove = null;
+            state.pendingManualMove = false;
+            if (!activeDispatchVar.isLobby) {
+                state.lastMoveResult = formatMoveResult(escapeHtml(activeDispatchVar.label || "Variant"), "Unsupported", "--");
+                state.lastLiveResult = formatLiveResult("!", { text: "Variant Unsupported", color: "#f85149" }, "", `${escapeHtml(activeDispatchVar.label || "This variant")} is not supported by the active engine.`);
+            }
+            updateUI();
+            return;
+        }
+    }
     const trapHit = (isPz || !activeDispatchVar.isStandard || (settings.openingBook && settings.forceOpening)) ? null : getTrapBookMove(finalFEN);
     if (trapHit) {
         state.isThinking = false;
@@ -490,7 +507,7 @@ function processBestMove(bestMove, evalScore, mate, continuationArr, winChance, 
     const evalNum = (evalScore !== null && evalScore !== undefined) ? parseFloat(evalScore) : null;
     const parsedMate = (mate !== null && mate !== undefined && mate !== 0) ? parseInt(mate, 10) : NaN;
     const mateNum = (Number.isFinite(parsedMate) && parsedMate !== 0) ? parsedMate : null;
-    const graderCoveringCur = Boolean(!isPz && settings.moveGrading && state.graderReady && (state.gradeSnapshots?.[state.lastSentFEN] || (state.graderSearching && state.graderActiveFen === state.lastSeenFEN && !state.graderActiveIsCand && (state.graderLiveDepth || 0) >= 5)));
+    const graderCoveringCur = Boolean(!isPz && !isVarCtx && settings.moveGrading && state.graderReady && (state.gradeSnapshots?.[state.lastSentFEN] || (state.graderSearching && state.graderActiveFen === state.lastSeenFEN && !state.graderActiveIsCand && (state.graderLiveDepth || 0) >= 5)));
     if (!isSilentOn() && !graderCoveringCur) {
         EvalBar.update(evalNum, mateNum);
     }

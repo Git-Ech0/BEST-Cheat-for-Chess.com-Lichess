@@ -34,7 +34,7 @@ const Visuals = {
         if (!settings.highlightPersist && settings.visualDuration <= 0) return;
 
         if (settings.visualType === "nativeArrow") {
-            if (isCgSite()) {
+            if (isCgSite() && !String(move).includes("@")) {
                 state.board = document.querySelector(CONFIG.BOARD_SEL);
                 drawCgNativeArrow(move, id);
                 const interval = setInterval(() => {

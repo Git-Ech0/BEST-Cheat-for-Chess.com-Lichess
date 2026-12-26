@@ -224,6 +224,7 @@ function collectUiRefs(shadow, panel) {
         wrapGameEngineExtras: shadow.getElementById("wrapGameEngineExtras"),
         sectPuzzleControls: shadow.getElementById("sectPuzzleControls"),
         sectVariantControls: shadow.getElementById("sectVariantControls"),
+        varActiveBadge: shadow.getElementById("varActiveBadge"),
         chkVarRun: shadow.getElementById("chkVarRun"),
         inpVarDepth: shadow.getElementById("inpVarDepth"),
         lblVarDepth: shadow.getElementById("lblVarDepth"),

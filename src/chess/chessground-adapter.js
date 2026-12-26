@@ -477,7 +477,7 @@ function getCgGameProxy() {
 
 function drawCgNativeArrow(move, id) {
     const svg = document.querySelector(".round__app__board svg.cg-shapes, .puzzle__board svg.cg-shapes, .puz-board svg.cg-shapes, .storm__board svg.cg-shapes, .racer__board svg.cg-shapes, svg.cg-shapes");
-    if (!svg || !move || move.length < 4) return;
+    if (!svg || !move || move.length < 4 || String(move).includes("@")) return;
     const g = svg.querySelector("g") || svg;
     g.querySelectorAll(`.cg-bot-native.${id}`).forEach(el => el.remove());
     const flipped = isBoardFlipped();
