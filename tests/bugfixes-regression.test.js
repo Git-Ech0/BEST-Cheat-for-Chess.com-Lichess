@@ -3424,7 +3424,7 @@ test("Fairy variant pages restrict models to Fairy-Stockfish (ST only when non-i
       assert.ok(htmlAtom.includes('id="rowPV"'), "Visuals modal #rowPV stays available & wired to varShowPVArrows on variants");
       assert.ok(/class="[^"]*standard-only-ctrl[^"]*"[^>]*id="rowMultiBest"|id="rowMultiBest"[^>]*class="[^"]*standard-only-ctrl/.test(htmlAtom));
       const stylesCss = fs.readFileSync(path.join(REPO_ROOT, "src/ui/styles.css"), "utf8");
-      assert.ok(stylesCss.includes('#enginePanel[data-mode="variant"][data-layout] #sectSharedAudio'));
+      assert.ok(!stylesCss.includes('#enginePanel[data-mode="variant"][data-layout] #sectSharedAudio'), "Move Audio must remain visible in variant mode");
       assert.ok(!stylesCss.includes('#enginePanel[data-mode="variant"][data-layout] #sectSharedVisuals'), "Advanced Visuals must remain visible in variant mode");
       assert.ok(stylesCss.includes('.vis-card[data-collapsed="true"] > .vis-card-title'));
 
@@ -3523,6 +3523,52 @@ test("Fairy variant pages restrict models to Fairy-Stockfish (ST only when non-i
       laMod.analyzeLocal("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 16);
       assert.ok(sentVH.some((c) => c === "setoption name MultiPV value 5"), `Expected MultiPV 5 for beginner varHumanMode, got: ${sentVH.join(", ")}`);
       assert.ok(sentVH.some((c) => c === "go depth 5"), `Expected depth cap 5 for beginner varHumanMode, got: ${sentVH.join(", ")}`);
+
+      // SimCursor.clickElement routes queue/rematch/abort/draw/promo clicks with safety guards
+      const aqSrc = fs.readFileSync(path.join(REPO_ROOT, "src/automation/auto-queue.js"), "utf8");
+      assert.ok(aqSrc.includes('SimCursor.clickElement(') && aqSrc.includes('tag: "auto_queue"') && aqSrc.includes('tag: "rematch_accept"') && aqSrc.includes('tag: "rematch_decline"') && aqSrc.includes('tag: "rematch_request"'));
+      const gtSrc = fs.readFileSync(path.join(REPO_ROOT, "src/automation/game-transitions.js"), "utf8");
+      assert.ok(gtSrc.includes('tag: "abort"') && gtSrc.includes('tag: "draw"'));
+      const hpSrc = fs.readFileSync(path.join(REPO_ROOT, "src/automation/hover-premove.js"), "utf8");
+      assert.ok(hpSrc.includes('tag: "promo"') && hpSrc.includes("rawMouseClick: true"));
+
+      const simCurMod = sbAtom.reg.require("visuals/sim-cursor.js").SimCursor;
+      const prevAutoMove = setLeak.autoMove;
+      const prevSim = setLeak.simulateMouse;
+      setLeak.autoMove = true;
+      setLeak.simulateMouse = false;
+      try {
+        let clicked = 0, cancelled = 0, done = 0;
+        const fakeBtn = { isConnected: true, disabled: false, getAttribute: () => null, dataset: {}, click: () => { clicked++; } };
+        assert.equal(simCurMod.clickElement(fakeBtn, { canClick: () => false, onCancel: () => { cancelled++; } }), false);
+        assert.equal(clicked, 0);
+        assert.equal(cancelled, 1);
+        assert.equal(simCurMod.clickElement(fakeBtn, { canClick: () => true, onDone: () => { done++; } }), true);
+        assert.equal(clicked, 1);
+        assert.equal(done, 1);
+      } finally {
+        setLeak.autoMove = prevAutoMove;
+        setLeak.simulateMouse = prevSim;
+      }
+
+      // Variant mode updateUI() must sync Advanced Visuals and Move Audio fold/visibility states
+      const updUiSrc = fs.readFileSync(path.join(REPO_ROOT, "src/ui/update-ui.js"), "utf8");
+      const varUiStart = updUiSrc.indexOf("} else if (isFairyVar) {");
+      const varUiEnd = updUiSrc.slice(varUiStart).search(/\} else \{\r?\n\s*const mpPz/);
+      const varUiBlock = updUiSrc.slice(varUiStart, varUiStart + varUiEnd);
+      assert.ok(varUiBlock.includes('syncFoldBtn("streamer"') && varUiBlock.includes("rowStreamerOpts"), "updateUI variant branch must sync Advanced Visuals fold");
+      assert.ok(varUiBlock.includes('syncFoldBtn("moveAudio"') && varUiBlock.includes("rowMoveAudioOpts"), "updateUI variant branch must sync Move Audio fold");
+
+      // MoveAudio enabled on variants & speaks drops, variant FENs, and phonetic squares cleanly
+      const dispSrc = fs.readFileSync(path.join(REPO_ROOT, "src/analysis/dispatch.js"), "utf8");
+      assert.ok(dispSrc.includes("if (isFinal && bestMove && settings.moveAudio"), "dispatch.js must allow MoveAudio on variants");
+      assert.ok(gtSrc.includes('if (trackMove && !isPuzzlePage() && mvInfo?.uci && typeof MoveAudio !== "undefined" && settings.moveAudio)'), "game-transitions.js must allow MoveAudio on variants");
+      const maMod = sbAtom.reg.require("features/move-audio.js").MoveAudio;
+      assert.equal(maMod.formatUciForSpeech("N@f3", "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR[N] w KQkq - 0 1"), "Drop knight on F 3");
+      assert.equal(maMod.formatSanForSpeech("exd5"), "E pawn takes D 5");
+      assert.equal(maMod.formatSanForSpeech("b4"), "B 4");
+      assert.equal(maMod.formatSanForSpeech("a4"), "A 4");
+      assert.equal(maMod.formatUciForSpeech("e2e4", "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 3+3 0 1"), "E 4");
     }
   }
 });

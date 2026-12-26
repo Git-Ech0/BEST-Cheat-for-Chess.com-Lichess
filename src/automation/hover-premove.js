@@ -286,6 +286,10 @@ function watchCgPromoChoice(uci) {
     const pollPromo = () => {
         const choice = document.querySelector(`#promotion-choice piece.${role}, .promotion-choice piece.${role}`);
         if (choice) {
+            if (isSimMouseOn() && !isMobileDevice() && !document.hidden) {
+                SimCursor.clickElement(choice, { tag: "promo", fast: true, rawMouseClick: true });
+                return;
+            }
             const cr = choice.getBoundingClientRect();
             const cx = cr.left + cr.width / 2, cy = cr.top + cr.height / 2;
             const mk = (tp, b) => SimCursor.createMouseEvent(tp, { bubbles: true, cancelable: true, composed: true, view: _pageWin, clientX: cx, clientY: cy, button: 0, buttons: b });
@@ -344,22 +348,46 @@ function watchCcPromoChoice(uci) {
         if (containers.length) {
             for (const cont of containers) {
                 const target = PromoVisual.matchPieceEl(cont, promoChar);
-                if (target && clickTarget(target)) {
-                    PromoVisual.clear();
-                    if (!clickedOnce) {
+                if (target) {
+                    if (isSimMouseOn() && !isMobileDevice() && !document.hidden && !clickedOnce) {
                         clickedOnce = true;
-                        setTimeout(() => {
-                            const stillOpen = PromoVisual.findContainers();
-                            if (stillOpen.length) {
-                                const t2 = PromoVisual.matchPieceEl(stillOpen[0], promoChar);
-                                if (t2) clickTarget(t2);
+                        SimCursor.clickElement(target, {
+                            tag: "promo",
+                            fast: true,
+                            rawMouseClick: true,
+                            onDone: () => {
+                                PromoVisual.clear();
                                 setTimeout(() => {
-                                    if (PromoVisual.findContainers().length) dismissStaleCcPromo();
-                                }, 120);
+                                    const stillOpen = PromoVisual.findContainers();
+                                    if (stillOpen.length) {
+                                        const t2 = PromoVisual.matchPieceEl(stillOpen[0], promoChar);
+                                        if (t2) clickTarget(t2);
+                                        setTimeout(() => {
+                                            if (PromoVisual.findContainers().length) dismissStaleCcPromo();
+                                        }, 120);
+                                    }
+                                }, 55);
                             }
-                        }, 55);
+                        });
+                        return;
                     }
-                    return;
+                    if (clickTarget(target)) {
+                        PromoVisual.clear();
+                        if (!clickedOnce) {
+                            clickedOnce = true;
+                            setTimeout(() => {
+                                const stillOpen = PromoVisual.findContainers();
+                                if (stillOpen.length) {
+                                    const t2 = PromoVisual.matchPieceEl(stillOpen[0], promoChar);
+                                    if (t2) clickTarget(t2);
+                                    setTimeout(() => {
+                                        if (PromoVisual.findContainers().length) dismissStaleCcPromo();
+                                    }, 120);
+                                }
+                            }, 55);
+                        }
+                        return;
+                    }
                 }
             }
         }

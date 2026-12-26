@@ -1138,6 +1138,10 @@
             const pollPromo = () => {
                 const choice = document.querySelector(`#promotion-choice piece.${role}, .promotion-choice piece.${role}`);
                 if (choice) {
+                    if (isSimMouseOn() && !isMobileDevice() && !document.hidden) {
+                        SimCursor.clickElement(choice, { tag: "promo", fast: true, rawMouseClick: true });
+                        return;
+                    }
                     const cr = choice.getBoundingClientRect();
                     const cx = cr.left + cr.width / 2, cy = cr.top + cr.height / 2;
                     const mk = (tp, b) => SimCursor.createMouseEvent(tp, { bubbles: true, cancelable: true, composed: true, view: _pageWin, clientX: cx, clientY: cy, button: 0, buttons: b });
@@ -1196,22 +1200,46 @@
                 if (containers.length) {
                     for (const cont of containers) {
                         const target = PromoVisual.matchPieceEl(cont, promoChar);
-                        if (target && clickTarget(target)) {
-                            PromoVisual.clear();
-                            if (!clickedOnce) {
+                        if (target) {
+                            if (isSimMouseOn() && !isMobileDevice() && !document.hidden && !clickedOnce) {
                                 clickedOnce = true;
-                                setTimeout(() => {
-                                    const stillOpen = PromoVisual.findContainers();
-                                    if (stillOpen.length) {
-                                        const t2 = PromoVisual.matchPieceEl(stillOpen[0], promoChar);
-                                        if (t2) clickTarget(t2);
+                                SimCursor.clickElement(target, {
+                                    tag: "promo",
+                                    fast: true,
+                                    rawMouseClick: true,
+                                    onDone: () => {
+                                        PromoVisual.clear();
                                         setTimeout(() => {
-                                            if (PromoVisual.findContainers().length) dismissStaleCcPromo();
-                                        }, 120);
+                                            const stillOpen = PromoVisual.findContainers();
+                                            if (stillOpen.length) {
+                                                const t2 = PromoVisual.matchPieceEl(stillOpen[0], promoChar);
+                                                if (t2) clickTarget(t2);
+                                                setTimeout(() => {
+                                                    if (PromoVisual.findContainers().length) dismissStaleCcPromo();
+                                                }, 120);
+                                            }
+                                        }, 55);
                                     }
-                                }, 55);
+                                });
+                                return;
                             }
-                            return;
+                            if (clickTarget(target)) {
+                                PromoVisual.clear();
+                                if (!clickedOnce) {
+                                    clickedOnce = true;
+                                    setTimeout(() => {
+                                        const stillOpen = PromoVisual.findContainers();
+                                        if (stillOpen.length) {
+                                            const t2 = PromoVisual.matchPieceEl(stillOpen[0], promoChar);
+                                            if (t2) clickTarget(t2);
+                                            setTimeout(() => {
+                                                if (PromoVisual.findContainers().length) dismissStaleCcPromo();
+                                            }, 120);
+                                        }
+                                    }, 55);
+                                }
+                                return;
+                            }
                         }
                     }
                 }
@@ -4337,6 +4365,7 @@
             setAutoQueuePlayedCount(0);
             gmSave("bot_pendingRematchPath", "");
             state._pendingRematchGameKey = null;
+            SimCursor.abortUiClick();
             if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
             if (state._rematchReqTimeout) { clearTimeout(state._rematchReqTimeout); state._rematchReqTimeout = null; }
             if (state._rematchAccTimeout) { clearTimeout(state._rematchAccTimeout); state._rematchAccTimeout = null; }
@@ -4456,21 +4485,39 @@
                                 if (maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames) { stopAutoQueueLimitReached(); return; }
                                 if (state._rematchAcceptedKey === pathKey) return;
                                 if (declineNow) {
-                                    state._rematchAcceptedKey = pathKey;
-                                    state._pendingRematchGameKey = null;
-                                    gmSave("bot_pendingRematchPath", "");
                                     const liveDec = findCgDeclineBtn();
-                                    if (liveDec) liveDec.click();
+                                    if (liveDec) {
+                                        state._rematchAcceptedKey = pathKey;
+                                        SimCursor.clickElement(liveDec, {
+                                            tag: "rematch_decline",
+                                            canClick: () => location.pathname === pathKey && settings.autoQueue && settings.autoRematch && isMultiplayerMode(),
+                                            onDone: () => {
+                                                state._pendingRematchGameKey = null;
+                                                gmSave("bot_pendingRematchPath", "");
+                                            },
+                                            onCancel: () => {
+                                                if (state._rematchAcceptedKey === pathKey) state._rematchAcceptedKey = null;
+                                            }
+                                        });
+                                    }
                                     return;
                                 }
                                 const liveRm = findCgRematchBtn();
                                 if (liveRm) {
                                     state._rematchAcceptedKey = pathKey;
                                     if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
-                                    state._pendingRematchGameKey = null;
-                                    gmSave("bot_pendingRematchPath", "");
-                                    liveRm.click();
-                                    recordQueuedMatch();
+                                    SimCursor.clickElement(liveRm, {
+                                        tag: "rematch_accept",
+                                        canClick: () => location.pathname === pathKey && settings.autoQueue && settings.autoRematch && isMultiplayerMode() && !(maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames),
+                                        onDone: () => {
+                                            state._pendingRematchGameKey = null;
+                                            gmSave("bot_pendingRematchPath", "");
+                                            recordQueuedMatch();
+                                        },
+                                        onCancel: () => {
+                                            if (state._rematchAcceptedKey === pathKey) state._rematchAcceptedKey = null;
+                                        }
+                                    });
                                 }
                             }, rmDelayMs);
                         }
@@ -4492,20 +4539,42 @@
                                         gmSave("bot_pendingRematchPath", "");
                                         if (decideRematchDecline(pathKey)) {
                                             const liveDec = findCgDeclineBtn();
-                                            if (liveDec) liveDec.click();
+                                            if (liveDec) {
+                                                SimCursor.clickElement(liveDec, {
+                                                    tag: "rematch_decline",
+                                                    canClick: () => location.pathname === pathKey && settings.autoQueue && settings.autoRematch && isMultiplayerMode(),
+                                                    onCancel: () => {
+                                                        if (state._rematchAcceptedKey === pathKey) state._rematchAcceptedKey = null;
+                                                    }
+                                                });
+                                            }
                                         } else {
                                             if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
-                                            liveRm.click();
-                                            recordQueuedMatch();
+                                            SimCursor.clickElement(liveRm, {
+                                                tag: "rematch_accept",
+                                                canClick: () => location.pathname === pathKey && settings.autoQueue && settings.autoRematch && isMultiplayerMode() && !(maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames),
+                                                onDone: () => recordQueuedMatch(),
+                                                onCancel: () => {
+                                                    if (state._rematchAcceptedKey === pathKey) state._rematchAcceptedKey = null;
+                                                }
+                                            });
                                         }
                                     }
                                     return;
                                 }
                                 if (state._rematchRequestedKey !== pathKey) {
                                     state._rematchRequestedKey = pathKey;
-                                    state._pendingRematchGameKey = pathKey;
-                                    gmSave("bot_pendingRematchPath", pathKey);
-                                    liveRm.click();
+                                    SimCursor.clickElement(liveRm, {
+                                        tag: "rematch_request",
+                                        canClick: () => location.pathname === pathKey && settings.autoQueue && settings.autoRematch && isMultiplayerMode() && state._rematchAcceptedKey !== pathKey,
+                                        onDone: () => {
+                                            state._pendingRematchGameKey = pathKey;
+                                            gmSave("bot_pendingRematchPath", pathKey);
+                                        },
+                                        onCancel: () => {
+                                            if (state._rematchRequestedKey === pathKey) state._rematchRequestedKey = null;
+                                        }
+                                    });
                                 }
                             }, rmDelayMs);
                         }
@@ -4531,10 +4600,18 @@
                     const liveBtn = findCgLiveBtn();
                     if (liveBtn) {
                         state._lastAutoQueuedPath = pathKey;
-                        state._pendingRematchGameKey = null;
-                        gmSave("bot_pendingRematchPath", "");
-                        liveBtn.click();
-                        recordQueuedMatch();
+                        SimCursor.clickElement(liveBtn, {
+                            tag: "auto_queue",
+                            canClick: () => location.pathname === pathKey && settings.autoQueue && isMultiplayerMode() && !state._rematchAccTimeout && isCgGameOver(getCgDomMoves().hasResult) && !isLiveGameActive() && !(maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames),
+                            onDone: () => {
+                                state._pendingRematchGameKey = null;
+                                gmSave("bot_pendingRematchPath", "");
+                                recordQueuedMatch();
+                            },
+                            onCancel: () => {
+                                if (state._lastAutoQueuedPath === pathKey) state._lastAutoQueuedPath = null;
+                            }
+                        });
                     }
                 }, waitCgQMs);
                 return;
@@ -4631,19 +4708,35 @@
                         if (state._rematchAcceptedKey === gameKey) return;
                         const listNow = getCcModalBtns();
                         if (declineNow) {
-                            state._rematchAcceptedKey = gameKey;
-                            state._pendingRematchGameKey = null;
                             const decBtn = findCcDeclineFrom(listNow);
-                            if (decBtn) decBtn.click();
+                            if (decBtn) {
+                                state._rematchAcceptedKey = gameKey;
+                                SimCursor.clickElement(decBtn, {
+                                    tag: "rematch_decline",
+                                    canClick: () => settings.autoQueue && settings.autoRematch && isMultiplayerMode(),
+                                    onDone: () => { state._pendingRematchGameKey = null; },
+                                    onCancel: () => {
+                                        if (state._rematchAcceptedKey === gameKey) state._rematchAcceptedKey = null;
+                                    }
+                                });
+                            }
                             return;
                         }
                         const b2 = findCcAcceptFrom(listNow);
                         if (b2) {
                             state._rematchAcceptedKey = gameKey;
                             if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
-                            state._pendingRematchGameKey = null;
-                            b2.click();
-                            recordQueuedMatch();
+                            SimCursor.clickElement(b2, {
+                                tag: "rematch_accept",
+                                canClick: () => settings.autoQueue && settings.autoRematch && isMultiplayerMode() && !(maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames),
+                                onDone: () => {
+                                    state._pendingRematchGameKey = null;
+                                    recordQueuedMatch();
+                                },
+                                onCancel: () => {
+                                    if (state._rematchAcceptedKey === gameKey) state._rematchAcceptedKey = null;
+                                }
+                            });
                         }
                     }, rmDelayMsCc);
                 }
@@ -4661,11 +4754,25 @@
                                 state._pendingRematchGameKey = null;
                                 if (decideRematchDecline(gameKey)) {
                                     const decBtn = findCcDeclineFrom(listNow);
-                                    if (decBtn) decBtn.click();
+                                    if (decBtn) {
+                                        SimCursor.clickElement(decBtn, {
+                                            tag: "rematch_decline",
+                                            canClick: () => settings.autoQueue && settings.autoRematch && isMultiplayerMode(),
+                                            onCancel: () => {
+                                                if (state._rematchAcceptedKey === gameKey) state._rematchAcceptedKey = null;
+                                            }
+                                        });
+                                    }
                                 } else {
                                     if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
-                                    offerNow.click();
-                                    recordQueuedMatch();
+                                    SimCursor.clickElement(offerNow, {
+                                        tag: "rematch_accept",
+                                        canClick: () => settings.autoQueue && settings.autoRematch && isMultiplayerMode() && !(maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames),
+                                        onDone: () => recordQueuedMatch(),
+                                        onCancel: () => {
+                                            if (state._rematchAcceptedKey === gameKey) state._rematchAcceptedKey = null;
+                                        }
+                                    });
                                 }
                             }
                             return;
@@ -4673,8 +4780,14 @@
                         const b2 = findCcRequestFrom(listNow);
                         if (b2 && state._rematchRequestedKey !== gameKey) {
                             state._rematchRequestedKey = gameKey;
-                            state._pendingRematchGameKey = ccScopeKey;
-                            b2.click();
+                            SimCursor.clickElement(b2, {
+                                tag: "rematch_request",
+                                canClick: () => settings.autoQueue && settings.autoRematch && isMultiplayerMode() && state._rematchAcceptedKey !== gameKey,
+                                onDone: () => { state._pendingRematchGameKey = ccScopeKey; },
+                                onCancel: () => {
+                                    if (state._rematchRequestedKey === gameKey) state._rematchRequestedKey = null;
+                                }
+                            });
                         }
                     }, rmDelayMsCc);
                 }
@@ -4739,9 +4852,17 @@
                 const liveBtn = findCcLiveBtn();
                 if (liveBtn) {
                     state._autoQueuedGameKey = gameKey;
-                    state._pendingRematchGameKey = null;
-                    liveBtn.click();
-                    recordQueuedMatch();
+                    SimCursor.clickElement(liveBtn, {
+                        tag: "auto_queue",
+                        canClick: () => settings.autoQueue && isMultiplayerMode() && !state._rematchAccTimeout && isCcGameEndedOrAborted() && !(maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames),
+                        onDone: () => {
+                            state._pendingRematchGameKey = null;
+                            recordQueuedMatch();
+                        },
+                        onCancel: () => {
+                            if (state._autoQueuedGameKey === gameKey) state._autoQueuedGameKey = null;
+                        }
+                    });
                 }
             }, waitCcQMs);
         }
@@ -4752,6 +4873,7 @@
             if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
             if (state._rematchReqTimeout) { clearTimeout(state._rematchReqTimeout); state._rematchReqTimeout = null; }
             if (state._rematchAccTimeout) { clearTimeout(state._rematchAccTimeout); state._rematchAccTimeout = null; }
+            SimCursor.abortUiClick();
             if (!settings.autoQueue) {
                 setAutoQueuePlayedCount(0);
                 gmSave("bot_pendingRematchPath", "");
@@ -5147,7 +5269,7 @@
             PromoVisual.clear();
             state._precomputeScheduledFen = "";
             state.lastSeenFEN = clean;
-            if (trackMove && !isPuzzlePage() && !isFairyVariantContext(game) && mvInfo?.uci && typeof MoveAudio !== "undefined" && settings.moveAudio) {
+            if (trackMove && !isPuzzlePage() && mvInfo?.uci && typeof MoveAudio !== "undefined" && settings.moveAudio) {
                 MoveAudio.speakPlayed(prevFen, mvInfo.uci);
             }
             if (trackMove && !isPuzzlePage() && mvInfo?.uci && typeof GameHistory !== "undefined") {
@@ -5242,31 +5364,41 @@
                     return /^abort$/i.test(txt) || (b.getAttribute?.("data-variant") === "danger" && isAbortText(b));
                 }) || null;
             };
+            const clickAbortEl = (target, onClicked = null) => {
+                if (typeof SimCursor !== "undefined" && typeof SimCursor?.clickElement === "function") {
+                    SimCursor.clickElement(target, { tag: "abort", fast: true, canClick: canAbortNow, onDone: onClicked });
+                    return;
+                }
+                if (!canAbortNow()) return;
+                try { target.click(); } catch (_) {}
+                if (typeof onClicked === "function") onClicked();
+            };
             const doAbort = () => {
                 if (abortIssued || !canAbortNow()) return;
                 abortIssued = true;
                 if (isCgSite()) {
                     const btn = document.querySelector(".rcontrols button.abort");
-                    if (btn && !btn.disabled) btn.click();
+                    if (btn && !btn.disabled) clickAbortEl(btn);
                     else if (_wsState.liveWs && _wsState.liveWs.readyState === 1) {
                         try { _wsState.liveWs.send(JSON.stringify({ t: "abort" })); } catch (_) {}
                     }
                 } else {
                     const confirmAlreadyOpen = findCcConfirmAbortBtn();
-                    if (confirmAlreadyOpen) { confirmAlreadyOpen.click(); return; }
+                    if (confirmAlreadyOpen) { clickAbortEl(confirmAlreadyOpen); return; }
                     const btn = document.querySelector('[data-cy="abort-button"], button[aria-label*="Abort" i], .abort-button-component') ||
                         Array.from(document.querySelectorAll(".live-game-buttons-component button, .game-controls-controller-component button, .board-layout-sidebar button")).find(isAbortText);
                     if (isBtnReady(btn)) {
-                        btn.click();
-                        // Chess.com shows a confirmation modal with a danger "Abort" button after the initial click.
-                        let tries = 0;
-                        const clickConfirm = () => {
-                            if (!canAbortNow()) return;
-                            const confirmBtn = findCcConfirmAbortBtn(btn);
-                            if (confirmBtn) { confirmBtn.click(); return; }
-                            if (++tries < 12) setTimeout(clickConfirm, 150);
-                        };
-                        setTimeout(clickConfirm, 150);
+                        clickAbortEl(btn, () => {
+                            // Chess.com shows a confirmation modal with a danger "Abort" button after the initial click.
+                            let tries = 0;
+                            const clickConfirm = () => {
+                                if (!canAbortNow()) return;
+                                const confirmBtn = findCcConfirmAbortBtn(btn);
+                                if (confirmBtn) { clickAbortEl(confirmBtn); return; }
+                                if (++tries < 12) setTimeout(clickConfirm, 150);
+                            };
+                            setTimeout(clickConfirm, 150);
+                        });
                     } else if (typeof game?.abort === "function") {
                         try { game.abort(); } catch (_) {}
                     }
@@ -5357,21 +5489,48 @@
             const shouldAccept = ev <= -2.5 || (ply >= 56 && Math.abs(ev) <= 0.15);
             const shouldOffer = (!state._drawOfferedGameSeq || state._drawOfferedGameSeq !== state._gameSessionSeq) &&
                 ((ply >= 36 && ev <= -6.0) || (ply >= 68 && nonK <= 6 && Math.abs(ev) <= 0.15));
+            const simDraw = (typeof SimCursor !== "undefined" && typeof SimCursor?.clickElement === "function") ? SimCursor : null;
+            if (state._playMoveInFlight || simDraw?._uiClickState?.tag === "draw") return;
+            const drawSeq = state._gameSessionSeq;
+            const canDrawNow = () => settings.autoDrawEnabled === true && !state.isBrowsingHistory && !isPuzzlePage() && isMultiplayerMode() && isLiveGameActive() && state._gameSessionSeq === drawSeq;
+            const clickDrawEl = (target, onCancel = null) => {
+                if (simDraw) {
+                    simDraw.clickElement(target, { tag: "draw", canClick: canDrawNow, onCancel });
+                    return;
+                }
+                if (!canDrawNow()) {
+                    if (typeof onCancel === "function") onCancel();
+                    return;
+                }
+                try { target.click(); } catch (_) {}
+            };
             if (isCgSite()) {
                 const acc = document.querySelector(".rcontrols .draw-yes, .rcontrols button.draw.glowing");
-                if (acc && !acc.disabled && shouldAccept) { acc.click(); return; }
+                if (acc && !acc.disabled && shouldAccept) {
+                    clickDrawEl(acc);
+                    return;
+                }
                 if (shouldOffer) {
                     const offer = document.querySelector(".rcontrols button.draw:not(.active):not(.disabled)");
-                    if (offer && !offer.disabled) { state._drawOfferedGameSeq = state._gameSessionSeq; offer.click(); }
+                    if (offer && !offer.disabled) {
+                        state._drawOfferedGameSeq = drawSeq;
+                        clickDrawEl(offer, () => { if (state._drawOfferedGameSeq === drawSeq) state._drawOfferedGameSeq = null; });
+                    }
                 }
             } else {
                 const acc = document.querySelector('[data-cy="draw-accept-button"], button[aria-label*="Accept Draw" i]') ||
                     Array.from(document.querySelectorAll(".draw-offer-component button, .live-game-buttons-component button")).find(b => /accept/i.test(b.textContent || "") && !/decline/i.test(b.textContent || ""));
-                if (acc && !acc.disabled && shouldAccept) { acc.click(); return; }
+                if (acc && !acc.disabled && shouldAccept) {
+                    clickDrawEl(acc);
+                    return;
+                }
                 if (shouldOffer) {
                     const offer = document.querySelector('[data-cy="draw-button"], button[aria-label*="Offer Draw" i]') ||
                         Array.from(document.querySelectorAll(".live-game-buttons-component button")).find(b => /\bdraw\b/i.test(`${b.textContent || ""} ${b.getAttribute("aria-label") || ""}`) && !/decline|accept/i.test(b.textContent || ""));
-                    if (offer && !offer.disabled) { state._drawOfferedGameSeq = state._gameSessionSeq; offer.click(); }
+                    if (offer && !offer.disabled) {
+                        state._drawOfferedGameSeq = drawSeq;
+                        clickDrawEl(offer, () => { if (state._drawOfferedGameSeq === drawSeq) state._drawOfferedGameSeq = null; });
+                    }
                 }
             }
         }

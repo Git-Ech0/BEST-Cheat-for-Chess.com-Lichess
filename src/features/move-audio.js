@@ -7,12 +7,41 @@ const PIECE_WORDS = {
     Q: "Queen",
     R: "Rook",
     B: "Bishop",
-    N: "Knight"
+    N: "Knight",
+    P: "Pawn"
 };
+
+const _NATURAL_VOICE_RES = [
+    /google\s+us\s+english/i,
+    /microsoft\s+(?:aria|jenny|guy|davis|andrew|ava|emma|brian)\s+(?:online\s+)?(?:\(natural\)|natural|neural)/i,
+    /\b(natural|neural|enhanced|premium)\b/i,
+    /\b(samantha|daniel|karen|moira|tessa|serena|oliver|allison|ava|nicky)\b/i,
+    /google\s+uk\s+english/i,
+    /microsoft\s+(?:sonia|ryan|libby|zira|mark|david)/i
+];
+
+function stripVariantFen(rawFen) {
+    if (!rawFen || typeof rawFen !== "string") return "";
+    const s = rawFen.trim().replace(/\[[^\]]*\]/, "");
+    const parts = s.split(/\s+/);
+    if (parts.length >= 7 && parts[4]?.includes("+")) parts.splice(4, 1);
+    return parts.slice(0, 6).join(" ");
+}
+
+function formatSqForSpeech(sq) {
+    if (!sq || typeof sq !== "string" || sq.length < 2) return String(sq || "");
+    const file = sq[0].toUpperCase();
+    const rank = sq[1];
+    return /^[A-H]$/.test(file) && /^[1-8]$/.test(rank) ? `${file} ${rank}` : sq.toUpperCase();
+}
 
 const MoveAudio = {
     _lastBestKey: "",
     _lastPlayedKey: "",
+    _cachedVoice: null,
+    _voiceHooked: false,
+    _speakSeq: 0,
+    _speakTimer: 0,
 
     getSynth() {
         try {
@@ -30,23 +59,54 @@ const MoveAudio = {
         }
     },
 
+    getBestVoice(synth = null) {
+        const s = synth || this.getSynth();
+        if (!s || typeof s.getVoices !== "function") return null;
+        if (this._cachedVoice) return this._cachedVoice;
+        let voices = [];
+        try { voices = s.getVoices() || []; } catch (_) { voices = []; }
+        if (!voices.length) return null;
+        if (!this._voiceHooked && typeof s.addEventListener === "function") {
+            this._voiceHooked = true;
+            try { s.addEventListener("voiceschanged", () => { this._cachedVoice = null; }); } catch (_) {}
+        }
+        const enVoices = voices.filter((v) => v && /^en(?:-|_|$)/i.test(String(v.lang || "")));
+        const pool = enVoices.length ? enVoices : voices;
+        let best = null, bestScore = -1;
+        for (const v of pool) {
+            const name = String(v.name || "");
+            const lang = String(v.lang || "");
+            let score = /^en-us$/i.test(lang) ? 30 : (/^en-gb$/i.test(lang) ? 24 : (/^en/i.test(lang) ? 16 : 0));
+            if (v.localService === false) score += 8;
+            if (v.default) score += 4;
+            for (let i = 0; i < _NATURAL_VOICE_RES.length; i++) {
+                if (_NATURAL_VOICE_RES[i].test(name)) { score += (100 - i * 12); break; }
+            }
+            if (/espeak|festival|compact/i.test(name)) score -= 40;
+            if (score > bestScore) { bestScore = score; best = v; }
+        }
+        if (best) this._cachedVoice = best;
+        return best;
+    },
+
     prime() {
         const synth = this.getSynth();
-        const Utt = this.getUtteranceCtor();
-        if (!synth || !Utt) return;
+        if (!synth) return;
         try {
             if (synth.paused) synth.resume();
-            const u = new Utt(" ");
-            u.volume = 0;
-            u.rate = 1.5;
-            synth.speak(u);
+            this.getBestVoice(synth);
         } catch (_) {}
     },
 
     formatUciSemantic(uci, fen = "") {
-        if (!uci || typeof uci !== "string" || uci.length < 4 || !fen) return "";
+        if (!uci || typeof uci !== "string" || uci.length < 4) return "";
+        if (/^[pnbrq]@[a-h][1-8]$/i.test(uci)) {
+            const pWord = (PIECE_WORDS[uci[0].toUpperCase()] || "piece").toLowerCase();
+            return `Drop your ${pWord} onto ${formatSqForSpeech(uci.slice(2, 4))}`;
+        }
+        if (!fen) return "";
         try {
-            const cm = new ChessMini(fen);
+            const cm = new ChessMini(stripVariantFen(fen));
             const board = cm.b;
             if (!Array.isArray(board) || board.length !== 64) return "";
             const fromSq = uci.slice(0, 2).toLowerCase();
@@ -70,7 +130,7 @@ const MoveAudio = {
             const capName = isEP ? "pawn" : (nameMap[String(capRaw || "").toLowerCase()] || "piece");
 
             const myIsBlack = state.playingAs === 2;
-            const actor = isWhiteMover === !myIsBlack ? "your" : "opponent's";
+            const actor = isWhiteMover === !myIsBlack ? "Your" : "Opponent's";
 
             // Relative to viewer's bottom-up board orientation
             const dfView = myIsBlack ? (ff - tf) : (tf - ff);
@@ -80,7 +140,7 @@ const MoveAudio = {
             else if (drView < 0) dirs.push(`back ${Math.abs(drView)}`);
             if (dfView > 0) dirs.push(`right ${dfView}`);
             else if (dfView < 0) dirs.push(`left ${Math.abs(dfView)}`);
-            const dirPhrase = dirs.join(", ");
+            const dirPhrase = dirs.length ? `, ${dirs.join(", ")}` : "";
 
             const san = cm.uciToSAN(uci) || "";
             let suffix = "";
@@ -89,22 +149,18 @@ const MoveAudio = {
 
             if (pChar === "k" && Math.abs(tf - ff) === 2) {
                 const side = tf > ff ? "kingside" : "queenside";
-                const kDir = dfView > 0 ? "right" : "left";
-                return `Castle ${side} — ${actor} king moves 2 squares ${kDir}, rook jumps over${suffix}`;
+                return `${actor} king castles ${side}${suffix}`;
             }
 
             const promoPart = uci.length > 4
-                ? `, promoting to ${PIECE_WORDS[uci[4].toUpperCase()] || uci[4].toUpperCase()}`
+                ? `, promoting to ${(PIECE_WORDS[uci[4].toUpperCase()] || uci[4].toUpperCase()).toLowerCase()}`
                 : "";
-            const pieceLabel = pChar === "p" ? `${actor} ${fromSq[0]}-file pawn` : `${actor} ${pieceName}`;
+            const pieceLabel = pChar === "p" ? `${actor} ${fromSq[0].toUpperCase()} pawn` : `${actor} ${pieceName}`;
+            const toSpeech = formatSqForSpeech(toSq);
 
-            if (isEP) {
-                return `Move ${pieceLabel} ${dirPhrase}, capturing en passant on ${toSq}${suffix}`;
-            }
-            if (isCapture) {
-                return `Move ${pieceLabel} ${dirPhrase}, taking the ${capName} on ${toSq}${promoPart}${suffix}`;
-            }
-            return `Move ${pieceLabel} ${dirPhrase} to ${toSq}${promoPart}${suffix}`;
+            if (isEP) return `${pieceLabel} takes en passant on ${toSpeech}${dirPhrase}${suffix}`;
+            if (isCapture) return `${pieceLabel} takes the ${capName} on ${toSpeech}${dirPhrase}${promoPart}${suffix}`;
+            return `${pieceLabel} to ${toSpeech}${dirPhrase}${promoPart}${suffix}`;
         } catch (_) {
             return "";
         }
@@ -112,21 +168,25 @@ const MoveAudio = {
 
     formatUciForSpeech(uci, fen = "") {
         if (!uci || typeof uci !== "string" || uci.length < 4) return "";
-        if ((settings.moveAudioStyle || "standard") === "semantic" && fen) {
+        if ((settings.moveAudioStyle || "standard") === "semantic") {
             const sem = this.formatUciSemantic(uci, fen);
             if (sem) return sem;
+        }
+        if (/^[pnbrq]@[a-h][1-8]$/i.test(uci)) {
+            const pWord = (PIECE_WORDS[uci[0].toUpperCase()] || "piece").toLowerCase();
+            return `Drop ${pWord} on ${formatSqForSpeech(uci.slice(2, 4))}`;
         }
         let san = "";
         if (fen) {
             try {
-                const cm = new ChessMini(fen);
+                const cm = new ChessMini(stripVariantFen(fen));
                 san = cm.uciToSAN(uci) || "";
             } catch (_) {}
         }
         if (!san || san === uci) {
-            const base = `${uci.slice(0, 2).toUpperCase()} to ${uci.slice(2, 4).toUpperCase()}`;
+            const base = `${formatSqForSpeech(uci.slice(0, 2))} to ${formatSqForSpeech(uci.slice(2, 4))}`;
             if (uci.length > 4) {
-                const pWord = PIECE_WORDS[uci[4].toUpperCase()] || uci[4].toUpperCase();
+                const pWord = (PIECE_WORDS[uci[4].toUpperCase()] || uci[4].toUpperCase()).toLowerCase();
                 return `${base}, promotes to ${pWord}`;
             }
             return base;
@@ -151,30 +211,32 @@ const MoveAudio = {
         let promo = "";
         const pm = s.match(/=([QRBN])$/i);
         if (pm) {
-            promo = `, promotes to ${PIECE_WORDS[pm[1].toUpperCase()] || pm[1]}`;
+            promo = `, promotes to ${(PIECE_WORDS[pm[1].toUpperCase()] || pm[1]).toLowerCase()}`;
             s = s.slice(0, -2);
+        }
+
+        const dropM = s.match(/^([PNBRQ])@([a-h][1-8])$/i);
+        if (dropM) {
+            const pWord = (PIECE_WORDS[dropM[1].toUpperCase()] || "piece").toLowerCase();
+            return `Drop ${pWord} on ${formatSqForSpeech(dropM[2])}${suffix}`;
         }
 
         const pmMatch = s.match(/^([KQRBN])([a-h]?[1-8]?)(x?)([a-h][1-8])$/);
         if (pmMatch) {
             const [, piece, disambig, cap, dest] = pmMatch;
             const pWord = PIECE_WORDS[piece];
-            const disPart = disambig ? ` ${disambig === "a" ? "A" : disambig}` : "";
-            const actPart = cap ? " takes " : (disambig ? " to " : " ");
-            return `${pWord}${disPart}${actPart}${dest}${promo}${suffix}`.replace(/\s+/g, " ").trim();
+            const disPart = disambig ? ` ${disambig.toUpperCase()}` : "";
+            const actPart = cap ? " takes " : " to ";
+            return `${pWord}${disPart}${actPart}${formatSqForSpeech(dest)}${promo}${suffix}`.replace(/\s+/g, " ").trim();
         }
 
-        const isCapture = s.includes("x");
-        s = s.replace(/x/g, " takes ");
+        const pawnCapM = s.match(/^([a-h])x([a-h][1-8])$/);
+        if (pawnCapM) return `${pawnCapM[1].toUpperCase()} pawn takes ${formatSqForSpeech(pawnCapM[2])}${promo}${suffix}`;
 
-        const first = s[0];
-        if (PIECE_WORDS[first]) {
-            s = `${PIECE_WORDS[first]} ${s.slice(1)}`;
-        } else if (first === "a" && isCapture) {
-            s = "A" + s.slice(1);
-        }
+        const pawnPushM = s.match(/^([a-h][1-8])$/);
+        if (pawnPushM) return `${formatSqForSpeech(pawnPushM[1])}${promo}${suffix}`;
 
-        s = s.replace(/\s+/g, " ").trim();
+        s = s.replace(/x/g, " takes ").replace(/\s+/g, " ").trim();
         return s + promo + suffix;
     },
 
@@ -183,16 +245,38 @@ const MoveAudio = {
         const synth = this.getSynth();
         const Utt = this.getUtteranceCtor();
         if (!synth || !Utt) return false;
+        const mySeq = ++this._speakSeq;
+        if (this._speakTimer) { clearTimeout(this._speakTimer); this._speakTimer = 0; }
+        const emit = () => {
+            if (mySeq !== this._speakSeq) return;
+            try {
+                if (synth.paused) synth.resume();
+                const u = new Utt(String(text));
+                u.lang = "en-US";
+                const voice = this.getBestVoice(synth);
+                if (voice) {
+                    u.voice = voice;
+                    if (voice.lang) u.lang = voice.lang;
+                }
+                u.pitch = 1.0;
+                const rate = Number(settings.moveAudioRate);
+                u.rate = Number.isFinite(rate) ? Math.max(0.7, Math.min(1.6, rate)) : 1.0;
+                const vol = Number(settings.moveAudioVolume);
+                u.volume = Number.isFinite(vol) ? Math.max(0.1, Math.min(1.0, vol)) : 0.9;
+                synth.speak(u);
+            } catch (_) {}
+        };
         try {
-            if (opts.cancel !== false) synth.cancel();
-            if (synth.paused) synth.resume();
-            const u = new Utt(String(text));
-            u.lang = "en-US";
-            const rate = Number(settings.moveAudioRate);
-            u.rate = Number.isFinite(rate) ? Math.max(0.7, Math.min(1.6, rate)) : 1.0;
-            const vol = Number(settings.moveAudioVolume);
-            u.volume = Number.isFinite(vol) ? Math.max(0.1, Math.min(1.0, vol)) : 0.9;
-            synth.speak(u);
+            const busy = Boolean(synth.speaking || synth.pending);
+            if (opts.cancel !== false) {
+                synth.cancel();
+                // Chromium drops or clips utterances spoken synchronously right after cancel().
+                if (busy && typeof setTimeout === "function") {
+                    this._speakTimer = setTimeout(() => { this._speakTimer = 0; emit(); }, 35);
+                    return true;
+                }
+            }
+            emit();
             return true;
         } catch (_) {
             return false;
@@ -207,7 +291,7 @@ const MoveAudio = {
         if (!uci || key === this._lastBestKey) return;
         this._lastBestKey = key;
         const phrase = this.formatUciForSpeech(uci, fen);
-        if (phrase) this.speak(phrase, { cancel: mode !== "both" });
+        if (phrase) this.speak(phrase, { cancel: true });
     },
 
     speakPlayed(prevFen, uci) {
@@ -223,9 +307,9 @@ const MoveAudio = {
 
     test() {
         if ((settings.moveAudioStyle || "standard") === "semantic") {
-            this.speak("Move your knight forward 2, left 1, taking the pawn on f3, check");
+            this.speak("Your knight takes the pawn on F 3, forward 2, left 1, check");
         } else {
-            this.speak("Knight takes f3, check");
+            this.speak("Knight takes F 3, check");
         }
     },
 
@@ -235,6 +319,8 @@ const MoveAudio = {
     },
 
     stop() {
+        this._speakSeq++;
+        if (this._speakTimer) { clearTimeout(this._speakTimer); this._speakTimer = 0; }
         const synth = this.getSynth();
         try { synth?.cancel?.(); } catch (_) {}
     }

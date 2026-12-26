@@ -627,6 +627,11 @@ function updateUI() {
                 : (((minV === 0 && maxV === 0) ? t("delayInstant") : `${t("nextDelayLbl")} ${state.calculatedDelay || "0.0"}s`) + tagV);
             if (state.ui.varDelayDisplay.textContent !== vTxt) state.ui.varDelayDisplay.textContent = vTxt;
         }
+        syncFoldBtn("streamer", Boolean(settings.streamerMode));
+        setDisp(state.ui.rowStreamerOpts, (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none");
+        setDisp(state.ui.rowStreamerStyle, "flex");
+        syncFoldBtn("moveAudio", Boolean(settings.moveAudio));
+        setDisp(state.ui.rowMoveAudioOpts, (settings.moveAudio && !isFolded("moveAudio")) ? "flex" : "none");
     } else {
         const mpPz = isMultiplayerPuzzlePage();
         const hQueuePz = Boolean(settings.autoQueueHumanDelay);

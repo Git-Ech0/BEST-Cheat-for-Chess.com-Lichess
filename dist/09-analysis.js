@@ -7097,7 +7097,7 @@
                 pumpGraderQueue();
             }
             if (isFinal && !isPuzzlePage() && typeof SoundMods !== "undefined") SoundMods.play("ready");
-            if (isFinal && !isVarCtx && bestMove && settings.moveAudio && typeof MoveAudio !== "undefined") {
+            if (isFinal && bestMove && settings.moveAudio && typeof MoveAudio !== "undefined") {
                 MoveAudio.speakBest(bestMove, state.lastSentFEN);
             }
             if (isAutoMoveOn()) {

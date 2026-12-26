@@ -196,7 +196,7 @@ function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, tim
     PromoVisual.clear();
     state._precomputeScheduledFen = "";
     state.lastSeenFEN = clean;
-    if (trackMove && !isPuzzlePage() && !isFairyVariantContext(game) && mvInfo?.uci && typeof MoveAudio !== "undefined" && settings.moveAudio) {
+    if (trackMove && !isPuzzlePage() && mvInfo?.uci && typeof MoveAudio !== "undefined" && settings.moveAudio) {
         MoveAudio.speakPlayed(prevFen, mvInfo.uci);
     }
     if (trackMove && !isPuzzlePage() && mvInfo?.uci && typeof GameHistory !== "undefined") {
@@ -291,31 +291,41 @@ function checkAutoAbortLowGames(game, cleanFen) {
             return /^abort$/i.test(txt) || (b.getAttribute?.("data-variant") === "danger" && isAbortText(b));
         }) || null;
     };
+    const clickAbortEl = (target, onClicked = null) => {
+        if (typeof SimCursor !== "undefined" && typeof SimCursor?.clickElement === "function") {
+            SimCursor.clickElement(target, { tag: "abort", fast: true, canClick: canAbortNow, onDone: onClicked });
+            return;
+        }
+        if (!canAbortNow()) return;
+        try { target.click(); } catch (_) {}
+        if (typeof onClicked === "function") onClicked();
+    };
     const doAbort = () => {
         if (abortIssued || !canAbortNow()) return;
         abortIssued = true;
         if (isCgSite()) {
             const btn = document.querySelector(".rcontrols button.abort");
-            if (btn && !btn.disabled) btn.click();
+            if (btn && !btn.disabled) clickAbortEl(btn);
             else if (_wsState.liveWs && _wsState.liveWs.readyState === 1) {
                 try { _wsState.liveWs.send(JSON.stringify({ t: "abort" })); } catch (_) {}
             }
         } else {
             const confirmAlreadyOpen = findCcConfirmAbortBtn();
-            if (confirmAlreadyOpen) { confirmAlreadyOpen.click(); return; }
+            if (confirmAlreadyOpen) { clickAbortEl(confirmAlreadyOpen); return; }
             const btn = document.querySelector('[data-cy="abort-button"], button[aria-label*="Abort" i], .abort-button-component') ||
                 Array.from(document.querySelectorAll(".live-game-buttons-component button, .game-controls-controller-component button, .board-layout-sidebar button")).find(isAbortText);
             if (isBtnReady(btn)) {
-                btn.click();
-                // Chess.com shows a confirmation modal with a danger "Abort" button after the initial click.
-                let tries = 0;
-                const clickConfirm = () => {
-                    if (!canAbortNow()) return;
-                    const confirmBtn = findCcConfirmAbortBtn(btn);
-                    if (confirmBtn) { confirmBtn.click(); return; }
-                    if (++tries < 12) setTimeout(clickConfirm, 150);
-                };
-                setTimeout(clickConfirm, 150);
+                clickAbortEl(btn, () => {
+                    // Chess.com shows a confirmation modal with a danger "Abort" button after the initial click.
+                    let tries = 0;
+                    const clickConfirm = () => {
+                        if (!canAbortNow()) return;
+                        const confirmBtn = findCcConfirmAbortBtn(btn);
+                        if (confirmBtn) { clickAbortEl(confirmBtn); return; }
+                        if (++tries < 12) setTimeout(clickConfirm, 150);
+                    };
+                    setTimeout(clickConfirm, 150);
+                });
             } else if (typeof game?.abort === "function") {
                 try { game.abort(); } catch (_) {}
             }
@@ -406,21 +416,48 @@ function checkAutoDraw(cleanFen) {
     const shouldAccept = ev <= -2.5 || (ply >= 56 && Math.abs(ev) <= 0.15);
     const shouldOffer = (!state._drawOfferedGameSeq || state._drawOfferedGameSeq !== state._gameSessionSeq) &&
         ((ply >= 36 && ev <= -6.0) || (ply >= 68 && nonK <= 6 && Math.abs(ev) <= 0.15));
+    const simDraw = (typeof SimCursor !== "undefined" && typeof SimCursor?.clickElement === "function") ? SimCursor : null;
+    if (state._playMoveInFlight || simDraw?._uiClickState?.tag === "draw") return;
+    const drawSeq = state._gameSessionSeq;
+    const canDrawNow = () => settings.autoDrawEnabled === true && !state.isBrowsingHistory && !isPuzzlePage() && isMultiplayerMode() && isLiveGameActive() && state._gameSessionSeq === drawSeq;
+    const clickDrawEl = (target, onCancel = null) => {
+        if (simDraw) {
+            simDraw.clickElement(target, { tag: "draw", canClick: canDrawNow, onCancel });
+            return;
+        }
+        if (!canDrawNow()) {
+            if (typeof onCancel === "function") onCancel();
+            return;
+        }
+        try { target.click(); } catch (_) {}
+    };
     if (isCgSite()) {
         const acc = document.querySelector(".rcontrols .draw-yes, .rcontrols button.draw.glowing");
-        if (acc && !acc.disabled && shouldAccept) { acc.click(); return; }
+        if (acc && !acc.disabled && shouldAccept) {
+            clickDrawEl(acc);
+            return;
+        }
         if (shouldOffer) {
             const offer = document.querySelector(".rcontrols button.draw:not(.active):not(.disabled)");
-            if (offer && !offer.disabled) { state._drawOfferedGameSeq = state._gameSessionSeq; offer.click(); }
+            if (offer && !offer.disabled) {
+                state._drawOfferedGameSeq = drawSeq;
+                clickDrawEl(offer, () => { if (state._drawOfferedGameSeq === drawSeq) state._drawOfferedGameSeq = null; });
+            }
         }
     } else {
         const acc = document.querySelector('[data-cy="draw-accept-button"], button[aria-label*="Accept Draw" i]') ||
             Array.from(document.querySelectorAll(".draw-offer-component button, .live-game-buttons-component button")).find(b => /accept/i.test(b.textContent || "") && !/decline/i.test(b.textContent || ""));
-        if (acc && !acc.disabled && shouldAccept) { acc.click(); return; }
+        if (acc && !acc.disabled && shouldAccept) {
+            clickDrawEl(acc);
+            return;
+        }
         if (shouldOffer) {
             const offer = document.querySelector('[data-cy="draw-button"], button[aria-label*="Offer Draw" i]') ||
                 Array.from(document.querySelectorAll(".live-game-buttons-component button")).find(b => /\bdraw\b/i.test(`${b.textContent || ""} ${b.getAttribute("aria-label") || ""}`) && !/decline|accept/i.test(b.textContent || ""));
-            if (offer && !offer.disabled) { state._drawOfferedGameSeq = state._gameSessionSeq; offer.click(); }
+            if (offer && !offer.disabled) {
+                state._drawOfferedGameSeq = drawSeq;
+                clickDrawEl(offer, () => { if (state._drawOfferedGameSeq === drawSeq) state._drawOfferedGameSeq = null; });
+            }
         }
     }
 }

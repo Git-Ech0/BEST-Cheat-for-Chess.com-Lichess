@@ -295,6 +295,9 @@
             _markGen: 0,
             _activeMark: null,
             _markTimer: 0,
+            _uiClickGen: 0,
+            _uiClickState: null,
+            _uiClickTimer: 0,
             _drawnMarksFen: "",
             _drawnMarksCount: 0,
             _nextMarkAt: 0,
@@ -1987,7 +1990,7 @@
             ensureIdle: () => {
                 const effIdle = getEffectiveMouseSettings().mmIdleFreq || "normal";
                 if (effIdle === "off") return;
-                if (state._panelResizeActive || state._uiDragging || SimCursor._idleTimer || SimCursor._idleRaf || SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState || state._premoveState || state._playMoveInFlight) return;
+                if (state._panelResizeActive || state._uiDragging || SimCursor._idleTimer || SimCursor._idleRaf || SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || SimCursor._uiClickState || state._hoverState || state._premoveState || state._playMoveInFlight) return;
                 if (document.hidden || isPuzzlePage() || !isSimMouseOn() || !isActiveGameInProgress()) return;
                 if (SimCursor._preAimedFen && SimCursor._preAimedFen === state.lastSentFEN) return;
                 const perf = SimCursor.getPerfProfile();
@@ -2102,7 +2105,7 @@
                     if (typeof MouseMods !== "undefined") MouseMods._lastTrailPt = null;
                     return;
                 }
-                const isOverPiece = !SimCursor.dragging && !el.classList.contains("marking") && SimCursor.isPointOverPiece(x, y);
+                const isOverPiece = !SimCursor.dragging && !SimCursor._uiClickState && !el.classList.contains("marking") && SimCursor.isPointOverPiece(x, y);
                 if (el.classList.contains("hover-piece") !== isOverPiece) {
                     el.classList.toggle("hover-piece", isOverPiece);
                 }
@@ -2140,7 +2143,7 @@
                 const dur = 75 + Math.random() * 95;
                 let t0 = null, prevTs = null;
                 const step = (ts) => {
-                    if (state._panelResizeActive || SimCursor.active || SimCursor._activeMark || state._hoverState || isPuzzlePage() || !isSimMouseOn()) { SimCursor._coastRaf = 0; return; }
+                    if (state._panelResizeActive || SimCursor.active || SimCursor._activeMark || SimCursor._uiClickState || state._hoverState || isPuzzlePage() || !isSimMouseOn()) { SimCursor._coastRaf = 0; return; }
                     const now = Number.isFinite(ts) ? ts : performance.now();
                     if (t0 === null) { t0 = now; prevTs = now; }
                     const dt = Math.max(1, now - prevTs);
@@ -2182,7 +2185,244 @@
                 if (typeof MouseMods !== "undefined") MouseMods.applyStyle();
             },
 
+            abortUiClick: (callCancel = true) => {
+                SimCursor._uiClickGen = (SimCursor._uiClickGen || 0) + 1;
+                if (SimCursor._uiClickTimer) { clearTimeout(SimCursor._uiClickTimer); SimCursor._uiClickTimer = 0; }
+                const prev = SimCursor._uiClickState;
+                if (!prev) return false;
+                SimCursor._uiClickState = null;
+                if (prev.pressed) {
+                    prev.pressed = false;
+                    SimCursor.setDragging(false);
+                }
+                SimCursor.active = false;
+                if (callCancel && typeof prev.onCancel === "function") {
+                    try { prev.onCancel(); } catch (_) {}
+                }
+                return true;
+            },
+
+            clickElement: (el, opts = {}) => {
+                const canClick = typeof opts.canClick === "function" ? opts.canClick : null;
+                const onDone = typeof opts.onDone === "function" ? opts.onDone : null;
+                const onCancel = typeof opts.onCancel === "function" ? opts.onCancel : null;
+                const isElReady = (target) => {
+                    if (!target || target.isConnected === false) return false;
+                    if (target.disabled || target.getAttribute?.("aria-disabled") === "true" || target.dataset?.disabled === "true" || target.dataset?.loading === "true") return false;
+                    if (typeof getComputedStyle === "function") {
+                        try {
+                            const cs = getComputedStyle(target);
+                            if (cs && (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0)) return false;
+                        } catch (_) {}
+                    }
+                    if (typeof target.getBoundingClientRect === "function") {
+                        const r = target.getBoundingClientRect();
+                        return Boolean(r && r.width > 0 && r.height > 0);
+                    }
+                    return true;
+                };
+                const fireDirect = (target) => {
+                    if (!isElReady(target) || (canClick && !canClick())) {
+                        if (onCancel) try { onCancel(); } catch (_) {}
+                        return false;
+                    }
+                    RT.syntheticActive = true;
+                    try {
+                        if (opts.rawMouseClick) {
+                            const r = target.getBoundingClientRect?.();
+                            const pt = (r && r.width > 0 && r.height > 0) ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : { x: 0, y: 0 };
+                            const init0 = { ...SimCursor.makeMouseInit(pt.x, pt.y, 0, true), button: 0, buttons: 0 };
+                            const init1 = { ...init0, buttons: 1 };
+                            const pd = SimCursor.createPointerEvent("pointerdown", { ...init1, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 });
+                            if (pd) target.dispatchEvent(pd);
+                            const md = SimCursor.createMouseEvent("mousedown", init1);
+                            if (md) target.dispatchEvent(md);
+                            const pu = SimCursor.createPointerEvent("pointerup", { ...init0, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
+                            if (pu) target.dispatchEvent(pu);
+                            const mu = SimCursor.createMouseEvent("mouseup", init0);
+                            if (mu) target.dispatchEvent(mu);
+                            const ck = SimCursor.createMouseEvent("click", init0);
+                            if (ck) target.dispatchEvent(ck);
+                        } else {
+                            target.click?.();
+                        }
+                    } catch (_) {} finally {
+                        RT.syntheticActive = false;
+                    }
+                    if (onDone) try { onDone(true); } catch (_) {}
+                    return true;
+                };
+
+                if (!isElReady(el) || (canClick && !canClick())) {
+                    if (onCancel) try { onCancel(); } catch (_) {}
+                    return false;
+                }
+                const useSim = Boolean(
+                    isSimMouseOn() &&
+                    !isPuzzlePage() &&
+                    !isSilentOn() &&
+                    !isOverlayHidden("studioMouse") &&
+                    !document.hidden &&
+                    typeof el.getBoundingClientRect === "function" &&
+                    !state._panelResizeActive &&
+                    !state._uiDragging
+                );
+                if (!useSim) return fireDirect(el);
+
+                const rect = el.getBoundingClientRect();
+                if (!rect || rect.width <= 0 || rect.height <= 0) return fireDirect(el);
+
+                if (SimCursor._uiClickState?.el === el && (performance.now() - SimCursor._uiClickState.startedAt) < 2500) {
+                    return false;
+                }
+                SimCursor.abortMarkings();
+                SimCursor.abortAttempt();
+                SimCursor.cancelCoast();
+                SimCursor.cancelIdle();
+                if (SimCursor._uiClickState) SimCursor.abortUiClick(true);
+
+                const pickPt = (r) => {
+                    const padX = Math.min(6, r.width * 0.18);
+                    const padY = Math.min(5, r.height * 0.20);
+                    const maxOx = Math.max(0, r.width * 0.28);
+                    const maxOy = Math.max(0, r.height * 0.25);
+                    const ox = SimCursor._clamp(SimCursor._gauss() * r.width * 0.14, -maxOx, maxOx);
+                    const oy = SimCursor._clamp(SimCursor._gauss() * r.height * 0.14, -maxOy, maxOy);
+                    return {
+                        x: SimCursor._clamp(r.left + r.width / 2 + ox, r.left + padX, r.right - padX),
+                        y: SimCursor._clamp(r.top + r.height / 2 + oy, r.top + padY, r.bottom - padY)
+                    };
+                };
+
+                const uiGen = (SimCursor._uiClickGen = (SimCursor._uiClickGen || 0) + 1);
+                const clickObj = { el, tag: opts.tag || "ui", pressed: false, startedAt: performance.now(), onCancel };
+                SimCursor._uiClickState = clickObj;
+                const cancelSelf = () => {
+                    if (SimCursor._uiClickState === clickObj) SimCursor.abortUiClick(true);
+                };
+                const curStart = SimCursor.getLivePt();
+                const tgtPt = pickPt(rect);
+                const dist = Math.hypot(tgtPt.x - curStart.x, tgtPt.y - curStart.y);
+                const fast = Boolean(opts.fast);
+                const moveDur = fast
+                    ? SimCursor._clamp(Math.max(70, dist / 2.6, 65 + 42 * Math.log2(1 + dist / 60)), 75, 220)
+                    : SimCursor._clamp(Math.max(150, dist / 1.15, 120 + 68 * Math.log2(1 + dist / 60)), 160, 620);
+
+                const emitEnterHover = (target, pt) => {
+                    RT.syntheticActive = true;
+                    try {
+                        const init = { ...SimCursor.makeMouseInit(pt.x, pt.y, 0, true), button: 0, buttons: 0 };
+                        const peOver = SimCursor.createPointerEvent("pointerover", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
+                        if (peOver) target.dispatchEvent?.(peOver);
+                        const meOver = SimCursor.createMouseEvent("mouseover", init);
+                        if (meOver) target.dispatchEvent?.(meOver);
+                        const peEnter = SimCursor.createPointerEvent("pointerenter", { ...init, bubbles: false, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
+                        if (peEnter) target.dispatchEvent?.(peEnter);
+                        const meEnter = SimCursor.createMouseEvent("mouseenter", { ...init, bubbles: false });
+                        if (meEnter) target.dispatchEvent?.(meEnter);
+                        const peMove = SimCursor.createPointerEvent("pointermove", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
+                        if (peMove) target.dispatchEvent?.(peMove);
+                        const meMove = SimCursor.createMouseEvent("mousemove", init);
+                        if (meMove) target.dispatchEvent?.(meMove);
+                    } catch (_) {} finally {
+                        RT.syntheticActive = false;
+                    }
+                };
+
+                const pressAndRelease = (target, pt) => {
+                    if (uiGen !== SimCursor._uiClickGen || SimCursor._uiClickState !== clickObj) return;
+                    if (!isElReady(target) || (canClick && !canClick())) { cancelSelf(); return; }
+                    const liveRect = target.getBoundingClientRect();
+                    const livePt = (Math.hypot((liveRect.left + liveRect.width / 2) - pt.x, (liveRect.top + liveRect.height / 2) - pt.y) > Math.max(14, liveRect.width * 0.45))
+                        ? pickPt(liveRect)
+                        : pt;
+                    state._simMouse = { x: livePt.x, y: livePt.y, at: performance.now() };
+                    SimCursor.move(livePt.x, livePt.y, false);
+                    SimCursor.setDragging(true);
+                    clickObj.pressed = true;
+                    RT.syntheticActive = true;
+                    try {
+                        const init1 = { ...SimCursor.makeMouseInit(livePt.x, livePt.y, 1, true), button: 0, buttons: 1 };
+                        const pd = SimCursor.createPointerEvent("pointerdown", { ...init1, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 });
+                        if (pd) target.dispatchEvent?.(pd);
+                        const md = SimCursor.createMouseEvent("mousedown", init1);
+                        if (md) target.dispatchEvent?.(md);
+                    } catch (_) {} finally {
+                        RT.syntheticActive = false;
+                    }
+                    const holdMs = Number.isFinite(opts.holdMs)
+                        ? opts.holdMs
+                        : (fast ? Math.round(24 + Math.random() * 24) : Math.round(SimCursor._clamp(SimCursor._logNorm(68, 0.25), 42, 125)));
+                    SimCursor._uiClickTimer = setTimeout(() => {
+                        SimCursor._uiClickTimer = 0;
+                        if (uiGen !== SimCursor._uiClickGen || SimCursor._uiClickState !== clickObj) return;
+                        clickObj.pressed = false;
+                        SimCursor.setDragging(false);
+                        SimCursor._uiClickState = null;
+                        SimCursor.active = false;
+                        if (!isElReady(target) || (canClick && !canClick())) {
+                            if (onCancel) try { onCancel(); } catch (_) {}
+                            return;
+                        }
+                        RT.syntheticActive = true;
+                        try {
+                            const init0 = { ...SimCursor.makeMouseInit(livePt.x, livePt.y, 0, true), button: 0, buttons: 0 };
+                            const pu = SimCursor.createPointerEvent("pointerup", { ...init0, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
+                            if (pu) target.dispatchEvent?.(pu);
+                            const mu = SimCursor.createMouseEvent("mouseup", init0);
+                            if (mu) target.dispatchEvent?.(mu);
+                            if (opts.rawMouseClick) {
+                                const ck = SimCursor.createMouseEvent("click", init0);
+                                if (ck) target.dispatchEvent?.(ck);
+                            } else {
+                                target.click?.();
+                            }
+                        } catch (_) {} finally {
+                            RT.syntheticActive = false;
+                        }
+                        if (onDone) try { onDone(true); } catch (_) {}
+                    }, holdMs);
+                };
+
+                SimCursor.setDragging(false);
+                dispatchCurvedMouseSteps(curStart, tgtPt, moveDur,
+                    (x, y) => {
+                        if (uiGen !== SimCursor._uiClickGen || SimCursor._uiClickState !== clickObj) return;
+                        if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+                            RT.syntheticActive = true;
+                            try {
+                                const init = { ...SimCursor.makeMouseInit(x, y, 0, true), button: 0, buttons: 0 };
+                                const ev = SimCursor.createMouseEvent("mousemove", init);
+                                if (ev) el.dispatchEvent?.(ev);
+                            } catch (_) {} finally {
+                                RT.syntheticActive = false;
+                            }
+                        }
+                    },
+                    () => {
+                        if (uiGen !== SimCursor._uiClickGen || SimCursor._uiClickState !== clickObj) return;
+                        if (!isElReady(el) || (canClick && !canClick())) { cancelSelf(); return; }
+                        const liveRect = el.getBoundingClientRect();
+                        const settlePt = (tgtPt.x >= liveRect.left && tgtPt.x <= liveRect.right && tgtPt.y >= liveRect.top && tgtPt.y <= liveRect.bottom)
+                            ? tgtPt
+                            : pickPt(liveRect);
+                        emitEnterHover(el, settlePt);
+                        const settleMs = Number.isFinite(opts.settleMs)
+                            ? opts.settleMs
+                            : (fast ? Math.round(25 + Math.random() * 30) : Math.round(SimCursor._clamp(SimCursor._logNorm(95, 0.30), 55, 175)));
+                        SimCursor._uiClickTimer = setTimeout(() => {
+                            SimCursor._uiClickTimer = 0;
+                            pressAndRelease(el, settlePt);
+                        }, settleMs);
+                    },
+                    cancelSelf,
+                    { kind: "ui_click", noSettle: fast }
+                );
+                return true;
+            },
+
             hide: () => {
+                SimCursor.abortUiClick(true);
                 SimCursor.abortMarkings();
                 SimCursor.abortAttempt();
                 SimCursor._moveGen = (SimCursor._moveGen || 0) + 1;
