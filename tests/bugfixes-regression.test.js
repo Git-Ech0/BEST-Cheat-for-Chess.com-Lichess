@@ -3389,6 +3389,36 @@ test("Fairy variant pages restrict models to Fairy-Stockfish (ST only when non-i
       // playCgDomClickMove safely rejects Crazyhouse drop moves instead of clicking NaN coordinates
       const mvExec = sbAtom.reg.require("automation/move-executor.js");
       assert.equal(mvExec.playCgDomClickMove("N@f3", false), false);
+
+      // grader.js pumpGraderQueue must NOT throw ReferenceError: detectActiveVariant is not defined,
+      // and must allow replay grading of standard games while blocking variant replays.
+      const graderMod = sbAtom.reg.require("engines/grader.js");
+      stLeak._replayGradingActive = false;
+      assert.doesNotThrow(() => graderMod.pumpGraderQueue());
+      const ghMod = sbAtom.reg.require("features/game-history.js");
+      assert.equal(ghMod.GameHistory.safeSan("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR[N] w KQkq - 0 1", "N@f3"), "N@f3");
+      assert.equal(ghMod.GameHistory.safeSan("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 3+3 0 1", "e2e4"), "e2e4");
+      const metaV = ghMod.GameHistory.extractGameMeta(null);
+      assert.equal(metaV.variant, "atomic");
+      assert.equal(metaV.isVariant, true);
+
+      // Variant HTML isolates dead standard controls (#rowPV, #rowMultiBest) from Visuals modal
+      assert.ok(htmlAtom.includes('id="rowPV"') && /class="[^"]*standard-only-ctrl[^"]*"[^>]*id="rowPV"|id="rowPV"[^>]*class="[^"]*standard-only-ctrl/.test(htmlAtom));
+      assert.ok(/class="[^"]*standard-only-ctrl[^"]*"[^>]*id="rowMultiBest"|id="rowMultiBest"[^>]*class="[^"]*standard-only-ctrl/.test(htmlAtom));
+      const stylesCss = fs.readFileSync(path.join(REPO_ROOT, "src/ui/styles.css"), "utf8");
+      assert.ok(stylesCss.includes('#enginePanel[data-mode="variant"][data-layout] #sectSharedAudio'));
+      assert.ok(stylesCss.includes('#enginePanel[data-mode="variant"][data-layout] #sectSharedVisuals'));
+      assert.ok(stylesCss.includes('.vis-card[data-collapsed="true"] > .vis-card-title'));
+
+      // EvalBar supports Chess.com Variants .TheBoard-layers selector
+      const evalBarSrc = fs.readFileSync(path.join(REPO_ROOT, "src/visuals/eval-bar.js"), "utf8");
+      assert.ok(evalBarSrc.includes("sf-ccvar-eval-host") && evalBarSrc.includes("getCcVarBoardEl()"));
+
+      // Replay grading serializes prev/curr lookups with _replayGradeLoopBusy and guards legacy variant records
+      const ghSrc = fs.readFileSync(path.join(REPO_ROOT, "src/features/game-history.js"), "utf8");
+      assert.ok(ghSrc.includes("_replayGradeLoopBusy") && ghSrc.includes("_replayGradGen"));
+      const graderSrc = fs.readFileSync(path.join(REPO_ROOT, "src/engines/grader.js"), "utf8");
+      assert.ok(graderSrc.includes("detectActiveVariant") && graderSrc.includes("rg.startFen.includes(\"[\")"));
     }
   }
 });

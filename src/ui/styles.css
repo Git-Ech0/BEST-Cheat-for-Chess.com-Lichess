@@ -875,6 +875,13 @@ input[type="number"] { width: 56px; text-align: center; }
 .sect[data-collapsed="true"] > :not(.sect-title) {
     display: none !important;
 }
+.vis-card[data-collapsed="true"] > .vis-card-title {
+    border-bottom: none;
+    padding-bottom: 0;
+}
+.sect[data-collapsed="true"] > .sect-title {
+    margin-bottom: 0;
+}
 .sub-panel-card {
     display: flex;
     flex-direction: column;
@@ -2237,6 +2244,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 #enginePanel[data-mode="variant"][data-layout] .game-only-ctrl,
 #enginePanel[data-mode="variant"][data-layout] .standard-only-ctrl,
 #enginePanel[data-mode="variant"][data-layout] .puzzle-only-ctrl,
+#enginePanel[data-mode="variant"][data-layout] #sectSharedAudio,
+#enginePanel[data-mode="variant"][data-layout] #sectSharedVisuals,
 #enginePanel[data-mode="variant"][data-layout] #panelTabs,
 #enginePanel[data-mode="variant"] ~ #tallyPanel,
 #enginePanel[data-mode="variant"][data-design="new"] #wsTopBar #gradeBanner,

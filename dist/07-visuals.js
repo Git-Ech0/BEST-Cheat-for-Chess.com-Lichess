@@ -4589,6 +4589,7 @@
     __BC.define("visuals/eval-bar.js", function (module, exports, require) {
         const { state } = require("core/state.js");
         const { isCgSite, isSilentOn, isEvalBarOn, isBoardFlipped } = require("core/config.js");
+        const getCcVarBoardEl = (...args) => require("chess/cc-variants-adapter.js").getCcVarBoardEl(...args);
         const { isOverlayHidden } = require("features/cosmetics-streamer.js");
         const { t } = require("i18n/index.js");
 
@@ -4693,7 +4694,7 @@
                     grid-row: 1 !important;
                     display: flex !important;
                     align-items: stretch !important;
-                    align-self: start !important;
+                    align-self: stretch !important;
                     width: 22px !important;
                     min-width: 0 !important;
                     margin: 0 6px 0 0 !important;
@@ -4701,6 +4702,34 @@
                     min-height: 0 !important;
                     z-index: 50 !important;
                     position: relative !important;
+                }
+                /* Chess.com Variants (.TheBoard-layers): overlay left rail so board rect & piece transforms remain untouched */
+                .TheBoard-layers.sf-ccvar-eval-host {
+                    overflow: visible !important;
+                }
+                .TheBoard-layers.sf-ccvar-eval-host > #custom-eval-wrapper.sf-ccvar-eval {
+                    position: absolute !important;
+                    top: 0 !important;
+                    left: -28px !important;
+                    width: 22px !important;
+                    height: var(--sf-ccvar-eval-h, 100%) !important;
+                    margin: 0 !important;
+                    display: flex !important;
+                    align-items: stretch !important;
+                    z-index: 50 !important;
+                    pointer-events: none !important;
+                }
+                @media (max-width: 960px) {
+                    .TheBoard-layers.sf-ccvar-eval-host > #custom-eval-wrapper.sf-ccvar-eval {
+                        left: -16px !important;
+                        width: 12px !important;
+                    }
+                }
+                @media (max-width: 540px) {
+                    .TheBoard-layers.sf-ccvar-eval-host > #custom-eval-wrapper.sf-ccvar-eval {
+                        left: -13px !important;
+                        width: 10px !important;
+                    }
                 }
                 .board-layout-chessboard.sf-cc-eval-host > #board-layout-controls,
                 .board-layout-chessboard.sf-cc-eval-host > .board-layout-controls {
@@ -4917,7 +4946,7 @@
                     }
                     const cgCont = cgBoardWrap.querySelector('cg-container');
                     if (cgCont) EvalBar.ensureObserver(cgCont);
-                    const h = cgCont?.offsetHeight;
+                    const h = cgCont?.offsetHeight || Math.round(cgCont?.getBoundingClientRect?.().height || 0);
                     if (h > 0) {
                         const val = h + 'px';
                         if (cgBoardWrap.style.getPropertyValue('--sf-cg-eval-h') !== val) {
@@ -4925,6 +4954,22 @@
                         }
                     }
                 } else {
+                    const ccVarBoard = getCcVarBoardEl();
+                    if (ccVarBoard) {
+                        EvalBar._hasActiveDom = true;
+                        if (!ccVarBoard.classList.contains('sf-ccvar-eval-host')) {
+                            ccVarBoard.classList.add('sf-ccvar-eval-host');
+                        }
+                        EvalBar.ensureObserver(ccVarBoard);
+                        const h = ccVarBoard.offsetHeight || Math.round(ccVarBoard.getBoundingClientRect?.().height || 0);
+                        if (h > 0) {
+                            const val = h + 'px';
+                            if (ccVarBoard.style.getPropertyValue('--sf-ccvar-eval-h') !== val) {
+                                ccVarBoard.style.setProperty('--sf-ccvar-eval-h', val);
+                            }
+                        }
+                        return;
+                    }
                     const boardLayout = document.querySelector('.board-layout-chessboard');
                     if (!boardLayout) return;
                     EvalBar._hasActiveDom = true;
@@ -4955,7 +5000,7 @@
                         }
                     } else {
                         boardLayout.style.removeProperty('--sf-cc-board-sz');
-                        const h = bEl?.offsetHeight;
+                        const h = bEl?.offsetHeight || Math.round(bEl?.getBoundingClientRect?.().height || 0);
                         if (h > 0) {
                             const val = h + 'px';
                             if (boardLayout.style.getPropertyValue('--sf-cc-eval-h') !== val) {
@@ -4976,19 +5021,25 @@
                 injectEvalStyles();
 
                 const cgBoardWrap = isCgSite() ? document.querySelector('.round__app__board, .puzzle__board, .puz-board, .storm__board, .racer__board') : null;
-                const boardLayout = cgBoardWrap || document.querySelector('.board-layout-chessboard');
+                const ccVarBoard = !cgBoardWrap ? getCcVarBoardEl() : null;
+                const boardLayout = cgBoardWrap || ccVarBoard || document.querySelector('.board-layout-chessboard');
                 if (!boardLayout) return;
                 if (cgBoardWrap) {
                     cgBoardWrap.classList.add('sf-cg-eval-host');
                     const mainEl = document.querySelector('main.round, main.puzzle, .racer-app, .storm-app, main.storm, main.racer');
                     if (mainEl) mainEl.classList.add('with-cg-eval');
+                } else if (ccVarBoard) {
+                    ccVarBoard.classList.add('sf-ccvar-eval-host');
                 } else {
                     boardLayout.classList.add('sf-cc-eval-host');
                 }
 
-                // If already built, just re-bind refs and ensure visible
+                const wantClass = cgBoardWrap ? 'sf-eval-wrapper sf-cg-eval' : (ccVarBoard ? 'sf-eval-wrapper sf-ccvar-eval' : 'sf-eval-wrapper');
+                // If already built, re-attach if host changed, re-bind refs and ensure visible
                 const existing = document.getElementById('custom-eval-wrapper');
                 if (existing) {
+                    existing.className = wantClass;
+                    if (existing.parentElement !== boardLayout) boardLayout.prepend(existing);
                     existing.style.display = 'flex';
                     EvalBar.el = existing;
                     EvalBar.barInner = existing.querySelector('.sf-eval-bar');
@@ -5000,7 +5051,7 @@
 
                 const wrapper = document.createElement('div');
                 wrapper.id = 'custom-eval-wrapper';
-                wrapper.className = cgBoardWrap ? 'sf-eval-wrapper sf-cg-eval' : 'sf-eval-wrapper';
+                wrapper.className = wantClass;
                 wrapper.style.cssText = 'display:flex; align-items:stretch; align-self:stretch; min-height:0; position:relative; z-index:50;';
                 wrapper.innerHTML = `
                     <div class="sf-eval-bar">
@@ -5036,6 +5087,10 @@
                     el.style.removeProperty('--sf-cg-eval-h');
                     el.style.height = '';
                     el.style.maxWidth = '';
+                });
+                document.querySelectorAll('.sf-ccvar-eval-host').forEach(el => {
+                    el.classList.remove('sf-ccvar-eval-host');
+                    el.style.removeProperty('--sf-ccvar-eval-h');
                 });
                 const boardLayout = document.querySelector('.board-layout-chessboard');
                 if (boardLayout) {

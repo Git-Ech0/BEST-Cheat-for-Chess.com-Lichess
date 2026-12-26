@@ -888,6 +888,13 @@ input[type="number"] { width: 56px; text-align: center; }
 .sect[data-collapsed="true"] > :not(.sect-title) {
     display: none !important;
 }
+.vis-card[data-collapsed="true"] > .vis-card-title {
+    border-bottom: none;
+    padding-bottom: 0;
+}
+.sect[data-collapsed="true"] > .sect-title {
+    margin-bottom: 0;
+}
 .sub-panel-card {
     display: flex;
     flex-direction: column;
@@ -2250,6 +2257,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 #enginePanel[data-mode="variant"][data-layout] .game-only-ctrl,
 #enginePanel[data-mode="variant"][data-layout] .standard-only-ctrl,
 #enginePanel[data-mode="variant"][data-layout] .puzzle-only-ctrl,
+#enginePanel[data-mode="variant"][data-layout] #sectSharedAudio,
+#enginePanel[data-mode="variant"][data-layout] #sectSharedVisuals,
 #enginePanel[data-mode="variant"][data-layout] #panelTabs,
 #enginePanel[data-mode="variant"] ~ #tallyPanel,
 #enginePanel[data-mode="variant"][data-design="new"] #wsTopBar #gradeBanner,
@@ -4309,24 +4318,24 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                 <span id="lblOutlineW" style="width:32px; text-align:right; font-family:monospace;">${settings.outlineWidth || 2}px</span>
                             </div>
                         </div>
-                        <label class="switch-row" data-i18n-title="pv">
+                        <label class="switch-row standard-only-ctrl" id="rowPV" data-i18n-title="pv">
                             <span data-i18n="showBestLine">Show Best Line Arrows</span>
                             <input type="checkbox" id="chkPV" ${settings.showPVArrows ? "checked" : ""}>
                             <span class="switch-pill"></span>
                         </label>
-                        <label class="switch-row" id="rowMultiBest" data-i18n-title="multiBest">
+                        <label class="switch-row standard-only-ctrl" id="rowMultiBest" data-i18n-title="multiBest">
                             <span data-i18n="showMultiBest">Show Multi-Best Arrows</span>
                             <input type="checkbox" id="chkMultiBest" ${settings.showMultiBest ? "checked" : ""}>
                             <span class="switch-pill"></span>
                         </label>
-                        <div class="row" id="rowMultiBestCount" style="display:${settings.showMultiBest ? "flex" : "none"};" data-i18n-title="multiBestCount">
+                        <div class="row standard-only-ctrl" id="rowMultiBestCount" style="display:${settings.showMultiBest ? "flex" : "none"};" data-i18n-title="multiBestCount">
                             <label data-i18n="multiBestCount">Arrow Count</label>
                             <div class="slider-group">
                                 <input type="range" id="inpMultiBestCount" min="1" max="5" step="1" value="${settings.multiBestCount ?? 3}">
                                 <span id="lblMultiBestCount" style="width:20px; text-align:right; font-family:monospace;">${settings.multiBestCount ?? 3}</span>
                             </div>
                         </div>
-                        <div class="row" id="rowMultiBestMode" style="display:${settings.showMultiBest ? "flex" : "none"};" data-i18n-title="multiBestBadge">
+                        <div class="row standard-only-ctrl" id="rowMultiBestMode" style="display:${settings.showMultiBest ? "flex" : "none"};" data-i18n-title="multiBestBadge">
                             <label data-i18n="multiBestLabels">Arrow Labels</label>
                             <select id="selMultiBestMode" style="width:152px;">
                                 <option value="both" data-i18n="mbModeBoth" ${(settings.multiBestBadgeMode||"both")==="both"?"selected":""}>Grade + #</option>
@@ -7002,7 +7011,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     __BC.define("ui/bind-helpers.js", function (module, exports, require) {
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { isSilentOn } = require("core/config.js");
+        const { isSilentOn, isEvalBarOn } = require("core/config.js");
         const { saveSetting } = require("core/storage.js");
         const { isOverlayHidden } = require("features/cosmetics-streamer.js");
         const { OpeningBook } = require("chess/openings-book.js");
@@ -7089,8 +7098,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (key === "autoMove" && val === true) triggerAutoMove();
                 if (key === "autoQueue") toggleAutoQueue();
                 if (key === "scrambleMode" && !val) cancelOppTurnPrecompute();
-                if (key === "showEvalBar") {
-                    if (val) EvalBar.create();
+                if (key === "showEvalBar" || key === "varShowEvalBar") {
+                    if (isEvalBarOn()) EvalBar.create();
                     else EvalBar.destroy();
                 }
                 if (key === "showPVArrows") {
@@ -10440,7 +10449,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (state.ui.chkStreamer) {
                 state.ui.chkStreamer.onchange = (e) => {
                     saveSetting("streamerMode", e.target.checked);
-                    if (state.ui.rowStreamerOpts) state.ui.rowStreamerOpts.style.display = e.target.checked ? "flex" : "none";
+                    if (state.ui.rowStreamerOpts) state.ui.rowStreamerOpts.style.display = (e.target.checked && !settings.collapsedSubpanels?.streamer) ? "flex" : "none";
                     applyStreamerMode();
                     applyCosmetics();
                     MouseMods.applyStyle();
@@ -10513,7 +10522,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state.ui.chkMoveAudio.onchange = (e) => {
                     const on = Boolean(e.target.checked);
                     saveSetting("moveAudio", on);
-                    if (state.ui.rowMoveAudioOpts) state.ui.rowMoveAudioOpts.style.display = on ? "flex" : "none";
+                    if (state.ui.rowMoveAudioOpts) state.ui.rowMoveAudioOpts.style.display = (on && !settings.collapsedSubpanels?.moveAudio) ? "flex" : "none";
                     if (on) {
                         MoveAudio.prime();
                         MoveAudio.resetKeys();
@@ -10650,7 +10659,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state.ui.chkMove.addEventListener("change", (e) => {
                     if (state.ui.rowAutoMoveOpts) state.ui.rowAutoMoveOpts.style.display = (e.target.checked && !settings.collapsedSubpanels?.autoMove) ? "flex" : "none";
                     if (state.ui.rowSimulateMouse) state.ui.rowSimulateMouse.style.display = e.target.checked ? "flex" : "none";
-                    if (state.ui.rowSimMouseOpts) state.ui.rowSimMouseOpts.style.display = (e.target.checked && settings.simulateMouse) ? "flex" : "none";
+                    if (state.ui.rowSimMouseOpts) state.ui.rowSimMouseOpts.style.display = (e.target.checked && settings.simulateMouse && !settings.collapsedSubpanels?.simMouse) ? "flex" : "none";
                     if (!e.target.checked) {
                         state._siteMouseDown = false;
                         cancelOppTurnPrecompute();
@@ -10670,7 +10679,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             }
             if (state.ui.chkSimulateMouse) {
                 state.ui.chkSimulateMouse.addEventListener("change", (e) => {
-                    if (state.ui.rowSimMouseOpts) state.ui.rowSimMouseOpts.style.display = (settings.autoMove && e.target.checked) ? "flex" : "none";
+                    if (state.ui.rowSimMouseOpts) state.ui.rowSimMouseOpts.style.display = (settings.autoMove && e.target.checked && !settings.collapsedSubpanels?.simMouse) ? "flex" : "none";
                     if (!e.target.checked) {
                         state._siteMouseDown = false;
                         SimCursor.abortMarkings();
@@ -10895,7 +10904,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (state.ui.chkAutoSkill) {
                 state.ui.chkAutoSkill.onchange = (e) => {
                     saveSetting("autoSkill", e.target.checked);
-                    if (state.ui.rowAutoSkillOpts) state.ui.rowAutoSkillOpts.style.display = e.target.checked ? "flex" : "none";
+                    if (state.ui.rowAutoSkillOpts) state.ui.rowAutoSkillOpts.style.display = (e.target.checked && !settings.collapsedSubpanels?.autoSkill) ? "flex" : "none";
                     if (state.ui.lblAutoSkillLive) state.ui.lblAutoSkillLive.style.display = e.target.checked ? "inline" : "none";
                     if (e.target.checked) {
                         initGraderEngine();
@@ -11551,7 +11560,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (state.ui.chkPzQueue) state.ui.chkPzQueue.onchange = (e) => {
                 saveSetting("autoQueue", e.target.checked);
                 if (state.ui.chkQueue) state.ui.chkQueue.checked = e.target.checked;
-                if (state.ui.rowPzQueueDelay) state.ui.rowPzQueueDelay.style.display = e.target.checked ? "flex" : "none";
+                if (state.ui.rowPzQueueDelay) state.ui.rowPzQueueDelay.style.display = (e.target.checked && !settings.collapsedSubpanels?.queue) ? "flex" : "none";
                 toggleAutoQueue();
                 updateUI();
             };
@@ -12139,6 +12148,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setChk("chkStreamerOverlays", settings.streamerHideOverlays);
             setChk("chkHideMainUi", !state.uiVisible);
             const isFolded = (k) => Boolean(settings.collapsedSubpanels?.[k]);
+            state.shadow.querySelectorAll("[data-card]").forEach((card) => {
+                const k = card.dataset?.card;
+                if (k) card.dataset.collapsed = isFolded(k) ? "true" : "false";
+            });
+            state.shadow.querySelectorAll(".card-fold-btn[data-cardfold]").forEach((btn) => {
+                const k = btn.dataset?.cardfold;
+                if (k) btn.setAttribute("aria-expanded", isFolded(k) ? "false" : "true");
+            });
             if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none";
             if (g("rowHumanSubWrap")) g("rowHumanSubWrap").style.display = "flex";
             setChk("chkMoveAudio", settings.moveAudio);
@@ -12431,10 +12448,20 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     if (btn.getAttribute("aria-expanded") !== expStr) btn.setAttribute("aria-expanded", expStr);
                 });
             };
+            state.shadow?.querySelectorAll("[data-card]").forEach((card) => {
+                const k = card.dataset?.card;
+                const want = isFolded(k) ? "true" : "false";
+                if (k && card.dataset.collapsed !== want) card.dataset.collapsed = want;
+            });
+            state.shadow?.querySelectorAll(".card-fold-btn[data-cardfold]").forEach((btn) => {
+                const k = btn.dataset?.cardfold;
+                const want = isFolded(k) ? "false" : "true";
+                if (k && btn.getAttribute("aria-expanded") !== want) btn.setAttribute("aria-expanded", want);
+            });
             setDisp(state.ui.rowPanelLayout, isPz ? "none" : "flex");
-            setDisp(state.ui.rowMultiBest, isPz ? "none" : "flex");
-            setDisp(state.ui.rowMultiBestCount, (!isPz && settings.showMultiBest) ? "flex" : "none");
-            setDisp(state.ui.rowMultiBestMode, (!isPz && settings.showMultiBest) ? "flex" : "none");
+            setDisp(state.ui.rowMultiBest, (isPz || isFairyVar) ? "none" : "flex");
+            setDisp(state.ui.rowMultiBestCount, (!isPz && !isFairyVar && settings.showMultiBest) ? "flex" : "none");
+            setDisp(state.ui.rowMultiBestMode, (!isPz && !isFairyVar && settings.showMultiBest) ? "flex" : "none");
             setDisp(state.ui.rowFakeTitle, isPz ? "none" : "flex");
             setDisp(state.ui.rowFakeBadge, isPz ? "none" : "flex");
             setDisp(state.ui.rowFakeName, isPz ? "none" : "flex");

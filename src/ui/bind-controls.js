@@ -324,7 +324,7 @@ function bindMainControls(shadow) {
     if (state.ui.chkStreamer) {
         state.ui.chkStreamer.onchange = (e) => {
             saveSetting("streamerMode", e.target.checked);
-            if (state.ui.rowStreamerOpts) state.ui.rowStreamerOpts.style.display = e.target.checked ? "flex" : "none";
+            if (state.ui.rowStreamerOpts) state.ui.rowStreamerOpts.style.display = (e.target.checked && !settings.collapsedSubpanels?.streamer) ? "flex" : "none";
             applyStreamerMode();
             applyCosmetics();
             MouseMods.applyStyle();
@@ -397,7 +397,7 @@ function bindMainControls(shadow) {
         state.ui.chkMoveAudio.onchange = (e) => {
             const on = Boolean(e.target.checked);
             saveSetting("moveAudio", on);
-            if (state.ui.rowMoveAudioOpts) state.ui.rowMoveAudioOpts.style.display = on ? "flex" : "none";
+            if (state.ui.rowMoveAudioOpts) state.ui.rowMoveAudioOpts.style.display = (on && !settings.collapsedSubpanels?.moveAudio) ? "flex" : "none";
             if (on) {
                 MoveAudio.prime();
                 MoveAudio.resetKeys();
@@ -534,7 +534,7 @@ function bindMainControls(shadow) {
         state.ui.chkMove.addEventListener("change", (e) => {
             if (state.ui.rowAutoMoveOpts) state.ui.rowAutoMoveOpts.style.display = (e.target.checked && !settings.collapsedSubpanels?.autoMove) ? "flex" : "none";
             if (state.ui.rowSimulateMouse) state.ui.rowSimulateMouse.style.display = e.target.checked ? "flex" : "none";
-            if (state.ui.rowSimMouseOpts) state.ui.rowSimMouseOpts.style.display = (e.target.checked && settings.simulateMouse) ? "flex" : "none";
+            if (state.ui.rowSimMouseOpts) state.ui.rowSimMouseOpts.style.display = (e.target.checked && settings.simulateMouse && !settings.collapsedSubpanels?.simMouse) ? "flex" : "none";
             if (!e.target.checked) {
                 state._siteMouseDown = false;
                 cancelOppTurnPrecompute();
@@ -554,7 +554,7 @@ function bindMainControls(shadow) {
     }
     if (state.ui.chkSimulateMouse) {
         state.ui.chkSimulateMouse.addEventListener("change", (e) => {
-            if (state.ui.rowSimMouseOpts) state.ui.rowSimMouseOpts.style.display = (settings.autoMove && e.target.checked) ? "flex" : "none";
+            if (state.ui.rowSimMouseOpts) state.ui.rowSimMouseOpts.style.display = (settings.autoMove && e.target.checked && !settings.collapsedSubpanels?.simMouse) ? "flex" : "none";
             if (!e.target.checked) {
                 state._siteMouseDown = false;
                 SimCursor.abortMarkings();
@@ -779,7 +779,7 @@ function bindMainControls(shadow) {
     if (state.ui.chkAutoSkill) {
         state.ui.chkAutoSkill.onchange = (e) => {
             saveSetting("autoSkill", e.target.checked);
-            if (state.ui.rowAutoSkillOpts) state.ui.rowAutoSkillOpts.style.display = e.target.checked ? "flex" : "none";
+            if (state.ui.rowAutoSkillOpts) state.ui.rowAutoSkillOpts.style.display = (e.target.checked && !settings.collapsedSubpanels?.autoSkill) ? "flex" : "none";
             if (state.ui.lblAutoSkillLive) state.ui.lblAutoSkillLive.style.display = e.target.checked ? "inline" : "none";
             if (e.target.checked) {
                 initGraderEngine();
@@ -1435,7 +1435,7 @@ function bindMainControls(shadow) {
     if (state.ui.chkPzQueue) state.ui.chkPzQueue.onchange = (e) => {
         saveSetting("autoQueue", e.target.checked);
         if (state.ui.chkQueue) state.ui.chkQueue.checked = e.target.checked;
-        if (state.ui.rowPzQueueDelay) state.ui.rowPzQueueDelay.style.display = e.target.checked ? "flex" : "none";
+        if (state.ui.rowPzQueueDelay) state.ui.rowPzQueueDelay.style.display = (e.target.checked && !settings.collapsedSubpanels?.queue) ? "flex" : "none";
         toggleAutoQueue();
         updateUI();
     };

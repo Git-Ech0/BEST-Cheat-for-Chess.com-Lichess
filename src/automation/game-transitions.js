@@ -196,7 +196,7 @@ function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, tim
     PromoVisual.clear();
     state._precomputeScheduledFen = "";
     state.lastSeenFEN = clean;
-    if (trackMove && !isPuzzlePage() && mvInfo?.uci && typeof MoveAudio !== "undefined" && settings.moveAudio) {
+    if (trackMove && !isPuzzlePage() && !isFairyVariantContext(game) && mvInfo?.uci && typeof MoveAudio !== "undefined" && settings.moveAudio) {
         MoveAudio.speakPlayed(prevFen, mvInfo.uci);
     }
     if (trackMove && !isPuzzlePage() && mvInfo?.uci && typeof GameHistory !== "undefined") {

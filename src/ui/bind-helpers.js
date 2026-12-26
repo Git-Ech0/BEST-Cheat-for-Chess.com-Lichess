@@ -1,6 +1,6 @@
 const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
-const { isSilentOn } = require("../core/config.js");
+const { isSilentOn, isEvalBarOn } = require("../core/config.js");
 const { saveSetting } = require("../core/storage.js");
 const { isOverlayHidden } = require("../features/cosmetics-streamer.js");
 const { OpeningBook } = require("../chess/openings-book.js");
@@ -87,8 +87,8 @@ function bindSettingControl(el, key, type = "val") {
         if (key === "autoMove" && val === true) triggerAutoMove();
         if (key === "autoQueue") toggleAutoQueue();
         if (key === "scrambleMode" && !val) cancelOppTurnPrecompute();
-        if (key === "showEvalBar") {
-            if (val) EvalBar.create();
+        if (key === "showEvalBar" || key === "varShowEvalBar") {
+            if (isEvalBarOn()) EvalBar.create();
             else EvalBar.destroy();
         }
         if (key === "showPVArrows") {

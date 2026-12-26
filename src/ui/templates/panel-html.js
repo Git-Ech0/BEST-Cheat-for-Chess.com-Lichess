@@ -1426,24 +1426,24 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                         <span id="lblOutlineW" style="width:32px; text-align:right; font-family:monospace;">${settings.outlineWidth || 2}px</span>
                     </div>
                 </div>
-                <label class="switch-row" data-i18n-title="pv">
+                <label class="switch-row standard-only-ctrl" id="rowPV" data-i18n-title="pv">
                     <span data-i18n="showBestLine">Show Best Line Arrows</span>
                     <input type="checkbox" id="chkPV" ${settings.showPVArrows ? "checked" : ""}>
                     <span class="switch-pill"></span>
                 </label>
-                <label class="switch-row" id="rowMultiBest" data-i18n-title="multiBest">
+                <label class="switch-row standard-only-ctrl" id="rowMultiBest" data-i18n-title="multiBest">
                     <span data-i18n="showMultiBest">Show Multi-Best Arrows</span>
                     <input type="checkbox" id="chkMultiBest" ${settings.showMultiBest ? "checked" : ""}>
                     <span class="switch-pill"></span>
                 </label>
-                <div class="row" id="rowMultiBestCount" style="display:${settings.showMultiBest ? "flex" : "none"};" data-i18n-title="multiBestCount">
+                <div class="row standard-only-ctrl" id="rowMultiBestCount" style="display:${settings.showMultiBest ? "flex" : "none"};" data-i18n-title="multiBestCount">
                     <label data-i18n="multiBestCount">Arrow Count</label>
                     <div class="slider-group">
                         <input type="range" id="inpMultiBestCount" min="1" max="5" step="1" value="${settings.multiBestCount ?? 3}">
                         <span id="lblMultiBestCount" style="width:20px; text-align:right; font-family:monospace;">${settings.multiBestCount ?? 3}</span>
                     </div>
                 </div>
-                <div class="row" id="rowMultiBestMode" style="display:${settings.showMultiBest ? "flex" : "none"};" data-i18n-title="multiBestBadge">
+                <div class="row standard-only-ctrl" id="rowMultiBestMode" style="display:${settings.showMultiBest ? "flex" : "none"};" data-i18n-title="multiBestBadge">
                     <label data-i18n="multiBestLabels">Arrow Labels</label>
                     <select id="selMultiBestMode" style="width:152px;">
                         <option value="both" data-i18n="mbModeBoth" ${(settings.multiBestBadgeMode||"both")==="both"?"selected":""}>Grade + #</option>

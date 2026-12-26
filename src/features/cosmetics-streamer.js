@@ -153,6 +153,10 @@ function applyStreamerMode() {
         #board-layout-player-bottom .player-row-avatar,
         #board-layout-player-top .cc-avatar-component,
         #board-layout-player-bottom .cc-avatar-component,
+        .playerbox-top .player-identity-name,
+        .playerbox-bottom .player-identity-name:not([data-sf-unblur="1"]),
+        .playerbox-top .player-identity-avatar,
+        .playerbox-bottom .player-identity-avatar,
         [data-test-element="user-tagline-username"]:not([data-sf-unblur="1"]),
         .cc-user-username-component:not([data-sf-unblur="1"]),
         .cc-user-rating-white,
@@ -361,6 +365,7 @@ function applyStreamerIdentity(fakeName, fakeCountry) {
             '.player-bottom .user-tagline-compact-username, ' +
             '#board-layout-player-bottom .user-tagline-component .user-username-component, ' +
             '#board-layout-player-bottom .user-tagline-compact-theatre .user-username-link, ' +
+            '.playerbox-bottom .player-identity-name, ' +
             'a[data-user-activity-key="profile"] .sidebar-link-text'
         );
         nameEls.forEach(el => {
@@ -371,7 +376,7 @@ function applyStreamerIdentity(fakeName, fakeCountry) {
     }
     if (wantFlag) {
         const botContainers = document.querySelectorAll("#board-layout-player-bottom .cc-user-block-component, .player-bottom .cc-user-block-component, #board-layout-player-bottom .user-tagline-compact-theatre, .player-bottom .user-tagline-compact-theatre");
-        const flagContainers = botContainers.length ? botContainers : document.querySelectorAll("#board-layout-player-bottom .user-tagline-component, .player-bottom .user-tagline-component, #board-layout-player-bottom");
+        const flagContainers = botContainers.length ? botContainers : document.querySelectorAll("#board-layout-player-bottom .user-tagline-component, .player-bottom .user-tagline-component, #board-layout-player-bottom, .playerbox-bottom .player-identity-player");
         flagContainers.forEach(box => {
             let anchor = null;
             box.querySelectorAll('[data-user-block-part="flag"], .cc-country-flag-component, .country-flags-component').forEach(el => {
@@ -506,7 +511,7 @@ function applyCosmetics() {
     }
 
     const blocks = document.querySelectorAll("#board-layout-player-bottom .cc-user-block-component, .player-bottom .cc-user-block-component, #board-layout-player-bottom .user-tagline-compact-theatre, .player-bottom .user-tagline-compact-theatre");
-    const targets = blocks.length ? blocks : document.querySelectorAll("#board-layout-player-bottom .user-tagline-component, .player-bottom .user-tagline-component");
+    const targets = blocks.length ? blocks : document.querySelectorAll("#board-layout-player-bottom .user-tagline-component, .player-bottom .user-tagline-component, .playerbox-bottom .player-identity-player");
     const ccIcons = {
         diamond:  "https://images.chesscomfiles.com/chess-flair/membership_icons/diamond_traditional.svg",
         platinum: "https://images.chesscomfiles.com/chess-flair/membership_icons/diamond_blue.svg",

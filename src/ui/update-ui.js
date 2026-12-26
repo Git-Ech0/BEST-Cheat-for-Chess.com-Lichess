@@ -105,6 +105,14 @@ function syncAllUI() {
     setChk("chkStreamerOverlays", settings.streamerHideOverlays);
     setChk("chkHideMainUi", !state.uiVisible);
     const isFolded = (k) => Boolean(settings.collapsedSubpanels?.[k]);
+    state.shadow.querySelectorAll("[data-card]").forEach((card) => {
+        const k = card.dataset?.card;
+        if (k) card.dataset.collapsed = isFolded(k) ? "true" : "false";
+    });
+    state.shadow.querySelectorAll(".card-fold-btn[data-cardfold]").forEach((btn) => {
+        const k = btn.dataset?.cardfold;
+        if (k) btn.setAttribute("aria-expanded", isFolded(k) ? "false" : "true");
+    });
     if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none";
     if (g("rowHumanSubWrap")) g("rowHumanSubWrap").style.display = "flex";
     setChk("chkMoveAudio", settings.moveAudio);
@@ -397,10 +405,20 @@ function updateUI() {
             if (btn.getAttribute("aria-expanded") !== expStr) btn.setAttribute("aria-expanded", expStr);
         });
     };
+    state.shadow?.querySelectorAll("[data-card]").forEach((card) => {
+        const k = card.dataset?.card;
+        const want = isFolded(k) ? "true" : "false";
+        if (k && card.dataset.collapsed !== want) card.dataset.collapsed = want;
+    });
+    state.shadow?.querySelectorAll(".card-fold-btn[data-cardfold]").forEach((btn) => {
+        const k = btn.dataset?.cardfold;
+        const want = isFolded(k) ? "false" : "true";
+        if (k && btn.getAttribute("aria-expanded") !== want) btn.setAttribute("aria-expanded", want);
+    });
     setDisp(state.ui.rowPanelLayout, isPz ? "none" : "flex");
-    setDisp(state.ui.rowMultiBest, isPz ? "none" : "flex");
-    setDisp(state.ui.rowMultiBestCount, (!isPz && settings.showMultiBest) ? "flex" : "none");
-    setDisp(state.ui.rowMultiBestMode, (!isPz && settings.showMultiBest) ? "flex" : "none");
+    setDisp(state.ui.rowMultiBest, (isPz || isFairyVar) ? "none" : "flex");
+    setDisp(state.ui.rowMultiBestCount, (!isPz && !isFairyVar && settings.showMultiBest) ? "flex" : "none");
+    setDisp(state.ui.rowMultiBestMode, (!isPz && !isFairyVar && settings.showMultiBest) ? "flex" : "none");
     setDisp(state.ui.rowFakeTitle, isPz ? "none" : "flex");
     setDisp(state.ui.rowFakeBadge, isPz ? "none" : "flex");
     setDisp(state.ui.rowFakeName, isPz ? "none" : "flex");

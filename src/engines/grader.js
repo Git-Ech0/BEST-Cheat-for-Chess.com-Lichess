@@ -1,6 +1,6 @@
 const { getEngineById } = require("./registry.js");
 const { state, settings } = require("../core/state.js");
-const { isCgSite, getNormalizedPath, isSafariOrWebKit, isIosDevice, isMobileDevice, isPuzzlePage, isSilentOn, getActiveGame, isFairyVariantContext } = require("../core/config.js");
+const { isCgSite, getNormalizedPath, isSafariOrWebKit, isIosDevice, isMobileDevice, isPuzzlePage, isSilentOn, getActiveGame, detectActiveVariant, isFairyVariantContext } = require("../core/config.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { _cgCache } = require("../chess/chessground-adapter.js");
@@ -153,7 +153,7 @@ function precacheGraderAssets() {
 }
 
 function initGraderEngine() {
-    if (isLichessLobby() || (isPuzzlePage() && !state._replayGradingActive) || isFairyVariantContext()) return;
+    if (isLichessLobby() || (isPuzzlePage() && !state._replayGradingActive) || (isFairyVariantContext() && !state._replayGradingActive)) return;
     if (!state._replayGradingActive && settings.engineMode === "local" && (state.engineLoadingInProgress || (state.engineStatus === "loading" && !state._lobbyStandby))) return;
     // Skip automatic background WASM grader on iOS to prevent WebKit Jetsam OOM reload loops (especially on Lichess).
     if (isIosDevice() && !state._replayGradingActive) return;
@@ -662,7 +662,10 @@ function handleGraderMessage(e) {
 }
 
 function pumpGraderQueue() {
-    if ((isPuzzlePage() && !state._replayGradingActive) || detectActiveVariant().requiresFairy) return;
+    if (isPuzzlePage() && !state._replayGradingActive) return;
+    if (!state._replayGradingActive && (isFairyVariantContext() || detectActiveVariant().requiresFairy)) return;
+    const rg = state.replayGame;
+    if (state._replayGradingActive && rg && (rg.isVariant || (rg.startFen && (rg.startFen.includes("[") || String(rg.startFen).split(" ")[4]?.includes("+"))))) return;
     const wantMaiaCand = Boolean(settings.showMultiBest && isMaiaLocalActive());
     const wantCandRefine = Boolean(settings.showMultiBest && !isSilentOn() && (settings.moveGrading || wantMaiaCand));
     if (!settings.moveGrading && !settings.autoSkill && !wantMaiaCand && !state._replayGradingActive) return;

@@ -1,5 +1,5 @@
 const { state, settings } = require("../core/state.js");
-const { isCgSite, isPuzzlePage, isSupportedScriptPage, isHumanModeActive, isBoardFlipped } = require("../core/config.js");
+const { isCgSite, isPuzzlePage, isSupportedScriptPage, isHumanModeActive, isBoardFlipped, detectActiveVariant } = require("../core/config.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { _cgCache, getCgInitData } = require("../chess/chessground-adapter.js");
@@ -500,8 +500,19 @@ const GameHistory = {
                     title: tEl ? tEl.textContent.trim() : ""
                 };
             };
-            const topP = readCcPlayer("#board-layout-player-top, .player-top");
-            const botP = readCcPlayer("#board-layout-player-bottom, .player-bottom");
+            const readCcVarPlayer = (sel) => {
+                const box = document.querySelector(sel);
+                if (!box) return null;
+                const uEl = box.querySelector('.player-identity-name, .player-identity-player, .cc-user-username-component');
+                const rEl = box.querySelector('.player-identity-rating, .rating');
+                return {
+                    name: uEl ? (uEl.dataset?.sfOrigText || uEl.textContent).replace(/\s+/g, " ").trim() : "",
+                    elo: parseElo(rEl?.textContent || box.textContent || ""),
+                    title: ""
+                };
+            };
+            const topP = readCcPlayer("#board-layout-player-top, .player-top") || readCcVarPlayer(".TheBoard-layers .playerbox-top, .playerbox-top");
+            const botP = readCcPlayer("#board-layout-player-bottom, .player-bottom") || readCcVarPlayer(".TheBoard-layers .playerbox-bottom, .playerbox-bottom");
             const domW = playingAs === "b" ? topP : botP;
             const domB = playingAs === "b" ? botP : topP;
             if (domW?.name) whiteName = domW.name;
@@ -528,10 +539,14 @@ const GameHistory = {
             if (opEl) opening = opEl.textContent.replace(/\s+/g, " ").trim();
         }
 
+        const vInfo = detectActiveVariant(game);
+        const isVarGame = Boolean(vInfo?.requiresFairy);
         const engMode = settings.engineMode === "local" ? getActiveModelTitle() : `Cloud (${getCloudSourceLabel() || "Auto"})`;
-        const engTag = isHumanModeActive()
-            ? `${engMode} · Human (${settings.humanPreset})`
-            : (settings.autoSkill ? `${engMode} · Auto-Skill` : `${engMode} · ${settings.engineFocus || "balanced"}`);
+        const engTag = isVarGame
+            ? `${engMode} · ${vInfo.label || vInfo.key}`
+            : (isHumanModeActive()
+                ? `${engMode} · Human (${settings.humanPreset})`
+                : (settings.autoSkill ? `${engMode} · Auto-Skill` : `${engMode} · ${settings.engineFocus || "balanced"}`));
 
         return {
             site,
@@ -547,6 +562,9 @@ const GameHistory = {
             blackTitle,
             timeControl,
             opening,
+            variant: vInfo?.key || "chess",
+            variantLabel: vInfo?.label || "Standard",
+            isVariant: isVarGame,
             engineSummary: engTag
         };
     },
@@ -618,6 +636,10 @@ const GameHistory = {
     },
 
     safeSan(prevFen, uci) {
+        if (!uci) return "";
+        if (String(uci).includes("@") || !prevFen || prevFen.includes("[") || String(prevFen).split(" ")[4]?.includes("+")) {
+            return uci;
+        }
         try {
             return new ChessMini(prevFen).uciToSAN(uci);
         } catch (_) {
@@ -828,7 +850,8 @@ const GameHistory = {
             }
         }
 
-        if (result === "*" && lastFen) {
+        const activeVarOut = detectActiveVariant(game);
+        if (result === "*" && lastFen && !activeVarOut?.requiresFairy && !lastFen.includes("[") && !String(lastFen).split(" ")[4]?.includes("+")) {
             try {
                 const cm = new ChessMini(lastFen);
                 if (cm.genLegalMoves().length === 0) {
@@ -1046,6 +1069,8 @@ const GameHistory = {
                 : t("ghUngraded");
             const siteShort = (g.site || "").includes("lichess") ? "Lichess" : ((g.site || "").includes("chess.com") ? "Chess.com" : (g.site || "Web"));
             const mvCount = Math.ceil((g.moves?.length || 0) / 2);
+            const isVarG = Boolean(g.isVariant || (g.startFen && (g.startFen.includes("[") || String(g.startFen).split(" ")[4]?.includes("+"))));
+            const varBadge = isVarG ? `<span>·</span><span style="color:#d29922; font-weight:600;">${escapeHtml(g.variantLabel || g.variant || "Variant")}</span>` : "";
 
             const safeId = escapeHtml(g.id || "");
             return `
@@ -1058,6 +1083,7 @@ const GameHistory = {
                         </div>
                         <div class="gh-card-meta">
                             <span>${escapeHtml(siteShort)}</span>
+                            ${varBadge}
                             <span>·</span>
                             <span>${this.fmtDate(g.startedAt)}</span>
                             ${g.timeControl ? `<span>·</span><span>${escapeHtml(g.timeControl)}</span>` : ""}
@@ -1353,6 +1379,7 @@ const GameHistory = {
     startReplayGrading() {
         const g = state.replayGame;
         if (!g || !g.moves?.length) return;
+        if (g.isVariant || (g.startFen && (g.startFen.includes("[") || String(g.startFen).split(" ")[4]?.includes("+")))) return;
         if (state._replayGradingActive) {
             this.stopReplayGrading();
             this.renderReplay();
@@ -1370,6 +1397,8 @@ const GameHistory = {
         this._replayGradQueue = needed;
         this._replayGradTotal = needed.length;
         this._replayGradDone = 0;
+        this._replayGradGen = (this._replayGradGen || 0) + 1;
+        state._replayGradeLoopBusy = false;
         state._replayGradingActive = true;
         initGraderEngine();
         pumpGraderQueue();
@@ -1378,6 +1407,8 @@ const GameHistory = {
 
     stopReplayGrading() {
         state._replayGradingActive = false;
+        state._replayGradeLoopBusy = false;
+        this._replayGradGen = (this._replayGradGen || 0) + 1;
         this._replayGradQueue = [];
         this._replayGradTotal = 0;
         this._replayGradDone = 0;
@@ -1391,7 +1422,7 @@ const GameHistory = {
     },
 
     pumpReplayGrade() {
-        if (!state._replayGradingActive || !state.replayGame || !state.graderEngine || !state.graderReady || state.graderSearching) return;
+        if (!state._replayGradingActive || state._replayGradeLoopBusy || !state.replayGame || !state.graderEngine || !state.graderReady || state.graderSearching) return;
         if (!this._replayGradQueue.length) {
             this.stopReplayGrading();
             this.renderReplay();
@@ -1405,6 +1436,8 @@ const GameHistory = {
             this.pumpReplayGrade();
             return;
         }
+        const myGen = this._replayGradGen || 0;
+        state._replayGradeLoopBusy = true;
 
         const evalFenWithGrader = (fenStr) => new Promise((resolve) => {
             if (state.gradeSnapshots?.[fenStr]) {
@@ -1487,43 +1520,49 @@ const GameHistory = {
         });
 
         (async () => {
-            const prevSnap = await evalFenWithGrader(mv.prevFen);
-            if (!state._replayGradingActive || state.replayGame !== g) return;
-            const currSnap = await evalFenWithGrader(mv.fen);
-            if (!state._replayGradingActive || state.replayGame !== g) return;
+            try {
+                const prevSnap = await evalFenWithGrader(mv.prevFen);
+                if (!state._replayGradingActive || state.replayGame !== g || (this._replayGradGen || 0) !== myGen) return;
+                const currSnap = await evalFenWithGrader(mv.fen);
+                if (!state._replayGradingActive || state.replayGame !== g || (this._replayGradGen || 0) !== myGen) return;
 
-            this._replayGradQueue.shift();
-            this._replayGradDone++;
-            if (prevSnap && currSnap) {
-                if (idx > 0 && g.moves[idx - 1]?.grade?.winLoss >= 10.0) prevSnap.wasOppBlunder = true;
-                const res = classifyMoveGrade(mv.prevFen, mv.fen, mv.uci, prevSnap, currSnap, false);
-                mv.bestMove = prevSnap.bestMove || mv.bestMove;
-                mv.gap12Win = prevSnap.gap12Win || 0;
-                if (Array.isArray(prevSnap.pv) && prevSnap.pv.length) mv.bestPv = prevSnap.pv.slice(0, 6);
-                if (Array.isArray(currSnap.pv) && currSnap.pv.length) mv.afterPv = currSnap.pv.slice(0, 6);
-                mv.evalWhite = currSnap.evalWhite !== null && currSnap.evalWhite !== undefined ? parseFloat(currSnap.evalWhite) : null;
-                mv.mate = currSnap.isCheckmate ? (currSnap.side === "w" ? -999 : 999) : (currSnap.mate ?? null);
-                mv.winPctW = evalToWinPct(mv.evalWhite, mv.mate, "w");
-                mv.grade = {
-                    code: res.meta.code,
-                    label: res.meta.label,
-                    symbol: res.meta.symbol,
-                    color: res.meta.color,
-                    winLoss: res.winLoss,
-                    depth: Math.min(prevSnap.depth || 15, currSnap.depth || 15)
-                };
-                this.recomputeAnalytics(g);
-                this.saveRecord(g, true);
-                if (state.activeGameRecord && state.activeGameRecord.id === g.id) {
-                    state.activeGameRecord = JSON.parse(JSON.stringify(g));
+                this._replayGradQueue.shift();
+                this._replayGradDone++;
+                if (prevSnap && currSnap) {
+                    if (idx > 0 && g.moves[idx - 1]?.grade?.winLoss >= 10.0) prevSnap.wasOppBlunder = true;
+                    const res = classifyMoveGrade(mv.prevFen, mv.fen, mv.uci, prevSnap, currSnap, false);
+                    mv.bestMove = prevSnap.bestMove || mv.bestMove;
+                    mv.gap12Win = prevSnap.gap12Win || 0;
+                    if (Array.isArray(prevSnap.pv) && prevSnap.pv.length) mv.bestPv = prevSnap.pv.slice(0, 6);
+                    if (Array.isArray(currSnap.pv) && currSnap.pv.length) mv.afterPv = currSnap.pv.slice(0, 6);
+                    mv.evalWhite = currSnap.evalWhite !== null && currSnap.evalWhite !== undefined ? parseFloat(currSnap.evalWhite) : null;
+                    mv.mate = currSnap.isCheckmate ? (currSnap.side === "w" ? -999 : 999) : (currSnap.mate ?? null);
+                    mv.winPctW = evalToWinPct(mv.evalWhite, mv.mate, "w");
+                    mv.grade = {
+                        code: res.meta.code,
+                        label: res.meta.label,
+                        symbol: res.meta.symbol,
+                        color: res.meta.color,
+                        winLoss: res.winLoss,
+                        depth: Math.min(prevSnap.depth || 15, currSnap.depth || 15)
+                    };
+                    this.recomputeAnalytics(g);
+                    this.saveRecord(g, true);
+                    if (state.activeGameRecord && state.activeGameRecord.id === g.id) {
+                        state.activeGameRecord = JSON.parse(JSON.stringify(g));
+                    }
+                }
+                if (!this._replayGradQueue.length) {
+                    this.stopReplayGrading();
+                    this.renderHistoryList();
+                }
+                this.renderReplay();
+            } finally {
+                if ((this._replayGradGen || 0) === myGen) {
+                    state._replayGradeLoopBusy = false;
+                    if (state._replayGradingActive) setTimeout(() => this.pumpReplayGrade(), 20);
                 }
             }
-            if (!this._replayGradQueue.length) {
-                this.stopReplayGrading();
-                this.renderHistoryList();
-            }
-            this.renderReplay();
-            if (state._replayGradingActive) setTimeout(() => this.pumpReplayGrade(), 20);
         })();
     },
 
@@ -1602,10 +1641,12 @@ const GameHistory = {
         }
 
         // Board squares & pieces
+        const isVarReplay = Boolean(g.isVariant || (g.startFen && (g.startFen.includes("[") || String(g.startFen).split(" ")[4]?.includes("+"))));
         const boardEl = q("rpBoard");
         if (boardEl) {
             const b64 = fenToBoard64(curFen) || new Array(64).fill(".");
-            const fromSq = curMv?.uci?.slice(0, 2) || "";
+            const isDropMv = Boolean(curMv?.uci?.includes("@"));
+            const fromSq = isDropMv ? "" : (curMv?.uci?.slice(0, 2) || "");
             const toSq = curMv?.uci?.slice(2, 4) || "";
             const gMeta = curMv?.grade ? (require("../visuals/grade-promo-visuals.js").GRADE_META[curMv.grade.code] || curMv.grade) : null;
 
@@ -1632,7 +1673,7 @@ const GameHistory = {
 
             // Best-move arrow SVG overlay
             let arrowHtml = "";
-            const bm = state.replayShowBest && curMv?.bestMove && curMv.bestMove.length >= 4 ? curMv.bestMove : null;
+            const bm = state.replayShowBest && curMv?.bestMove && curMv.bestMove.length >= 4 && !curMv.bestMove.includes("@") ? curMv.bestMove : null;
             if (bm) {
                 const bFrom = bm.slice(0, 2), bTo = bm.slice(2, 4);
                 const getC = (sq) => {
@@ -1733,7 +1774,7 @@ const GameHistory = {
                 const bestStr = curMv.bestMove ? `${t("rpBestLbl")} ${this.safeSan(curMv.prevFen, curMv.bestMove)}` : "";
                 const tagStr = curMv.telemetryTag ? ` · [${curMv.telemetryTag}]` : "";
                 let expHtml = "";
-                if (curMv.prevFen && curMv.fen && curMv.uci && (gm || curMv.bestMove || curMv.evalWhite != null || curMv.mate != null)) {
+                if (!isVarReplay && curMv.prevFen && curMv.fen && curMv.uci && (gm || curMv.bestMove || curMv.evalWhite != null || curMv.mate != null)) {
                     const prevMvObj = ply >= 2 ? g.moves[ply - 2] : null;
                     const bSnap = { side: curMv.side, bestMove: curMv.bestMove || null, evalWhite: prevMvObj?.evalWhite ?? "0.20", mate: prevMvObj?.mate ?? null, pv: curMv.bestPv || [] };
                     const aSnap = { evalWhite: curMv.evalWhite, mate: curMv.mate, isCheckmate: curMv.mate === 999 || curMv.mate === -999 || (curMv.san || "").endsWith("#"), pv: curMv.afterPv || [] };
@@ -1840,17 +1881,22 @@ const GameHistory = {
         // Grade Missing Moves button status
         const btnGrade = q("rpGradeBtn");
         if (btnGrade) {
-            const ungraded = g.moves.filter(m => !m.grade || (m.evalWhite == null && m.mate == null) || !m.bestMove).length;
-            if (state._replayGradingActive) {
-                const tot = Math.max(1, this._replayGradTotal);
-                btnGrade.textContent = `${t("rpStopGrading")} (${this._replayGradDone}/${tot})`;
-                btnGrade.disabled = false;
-            } else if (ungraded > 0) {
-                btnGrade.textContent = `${t("rpGradeMissing")} (${ungraded})`;
-                btnGrade.disabled = false;
-            } else {
-                btnGrade.textContent = t("rpFullyReviewed");
+            if (isVarReplay) {
+                btnGrade.textContent = `${g.variantLabel || "Variant"} · No SF19 Review`;
                 btnGrade.disabled = true;
+            } else {
+                const ungraded = g.moves.filter(m => !m.grade || (m.evalWhite == null && m.mate == null) || !m.bestMove).length;
+                if (state._replayGradingActive) {
+                    const tot = Math.max(1, this._replayGradTotal);
+                    btnGrade.textContent = `${t("rpStopGrading")} (${this._replayGradDone}/${tot})`;
+                    btnGrade.disabled = false;
+                } else if (ungraded > 0) {
+                    btnGrade.textContent = `${t("rpGradeMissing")} (${ungraded})`;
+                    btnGrade.disabled = false;
+                } else {
+                    btnGrade.textContent = t("rpFullyReviewed");
+                    btnGrade.disabled = true;
+                }
             }
         }
     },
