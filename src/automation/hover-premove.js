@@ -243,9 +243,22 @@ function getOffBoardCancelPt(boardEl, refPt = null) {
     return { x: Math.max(2, rect.left - 12), y: Math.max(2, rect.top - 12) };
 }
 
+function getBoardGridEl(boardEl) {
+    if (!boardEl) return null;
+    if (boardEl.classList?.contains?.("TheBoard-layers")) {
+        const sqLayer = boardEl.querySelector?.(".TheBoard-squares");
+        if (sqLayer) {
+            const sr = sqLayer.getBoundingClientRect?.();
+            if (sr && sr.width >= 64 && sr.height >= 64) return sqLayer;
+        }
+    }
+    return boardEl;
+}
+
 function getSqClientPt(boardEl, sq, mode = "center") {
     if (!boardEl || !sq || sq.length < 2) return null;
-    const rect = boardEl.getBoundingClientRect();
+    const gridEl = getBoardGridEl(boardEl);
+    const rect = gridEl.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
     const flipped = isBoardFlipped(boardEl);
     const sqW = rect.width / 8, sqH = rect.height / 8;
@@ -1522,6 +1535,7 @@ function tryPremoveMove(uci, oppFen) {
 Object.assign(exports, {
     dispatchCurvedMouseSteps,
     getActiveBoardEl,
+    getBoardGridEl,
     getOffBoardCancelPt,
     getSqClientPt,
     watchCgPromoChoice,

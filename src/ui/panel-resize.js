@@ -352,6 +352,7 @@ function translateLabel(key, fallback, tFn) {
 function getActivePanelProfile(panel, layoutVal, puzzleCheckFn) {
     if (panel?.dataset?.design === "new") return "new";
     if (panel?.dataset?.mode === "puzzle") return "puzzle";
+    if (panel?.dataset?.mode === "variant") return "single";
     if (panel?.dataset?.mode !== "game" && typeof puzzleCheckFn === "function" && puzzleCheckFn()) {
         return "puzzle";
     }

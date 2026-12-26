@@ -324,7 +324,12 @@ function bindMainControls(shadow) {
     if (state.ui.chkStreamer) {
         state.ui.chkStreamer.onchange = (e) => {
             saveSetting("streamerMode", e.target.checked);
-            if (state.ui.rowStreamerOpts) state.ui.rowStreamerOpts.style.display = (e.target.checked && !settings.collapsedSubpanels?.streamer) ? "flex" : "none";
+            if (e.target.checked && settings.collapsedSubpanels?.mainVisuals) {
+                saveSetting("collapsedSubpanels", { ...(settings.collapsedSubpanels || {}), mainVisuals: false });
+                shadow.querySelectorAll('[data-card="mainVisuals"]').forEach((c) => { c.dataset.collapsed = "false"; });
+                shadow.querySelectorAll('.card-fold-btn[data-cardfold="mainVisuals"]').forEach((b) => b.setAttribute("aria-expanded", "true"));
+            }
+            if (state.ui.rowStreamerOpts) state.ui.rowStreamerOpts.style.display = e.target.checked ? "flex" : "none";
             applyStreamerMode();
             applyCosmetics();
             MouseMods.applyStyle();
@@ -477,7 +482,7 @@ function bindMainControls(shadow) {
     };
     shadow.querySelectorAll("[data-cardfold-hdr]").forEach((hdr) => {
         hdr.addEventListener("click", (e) => {
-            if (e.target?.closest?.("input, select")) return;
+            if (e.target?.closest?.("input, select, label.switch-row-lbl, .switch-pill")) return;
             e.preventDefault();
             e.stopPropagation();
             toggleCardFold(hdr.dataset.cardfoldHdr);

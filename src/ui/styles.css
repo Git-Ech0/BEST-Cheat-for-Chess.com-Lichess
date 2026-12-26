@@ -2263,6 +2263,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     border-top: none !important;
     padding-top: 0 !important;
 }
+#enginePanel[data-mode="variant"][data-layout]:not(.minified) {
+    min-width: min(320px, calc(100vw - 16px));
+}
+#enginePanel[data-mode="variant"][data-layout] #heroGrid,
 #enginePanel[data-mode="variant"][data-layout] #panelGrid {
     display: flex !important;
     flex-direction: column !important;

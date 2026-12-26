@@ -3357,6 +3357,7 @@ test("Fairy variant pages restrict models to Fairy-Stockfish (ST only when non-i
       setLeak.humanMode = true;
       setLeak.scramblePremoveMode = "fullsend";
       setLeak.varHumanMode = false;
+      setLeak.autoSkill = true;
       setLeak.varScrambleMode = false;
       setLeak.varDepth = 11;
       const sentV = [];
@@ -3366,7 +3367,8 @@ test("Fairy variant pages restrict models to Fairy-Stockfish (ST only when non-i
       stLeak.engineStatus = "ready";
       stLeak._availableUciVariants = new Set(["chess", "giveaway", "atomic", "crazyhouse", "horde", "kingofthehill", "racingkings", "3check"]);
       sbAtom.reg.require("analysis/local-analyze.js").analyzeLocal("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 11);
-      assert.ok(sentV.includes("go depth 11"), `Expected isolated go depth 11, got: ${sentV.join(", ")}`);
+      assert.ok(sentV.includes("go depth 11"), `Expected isolated go depth 11 (no Auto-Skill leak), got: ${sentV.join(", ")}`);
+      assert.equal(stLeak.searchTrace?.phase, "deep", "Variant search must never enter autoskill_eval");
 
       // PV.update uses isolated varShowPVArrows (ignores standard showPVArrows=false)
       setLeak.showPVArrows = false;
@@ -3428,6 +3430,19 @@ test("Fairy variant pages restrict models to Fairy-Stockfish (ST only when non-i
       assert.ok(ghSrc.includes("_replayGradeLoopBusy") && ghSrc.includes("_replayGradGen"));
       const graderSrc = fs.readFileSync(path.join(REPO_ROOT, "src/engines/grader.js"), "utf8");
       assert.ok(graderSrc.includes("detectActiveVariant") && graderSrc.includes("rg.startFen.includes(\"[\")"));
+
+      // Single "Advanced Visuals" header (no duplicate title row), variant single-column heroGrid/panelGrid & sim-mouse/arrow isolation
+      const advVisHits = htmlAtom.match(/data-i18n="streamerMode"/g) || [];
+      assert.equal(advVisHits.length, 1, `Expected 1 Advanced Visuals label, got ${advVisHits.length}`);
+      assert.ok(stylesCss.includes('#enginePanel[data-mode="variant"][data-layout] #heroGrid'));
+      const simSrc = fs.readFileSync(path.join(REPO_ROOT, "src/visuals/sim-cursor.js"), "utf8");
+      assert.ok(simSrc.includes("getBoardGridEl") && simSrc.includes("isFairyVariantContext()"));
+      const mvExecSrc = fs.readFileSync(path.join(REPO_ROOT, "src/automation/move-executor.js"), "utf8");
+      assert.ok(mvExecSrc.includes("forceInstant") && mvExecSrc.includes("getBoardGridEl(boardEl)"));
+      const tickSrc = fs.readFileSync(path.join(REPO_ROOT, "src/main/tick-loop.js"), "utf8");
+      assert.ok(tickSrc.includes("!state._playMoveInFlight && (nowMs - cp.at) >= retryWait"));
+      const prMod = sbAtom.reg.require("ui/panel-resize.js");
+      assert.equal(prMod.getActivePanelProfile({ dataset: { mode: "variant", design: "old" } }, "double", () => false), "single");
     }
   }
 });

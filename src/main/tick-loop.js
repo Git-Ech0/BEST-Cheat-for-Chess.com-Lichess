@@ -26,7 +26,7 @@ const { getLichessPuzzleSolutionObj } = require("../puzzles/solution-reader.js")
 const { readPuzzleBattleMetrics } = require("../puzzles/puzzle-pace.js");
 const { getActiveBoardEl, deselectBoardSelection, cancelHoverMove, acceptHoverMove, isStartPosFen, isPremoveBlockingTurn, hasActivePremove, clearPendingPremove, watchCcPromoChoice, dismissStaleCcPromo } = require("../automation/hover-premove.js");
 const { cancelOppTurnPrecompute, scheduleOppTurnPrecompute } = require("../automation/precompute.js");
-const { playCgDomClickMove, playCcDomClickMove, playMove } = require("../automation/move-executor.js");
+const { playCgDomClickMove, playCcVarDomClickMove, playCcDomClickMove, playMove } = require("../automation/move-executor.js");
 const { checkAutoQueue, toggleAutoQueue } = require("../automation/auto-queue.js");
 const { finishFenTransition, getCcDomMoveInfo, checkAutoAbortLowGames, checkAutoDraw } = require("../automation/game-transitions.js");
 const { triggerStartupAnimation, applyMenuPosition } = require("../ui/theme.js");
@@ -886,41 +886,43 @@ function mainLoop() {
                 if (SimCursor._attempt && (!isSimMouseOn() || !isTurn || state.isBrowsingHistory || nowMs >= (state.moveTargetTime || 0))) {
                     SimCursor.abortAttempt();
                 }
-                if (
-                    isSimMouseOn() && !document.hidden && !state._uiDragging && !state._panelResizeActive &&
-                    isTurn && !state.isBrowsingHistory && !state.isThinking && !state._hoverState &&
-                    !SimCursor.active && !SimCursor.dragging && !SimCursor._attempt && !SimCursor._activeMark &&
-                    state.currentBestMove && state.lastSentFEN &&
-                    clean.split(" ")[0] === state.lastSentFEN.split(" ")[0]
-                ) {
-                    const remPre = (state.moveTargetTime || 0) - nowMs;
-                    const wantRepeatMark = settings.simThinkMarkings && remPre > 650 && nowMs >= (SimCursor._nextMarkAt || 0);
-                    if (settings.simThinkMarkings && !pmBusyNow && remPre > 260 && (state._markedThinkFen !== state.lastSentFEN || wantRepeatMark)) {
-                        state._markedThinkFen = state.lastSentFEN;
-                        SimCursor.drawThinkMarking(state.currentBestMove, state.lastCandidates, remPre);
-                    } else if (remPre >= 950 && !SimCursor._activeMark && SimCursor._attemptFen !== state.lastSentFEN) {
-                        SimCursor._attemptFen = state.lastSentFEN;
-                        SimCursor.startAttemptMove(state.currentBestMove, state.lastCandidates, state.currentPV, remPre, state.lastSentFEN);
-                    } else if (remPre > 260 && remPre < 1350 && !SimCursor._attempt && !SimCursor._activeMark && SimCursor._preAimedFen !== state.lastSentFEN) {
-                        SimCursor._preAimedFen = state.lastSentFEN;
-                        SimCursor.preAim(state.currentBestMove, state.lastCandidates, remPre, state.lastSentFEN);
-                    }
-                } else if (
-                    isTurn && state.isThinking && !state.isBrowsingHistory && isLiveGameActive() && isSimMouseOn() && !document.hidden &&
-                    !state._uiDragging && !state._panelResizeActive && !state._hoverState && !state._premoveState &&
-                    !SimCursor.active && !SimCursor.dragging && !SimCursor._attempt && !SimCursor._activeMark &&
-                    settings.simThinkMarkings && nowMs >= (SimCursor._nextOppMarkAt || 0)
-                ) {
-                    SimCursor.drawOppThinkMarking(clean);
-                }
-                if (
-                    !isTurn && !state.isBrowsingHistory && isLiveGameActive() && isSimMouseOn() && !document.hidden && !state._uiDragging && !state._panelResizeActive &&
-                    !state._hoverState && !pmBusyNow && !SimCursor.active && !SimCursor.dragging && !SimCursor._attempt && !SimCursor._activeMark
-                ) {
-                    if (settings.simThinkMarkings && nowMs >= (SimCursor._nextOppMarkAt || 0)) {
+                if (!isFairyVarNow) {
+                    if (
+                        isSimMouseOn() && !document.hidden && !state._uiDragging && !state._panelResizeActive &&
+                        isTurn && !state.isBrowsingHistory && !state.isThinking && !state._hoverState &&
+                        !SimCursor.active && !SimCursor.dragging && !SimCursor._attempt && !SimCursor._activeMark &&
+                        state.currentBestMove && state.lastSentFEN &&
+                        clean.split(" ")[0] === state.lastSentFEN.split(" ")[0]
+                    ) {
+                        const remPre = (state.moveTargetTime || 0) - nowMs;
+                        const wantRepeatMark = settings.simThinkMarkings && remPre > 650 && nowMs >= (SimCursor._nextMarkAt || 0);
+                        if (settings.simThinkMarkings && !pmBusyNow && remPre > 260 && (state._markedThinkFen !== state.lastSentFEN || wantRepeatMark)) {
+                            state._markedThinkFen = state.lastSentFEN;
+                            SimCursor.drawThinkMarking(state.currentBestMove, state.lastCandidates, remPre);
+                        } else if (remPre >= 950 && !SimCursor._activeMark && SimCursor._attemptFen !== state.lastSentFEN) {
+                            SimCursor._attemptFen = state.lastSentFEN;
+                            SimCursor.startAttemptMove(state.currentBestMove, state.lastCandidates, state.currentPV, remPre, state.lastSentFEN);
+                        } else if (remPre > 260 && remPre < 1350 && !SimCursor._attempt && !SimCursor._activeMark && SimCursor._preAimedFen !== state.lastSentFEN) {
+                            SimCursor._preAimedFen = state.lastSentFEN;
+                            SimCursor.preAim(state.currentBestMove, state.lastCandidates, remPre, state.lastSentFEN);
+                        }
+                    } else if (
+                        isTurn && state.isThinking && !state.isBrowsingHistory && isLiveGameActive() && isSimMouseOn() && !document.hidden &&
+                        !state._uiDragging && !state._panelResizeActive && !state._hoverState && !state._premoveState &&
+                        !SimCursor.active && !SimCursor.dragging && !SimCursor._attempt && !SimCursor._activeMark &&
+                        settings.simThinkMarkings && nowMs >= (SimCursor._nextOppMarkAt || 0)
+                    ) {
                         SimCursor.drawOppThinkMarking(clean);
-                    } else if (settings.simCuriosity && Math.random() < 0.012) {
-                        SimCursor.runCuriosityHover();
+                    }
+                    if (
+                        !isTurn && !state.isBrowsingHistory && isLiveGameActive() && isSimMouseOn() && !document.hidden && !state._uiDragging && !state._panelResizeActive &&
+                        !state._hoverState && !pmBusyNow && !SimCursor.active && !SimCursor.dragging && !SimCursor._attempt && !SimCursor._activeMark
+                    ) {
+                        if (settings.simThinkMarkings && nowMs >= (SimCursor._nextOppMarkAt || 0)) {
+                            SimCursor.drawOppThinkMarking(clean);
+                        } else if (settings.simCuriosity && Math.random() < 0.012) {
+                            SimCursor.runCuriosityHover();
+                        }
                     }
                 }
                 if (!isFairyVarNow) {
@@ -971,13 +973,16 @@ function mainLoop() {
                 if (state._ccMovePending) {
                     const cp = state._ccMovePending;
                     const boardKeyNow = clean.split(" ")[0];
+                    const retryWait = cp.isVar ? 450 : 320;
                     if (!isTurn || state.isBrowsingHistory || isPremoveBlockingTurn() || !cp.preFen || boardKeyNow !== cp.preFen.split(" ")[0]) {
                         state._ccMovePending = null;
-                    } else if ((nowMs - cp.at) >= 320) {
+                    } else if (!state._playMoveInFlight && (nowMs - cp.at) >= retryWait) {
                         state._ccMovePending = null;
                         if (PromoVisual.findContainers().length > 0) {
                             if (cp.uci.length > 4) watchCcPromoChoice(cp.uci);
                             else dismissStaleCcPromo();
+                        } else if (cp.isVar || game?._isCcVarProxy) {
+                            playCcVarDomClickMove(cp.uci, game?.getBoardEl?.() || state.board, "", true);
                         } else {
                             playCcDomClickMove(cp.uci);
                         }

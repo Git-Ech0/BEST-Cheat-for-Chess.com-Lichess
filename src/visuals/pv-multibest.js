@@ -79,6 +79,24 @@ const PV = {
 };
 
 
+function getBoardOverlayBoxCss(boardEl) {
+    if (boardEl?.classList?.contains?.("TheBoard-layers")) {
+        const sqEl = boardEl.querySelector?.(".TheBoard-squares");
+        const br = boardEl.getBoundingClientRect?.();
+        const sr = sqEl?.getBoundingClientRect?.();
+        if (br && sr && br.width > 0 && br.height > 0 && sr.width >= 64 && sr.height >= 64) {
+            const left = Math.round(sr.left - br.left);
+            const top = Math.round(sr.top - br.top);
+            const width = Math.round(sr.width);
+            const height = Math.round(sr.height);
+            if (Math.abs(left) > 1 || Math.abs(top) > 1 || Math.abs(width - br.width) > 2 || Math.abs(height - br.height) > 2) {
+                return `top:${top}px; left:${left}px; width:${width}px; height:${height}px;`;
+            }
+        }
+    }
+    return "top:0; left:0; width:100%; height:100%;";
+}
+
 function buildArrowPathD(start, elbow, endLineX, endLineY, isKnight) {
     if (!isKnight) return `M ${start.x} ${start.y} L ${endLineX} ${endLineY}`;
     const d1x = elbow.x - start.x, d1y = elbow.y - start.y;
@@ -96,14 +114,20 @@ function drawDropOverlay(move, id, color, clsName, opacity = 0.85, labelText = "
     const to = move.substring(2, 4).toLowerCase();
     const file = to.charCodeAt(0) - 97, rank = parseInt(to[1], 10) - 1;
     if (file < 0 || file > 7 || Number.isNaN(rank) || rank < 0 || rank > 7) return true;
-    const leftPct = ((isFlipped ? (7 - file) : file) * 12.5) + "%";
-    const topPct = ((isFlipped ? rank : (7 - rank)) * 12.5) + "%";
+    const col = isFlipped ? (7 - file) : file;
+    const row = isFlipped ? rank : (7 - rank);
+    const sqLayer = state.board?.classList?.contains?.("TheBoard-layers") ? state.board.querySelector?.(".TheBoard-squares") : null;
+    const br = sqLayer ? state.board.getBoundingClientRect?.() : null;
+    const sr = sqLayer ? sqLayer.getBoundingClientRect?.() : null;
+    const posCss = (br && sr && sr.width >= 64 && sr.height >= 64 && (Math.abs(sr.left - br.left) > 1 || Math.abs(sr.top - br.top) > 1 || Math.abs(sr.width - br.width) > 2 || Math.abs(sr.height - br.height) > 2))
+        ? `left:${Math.round((sr.left - br.left) + (col * sr.width) / 8)}px; top:${Math.round((sr.top - br.top) + (row * sr.height) / 8)}px; width:${Math.round(sr.width / 8)}px; height:${Math.round(sr.height / 8)}px;`
+        : `left:${col * 12.5}%; top:${row * 12.5}%; width:12.5%; height:12.5%;`;
     const box = document.createElement("div");
     box.className = `${clsName} ${id}`.trim();
     box.dataset.move = move;
     box.dataset.flip = String(isFlipped);
     if (visKey) box.dataset.visKey = visKey;
-    box.style.cssText = `position:absolute; display:flex !important; align-items:center; justify-content:center; left:${leftPct}; top:${topPct}; width:12.5%; height:12.5%; pointer-events:none !important; z-index:${zIndex}; box-sizing:border-box; border:3px solid ${color}; border-radius:6px; background:transparent; opacity:${opacity};`;
+    box.style.cssText = `position:absolute; display:flex !important; align-items:center; justify-content:center; ${posCss} pointer-events:none !important; z-index:${zIndex}; box-sizing:border-box; border:3px solid ${color}; border-radius:6px; background:transparent; opacity:${opacity};`;
     const badge = document.createElement("div");
     badge.textContent = labelText || `${move[0].toUpperCase()}@`;
     badge.style.cssText = `padding:2px 5px; border-radius:6px; background:${color}; color:#0d1117; font-weight:900; font-size:11px; line-height:1; border:1.5px solid #fff; box-shadow:0 1px 4px rgba(0,0,0,0.65); font-family:ui-monospace,SFMono-Regular,Menlo,monospace;`;
@@ -150,7 +174,7 @@ function drawPVArrow(move, id, color, index) {
     svg.setAttribute("class", `board-pv-arrow pv-arrow ${id}`);
     svg.dataset.move = move;
     svg.dataset.flip = String(isFlipped);
-    svg.style.cssText = "position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:900; filter:drop-shadow(0 0.5px 1.2px rgba(0,0,0,0.7));";
+    svg.style.cssText = `position:absolute; ${getBoardOverlayBoxCss(state.board)} pointer-events:none; z-index:900; filter:drop-shadow(0 0.5px 1.2px rgba(0,0,0,0.7));`;
     svg.setAttribute("viewBox", "0 0 100 100");
     const grp = document.createElementNS(ns, "g");
     grp.setAttribute("opacity", stepOp);
@@ -191,16 +215,23 @@ function drawOutline(move, id, visKey = "") {
     const op = settings.arrowOpacity ?? 0.85;
     const wPx = Math.min(6, Math.max(1, parseFloat(settings.outlineWidth) || 2));
     const sqs = move.includes("@") ? [move.slice(2, 4)] : [move.slice(0, 2), move.slice(2, 4)];
+    const sqLayer = state.board?.classList?.contains?.("TheBoard-layers") ? state.board.querySelector?.(".TheBoard-squares") : null;
+    const br = sqLayer ? state.board.getBoundingClientRect?.() : null;
+    const sr = sqLayer ? sqLayer.getBoundingClientRect?.() : null;
+    const hasCustomBox = Boolean(br && sr && sr.width >= 64 && sr.height >= 64 && (Math.abs(sr.left - br.left) > 1 || Math.abs(sr.top - br.top) > 1 || Math.abs(sr.width - br.width) > 2 || Math.abs(sr.height - br.height) > 2));
     for (const sq of sqs) {
         const file = sq.charCodeAt(0) - 97, rank = parseInt(sq[1], 10) - 1;
-        const leftPct = ((isFlipped ? (7 - file) : file) * 12.5) + "%";
-        const topPct = ((isFlipped ? rank : (7 - rank)) * 12.5) + "%";
+        const col = isFlipped ? (7 - file) : file;
+        const row = isFlipped ? rank : (7 - rank);
+        const posCss = hasCustomBox
+            ? `left:${Math.round((sr.left - br.left) + (col * sr.width) / 8)}px; top:${Math.round((sr.top - br.top) + (row * sr.height) / 8)}px; width:${Math.round(sr.width / 8)}px; height:${Math.round(sr.height / 8)}px;`
+            : `left:${col * 12.5}%; top:${row * 12.5}%; width:12.5%; height:12.5%;`;
         const box = document.createElement("div");
         box.className = `board-highlight ${id}`;
         box.dataset.sq = sq;
         box.dataset.flip = String(isFlipped);
         box.dataset.visKey = visKey || `${isFlipped}|outline|${color}|${wPx}|${op}`;
-        box.style.cssText = `position:absolute; display:block !important; left:${leftPct}; top:${topPct}; width:12.5%; height:12.5%; transform:none !important; pointer-events:none !important; z-index:200; box-sizing:border-box; border:${wPx}px solid ${color}; border-radius:2px; background:transparent; opacity:${op}; box-shadow:none;`;
+        box.style.cssText = `position:absolute; display:block !important; ${posCss} transform:none !important; pointer-events:none !important; z-index:200; box-sizing:border-box; border:${wPx}px solid ${color}; border-radius:2px; background:transparent; opacity:${op}; box-shadow:none;`;
         state.board.appendChild(box);
     }
 }
@@ -241,7 +272,7 @@ function drawArrow(move, id, visKey = "") {
     svg.setAttribute("class", `board-highlight ${id}`);
     svg.dataset.flip = String(isFlipped);
     svg.dataset.visKey = visKey || `${isFlipped}|arrow|${color}|${settings.outlineWidth || 2}|${opacity}`;
-    svg.style.cssText = "position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:200; opacity:1; filter:drop-shadow(0 0.7px 1.6px rgba(0,0,0,0.75));";
+    svg.style.cssText = `position:absolute; ${getBoardOverlayBoxCss(state.board)} pointer-events:none; z-index:200; opacity:1; filter:drop-shadow(0 0.7px 1.6px rgba(0,0,0,0.75));`;
     svg.setAttribute("viewBox", "0 0 100 100");
     const grp = document.createElementNS(ns, "g");
     grp.setAttribute("opacity", opacity);
@@ -1232,6 +1263,7 @@ const MultiBest = {
 
 Object.assign(exports, {
     PV,
+    getBoardOverlayBoxCss,
     buildArrowPathD,
     drawPVArrow,
     drawOutline,

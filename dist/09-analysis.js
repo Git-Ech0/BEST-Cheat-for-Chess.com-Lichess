@@ -5211,12 +5211,12 @@
                 if (m.hasSkillLevel) cmds.push("setoption name Skill Level value 20");
                 if (m.hasMinThink && settings.localMinThinkTime > 20) cmds.push("setoption name Minimum Thinking Time value 20");
                 if (m.hasSlowMover && settings.localSlowMover !== 100) cmds.push("setoption name Slow Mover value 100");
-            } else if (state._pzForcedFullStrength || state._scrForcedFast || (!useHuman && !settings.autoSkill && state._humanForcedFullStrength)) {
+            } else if (state._pzForcedFullStrength || state._scrForcedFast || (!isVarMode && !useHuman && !settings.autoSkill && state._humanForcedFullStrength)) {
                 if (!isScramble) {
-                    const restoreStrength = Boolean(!useHuman && !settings.autoSkill && (state._pzForcedFullStrength || state._humanForcedFullStrength));
+                    const restoreStrength = Boolean(!isVarMode && !useHuman && !settings.autoSkill && (state._pzForcedFullStrength || state._humanForcedFullStrength));
                     state._pzForcedFullStrength = false;
                     state._scrForcedFast = false;
-                    if (!useHuman && !settings.autoSkill) state._humanForcedFullStrength = false;
+                    if (!isVarMode && !useHuman && !settings.autoSkill) state._humanForcedFullStrength = false;
                     if (restoreStrength) {
                         if (m.hasNNUE) {
                             cmds.push(`setoption name UCI_LimitStrength value ${settings.localLimitStrength}`);
@@ -5241,7 +5241,7 @@
                 if (m.hasSkillLevel) cmds.push("setoption name Skill Level value 20");
             }
             let goFinalCmd = goDeepCmd;
-            if (!isPz && settings.autoSkill && !useHuman && !isScramble) {
+            if (!isPz && !isVarMode && settings.autoSkill && !useHuman && !isScramble) {
                 state._humanForcedFullStrength = true;
                 if (!state.gradeSnapshots?.[fen] && (m.hasNNUE || m.hasSkillLevel)) {
                     state.searchTrace.phase = "autoskill_eval";
@@ -6189,7 +6189,7 @@
                 }
             }
             if (msg.startsWith("bestmove")) {
-                if (state.searchTrace && state.searchTrace.phase === "autoskill_eval") {
+                if (state.searchTrace && state.searchTrace.phase === "autoskill_eval" && !isFairyVariantContext(getActiveGame())) {
                     const tr = state.searchTrace;
                     if ((tr.fen && tr.fen !== state.lastSentFEN) || (tr.gen && tr.gen !== state._pzSearchGen)) {
                         state.isLocalSearching = false;

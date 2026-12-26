@@ -1,6 +1,6 @@
 const { RT } = require("../core/runtime.js");
 const { state, settings } = require("../core/state.js");
-const { _pageWin, isCgSite, isPuzzlePage, isSimMouseOn, isSilentOn, getActiveGame, isBoardFlipped } = require("../core/config.js");
+const { _pageWin, isCgSite, isPuzzlePage, isSimMouseOn, isSilentOn, getActiveGame, isBoardFlipped, isFairyVariantContext } = require("../core/config.js");
 const { fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { readRawClocks } = require("../analysis/clocks.js");
@@ -11,6 +11,7 @@ const { isActiveGameInProgress } = require("./visual-manager.js");
 const isUserTurn = (...args) => require("../analysis/dispatch.js").isUserTurn(...args);
 const dispatchCurvedMouseSteps = (...args) => require("../automation/hover-premove.js").dispatchCurvedMouseSteps(...args);
 const getActiveBoardEl = (...args) => require("../automation/hover-premove.js").getActiveBoardEl(...args);
+const getBoardGridEl = (...args) => require("../automation/hover-premove.js").getBoardGridEl(...args);
 const getOffBoardCancelPt = (...args) => require("../automation/hover-premove.js").getOffBoardCancelPt(...args);
 const dispatchBoardHoverPress = (...args) => require("../automation/hover-premove.js").dispatchBoardHoverPress(...args);
 const dispatchBoardHoverMove = (...args) => require("../automation/hover-premove.js").dispatchBoardHoverMove(...args);
@@ -310,7 +311,7 @@ const SimCursor = {
     sqToClientPt: (sq, spread = 0.52, fromPt = null, fast = false, maxFrac = 0.30) => {
         const boardEl = getActiveBoardEl();
         if (!boardEl || !sq || sq.length < 2) return null;
-        const rect = boardEl.getBoundingClientRect();
+        const rect = getBoardGridEl(boardEl).getBoundingClientRect();
         if (!rect.width || !rect.height) return null;
         const flipped = isBoardFlipped(boardEl);
         const f = sq.charCodeAt(0) - 97, r = parseInt(sq[1], 10) - 1;
@@ -449,7 +450,7 @@ const SimCursor = {
     },
 
     emitGentleBoardMove: (x, y) => {
-        if (state._uiDragging || state._panelResizeActive || !isSimMouseOn()) return;
+        if (state._uiDragging || state._panelResizeActive || !isSimMouseOn() || isFairyVariantContext()) return;
         const now = performance.now();
         const perf = SimCursor.getPerfProfile();
         const minGap = perf.tier === "low" ? 55 : (perf.tier === "high" ? 26 : 36);
@@ -525,7 +526,7 @@ const SimCursor = {
 
     preAim: (bestMove, candidates, remMs, fen) => {
         SimCursor.cancelIdle();
-        if (state._panelResizeActive || !isSimMouseOn() || isPuzzlePage() || document.hidden || SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState) return;
+        if (state._panelResizeActive || !isSimMouseOn() || isPuzzlePage() || isFairyVariantContext() || document.hidden || SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState) return;
         const boardEl = getActiveBoardEl();
         if (!boardEl) return;
         const rect = boardEl.getBoundingClientRect();
@@ -627,6 +628,7 @@ const SimCursor = {
         state._simThinkingMarked = false;
         SimCursor._drawnMarksFen = "";
         SimCursor._drawnMarksCount = 0;
+        if (isFairyVariantContext()) return;
         const b = boardEl || getActiveBoardEl();
         if (!b) return;
         if (!isCgSite()) {
@@ -1446,7 +1448,7 @@ const SimCursor = {
     },
 
     drawThinkMarking: (bestMove, candidates, remMs = 1500) => {
-        if (state._panelResizeActive || !settings.simThinkMarkings || !isSimMouseOn() || isPuzzlePage() || document.hidden) return;
+        if (state._panelResizeActive || !settings.simThinkMarkings || !isSimMouseOn() || isPuzzlePage() || isFairyVariantContext() || document.hidden) return;
         if (SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState) return;
         const cp = SimCursor._getLiveClockProfile();
         if (cp.myMs <= 6000 || cp.maxPlanMarks <= 0 || remMs < (cp.isBullet ? 450 : 260)) return;
@@ -1472,7 +1474,7 @@ const SimCursor = {
     },
 
     drawOppThinkMarking: (cleanFen) => {
-        if (state._panelResizeActive || !settings.simThinkMarkings || !isSimMouseOn() || isPuzzlePage() || document.hidden) return;
+        if (state._panelResizeActive || !settings.simThinkMarkings || !isSimMouseOn() || isPuzzlePage() || isFairyVariantContext() || document.hidden) return;
         if (SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState) return;
         const cp = SimCursor._getLiveClockProfile();
         if (cp.myMs <= 6000 || cp.skipOppMarks || cp.maxPlanMarks <= 0) return;
@@ -1561,7 +1563,7 @@ const SimCursor = {
 
     startAttemptMove: (bestMove, candidates, pvArr, remMs, fen) => {
         SimCursor.cancelIdle();
-        if (state._panelResizeActive || !isSimMouseOn() || isPuzzlePage() || document.hidden || SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState) return;
+        if (state._panelResizeActive || !isSimMouseOn() || isPuzzlePage() || isFairyVariantContext() || document.hidden || SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || state._hoverState) return;
         const tr = state.searchTrace || {};
         if (tr.isScramble || remMs < 950) return;
         const boardEl = getActiveBoardEl();
@@ -1817,7 +1819,7 @@ const SimCursor = {
         const now = performance.now();
         let rect = SimCursor._hoverRectCache;
         if (!rect || SimCursor._hoverRectEl !== boardEl || (now - SimCursor._hoverRectAt) > 120) {
-            rect = boardEl.getBoundingClientRect?.();
+            rect = getBoardGridEl(boardEl).getBoundingClientRect?.();
             SimCursor._hoverRectCache = rect || null;
             SimCursor._hoverRectEl = boardEl;
             SimCursor._hoverRectAt = now;

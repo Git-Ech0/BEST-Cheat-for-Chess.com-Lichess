@@ -8,42 +8,60 @@ const { Visuals } = require("../visuals/visual-manager.js");
 const { SimCursor } = require("../visuals/sim-cursor.js");
 const { PromoVisual } = require("../visuals/grade-promo-visuals.js");
 const { getScrambleConfig, isUserTurn } = require("../analysis/dispatch.js");
-const { dispatchCurvedMouseSteps, watchCgPromoChoice, watchCcPromoChoice, dismissStaleCcPromo, deselectBoardSelection, cancelHoverMove, completeHoverDrop, isStartPosFen, isPremoveBlockingTurn, hasActivePremove, clearPendingPremove, getActiveBoardEl, dispatchBoardHoverPress, dispatchBoardHoverMove, dispatchBoardHoverRelease, getSqClientPt } = require("./hover-premove.js");
+const { dispatchCurvedMouseSteps, watchCgPromoChoice, watchCcPromoChoice, dismissStaleCcPromo, deselectBoardSelection, cancelHoverMove, completeHoverDrop, isStartPosFen, isPremoveBlockingTurn, hasActivePremove, clearPendingPremove, getActiveBoardEl, getBoardGridEl, dispatchBoardHoverPress, dispatchBoardHoverMove, dispatchBoardHoverRelease, getSqClientPt } = require("./hover-premove.js");
 const cancelOppTurnPrecompute = (...args) => require("./precompute.js").cancelOppTurnPrecompute(...args);
 
-function playCcVarDomClickMove(uci, boardElOverride = null) {
+function playCcVarDomClickMove(uci, boardElOverride = null, preFen = "", forceInstant = false) {
     const boardEl = boardElOverride || getActiveBoardEl();
     if (!boardEl || !uci || uci.length < 4) return false;
+    SimCursor.abortMarkings();
+    SimCursor.abortAttempt();
+    SimCursor.cancelCoast();
+    SimCursor.cancelIdle();
     const isDrop = /^[pnbrq]@[a-h][1-8]$/i.test(uci);
-    const toSq = isDrop ? uci.slice(2, 4).toLowerCase() : uci.slice(2, 4).toLowerCase();
+    const toSq = uci.slice(2, 4).toLowerCase();
     const toPt = getSqClientPt(boardEl, toSq, "center");
     if (!toPt) return false;
-    const clickAt = (target, pt) => {
-        if (!target || !pt) return;
-        RT.syntheticActive = true;
-        try {
-            const init0 = { ...SimCursor.makeMouseInit(pt.x, pt.y, 0, true), button: 0, buttons: 0 };
-            const init1 = { ...init0, buttons: 1 };
-            const pd = SimCursor.createPointerEvent("pointerdown", { ...init1, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 });
-            if (pd) target.dispatchEvent(pd);
-            const md = SimCursor.createMouseEvent("mousedown", init1);
-            if (md) target.dispatchEvent(md);
-            const pu = SimCursor.createPointerEvent("pointerup", { ...init0, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
-            if (pu) target.dispatchEvent(pu);
-            const mu = SimCursor.createMouseEvent("mouseup", init0);
-            if (mu) target.dispatchEvent(mu);
-            const ck = SimCursor.createMouseEvent("click", init0);
-            if (ck) target.dispatchEvent(ck);
-        } catch (_) {} finally {
-            RT.syntheticActive = false;
-        }
-    };
+    const isOwnOverlay = (el) => Boolean(el && (el === state._shadowMount || el === state._simCursorMount || el.closest?.(".board-highlight, .board-pv-arrow, .board-multibest-el, .sf-overlay, .cg-bot-native")));
     const hitSqTarget = (pt) => {
         try {
             const el = document.elementFromPoint?.(pt.x, pt.y);
-            if (el && (el === boardEl || boardEl.contains?.(el))) return el;
+            if (el && !isOwnOverlay(el) && (el === boardEl || boardEl.contains?.(el))) return el;
         } catch (_) {}
-        return boardEl.querySelector?.(".TheBoard-squares") || boardEl;
+        return getBoardGridEl(boardEl) || boardEl;
+    };
+    const clickAt = (target, pt, holdMs = 0, afterUp = null) => {
+        if (!target || !pt) { if (afterUp) afterUp(); return; }
+        const init0 = { ...SimCursor.makeMouseInit(pt.x, pt.y, 0, true), button: 0, buttons: 0 };
+        const init1 = { ...init0, buttons: 1 };
+        const fireDown = () => {
+            RT.syntheticActive = true;
+            try {
+                const pd = SimCursor.createPointerEvent("pointerdown", { ...init1, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 });
+                if (pd) target.dispatchEvent(pd);
+                const md = SimCursor.createMouseEvent("mousedown", init1);
+                if (md) target.dispatchEvent(md);
+            } catch (_) {} finally {
+                RT.syntheticActive = false;
+            }
+        };
+        const fireUp = () => {
+            RT.syntheticActive = true;
+            try {
+                const pu = SimCursor.createPointerEvent("pointerup", { ...init0, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
+                if (pu) target.dispatchEvent(pu);
+                const mu = SimCursor.createMouseEvent("mouseup", init0);
+                if (mu) target.dispatchEvent(mu);
+                const ck = SimCursor.createMouseEvent("click", init0);
+                if (ck) target.dispatchEvent(ck);
+            } catch (_) {} finally {
+                RT.syntheticActive = false;
+            }
+            if (afterUp) afterUp();
+        };
+        fireDown();
+        if (holdMs > 0) setTimeout(fireUp, holdMs);
+        else fireUp();
     };
     let srcTarget = null;
     let srcPt = null;
@@ -60,49 +78,71 @@ function playCcVarDomClickMove(uci, boardElOverride = null) {
         if (!srcPt) return false;
         srcTarget = hitSqTarget(srcPt);
     }
-    const useCurvedVar = Boolean(isSimMouseOn() && !isMobileDevice() && !document.hidden);
+    const useCurvedVar = Boolean(!forceInstant && isSimMouseOn() && !isMobileDevice() && !document.hidden);
     if (useCurvedVar) {
+        const gridRect = getBoardGridEl(boardEl)?.getBoundingClientRect?.();
         const curStart = SimCursor.getLivePt(boardEl);
-        const sqW = Math.max(24, (boardEl.getBoundingClientRect?.().width || 440) / 8);
+        const sqW = Math.max(24, (gridRect?.width || 440) / 8);
         const preDist = Math.hypot(srcPt.x - curStart.x, srcPt.y - curStart.y);
-        const dragDist = Math.hypot(toPt.x - srcPt.x, toPt.y - srcPt.y);
-        const preMs = Math.max(120, preDist / 1.25, 95 + 58 * Math.log2(1 + preDist / sqW));
-        const dragMs = Math.max(140, dragDist / 1.15, 105 + 62 * Math.log2(1 + dragDist / sqW));
+        const moveDist = Math.hypot(toPt.x - srcPt.x, toPt.y - srcPt.y);
+        const preMs = Math.max(105, preDist / 1.35, 85 + 52 * Math.log2(1 + preDist / sqW));
+        const moveMs = Math.max(120, moveDist / 1.25, 95 + 56 * Math.log2(1 + moveDist / sqW));
         const myFlight = performance.now();
         state._playMoveInFlight = myFlight;
-        const clearFlight = () => { if (state._playMoveInFlight === myFlight) state._playMoveInFlight = 0; SimCursor.setDragging(false); SimCursor.active = false; };
+        state._ccMovePending = null;
+        const clearFlight = () => {
+            if (state._playMoveInFlight === myFlight) state._playMoveInFlight = 0;
+            SimCursor.setDragging(false);
+            SimCursor.active = false;
+        };
+        const emitVarHover = (x, y) => {
+            SimCursor.move(x, y, true);
+        };
+        // Variant boards use clean click-source -> glide -> click-dest (no stuck drag state or broken pointer capture).
+        SimCursor.setDragging(false);
         dispatchCurvedMouseSteps(curStart, srcPt, preMs,
-            (x, y) => SimCursor.move(x, y, false),
+            emitVarHover,
             () => {
-                if (!boardEl.isConnected || !isSimMouseOn()) { clearFlight(); return; }
-                clickAt(srcTarget, srcPt);
-                SimCursor.setDragging(true);
-                setTimeout(() => {
-                    if (!boardEl.isConnected || !isSimMouseOn()) { clearFlight(); return; }
-                    dispatchCurvedMouseSteps(srcPt, toPt, dragMs,
-                        (x, y) => SimCursor.move(x, y, true),
-                        () => {
-                            if (boardEl.isConnected) clickAt(hitSqTarget(toPt), toPt);
-                            if (!isDrop && uci.length > 4) watchCcPromoChoice(uci);
-                            SimCursor.coastFrom(toPt, toPt.x - srcPt.x, toPt.y - srcPt.y);
-                            clearFlight();
-                        },
-                        clearFlight,
-                        { kind: "drag" }
-                    );
-                }, 32);
+                if (!boardEl.isConnected || !isSimMouseOn() || !isUserTurn(getActiveGame())) { clearFlight(); return; }
+                const liveSrc = isDrop ? srcTarget : hitSqTarget(srcPt);
+                clickAt(liveSrc, srcPt, 34, () => {
+                    if (!boardEl.isConnected || !isSimMouseOn() || !isUserTurn(getActiveGame())) { clearFlight(); return; }
+                    setTimeout(() => {
+                        if (!boardEl.isConnected || !isSimMouseOn() || !isUserTurn(getActiveGame())) { clearFlight(); return; }
+                        dispatchCurvedMouseSteps(srcPt, toPt, moveMs,
+                            emitVarHover,
+                            () => {
+                                if (!boardEl.isConnected || !isUserTurn(getActiveGame())) { clearFlight(); return; }
+                                setTimeout(() => {
+                                    if (!boardEl.isConnected) { clearFlight(); return; }
+                                    clickAt(hitSqTarget(toPt), toPt, 32, () => {
+                                        if (!isDrop && uci.length > 4) watchCcPromoChoice(uci);
+                                        if (preFen) state._ccMovePending = { uci, preFen, at: performance.now(), isVar: true };
+                                        SimCursor.coastFrom(toPt, toPt.x - srcPt.x, toPt.y - srcPt.y);
+                                        clearFlight();
+                                    });
+                                }, 24);
+                            },
+                            clearFlight,
+                            { kind: "move" }
+                        );
+                    }, 36);
+                });
             },
             clearFlight,
             { kind: "move" }
         );
         return true;
     }
-    clickAt(srcTarget, srcPt);
-    setTimeout(() => {
-        if (isCgSite() || !boardEl.isConnected) return;
-        clickAt(hitSqTarget(toPt), toPt);
-        if (!isDrop && uci.length > 4) watchCcPromoChoice(uci);
-    }, 28);
+    clickAt(srcTarget, srcPt, 0, () => {
+        setTimeout(() => {
+            if (isCgSite() || !boardEl.isConnected) return;
+            clickAt(hitSqTarget(toPt), toPt, 0, () => {
+                if (!isDrop && uci.length > 4) watchCcPromoChoice(uci);
+                if (!forceInstant && preFen) state._ccMovePending = { uci, preFen, at: performance.now(), isVar: true };
+            });
+        }, 32);
+    });
     return true;
 }
 
@@ -587,9 +627,8 @@ function playMove(move, isManual = false) {
         Visuals.onMovePlayed();
         state.currentBestMove = null;
         state.pendingManualMove = false;
-        const ok = playCcVarDomClickMove(move, game.getBoardEl?.() || state.board);
+        const ok = playCcVarDomClickMove(move, game.getBoardEl?.() || state.board, preFen, false);
         if (!ok) state.lastSanitizedBoardFEN = "";
-        else if (preFen) state._ccMovePending = { uci: move, preFen, at: performance.now() };
         return;
     }
     if (typeof game.getLegalMoves === "function") {

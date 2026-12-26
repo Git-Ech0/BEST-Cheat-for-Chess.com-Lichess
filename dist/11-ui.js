@@ -2276,6 +2276,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     border-top: none !important;
     padding-top: 0 !important;
 }
+#enginePanel[data-mode="variant"][data-layout]:not(.minified) {
+    min-width: min(320px, calc(100vw - 16px));
+}
+#enginePanel[data-mode="variant"][data-layout] #heroGrid,
 #enginePanel[data-mode="variant"][data-layout] #panelGrid {
     display: flex !important;
     flex-direction: column !important;
@@ -3674,16 +3678,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 </div>
 
                 <div class="sect" id="sectSharedVisuals" data-card="mainVisuals" data-collapsed="${folded("mainVisuals") ? "true" : "false"}">
-                    <div class="sect-title is-collapsible" data-cardfold-hdr="mainVisuals"><span style="display:inline-flex; align-items:center; gap:5px;">${cardFoldBtn("mainVisuals")}<span data-i18n="streamerMode">Advanced Visuals</span></span></div>
-                    <div class="switch-row switch-row-foldable" id="chkStreamerRow" data-i18n-title="streamer">
-                        ${foldBtn("streamer", settings.streamerMode)}
-                        <label class="switch-row-lbl" for="chkStreamer">
-                            <span data-i18n="streamerMode">Advanced Visuals</span>
+                    <div class="sect-title sect-title-row is-collapsible" data-cardfold-hdr="mainVisuals" data-i18n-title="streamer">
+                        <span style="display:inline-flex; align-items:center; gap:5px; min-width:0;">${cardFoldBtn("mainVisuals")}<span data-i18n="streamerMode">Advanced Visuals</span></span>
+                        <label class="switch-row-lbl" for="chkStreamer" id="chkStreamerRow" style="flex:0 0 auto; width:auto; margin:0;">
                             <input type="checkbox" id="chkStreamer" ${settings.streamerMode ? "checked" : ""}>
                             <span class="switch-pill"></span>
                         </label>
                     </div>
-                    <div id="rowStreamerOpts" style="display:${(settings.streamerMode && !folded("streamer")) ? "flex" : "none"}; flex-direction:column; gap:5px; padding:7px 9px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                    <div id="rowStreamerOpts" style="display:${settings.streamerMode ? "flex" : "none"}; flex-direction:column; gap:5px; padding:7px 9px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
                         <div class="row game-only-ctrl" id="rowStreamerStyle" data-i18n-title="streamerStyle">
                             <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="streamerStyle">Privacy Style</label>
                             <select id="selStreamerStyle" style="width:128px; font-size:11.5px;">
@@ -6295,6 +6297,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         function getActivePanelProfile(panel, layoutVal, puzzleCheckFn) {
             if (panel?.dataset?.design === "new") return "new";
             if (panel?.dataset?.mode === "puzzle") return "puzzle";
+            if (panel?.dataset?.mode === "variant") return "single";
             if (panel?.dataset?.mode !== "game" && typeof puzzleCheckFn === "function" && puzzleCheckFn()) {
                 return "puzzle";
             }
@@ -10463,7 +10466,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (state.ui.chkStreamer) {
                 state.ui.chkStreamer.onchange = (e) => {
                     saveSetting("streamerMode", e.target.checked);
-                    if (state.ui.rowStreamerOpts) state.ui.rowStreamerOpts.style.display = (e.target.checked && !settings.collapsedSubpanels?.streamer) ? "flex" : "none";
+                    if (e.target.checked && settings.collapsedSubpanels?.mainVisuals) {
+                        saveSetting("collapsedSubpanels", { ...(settings.collapsedSubpanels || {}), mainVisuals: false });
+                        shadow.querySelectorAll('[data-card="mainVisuals"]').forEach((c) => { c.dataset.collapsed = "false"; });
+                        shadow.querySelectorAll('.card-fold-btn[data-cardfold="mainVisuals"]').forEach((b) => b.setAttribute("aria-expanded", "true"));
+                    }
+                    if (state.ui.rowStreamerOpts) state.ui.rowStreamerOpts.style.display = e.target.checked ? "flex" : "none";
                     applyStreamerMode();
                     applyCosmetics();
                     MouseMods.applyStyle();
@@ -10616,7 +10624,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             };
             shadow.querySelectorAll("[data-cardfold-hdr]").forEach((hdr) => {
                 hdr.addEventListener("click", (e) => {
-                    if (e.target?.closest?.("input, select")) return;
+                    if (e.target?.closest?.("input, select, label.switch-row-lbl, .switch-pill")) return;
                     e.preventDefault();
                     e.stopPropagation();
                     toggleCardFold(hdr.dataset.cardfoldHdr);
@@ -12172,7 +12180,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 const k = btn.dataset?.cardfold;
                 if (k) btn.setAttribute("aria-expanded", isFolded(k) ? "false" : "true");
             });
-            if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none";
+            if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = settings.streamerMode ? "flex" : "none";
             if (g("rowHumanPreset")) g("rowHumanPreset").style.display = (settings.humanMode && !isFolded("human")) ? "flex" : "none";
             if (g("rowHumanTimeScale")) g("rowHumanTimeScale").style.display = (settings.humanMode && !isFolded("human")) ? "flex" : "none";
             if (g("rowScrambleOpts")) g("rowScrambleOpts").style.display = (settings.scrambleMode && !isFolded("scramble")) ? "flex" : "none";
@@ -12455,7 +12463,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 }
             }
             if (!state.ui.panel.classList.contains("minified") && !state._panelResizeActive && !state.ui.panel.classList.contains("sf-startup-anim") && !state.ui.panel.classList.contains("sf-panel-expand")) {
-                const wantMin = getPanelMinWidth(isPz ? "puzzle" : (settings.panelLayout || "double")) + "px";
+                const wantMin = getPanelMinWidth(isPz ? "puzzle" : (isFairyVar ? "single" : (settings.panelLayout || "double"))) + "px";
                 if (state.ui.panel.style.minWidth !== wantMin) state.ui.panel.style.minWidth = wantMin;
             }
             const setDisp = (el, v) => { if (el && el.style.display !== v) el.style.display = v; };
@@ -12632,8 +12640,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setDisp(state.ui.rowGradeDisplay, settings.moveGrading ? "flex" : "none");
                 setDisp(state.ui.rowGradeEngine, settings.moveGrading ? "flex" : "none");
                 setDisp(state.ui.rowGradeVariants, settings.moveGrading ? "flex" : "none");
-                syncFoldBtn("streamer", Boolean(settings.streamerMode));
-                setDisp(state.ui.rowStreamerOpts, (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none");
+                setDisp(state.ui.rowStreamerOpts, settings.streamerMode ? "flex" : "none");
                 setDisp(state.ui.rowStreamerStyle, "flex");
                 syncFoldBtn("moveAudio", Boolean(settings.moveAudio));
                 setDisp(state.ui.rowMoveAudioOpts, (settings.moveAudio && !isFolded("moveAudio")) ? "flex" : "none");
@@ -12694,8 +12701,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setDis(state.ui.inpPzQueueMax, hQueuePz);
                 setDisp(state.ui.lblPzQueueHumanStatus, (mpPz && settings.autoQueue && hQueuePz) ? "block" : "none");
                 setDisp(state.ui.rowPzMoveKeybind, settings.pzAutoMove ? "none" : "flex");
-                syncFoldBtn("streamer", Boolean(settings.streamerMode));
-                setDisp(state.ui.rowStreamerOpts, (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none");
+                setDisp(state.ui.rowStreamerOpts, settings.streamerMode ? "flex" : "none");
                 setDisp(state.ui.rowStreamerStyle, "none");
                 syncFoldBtn("moveAudio", Boolean(settings.moveAudio));
                 setDisp(state.ui.rowMoveAudioOpts, (settings.moveAudio && !isFolded("moveAudio")) ? "flex" : "none");

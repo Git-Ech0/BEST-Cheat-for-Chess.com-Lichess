@@ -113,7 +113,7 @@ function syncAllUI() {
         const k = btn.dataset?.cardfold;
         if (k) btn.setAttribute("aria-expanded", isFolded(k) ? "false" : "true");
     });
-    if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none";
+    if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = settings.streamerMode ? "flex" : "none";
     if (g("rowHumanPreset")) g("rowHumanPreset").style.display = (settings.humanMode && !isFolded("human")) ? "flex" : "none";
     if (g("rowHumanTimeScale")) g("rowHumanTimeScale").style.display = (settings.humanMode && !isFolded("human")) ? "flex" : "none";
     if (g("rowScrambleOpts")) g("rowScrambleOpts").style.display = (settings.scrambleMode && !isFolded("scramble")) ? "flex" : "none";
@@ -396,7 +396,7 @@ function updateUI() {
         }
     }
     if (!state.ui.panel.classList.contains("minified") && !state._panelResizeActive && !state.ui.panel.classList.contains("sf-startup-anim") && !state.ui.panel.classList.contains("sf-panel-expand")) {
-        const wantMin = getPanelMinWidth(isPz ? "puzzle" : (settings.panelLayout || "double")) + "px";
+        const wantMin = getPanelMinWidth(isPz ? "puzzle" : (isFairyVar ? "single" : (settings.panelLayout || "double"))) + "px";
         if (state.ui.panel.style.minWidth !== wantMin) state.ui.panel.style.minWidth = wantMin;
     }
     const setDisp = (el, v) => { if (el && el.style.display !== v) el.style.display = v; };
@@ -573,8 +573,7 @@ function updateUI() {
         setDisp(state.ui.rowGradeDisplay, settings.moveGrading ? "flex" : "none");
         setDisp(state.ui.rowGradeEngine, settings.moveGrading ? "flex" : "none");
         setDisp(state.ui.rowGradeVariants, settings.moveGrading ? "flex" : "none");
-        syncFoldBtn("streamer", Boolean(settings.streamerMode));
-        setDisp(state.ui.rowStreamerOpts, (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none");
+        setDisp(state.ui.rowStreamerOpts, settings.streamerMode ? "flex" : "none");
         setDisp(state.ui.rowStreamerStyle, "flex");
         syncFoldBtn("moveAudio", Boolean(settings.moveAudio));
         setDisp(state.ui.rowMoveAudioOpts, (settings.moveAudio && !isFolded("moveAudio")) ? "flex" : "none");
@@ -635,8 +634,7 @@ function updateUI() {
         setDis(state.ui.inpPzQueueMax, hQueuePz);
         setDisp(state.ui.lblPzQueueHumanStatus, (mpPz && settings.autoQueue && hQueuePz) ? "block" : "none");
         setDisp(state.ui.rowPzMoveKeybind, settings.pzAutoMove ? "none" : "flex");
-        syncFoldBtn("streamer", Boolean(settings.streamerMode));
-        setDisp(state.ui.rowStreamerOpts, (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none");
+        setDisp(state.ui.rowStreamerOpts, settings.streamerMode ? "flex" : "none");
         setDisp(state.ui.rowStreamerStyle, "none");
         syncFoldBtn("moveAudio", Boolean(settings.moveAudio));
         setDisp(state.ui.rowMoveAudioOpts, (settings.moveAudio && !isFolded("moveAudio")) ? "flex" : "none");
