@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.3.1 — 01-core.js
+// BEST Cheat for Chess.com & Lichess v19.4.0 — 01-core.js
 // Core Runtime, Engine Registry, State, Settings & Storage
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -780,9 +780,17 @@
             varAutoRun: true,
             varAutoMove: false,
             varAutoHover: true,
+            varDepth: 16,
             varMinDelay: 0,
             varMaxDelay: 0,
             varMoveKeybind: "None",
+            varHumanMode: false,
+            varHumanPreset: "master",
+            varHumanTimeScale: 1.0,
+            varScrambleMode: false,
+            varScrambleThresholdSec: 13,
+            varScrambleMinDelay: 0.2,
+            varScrambleMaxDelay: 0.7,
             varShowEvalBar: true,
             varShowPVArrows: false,
             varModelId: "fairy_st",
@@ -1116,11 +1124,16 @@
                 if (/^\/(analysis|editor|study|practice|learn|coordinates|training\/(themes|dashboard)|storm\/dashboard|tv|watch|broadcast|forum|inbox|team|player|account)(\/|$)/.test(p)) return false;
                 return Boolean(document.querySelector(".round__app__board cg-board, main.round cg-board"));
             }
-            if (p === "/" || /^\/(analysis|practice|endgames|drills|solo-chess|lessons|vision|classroom|explorer|home|stats|settings|messages|friends|clubs|watch|tv|news|articles|forum|events|courses|terms|members|play\/online\/(tournaments|watch)|puzzles\/(leaderboard|stats|history))(\/|$)/.test(p)) return false;
+            if (p === "/" || /^\/home(\/|$)/.test(p)) return true;
+            if (/^\/(analysis|practice|endgames|drills|solo-chess|lessons|vision|classroom|explorer|stats|settings|messages|friends|clubs|watch|tv|news|articles|forum|events|courses|terms|members|play\/online\/(tournaments|watch)|puzzles\/(leaderboard|stats|history))(\/|$)/.test(p)) return false;
             return /^\/(play|game|live|challenge|variants)(\/|$)/.test(p) || Boolean(document.querySelector("chess-board, wc-chess-board, [data-board-layers].TheBoard-layers, .TheBoard-layers"));
         }
 
-        function getActiveDepth() { return isPuzzlePage() ? Math.max(18, parseInt(settings.pzDepth, 10) || 18) : (isFairyVariantContext() ? 18 : settings.depth); }
+        function getActiveDepth() {
+            if (isPuzzlePage()) return Math.max(18, parseInt(settings.pzDepth, 10) || 18);
+            if (isFairyVariantContext()) return Math.min(22, Math.max(1, parseInt(settings.varDepth, 10) || 16));
+            return settings.depth;
+        }
         function isAutoRunOn() { return isPuzzlePage() ? true : (isFairyVariantContext() ? Boolean(settings.varAutoRun) : Boolean(settings.autoRun)); }
         function isAutoMoveOn() { return isPuzzlePage() ? Boolean(settings.pzAutoMove) : (isFairyVariantContext() ? Boolean(settings.varAutoMove) : Boolean(settings.autoMove)); }
         function isSimMouseOn() { return !isPuzzlePage() && !isFairyVariantContext() && isAutoMoveOn() && Boolean(settings.simulateMouse); }
@@ -1440,7 +1453,7 @@
             return val;
         }
         const { hexToRgb, rgbToHsl } = require("core/colors.js");
-        const { isCgSite, getScriptVersion } = require("core/config.js");
+        const { isCgSite, isFairyVariantContext, getScriptVersion } = require("core/config.js");
 
         // --- SAVE/LOAD HELPERS ---
         // --- LOCAL STORAGE HELPERS ---
@@ -1639,7 +1652,7 @@
                 settings.autoQueueMinDelay = Math.max(0.5, Number(settings.autoQueueDelay) || 2);
                 settings.autoQueueMaxDelay = Math.max(settings.autoQueueMinDelay, Number(settings.autoQueueDelay) || 2);
             }
-            loadModelSettings(settings.localModelId || "sf19_lite");
+            loadModelSettings(isFairyVariantContext() ? (settings.varModelId || "fairy_st") : (settings.localModelId || "sf19_lite"));
             let savedQCount;
             try { savedQCount = GM_getValue("bot_autoQueuePlayedCount"); } catch(_) {}
             if (savedQCount === undefined || savedQCount === null) savedQCount = lsGet("bot_autoQueuePlayedCount", 0);
@@ -1695,8 +1708,13 @@
             autoRematchDeclineChance: [0, 100],
             minDelay: [0, 180],
             maxDelay: [0, 180],
+            varDepth: [1, 22],
             varMinDelay: [0, 180],
             varMaxDelay: [0, 180],
+            varHumanTimeScale: [0.25, 2.5],
+            varScrambleThresholdSec: [1, 60],
+            varScrambleMinDelay: [0, 3],
+            varScrambleMaxDelay: [0, 3],
             focusAttack: [0, 100],
             focusSafety: [0, 100],
             focusSimplify: [0, 100],
@@ -1988,7 +2006,7 @@
                     { id: "auto_human", label: "Human Timing & Scramble", keys: ["humanMode", "humanPreset", "humanTimingMode", "humanTimeScale", "scrambleMode", "scrambleThresholdSec", "scrambleMinDelay", "scrambleMaxDelay", "scramblePremoveMode"] },
                     { id: "auto_queue", label: "Auto-Queue, Rematch & Match", keys: ["autoQueue", "autoQueueHumanDelay", "autoQueueDelay", "autoQueueMinDelay", "autoQueueMaxDelay", "autoQueueMaxGames", "autoRematch", "autoRematchMode", "autoRematchDelay", "autoRematchDeclineChance", "autoAbortLowGames", "autoAbortMinGames", "autoDrawEnabled"] },
                     { id: "auto_puzzles", label: "Puzzles", keys: ["pzDepth", "pzAutoMove", "pzMoveKeybind", "pzSpeed", "pzBarelyBeat", "pzStopRatingEnabled", "pzStopRating"] },
-                    { id: "auto_variants", label: "Variants (Isolated)", keys: ["varAutoRun", "varAutoMove", "varAutoHover", "varMinDelay", "varMaxDelay", "varMoveKeybind", "varShowEvalBar", "varShowPVArrows", "varModelId"] }
+                    { id: "auto_variants", label: "Variants (Isolated)", keys: ["varAutoRun", "varAutoMove", "varAutoHover", "varDepth", "varMinDelay", "varMaxDelay", "varMoveKeybind", "varHumanMode", "varHumanPreset", "varHumanTimeScale", "varScrambleMode", "varScrambleThresholdSec", "varScrambleMinDelay", "varScrambleMaxDelay", "varShowEvalBar", "varShowPVArrows", "varModelId"] }
                 ]
             },
             {

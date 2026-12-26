@@ -3109,12 +3109,23 @@ test("Fairy variant pages restrict models to Fairy-Stockfish (ST only when non-i
       assert.match(state.lastLiveResult, /Needs Fairy-Stockfish/);
 
       // Loaded fairy_st worker must be accepted even if settings.localModelId is sf19_lite
+      // and must fence UCI_Variant/ucinewgame with isready before dispatching position+go.
       const sent = [];
       state.localEngine = { postMessage: (m) => sent.push(m) };
       state._loadedModelId = "fairy_st";
+      state._loadedVariantKey = "";
       state.engineStatus = "ready";
-      analyzeLocal("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR[] w KQkq - 0 1", 10);
-      assert.ok(sent.some((c) => String(c).startsWith("go ")), "ready fairy_st worker must receive go command");
+      const zhFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR[] w KQkq - 0 1";
+      state.lastSentFEN = zhFen;
+      state.lastSeenFEN = zhFen;
+      const { handleLocalMessage } = sb.reg.require("analysis/local-analyze.js");
+      analyzeLocal(zhFen, 10);
+      assert.ok(sent.includes("setoption name UCI_Variant value crazyhouse"), "must set UCI_Variant before isready");
+      assert.ok(sent.includes("ucinewgame"), "must reset engine on variant change");
+      assert.ok(sent.includes("isready"), "must fence variant change with isready");
+      assert.ok(!sent.some((c) => String(c).startsWith("go ")), "must wait for readyok before sending go");
+      handleLocalMessage({ data: "readyok", currentTarget: state.localEngine });
+      assert.ok(sent.some((c) => String(c).startsWith("go ")), "ready fairy_st worker must receive go command after readyok");
     } finally {
       cloud.analyzeCloud = origCloud;
       sb.ctx.navigator = prevNav;
@@ -3220,5 +3231,22 @@ test("Fairy variant pages restrict models to Fairy-Stockfish (ST only when non-i
     state._availableUciVariants = new Set(["chess", "giveaway", "atomic", "crazyhouse", "horde", "kingofthehill", "racingkings", "3check"]);
     sendEngineInitCommands("fairy_st");
     assert.ok(cmds.includes("setoption name UCI_Variant value giveaway"));
+  }
+
+  // 8) Chess.com homepage (/ and /home) is supported, redundant btnVarOpenModels is gone,
+  //    Slow Mover & Contempt exist in Local Engines, Visuals/AdvUI cards are collapsible,
+  //    and variant depth / human timing / scramble controls exist cleanly.
+  {
+    const sbHome = createTestSandbox({ hostname: "www.chess.com", pathname: "/" });
+    assert.equal(sbHome.reg.require("core/config.js").isSupportedScriptPage(), true);
+    const sbHome2 = createTestSandbox({ hostname: "www.chess.com", pathname: "/home" });
+    assert.equal(sbHome2.reg.require("core/config.js").isSupportedScriptPage(), true);
+
+    const html = renderHtml(sbHome);
+    assert.ok(!html.includes('id="btnVarOpenModels"'));
+    assert.ok(html.includes('id="rowSlowMover"') && html.includes('id="localSlowMover"'));
+    assert.ok(html.includes('id="rowContempt"') && html.includes('id="localContempt"'));
+    assert.ok(html.includes('id="inpVarDepth"') && html.includes('id="chkVarHumanMode"') && html.includes('id="chkVarScrambleMode"'));
+    assert.ok(html.includes('data-cardfold="visHighlights"') && html.includes('data-cardfold="advSurface"'));
   }
 });

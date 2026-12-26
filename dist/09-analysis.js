@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.3.1 — 09-analysis.js
+// BEST Cheat for Chess.com & Lichess v19.4.0 — 09-analysis.js
 // Humanization Gradient, Cloud APIs, Local Analysis, Move Explainer & Best-Move Dispatch
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -4590,7 +4590,7 @@
             const isVarMode = isFairyVariantContext(getActiveGame());
             const srLocal = isVarMode ? { level: 0, depthDrop: 0 } : getSkillReductionProfile();
             const effMaxD = (!isVarMode && settings.localPerfPreset === "low") ? Math.min(15, m.maxDepth) : m.maxDepth;
-            let actualDepth = Math.min(depth, effMaxD);
+            let actualDepth = Math.min(isVarMode ? (parseInt(settings.varDepth, 10) || depth || 16) : depth, effMaxD);
             if (!isPuzzlePage() && !isVarMode && srLocal.depthDrop > 0) {
                 actualDepth = Math.max(1, actualDepth - srLocal.depthDrop);
             }
@@ -4605,6 +4605,7 @@
             const wasSearching = Boolean(state.isLocalSearching);
             const searchToken = (state._localSearchSeq = (state._localSearchSeq || 0) + 1);
             const cmds = [];
+            const preVarCmds = [];
             const varChanged = Boolean((m.isFairy || !activeVar.isStandard) && state._loadedVariantKey !== activeVar.key);
             if (varChanged) {
                 if (m.isFairy) {
@@ -4614,20 +4615,24 @@
                         if (targetUciVar === "antichess" && availVars.has("giveaway")) targetUciVar = "giveaway";
                         else if (targetUciVar === "giveaway" && availVars.has("antichess")) targetUciVar = "antichess";
                     }
-                    cmds.push(`setoption name UCI_Variant value ${targetUciVar}`);
+                    preVarCmds.push(`setoption name UCI_Variant value ${targetUciVar}`);
                 }
                 if (!state._availableEngineOptions?.size || state._availableEngineOptions.has("uci_chess960")) {
-                    cmds.push(`setoption name UCI_Chess960 value ${activeVar.isChess960 ? "true" : "false"}`);
+                    preVarCmds.push(`setoption name UCI_Chess960 value ${activeVar.isChess960 ? "true" : "false"}`);
                 }
-                cmds.push("ucinewgame");
+                preVarCmds.push("ucinewgame");
                 state._loadedVariantKey = activeVar.key;
             }
             state.isLocalSearching = true;
 
             const isPz = isPuzzlePage();
             const useHuman = !isVarMode && isHumanModeActive();
+            const useVarHuman = isVarMode && Boolean(settings.varHumanMode);
             const game = getActiveGame();
-            const clocks = (!isPz && !isVarMode && (settings.humanMode || settings.scrambleMode)) ? getClockTimesMs(game, fen) : null;
+            const clocks = (!isPz && (
+                (!isVarMode && (settings.humanMode || settings.scrambleMode)) ||
+                (isVarMode && (settings.varHumanMode || settings.varScrambleMode))
+            )) ? getClockTimesMs(game, fen) : null;
             state.localStartClocks = clocks;
 
             const fParts = fen.split(" ");
@@ -4641,7 +4646,7 @@
             const incMs = clocks ? clocks.incMs : 0;
             const effectiveMs = myMs + incMs * 16;
             const scr = getScrambleConfig();
-            const isScramble = Boolean(!isPz && !isVarMode && settings.scrambleMode && clocks && myMs <= scr.threshMs);
+            const isScramble = Boolean(!isPz && (isVarMode ? settings.varScrambleMode : settings.scrambleMode) && clocks && myMs <= scr.threshMs);
 
             // Check if opponent walked into our calculated PV line or surprised us
             let onPlannedLine = false;
@@ -4975,16 +4980,20 @@
                     }
                 }
             }
-            const armMs = (!isPz && ((settings.humanMode && clocks) || isScramble)) ? routineCapMs : 0;
+            const armMs = (!isPz && ((!isVarMode && settings.humanMode && clocks) || isScramble)) ? routineCapMs : 0;
+            const needFence = wasSearching || varChanged;
             cmds.push(posCmd, goFinalCmd);
             state.lastLiveResult = formatLiveResult("...", { text: "Analyzing...", color: "#58a6ff" }, "", "Calculating...");
             updateUI();
-            if (wasSearching) {
+            if (needFence) {
                 state._pendingFenceToken = searchToken;
                 state._pendingFenceAt = performance.now();
                 state._fenceReadyPending = (state._fenceReadyPending || 0) + 1;
                 state._pendingLocalDispatch = { cmds, armMs, fen, gen: state._activeSearchGen };
-                if (!postToLocal("stop") || !postToLocal("isready")) {
+                let fenceOk = wasSearching ? postToLocal("stop") : true;
+                if (fenceOk && preVarCmds.length) fenceOk = preVarCmds.every((c) => postToLocal(c));
+                if (fenceOk) fenceOk = postToLocal("isready");
+                if (!fenceOk) {
                     state._pendingFenceToken = 0;
                     state._fenceReadyPending = 0;
                     state._pendingLocalDispatch = null;
@@ -5343,7 +5352,7 @@
                     state.hudMove = chosenMove;
                     state.lastLiveResult = formatLiveResult(scoreTxt, statusData, `(${duration}s)`, candSummary);
                         updateUI();
-                        if (!isPuzzlePage() && settings.moveGrading) pumpGraderQueue();
+                        if (!isPuzzlePage() && !isFairyVariantContext() && settings.moveGrading) pumpGraderQueue();
                     };
 
                     // Verify tactical Maia-3 focus modes with the background SF grader (MultiPV=1 for 2x deeper checks).
@@ -5482,7 +5491,7 @@
             if (msg === "uciok" || msg.startsWith("uciok")) {
                 if (state._awaitingInitStage === "uci") {
                     state._awaitingInitStage = "ready";
-                    const initId = state._awaitingInitModelId || settings.localModelId;
+                    const initId = state._awaitingInitModelId || state._loadedModelId || settings.localModelId;
                     state._awaitingInitModelId = null;
                     sendEngineInitCommands(initId);
                     postToLocal("isready");
@@ -5534,12 +5543,12 @@
                     state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Ready", "--");
                     state.lastLiveResult = formatLiveResult("0.0", { text: "Ready", color: "#8b949e" }, "", "Waiting for turn...");
                     updateUI();
-                    if (settings.moveGrading || settings.autoSkill || (settings.showMultiBest && isMaiaLocalActive())) {
+                    if (!isFairyVariantContext() && (settings.moveGrading || settings.autoSkill || (settings.showMultiBest && isMaiaLocalActive()))) {
                         initGraderEngine();
                     }
                     const liveGame = getActiveGame();
                     const liveFen = (!isPuzzlePage() && !state.isBrowsingHistory && state.lastSeenFEN) ? state.lastSeenFEN : state.pendingFen;
-                    const pDepth = state.pendingDepth || settings.depth;
+                    const pDepth = state.pendingDepth || require("core/config.js").getActiveDepth();
                     const shouldResume = Boolean(
                         liveFen &&
                         state.pendingFen &&
@@ -5662,7 +5671,7 @@
                             }
                         }
 
-                        if (!isPuzzlePage() && settings.localPerfPreset === "low" && dNum >= 15 && !tr.stopSent) {
+                        if (!isPuzzlePage() && tr.isStandardVariant !== false && settings.localPerfPreset === "low" && dNum >= 15 && !tr.stopSent) {
                             tr.stopSent = true;
                             if (state._searchCapTimer) { clearTimeout(state._searchCapTimer); state._searchCapTimer = null; state._searchCapDeadline = 0; }
                             postToLocal("stop");
@@ -5839,9 +5848,10 @@
                             if (pv) {
                                 const best = pv.split(" ")[0];
                                 state.hudMove = best;
-                                if (dNum >= 6 && settings.visualType !== "nativeArrow") Visuals.add(best, 'analysis');
-                                PV.update(state.currentPV);
-                                state.lastMoveResult = formatMoveResult(getActiveModelTitle(), `D${depth}`, best);
+                                const minPreviewD = tr?.isStandardVariant === false ? 2 : 6;
+                                if (dNum >= minPreviewD && settings.visualType !== "nativeArrow") Visuals.add(best, 'analysis');
+                                if (require("core/config.js").isPvArrowsOn()) PV.update(state.currentPV);
+                                state.lastMoveResult = formatMoveResult(getActiveModelTitle(), `D${depth}${tr?.isStandardVariant === false ? ` · ${duration}s` : ""}`, best);
                             }
                             const pvStr = pv ? pv.split(" ").slice(0, 10).join(" ") : "None";
                             state.lastLiveResult = formatLiveResult(scoreTxt, statusData, `(${duration}s)`, pvStr);
@@ -5909,7 +5919,8 @@
                     let chosenMate = state.localMate;
                     let chosenPV = state.localPV ? state.localPV.split(" ") : null;
 
-                    const useHumanTiming = !isPuzzlePage() && Boolean(settings.humanMode);
+                    const isVarMsg = !isPuzzlePage() && isFairyVariantContext(getActiveGame());
+                    const useHumanTiming = !isPuzzlePage() && Boolean(isVarMsg ? settings.varHumanMode : settings.humanMode);
                     const applyHumanTiming = (ms) => {
                         const isScrNow = Boolean(state.searchTrace?.isScramble);
                         const simLeadMs = (shouldLeadSimMouse() && !isScrNow) ? (state._lastPlannedTrajMs || 180) : 0;
@@ -5918,7 +5929,30 @@
                         state.moveTargetTime = state.analysisStartTime + Math.max(minPostLead, ms - simLeadMs);
                         state.calculatedDelay = (Math.max(0, ms) / 1000).toFixed(2);
                     };
-                    if (isHumanModeActive()) {
+                    if (isVarMsg) {
+                        if (useHumanTiming) {
+                            const trV = state.searchTrace || {};
+                            const clksV = state.localStartClocks;
+                            const sideV = trV.side || "w";
+                            const myMsV = clksV ? (sideV === "w" ? clksV.wMs : clksV.bMs) : 180000;
+                            const incMsV = clksV ? (clksV.incMs || 0) : 0;
+                            const scrCfgV = getScrambleConfig();
+                            let targetMs;
+                            if (trV.isScramble) {
+                                targetMs = scrCfgV.maxMs <= 0 ? 0 : Math.round(scrCfgV.minMs + Math.random() * Math.max(0, scrCfgV.maxMs - scrCfgV.minMs));
+                                state.lastTelemetryTag = "SCRAMBLE";
+                            } else {
+                                const { paceMs } = computeClockPacing(myMsV + incMsV * 16, myMsV, trV.matPhase || 0.25, scrCfgV, Boolean(clksV), settings.varHumanTimeScale);
+                                const presetV = HUMAN_PRESETS[settings.varHumanPreset] || HUMAN_PRESETS.master;
+                                const flipBoost = (trV.flipCount || 0) >= 2 ? 1.38 : 1.0;
+                                const jitter = 0.62 + Math.random() * 0.85;
+                                const tankAdd = (trV.flipCount >= 2 && Math.random() < 0.25) ? (presetV.tankScale || 1) * 1100 : 0;
+                                targetMs = Math.round(Math.min(myMsV * 0.16, Math.max(180, paceMs * flipBoost * jitter + tankAdd)));
+                                state.lastTelemetryTag = flipBoost > 1 ? "THINK" : "HUMAN";
+                            }
+                            applyHumanTiming(targetMs);
+                        }
+                    } else if (isHumanModeActive()) {
                         const decision = computeHumanGradientDecision(bestMove, state.localMultiPV, state.lastSentFEN, state.localStartClocks, { pickMove: true });
                         chosenMove = decision.move;
                         if (decision.pvObj) {
@@ -6050,7 +6084,7 @@
             }
             const isPz = isPuzzlePage();
             const isVarCtx = !isPz && isFairyVariantContext(getActiveGame());
-            if (isPz) depth = getActiveDepth();
+            if (isPz || isVarCtx) depth = getActiveDepth();
             let finalFEN = fenOverride || sanitizeFEN(getRawBoardFEN());
             if (!finalFEN) return;
             const isNewPos = finalFEN !== state.lastSentFEN;
@@ -6068,8 +6102,8 @@
                 state._chosenDelayMs = 0;
                 state.moveTargetTime = performance.now();
                 state.calculatedDelay = "0.00";
-            } else if (!isVarCtx && settings.humanMode) {
-                // Keep moveTargetTime infinite and display "..." until applyHumanTiming computes the real delay
+            } else if ((!isVarCtx && settings.humanMode) || (isVarCtx && settings.varHumanMode)) {
+                // Keep moveTargetTime infinite and display "..." until timing computes the real delay
                 // so the HUD never flashes 0.00s and auto-move cannot fire prematurely on retry/edge paths.
                 state._chosenDelayMs = 0;
                 state.moveTargetTime = Infinity;
@@ -6079,13 +6113,14 @@
                 const minMs = minSec * 1000;
                 const maxMs = maxSec * 1000;
                 let delay = Math.random() * (maxMs - minMs) + minMs;
-                if (!isVarCtx && settings.scrambleMode) {
+                const scrOn = isVarCtx ? Boolean(settings.varScrambleMode) : Boolean(settings.scrambleMode);
+                if (scrOn) {
                     const clksNow = getClockTimesMs(getActiveGame(), finalFEN);
                     const sideNow = (finalFEN.split(" ")[1] || "w");
                     const myMsNow = clksNow ? (sideNow === "w" ? clksNow.wMs : clksNow.bMs) : null;
                     const scrNow = getScrambleConfig();
                     if (myMsNow !== null && myMsNow <= scrNow.threshMs) {
-                        delay = (settings.scramblePremoveMode === "fullsend" || scrNow.maxMs <= 0)
+                        delay = ((!isVarCtx && settings.scramblePremoveMode === "fullsend") || scrNow.maxMs <= 0)
                             ? 0
                             : Math.round(scrNow.minMs + Math.random() * Math.max(0, scrNow.maxMs - scrNow.minMs));
                     }
@@ -6341,9 +6376,10 @@
         }
 
         function getScrambleConfig() {
-            const threshSec = Math.min(60, Math.max(1, parseInt(settings.scrambleThresholdSec, 10) || 13));
-            const rawMin = parseFloat(settings.scrambleMinDelay);
-            const rawMax = parseFloat(settings.scrambleMaxDelay);
+            const isVar = !isPuzzlePage() && isFairyVariantContext();
+            const threshSec = Math.min(60, Math.max(1, parseInt(isVar ? settings.varScrambleThresholdSec : settings.scrambleThresholdSec, 10) || 13));
+            const rawMin = parseFloat(isVar ? settings.varScrambleMinDelay : settings.scrambleMinDelay);
+            const rawMax = parseFloat(isVar ? settings.varScrambleMaxDelay : settings.scrambleMaxDelay);
             const minS = Number.isNaN(rawMin) ? 0.2 : Math.min(3.0, Math.max(0.0, rawMin));
             const maxS = Number.isNaN(rawMax) ? Math.max(minS, 0.7) : Math.min(3.0, Math.max(minS, rawMax));
             return { threshMs: threshSec * 1000, minMs: Math.round(minS * 1000), maxMs: Math.round(maxS * 1000) };
@@ -6523,7 +6559,7 @@
             state.lastMoveResult = formatMoveResult(activeTitle, wcHtml, bestMove || "--");
             state.lastLiveResult = formatLiveResult(scoreTxt, statusData, durHtml, pvStr);
 
-            const humanTimingActive = !isPz && !isVarCtx && Boolean(settings.humanMode);
+            const humanTimingActive = !isPz && Boolean(isVarCtx ? settings.varHumanMode : settings.humanMode);
             if (!isPz && !isVarCtx && !isHumanModeActive() && state.lastSentFEN) {
                 state._lastPlayedAnalyzedFen = state.lastSentFEN;
                 state._lastPlayedAnalyzedMove = bestMove;
@@ -6537,11 +6573,11 @@
                 state.calculatedDelay = (Math.max(0, state.moveTargetTime - performance.now()) / 1000).toFixed(2);
             } else if (!humanTimingActive) {
                 let effDelayMs = state._chosenDelayMs || 0;
-                if (!isVarCtx && state.searchTrace?.isScramble) {
+                if (state.searchTrace?.isScramble) {
                     const scrCfg = getScrambleConfig();
-                    if (settings.scramblePremoveMode === "fullsend" || scrCfg.maxMs <= 0) {
+                    if ((!isVarCtx && settings.scramblePremoveMode === "fullsend") || scrCfg.maxMs <= 0) {
                         effDelayMs = 0;
-                        state.lastTelemetryTag = settings.scramblePremoveMode === "fullsend" ? "FULL-SEND" : "SCRAM-0";
+                        state.lastTelemetryTag = (!isVarCtx && settings.scramblePremoveMode === "fullsend") ? "FULL-SEND" : "SCRAM-0";
                     } else {
                         const scrRand = Math.round(scrCfg.minMs + Math.random() * Math.max(0, scrCfg.maxMs - scrCfg.minMs));
                         effDelayMs = effDelayMs > 0 ? Math.min(effDelayMs, scrRand) : scrRand;

@@ -464,6 +464,25 @@ function bindMainControls(shadow) {
             updateUI();
         });
     });
+    const toggleCardFold = (key) => {
+        if (!key) return;
+        const nextCollapsed = !Boolean(settings.collapsedSubpanels?.[key]);
+        saveSetting("collapsedSubpanels", { ...(settings.collapsedSubpanels || {}), [key]: nextCollapsed });
+        shadow.querySelectorAll(`[data-card="${key}"]`).forEach((card) => {
+            card.dataset.collapsed = nextCollapsed ? "true" : "false";
+        });
+        shadow.querySelectorAll(`.card-fold-btn[data-cardfold="${key}"]`).forEach((btn) => {
+            btn.setAttribute("aria-expanded", nextCollapsed ? "false" : "true");
+        });
+    };
+    shadow.querySelectorAll("[data-cardfold-hdr]").forEach((hdr) => {
+        hdr.addEventListener("click", (e) => {
+            if (e.target?.closest?.("input, select")) return;
+            e.preventDefault();
+            e.stopPropagation();
+            toggleCardFold(hdr.dataset.cardfoldHdr);
+        });
+    });
 
     bind(state.ui.chkMove, "autoMove", "chk");
     bind(state.ui.chkSimulateMouse, "simulateMouse", "chk");
@@ -1150,12 +1169,65 @@ function bindMainControls(shadow) {
     bindKeyButton(state.ui.btnVarMoveKeybind, "varMoveKeybind");
     bindKeyButton(state.ui.btnUiKeybind, "uiKeybind");
     bind(state.ui.chkVarRun, "varAutoRun", "chk");
+    if (state.ui.inpVarDepth) {
+        state.ui.inpVarDepth.addEventListener("input", (e) => {
+            const v = Math.min(22, Math.max(1, parseInt(e.target.value, 10) || 16));
+            saveSetting("varDepth", v);
+            if (state.ui.lblVarDepth) state.ui.lblVarDepth.textContent = String(v);
+        });
+    }
     if (state.ui.chkVarMove) {
         bind(state.ui.chkVarMove, "varAutoMove", "chk");
         state.ui.chkVarMove.addEventListener("change", (e) => {
             if (state.ui.rowVarMoveKeybind) state.ui.rowVarMoveKeybind.style.display = e.target.checked ? "none" : "flex";
             if (e.target.checked) triggerAutoMove();
             updateUI();
+        });
+    }
+    bind(state.ui.chkVarHumanMode, "varHumanMode", "chk");
+    if (state.ui.chkVarHumanMode) {
+        state.ui.chkVarHumanMode.addEventListener("change", () => updateUI());
+    }
+    bind(state.ui.selVarHumanPreset, "varHumanPreset", "val");
+    if (state.ui.inpVarHumanTimeScale) {
+        const applyVarTs = (raw) => {
+            const v = getHumanTimeScale(raw);
+            saveSetting("varHumanTimeScale", v);
+            if (state.ui.lblVarHumanTimeScale) state.ui.lblVarHumanTimeScale.textContent = `${v.toFixed(2)}x`;
+        };
+        state.ui.inpVarHumanTimeScale.addEventListener("input", (e) => applyVarTs(e.target.value));
+        state.ui.inpVarHumanTimeScale.addEventListener("change", (e) => applyVarTs(e.target.value));
+    }
+    bind(state.ui.chkVarScrambleMode, "varScrambleMode", "chk");
+    if (state.ui.chkVarScrambleMode) {
+        state.ui.chkVarScrambleMode.addEventListener("change", () => updateUI());
+    }
+    if (state.ui.inpVarScrambleSec) {
+        state.ui.inpVarScrambleSec.addEventListener("change", (e) => {
+            const v = Math.min(60, Math.max(1, Math.round(parseFloat(e.target.value) || 13)));
+            e.target.value = v;
+            saveSetting("varScrambleThresholdSec", v);
+        });
+    }
+    if (state.ui.inpVarScrambleMin) {
+        state.ui.inpVarScrambleMin.addEventListener("change", (e) => {
+            const raw = parseFloat(e.target.value);
+            const v = Number.isNaN(raw) ? 0.2 : Math.min(3.0, Math.max(0, Math.round(raw * 10) / 10));
+            e.target.value = v;
+            saveSetting("varScrambleMinDelay", v);
+            if (v > (parseFloat(settings.varScrambleMaxDelay) || 0.7)) {
+                saveSetting("varScrambleMaxDelay", v);
+                if (state.ui.inpVarScrambleMax) state.ui.inpVarScrambleMax.value = v;
+            }
+        });
+    }
+    if (state.ui.inpVarScrambleMax) {
+        state.ui.inpVarScrambleMax.addEventListener("change", (e) => {
+            const minV = Math.min(3.0, Math.max(0, parseFloat(settings.varScrambleMinDelay) || 0));
+            const raw = parseFloat(e.target.value);
+            const v = Number.isNaN(raw) ? Math.max(minV, 0.7) : Math.min(3.0, Math.max(minV, Math.round(raw * 10) / 10));
+            e.target.value = v;
+            saveSetting("varScrambleMaxDelay", v);
         });
     }
     bind(state.ui.chkVarEvalBar, "varShowEvalBar", "chk");
@@ -1165,12 +1237,6 @@ function bindMainControls(shadow) {
             if (!e.target.checked) PV.clear();
             else if (state.currentPV?.length) PV.update(state.currentPV);
         });
-    }
-    if (state.ui.btnVarOpenModels) {
-        state.ui.btnVarOpenModels.onclick = () => {
-            openModalOv(state.ui.localModalOv);
-            updateLocalSettingsUI({ forceInspect: true });
-        };
     }
     const syncVarDelayInputs = () => {
         if (state.ui.inpVarMin) state.ui.inpVarMin.value = settings.varMinDelay ?? 0;

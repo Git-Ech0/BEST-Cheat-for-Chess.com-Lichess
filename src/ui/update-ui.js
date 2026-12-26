@@ -246,11 +246,22 @@ function syncAllUI() {
     setVal("inpMin",       settings.minDelay);
     setVal("inpMax",       settings.maxDelay);
     setChk("chkVarRun",    settings.varAutoRun !== false);
+    setVal("inpVarDepth",  settings.varDepth ?? 16);
+    if (g("lblVarDepth")) g("lblVarDepth").textContent = String(settings.varDepth ?? 16);
     setChk("chkVarMove",   settings.varAutoMove);
+    setChk("chkVarHumanMode", settings.varHumanMode);
+    setVal("selVarHumanPreset", settings.varHumanPreset || "master");
+    setVal("inpVarHumanTimeScale", settings.varHumanTimeScale ?? 1);
+    if (g("lblVarHumanTimeScale")) g("lblVarHumanTimeScale").textContent = `${Number(settings.varHumanTimeScale ?? 1).toFixed(2)}x`;
+    setChk("chkVarScrambleMode", settings.varScrambleMode);
+    setVal("inpVarScrambleSec", settings.varScrambleThresholdSec ?? 13);
+    setVal("inpVarScrambleMin", settings.varScrambleMinDelay ?? 0.2);
+    setVal("inpVarScrambleMax", settings.varScrambleMaxDelay ?? 0.7);
     setChk("chkVarEvalBar", settings.varShowEvalBar !== false);
     setChk("chkVarPV",     settings.varShowPVArrows);
     setVal("inpVarMin",    settings.varMinDelay ?? 0);
     setVal("inpVarMax",    settings.varMaxDelay ?? 0);
+    if (g("rowVarDelayWindow")) g("rowVarDelayWindow").style.display = settings.varHumanMode ? "none" : "flex";
     if (g("rowVarMoveKeybind")) g("rowVarMoveKeybind").style.display = settings.varAutoMove ? "none" : "flex";
     if (g("btnVarMoveKeybind")) g("btnVarMoveKeybind").textContent = (!settings.varMoveKeybind || settings.varMoveKeybind === "None") ? t("none") : settings.varMoveKeybind;
     setChk("chkPzMove",    settings.pzAutoMove);
@@ -554,10 +565,25 @@ function updateUI() {
         setDisp(state.ui.lblQueueHumanStatus, (mpMode && settings.autoQueue && hQueue) ? "block" : "none");
     } else if (isFairyVar) {
         setDisp(state.ui.rowVarMoveKeybind, settings.varAutoMove ? "none" : "flex");
+        syncFoldBtn("varHuman", Boolean(settings.varHumanMode));
+        setDisp(state.ui.rowVarHumanOpts, (settings.varHumanMode && !isFolded("varHuman")) ? "flex" : "none");
+        syncFoldBtn("varScramble", Boolean(settings.varScrambleMode));
+        setDisp(state.ui.rowVarScrambleOpts, (settings.varScrambleMode && !isFolded("varScramble")) ? "flex" : "none");
+        setDisp(state.ui.rowVarDelayWindow, settings.varHumanMode ? "none" : "flex");
+        if (state.ui.varClockDisplay && settings.varHumanMode) {
+            const rawV = readRawClocks(getActiveGame());
+            const vClkTxt = rawV
+                ? `W ${fmtClockMs(rawV.wMs)} · B ${fmtClockMs(rawV.bMs)}`
+                : t("clockNotFound");
+            if (state.ui.varClockDisplay.textContent !== vClkTxt) state.ui.varClockDisplay.textContent = vClkTxt;
+        }
         if (state.ui.varDelayDisplay) {
+            const tagV = state.lastTelemetryTag ? ` [${state.lastTelemetryTag}]` : "";
             const minV = Math.max(0, parseFloat(settings.varMinDelay) || 0);
             const maxV = Math.max(minV, parseFloat(settings.varMaxDelay) || 0);
-            const vTxt = (minV === 0 && maxV === 0) ? t("delayInstant") : `${t("nextDelayLbl")} ${state.calculatedDelay || "0.0"}s`;
+            const vTxt = settings.varHumanMode
+                ? `${t("humanPaceLbl")} ${state.calculatedDelay === "..." ? "..." : `${state.calculatedDelay || "0.0"}s`}${tagV}`
+                : (((minV === 0 && maxV === 0) ? t("delayInstant") : `${t("nextDelayLbl")} ${state.calculatedDelay || "0.0"}s`) + tagV);
             if (state.ui.varDelayDisplay.textContent !== vTxt) state.ui.varDelayDisplay.textContent = vTxt;
         }
     } else {

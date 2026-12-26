@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name          BEST Cheat for Chess.com & Lichess (NEW Stockfish 19, Maia-3 & Humanization)
 // @namespace     http://tampermonkey.net/
-// @version       19.3.1
+// @version       19.4.0
 // @description   High-performance Chess.com & Lichess assistant with all newest and most powerful models, countless customization options, and the most advanced Chess.com/Lichess engine analysis system ever created.
 // @author        Ech0
 // @copyright     2026, Ech0

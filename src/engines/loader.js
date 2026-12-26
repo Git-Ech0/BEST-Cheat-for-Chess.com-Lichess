@@ -2,7 +2,7 @@ const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("./registry.js");
 const { state, settings } = require("../core/state.js");
 const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth, getActiveGame, isFairyVariantContext, isWasmSupported, isWasmSimdSupported, isWasmThreadsSupported } = require("../core/config.js");
-const { saveSetting } = require("../core/storage.js");
+const { saveSetting, loadModelSettings } = require("../core/storage.js");
 const { setEngineStatus, revokeEngineBlobUrls, buildWasmPatchedEngine, buildFairyEngine, buildAsmJsEngine, finalizeEngine, getEffectiveLocalModelId, onEngineWorkerError } = require("./engine-core.js");
 const { openCache, readCache, writeCache, deleteCache, deletePartialChunks, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, cancelActiveLocalDownloads, registerLocalDlHandle, xhrText, xhrBinary, getBundledSfJs, updateProgressUI, inspectModelStorage } = require("./cache-download.js");
 const { buildMaia3RuntimeBundle, spawnMaia3Worker } = require("./maia3.js");
@@ -354,6 +354,7 @@ function loadLocalEngine(forceLoad = false) {
                     state.localEngine = buildAsmJsEngine(jsCode);
                     state.localEngine.onerror = onEngineWorkerError;
                     state.localEngine.onmessage = handleLocalMessage;
+                    loadModelSettings(modelId);
                     finalizeEngine(modelId);
                 } catch (e) {
                     failLoad(e.message || "Build failed");

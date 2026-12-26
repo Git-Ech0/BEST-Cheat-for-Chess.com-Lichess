@@ -49,7 +49,7 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
     }
     const isPz = isPuzzlePage();
     const isVarCtx = !isPz && isFairyVariantContext(getActiveGame());
-    if (isPz) depth = getActiveDepth();
+    if (isPz || isVarCtx) depth = getActiveDepth();
     let finalFEN = fenOverride || sanitizeFEN(getRawBoardFEN());
     if (!finalFEN) return;
     const isNewPos = finalFEN !== state.lastSentFEN;
@@ -67,8 +67,8 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
         state._chosenDelayMs = 0;
         state.moveTargetTime = performance.now();
         state.calculatedDelay = "0.00";
-    } else if (!isVarCtx && settings.humanMode) {
-        // Keep moveTargetTime infinite and display "..." until applyHumanTiming computes the real delay
+    } else if ((!isVarCtx && settings.humanMode) || (isVarCtx && settings.varHumanMode)) {
+        // Keep moveTargetTime infinite and display "..." until timing computes the real delay
         // so the HUD never flashes 0.00s and auto-move cannot fire prematurely on retry/edge paths.
         state._chosenDelayMs = 0;
         state.moveTargetTime = Infinity;
@@ -78,13 +78,14 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
         const minMs = minSec * 1000;
         const maxMs = maxSec * 1000;
         let delay = Math.random() * (maxMs - minMs) + minMs;
-        if (!isVarCtx && settings.scrambleMode) {
+        const scrOn = isVarCtx ? Boolean(settings.varScrambleMode) : Boolean(settings.scrambleMode);
+        if (scrOn) {
             const clksNow = getClockTimesMs(getActiveGame(), finalFEN);
             const sideNow = (finalFEN.split(" ")[1] || "w");
             const myMsNow = clksNow ? (sideNow === "w" ? clksNow.wMs : clksNow.bMs) : null;
             const scrNow = getScrambleConfig();
             if (myMsNow !== null && myMsNow <= scrNow.threshMs) {
-                delay = (settings.scramblePremoveMode === "fullsend" || scrNow.maxMs <= 0)
+                delay = ((!isVarCtx && settings.scramblePremoveMode === "fullsend") || scrNow.maxMs <= 0)
                     ? 0
                     : Math.round(scrNow.minMs + Math.random() * Math.max(0, scrNow.maxMs - scrNow.minMs));
             }
@@ -340,9 +341,10 @@ function estimateCursorTrajectoryMs(move, isScramble = false) {
 }
 
 function getScrambleConfig() {
-    const threshSec = Math.min(60, Math.max(1, parseInt(settings.scrambleThresholdSec, 10) || 13));
-    const rawMin = parseFloat(settings.scrambleMinDelay);
-    const rawMax = parseFloat(settings.scrambleMaxDelay);
+    const isVar = !isPuzzlePage() && isFairyVariantContext();
+    const threshSec = Math.min(60, Math.max(1, parseInt(isVar ? settings.varScrambleThresholdSec : settings.scrambleThresholdSec, 10) || 13));
+    const rawMin = parseFloat(isVar ? settings.varScrambleMinDelay : settings.scrambleMinDelay);
+    const rawMax = parseFloat(isVar ? settings.varScrambleMaxDelay : settings.scrambleMaxDelay);
     const minS = Number.isNaN(rawMin) ? 0.2 : Math.min(3.0, Math.max(0.0, rawMin));
     const maxS = Number.isNaN(rawMax) ? Math.max(minS, 0.7) : Math.min(3.0, Math.max(minS, rawMax));
     return { threshMs: threshSec * 1000, minMs: Math.round(minS * 1000), maxMs: Math.round(maxS * 1000) };
@@ -522,7 +524,7 @@ function processBestMove(bestMove, evalScore, mate, continuationArr, winChance, 
     state.lastMoveResult = formatMoveResult(activeTitle, wcHtml, bestMove || "--");
     state.lastLiveResult = formatLiveResult(scoreTxt, statusData, durHtml, pvStr);
 
-    const humanTimingActive = !isPz && !isVarCtx && Boolean(settings.humanMode);
+    const humanTimingActive = !isPz && Boolean(isVarCtx ? settings.varHumanMode : settings.humanMode);
     if (!isPz && !isVarCtx && !isHumanModeActive() && state.lastSentFEN) {
         state._lastPlayedAnalyzedFen = state.lastSentFEN;
         state._lastPlayedAnalyzedMove = bestMove;
@@ -536,11 +538,11 @@ function processBestMove(bestMove, evalScore, mate, continuationArr, winChance, 
         state.calculatedDelay = (Math.max(0, state.moveTargetTime - performance.now()) / 1000).toFixed(2);
     } else if (!humanTimingActive) {
         let effDelayMs = state._chosenDelayMs || 0;
-        if (!isVarCtx && state.searchTrace?.isScramble) {
+        if (state.searchTrace?.isScramble) {
             const scrCfg = getScrambleConfig();
-            if (settings.scramblePremoveMode === "fullsend" || scrCfg.maxMs <= 0) {
+            if ((!isVarCtx && settings.scramblePremoveMode === "fullsend") || scrCfg.maxMs <= 0) {
                 effDelayMs = 0;
-                state.lastTelemetryTag = settings.scramblePremoveMode === "fullsend" ? "FULL-SEND" : "SCRAM-0";
+                state.lastTelemetryTag = (!isVarCtx && settings.scramblePremoveMode === "fullsend") ? "FULL-SEND" : "SCRAM-0";
             } else {
                 const scrRand = Math.round(scrCfg.minMs + Math.random() * Math.max(0, scrCfg.maxMs - scrCfg.minMs));
                 effDelayMs = effDelayMs > 0 ? Math.min(effDelayMs, scrRand) : scrRand;

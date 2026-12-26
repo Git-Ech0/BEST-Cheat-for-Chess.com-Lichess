@@ -372,6 +372,8 @@ function syncLocalSettingsInputs() {
 
     setVal("localHashMB",          settings.localHashMB);
     setVal("localMoveOverhead",    settings.localMoveOverhead);
+    setVal("localSlowMover",       settings.localSlowMover ?? 100);
+    setVal("localContempt",        settings.localContempt ?? 24);
     setVal("localSkillLevel",      settings.localSkillLevel);
     setVal("localSkillLevelRange", settings.localSkillLevel);
     setChk("localLimitStrength",   settings.localLimitStrength);
@@ -534,6 +536,8 @@ function updateLocalSettingsUI(opts = {}) {
     const isMaia = m.format === "onnx";
     show("rowHash",          m.hasHash);
     show("rowMoveOverhead",  m.hasMoveOverhead);
+    show("rowSlowMover",     m.hasSlowMover);
+    show("rowContempt",      m.hasContempt);
     show("rowSkillLevel",    m.hasSkillLevel);
     show("rowLimitStrength", m.hasNNUE);
     show("rowMinThink",      m.hasMinThink);

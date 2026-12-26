@@ -825,6 +825,15 @@ input[type="number"] { width: 56px; text-align: center; }
 .sub-fold-btn[aria-expanded="false"] {
     transform: rotate(-90deg);
 }
+.vis-card-title.is-collapsible,
+.sect-title.is-collapsible {
+    cursor: pointer;
+    user-select: none;
+}
+.vis-card[data-collapsed="true"] > :not(.vis-card-title),
+.sect[data-collapsed="true"] > :not(.sect-title) {
+    display: none !important;
+}
 .sub-panel-card {
     display: flex;
     flex-direction: column;

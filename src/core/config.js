@@ -227,11 +227,16 @@ function isSupportedScriptPage() {
         if (/^\/(analysis|editor|study|practice|learn|coordinates|training\/(themes|dashboard)|storm\/dashboard|tv|watch|broadcast|forum|inbox|team|player|account)(\/|$)/.test(p)) return false;
         return Boolean(document.querySelector(".round__app__board cg-board, main.round cg-board"));
     }
-    if (p === "/" || /^\/(analysis|practice|endgames|drills|solo-chess|lessons|vision|classroom|explorer|home|stats|settings|messages|friends|clubs|watch|tv|news|articles|forum|events|courses|terms|members|play\/online\/(tournaments|watch)|puzzles\/(leaderboard|stats|history))(\/|$)/.test(p)) return false;
+    if (p === "/" || /^\/home(\/|$)/.test(p)) return true;
+    if (/^\/(analysis|practice|endgames|drills|solo-chess|lessons|vision|classroom|explorer|stats|settings|messages|friends|clubs|watch|tv|news|articles|forum|events|courses|terms|members|play\/online\/(tournaments|watch)|puzzles\/(leaderboard|stats|history))(\/|$)/.test(p)) return false;
     return /^\/(play|game|live|challenge|variants)(\/|$)/.test(p) || Boolean(document.querySelector("chess-board, wc-chess-board, [data-board-layers].TheBoard-layers, .TheBoard-layers"));
 }
 
-function getActiveDepth() { return isPuzzlePage() ? Math.max(18, parseInt(settings.pzDepth, 10) || 18) : (isFairyVariantContext() ? 18 : settings.depth); }
+function getActiveDepth() {
+    if (isPuzzlePage()) return Math.max(18, parseInt(settings.pzDepth, 10) || 18);
+    if (isFairyVariantContext()) return Math.min(22, Math.max(1, parseInt(settings.varDepth, 10) || 16));
+    return settings.depth;
+}
 function isAutoRunOn() { return isPuzzlePage() ? true : (isFairyVariantContext() ? Boolean(settings.varAutoRun) : Boolean(settings.autoRun)); }
 function isAutoMoveOn() { return isPuzzlePage() ? Boolean(settings.pzAutoMove) : (isFairyVariantContext() ? Boolean(settings.varAutoMove) : Boolean(settings.autoMove)); }
 function isSimMouseOn() { return !isPuzzlePage() && !isFairyVariantContext() && isAutoMoveOn() && Boolean(settings.simulateMouse); }

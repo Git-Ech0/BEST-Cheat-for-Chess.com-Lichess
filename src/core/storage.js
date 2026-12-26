@@ -40,7 +40,7 @@ function normalizeSettingValue(key, val) {
     return val;
 }
 const { hexToRgb, rgbToHsl } = require("./colors.js");
-const { isCgSite, getScriptVersion } = require("./config.js");
+const { isCgSite, isFairyVariantContext, getScriptVersion } = require("./config.js");
 
 // --- SAVE/LOAD HELPERS ---
 // --- LOCAL STORAGE HELPERS ---
@@ -239,7 +239,7 @@ function loadSettings() {
         settings.autoQueueMinDelay = Math.max(0.5, Number(settings.autoQueueDelay) || 2);
         settings.autoQueueMaxDelay = Math.max(settings.autoQueueMinDelay, Number(settings.autoQueueDelay) || 2);
     }
-    loadModelSettings(settings.localModelId || "sf19_lite");
+    loadModelSettings(isFairyVariantContext() ? (settings.varModelId || "fairy_st") : (settings.localModelId || "sf19_lite"));
     let savedQCount;
     try { savedQCount = GM_getValue("bot_autoQueuePlayedCount"); } catch(_) {}
     if (savedQCount === undefined || savedQCount === null) savedQCount = lsGet("bot_autoQueuePlayedCount", 0);
@@ -295,8 +295,13 @@ const NUMERIC_SETTING_LIMITS = {
     autoRematchDeclineChance: [0, 100],
     minDelay: [0, 180],
     maxDelay: [0, 180],
+    varDepth: [1, 22],
     varMinDelay: [0, 180],
     varMaxDelay: [0, 180],
+    varHumanTimeScale: [0.25, 2.5],
+    varScrambleThresholdSec: [1, 60],
+    varScrambleMinDelay: [0, 3],
+    varScrambleMaxDelay: [0, 3],
     focusAttack: [0, 100],
     focusSafety: [0, 100],
     focusSimplify: [0, 100],
@@ -588,7 +593,7 @@ const CONFIG_SECTIONS = [
             { id: "auto_human", label: "Human Timing & Scramble", keys: ["humanMode", "humanPreset", "humanTimingMode", "humanTimeScale", "scrambleMode", "scrambleThresholdSec", "scrambleMinDelay", "scrambleMaxDelay", "scramblePremoveMode"] },
             { id: "auto_queue", label: "Auto-Queue, Rematch & Match", keys: ["autoQueue", "autoQueueHumanDelay", "autoQueueDelay", "autoQueueMinDelay", "autoQueueMaxDelay", "autoQueueMaxGames", "autoRematch", "autoRematchMode", "autoRematchDelay", "autoRematchDeclineChance", "autoAbortLowGames", "autoAbortMinGames", "autoDrawEnabled"] },
             { id: "auto_puzzles", label: "Puzzles", keys: ["pzDepth", "pzAutoMove", "pzMoveKeybind", "pzSpeed", "pzBarelyBeat", "pzStopRatingEnabled", "pzStopRating"] },
-            { id: "auto_variants", label: "Variants (Isolated)", keys: ["varAutoRun", "varAutoMove", "varAutoHover", "varMinDelay", "varMaxDelay", "varMoveKeybind", "varShowEvalBar", "varShowPVArrows", "varModelId"] }
+            { id: "auto_variants", label: "Variants (Isolated)", keys: ["varAutoRun", "varAutoMove", "varAutoHover", "varDepth", "varMinDelay", "varMaxDelay", "varMoveKeybind", "varHumanMode", "varHumanPreset", "varHumanTimeScale", "varScrambleMode", "varScrambleThresholdSec", "varScrambleMinDelay", "varScrambleMaxDelay", "varShowEvalBar", "varShowPVArrows", "varModelId"] }
         ]
     },
     {

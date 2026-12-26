@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.3.1 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v19.4.0 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -837,6 +837,15 @@ input[type="number"] { width: 56px; text-align: center; }
 }
 .sub-fold-btn[aria-expanded="false"] {
     transform: rotate(-90deg);
+}
+.vis-card-title.is-collapsible,
+.sect-title.is-collapsible {
+    cursor: pointer;
+    user-select: none;
+}
+.vis-card[data-collapsed="true"] > :not(.vis-card-title),
+.sect[data-collapsed="true"] > :not(.sect-title) {
+    display: none !important;
 }
 .sub-panel-card {
     display: flex;
@@ -2868,6 +2877,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const style = renderStyles({ settings, savedW, savedH, initSize, reportGeom });
             const folded = (k) => Boolean(settings.collapsedSubpanels?.[k]);
             const foldBtn = (k, show) => `<button type="button" class="sub-fold-btn" data-fold="${k}" data-i18n-title="toggleSubpanel" aria-expanded="${folded(k) ? "false" : "true"}" title="${escapeHtml(tt("toggleSubpanel") || "Collapse / expand options")}" style="display:${show ? "inline-flex" : "none"};">▾</button>`;
+            const cardFoldBtn = (k) => `<button type="button" class="sub-fold-btn card-fold-btn" data-cardfold="${k}" aria-expanded="${folded(k) ? "false" : "true"}" title="Collapse / expand section">▾</button>`;
             const isPzInit = isPuzzlePage();
             const isFairyInit = !isPzInit && isFairyVariantContext();
             const initMode = isPzInit ? "puzzle" : (isFairyInit ? "variant" : "game");
@@ -3299,6 +3309,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <input type="checkbox" id="chkVarRun" ${settings.varAutoRun !== false ? "checked" : ""}>
                             <span class="switch-pill"></span>
                         </label>
+                        <div class="row" id="rowVarDepth">
+                            <label>Search Depth</label>
+                            <div class="slider-group">
+                                <input type="range" id="inpVarDepth" min="1" max="22" step="1" value="${settings.varDepth ?? 16}">
+                                <span id="lblVarDepth" style="width:26px; text-align:right; font-family:monospace;">${settings.varDepth ?? 16}</span>
+                            </div>
+                        </div>
                         <label class="switch-row">
                             <span>Auto-Move</span>
                             <input type="checkbox" id="chkVarMove" ${settings.varAutoMove ? "checked" : ""}>
@@ -3308,7 +3325,51 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <label>Manual Move Key</label>
                             <button type="button" id="btnVarMoveKeybind" style="width:90px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${escapeHtml(settings.varMoveKeybind || "None")}</button>
                         </div>
-                        <div class="row" id="rowVarDelayWindow">
+                        <div class="switch-row switch-row-foldable" id="rowVarHumanMode">
+                            ${foldBtn("varHuman", settings.varHumanMode)}
+                            <label class="switch-row-lbl" for="chkVarHumanMode">
+                                <span>Human Timing</span>
+                                <input type="checkbox" id="chkVarHumanMode" ${settings.varHumanMode ? "checked" : ""}>
+                                <span class="switch-pill"></span>
+                            </label>
+                        </div>
+                        <div id="rowVarHumanOpts" class="sub-panel-card" style="display:${(settings.varHumanMode && !folded("varHuman")) ? "flex" : "none"};">
+                            <div class="row">
+                                <label style="color:var(--bot-t-sec); font-size:11.5px;">Pace Profile</label>
+                                <select id="selVarHumanPreset" style="width:128px; font-size:11.5px;">
+                                    ${["beginner","novice","casual","intermediate","club","expert","master","tal","hikaru","gm","stealth"].map(k => `<option value="${k}" ${(settings.varHumanPreset||"master")===k?"selected":""}>${k.charAt(0).toUpperCase()+k.slice(1)}</option>`).join("")}
+                                </select>
+                            </div>
+                            <div class="row">
+                                <label style="color:var(--bot-t-sec); font-size:11.5px;">Time Scale</label>
+                                <span id="lblVarHumanTimeScale" style="font-size:10.5px; color:#58a6ff; font-family:monospace;">${Number(settings.varHumanTimeScale ?? 1).toFixed(2)}x</span>
+                            </div>
+                            <input type="range" id="inpVarHumanTimeScale" min="0.25" max="2.5" step="0.05" value="${settings.varHumanTimeScale ?? 1}">
+                            <div id="varClockDisplay" style="font-size:10.5px; color:#58a6ff; font-family:monospace; text-align:right;">${t("clockDetecting")}</div>
+                        </div>
+                        <div class="switch-row switch-row-foldable" id="rowVarScrambleMode">
+                            ${foldBtn("varScramble", settings.varScrambleMode)}
+                            <label class="switch-row-lbl" for="chkVarScrambleMode">
+                                <span>Scramble Mode</span>
+                                <input type="checkbox" id="chkVarScrambleMode" ${settings.varScrambleMode ? "checked" : ""}>
+                                <span class="switch-pill"></span>
+                            </label>
+                        </div>
+                        <div id="rowVarScrambleOpts" class="sub-panel-card" style="display:${(settings.varScrambleMode && !folded("varScramble")) ? "flex" : "none"};">
+                            <div class="row">
+                                <label style="color:var(--bot-t-sec); font-size:11.5px;">Scramble Below (s)</label>
+                                <input type="number" id="inpVarScrambleSec" style="width:52px;" min="1" max="60" step="1" value="${settings.varScrambleThresholdSec ?? 13}">
+                            </div>
+                            <div class="row">
+                                <label style="color:var(--bot-t-sec); font-size:11.5px;">Scramble Speed (s)</label>
+                                <div style="display:flex; align-items:center; gap:5px;">
+                                    <input type="number" id="inpVarScrambleMin" style="width:48px;" min="0" max="3" step="0.1" value="${settings.varScrambleMinDelay ?? 0.2}">
+                                    <span style="color:var(--bot-t-sec); font-size:10.5px;">–</span>
+                                    <input type="number" id="inpVarScrambleMax" style="width:48px;" min="0" max="3" step="0.1" value="${settings.varScrambleMaxDelay ?? 0.7}">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row" id="rowVarDelayWindow" style="display:${settings.varHumanMode ? "none" : "flex"};">
                             <label>Delay Window (s)</label>
                             <div style="display:flex; align-items:center; gap:5px;">
                                 <input type="number" id="inpVarMin" style="width:52px;" min="0" max="180" step="0.1" value="${settings.varMinDelay ?? 0}">
@@ -3326,13 +3387,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <input type="checkbox" id="chkVarPV" ${settings.varShowPVArrows ? "checked" : ""}>
                             <span class="switch-pill"></span>
                         </label>
-                        <div class="row" style="margin-top:2px;">
-                            <label style="color:var(--bot-t-sec); font-size:11px;">Engine</label>
-                            <button type="button" id="btnVarOpenModels" style="height:26px; padding:0 10px; background:rgba(88,166,255,0.14); color:#58a6ff; border:1px solid rgba(88,166,255,0.35); border-radius:6px; font-size:11px; font-weight:600; cursor:pointer;">Fairy-Stockfish Setup</button>
-                        </div>
                     </div>
                     <div id="varDelayDisplay" style="font-size:11px; color:#58a6ff; font-family:monospace; text-align:right;">${t("delayInstant")}</div>
-                    <div style="font-size:10px; color:var(--bot-t-sec); line-height:1.35; margin-top:2px;">Isolated from regular game settings. Uses single-threaded Multi-Variant Stockfish 10 WASM (no COOP/COEP needed; pure-JS fallback on strict CSP/iOS). Custom Fairy-Stockfish ST builds also work via Load File.</div>
+                    <div style="font-size:10px; color:var(--bot-t-sec); line-height:1.35; margin-top:2px;">Isolated from regular game settings. Uses single-threaded MV-SF10 WASM (zero COOP/COEP; pure-JS fallback on strict CSP/iOS).</div>
                 </div>
                 <!-- Automation & Timing -->
                 <div class="sect game-only-ctrl" id="sectGameFeatures">
@@ -4192,8 +4249,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 </div>
                 <div class="modal-body">
                     <div class="modal-col">
-                    <div class="vis-card">
-                        <div class="vis-card-title"><span data-i18n="boardHighlights">Board Highlights</span></div>
+                    <div class="vis-card" data-card="visHighlights" data-collapsed="${folded("visHighlights") ? "true" : "false"}">
+                        <div class="vis-card-title is-collapsible" data-cardfold-hdr="visHighlights"><span style="display:inline-flex; align-items:center; gap:5px;">${cardFoldBtn("visHighlights")}<span data-i18n="boardHighlights">Board Highlights</span></span></div>
                         <div class="row" data-i18n-title="visType">
                             <label data-i18n="styleMode">Style Mode</label>
                             <select id="visType" style="width:152px;">
@@ -4287,8 +4344,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         </label>
                     </div>
 
-                    <div class="vis-card" id="sectHighlightColor" data-i18n-title="color">
-                        <div class="vis-card-title"><span data-i18n="highlightColor">Highlight Color</span></div>
+                    <div class="vis-card" id="sectHighlightColor" data-card="visColor" data-collapsed="${folded("visColor") ? "true" : "false"}" data-i18n-title="color">
+                        <div class="vis-card-title is-collapsible" data-cardfold-hdr="visColor"><span style="display:inline-flex; align-items:center; gap:5px;">${cardFoldBtn("visColor")}<span data-i18n="highlightColor">Highlight Color</span></span></div>
                         <div class="row">
                             <div id="colorPreview" style="width:32px; height:32px; border-radius:6px; border:1px solid #555; background:${settings.highlightColor}; flex-shrink:0;"></div>
                             <div style="display:flex; gap:6px; flex:1; justify-content:flex-end;">
@@ -4303,8 +4360,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         <div class="row"><label data-i18n="hexCode">Hex Code</label><input type="text" id="inpHex" style="font-family:monospace; text-align:center; width:90px;"></div>
                     </div>
 
-                    <div class="vis-card" id="sectConfigIO">
-                        <div class="vis-card-title"><span>Config Backup</span></div>
+                    <div class="vis-card" id="sectConfigIO" data-card="visConfig" data-collapsed="${folded("visConfig") ? "true" : "false"}">
+                        <div class="vis-card-title is-collapsible" data-cardfold-hdr="visConfig"><span style="display:inline-flex; align-items:center; gap:5px;">${cardFoldBtn("visConfig")}<span>Config Backup</span></span></div>
                         <div style="font-size:10px; color:var(--bot-t-sec); line-height:1.3;">Export or import all settings, or choose exact sections &amp; sub-sections.</div>
                         <div style="display:flex; gap:6px;">
                             <button type="button" id="btnConfigExport" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;">Download All</button>
@@ -4332,8 +4389,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     </div>
 
                     <div class="modal-col">
-                    <div class="vis-card standard-only-ctrl" id="sectTacticalOverlays">
-                        <div class="vis-card-title"><span data-i18n="tacticalOverlays">Tactical Overlays</span></div>
+                    <div class="vis-card standard-only-ctrl" id="sectTacticalOverlays" data-card="visTactical" data-collapsed="${folded("visTactical") ? "true" : "false"}">
+                        <div class="vis-card-title is-collapsible" data-cardfold-hdr="visTactical"><span style="display:inline-flex; align-items:center; gap:5px;">${cardFoldBtn("visTactical")}<span data-i18n="tacticalOverlays">Tactical Overlays</span></span></div>
                         <div class="row" data-i18n-title="defSide">
                             <label data-i18n="defenseSide">Highlight Side</label>
                             <div class="seg-control seg-compact" id="segDefSide">
@@ -4375,8 +4432,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         </div>
                     </div>
 
-                    <div class="vis-card">
-                        <div class="vis-card-title"><span data-i18n="mainPanel">Main Panel</span></div>
+                    <div class="vis-card" data-card="visPanel" data-collapsed="${folded("visPanel") ? "true" : "false"}">
+                        <div class="vis-card-title is-collapsible" data-cardfold-hdr="visPanel"><span style="display:inline-flex; align-items:center; gap:5px;">${cardFoldBtn("visPanel")}<span data-i18n="mainPanel">Main Panel</span></span></div>
                         <div class="row" id="rowPanelLayout" data-i18n-title="panelLayout">
                             <label data-i18n="panelFormat">Panel Format</label>
                             <div class="seg-control seg-compact" id="segPanelLayout" style="flex:0 1 206px;">
@@ -4503,8 +4560,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     <button id="advUiModalClose" class="modal-close-btn">×</button>
                 </div>
                 <div class="modal-body">
-                    <div class="sect" style="border:none; padding:0;">
-                        <div class="sect-title" data-i18n="advSkins">Quick Style Skins</div>
+                    <div class="sect" style="border:none; padding:0;" data-card="advSkins" data-collapsed="${folded("advSkins") ? "true" : "false"}">
+                        <div class="sect-title is-collapsible" data-cardfold-hdr="advSkins"><span style="display:inline-flex; align-items:center; gap:5px;">${cardFoldBtn("advSkins")}<span data-i18n="advSkins">Quick Style Skins</span></span></div>
                         <div class="skin-row">
                             <button type="button" class="skin-btn" data-skin="cyber" style="background:linear-gradient(135deg,#0d1b2a,#1b4965);">Cyber</button>
                             <button type="button" class="skin-btn" data-skin="emerald" style="background:linear-gradient(135deg,#0f2419,#1b6b3a);">Emerald</button>
@@ -4514,8 +4571,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         </div>
                     </div>
 
-                    <div class="sect">
-                        <div class="sect-title" data-i18n="advSurface">Surface &amp; Cards</div>
+                    <div class="sect" data-card="advSurface" data-collapsed="${folded("advSurface") ? "true" : "false"}">
+                        <div class="sect-title is-collapsible" data-cardfold-hdr="advSurface"><span style="display:inline-flex; align-items:center; gap:5px;">${cardFoldBtn("advSurface")}<span data-i18n="advSurface">Surface &amp; Cards</span></span></div>
                         <div class="row">
                             <label data-i18n="advAccent">Accent Color</label>
                             <div style="display:flex; align-items:center; gap:6px;">
@@ -4560,8 +4617,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         </div>
                     </div>
 
-                    <div class="sect">
-                        <div class="sect-title" data-i18n="advTypography">Layout &amp; Typography</div>
+                    <div class="sect" data-card="advLayout" data-collapsed="${folded("advLayout") ? "true" : "false"}">
+                        <div class="sect-title is-collapsible" data-cardfold-hdr="advLayout"><span style="display:inline-flex; align-items:center; gap:5px;">${cardFoldBtn("advLayout")}<span data-i18n="advTypography">Layout &amp; Typography</span></span></div>
                         <div class="row">
                             <label data-i18n="advDensity">Row Density</label>
                             <select id="advDensity" style="width:146px;">
@@ -4698,6 +4755,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         <div class="row" id="rowMoveOverhead" data-i18n-title="overhead">
                             <label data-i18n="moveOverhead">Move Overhead (ms)</label>
                             <input type="number" id="localMoveOverhead" min="0" max="5000" value="${settings.localMoveOverhead}">
+                        </div>
+                        <div class="row" id="rowSlowMover" title="Scales time allocation (10–1000, default 100)">
+                            <label>Slow Mover</label>
+                            <input type="number" id="localSlowMover" min="10" max="1000" value="${settings.localSlowMover ?? 100}">
+                        </div>
+                        <div class="row" id="rowContempt" title="Draw avoidance bias (-100 to 100, default 24)">
+                            <label>Contempt</label>
+                            <input type="number" id="localContempt" min="-100" max="100" value="${settings.localContempt ?? 24}">
                         </div>
                         <div id="rowSkillLevel" style="display:flex; flex-direction:column; gap:4px;" data-i18n-title="skill">
                             <div class="row">
@@ -5133,6 +5198,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
             setVal("localHashMB",          settings.localHashMB);
             setVal("localMoveOverhead",    settings.localMoveOverhead);
+            setVal("localSlowMover",       settings.localSlowMover ?? 100);
+            setVal("localContempt",        settings.localContempt ?? 24);
             setVal("localSkillLevel",      settings.localSkillLevel);
             setVal("localSkillLevelRange", settings.localSkillLevel);
             setChk("localLimitStrength",   settings.localLimitStrength);
@@ -5295,6 +5362,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const isMaia = m.format === "onnx";
             show("rowHash",          m.hasHash);
             show("rowMoveOverhead",  m.hasMoveOverhead);
+            show("rowSlowMover",     m.hasSlowMover);
+            show("rowContempt",      m.hasContempt);
             show("rowSkillLevel",    m.hasSkillLevel);
             show("rowLimitStrength", m.hasNNUE);
             show("rowMinThink",      m.hasMinThink);
@@ -5691,15 +5760,27 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 sectPuzzleControls: shadow.getElementById("sectPuzzleControls"),
                 sectVariantControls: shadow.getElementById("sectVariantControls"),
                 chkVarRun: shadow.getElementById("chkVarRun"),
+                inpVarDepth: shadow.getElementById("inpVarDepth"),
+                lblVarDepth: shadow.getElementById("lblVarDepth"),
                 chkVarMove: shadow.getElementById("chkVarMove"),
                 rowVarMoveKeybind: shadow.getElementById("rowVarMoveKeybind"),
                 btnVarMoveKeybind: shadow.getElementById("btnVarMoveKeybind"),
+                chkVarHumanMode: shadow.getElementById("chkVarHumanMode"),
+                rowVarHumanOpts: shadow.getElementById("rowVarHumanOpts"),
+                selVarHumanPreset: shadow.getElementById("selVarHumanPreset"),
+                inpVarHumanTimeScale: shadow.getElementById("inpVarHumanTimeScale"),
+                lblVarHumanTimeScale: shadow.getElementById("lblVarHumanTimeScale"),
+                varClockDisplay: shadow.getElementById("varClockDisplay"),
+                chkVarScrambleMode: shadow.getElementById("chkVarScrambleMode"),
+                rowVarScrambleOpts: shadow.getElementById("rowVarScrambleOpts"),
+                inpVarScrambleSec: shadow.getElementById("inpVarScrambleSec"),
+                inpVarScrambleMin: shadow.getElementById("inpVarScrambleMin"),
+                inpVarScrambleMax: shadow.getElementById("inpVarScrambleMax"),
                 rowVarDelayWindow: shadow.getElementById("rowVarDelayWindow"),
                 inpVarMin: shadow.getElementById("inpVarMin"),
                 inpVarMax: shadow.getElementById("inpVarMax"),
                 chkVarEvalBar: shadow.getElementById("chkVarEvalBar"),
                 chkVarPV: shadow.getElementById("chkVarPV"),
-                btnVarOpenModels: shadow.getElementById("btnVarOpenModels"),
                 varDelayDisplay: shadow.getElementById("varDelayDisplay"),
                 sectGameFeatures: shadow.getElementById("sectGameFeatures"),
                 chkPzMove: shadow.getElementById("chkPzMove"),
@@ -7330,6 +7411,22 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 const v = Number.isNaN(raw) ? 100 : Math.max(0, raw);
                 ms("localMoveOverhead", v); sendOpt("Move Overhead", v);
             };
+            const slowMoverEl = shadow.getElementById("localSlowMover");
+            if (slowMoverEl) {
+                slowMoverEl.oninput = (e) => {
+                    const raw = parseInt(e.target.value, 10);
+                    const v = Math.min(1000, Math.max(10, Number.isNaN(raw) ? 100 : raw));
+                    ms("localSlowMover", v); sendOpt("Slow Mover", v);
+                };
+            }
+            const contemptEl = shadow.getElementById("localContempt");
+            if (contemptEl) {
+                contemptEl.oninput = (e) => {
+                    const raw = parseInt(e.target.value, 10);
+                    const v = Math.min(100, Math.max(-100, Number.isNaN(raw) ? 24 : raw));
+                    ms("localContempt", v); sendOpt("Contempt", v);
+                };
+            }
             const skillNum   = shadow.getElementById("localSkillLevel");
             const skillRange = shadow.getElementById("localSkillLevelRange");
             const applySkill = (v) => { ms("localSkillLevel", v); sendOpt("Skill Level", v); };
@@ -10440,6 +10537,25 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     updateUI();
                 });
             });
+            const toggleCardFold = (key) => {
+                if (!key) return;
+                const nextCollapsed = !Boolean(settings.collapsedSubpanels?.[key]);
+                saveSetting("collapsedSubpanels", { ...(settings.collapsedSubpanels || {}), [key]: nextCollapsed });
+                shadow.querySelectorAll(`[data-card="${key}"]`).forEach((card) => {
+                    card.dataset.collapsed = nextCollapsed ? "true" : "false";
+                });
+                shadow.querySelectorAll(`.card-fold-btn[data-cardfold="${key}"]`).forEach((btn) => {
+                    btn.setAttribute("aria-expanded", nextCollapsed ? "false" : "true");
+                });
+            };
+            shadow.querySelectorAll("[data-cardfold-hdr]").forEach((hdr) => {
+                hdr.addEventListener("click", (e) => {
+                    if (e.target?.closest?.("input, select")) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    toggleCardFold(hdr.dataset.cardfoldHdr);
+                });
+            });
 
             bind(state.ui.chkMove, "autoMove", "chk");
             bind(state.ui.chkSimulateMouse, "simulateMouse", "chk");
@@ -11126,12 +11242,65 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             bindKeyButton(state.ui.btnVarMoveKeybind, "varMoveKeybind");
             bindKeyButton(state.ui.btnUiKeybind, "uiKeybind");
             bind(state.ui.chkVarRun, "varAutoRun", "chk");
+            if (state.ui.inpVarDepth) {
+                state.ui.inpVarDepth.addEventListener("input", (e) => {
+                    const v = Math.min(22, Math.max(1, parseInt(e.target.value, 10) || 16));
+                    saveSetting("varDepth", v);
+                    if (state.ui.lblVarDepth) state.ui.lblVarDepth.textContent = String(v);
+                });
+            }
             if (state.ui.chkVarMove) {
                 bind(state.ui.chkVarMove, "varAutoMove", "chk");
                 state.ui.chkVarMove.addEventListener("change", (e) => {
                     if (state.ui.rowVarMoveKeybind) state.ui.rowVarMoveKeybind.style.display = e.target.checked ? "none" : "flex";
                     if (e.target.checked) triggerAutoMove();
                     updateUI();
+                });
+            }
+            bind(state.ui.chkVarHumanMode, "varHumanMode", "chk");
+            if (state.ui.chkVarHumanMode) {
+                state.ui.chkVarHumanMode.addEventListener("change", () => updateUI());
+            }
+            bind(state.ui.selVarHumanPreset, "varHumanPreset", "val");
+            if (state.ui.inpVarHumanTimeScale) {
+                const applyVarTs = (raw) => {
+                    const v = getHumanTimeScale(raw);
+                    saveSetting("varHumanTimeScale", v);
+                    if (state.ui.lblVarHumanTimeScale) state.ui.lblVarHumanTimeScale.textContent = `${v.toFixed(2)}x`;
+                };
+                state.ui.inpVarHumanTimeScale.addEventListener("input", (e) => applyVarTs(e.target.value));
+                state.ui.inpVarHumanTimeScale.addEventListener("change", (e) => applyVarTs(e.target.value));
+            }
+            bind(state.ui.chkVarScrambleMode, "varScrambleMode", "chk");
+            if (state.ui.chkVarScrambleMode) {
+                state.ui.chkVarScrambleMode.addEventListener("change", () => updateUI());
+            }
+            if (state.ui.inpVarScrambleSec) {
+                state.ui.inpVarScrambleSec.addEventListener("change", (e) => {
+                    const v = Math.min(60, Math.max(1, Math.round(parseFloat(e.target.value) || 13)));
+                    e.target.value = v;
+                    saveSetting("varScrambleThresholdSec", v);
+                });
+            }
+            if (state.ui.inpVarScrambleMin) {
+                state.ui.inpVarScrambleMin.addEventListener("change", (e) => {
+                    const raw = parseFloat(e.target.value);
+                    const v = Number.isNaN(raw) ? 0.2 : Math.min(3.0, Math.max(0, Math.round(raw * 10) / 10));
+                    e.target.value = v;
+                    saveSetting("varScrambleMinDelay", v);
+                    if (v > (parseFloat(settings.varScrambleMaxDelay) || 0.7)) {
+                        saveSetting("varScrambleMaxDelay", v);
+                        if (state.ui.inpVarScrambleMax) state.ui.inpVarScrambleMax.value = v;
+                    }
+                });
+            }
+            if (state.ui.inpVarScrambleMax) {
+                state.ui.inpVarScrambleMax.addEventListener("change", (e) => {
+                    const minV = Math.min(3.0, Math.max(0, parseFloat(settings.varScrambleMinDelay) || 0));
+                    const raw = parseFloat(e.target.value);
+                    const v = Number.isNaN(raw) ? Math.max(minV, 0.7) : Math.min(3.0, Math.max(minV, Math.round(raw * 10) / 10));
+                    e.target.value = v;
+                    saveSetting("varScrambleMaxDelay", v);
                 });
             }
             bind(state.ui.chkVarEvalBar, "varShowEvalBar", "chk");
@@ -11141,12 +11310,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     if (!e.target.checked) PV.clear();
                     else if (state.currentPV?.length) PV.update(state.currentPV);
                 });
-            }
-            if (state.ui.btnVarOpenModels) {
-                state.ui.btnVarOpenModels.onclick = () => {
-                    openModalOv(state.ui.localModalOv);
-                    updateLocalSettingsUI({ forceInspect: true });
-                };
             }
             const syncVarDelayInputs = () => {
                 if (state.ui.inpVarMin) state.ui.inpVarMin.value = settings.varMinDelay ?? 0;
@@ -12074,11 +12237,22 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setVal("inpMin",       settings.minDelay);
             setVal("inpMax",       settings.maxDelay);
             setChk("chkVarRun",    settings.varAutoRun !== false);
+            setVal("inpVarDepth",  settings.varDepth ?? 16);
+            if (g("lblVarDepth")) g("lblVarDepth").textContent = String(settings.varDepth ?? 16);
             setChk("chkVarMove",   settings.varAutoMove);
+            setChk("chkVarHumanMode", settings.varHumanMode);
+            setVal("selVarHumanPreset", settings.varHumanPreset || "master");
+            setVal("inpVarHumanTimeScale", settings.varHumanTimeScale ?? 1);
+            if (g("lblVarHumanTimeScale")) g("lblVarHumanTimeScale").textContent = `${Number(settings.varHumanTimeScale ?? 1).toFixed(2)}x`;
+            setChk("chkVarScrambleMode", settings.varScrambleMode);
+            setVal("inpVarScrambleSec", settings.varScrambleThresholdSec ?? 13);
+            setVal("inpVarScrambleMin", settings.varScrambleMinDelay ?? 0.2);
+            setVal("inpVarScrambleMax", settings.varScrambleMaxDelay ?? 0.7);
             setChk("chkVarEvalBar", settings.varShowEvalBar !== false);
             setChk("chkVarPV",     settings.varShowPVArrows);
             setVal("inpVarMin",    settings.varMinDelay ?? 0);
             setVal("inpVarMax",    settings.varMaxDelay ?? 0);
+            if (g("rowVarDelayWindow")) g("rowVarDelayWindow").style.display = settings.varHumanMode ? "none" : "flex";
             if (g("rowVarMoveKeybind")) g("rowVarMoveKeybind").style.display = settings.varAutoMove ? "none" : "flex";
             if (g("btnVarMoveKeybind")) g("btnVarMoveKeybind").textContent = (!settings.varMoveKeybind || settings.varMoveKeybind === "None") ? t("none") : settings.varMoveKeybind;
             setChk("chkPzMove",    settings.pzAutoMove);
@@ -12382,10 +12556,25 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setDisp(state.ui.lblQueueHumanStatus, (mpMode && settings.autoQueue && hQueue) ? "block" : "none");
             } else if (isFairyVar) {
                 setDisp(state.ui.rowVarMoveKeybind, settings.varAutoMove ? "none" : "flex");
+                syncFoldBtn("varHuman", Boolean(settings.varHumanMode));
+                setDisp(state.ui.rowVarHumanOpts, (settings.varHumanMode && !isFolded("varHuman")) ? "flex" : "none");
+                syncFoldBtn("varScramble", Boolean(settings.varScrambleMode));
+                setDisp(state.ui.rowVarScrambleOpts, (settings.varScrambleMode && !isFolded("varScramble")) ? "flex" : "none");
+                setDisp(state.ui.rowVarDelayWindow, settings.varHumanMode ? "none" : "flex");
+                if (state.ui.varClockDisplay && settings.varHumanMode) {
+                    const rawV = readRawClocks(getActiveGame());
+                    const vClkTxt = rawV
+                        ? `W ${fmtClockMs(rawV.wMs)} · B ${fmtClockMs(rawV.bMs)}`
+                        : t("clockNotFound");
+                    if (state.ui.varClockDisplay.textContent !== vClkTxt) state.ui.varClockDisplay.textContent = vClkTxt;
+                }
                 if (state.ui.varDelayDisplay) {
+                    const tagV = state.lastTelemetryTag ? ` [${state.lastTelemetryTag}]` : "";
                     const minV = Math.max(0, parseFloat(settings.varMinDelay) || 0);
                     const maxV = Math.max(minV, parseFloat(settings.varMaxDelay) || 0);
-                    const vTxt = (minV === 0 && maxV === 0) ? t("delayInstant") : `${t("nextDelayLbl")} ${state.calculatedDelay || "0.0"}s`;
+                    const vTxt = settings.varHumanMode
+                        ? `${t("humanPaceLbl")} ${state.calculatedDelay === "..." ? "..." : `${state.calculatedDelay || "0.0"}s`}${tagV}`
+                        : (((minV === 0 && maxV === 0) ? t("delayInstant") : `${t("nextDelayLbl")} ${state.calculatedDelay || "0.0"}s`) + tagV);
                     if (state.ui.varDelayDisplay.textContent !== vTxt) state.ui.varDelayDisplay.textContent = vTxt;
                 }
             } else {

@@ -304,6 +304,22 @@ function bindLocalModal(shadow) {
         const v = Number.isNaN(raw) ? 100 : Math.max(0, raw);
         ms("localMoveOverhead", v); sendOpt("Move Overhead", v);
     };
+    const slowMoverEl = shadow.getElementById("localSlowMover");
+    if (slowMoverEl) {
+        slowMoverEl.oninput = (e) => {
+            const raw = parseInt(e.target.value, 10);
+            const v = Math.min(1000, Math.max(10, Number.isNaN(raw) ? 100 : raw));
+            ms("localSlowMover", v); sendOpt("Slow Mover", v);
+        };
+    }
+    const contemptEl = shadow.getElementById("localContempt");
+    if (contemptEl) {
+        contemptEl.oninput = (e) => {
+            const raw = parseInt(e.target.value, 10);
+            const v = Math.min(100, Math.max(-100, Number.isNaN(raw) ? 24 : raw));
+            ms("localContempt", v); sendOpt("Contempt", v);
+        };
+    }
     const skillNum   = shadow.getElementById("localSkillLevel");
     const skillRange = shadow.getElementById("localSkillLevelRange");
     const applySkill = (v) => { ms("localSkillLevel", v); sendOpt("Skill Level", v); };
