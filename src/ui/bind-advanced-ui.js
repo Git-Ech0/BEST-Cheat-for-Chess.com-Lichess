@@ -1,5 +1,5 @@
 const { state, DEFAULT_SETTINGS, settings } = require("../core/state.js");
-const { isPuzzlePage } = require("../core/config.js");
+const { isMobileDevice, isPuzzlePage } = require("../core/config.js");
 const { saveSetting } = require("../core/storage.js");
 const { GameHistory } = require("../features/game-history.js");
 const { PieceMods, BoardMods, MouseMods } = require("../features/studio-mods.js");
@@ -31,7 +31,7 @@ function bindAdvancedUi(shadow) {
         { id: "autoSkill",    k: "autoSkill",      sel: "#rowAutoSkill, #rowAutoSkillOpts" },
         { id: "evalBar",      k: "evalBar",        sel: "#chkEvalBarRow" },
         { id: "moveAudio",    k: "moveAudioLbl",   sel: "#rowMoveAudio, #rowMoveAudioOpts" },
-        { id: "uiKeybind",    k: "toggleUiKey",    sel: "#rowUiKeybind" },
+        { id: "uiKeybind",    k: "toggleUiKey",    sel: "#rowUiKeybind", desktopOnly: true },
         { id: "streamerMode", k: "streamerMode",   sel: "#chkStreamerRow, #rowStreamerOpts" },
         { id: "analyzeBtn",   k: "analyzePos",     sel: "#btnAnalyze" },
         { id: "localBtn",     k: "localEngines",   sel: "#localBtn" }
@@ -116,7 +116,8 @@ function bindAdvancedUi(shadow) {
         const list = shadow.getElementById("hideItemsList");
         if (!list) return;
         const hm = settings.hiddenPanelItems || {};
-        list.innerHTML = HIDEABLE_PANEL_ITEMS.map(item => `
+        const onMobile = isMobileDevice();
+        list.innerHTML = HIDEABLE_PANEL_ITEMS.filter(item => !(onMobile && item.desktopOnly)).map(item => `
             <label class="switch-row" style="padding:3px 8px; border-radius:6px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
                 <span style="font-size:11px;">${escapeHtml(item.fixed || t(item.k))}</span>
                 <input type="checkbox" data-hideitem="${item.id}" ${hm[item.id] ? "checked" : ""}>
@@ -149,7 +150,7 @@ function bindAdvancedUi(shadow) {
         if (!state.uiVisible && typeof state._applyUiVisibility === "function") state._applyUiVisibility();
     };
     if (shadow.getElementById("btnHiToggleNow")) shadow.getElementById("btnHiToggleNow").onclick = () => {
-        if (state.uiVisible && !settings.hideUiConfirmed && typeof state._requestHideMainUi === "function") {
+        if (state.uiVisible && !settings.hideUiConfirmed && !isMobileDevice() && typeof state._requestHideMainUi === "function") {
             state._requestHideMainUi();
             return;
         }

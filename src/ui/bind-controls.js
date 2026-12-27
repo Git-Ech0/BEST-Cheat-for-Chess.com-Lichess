@@ -1,6 +1,6 @@
 const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
-const { sfDbg, isCgSite, isPuzzlePage, isLichessTrainingPage, isPzStopRatingReached, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, getActiveGame } = require("../core/config.js");
+const { sfDbg, isCgSite, isMobileDevice, isPuzzlePage, isLichessTrainingPage, isPzStopRatingReached, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, getActiveGame } = require("../core/config.js");
 const { getSiteKey, gmSave, saveSetting } = require("../core/storage.js");
 const { _cgCache, syncCgState } = require("../chess/chessground-adapter.js");
 const { isOverlayHidden, applyStreamerMode, applyCosmetics } = require("../features/cosmetics-streamer.js");
@@ -18,7 +18,7 @@ const { EvalBar } = require("../visuals/eval-bar.js");
 const { sendEngineInitCommands } = require("../engines/engine-core.js");
 const { destroyGraderEngine, initGraderEngine, enqueueGraderFen } = require("../engines/grader.js");
 const { loadLocalEngine, cancelLocalDownload } = require("../engines/loader.js");
-const { getAutoSkillBounds, getAutoSkillRange, getLatestEvalForYou, computeAutoSkillElo, computeGoalRatingAutoSkillPreset, getSkillReductionProfile, getHumanTimeScale } = require("../analysis/human-gradient.js");
+const { getAutoSkillBounds, getAutoSkillRange, getLatestEvalForYou, computeAutoSkillElo, computeGoalRatingAutoSkillPreset, AUTO_SKILL_TC_PRESETS, getAutoSkillTcPresetById, resolveAutoSkillTcSelection, getSkillReductionProfile, getHumanTimeScale } = require("../analysis/human-gradient.js");
 const { analyze, updateCalculatedDelay, isUserTurn, triggerAutoMove } = require("../analysis/dispatch.js");
 const { cancelHoverMove, tryPremoveMove } = require("../automation/hover-premove.js");
 const { cancelOppTurnPrecompute } = require("../automation/precompute.js");
@@ -428,7 +428,7 @@ function bindMainControls(shadow) {
     }
     if (state.ui.chkHideMainUi) {
         state.ui.chkHideMainUi.onchange = (e) => {
-            if (e.target.checked && !settings.hideUiConfirmed) {
+            if (e.target.checked && !settings.hideUiConfirmed && !isMobileDevice()) {
                 e.target.checked = false;
                 if (typeof state._requestHideMainUi === "function") state._requestHideMainUi();
                 return;
@@ -943,33 +943,42 @@ function bindMainControls(shadow) {
         state.ui.inpAutoSkillEndurance.addEventListener("input", (e) => applyEndurance(e.target.value));
         state.ui.inpAutoSkillEndurance.addEventListener("change", (e) => applyEndurance(e.target.value));
     }
-    const readTcInt = (el, fallback, min, max) => {
-        const raw = el?.value;
-        if (raw === undefined || raw === null || raw === "") return fallback;
-        const n = Number(raw);
-        return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
+    const saveTcPresetObj = (p) => {
+        if (!p) return null;
+        saveSetting("autoSkillTcMin", p.tcMin);
+        saveSetting("autoSkillTcSec", p.tcSec);
+        saveSetting("autoSkillTcIncMin", p.incMin);
+        saveSetting("autoSkillTcIncSec", p.incSec);
+        return { tcMin: p.tcMin, tcSec: p.tcSec, incMin: p.incMin, incSec: p.incSec };
     };
-    const syncAndSaveTc = () => {
-        const tcMin = readTcInt(state.ui.inpAutoSkillTcMin, settings.autoSkillTcMin ?? 1, 0, 180);
-        const tcSec = readTcInt(state.ui.inpAutoSkillTcSec, settings.autoSkillTcSec ?? 0, 0, 59);
-        const incMin = readTcInt(state.ui.inpAutoSkillTcIncMin, settings.autoSkillTcIncMin ?? 0, 0, 60);
-        const incSec = readTcInt(state.ui.inpAutoSkillTcIncSec, settings.autoSkillTcIncSec ?? 0, 0, 59);
-        saveSetting("autoSkillTcMin", tcMin);
-        saveSetting("autoSkillTcSec", tcSec);
-        saveSetting("autoSkillTcIncMin", incMin);
-        saveSetting("autoSkillTcIncSec", incSec);
-        if (state.ui.inpAutoSkillTcMin) state.ui.inpAutoSkillTcMin.value = tcMin;
-        if (state.ui.inpAutoSkillTcSec) state.ui.inpAutoSkillTcSec.value = tcSec;
-        if (state.ui.inpAutoSkillTcIncMin) state.ui.inpAutoSkillTcIncMin.value = incMin;
-        if (state.ui.inpAutoSkillTcIncSec) state.ui.inpAutoSkillTcIncSec.value = incSec;
-        return { tcMin, tcSec, incMin, incSec };
+    const renderTcPresetsForMode = (mode, selectedId = null) => {
+        const selMode = state.ui.selAutoSkillMode;
+        const selTc = state.ui.selAutoSkillTcPreset;
+        const validMode = AUTO_SKILL_TC_PRESETS[mode] ? mode : "bullet";
+        if (selMode && selMode.value !== validMode) selMode.value = validMode;
+        if (!selTc) return;
+        const resolved = resolveAutoSkillTcSelection();
+        const list = (selectedId === "__custom__" && resolved.mode === validMode)
+            ? resolved.presets
+            : AUTO_SKILL_TC_PRESETS[validMode];
+        const sig = `${validMode}:${list.map((p) => p.id).join(",")}`;
+        if (selTc.dataset?.tcSig !== sig) {
+            selTc.innerHTML = list.map((p) => `<option value="${p.id}">${p.label}</option>`).join("");
+            if (selTc.dataset) selTc.dataset.tcSig = sig;
+        }
+        const targetId = (selectedId && list.some((p) => p.id === selectedId))
+            ? selectedId
+            : (list.find((p) => p.id === resolved.presetId)?.id || list[0]?.id || "");
+        if (targetId && selTc.value !== targetId) selTc.value = targetId;
     };
     const applyGoalPresetNow = () => {
         const goalRaw = parseInt(state.ui.inpAutoSkillGoal?.value, 10);
         const goal = Math.min(3000, Math.max(600, Number.isNaN(goalRaw) ? (settings.autoSkillGoalElo || 1500) : goalRaw));
         saveSetting("autoSkillGoalElo", goal);
         if (state.ui.inpAutoSkillGoal) state.ui.inpAutoSkillGoal.value = goal;
-        const tc = syncAndSaveTc();
+        const tcSel = resolveAutoSkillTcSelection();
+        renderTcPresetsForMode(tcSel.mode, tcSel.presetId);
+        const tc = saveTcPresetObj(tcSel.preset);
         const res = computeGoalRatingAutoSkillPreset(goal, tc);
         settings.autoSkillMin = res.minE;
         settings.autoSkillAvg = res.avgE;
@@ -990,13 +999,25 @@ function bindMainControls(shadow) {
             saveSetting("autoSkillGoalElo", g);
         };
     }
-    [state.ui.inpAutoSkillTcMin, state.ui.inpAutoSkillTcSec, state.ui.inpAutoSkillTcIncMin, state.ui.inpAutoSkillTcIncSec].forEach((el) => {
-        if (!el) return;
-        el.onchange = () => {
-            syncAndSaveTc();
+    if (state.ui.selAutoSkillMode) {
+        state.ui.selAutoSkillMode.onchange = (e) => {
+            const mode = AUTO_SKILL_TC_PRESETS[e.target.value] ? e.target.value : "bullet";
+            const defByMode = { bullet: "1_0_0", blitz: "3_0_0", rapid: "10_0_0" };
+            const preset = getAutoSkillTcPresetById(defByMode[mode]) || AUTO_SKILL_TC_PRESETS[mode][0];
+            saveTcPresetObj(preset);
+            renderTcPresetsForMode(mode, preset.id);
             if (settings.autoSkill) applyGoalPresetNow();
         };
-    });
+    }
+    if (state.ui.selAutoSkillTcPreset) {
+        state.ui.selAutoSkillTcPreset.onchange = (e) => {
+            const preset = getAutoSkillTcPresetById(e.target.value);
+            if (!preset) return;
+            saveTcPresetObj(preset);
+            renderTcPresetsForMode(preset.mode, preset.id);
+            if (settings.autoSkill) applyGoalPresetNow();
+        };
+    }
     if (state.ui.btnAutoSkillPreset) {
         state.ui.btnAutoSkillPreset.onclick = applyGoalPresetNow;
     }

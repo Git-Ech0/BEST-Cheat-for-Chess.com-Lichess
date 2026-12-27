@@ -711,6 +711,95 @@ function _fmtTcPart(mins, secs) {
     return `${secs}s`;
 }
 
+const AUTO_SKILL_TC_PRESETS = Object.freeze({
+    bullet: Object.freeze([
+        { id: "0_10_0",  label: "10 sec",  tcMin: 0, tcSec: 10, incMin: 0, incSec: 0 },
+        { id: "0_20_0",  label: "20 sec",  tcMin: 0, tcSec: 20, incMin: 0, incSec: 0 },
+        { id: "0_20_1",  label: "20 | 1",  tcMin: 0, tcSec: 20, incMin: 0, incSec: 1 },
+        { id: "0_30_0",  label: "30 sec",  tcMin: 0, tcSec: 30, incMin: 0, incSec: 0 },
+        { id: "0_30_1",  label: "30 | 1",  tcMin: 0, tcSec: 30, incMin: 0, incSec: 1 },
+        { id: "0_45_0",  label: "45 sec",  tcMin: 0, tcSec: 45, incMin: 0, incSec: 0 },
+        { id: "0_45_1",  label: "45 | 1",  tcMin: 0, tcSec: 45, incMin: 0, incSec: 1 },
+        { id: "1_0_0",   label: "1 min",   tcMin: 1, tcSec: 0,  incMin: 0, incSec: 0 },
+        { id: "1_0_1",   label: "1 | 1",   tcMin: 1, tcSec: 0,  incMin: 0, incSec: 1 },
+        { id: "1_0_2",   label: "1 | 2",   tcMin: 1, tcSec: 0,  incMin: 0, incSec: 2 },
+        { id: "1_30_0",  label: "1m 30s",  tcMin: 1, tcSec: 30, incMin: 0, incSec: 0 },
+        { id: "2_0_0",   label: "2 min",   tcMin: 2, tcSec: 0,  incMin: 0, incSec: 0 },
+        { id: "2_0_1",   label: "2 | 1",   tcMin: 2, tcSec: 0,  incMin: 0, incSec: 1 },
+        { id: "2_0_2",   label: "2 | 2",   tcMin: 2, tcSec: 0,  incMin: 0, incSec: 2 }
+    ]),
+    blitz: Object.freeze([
+        { id: "3_0_0",   label: "3 min",   tcMin: 3, tcSec: 0,  incMin: 0, incSec: 0 },
+        { id: "3_0_1",   label: "3 | 1",   tcMin: 3, tcSec: 0,  incMin: 0, incSec: 1 },
+        { id: "3_0_2",   label: "3 | 2",   tcMin: 3, tcSec: 0,  incMin: 0, incSec: 2 },
+        { id: "3_0_3",   label: "3 | 3",   tcMin: 3, tcSec: 0,  incMin: 0, incSec: 3 },
+        { id: "4_0_2",   label: "4 | 2",   tcMin: 4, tcSec: 0,  incMin: 0, incSec: 2 },
+        { id: "5_0_0",   label: "5 min",   tcMin: 5, tcSec: 0,  incMin: 0, incSec: 0 },
+        { id: "5_0_1",   label: "5 | 1",   tcMin: 5, tcSec: 0,  incMin: 0, incSec: 1 },
+        { id: "5_0_2",   label: "5 | 2",   tcMin: 5, tcSec: 0,  incMin: 0, incSec: 2 },
+        { id: "5_0_3",   label: "5 | 3",   tcMin: 5, tcSec: 0,  incMin: 0, incSec: 3 },
+        { id: "5_0_5",   label: "5 | 5",   tcMin: 5, tcSec: 0,  incMin: 0, incSec: 5 },
+        { id: "6_0_0",   label: "6 min",   tcMin: 6, tcSec: 0,  incMin: 0, incSec: 0 },
+        { id: "7_0_0",   label: "7 min",   tcMin: 7, tcSec: 0,  incMin: 0, incSec: 0 },
+        { id: "8_0_0",   label: "8 min",   tcMin: 8, tcSec: 0,  incMin: 0, incSec: 0 },
+        { id: "9_0_0",   label: "9 min",   tcMin: 9, tcSec: 0,  incMin: 0, incSec: 0 }
+    ]),
+    rapid: Object.freeze([
+        { id: "10_0_0",   label: "10 min",   tcMin: 10,  tcSec: 0, incMin: 0, incSec: 0 },
+        { id: "10_0_2",   label: "10 | 2",   tcMin: 10,  tcSec: 0, incMin: 0, incSec: 2 },
+        { id: "10_0_5",   label: "10 | 5",   tcMin: 10,  tcSec: 0, incMin: 0, incSec: 5 },
+        { id: "10_0_10",  label: "10 | 10",  tcMin: 10,  tcSec: 0, incMin: 0, incSec: 10 },
+        { id: "15_0_0",   label: "15 min",   tcMin: 15,  tcSec: 0, incMin: 0, incSec: 0 },
+        { id: "15_0_5",   label: "15 | 5",   tcMin: 15,  tcSec: 0, incMin: 0, incSec: 5 },
+        { id: "15_0_10",  label: "15 | 10",  tcMin: 15,  tcSec: 0, incMin: 0, incSec: 10 },
+        { id: "20_0_0",   label: "20 min",   tcMin: 20,  tcSec: 0, incMin: 0, incSec: 0 },
+        { id: "20_0_10",  label: "20 | 10",  tcMin: 20,  tcSec: 0, incMin: 0, incSec: 10 },
+        { id: "25_0_10",  label: "25 | 10",  tcMin: 25,  tcSec: 0, incMin: 0, incSec: 10 },
+        { id: "30_0_0",   label: "30 min",   tcMin: 30,  tcSec: 0, incMin: 0, incSec: 0 },
+        { id: "30_0_10",  label: "30 | 10",  tcMin: 30,  tcSec: 0, incMin: 0, incSec: 10 },
+        { id: "30_0_20",  label: "30 | 20",  tcMin: 30,  tcSec: 0, incMin: 0, incSec: 20 },
+        { id: "45_0_0",   label: "45 min",   tcMin: 45,  tcSec: 0, incMin: 0, incSec: 0 },
+        { id: "45_0_15",  label: "45 | 15",  tcMin: 45,  tcSec: 0, incMin: 0, incSec: 15 },
+        { id: "45_0_45",  label: "45 | 45",  tcMin: 45,  tcSec: 0, incMin: 0, incSec: 45 },
+        { id: "60_0_0",   label: "60 min",   tcMin: 60,  tcSec: 0, incMin: 0, incSec: 0 },
+        { id: "60_0_10",  label: "60 | 10",  tcMin: 60,  tcSec: 0, incMin: 0, incSec: 10 },
+        { id: "60_0_30",  label: "60 | 30",  tcMin: 60,  tcSec: 0, incMin: 0, incSec: 30 },
+        { id: "90_0_0",   label: "90 min",   tcMin: 90,  tcSec: 0, incMin: 0, incSec: 0 },
+        { id: "90_0_30",  label: "90 | 30",  tcMin: 90,  tcSec: 0, incMin: 0, incSec: 30 },
+        { id: "120_0_30", label: "120 | 30", tcMin: 120, tcSec: 0, incMin: 0, incSec: 30 },
+        { id: "180_0_0",  label: "180 min",  tcMin: 180, tcSec: 0, incMin: 0, incSec: 0 }
+    ])
+});
+
+function getAutoSkillTcPresetById(id) {
+    for (const mode of Object.keys(AUTO_SKILL_TC_PRESETS)) {
+        const hit = AUTO_SKILL_TC_PRESETS[mode].find((p) => p.id === id);
+        if (hit) return { ...hit, mode };
+    }
+    return null;
+}
+
+function resolveAutoSkillTcSelection(opts = {}) {
+    const tcMin = _clampTcInt(opts.tcMin ?? settings.autoSkillTcMin, 1, 0, 180);
+    const tcSec = _clampTcInt(opts.tcSec ?? settings.autoSkillTcSec, 0, 0, 59);
+    const incMin = _clampTcInt(opts.incMin ?? settings.autoSkillTcIncMin, 0, 0, 60);
+    const incSec = _clampTcInt(opts.incSec ?? settings.autoSkillTcIncSec, 0, 0, 59);
+    const incTotal = incMin * 60 + incSec;
+    for (const mode of ["bullet", "blitz", "rapid"]) {
+        const hit = AUTO_SKILL_TC_PRESETS[mode].find((p) =>
+            p.tcMin === tcMin && p.tcSec === tcSec && (p.incMin * 60 + p.incSec) === incTotal
+        );
+        if (hit) {
+            return { mode, presetId: hit.id, preset: hit, presets: AUTO_SKILL_TC_PRESETS[mode] };
+        }
+    }
+    const ccEstSec = tcMin * 60 + tcSec + incTotal * 40;
+    const mode = ccEstSec < 180 ? "bullet" : (ccEstSec < 600 ? "blitz" : "rapid");
+    const customLabel = `${_fmtTcPart(tcMin, tcSec)} + ${_fmtTcPart(incMin, incSec)}`;
+    const customEntry = { id: "__custom__", label: customLabel, tcMin, tcSec, incMin, incSec };
+    return { mode, presetId: customEntry.id, preset: customEntry, presets: [customEntry, ...AUTO_SKILL_TC_PRESETS[mode]] };
+}
+
 function getAutoSkillTimeControlSpec(opts = {}) {
     const tcMin = _clampTcInt(opts.tcMin ?? settings.autoSkillTcMin, 1, 0, 180);
     const tcSec = _clampTcInt(opts.tcSec ?? settings.autoSkillTcSec, 0, 0, 59);
@@ -2662,6 +2751,9 @@ Object.assign(exports, {
     getAutoSkillRange,
     getLatestEvalForYou,
     getEvalForYouFromPV,
+    AUTO_SKILL_TC_PRESETS,
+    getAutoSkillTcPresetById,
+    resolveAutoSkillTcSelection,
     getAutoSkillTimeControlSpec,
     computeAutoSkillElo,
     smoothAutoSkillElo,

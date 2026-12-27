@@ -2219,7 +2219,15 @@ test("iOS Safari avoids auto-switching from Cloud to paused Local mode, and Auto
     assert.ok(pSfBullet.avgE < pBullet.avgE, `Stockfish 1m+0s (${pSfBullet.avgE}) should stay lower than Maia 1m+0s (${pBullet.avgE}) due to zero-flag Bullet offset`);
     assert.ok(pRapid.summary.includes("10m + 0s"), `summary should name exact clock, got ${pRapid.summary}`);
 
-    // 3) Panel HTML renders Start Time & Increment Min/Sec inputs (no preset dropdown), explicit Min/Avg/Max labels, and live Skill Reduction description.
+    // 3) Panel HTML renders cascading Auto-Skill mode + time control presets, hides shortcuts on mobile,
+    //    un-stacks Move Audio cleanly (no divider/duplicate header), and keeps Skill Reduction description.
+    const { AUTO_SKILL_TC_PRESETS, resolveAutoSkillTcSelection } = sb.reg.require("analysis/human-gradient.js");
+    assert.ok(AUTO_SKILL_TC_PRESETS.bullet.some((p) => p.label === "10 sec") && AUTO_SKILL_TC_PRESETS.bullet.some((p) => p.label === "2 | 2"));
+    assert.ok(AUTO_SKILL_TC_PRESETS.blitz.some((p) => p.label === "3 | 2") && AUTO_SKILL_TC_PRESETS.blitz.some((p) => p.label === "9 min"));
+    assert.ok(AUTO_SKILL_TC_PRESETS.rapid.some((p) => p.label === "10 min") && AUTO_SKILL_TC_PRESETS.rapid.some((p) => p.label === "180 min"));
+    assert.equal(resolveAutoSkillTcSelection({ tcMin: 3, tcSec: 0, incMin: 0, incSec: 2 }).mode, "blitz");
+    assert.equal(resolveAutoSkillTcSelection({ tcMin: 15, tcSec: 0, incMin: 0, incSec: 10 }).mode, "rapid");
+
     settings.autoSkill = true;
     const html = buildPanelHtml({
       STOCKFISH_ICON: "<svg></svg>",
@@ -2230,14 +2238,16 @@ test("iOS Safari avoids auto-switching from Cloud to paused Local mode, and Auto
       reportGeom: { x: "auto", y: 64, w: "276px", h: "auto", minW: 240, minH: 180, right: 340 },
       isMini: false
     });
-    assert.ok(!html.includes('id="selAutoSkillTc"'), "Auto-Skill preset dropdown must be removed");
-    assert.ok(html.includes('id="inpAutoSkillTcMin"') && html.includes('id="inpAutoSkillTcSec"'), "Start Time Min/Sec inputs must render");
-    assert.ok(html.includes('id="inpAutoSkillTcIncMin"') && html.includes('id="inpAutoSkillTcIncSec"'), "Increment Min/Sec inputs must render");
-    assert.ok(html.includes("Start Time") && html.includes("Increment (+/mv)"), "Clear beginner-friendly clock labels must render");
+    assert.ok(html.includes('data-mobile="true"'), "Mobile panel must set data-mobile=true");
+    assert.ok(html.includes('id="rowAutoMoveKeybind"') && /desktop-only-ctrl/.test(html), "Desktop-only shortcuts must be tagged for mobile hiding");
+    assert.ok(!html.includes('data-card="mainAudio"') && !html.includes('data-cardfold-hdr="mainAudio"'), "Move Audio must not double-stack collapsible headers");
+    assert.ok(!html.includes('id="inpAutoSkillTcMin"'), "Legacy 4-input Auto-Skill clock grid must be replaced");
+    assert.ok(html.includes('id="selAutoSkillMode"') && html.includes('id="selAutoSkillTcPreset"'), "Cascading Auto-Skill mode + preset selects must render");
     assert.ok(html.includes("Min (Winning)") && html.includes("Max (Losing)"), "Auto-Skill Min/Max fields must be explicitly labeled");
     assert.ok(html.includes('id="lblSkillReductionDesc"'), "Skill Reduction inline description must render");
     assert.ok(html.includes('data-i18n="sideYouShort"') && html.includes('data-i18n="sideOppShort"') && html.includes('data-i18n="sideBothShort"'), "Highlight Side buttons must use concise short labels to prevent clipping");
     const cssText = fs.readFileSync(path.join(REPO_ROOT, "src/ui/styles.css"), "utf8");
+    assert.match(cssText, /#enginePanel\[data-mobile="true"\] \.desktop-only-ctrl/, "Mobile CSS must hide desktop-only shortcut controls");
     assert.match(cssText, /\.seg-btn\s*\{[^}]*height:\s*auto;/, ".seg-btn must reset global button height");
     assert.match(cssText, /\.seg-btn\s*\{[^}]*min-width:\s*0;/, ".seg-btn must allow shrinking cleanly");
     assert.match(cssText, /\.vis-card \.row\s*\{[^}]*flex-wrap:\s*wrap;/, ".vis-card .row must wrap instead of crushing labels");
@@ -3449,7 +3459,8 @@ test("Fairy variant pages restrict models to Fairy-Stockfish (ST only when non-i
       assert.equal(advVisHits.length, 1, `Expected 1 Advanced Visuals label, got ${advVisHits.length}`);
       assert.ok(htmlAtom.includes('id="chkStreamerRow"') && !htmlAtom.includes('data-card="mainVisuals"'));
       assert.ok(stylesCss.includes('#enginePanel[data-mode="variant"][data-layout] #heroGrid'));
-      assert.ok(/#enginePanel\[data-layout="double"\]\s*#panelGrid\s*\{[^}]*flex-direction:\s*column/.test(stylesCss), "double layout must match single column");
+      assert.ok(/#enginePanel\[data-layout="double"\]\s*#panelGrid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*minmax\(0,\s*1fr\)/.test(stylesCss), "double layout must use 2-column grid");
+      assert.ok(/#enginePanel\[data-mode="variant"\]\[data-layout\]\s*#heroGrid,\s*\r?\n#enginePanel\[data-mode="variant"\]\[data-layout\]\s*#panelGrid\s*\{[^}]*flex-direction:\s*column\s*!important/.test(stylesCss), "variant mode must keep single-column stack");
       const simSrc = fs.readFileSync(path.join(REPO_ROOT, "src/visuals/sim-cursor.js"), "utf8");
       assert.ok(simSrc.includes("getBoardGridEl") && simSrc.includes("isFairyVariantContext()"));
       const mvExecSrc = fs.readFileSync(path.join(REPO_ROOT, "src/automation/move-executor.js"), "utf8");

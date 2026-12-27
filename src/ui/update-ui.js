@@ -1,7 +1,7 @@
 const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
 const { rgbToHex, hslToRgb } = require("../core/colors.js");
-const { isPuzzlePage, isLichessTrainingPage, getLichessTrainingRating, isPzStopRatingReached, isMultiplayerPuzzlePage, isMultiplayerMode, isAutoMoveOn, isSimMouseOn, isHumanModeActive, isSilentOn, getActiveGame, isFairyVariantContext, getVariantDisplayInfo } = require("../core/config.js");
+const { isMobileDevice, isPuzzlePage, isLichessTrainingPage, getLichessTrainingRating, isPzStopRatingReached, isMultiplayerPuzzlePage, isMultiplayerMode, isAutoMoveOn, isSimMouseOn, isHumanModeActive, isSilentOn, getActiveGame, isFairyVariantContext, getVariantDisplayInfo } = require("../core/config.js");
 const { saveSetting } = require("../core/storage.js");
 const { getRawBoardFEN, sanitizeFEN } = require("../chess/board-fen.js");
 const { readRawClocks, fmtClockMs } = require("../analysis/clocks.js");
@@ -9,7 +9,7 @@ const { isUiTargetHidden, isOverlayHidden } = require("../features/cosmetics-str
 const { OpeningRepertoire } = require("../chess/openings-repertoire.js");
 const { getTargetGradeDepth, GRADE_META, CUSTOM_GRADE_DEFS, isCustomGradeOn, getCustomGradeCount, gradeBadgeInnerHtml } = require("../visuals/grade-promo-visuals.js");
 const { resetGradeTally, getTallyAccText } = require("../visuals/pv-multibest.js");
-const { getLatestEvalForYou, getAutoSkillFatigueInfo, computeAutoSkillElo, getSkillReductionProfile, getHumanTimeScale } = require("../analysis/human-gradient.js");
+const { getLatestEvalForYou, getAutoSkillFatigueInfo, computeAutoSkillElo, resolveAutoSkillTcSelection, getSkillReductionProfile, getHumanTimeScale } = require("../analysis/human-gradient.js");
 const { explainMove, wasCaptureBetween } = require("../analysis/move-explainer.js");
 const { getActiveTimelineAndIdx } = require("../engines/grader.js");
 const { getActiveModelTitle, formatMoveResult, formatLiveResult, computeClockPacing, getScrambleConfig } = require("../analysis/dispatch.js");
@@ -219,12 +219,26 @@ function syncAllUI() {
     if (g("lblFocusSim")) g("lblFocusSim").textContent = settings.focusSimplify ?? 50;
     setVal("inpFocusTol",  settings.focusTolerance ?? 35);
     if (g("lblFocusTol")) g("lblFocusTol").textContent = settings.focusTolerance ?? 35;
+    const mobileVal = isMobileDevice() ? "true" : "false";
+    if (g("enginePanel")) g("enginePanel").dataset.mobile = mobileVal;
+    if (g("modal")) g("modal").dataset.mobile = mobileVal;
+    if (g("hideItemsModal")) g("hideItemsModal").dataset.mobile = mobileVal;
     setChk("chkAutoSkill", settings.autoSkill);
     setVal("inpAutoSkillGoal", settings.autoSkillGoalElo ?? 1500);
-    setVal("inpAutoSkillTcMin", settings.autoSkillTcMin ?? 1);
-    setVal("inpAutoSkillTcSec", settings.autoSkillTcSec ?? 0);
-    setVal("inpAutoSkillTcIncMin", settings.autoSkillTcIncMin ?? 0);
-    setVal("inpAutoSkillTcIncSec", settings.autoSkillTcIncSec ?? 0);
+    {
+        const tcSel = resolveAutoSkillTcSelection();
+        const modeEl = g("selAutoSkillMode");
+        const tcEl = g("selAutoSkillTcPreset");
+        if (modeEl && modeEl.value !== tcSel.mode) modeEl.value = tcSel.mode;
+        if (tcEl) {
+            const sig = `${tcSel.mode}:${tcSel.presets.map((p) => p.id).join(",")}`;
+            if (tcEl.dataset?.tcSig !== sig) {
+                tcEl.innerHTML = tcSel.presets.map((p) => `<option value="${p.id}">${p.label}</option>`).join("");
+                if (tcEl.dataset) tcEl.dataset.tcSig = sig;
+            }
+            if (tcEl.value !== tcSel.presetId) tcEl.value = tcSel.presetId;
+        }
+    }
     setChk("chkAutoSkillFatigue", settings.autoSkillFatigue);
     setVal("inpAutoSkillEndurance", settings.autoSkillEndurance ?? 50);
     if (g("lblAutoSkillEndurance")) g("lblAutoSkillEndurance").textContent = `${Math.round(Number(settings.autoSkillEndurance ?? 50))}%`;
@@ -401,6 +415,10 @@ function syncAllUI() {
 
 function updateUI() {
     if (!state.ui?.panel) return;
+    const mobileAttr = isMobileDevice() ? "true" : "false";
+    if (state.ui.panel.dataset.mobile !== mobileAttr) state.ui.panel.dataset.mobile = mobileAttr;
+    if (state.ui.modal && state.ui.modal.dataset.mobile !== mobileAttr) state.ui.modal.dataset.mobile = mobileAttr;
+    if (state.ui.hideItemsModal && state.ui.hideItemsModal.dataset.mobile !== mobileAttr) state.ui.hideItemsModal.dataset.mobile = mobileAttr;
     const isPz = isPuzzlePage();
     const isFairyVar = !isPz && isFairyVariantContext(getActiveGame());
     const nextModeAttr = isPz ? "puzzle" : (isFairyVar ? "variant" : "game");

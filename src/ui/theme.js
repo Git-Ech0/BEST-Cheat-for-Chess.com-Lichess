@@ -157,11 +157,11 @@ function applyAdvancedUI() {
 
     const densityMap = {
         ultra:    { rowH: "18px", gap: "2px", pad: "4px 6px" },
-        compact:  { rowH: "22px", gap: "4px", pad: "7px 9px" },
-        normal:   { rowH: "28px", gap: "7px", pad: "11px 13px" },
-        spacious: { rowH: "32px", gap: "9px", pad: "13px 15px" }
+        compact:  { rowH: "20px", gap: "3px", pad: "6px 8px" },
+        normal:   { rowH: "24px", gap: "5px", pad: "8px 10px" },
+        spacious: { rowH: "30px", gap: "8px", pad: "12px 14px" }
     };
-    const dens = isAdv ? (densityMap[settings.advDensity] || densityMap.normal) : { rowH: "28px", gap: "7px", pad: "10px 13px" };
+    const dens = isAdv ? (densityMap[settings.advDensity] || densityMap.normal) : { rowH: "24px", gap: "5px", pad: "8px 10px" };
     const acc = settings.advAccentColor || "#58a6ff";
     const rgb = hexToRgb(acc);
     const rawRad = parseInt(settings.advRadius, 10);
