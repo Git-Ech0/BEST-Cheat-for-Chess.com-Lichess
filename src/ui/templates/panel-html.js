@@ -160,20 +160,18 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 <button id="segCloud" class="seg-btn ${settings.engineMode!=='local'?'active':''}" data-i18n="cloud">Cloud</button>
                 <button id="segLocal" class="seg-btn ${settings.engineMode==='local'?'active':''}" data-i18n="local">Local</button>
             </div>
-            <div class="pair-row game-only-ctrl">
-                <label class="switch-row" data-i18n-title="autoRun">
-                    <span data-i18n="autoAnalyze">Auto-Analyze</span>
-                    <input type="checkbox" id="chkRun" ${settings.autoRun ? "checked" : ""}>
-                    <span class="switch-pill"></span>
-                </label>
-                <label class="switch-row standard-only-ctrl" id="rowAutoFallback" style="display:${settings.engineMode !== "local" ? "flex" : "none"};" data-i18n-title="autoSwitch">
-                    <span data-i18n="autoSwitch">Auto-Switch</span>
-                    <input type="checkbox" id="chkAutoFallback" ${settings.autoFallback ? "checked" : ""}>
-                    <span class="switch-pill"></span>
-                </label>
-            </div>
+            <label class="switch-row game-only-ctrl standard-only-ctrl" id="rowAutoFallback" style="display:${settings.engineMode !== "local" ? "flex" : "none"};" data-i18n-title="autoSwitch">
+                <span data-i18n="autoSwitch">Auto-Switch</span>
+                <input type="checkbox" id="chkAutoFallback" ${settings.autoFallback ? "checked" : ""}>
+                <span class="switch-pill"></span>
+            </label>
+            <label class="switch-row game-only-ctrl" data-i18n-title="autoRun">
+                <span data-i18n="autoAnalyze">Auto-Analyze</span>
+                <input type="checkbox" id="chkRun" ${settings.autoRun ? "checked" : ""}>
+                <span class="switch-pill"></span>
+            </label>
 
-            <div class="game-only-ctrl standard-only-ctrl" id="wrapGameEngineExtras" style="display:flex; flex-direction:column; gap:var(--bot-gap, 7px);">
+            <div class="game-only-ctrl standard-only-ctrl" id="wrapGameEngineExtras" style="display:flex; flex-direction:column; gap:var(--bot-gap, 5px);">
             <div class="row" id="rowFocus" data-i18n-title="focus">
                 <label class="switch-lbl-wrap">${foldBtn("focus", settings.engineFocus === "custom")}<span id="lblFocusTitle" data-i18n="engineFocus">Engine Focus</span></label>
                 <select id="selFocus" style="width:146px; font-size:11.5px;">
@@ -211,7 +209,7 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
             <div id="rowAutoSkillOpts" style="display:${(settings.autoSkill && !folded("autoSkill")) ? "flex" : "none"}; flex-direction:column; gap:5px; padding:6px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
                 <div id="lblAutoSkillMode" style="font-size:10px; color:#58a6ff; font-weight:600; line-height:1.25;"></div>
                 <div class="row" style="gap:5px;">
-                    <span style="font-size:10.5px; color:var(--bot-t-sec); white-space:nowrap;">Goal Elo</span>
+                    <span style="font-size:11px; color:var(--bot-t-sec); white-space:nowrap;">Goal Elo</span>
                     <div style="display:flex; align-items:center; gap:4px;">
                         <input type="number" id="inpAutoSkillGoal" min="600" max="3000" step="25" value="${settings.autoSkillGoalElo ?? 1500}" style="width:56px; height:22px; padding:1px 3px; font-size:11px;">
                         <button type="button" id="btnAutoSkillPreset" class="btn-action-secondary" style="height:22px; padding:0 8px; font-size:10px; white-space:nowrap;">Auto-Set</button>
@@ -229,16 +227,16 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 </div>
                 <div id="lblAutoSkillGoalNote" style="display:none; font-size:9.5px; color:var(--bot-t-sec); font-family:monospace; text-align:right; line-height:1.25;"></div>
                 <div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:4px;">
-                    <label style="display:flex; flex-direction:column; gap:1px; font-size:9.5px; color:var(--bot-t-sec);">
-                        <span>Min (Winning)</span>
+                    <label style="display:flex; flex-direction:column; gap:1px; font-size:9.5px; color:var(--bot-t-sec); min-width:0;">
+                        <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Min (Winning)</span>
                         <input type="number" id="inpAutoSkillMin" min="600" max="3190" step="10" value="${settings.autoSkillMin}" style="width:100%; height:22px; padding:1px 3px; font-size:11px; box-sizing:border-box;">
                     </label>
-                    <label style="display:flex; flex-direction:column; gap:1px; font-size:9.5px; color:var(--bot-t-sec);">
-                        <span data-i18n="autoSkillAvg">Avg (Equal)</span>
+                    <label style="display:flex; flex-direction:column; gap:1px; font-size:9.5px; color:var(--bot-t-sec); min-width:0;">
+                        <span data-i18n="autoSkillAvg" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Avg (Equal)</span>
                         <input type="number" id="inpAutoSkillAvg" min="600" max="3190" step="10" value="${settings.autoSkillAvg}" style="width:100%; height:22px; padding:1px 3px; font-size:11px; box-sizing:border-box;">
                     </label>
-                    <label style="display:flex; flex-direction:column; gap:1px; font-size:9.5px; color:var(--bot-t-sec);">
-                        <span>Max (Losing)</span>
+                    <label style="display:flex; flex-direction:column; gap:1px; font-size:9.5px; color:var(--bot-t-sec); min-width:0;">
+                        <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Max (Losing)</span>
                         <input type="number" id="inpAutoSkillMax" min="600" max="3190" step="10" value="${settings.autoSkillMax}" style="width:100%; height:22px; padding:1px 3px; font-size:11px; box-sizing:border-box;">
                     </label>
                 </div>
@@ -285,12 +283,13 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 <input type="checkbox" id="chkOpeningBook" ${settings.openingBook ? "checked" : ""}>
                 <span class="switch-pill"></span>
             </label>
-            <div id="rowOpeningBookOpts" class="sub-card-nested pair-row" style="display:${settings.openingBook ? "flex" : "none"};">
-                <div class="row" id="rowOpeningsBtn" data-i18n-title="openingsBtn" style="flex:1 1 112px; gap:5px;">
-                    <button type="button" id="btnOpenings" class="btn-action-secondary" style="flex:1; min-width:0; width:100%; height:24px; font-size:10.5px; padding:0 6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">All On (86)</button>
+            <div id="rowOpeningBookOpts" class="sub-card-nested" style="display:${settings.openingBook ? "flex" : "none"};">
+                <div class="row" id="rowOpeningsBtn" data-i18n-title="openingsBtn">
+                    <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="openingsLbl">Openings</label>
+                    <button type="button" id="btnOpenings" class="btn-action-secondary" style="width:136px; height:24px; font-size:11px; padding:0 8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">All On (86)</button>
                 </div>
-                <label class="switch-row" id="rowForceOpening" data-i18n-title="forceOpening" style="flex:1 1 104px; gap:5px;">
-                    <span style="color:var(--bot-t-sec); font-size:11px;" data-i18n="forceOpeningLbl">Force Opening</span>
+                <label class="switch-row" id="rowForceOpening" data-i18n-title="forceOpening">
+                    <span style="color:var(--bot-t-sec); font-size:11px;" data-i18n="forceOpeningLbl">Force Selected Opening</span>
                     <input type="checkbox" id="chkForceOpening" ${settings.forceOpening ? "checked" : ""}>
                     <span class="switch-pill"></span>
                 </label>
@@ -311,55 +310,49 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 </label>
             </div>
             <div id="rowGradeOpts" class="sub-panel-card game-only-ctrl standard-only-ctrl" style="display:${(settings.moveGrading && !folded("grading")) ? "flex" : "none"};">
-                <div class="pair-row">
-                    <div class="row" id="rowGradeDepth" style="display:${settings.moveGrading ? "flex" : "none"}; flex:0 0 92px; gap:4px;" data-i18n-title="gradeDepth">
-                        <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="gradingDepth">Depth</label>
-                        <input type="number" id="inpGradeDepth" min="10" max="20" value="${settings.gradeDepth || 15}" style="width:44px;">
-                    </div>
-                    <div class="row" id="rowGradeOrder" style="display:${settings.moveGrading ? "flex" : "none"}; flex:1 1 120px; gap:4px;" data-i18n-title="gradeOrder">
-                        <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="gradeOrder">Order</label>
-                        <select id="selGradeOrder" style="flex:1; min-width:0; max-width:118px; font-size:11px;">
-                            <option value="silent" data-i18n="orderSilent" ${settings.gradeOrder==="silent"?"selected":""}>Silent (Idle)</option>
-                            <option value="afterEval" data-i18n="orderAfterEval" ${settings.gradeOrder==="afterEval"?"selected":""}>After Position</option>
-                            <option value="priority" data-i18n="orderPriority" ${settings.gradeOrder==="priority"?"selected":""}>Priority (Instant)</option>
-                        </select>
-                    </div>
+                <div class="row" id="rowGradeDepth" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeDepth">
+                    <label style="color:var(--bot-t-sec); font-size:11px;"><span data-i18n="gradingDepth">Grading Depth</span> <span style="font-size:10px;">(10–20)</span></label>
+                    <input type="number" id="inpGradeDepth" min="10" max="20" value="${settings.gradeDepth || 15}">
                 </div>
-                <div class="pair-row">
-                    <div class="row" id="rowGradeDisplay" style="display:${settings.moveGrading ? "flex" : "none"}; flex:1 1 106px; gap:4px;" data-i18n-title="gradeDisplay">
-                        <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="gradeDisplay">Display</label>
-                        <select id="selGradeDisplay" style="flex:1; min-width:0; max-width:104px; font-size:11px;">
-                            <option value="both" data-i18n="dispBoth" ${settings.gradeDisplay==="both"?"selected":""}>Both (You &amp; Opp)</option>
-                            <option value="you" data-i18n="dispYou" ${settings.gradeDisplay==="you"?"selected":""}>You Only</option>
-                            <option value="opp" data-i18n="dispOpp" ${settings.gradeDisplay==="opp"?"selected":""}>Opponent Only</option>
-                        </select>
-                    </div>
-                    <div class="row" id="rowGradeEngine" style="display:${settings.moveGrading ? "flex" : "none"}; flex:1 1 106px; gap:4px;" data-i18n-title="gradeEngine">
-                        <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="gradeEngineLbl">Engine</label>
-                        <select id="selGradeEngine" style="flex:1; min-width:0; max-width:104px; font-size:11px;">
-                            <option value="sf19_lite" ${settings.gradeEngine!=="sf19_full"?"selected":""}>SF19 Lite (1.8 MB)</option>
-                            <option value="sf19_full" ${settings.gradeEngine==="sf19_full"?"selected":""}>SF19 Full (94.6 MB)</option>
-                        </select>
-                    </div>
+                <div class="row" id="rowGradeOrder" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeOrder">
+                    <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="gradeOrder">Grading Order</label>
+                    <select id="selGradeOrder" style="width:136px; font-size:11px;">
+                        <option value="silent" data-i18n="orderSilent" ${settings.gradeOrder==="silent"?"selected":""}>Silent (Idle)</option>
+                        <option value="afterEval" data-i18n="orderAfterEval" ${settings.gradeOrder==="afterEval"?"selected":""}>After Position</option>
+                        <option value="priority" data-i18n="orderPriority" ${settings.gradeOrder==="priority"?"selected":""}>Priority (Instant)</option>
+                    </select>
+                </div>
+                <div class="row" id="rowGradeDisplay" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeDisplay">
+                    <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="gradeDisplay">Grade Display</label>
+                    <select id="selGradeDisplay" style="width:136px; font-size:11px;">
+                        <option value="both" data-i18n="dispBoth" ${settings.gradeDisplay==="both"?"selected":""}>Both (You &amp; Opp)</option>
+                        <option value="you" data-i18n="dispYou" ${settings.gradeDisplay==="you"?"selected":""}>You Only</option>
+                        <option value="opp" data-i18n="dispOpp" ${settings.gradeDisplay==="opp"?"selected":""}>Opponent Only</option>
+                    </select>
+                </div>
+                <div class="row" id="rowGradeEngine" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeEngine">
+                    <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="gradeEngineLbl">Grading Engine</label>
+                    <select id="selGradeEngine" style="width:136px; font-size:11px;">
+                        <option value="sf19_lite" ${settings.gradeEngine!=="sf19_full"?"selected":""}>SF19 Lite (1.8 MB)</option>
+                        <option value="sf19_full" ${settings.gradeEngine==="sf19_full"?"selected":""}>SF19 Full (94.6 MB)</option>
+                    </select>
                 </div>
                 <div class="row" id="rowGradeVariants" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeVariants">
                     <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="gradeVariantsLbl">Grade Variants</label>
-                    <button type="button" id="btnGradeVariants" class="btn-action-secondary" style="width:132px; height:24px; font-size:10.5px; padding:0 8px;">Standard</button>
+                    <button type="button" id="btnGradeVariants" class="btn-action-secondary" style="width:136px; height:24px; font-size:11px; padding:0 8px;">Standard</button>
                 </div>
             </div>
-            <div class="pair-row game-only-ctrl">
-                <label class="switch-row" id="chkEvalBarRow" data-i18n-title="evalBar">
-                    <span data-i18n="evalBar">Evaluation Bar</span>
-                    <input type="checkbox" id="chkEvalBar" ${settings.showEvalBar ? "checked" : ""}>
-                    <span class="switch-pill"></span>
-                </label>
-                <label class="switch-row standard-only-ctrl" id="rowMoveExplainer" data-i18n-title="moveExplainer">
-                    <span data-i18n="moveExplainer">Move Explainer</span>
-                    <input type="checkbox" id="chkMoveExplainer" ${settings.showMoveExplainer ? "checked" : ""}>
-                    <span class="switch-pill"></span>
-                </label>
-            </div>
-            <div id="sectSharedAudio" style="display:flex; flex-direction:column; gap:var(--bot-gap, 5px);">
+            <label class="switch-row game-only-ctrl" id="chkEvalBarRow" data-i18n-title="evalBar">
+                <span data-i18n="evalBar">Evaluation Bar</span>
+                <input type="checkbox" id="chkEvalBar" ${settings.showEvalBar ? "checked" : ""}>
+                <span class="switch-pill"></span>
+            </label>
+            <label class="switch-row game-only-ctrl standard-only-ctrl" id="rowMoveExplainer" data-i18n-title="moveExplainer">
+                <span data-i18n="moveExplainer">Move Explainer</span>
+                <input type="checkbox" id="chkMoveExplainer" ${settings.showMoveExplainer ? "checked" : ""}>
+                <span class="switch-pill"></span>
+            </label>
+            <div id="sectSharedAudio" style="display:flex; flex-direction:column; gap:var(--bot-gap, 4px);">
                 <div class="switch-row switch-row-foldable" id="rowMoveAudio" data-i18n-title="moveAudio">
                     ${foldBtn("moveAudio", settings.moveAudio)}
                     <label class="switch-row-lbl" for="chkMoveAudio">
@@ -369,40 +362,36 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     </label>
                 </div>
                 <div id="rowMoveAudioOpts" class="sub-panel-card" style="display:${(settings.moveAudio && !folded("moveAudio")) ? "flex" : "none"};">
-                    <div class="pair-row">
-                        <div class="row" style="gap:4px;">
-                            <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="moveAudioModeLbl">Speak</label>
-                            <select id="selMoveAudioMode" style="flex:1; min-width:0; max-width:96px; font-size:11px;">
-                                <option value="best" data-i18n="maModeBest" ${(settings.moveAudioMode||"best")==="best"?"selected":""}>Best Move</option>
-                                <option value="played" data-i18n="maModePlayed" ${settings.moveAudioMode==="played"?"selected":""}>Played Moves</option>
-                                <option value="both" data-i18n="maModeBoth" ${settings.moveAudioMode==="both"?"selected":""}>Both</option>
-                            </select>
-                        </div>
-                        <div class="row" style="gap:4px;">
-                            <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="moveAudioStyleLbl">Style</label>
-                            <select id="selMoveAudioStyle" style="flex:1; min-width:0; max-width:96px; font-size:11px;">
-                                <option value="standard" data-i18n="maStyleStd" ${(settings.moveAudioStyle||"standard")==="standard"?"selected":""}>Notation</option>
-                                <option value="semantic" data-i18n="maStyleSem" ${settings.moveAudioStyle==="semantic"?"selected":""}>Beginner (Relative)</option>
-                            </select>
+                    <div class="row">
+                        <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="moveAudioModeLbl">Speak</label>
+                        <select id="selMoveAudioMode" style="width:132px; font-size:11px;">
+                            <option value="best" data-i18n="maModeBest" ${(settings.moveAudioMode||"best")==="best"?"selected":""}>Best Move</option>
+                            <option value="played" data-i18n="maModePlayed" ${settings.moveAudioMode==="played"?"selected":""}>Played Moves</option>
+                            <option value="both" data-i18n="maModeBoth" ${settings.moveAudioMode==="both"?"selected":""}>Both</option>
+                        </select>
+                    </div>
+                    <div class="row">
+                        <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="moveAudioStyleLbl">Style</label>
+                        <select id="selMoveAudioStyle" style="width:132px; font-size:11px;">
+                            <option value="standard" data-i18n="maStyleStd" ${(settings.moveAudioStyle||"standard")==="standard"?"selected":""}>Notation</option>
+                            <option value="semantic" data-i18n="maStyleSem" ${settings.moveAudioStyle==="semantic"?"selected":""}>Beginner (Relative)</option>
+                        </select>
+                    </div>
+                    <div class="row">
+                        <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="moveAudioRateLbl">Speed</label>
+                        <div class="slider-group">
+                            <input type="range" id="inpMoveAudioRate" min="0.7" max="1.6" step="0.1" value="${settings.moveAudioRate ?? 1.0}">
+                            <span id="lblMoveAudioRate" style="width:32px; text-align:right; font-family:monospace;">${Number(settings.moveAudioRate ?? 1.0).toFixed(1)}x</span>
                         </div>
                     </div>
-                    <div class="pair-row">
-                        <div class="row" style="gap:4px;">
-                            <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="moveAudioRateLbl">Speed</label>
-                            <div class="slider-group" style="gap:4px;">
-                                <input type="range" id="inpMoveAudioRate" min="0.7" max="1.6" step="0.1" value="${settings.moveAudioRate ?? 1.0}">
-                                <span id="lblMoveAudioRate" style="width:28px; text-align:right; font-family:monospace; font-size:10px;">${Number(settings.moveAudioRate ?? 1.0).toFixed(1)}x</span>
-                            </div>
-                        </div>
-                        <div class="row" style="gap:4px;">
-                            <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="stVol">Vol</label>
-                            <div class="slider-group" style="gap:4px;">
-                                <input type="range" id="inpMoveAudioVol" min="0.1" max="1.0" step="0.05" value="${settings.moveAudioVolume ?? 0.9}">
-                                <span id="lblMoveAudioVol" style="width:30px; text-align:right; font-family:monospace; font-size:10px;">${Math.round((settings.moveAudioVolume ?? 0.9) * 100)}%</span>
-                            </div>
+                    <div class="row">
+                        <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="stVol">Volume</label>
+                        <div class="slider-group">
+                            <input type="range" id="inpMoveAudioVol" min="0.1" max="1.0" step="0.05" value="${settings.moveAudioVolume ?? 0.9}">
+                            <span id="lblMoveAudioVol" style="width:34px; text-align:right; font-family:monospace;">${Math.round((settings.moveAudioVolume ?? 0.9) * 100)}%</span>
                         </div>
                     </div>
-                    <button type="button" id="btnMoveAudioTest" class="btn-action-secondary" style="height:24px; font-size:10.5px;" data-i18n="moveAudioTest">Test Voice</button>
+                    <button type="button" id="btnMoveAudioTest" class="btn-action-secondary" style="height:24px; font-size:11px;" data-i18n="moveAudioTest">Test Voice</button>
                 </div>
             </div>
         </div>
@@ -586,26 +575,24 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                         <span class="switch-pill"></span>
                     </label>
                 </div>
-                <div class="pair-row desktop-only-ctrl">
-                    <div class="row desktop-only-ctrl" id="rowAutoMoveKeybind" title="Keyboard shortcut to toggle Auto-Move on or off.">
-                        <label>Auto-Move Key</label>
-                        <button type="button" id="btnAutoMoveKeybind" style="width:74px; height:24px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:10.5px; padding:0 6px;">${escapeHtml(settings.autoMoveKeybind || "None")}</button>
-                    </div>
-                    <div class="row desktop-only-ctrl" id="rowMoveKeybind" style="display:${settings.autoMove ? 'none' : 'flex'};" data-i18n-title="moveKey">
-                        <label data-i18n="manualMoveKey">Manual Key</label>
-                        <button id="btnMoveKeybind" style="width:74px; height:24px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:10.5px; padding:0 6px;">${settings.moveKeybind || "None"}</button>
-                    </div>
+                <div class="row desktop-only-ctrl" id="rowAutoMoveKeybind" title="Keyboard shortcut to toggle Auto-Move on or off.">
+                    <label>Auto-Move Key</label>
+                    <button type="button" id="btnAutoMoveKeybind" style="width:90px; height:24px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${escapeHtml(settings.autoMoveKeybind || "None")}</button>
+                </div>
+                <div class="row desktop-only-ctrl" id="rowMoveKeybind" style="display:${settings.autoMove ? 'none' : 'flex'};" data-i18n-title="moveKey">
+                    <label data-i18n="manualMoveKey">Manual Move Key</label>
+                    <button id="btnMoveKeybind" style="width:90px; height:24px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.moveKeybind || "None"}</button>
                 </div>
                 <div id="rowAutoMoveOpts" class="sub-panel-card" style="display:${(settings.autoMove && !folded("autoMove")) ? "flex" : "none"};">
                     <div class="switch-row switch-row-foldable" id="rowSimulateMouse" style="display:${settings.autoMove ? "flex" : "none"};" data-i18n-title="simulateMouse">
                         ${foldBtn("simMouse", settings.autoMove && settings.simulateMouse)}
                         <label class="switch-row-lbl" for="chkSimulateMouse">
-                            <span style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="simulateMouse">Simulate Mouse</span>
+                            <span style="color:var(--bot-t-sec); font-size:11px;" data-i18n="simulateMouse">Simulate Mouse</span>
                             <input type="checkbox" id="chkSimulateMouse" ${settings.simulateMouse ? "checked" : ""}>
                             <span class="switch-pill"></span>
                         </label>
                     </div>
-                    <div id="rowSimMouseOpts" class="sub-card-nested" style="display:${(settings.autoMove && settings.simulateMouse && !folded("simMouse")) ? "flex" : "none"};">
+                    <div id="rowSimMouseOpts" class="sub-card-nested desktop-only-ctrl" style="display:${(settings.autoMove && settings.simulateMouse && !folded("simMouse")) ? "flex" : "none"};">
                         <label class="switch-row desktop-only-ctrl" id="rowHover" data-i18n-title="autoHover">
                             <span style="color:var(--bot-t-sec); font-size:11px;" data-i18n="autoHover">Piece Hovering</span>
                             <input type="checkbox" id="chkHover" ${settings.autoHover ? "checked" : ""}>
@@ -622,29 +609,27 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                             <span class="switch-pill"></span>
                         </label>
                     </div>
-                    <div class="pair-row">
-                        <label class="switch-row" id="rowPremove" data-i18n-title="autoPremove">
-                            <span style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="autoPremove">Premove</span>
-                            <input type="checkbox" id="chkPremove" ${settings.autoPremove ? "checked" : ""}>
-                            <span class="switch-pill"></span>
-                        </label>
-                        <label class="switch-row" id="rowBlunderGuard" title="If the engine is about to play a blunder, automatically pauses Auto-Move and plays an alert sound.">
-                            <span style="color:var(--bot-t-sec); font-size:11.5px;">Blunder Guard</span>
-                            <input type="checkbox" id="chkBlunderGuard" ${settings.blunderGuard ? "checked" : ""}>
-                            <span class="switch-pill"></span>
-                        </label>
-                    </div>
+                    <label class="switch-row" id="rowPremove" data-i18n-title="autoPremove">
+                        <span style="color:var(--bot-t-sec); font-size:11px;" data-i18n="autoPremove">Premove</span>
+                        <input type="checkbox" id="chkPremove" ${settings.autoPremove ? "checked" : ""}>
+                        <span class="switch-pill"></span>
+                    </label>
                     <label class="switch-row" id="rowPremoveScrOnly" style="display:${settings.autoPremove ? "flex" : "none"}; padding-left:10px; opacity:${settings.scrambleMode ? "1" : "0.45"};" data-i18n-title="premoveScrambleOnly">
-                        <span style="color:var(--bot-t-sec); font-size:11px;" data-i18n="pmScrOnlyLbl">Premove Scramble Only</span>
+                        <span style="color:var(--bot-t-sec); font-size:10.5px;" data-i18n="pmScrOnlyLbl">Premove Scramble Only</span>
                         <input type="checkbox" id="chkPremoveScrambleOnly" ${settings.premoveScrambleOnly ? "checked" : ""}>
                         <span class="switch-pill"></span>
                     </label>
+                    <label class="switch-row" id="rowBlunderGuard" title="If the engine is about to play a blunder, automatically pauses Auto-Move and plays an alert sound.">
+                        <span style="color:var(--bot-t-sec); font-size:11px;">Blunder Guard</span>
+                        <input type="checkbox" id="chkBlunderGuard" ${settings.blunderGuard ? "checked" : ""}>
+                        <span class="switch-pill"></span>
+                    </label>
                     <div class="row" id="rowDelayWindow" style="display:${!settings.humanMode ? "flex" : "none"};" data-i18n-title="delayWindow">
-                        <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="delayWindow">Delay Window (s)</label>
-                        <div style="display:flex; align-items:center; gap:6px;">
-                            <input type="number" id="inpMin" style="width:52px;" min="0" max="180" value="${settings.minDelay}" step="0.1">
-                            <span style="color:var(--bot-t-sec); font-size:11px;">–</span>
-                            <input type="number" id="inpMax" style="width:52px;" min="0" max="180" value="${settings.maxDelay}" step="0.1">
+                        <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="delayWindow">Delay Window (s)</label>
+                        <div style="display:flex; align-items:center; gap:5px;">
+                            <input type="number" id="inpMin" style="width:48px;" min="0" max="180" value="${settings.minDelay}" step="0.1">
+                            <span style="color:var(--bot-t-sec); font-size:10.5px;">–</span>
+                            <input type="number" id="inpMax" style="width:48px;" min="0" max="180" value="${settings.maxDelay}" step="0.1">
                         </div>
                     </div>
                 </div>
@@ -661,33 +646,35 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                             <span class="switch-pill"></span>
                         </label>
                     </div>
-                    <div class="row" id="rowHumanPreset" style="display:${(settings.humanMode && !folded("human")) ? "flex" : "none"};" data-i18n-title="humanPreset">
-                        <label style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="humanProfile">Human Profile</label>
-                        <select id="selHumanPreset" style="width:142px; font-size:11.5px;">
-                            <option value="beginner" ${settings.humanPreset==="beginner"?"selected":""}>Beginner (~600)</option>
-                            <option value="novice" ${settings.humanPreset==="novice"?"selected":""}>Novice (~950)</option>
-                            <option value="casual" ${settings.humanPreset==="casual"?"selected":""}>Casual (~1250)</option>
-                            <option value="intermediate" ${settings.humanPreset==="intermediate"?"selected":""}>Intermediate (~1500)</option>
-                            <option value="club" ${settings.humanPreset==="club"?"selected":""}>Club (~1750)</option>
-                            <option value="expert" ${settings.humanPreset==="expert"?"selected":""}>Expert (~2050)</option>
-                            <option value="master" ${settings.humanPreset==="master"?"selected":""}>Master (~2350)</option>
-                            <option value="tal" ${settings.humanPreset==="tal"?"selected":""}>Tal (Sac Attack)</option>
-                            <option value="hikaru" ${settings.humanPreset==="hikaru"?"selected":""}>Hikaru (Blitz GM)</option>
-                            <option value="gm" ${settings.humanPreset==="gm"?"selected":""}>GM (~2650)</option>
-                            <option value="stealth" ${settings.humanPreset==="stealth"?"selected":""}>Stealth (Max Win)</option>
-                        </select>
-                    </div>
-                    <div id="lblHumanNote" style="display:none; font-size:10.5px; color:#58a6ff; text-align:right;"></div>
-                    <div id="rowHumanTimeScale" style="display:${(settings.humanMode && !folded("human")) ? "flex" : "none"}; flex-direction:column; gap:2px; padding-top:2px;" data-i18n-title="humanTimeScale">
-                        <div class="row">
-                            <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="humanTimeScale">Time Scale</label>
-                            <span id="lblHumanTimeScale" style="font-size:10px; color:#58a6ff; font-family:monospace; font-weight:600; white-space:nowrap;">${Number(settings.humanTimeScale ?? 1).toFixed(2)}x</span>
+                    <div id="rowHumanOpts" class="sub-panel-card" style="display:${(settings.humanMode && !folded("human")) ? "flex" : "none"};">
+                        <div class="row" id="rowHumanPreset" style="display:${(settings.humanMode && !folded("human")) ? "flex" : "none"};" data-i18n-title="humanPreset">
+                            <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="humanProfile">Human Profile</label>
+                            <select id="selHumanPreset" style="width:134px; font-size:11px;">
+                                <option value="beginner" ${settings.humanPreset==="beginner"?"selected":""}>Beginner (~600)</option>
+                                <option value="novice" ${settings.humanPreset==="novice"?"selected":""}>Novice (~950)</option>
+                                <option value="casual" ${settings.humanPreset==="casual"?"selected":""}>Casual (~1250)</option>
+                                <option value="intermediate" ${settings.humanPreset==="intermediate"?"selected":""}>Intermediate (~1500)</option>
+                                <option value="club" ${settings.humanPreset==="club"?"selected":""}>Club (~1750)</option>
+                                <option value="expert" ${settings.humanPreset==="expert"?"selected":""}>Expert (~2050)</option>
+                                <option value="master" ${settings.humanPreset==="master"?"selected":""}>Master (~2350)</option>
+                                <option value="tal" ${settings.humanPreset==="tal"?"selected":""}>Tal (Sac Attack)</option>
+                                <option value="hikaru" ${settings.humanPreset==="hikaru"?"selected":""}>Hikaru (Blitz GM)</option>
+                                <option value="gm" ${settings.humanPreset==="gm"?"selected":""}>GM (~2650)</option>
+                                <option value="stealth" ${settings.humanPreset==="stealth"?"selected":""}>Stealth (Max Win)</option>
+                            </select>
                         </div>
-                        <input type="range" id="inpHumanTimeScale" min="0.25" max="2.5" step="0.05" value="${settings.humanTimeScale ?? 1}">
-                        <div style="display:flex; justify-content:space-between; gap:4px; font-size:9.5px; color:var(--bot-t-sub); font-family:monospace;">
-                            <span data-i18n="htsScaleLow">0.25x Faster</span>
-                            <span data-i18n="htsScaleMid">1.0x Default</span>
-                            <span data-i18n="htsScaleHigh">2.5x Slower</span>
+                        <div id="lblHumanNote" style="display:none; font-size:10px; color:#58a6ff; text-align:right;"></div>
+                        <div id="rowHumanTimeScale" style="display:${(settings.humanMode && !folded("human")) ? "flex" : "none"}; flex-direction:column; gap:2px;" data-i18n-title="humanTimeScale">
+                            <div class="row">
+                                <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="humanTimeScale">Time Scale</label>
+                                <span id="lblHumanTimeScale" style="font-size:10px; color:#58a6ff; font-family:monospace; font-weight:600; white-space:nowrap;">${Number(settings.humanTimeScale ?? 1).toFixed(2)}x</span>
+                            </div>
+                            <input type="range" id="inpHumanTimeScale" min="0.25" max="2.5" step="0.05" value="${settings.humanTimeScale ?? 1}">
+                            <div style="display:flex; justify-content:space-between; gap:4px; font-size:9.5px; color:var(--bot-t-sub); font-family:monospace;">
+                                <span data-i18n="htsScaleLow">0.25x Faster</span>
+                                <span data-i18n="htsScaleMid">1.0x Default</span>
+                                <span data-i18n="htsScaleHigh">2.5x Slower</span>
+                            </div>
                         </div>
                     </div>
                     <div id="clockDisplay" class="game-only-ctrl" style="display:none; font-size:10.5px; color:#58a6ff; font-family:monospace; font-variant-numeric:tabular-nums; text-align:right; height:16px; line-height:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${t("clockDetecting")}</div>
@@ -701,18 +688,16 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     </label>
                 </div>
                 <div id="rowScrambleOpts" class="sub-panel-card" style="display:${(settings.scrambleMode && !folded("scramble")) ? "flex" : "none"};">
-                    <div class="pair-row">
-                        <div class="row" style="flex:0 1 100px; gap:4px;" data-i18n-title="scrambleThresh">
-                            <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="scrambleBelow">Below (s)</label>
-                            <input type="number" id="inpScrambleSec" style="width:42px;" min="1" max="60" step="1" value="${settings.scrambleThresholdSec ?? 13}">
-                        </div>
-                        <div class="row" style="flex:1 1 124px; gap:4px;" data-i18n-title="scrambleSpeed">
-                            <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="scrambleSpeed">Speed</label>
-                            <div style="display:flex; align-items:center; gap:3px;">
-                                <input type="number" id="inpScrambleMin" style="width:42px; padding:1px 3px;" min="0" max="3" step="0.1" value="${settings.scrambleMinDelay ?? 0.2}">
-                                <span style="color:var(--bot-t-sec); font-size:10px;">–</span>
-                                <input type="number" id="inpScrambleMax" style="width:42px; padding:1px 3px;" min="0" max="3" step="0.1" value="${settings.scrambleMaxDelay ?? 0.7}">
-                            </div>
+                    <div class="row" data-i18n-title="scrambleThresh">
+                        <label style="color:var(--bot-t-sec); font-size:11px;"><span data-i18n="scrambleBelow">Scramble Below (s)</span> <span style="font-size:10px;">(1–60)</span></label>
+                        <input type="number" id="inpScrambleSec" style="width:48px;" min="1" max="60" step="1" value="${settings.scrambleThresholdSec ?? 13}">
+                    </div>
+                    <div class="row" data-i18n-title="scrambleSpeed">
+                        <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="scrambleSpeed">Scramble Speed (s)</label>
+                        <div style="display:flex; align-items:center; gap:5px;">
+                            <input type="number" id="inpScrambleMin" style="width:48px;" min="0" max="3" step="0.1" value="${settings.scrambleMinDelay ?? 0.2}">
+                            <span style="color:var(--bot-t-sec); font-size:10.5px;">–</span>
+                            <input type="number" id="inpScrambleMax" style="width:48px;" min="0" max="3" step="0.1" value="${settings.scrambleMaxDelay ?? 0.7}">
                         </div>
                     </div>
                     <div class="row" data-i18n-title="scramblePremove" title="Smart checks top plausible replies before premoving; Full Send premoves almost every move under Scramble to avoid flagging.">
@@ -732,18 +717,16 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     </label>
                 </div>
                 <div id="rowFlagOppOpts" class="sub-panel-card" style="display:${(settings.flagOppMode && !folded("flagOpp")) ? "flex" : "none"};">
-                    <div class="pair-row">
-                        <div class="row" style="flex:0 1 100px; gap:4px;" title="Activates Flag Opponent speed when opponent's remaining clock drops to or below this many seconds (1–10s).">
-                            <label style="color:var(--bot-t-sec); font-size:11px;">Below (s)</label>
-                            <input type="number" id="inpFlagOppSec" style="width:42px;" min="1" max="10" step="1" value="${settings.flagOppThresholdSec ?? 3}">
-                        </div>
-                        <div class="row" style="flex:1 1 124px; gap:4px;" title="Delay range in seconds (0.0–3.0s) used when flagging a low-clock opponent.">
-                            <label style="color:var(--bot-t-sec); font-size:11px;">Spam (s)</label>
-                            <div style="display:flex; align-items:center; gap:3px;">
-                                <input type="number" id="inpFlagOppMin" style="width:42px; padding:1px 3px;" min="0" max="3" step="0.1" value="${settings.flagOppMinDelay ?? 0.0}">
-                                <span style="color:var(--bot-t-sec); font-size:10px;">–</span>
-                                <input type="number" id="inpFlagOppMax" style="width:42px; padding:1px 3px;" min="0" max="3" step="0.1" value="${settings.flagOppMaxDelay ?? 0.1}">
-                            </div>
+                    <div class="row" title="Activates Flag Opponent speed when opponent's remaining clock drops to or below this many seconds (1–10s).">
+                        <label style="color:var(--bot-t-sec); font-size:11px;"><span>Flag Below (s)</span> <span style="font-size:10px;">(1–10)</span></label>
+                        <input type="number" id="inpFlagOppSec" style="width:48px;" min="1" max="10" step="1" value="${settings.flagOppThresholdSec ?? 3}">
+                    </div>
+                    <div class="row" title="Delay range in seconds (0.0–3.0s) used when flagging a low-clock opponent.">
+                        <label style="color:var(--bot-t-sec); font-size:11px;">Spam Speed (s)</label>
+                        <div style="display:flex; align-items:center; gap:5px;">
+                            <input type="number" id="inpFlagOppMin" style="width:48px;" min="0" max="3" step="0.1" value="${settings.flagOppMinDelay ?? 0.0}">
+                            <span style="color:var(--bot-t-sec); font-size:10.5px;">–</span>
+                            <input type="number" id="inpFlagOppMax" style="width:48px;" min="0" max="3" step="0.1" value="${settings.flagOppMaxDelay ?? 0.1}">
                         </div>
                     </div>
                 </div>
@@ -788,20 +771,18 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                             <input type="number" id="inpQueueMax" style="width:48px;" min="0.5" max="180" step="0.5" value="${settings.autoQueueMaxDelay ?? settings.autoQueueDelay ?? 5}">
                         </div>
                     </div>
-                    <div class="pair-row">
-                        <div class="row" style="flex:1 1 118px; gap:4px;" data-i18n-title="queueMaxGames">
-                            <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="queueMaxGames">Stop</label>
-                            <div style="display:flex; align-items:center; gap:4px;">
-                                <span id="lblQueueProgress" style="font-size:10px; color:#58a6ff; font-family:monospace;">0/${(settings.autoQueueMaxGames > 0) ? settings.autoQueueMaxGames : "∞"}</span>
-                                <input type="number" id="inpQueueMaxGames" style="width:42px; padding:1px 3px;" min="0" max="999" step="1" value="${settings.autoQueueMaxGames ?? 0}">
-                            </div>
+                    <div class="row" data-i18n-title="queueMaxGames">
+                        <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="queueMaxGames">Stop After (games)</label>
+                        <div style="display:flex; align-items:center; gap:6px;">
+                            <span id="lblQueueProgress" style="font-size:10.5px; color:#58a6ff; font-family:monospace;">0 / ${(settings.autoQueueMaxGames > 0) ? settings.autoQueueMaxGames : "∞"}</span>
+                            <input type="number" id="inpQueueMaxGames" style="width:52px;" min="0" max="999" step="1" value="${settings.autoQueueMaxGames ?? 0}">
                         </div>
-                        <label class="switch-row" style="flex:1 1 102px; gap:4px;" data-i18n-title="autoRematch">
-                            <span style="color:var(--bot-t-sec); font-size:11px;" data-i18n="autoRematch">Rematch</span>
-                            <input type="checkbox" id="chkAutoRematch" ${settings.autoRematch ? "checked" : ""}>
-                            <span class="switch-pill"></span>
-                        </label>
                     </div>
+                    <label class="switch-row" data-i18n-title="autoRematch">
+                        <span style="color:var(--bot-t-sec); font-size:11px;" data-i18n="autoRematch">Auto-Rematch</span>
+                        <input type="checkbox" id="chkAutoRematch" ${settings.autoRematch ? "checked" : ""}>
+                        <span class="switch-pill"></span>
+                    </label>
                     <div id="rowRematchOpts" style="display:${settings.autoRematch ? "flex" : "none"}; flex-direction:column; gap:4px; padding-top:3px; border-top:1px solid var(--bot-b);">
                         <div class="row" data-i18n-title="rematchMode">
                             <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="rematchMode">Rematch</label>
@@ -811,18 +792,16 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                                 <button type="button" class="seg-btn ${settings.autoRematchMode==="both"?"active":""}" data-rmmode="both" data-i18n="rmBoth">Both</button>
                             </div>
                         </div>
-                        <div class="pair-row">
-                            <div class="row" style="flex:0 1 98px; gap:4px;" data-i18n-title="rematchDelay">
-                                <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="rematchDelay">Delay (s)</label>
-                                <input type="number" id="inpRematchDelay" style="width:44px; padding:1px 3px;" min="0.3" max="60" step="0.5" value="${settings.autoRematchDelay ?? 1.5}">
+                        <div class="row" data-i18n-title="rematchDelay">
+                            <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="rematchDelay">Rematch Delay (s)</label>
+                            <input type="number" id="inpRematchDelay" style="width:52px;" min="0.3" max="60" step="0.5" value="${settings.autoRematchDelay ?? 1.5}">
+                        </div>
+                        <div id="rowRematchDecline" style="display:${(settings.autoRematchMode || "accept") !== "request" ? "flex" : "none"}; flex-direction:column; gap:2px;" data-i18n-title="rematchDeclineChance">
+                            <div class="row">
+                                <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="rematchDeclineLbl">Decline Chance</label>
+                                <span id="lblRematchDecline" style="font-size:10px; color:#58a6ff; font-family:monospace; font-weight:600;">${Math.round(Number(settings.autoRematchDeclineChance ?? 0))}%</span>
                             </div>
-                            <div id="rowRematchDecline" style="display:${(settings.autoRematchMode || "accept") !== "request" ? "flex" : "none"}; flex:1 1 118px; flex-direction:column; gap:1px;" data-i18n-title="rematchDeclineChance">
-                                <div class="row" style="min-height:16px;">
-                                    <label style="color:var(--bot-t-sec); font-size:10.5px;" data-i18n="rematchDeclineLbl">Decline</label>
-                                    <span id="lblRematchDecline" style="font-size:10px; color:#58a6ff; font-family:monospace; font-weight:600;">${Math.round(Number(settings.autoRematchDeclineChance ?? 0))}%</span>
-                                </div>
-                                <input type="range" id="inpRematchDecline" min="0" max="100" step="5" value="${settings.autoRematchDeclineChance ?? 0}">
-                            </div>
+                            <input type="range" id="inpRematchDecline" min="0" max="100" step="5" value="${settings.autoRematchDeclineChance ?? 0}">
                         </div>
                     </div>
                 </div>
@@ -855,48 +834,42 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 </label>
             </div>
             <div id="rowStreamerOpts" class="sub-panel-card" style="display:${(settings.streamerMode && !folded("streamer")) ? "flex" : "none"};">
-                <div class="pair-row game-only-ctrl">
-                    <div class="row" id="rowStreamerStyle" style="flex:1 1 98px; gap:4px;" data-i18n-title="streamerStyle">
-                        <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="streamerStyle">Privacy</label>
-                        <select id="selStreamerStyle" style="flex:1; min-width:0; max-width:86px; font-size:11px;">
-                            <option value="off" data-i18n="optOff" ${settings.streamerStyle==="off"?"selected":""}>Off</option>
-                            <option value="blur" data-i18n="streamerBlur" ${(!settings.streamerStyle||settings.streamerStyle==="blur")?"selected":""}>Blur</option>
-                            <option value="hide" data-i18n="streamerHide" ${settings.streamerStyle==="hide"?"selected":""}>Hide</option>
-                        </select>
-                    </div>
-                    <div class="row desktop-only-ctrl" id="rowStreamerMouse" style="flex:1 1 118px; gap:4px;" data-i18n-title="streamerMouse">
-                        <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="streamerMouseLbl">Mouse</label>
-                        <select id="selStreamerMouse" style="flex:1; min-width:0; max-width:104px; font-size:11px;">
-                            <option value="custom" data-i18n="stMouseCustom" ${(settings.streamerMousePreset||"custom")==="custom"?"selected":""}>Custom</option>
-                            <option value="win11" ${settings.streamerMousePreset==="win11"?"selected":""}>Windows 11</option>
-                            <option value="win_dark" ${settings.streamerMousePreset==="win_dark"?"selected":""}>Windows Dark</option>
-                            <option value="macos" ${settings.streamerMousePreset==="macos"?"selected":""}>macOS Pointer</option>
-                            <option value="macos_light" ${settings.streamerMousePreset==="macos_light"?"selected":""}>macOS Light</option>
-                            <option value="linux_adwaita" ${settings.streamerMousePreset==="linux_adwaita"?"selected":""}>Linux (Adwaita)</option>
-                            <option value="chromeos" ${settings.streamerMousePreset==="chromeos"?"selected":""}>ChromeOS</option>
-                            <option value="stealth_sys" ${settings.streamerMousePreset==="stealth_sys"?"selected":""}>System Invisible</option>
-                        </select>
-                    </div>
+                <div class="row game-only-ctrl" id="rowStreamerStyle" data-i18n-title="streamerStyle">
+                    <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="streamerStyle">Privacy Style</label>
+                    <select id="selStreamerStyle" style="width:128px; font-size:11px;">
+                        <option value="off" data-i18n="optOff" ${settings.streamerStyle==="off"?"selected":""}>Off</option>
+                        <option value="blur" data-i18n="streamerBlur" ${(!settings.streamerStyle||settings.streamerStyle==="blur")?"selected":""}>Blur</option>
+                        <option value="hide" data-i18n="streamerHide" ${settings.streamerStyle==="hide"?"selected":""}>Hide</option>
+                    </select>
                 </div>
-                <div class="pair-row">
-                    <label class="switch-row" data-i18n-title="streamerOverlays">
-                        <span style="color:var(--bot-t-sec); font-size:11px;" data-i18n="streamerOverlays">Hide Overlays</span>
-                        <input type="checkbox" id="chkStreamerOverlays" ${settings.streamerHideOverlays ? "checked" : ""}>
-                        <span class="switch-pill"></span>
-                    </label>
-                    <label class="switch-row" data-i18n-title="hideMainUi">
-                        <span style="color:var(--bot-t-sec); font-size:11px;" data-i18n="hideMainUiLbl">Hide Main UI</span>
-                        <input type="checkbox" id="chkHideMainUi" ${state.uiVisible ? "" : "checked"}>
-                        <span class="switch-pill"></span>
-                    </label>
+                <div class="row game-only-ctrl desktop-only-ctrl" id="rowStreamerMouse" data-i18n-title="streamerMouse">
+                    <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="streamerMouseLbl">Realistic Mouse</label>
+                    <select id="selStreamerMouse" style="width:128px; font-size:11px;">
+                        <option value="custom" data-i18n="stMouseCustom" ${(settings.streamerMousePreset||"custom")==="custom"?"selected":""}>Custom</option>
+                        <option value="win11" ${settings.streamerMousePreset==="win11"?"selected":""}>Windows 11</option>
+                        <option value="win_dark" ${settings.streamerMousePreset==="win_dark"?"selected":""}>Windows Dark</option>
+                        <option value="macos" ${settings.streamerMousePreset==="macos"?"selected":""}>macOS Pointer</option>
+                        <option value="macos_light" ${settings.streamerMousePreset==="macos_light"?"selected":""}>macOS Light</option>
+                        <option value="linux_adwaita" ${settings.streamerMousePreset==="linux_adwaita"?"selected":""}>Linux (Adwaita)</option>
+                        <option value="chromeos" ${settings.streamerMousePreset==="chromeos"?"selected":""}>ChromeOS</option>
+                        <option value="stealth_sys" ${settings.streamerMousePreset==="stealth_sys"?"selected":""}>System Invisible</option>
+                    </select>
                 </div>
-                <div class="pair-row">
-                    <div class="row desktop-only-ctrl" id="rowUiKeybind" style="flex:1 1 112px; gap:4px;" data-i18n-title="uiKey">
-                        <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="toggleUiKey">UI Key</label>
-                        <button type="button" id="btnUiKeybind" style="width:74px; height:24px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:10.5px; padding:0 6px;">${settings.uiKeybind || "Alt+H"}</button>
-                    </div>
-                    <button type="button" id="btnStreamerHideUI" class="btn-action-secondary" style="flex:1 1 110px; height:24px; font-size:10.5px; padding:0 8px;" data-i18n="streamerHideUiCfg" data-i18n-title="streamerHideUiCfg">Configure Hide UI...</button>
+                <label class="switch-row" data-i18n-title="streamerOverlays">
+                    <span style="color:var(--bot-t-sec); font-size:11px;" data-i18n="streamerOverlays">Hide Overlays</span>
+                    <input type="checkbox" id="chkStreamerOverlays" ${settings.streamerHideOverlays ? "checked" : ""}>
+                    <span class="switch-pill"></span>
+                </label>
+                <label class="switch-row" data-i18n-title="hideMainUi">
+                    <span style="color:var(--bot-t-sec); font-size:11px;" data-i18n="hideMainUiLbl">Hide Main UI</span>
+                    <input type="checkbox" id="chkHideMainUi" ${state.uiVisible ? "" : "checked"}>
+                    <span class="switch-pill"></span>
+                </label>
+                <div class="row desktop-only-ctrl" id="rowUiKeybind" data-i18n-title="uiKey">
+                    <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="toggleUiKey">Toggle UI Key</label>
+                    <button type="button" id="btnUiKeybind" style="width:104px; height:24px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.uiKeybind || "Alt+H"}</button>
                 </div>
+                <button type="button" id="btnStreamerHideUI" class="btn-action-secondary" style="height:24px; font-size:11px;" data-i18n="streamerHideUiCfg" data-i18n-title="streamerHideUiCfg">Configure Hide UI...</button>
             </div>
         </div>
 

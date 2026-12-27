@@ -845,18 +845,24 @@ function bindMainControls(shadow) {
         if (state.ui.autoSkillDotMin) state.ui.autoSkillDotMin.style.left = pMin + "%";
         if (state.ui.autoSkillDotMax) state.ui.autoSkillDotMax.style.left = pMax + "%";
 
-        let lblMinPos = Math.max(8, Math.min(92, pMin));
-        let lblMaxPos = Math.max(8, Math.min(92, pMax));
-        if (lblMaxPos - lblMinPos < 18) {
+        const singleVal = mn === mx;
+        let lblMinPos = Math.max(10, Math.min(90, pMin));
+        let lblMaxPos = Math.max(10, Math.min(90, pMax));
+        if (!singleVal && (lblMaxPos - lblMinPos < 28)) {
             const mid = (lblMinPos + lblMaxPos) / 2;
-            lblMinPos = Math.max(8, mid - 9);
-            lblMaxPos = Math.min(92, mid + 9);
+            lblMinPos = Math.max(10, mid - 14);
+            lblMaxPos = Math.min(90, mid + 14);
+            if (lblMaxPos - lblMinPos < 28) {
+                if (lblMinPos <= 10) lblMaxPos = Math.min(90, 10 + 28);
+                else lblMinPos = Math.max(10, 90 - 28);
+            }
         }
         if (state.ui.lblAutoSkillDotMin) {
             state.ui.lblAutoSkillDotMin.textContent = mn;
             state.ui.lblAutoSkillDotMin.style.left = lblMinPos + "%";
         }
         if (state.ui.lblAutoSkillDotMax) {
+            state.ui.lblAutoSkillDotMax.style.display = singleVal ? "none" : "";
             state.ui.lblAutoSkillDotMax.textContent = mx;
             state.ui.lblAutoSkillDotMax.style.left = lblMaxPos + "%";
         }

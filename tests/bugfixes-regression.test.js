@@ -2241,6 +2241,8 @@ test("iOS Safari avoids auto-switching from Cloud to paused Local mode, and Auto
     assert.ok(html.includes('data-mobile="true"'), "Mobile panel must set data-mobile=true");
     assert.ok(html.includes('id="rowAutoMoveKeybind"') && /desktop-only-ctrl/.test(html), "Desktop-only shortcuts must be tagged for mobile hiding");
     assert.ok(!html.includes('data-card="mainAudio"') && !html.includes('data-cardfold-hdr="mainAudio"'), "Move Audio must not double-stack collapsible headers");
+    assert.ok(!html.includes('class="pair-row'), "Panel controls must not be crammed into narrow pair-row splits");
+    assert.ok(html.includes('id="rowHumanOpts" class="sub-panel-card"'), "Human Timing options must nest inside a collapsible sub-panel-card");
     assert.ok(!html.includes('id="inpAutoSkillTcMin"'), "Legacy 4-input Auto-Skill clock grid must be replaced");
     assert.ok(html.includes('id="selAutoSkillMode"') && html.includes('id="selAutoSkillTcPreset"'), "Cascading Auto-Skill mode + preset selects must render");
     assert.ok(html.includes("Min (Winning)") && html.includes("Max (Losing)"), "Auto-Skill Min/Max fields must be explicitly labeled");
@@ -2251,6 +2253,23 @@ test("iOS Safari avoids auto-switching from Cloud to paused Local mode, and Auto
     assert.match(cssText, /\.seg-btn\s*\{[^}]*height:\s*auto;/, ".seg-btn must reset global button height");
     assert.match(cssText, /\.seg-btn\s*\{[^}]*min-width:\s*0;/, ".seg-btn must allow shrinking cleanly");
     assert.match(cssText, /\.vis-card \.row\s*\{[^}]*flex-wrap:\s*wrap;/, ".vis-card .row must wrap instead of crushing labels");
+
+    // Verify Auto-Skill dual slider hides duplicate label when min === max and enforces separation when distinct
+    const { createUI } = sb.reg.require("ui/create-ui.js");
+    createUI();
+    settings.autoSkillMin = 3190;
+    settings.autoSkillAvg = 3190;
+    settings.autoSkillMax = 3190;
+    state._renderAutoSkillSlider(true);
+    assert.equal(state.ui.lblAutoSkillDotMax.style.display, "none", "Equal min/max must hide duplicate slider label to avoid overlap");
+    settings.autoSkillMin = 2900;
+    settings.autoSkillAvg = 2950;
+    settings.autoSkillMax = 3000;
+    state._renderAutoSkillSlider(true);
+    assert.notEqual(state.ui.lblAutoSkillDotMax.style.display, "none");
+    const minPct = parseFloat(state.ui.lblAutoSkillDotMin.style.left);
+    const maxPct = parseFloat(state.ui.lblAutoSkillDotMax.style.left);
+    assert.ok(maxPct - minPct >= 27.9, `Distinct Auto-Skill slider labels must stay separated (${minPct}% vs ${maxPct}%)`);
   } finally {
     sb.ctx.navigator = prevNav;
   }

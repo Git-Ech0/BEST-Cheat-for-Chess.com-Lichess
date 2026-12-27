@@ -166,6 +166,7 @@ function collectUiRefs(shadow, panel) {
         rowHover: shadow.getElementById("rowHover"),
         chkHover: shadow.getElementById("chkHover"),
         chkHumanMode: shadow.getElementById("chkHumanMode"),
+        rowHumanOpts: shadow.getElementById("rowHumanOpts"),
         rowHumanPreset: shadow.getElementById("rowHumanPreset"),
         selHumanPreset: shadow.getElementById("selHumanPreset"),
         lblHumanNote: shadow.getElementById("lblHumanNote"),

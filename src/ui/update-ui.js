@@ -116,6 +116,7 @@ function syncAllUI() {
         if (k) btn.setAttribute("aria-expanded", isFolded(k) ? "false" : "true");
     });
     if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none";
+    if (g("rowHumanOpts")) g("rowHumanOpts").style.display = (settings.humanMode && !isFolded("human")) ? "flex" : "none";
     if (g("rowHumanPreset")) g("rowHumanPreset").style.display = (settings.humanMode && !isFolded("human")) ? "flex" : "none";
     if (g("rowHumanTimeScale")) g("rowHumanTimeScale").style.display = (settings.humanMode && !isFolded("human")) ? "flex" : "none";
     if (g("rowScrambleOpts")) g("rowScrambleOpts").style.display = (settings.scrambleMode && !isFolded("scramble")) ? "flex" : "none";
@@ -484,9 +485,10 @@ function updateUI() {
         setDisp(state.ui.rowOpeningBook, "flex");
         setDisp(state.ui.rowOpeningBookOpts, settings.openingBook ? "flex" : "none");
         syncFoldBtn("human", Boolean(settings.humanMode));
-        if (state.ui.rowHumanPreset) {
+        {
             const hControlled = Boolean(humanActive && settings.autoSkill);
             const showHumanSub = Boolean(settings.humanMode && !isFolded("human"));
+            setDisp(state.ui.rowHumanOpts, showHumanSub ? "flex" : "none");
             setDisp(state.ui.rowHumanPreset, showHumanSub ? "flex" : "none");
             setOp(state.ui.rowHumanPreset, hControlled ? "0.45" : "1");
             setDis(state.ui.selHumanPreset, hControlled);
