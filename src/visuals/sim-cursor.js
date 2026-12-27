@@ -1852,7 +1852,7 @@ const SimCursor = {
         const el = state.ui?.simCursor;
         if (!el || !sRoot) return;
         const eff = getEffectiveMouseSettings();
-        const hiddenCur = isPuzzlePage() || !isSimMouseOn() || isSilentOn() || isOverlayHidden("studioMouse") || document.hidden;
+        const hiddenCur = !isSimMouseOn() || isSilentOn() || isOverlayHidden("studioMouse") || document.hidden;
         if (!Number.isFinite(x) || !Number.isFinite(y) || hiddenCur) {
             if (hiddenCur) el.style.display = "none";
             if (typeof MouseMods !== "undefined") MouseMods._lastTrailPt = null;
@@ -1885,7 +1885,7 @@ const SimCursor = {
         SimCursor._lastMoveEndAt = performance.now();
         SimCursor._sessionMoveCount = (SimCursor._sessionMoveCount || 0) + 1;
         SimCursor._preAimedFen = "";
-        if (state._panelResizeActive || !pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y) || document.hidden || isPuzzlePage() || !isSimMouseOn()) return;
+        if (state._panelResizeActive || !pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y) || document.hidden || !isSimMouseOn()) return;
         const len = Math.hypot(dirX || 0, dirY || 0) || 1;
         const ux = (dirX || 0) / len, uy = (dirY || 0) / len;
         const px = -uy, py = ux;
@@ -1896,7 +1896,7 @@ const SimCursor = {
         const dur = 75 + Math.random() * 95;
         let t0 = null, prevTs = null;
         const step = (ts) => {
-            if (state._panelResizeActive || SimCursor.active || SimCursor._activeMark || SimCursor._uiClickState || state._hoverState || isPuzzlePage() || !isSimMouseOn()) { SimCursor._coastRaf = 0; return; }
+            if (state._panelResizeActive || SimCursor.active || SimCursor._activeMark || SimCursor._uiClickState || state._hoverState || !isSimMouseOn()) { SimCursor._coastRaf = 0; return; }
             const now = Number.isFinite(ts) ? ts : performance.now();
             if (t0 === null) { t0 = now; prevTs = now; }
             const dt = Math.max(1, now - prevTs);

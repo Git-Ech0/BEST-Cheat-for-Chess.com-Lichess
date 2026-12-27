@@ -181,15 +181,22 @@ test("drawOutline avoids Chess.com square-* transform collision and positions ex
   assert.match(appended[1].style.cssText, /left:50%; top:50%;/);
 });
 
-test("streamerFakeName and streamerFakeCountry sanitize cleanly and getFlagCdnUrl maps to official flag-icons SVGs", () => {
+test("streamerFakeName, streamerFakeCountry, and streamerFakeAvatar sanitize cleanly and getFlagCdnUrl maps to official flag-icons SVGs", () => {
   const parsed = parseImportedConfig(JSON.stringify({
     streamerMode: true,
     streamerFakeName: "  AnonymousGM_123456789012345678901234567890  ",
-    streamerFakeCountry: "no"
+    streamerFakeCountry: "no",
+    streamerFakeAvatar: "https://images.chesscomfiles.com/uploads/v1/user/123.png"
   }));
   assert.equal(parsed.ok, true);
   assert.equal(parsed.settings.streamerFakeName.length, 32);
   assert.equal(parsed.settings.streamerFakeCountry, "NO");
+  assert.equal(parsed.settings.streamerFakeAvatar, "https://images.chesscomfiles.com/uploads/v1/user/123.png");
+  const badAvatar = parseImportedConfig(JSON.stringify({
+    streamerFakeAvatar: "javascript:alert(1)"
+  }));
+  assert.equal(badAvatar.ok, true);
+  assert.equal(badAvatar.settings.streamerFakeAvatar, "");
   assert.equal(getFlagCdnUrl("NO"), "https://cdn.jsdelivr.net/npm/flag-icons@7.6.0/flags/4x3/no.svg");
   assert.equal(getFlagCdnUrl("INT"), "https://cdn.jsdelivr.net/npm/flag-icons@7.6.0/flags/4x3/un.svg");
   assert.equal(getFlagCdnUrl("invalid"), "");

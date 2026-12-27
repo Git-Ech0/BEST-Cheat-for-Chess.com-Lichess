@@ -368,6 +368,57 @@ function bindMainControls(shadow) {
             applyCosmetics();
         };
     }
+    const applyFakeAvatarVal = (raw, syncInput = false) => {
+        saveSetting("streamerFakeAvatar", String(raw || "").trim());
+        if (syncInput && state.ui.inpStreamerAvatar) state.ui.inpStreamerAvatar.value = settings.streamerFakeAvatar || "";
+        if (state.ui.btnStreamerAvatarClear) state.ui.btnStreamerAvatarClear.style.display = settings.streamerFakeAvatar ? "inline-flex" : "none";
+        state._lastStreamerKey = "";
+        state._lastCosmeticKey = "";
+        applyStreamerMode();
+        applyCosmetics();
+    };
+    if (state.ui.inpStreamerAvatar) {
+        state.ui.inpStreamerAvatar.oninput = (e) => applyFakeAvatarVal(e.target.value, false);
+        state.ui.inpStreamerAvatar.onchange = (e) => applyFakeAvatarVal(e.target.value, true);
+    }
+    if (state.ui.btnStreamerAvatarClear) {
+        state.ui.btnStreamerAvatarClear.onclick = () => applyFakeAvatarVal("", true);
+    }
+    if (state.ui.btnStreamerAvatarUpload && state.ui.inpStreamerAvatarFile) {
+        state.ui.btnStreamerAvatarUpload.onclick = () => state.ui.inpStreamerAvatarFile.click();
+        state.ui.inpStreamerAvatarFile.onchange = (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+                const dataUrl = String(reader.result || "");
+                if (!dataUrl) return;
+                if (dataUrl.length <= 350000) {
+                    applyFakeAvatarVal(dataUrl, true);
+                    return;
+                }
+                if (file.type === "image/gif") {
+                    alert("GIF exceeds ~250 KB limit. Use an HTTPS URL or a smaller GIF.");
+                    return;
+                }
+                try {
+                    const img = new Image();
+                    img.onload = () => {
+                        const c = document.createElement("canvas");
+                        c.width = 96; c.height = 96;
+                        const ctx = c.getContext("2d");
+                        if (ctx) {
+                            ctx.drawImage(img, 0, 0, 96, 96);
+                            applyFakeAvatarVal(c.toDataURL("image/webp", 0.85), true);
+                        }
+                    };
+                    img.src = dataUrl;
+                } catch (_) {}
+            };
+            reader.readAsDataURL(file);
+        };
+    }
     if (state.ui.chkStreamerOverlays) {
         state.ui.chkStreamerOverlays.onchange = (e) => {
             saveSetting("streamerHideOverlays", e.target.checked);
@@ -485,6 +536,7 @@ function bindMainControls(shadow) {
     });
 
     bind(state.ui.chkMove, "autoMove", "chk");
+    bind(state.ui.chkBlunderGuard, "blunderGuard", "chk");
     bind(state.ui.chkSimulateMouse, "simulateMouse", "chk");
     bind(state.ui.chkSimMarkings, "simThinkMarkings", "chk");
     if (state.ui.chkSimMarkings) {
@@ -530,18 +582,23 @@ function bindMainControls(shadow) {
             if (!e.target.checked) cancelHoverMove();
         });
     }
-    if (state.ui.chkMove) {
-        state.ui.chkMove.addEventListener("change", (e) => {
-            if (state.ui.rowAutoMoveOpts) state.ui.rowAutoMoveOpts.style.display = (e.target.checked && !settings.collapsedSubpanels?.autoMove) ? "flex" : "none";
-            if (state.ui.rowSimulateMouse) state.ui.rowSimulateMouse.style.display = e.target.checked ? "flex" : "none";
-            if (state.ui.rowSimMouseOpts) state.ui.rowSimMouseOpts.style.display = (e.target.checked && settings.simulateMouse && !settings.collapsedSubpanels?.simMouse) ? "flex" : "none";
-            if (!e.target.checked) {
-                state._siteMouseDown = false;
-                cancelOppTurnPrecompute();
-                SimCursor.abortMarkings();
-                cancelHoverMove();
-                SimCursor.hide();
-            } else if (isSimMouseOn()) {
+    const applyAutoMoveState = (on, triggerNow = false) => {
+        const enabled = Boolean(on);
+        saveSetting("autoMove", enabled);
+        if (state.ui.chkMove) state.ui.chkMove.checked = enabled;
+        if (state.ui.rowAutoMoveOpts) state.ui.rowAutoMoveOpts.style.display = (enabled && !settings.collapsedSubpanels?.autoMove) ? "flex" : "none";
+        if (state.ui.rowSimulateMouse) state.ui.rowSimulateMouse.style.display = enabled ? "flex" : "none";
+        if (state.ui.rowSimMouseOpts) state.ui.rowSimMouseOpts.style.display = (enabled && settings.simulateMouse && !settings.collapsedSubpanels?.simMouse) ? "flex" : "none";
+        if (state.ui.rowMoveKeybind) state.ui.rowMoveKeybind.style.display = enabled ? "none" : "flex";
+        if (!enabled) {
+            if (state._autoMoveTimerId) { clearTimeout(state._autoMoveTimerId); state._autoMoveTimerId = null; }
+            state._siteMouseDown = false;
+            cancelOppTurnPrecompute();
+            SimCursor.abortMarkings();
+            cancelHoverMove();
+            SimCursor.hide();
+        } else {
+            if (isSimMouseOn()) {
                 if (!isSilentOn() && !isOverlayHidden("arrows")) {
                     const pt = SimCursor.getLivePt();
                     SimCursor.move(pt.x, pt.y, false);
@@ -550,7 +607,13 @@ function bindMainControls(shadow) {
                     SimCursor.ensureIdle();
                 }
             }
-        });
+            if (triggerNow) triggerAutoMove();
+        }
+        updateUI();
+    };
+    state._setAutoMoveEnabled = (on) => applyAutoMoveState(on, true);
+    if (state.ui.chkMove) {
+        state.ui.chkMove.addEventListener("change", (e) => applyAutoMoveState(e.target.checked, false));
     }
     if (state.ui.chkSimulateMouse) {
         state.ui.chkSimulateMouse.addEventListener("change", (e) => {
@@ -645,6 +708,37 @@ function bindMainControls(shadow) {
             const v = Number.isNaN(raw) ? Math.max(minV, 0.7) : Math.min(3.0, Math.max(minV, Math.round(raw * 10) / 10));
             e.target.value = v;
             saveSetting("scrambleMaxDelay", v);
+        });
+    }
+    bind(state.ui.chkFlagOppMode, "flagOppMode", "chk");
+    if (state.ui.inpFlagOppSec) {
+        state.ui.inpFlagOppSec.addEventListener("change", (e) => {
+            const v = Math.min(10, Math.max(1, Math.round(parseFloat(e.target.value) || 3)));
+            e.target.value = v;
+            saveSetting("flagOppThresholdSec", v);
+        });
+    }
+    if (state.ui.inpFlagOppMin) {
+        state.ui.inpFlagOppMin.addEventListener("change", (e) => {
+            const raw = parseFloat(e.target.value);
+            const v = Number.isNaN(raw) ? 0.0 : Math.min(3.0, Math.max(0, Math.round(raw * 10) / 10));
+            e.target.value = v;
+            saveSetting("flagOppMinDelay", v);
+            const curMax = parseFloat(settings.flagOppMaxDelay);
+            if (v > (Number.isNaN(curMax) ? 0.1 : curMax)) {
+                saveSetting("flagOppMaxDelay", v);
+                if (state.ui.inpFlagOppMax) state.ui.inpFlagOppMax.value = v;
+            }
+        });
+    }
+    if (state.ui.inpFlagOppMax) {
+        state.ui.inpFlagOppMax.addEventListener("change", (e) => {
+            const rawMin = parseFloat(settings.flagOppMinDelay);
+            const minV = Number.isNaN(rawMin) ? 0.0 : Math.min(3.0, Math.max(0, rawMin));
+            const raw = parseFloat(e.target.value);
+            const v = Number.isNaN(raw) ? Math.max(minV, 0.1) : Math.min(3.0, Math.max(minV, Math.round(raw * 10) / 10));
+            e.target.value = v;
+            saveSetting("flagOppMaxDelay", v);
         });
     }
     bind(state.ui.chkEvalBar, "showEvalBar", "chk");
@@ -1144,6 +1238,7 @@ function bindMainControls(shadow) {
     const syncKeybindLabels = (key) => {
         const lbl = (!settings[key] || settings[key] === "None") ? t("none") : settings[key];
         if (key === "moveKeybind" && state.ui.btnMoveKeybind) state.ui.btnMoveKeybind.innerText = lbl;
+        if (key === "autoMoveKeybind" && state.ui.btnAutoMoveKeybind) state.ui.btnAutoMoveKeybind.innerText = lbl;
         if (key === "pzMoveKeybind" && state.ui.btnPzMoveKeybind) state.ui.btnPzMoveKeybind.innerText = lbl;
         if (key === "varMoveKeybind" && state.ui.btnVarMoveKeybind) state.ui.btnVarMoveKeybind.innerText = lbl;
         if (key === "uiKeybind") {
@@ -1180,6 +1275,7 @@ function bindMainControls(shadow) {
     };
     state._bindKeyButton = bindKeyButton;
     bindKeyButton(state.ui.btnMoveKeybind, "moveKeybind");
+    bindKeyButton(state.ui.btnAutoMoveKeybind, "autoMoveKeybind");
     bindKeyButton(state.ui.btnPzMoveKeybind, "pzMoveKeybind");
     bindKeyButton(state.ui.btnVarMoveKeybind, "varMoveKeybind");
     bindKeyButton(state.ui.btnUiKeybind, "uiKeybind");
@@ -1395,10 +1491,19 @@ function bindMainControls(shadow) {
 
     if (state.ui.chkPzMove) state.ui.chkPzMove.onchange = (e) => {
         saveSetting("pzAutoMove", e.target.checked);
+        if (state.ui.rowPzSimulateMouse) state.ui.rowPzSimulateMouse.style.display = e.target.checked ? "flex" : "none";
         if (state.ui.rowPzMoveKeybind) state.ui.rowPzMoveKeybind.style.display = e.target.checked ? "none" : "flex";
+        if (!e.target.checked) SimCursor.hide();
         if (e.target.checked) triggerAutoMove();
         updateUI();
     };
+    if (state.ui.chkPzSimulateMouse) {
+        bind(state.ui.chkPzSimulateMouse, "pzSimulateMouse", "chk");
+        state.ui.chkPzSimulateMouse.addEventListener("change", (e) => {
+            if (!e.target.checked) SimCursor.hide();
+            updateUI();
+        });
+    }
     if (state.ui.segPzSpeed) {
         state.ui.segPzSpeed.querySelectorAll(".seg-btn").forEach(btn => {
             btn.onclick = () => {

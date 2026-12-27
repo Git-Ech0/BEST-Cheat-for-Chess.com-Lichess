@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.5.0 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v19.5.1 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -3307,6 +3307,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <input type="checkbox" id="chkPzMove" ${settings.pzAutoMove ? "checked" : ""}>
                             <span class="switch-pill"></span>
                         </label>
+                        <label class="switch-row" id="rowPzSimulateMouse" style="display:${settings.pzAutoMove ? "flex" : "none"}; padding-left:10px;" title="Simulate curved human mouse movement when playing puzzle moves.">
+                            <span style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="simulateMouse">Simulate Mouse</span>
+                            <input type="checkbox" id="chkPzSimulateMouse" ${settings.pzSimulateMouse ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
                         <div class="row" data-i18n-title="pzSpeed">
                             <label data-i18n="puzzleSpeed">Speed</label>
                             <div class="seg-control seg-compact" id="segPzSpeed" style="flex:0 1 214px;">
@@ -3470,6 +3475,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                 <span class="switch-pill"></span>
                             </label>
                         </div>
+                        <div class="row" id="rowAutoMoveKeybind" title="Keyboard shortcut to toggle Auto-Move on or off.">
+                            <label>Auto-Move Key</label>
+                            <button type="button" id="btnAutoMoveKeybind" style="width:90px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${escapeHtml(settings.autoMoveKeybind || "None")}</button>
+                        </div>
                         <div class="row" id="rowMoveKeybind" style="display:${settings.autoMove ? 'none' : 'flex'};" data-i18n-title="moveKey">
                             <label data-i18n="manualMoveKey">Manual Move Key</label>
                             <button id="btnMoveKeybind" style="width:90px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.moveKeybind || "None"}</button>
@@ -3508,6 +3517,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <label class="switch-row" id="rowPremoveScrOnly" style="display:${settings.autoPremove ? "flex" : "none"}; padding-left:10px; opacity:${settings.scrambleMode ? "1" : "0.45"};" data-i18n-title="premoveScrambleOnly">
                                 <span style="color:var(--bot-t-sec); font-size:11px;" data-i18n="pmScrOnlyLbl">Premove Scramble Only</span>
                                 <input type="checkbox" id="chkPremoveScrambleOnly" ${settings.premoveScrambleOnly ? "checked" : ""}>
+                                <span class="switch-pill"></span>
+                            </label>
+                            <label class="switch-row" id="rowBlunderGuard" title="If the engine is about to play a blunder, automatically pauses Auto-Move and plays an alert sound.">
+                                <span style="color:var(--bot-t-sec); font-size:11.5px;">Blunder Guard</span>
+                                <input type="checkbox" id="chkBlunderGuard" ${settings.blunderGuard ? "checked" : ""}>
                                 <span class="switch-pill"></span>
                             </label>
                             <div class="row" id="rowDelayWindow" style="display:${!settings.humanMode ? "flex" : "none"};" data-i18n-title="delayWindow">
@@ -3589,6 +3603,28 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                 <div class="seg-control seg-compact" id="segScramblePm">
                                     <button type="button" class="seg-btn ${(settings.scramblePremoveMode||"smart")!=="fullsend"?"active":""}" data-scrpm="smart" data-i18n="scrPmSmart">Smart</button>
                                     <button type="button" class="seg-btn ${settings.scramblePremoveMode==="fullsend"?"active":""}" data-scrpm="fullsend" data-i18n="scrPmFullSend">Full Send</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="switch-row switch-row-foldable" id="rowFlagOppMode" title="Automatically switches to ultra-fast low-delay moves when your opponent's clock drops below the threshold while you have more time.">
+                            ${foldBtn("flagOpp", settings.flagOppMode)}
+                            <label class="switch-row-lbl" for="chkFlagOppMode">
+                                <span>Flag Opponent</span>
+                                <input type="checkbox" id="chkFlagOppMode" ${settings.flagOppMode ? "checked" : ""}>
+                                <span class="switch-pill"></span>
+                            </label>
+                        </div>
+                        <div id="rowFlagOppOpts" class="sub-panel-card" style="display:${(settings.flagOppMode && !folded("flagOpp")) ? "flex" : "none"};">
+                            <div class="row" title="Activates Flag Opponent speed when opponent's remaining clock drops to or below this many seconds (1–10s).">
+                                <label style="color:var(--bot-t-sec); font-size:11.5px;"><span>Flag Below (s)</span> <span style="font-size:10px;">(1–10)</span></label>
+                                <input type="number" id="inpFlagOppSec" min="1" max="10" step="1" value="${settings.flagOppThresholdSec ?? 3}">
+                            </div>
+                            <div class="row" title="Delay range in seconds (0.0–3.0s) used when flagging a low-clock opponent.">
+                                <label style="color:var(--bot-t-sec); font-size:11.5px;">Spam Speed (s)</label>
+                                <div style="display:flex; align-items:center; gap:5px;">
+                                    <input type="number" id="inpFlagOppMin" style="width:48px;" min="0" max="3" step="0.1" value="${settings.flagOppMinDelay ?? 0.0}">
+                                    <span style="color:var(--bot-t-sec); font-size:10.5px;">–</span>
+                                    <input type="number" id="inpFlagOppMax" style="width:48px;" min="0" max="3" step="0.1" value="${settings.flagOppMaxDelay ?? 0.1}">
                                 </div>
                             </div>
                         </div>
@@ -4378,6 +4414,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                 <span id="lblGhostOpacity" style="width:36px; text-align:right; font-family:monospace;">${Math.round((settings.ghostBoardOpacity ?? 0.65) * 100)}%</span>
                             </div>
                         </div>
+                        <label class="switch-row standard-only-ctrl" id="rowPremoveSuggestion" title="Shows a dashed purple arrow predicting your best premove during the opponent's turn.">
+                            <span>Suggested Premove Arrow</span>
+                            <input type="checkbox" id="chkPremoveSuggestion" ${settings.showPremoveSuggestion ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
                         <div class="row" id="rowArrowWidth" data-i18n-title="arrowW">
                             <label data-i18n="arrowWidth">Arrow Width</label>
                             <div class="slider-group">
@@ -4428,7 +4469,16 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     </div>
 
                     <div class="vis-card" id="sectConfigIO" data-card="visConfig" data-collapsed="${folded("visConfig") ? "true" : "false"}">
-                        <div class="vis-card-title is-collapsible" data-cardfold-hdr="visConfig"><span style="display:inline-flex; align-items:center; gap:5px;">${cardFoldBtn("visConfig")}<span>Config Backup</span></span></div>
+                        <div class="vis-card-title is-collapsible" data-cardfold-hdr="visConfig"><span style="display:inline-flex; align-items:center; gap:5px;">${cardFoldBtn("visConfig")}<span>Config Backup &amp; Presets</span></span></div>
+                        <div style="display:flex; gap:5px; align-items:center;">
+                            <select id="selConfigPreset" style="flex:1; min-width:0; height:26px; font-size:11px;"><option value="">Saved Presets (0)</option></select>
+                            <button type="button" id="btnConfigPresetLoad" class="btn-action-primary" style="width:auto; height:26px; padding:0 8px; font-size:10.5px;" disabled>Load</button>
+                            <button type="button" id="btnConfigPresetDel" class="btn-action-secondary" style="width:auto; height:26px; padding:0 7px; font-size:11px; color:#f85149 !important;" title="Delete selected preset" disabled>×</button>
+                        </div>
+                        <div style="display:flex; gap:5px; align-items:center;">
+                            <input type="text" id="inpConfigPresetName" maxlength="32" placeholder="Preset name (e.g. Bullet 1000)..." style="flex:1; min-width:0; height:26px; font-size:11px;">
+                            <button type="button" id="btnConfigPresetSave" class="btn-action-secondary" style="width:auto; height:26px; padding:0 9px; font-size:10.5px;">Save Preset</button>
+                        </div>
                         <div style="font-size:10px; color:var(--bot-t-sec); line-height:1.3;">Export or import all settings, or choose exact sections &amp; sub-sections.</div>
                         <div style="display:flex; gap:6px;">
                             <button type="button" id="btnConfigExport" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;">Download All</button>
@@ -4593,6 +4643,15 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <select id="selStreamerCountry" style="min-width:0; width:136px; max-width:50%; flex:0 1 136px; font-size:11.5px;">
                                 ${STREAMER_COUNTRIES.map(c => `<option value="${escapeHtml(c.code)}" ${(settings.streamerFakeCountry||"off")===c.code?"selected":""}>${escapeHtml(c.label)}</option>`).join("")}
                             </select>
+                        </div>
+                        <div class="row" id="rowStreamerAvatar" title="Replaces your displayed Chess.com avatar locally (HTTPS image URL or uploaded image/GIF; visual only).">
+                            <label>Fake Avatar (Visual Only)</label>
+                            <div style="display:flex; align-items:center; gap:4px; min-width:0; max-width:56%; flex:0 1 178px;">
+                                <input type="text" id="inpStreamerAvatar" maxlength="360000" placeholder="https://... or upload" value="${escapeHtml(settings.streamerFakeAvatar || "")}" style="min-width:0; flex:1 1 auto; font-size:11px; height:26px;">
+                                <button type="button" id="btnStreamerAvatarUpload" class="btn-action-secondary" style="width:auto; height:26px; padding:0 7px; font-size:10.5px; flex-shrink:0;" title="Upload image or GIF">Up</button>
+                                <button type="button" id="btnStreamerAvatarClear" class="btn-action-secondary" style="display:${settings.streamerFakeAvatar ? "inline-flex" : "none"}; width:24px; height:26px; padding:0; font-size:12px; flex-shrink:0; color:#f85149 !important;" title="Clear fake avatar">×</button>
+                                <input type="file" id="inpStreamerAvatarFile" accept="image/png,image/jpeg,image/gif,image/webp" style="position:fixed; left:-9999px; top:-9999px; width:1px; height:1px; opacity:0; pointer-events:none;">
+                            </div>
                         </div>
                         <div class="row" id="rowUiDesign">
                             <label>UI Design</label>
@@ -5745,6 +5804,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 gradeVariantsModal: shadow.getElementById("gradeVariantsModal"),
                 gradeVariantsModalClose: shadow.getElementById("gradeVariantsModalClose"),
                 chkMove: shadow.getElementById("chkMove"),
+                chkBlunderGuard: shadow.getElementById("chkBlunderGuard"),
                 rowAutoMoveOpts: shadow.getElementById("rowAutoMoveOpts"),
                 rowSimulateMouse: shadow.getElementById("rowSimulateMouse"),
                 chkSimulateMouse: shadow.getElementById("chkSimulateMouse"),
@@ -5782,6 +5842,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 inpScrambleSec: shadow.getElementById("inpScrambleSec"),
                 inpScrambleMin: shadow.getElementById("inpScrambleMin"),
                 inpScrambleMax: shadow.getElementById("inpScrambleMax"),
+                chkFlagOppMode: shadow.getElementById("chkFlagOppMode"),
+                rowFlagOppOpts: shadow.getElementById("rowFlagOppOpts"),
+                inpFlagOppSec: shadow.getElementById("inpFlagOppSec"),
+                inpFlagOppMin: shadow.getElementById("inpFlagOppMin"),
+                inpFlagOppMax: shadow.getElementById("inpFlagOppMax"),
+                rowPremoveSuggestion: shadow.getElementById("rowPremoveSuggestion"),
+                chkPremoveSuggestion: shadow.getElementById("chkPremoveSuggestion"),
                 chkEvalBar: shadow.getElementById("chkEvalBar"),
                 chkMoveExplainer: shadow.getElementById("chkMoveExplainer"),
                 chkSaveHistory: shadow.getElementById("chkSaveHistory"),
@@ -5821,6 +5888,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 lblRematchDecline: shadow.getElementById("lblRematchDecline"),
                 rowMoveKeybind: shadow.getElementById("rowMoveKeybind"),
                 btnMoveKeybind: shadow.getElementById("btnMoveKeybind"),
+                btnAutoMoveKeybind: shadow.getElementById("btnAutoMoveKeybind"),
                 btnUiKeybind: shadow.getElementById("btnUiKeybind"),
                 rowDelayWindow: shadow.getElementById("rowDelayWindow"),
                 inpMin: shadow.getElementById("inpMin"),
@@ -5857,6 +5925,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 varDelayDisplay: shadow.getElementById("varDelayDisplay"),
                 sectGameFeatures: shadow.getElementById("sectGameFeatures"),
                 chkPzMove: shadow.getElementById("chkPzMove"),
+                rowPzSimulateMouse: shadow.getElementById("rowPzSimulateMouse"),
+                chkPzSimulateMouse: shadow.getElementById("chkPzSimulateMouse"),
                 segPzSpeed: shadow.getElementById("segPzSpeed"),
                 rowPzBarelyBeat: shadow.getElementById("rowPzBarelyBeat"),
                 chkPzBarelyBeat: shadow.getElementById("chkPzBarelyBeat"),
@@ -5945,6 +6015,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 inpStreamerName: shadow.getElementById("inpStreamerName"),
                 rowFakeCountry: shadow.getElementById("rowStreamerCountry"),
                 selStreamerCountry: shadow.getElementById("selStreamerCountry"),
+                rowFakeAvatar: shadow.getElementById("rowStreamerAvatar"),
+                inpStreamerAvatar: shadow.getElementById("inpStreamerAvatar"),
+                btnStreamerAvatarUpload: shadow.getElementById("btnStreamerAvatarUpload"),
+                btnStreamerAvatarClear: shadow.getElementById("btnStreamerAvatarClear"),
+                inpStreamerAvatarFile: shadow.getElementById("inpStreamerAvatarFile"),
                 inpMenuOp: shadow.getElementById("inpMenuOp"),
                 lblMenuOp: shadow.getElementById("lblMenuOp"),
                 selMenuPos: shadow.getElementById("selMenuPos")
@@ -8170,13 +8245,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             main: new Set([
                 "engineMode", "depth", "autoFallback", "humanMode", "humanPreset", "humanTimingMode", "humanTimeScale", "skillReduction",
                 "openingBook", "forceOpening", "customOpeningChains", "customBookEnabled", "scrambleMode", "scrambleThresholdSec", "scrambleMinDelay", "scrambleMaxDelay",
-                "scramblePremoveMode", "moveKeybind", "uiKeybind", "panelLayout", "compactMode", "streamerMousePreset",
+                "scramblePremoveMode", "flagOppMode", "flagOppThresholdSec", "flagOppMinDelay", "flagOppMaxDelay", "moveKeybind", "uiKeybind", "panelLayout", "compactMode", "streamerMousePreset",
                 "moveAudio", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume",
                 "autoQueue", "autoQueueHumanDelay", "autoQueueDelay", "autoQueueMinDelay", "autoQueueMaxDelay", "autoQueueMaxGames",
                 "autoRematch", "autoRematchMode", "autoRematchDelay", "autoRematchDeclineChance", "maxThinkingTime", "searchMoves", "autoRun",
                 "streamerMode", "streamerStyle", "streamerHideOverlays", "uiHidden", "hideUiConfirmed", "saveGameHistory",
                 "moveGrading", "showMoveExplainer", "gradeDepth", "gradeOrder", "gradeDisplay", "gradeEngine",
-                "autoMove", "autoPremove", "premoveScrambleOnly", "autoHover", "autoAbortLowGames", "autoAbortMinGames",
+                "autoMove", "autoMoveKeybind", "blunderGuard", "autoPremove", "premoveScrambleOnly", "autoHover", "autoAbortLowGames", "autoAbortMinGames",
                 "autoDrawEnabled", "playInsufficientDraw", "showEvalBar", "simulateMouse", "simThinkMarkings", "simCuriosity",
                 "engineFocus", "maiaFocus", "focusAttack", "focusSafety", "focusSimplify", "focusTolerance",
                 "autoSkill", "autoSkillFatigue", "autoSkillEndurance", "autoSkillGoalElo", "autoSkillTcMin", "autoSkillTcSec", "autoSkillTcIncMin", "autoSkillTcIncSec", "autoSkillMin", "autoSkillAvg", "autoSkillMax", "minDelay", "maxDelay", "language",
@@ -8186,11 +8261,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 "visualType", "outlineWidth", "arrowOpacity", "arrowWidth", "visualDuration", "visualFadeOut",
                 "highlightPersist", "highlightColor", "showPVArrows", "pvDepth", "pvShowNumbers", "pvCustomGradient",
                 "pvStartColor", "pvEndColor", "showMultiBest", "multiBestCount", "multiBestBadgeMode",
-                "showGhostBoard", "ghostBoardPlies", "ghostBoardOpacity", "pieceDefenseDisplay",
+                "showGhostBoard", "ghostBoardPlies", "ghostBoardOpacity", "showPremoveSuggestion", "pieceDefenseDisplay",
                 "showDefenseBoxes", "showThreatArrows", "showPinOverlays", "pinScope", "pieceDefenseSide",
                 "showEvalBar", "panelLayout", "compactMode", "panicHideOverlays", "uiPreset", "menuAnimationLevel",
                 "menuPosition", "menuOpacity", "themeBg", "themeText", "themeBorder", "themePrimary",
-                "fakeTitle", "fakeMembership", "streamerFakeName", "streamerFakeCountry"
+                "fakeTitle", "fakeMembership", "streamerFakeName", "streamerFakeCountry", "streamerFakeAvatar"
             ]),
             studio: new Set(
                 Object.keys(DEFAULT_SETTINGS).filter((k) => /^(pm|bm|mm|sm)[A-Z]/.test(k))
@@ -8212,7 +8287,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 "menuPosition", "panelLayout", "compactMode", "moveAudio", "moveAudioMode", "moveAudioStyle",
                 "moveAudioRate", "moveAudioVolume", "musicTab", "musicGenre", "radioCategory", "ytCategory",
                 "musicVolume", "musicLoop", "musicShuffle",
-                "pzDepth", "pzAutoMove", "pzMoveKeybind", "pzSpeed", "pzBarelyBeat", "pzStopRatingEnabled", "pzStopRating"
+                "pzDepth", "pzAutoMove", "pzSimulateMouse", "pzMoveKeybind", "pzSpeed", "pzBarelyBeat", "pzStopRatingEnabled", "pzStopRating"
             ])
         };
 
@@ -8805,12 +8880,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                     <div class="cpv-mp-col">
                                         <div class="cpv-section-h">Features</div>
                                         ${swRow("Auto-Move", "autoMove", s)}
+                                        ${kvRow("Auto-Move Key", "autoMoveKeybind", `<span class="cpv-kbd">${escapeHtml(s.autoMoveKeybind || "None")}</span>`)}
                                         ${kvRow("Manual Move Key", "moveKeybind", `<span class="cpv-kbd">${escapeHtml(s.moveKeybind || "None")}</span>`)}
                                         ${swRow("Simulate Mouse", "simulateMouse", s)}
                                         ${swRow("Thinking Markings", "simThinkMarkings", s)}
                                         ${swRow("Profile Curiosity", "simCuriosity", s)}
                                         ${swRow("Premove", "autoPremove", s)}
                                         ${swRow("Premove Scramble Only", "premoveScrambleOnly", s)}
+                                        ${swRow("Blunder Guard", "blunderGuard", s)}
                                         ${swRow("Piece Hovering", "autoHover", s)}
                                         ${swRow("Human Timing", "humanMode", s)}
                                         ${selRow("Human Profile", "humanPreset", s)}
@@ -8821,6 +8898,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                         ${numRow("Scramble Below (s)", "scrambleThresholdSec", s, "s")}
                                         ${kvRow("Scramble Speed", "scrambleMinDelay", `<span>${s.scrambleMinDelay}s – ${s.scrambleMaxDelay}s</span>`)}
                                         ${selRow("Scramble Premove", "scramblePremoveMode", s)}
+                                        ${swRow("Flag Opponent", "flagOppMode", s)}
+                                        ${numRow("Flag Below (s)", "flagOppThresholdSec", s, "s")}
+                                        ${kvRow("Flag Spam Speed", "flagOppMinDelay", `<span>${s.flagOppMinDelay}s – ${s.flagOppMaxDelay}s</span>`)}
                                         ${swRow("Auto-Queue", "autoQueue", s)}
                                         ${swRow("Human Delay", "autoQueueHumanDelay", s)}
                                         ${kvRow("Queue Delay", "autoQueueMinDelay", `<span>${s.autoQueueMinDelay}s – ${s.autoQueueMaxDelay}s</span>`)}
@@ -8877,6 +8957,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                 ${swRow("Hover Ghost Board", "showGhostBoard", s)}
                                 ${rngRow("Ghost Lookahead", "ghostBoardPlies", s, 2, 6, " plies")}
                                 ${rngRow("Ghost Opacity", "ghostBoardOpacity", s, 0.25, 0.9)}
+                                ${swRow("Suggested Premove Arrow", "showPremoveSuggestion", s)}
                                 ${rngRow("Arrow Width", "arrowWidth", s, 8, 45)}
                                 ${rngRow("Arrow Opacity", "arrowOpacity", s, 0.2, 1)}
                                 ${rngRow("Fade Duration", "visualDuration", s, 0, 5, "s")}
@@ -8899,6 +8980,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                 ${selRow("Fake Badge", "fakeMembership", s)}
                                 ${kvRow("Display Name", "streamerFakeName", `<span>${escapeHtml(s.streamerFakeName || "(real)")}</span>`)}
                                 ${selRow("Country Flag", "streamerFakeCountry", s)}
+                                ${kvRow("Fake Avatar", "streamerFakeAvatar", `<span>${s.streamerFakeAvatar ? "Custom" : "(real)"}</span>`)}
                             </div>
                         </div>
                     </div>
@@ -9218,6 +9300,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                 <div class="cpv-section-h">Puzzle Settings</div>
                                 ${numRow("Puzzle Depth", "pzDepth", s)}
                                 ${swRow("Auto-Solve", "pzAutoMove", s)}
+                                ${swRow("Simulate Mouse", "pzSimulateMouse", s)}
                                 ${kvRow("Manual Move Key", "pzMoveKeybind", `<span class="cpv-kbd">${escapeHtml(s.pzMoveKeybind || "None")}</span>`)}
                                 ${selRow("Puzzle Speed", "pzSpeed", s)}
                                 ${swRow("Barely Beat", "pzBarelyBeat", s)}
@@ -9343,7 +9426,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { state, settings } = require("core/state.js");
         const { hexToRgb, rgbToHsl } = require("core/colors.js");
         const { getScriptVersion, getActiveDepth, isSimMouseOn, isSilentOn, isEvalBarOn, isPvArrowsOn, isPuzzlePage, isSupportedScriptPage, getActiveGame, isFairyVariantContext } = require("core/config.js");
-        const { getSiteKey, gmSave, saveSetting, CONFIG_SECTIONS, getAllConfigSectionIds, filterConfigBySections, getAvailableSectionsForConfig, exportConfigPayload, parseImportedConfig, diffImportedConfig, applyImportedConfig } = require("core/storage.js");
+        const { lsGet, getSiteKey, gmSave, saveSetting, CONFIG_SECTIONS, getAllConfigSectionIds, filterConfigBySections, getAvailableSectionsForConfig, exportConfigPayload, parseImportedConfig, diffImportedConfig, applyImportedConfig } = require("core/storage.js");
         const { isOverlayHidden, applyStreamerMode, applyCosmetics } = require("features/cosmetics-streamer.js");
         const { PieceMods, BoardMods, MouseMods } = require("features/studio-mods.js");
         const { MoveAudio } = require("features/move-audio.js");
@@ -9477,11 +9560,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (silent || isOverlayHidden("arrows")) {
                     Visuals.removeByType('bestmove');
                     Visuals.removeByType('analysis');
+                    Visuals.clearPremoveHint();
                     PV.clear();
                     MultiBest.clear();
                     PromoVisual.clear();
                 } else {
                     if (state.currentBestMove) Visuals.add(state.currentBestMove, 'bestmove');
+                    if (!settings.showPremoveSuggestion) Visuals.clearPremoveHint();
                     if (isPvArrowsOn()) PV.update(state.currentPV);
                     if (settings.showMultiBest && state.lastCandidates?.length) MultiBest.update(state.lastCandidates, state.lastSentFEN);
                     PromoVisual.draw();
@@ -9643,6 +9728,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 });
             }
             bind(state.ui.chkMultiBest, "showMultiBest", "chk");
+            if (state.ui.chkPremoveSuggestion) {
+                bind(state.ui.chkPremoveSuggestion, "showPremoveSuggestion", "chk");
+                state.ui.chkPremoveSuggestion.addEventListener("change", (e) => {
+                    if (!e.target.checked) Visuals.clearPremoveHint();
+                });
+            }
             if (state.ui.inpMultiBestCount) {
                 state.ui.inpMultiBestCount.oninput = (e) => {
                     const v = Math.min(5, Math.max(1, parseInt(e.target.value, 10) || 3));
@@ -9821,7 +9912,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 }
             };
 
-            // --- Config Backup: Full & Selective Export / Import / Diff Preview ---
+            // --- Config Backup & Presets: Full & Selective Export / Import / Diff Preview ---
+            const PRESETS_KEY = "bot_configPresets_v1";
+            const selCfgPreset = shadow.getElementById("selConfigPreset");
+            const inpCfgPresetName = shadow.getElementById("inpConfigPresetName");
+            const btnCfgPresetSave = shadow.getElementById("btnConfigPresetSave");
+            const btnCfgPresetLoad = shadow.getElementById("btnConfigPresetLoad");
+            const btnCfgPresetDel = shadow.getElementById("btnConfigPresetDel");
             const btnCfgExport = shadow.getElementById("btnConfigExport");
             const btnCfgExportParts = shadow.getElementById("btnConfigExportParts");
             const btnCfgImport = shadow.getElementById("btnConfigImport");
@@ -9996,16 +10093,16 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             };
             if (cfgSecOv) cfgSecOv.onclick = (e) => { if (e.target === cfgSecOv) closeModalOv(cfgSecOv); };
 
-            const applyPendingCfg = () => {
-                if (!pendingCfg) return;
-                const changeCount = pendingCfg.diffs.length;
+            const applyParsedConfigObj = (parsedObj) => {
+                if (!parsedObj || !parsedObj.ok) return 0;
+                const changeCount = diffImportedConfig(parsedObj).length;
                 const prevMode = settings.engineMode;
                 const prevModelId = settings.localModelId;
                 const prevGrading = settings.moveGrading;
                 const prevMoveAudio = settings.moveAudio;
                 const prevSaveHist = settings.saveGameHistory;
 
-                applyImportedConfig(pendingCfg.parsed);
+                applyImportedConfig(parsedObj);
 
                 if (typeof state._applyHiddenPanelItems === "function") state._applyHiddenPanelItems();
                 if (typeof state._syncAdvControls === "function") state._syncAdvControls();
@@ -10041,7 +10138,82 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 }
                 toggleAutoQueue();
                 updateUI();
+                return changeCount;
+            };
 
+            const readSavedPresets = () => {
+                let raw;
+                try { if (typeof GM_getValue === "function") raw = GM_getValue(PRESETS_KEY); } catch (_) {}
+                if (raw === undefined || raw === null) raw = lsGet(PRESETS_KEY, []);
+                return Array.isArray(raw) ? raw.filter(p => p && typeof p.name === "string" && p.payload) : [];
+            };
+            const writeSavedPresets = (list) => {
+                gmSave(PRESETS_KEY, list);
+            };
+            const syncPresetDropdown = (selectName = "") => {
+                if (!selCfgPreset) return;
+                const list = readSavedPresets();
+                const prev = selectName || selCfgPreset.value;
+                selCfgPreset.innerHTML = list.length
+                    ? list.map(p => `<option value="${escapeHtml(p.name)}">${escapeHtml(p.name)}</option>`).join("")
+                    : `<option value="">Saved Presets (0)</option>`;
+                if (list.some(p => p.name === prev)) selCfgPreset.value = prev;
+                const hasSel = Boolean(list.length && selCfgPreset.value);
+                if (btnCfgPresetLoad) btnCfgPresetLoad.disabled = !hasSel;
+                if (btnCfgPresetDel) btnCfgPresetDel.disabled = !hasSel;
+            };
+            syncPresetDropdown();
+            if (selCfgPreset) {
+                selCfgPreset.onchange = () => {
+                    const hasSel = Boolean(readSavedPresets().length && selCfgPreset.value);
+                    if (btnCfgPresetLoad) btnCfgPresetLoad.disabled = !hasSel;
+                    if (btnCfgPresetDel) btnCfgPresetDel.disabled = !hasSel;
+                };
+            }
+            if (btnCfgPresetSave) {
+                btnCfgPresetSave.onclick = () => {
+                    const list = readSavedPresets();
+                    const rawName = String(inpCfgPresetName?.value || "").trim().slice(0, 32);
+                    const name = rawName || `Preset ${list.length + 1}`;
+                    const entry = { name, payload: exportConfigPayload(), savedAt: Date.now() };
+                    const idx = list.findIndex(p => p.name.toLowerCase() === name.toLowerCase());
+                    if (idx !== -1) list[idx] = entry;
+                    else list.unshift(entry);
+                    writeSavedPresets(list.slice(0, 30));
+                    if (inpCfgPresetName) inpCfgPresetName.value = "";
+                    syncPresetDropdown(name);
+                    setCfgStatus(`Saved preset "${name}".`, "#3fb950");
+                };
+            }
+            if (btnCfgPresetLoad) {
+                btnCfgPresetLoad.onclick = () => {
+                    const name = selCfgPreset?.value;
+                    if (!name) return;
+                    const entry = readSavedPresets().find(p => p.name === name);
+                    if (!entry?.payload) return;
+                    const parsed = parseImportedConfig(JSON.stringify(entry.payload));
+                    if (!parsed.ok) {
+                        setCfgStatus(`Preset "${name}" is invalid.`, "#f85149");
+                        return;
+                    }
+                    const cnt = applyParsedConfigObj(parsed);
+                    setCfgStatus(`Loaded preset "${name}" (${cnt} change${cnt === 1 ? "" : "s"}).`, "#3fb950");
+                };
+            }
+            if (btnCfgPresetDel) {
+                btnCfgPresetDel.onclick = () => {
+                    const name = selCfgPreset?.value;
+                    if (!name) return;
+                    const next = readSavedPresets().filter(p => p.name !== name);
+                    writeSavedPresets(next);
+                    syncPresetDropdown();
+                    setCfgStatus(`Deleted preset "${name}".`, "#8b949e");
+                };
+            }
+
+            const applyPendingCfg = () => {
+                if (!pendingCfg) return;
+                const changeCount = applyParsedConfigObj(pendingCfg.parsed);
                 pendingCfg = null;
                 if (cfgPendingBar) cfgPendingBar.style.display = "none";
                 closeModalOv(cfgPreviewOv);
@@ -10524,6 +10696,57 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     applyCosmetics();
                 };
             }
+            const applyFakeAvatarVal = (raw, syncInput = false) => {
+                saveSetting("streamerFakeAvatar", String(raw || "").trim());
+                if (syncInput && state.ui.inpStreamerAvatar) state.ui.inpStreamerAvatar.value = settings.streamerFakeAvatar || "";
+                if (state.ui.btnStreamerAvatarClear) state.ui.btnStreamerAvatarClear.style.display = settings.streamerFakeAvatar ? "inline-flex" : "none";
+                state._lastStreamerKey = "";
+                state._lastCosmeticKey = "";
+                applyStreamerMode();
+                applyCosmetics();
+            };
+            if (state.ui.inpStreamerAvatar) {
+                state.ui.inpStreamerAvatar.oninput = (e) => applyFakeAvatarVal(e.target.value, false);
+                state.ui.inpStreamerAvatar.onchange = (e) => applyFakeAvatarVal(e.target.value, true);
+            }
+            if (state.ui.btnStreamerAvatarClear) {
+                state.ui.btnStreamerAvatarClear.onclick = () => applyFakeAvatarVal("", true);
+            }
+            if (state.ui.btnStreamerAvatarUpload && state.ui.inpStreamerAvatarFile) {
+                state.ui.btnStreamerAvatarUpload.onclick = () => state.ui.inpStreamerAvatarFile.click();
+                state.ui.inpStreamerAvatarFile.onchange = (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                        const dataUrl = String(reader.result || "");
+                        if (!dataUrl) return;
+                        if (dataUrl.length <= 350000) {
+                            applyFakeAvatarVal(dataUrl, true);
+                            return;
+                        }
+                        if (file.type === "image/gif") {
+                            alert("GIF exceeds ~250 KB limit. Use an HTTPS URL or a smaller GIF.");
+                            return;
+                        }
+                        try {
+                            const img = new Image();
+                            img.onload = () => {
+                                const c = document.createElement("canvas");
+                                c.width = 96; c.height = 96;
+                                const ctx = c.getContext("2d");
+                                if (ctx) {
+                                    ctx.drawImage(img, 0, 0, 96, 96);
+                                    applyFakeAvatarVal(c.toDataURL("image/webp", 0.85), true);
+                                }
+                            };
+                            img.src = dataUrl;
+                        } catch (_) {}
+                    };
+                    reader.readAsDataURL(file);
+                };
+            }
             if (state.ui.chkStreamerOverlays) {
                 state.ui.chkStreamerOverlays.onchange = (e) => {
                     saveSetting("streamerHideOverlays", e.target.checked);
@@ -10641,6 +10864,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             });
 
             bind(state.ui.chkMove, "autoMove", "chk");
+            bind(state.ui.chkBlunderGuard, "blunderGuard", "chk");
             bind(state.ui.chkSimulateMouse, "simulateMouse", "chk");
             bind(state.ui.chkSimMarkings, "simThinkMarkings", "chk");
             if (state.ui.chkSimMarkings) {
@@ -10686,18 +10910,23 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     if (!e.target.checked) cancelHoverMove();
                 });
             }
-            if (state.ui.chkMove) {
-                state.ui.chkMove.addEventListener("change", (e) => {
-                    if (state.ui.rowAutoMoveOpts) state.ui.rowAutoMoveOpts.style.display = (e.target.checked && !settings.collapsedSubpanels?.autoMove) ? "flex" : "none";
-                    if (state.ui.rowSimulateMouse) state.ui.rowSimulateMouse.style.display = e.target.checked ? "flex" : "none";
-                    if (state.ui.rowSimMouseOpts) state.ui.rowSimMouseOpts.style.display = (e.target.checked && settings.simulateMouse && !settings.collapsedSubpanels?.simMouse) ? "flex" : "none";
-                    if (!e.target.checked) {
-                        state._siteMouseDown = false;
-                        cancelOppTurnPrecompute();
-                        SimCursor.abortMarkings();
-                        cancelHoverMove();
-                        SimCursor.hide();
-                    } else if (isSimMouseOn()) {
+            const applyAutoMoveState = (on, triggerNow = false) => {
+                const enabled = Boolean(on);
+                saveSetting("autoMove", enabled);
+                if (state.ui.chkMove) state.ui.chkMove.checked = enabled;
+                if (state.ui.rowAutoMoveOpts) state.ui.rowAutoMoveOpts.style.display = (enabled && !settings.collapsedSubpanels?.autoMove) ? "flex" : "none";
+                if (state.ui.rowSimulateMouse) state.ui.rowSimulateMouse.style.display = enabled ? "flex" : "none";
+                if (state.ui.rowSimMouseOpts) state.ui.rowSimMouseOpts.style.display = (enabled && settings.simulateMouse && !settings.collapsedSubpanels?.simMouse) ? "flex" : "none";
+                if (state.ui.rowMoveKeybind) state.ui.rowMoveKeybind.style.display = enabled ? "none" : "flex";
+                if (!enabled) {
+                    if (state._autoMoveTimerId) { clearTimeout(state._autoMoveTimerId); state._autoMoveTimerId = null; }
+                    state._siteMouseDown = false;
+                    cancelOppTurnPrecompute();
+                    SimCursor.abortMarkings();
+                    cancelHoverMove();
+                    SimCursor.hide();
+                } else {
+                    if (isSimMouseOn()) {
                         if (!isSilentOn() && !isOverlayHidden("arrows")) {
                             const pt = SimCursor.getLivePt();
                             SimCursor.move(pt.x, pt.y, false);
@@ -10706,7 +10935,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             SimCursor.ensureIdle();
                         }
                     }
-                });
+                    if (triggerNow) triggerAutoMove();
+                }
+                updateUI();
+            };
+            state._setAutoMoveEnabled = (on) => applyAutoMoveState(on, true);
+            if (state.ui.chkMove) {
+                state.ui.chkMove.addEventListener("change", (e) => applyAutoMoveState(e.target.checked, false));
             }
             if (state.ui.chkSimulateMouse) {
                 state.ui.chkSimulateMouse.addEventListener("change", (e) => {
@@ -10801,6 +11036,37 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     const v = Number.isNaN(raw) ? Math.max(minV, 0.7) : Math.min(3.0, Math.max(minV, Math.round(raw * 10) / 10));
                     e.target.value = v;
                     saveSetting("scrambleMaxDelay", v);
+                });
+            }
+            bind(state.ui.chkFlagOppMode, "flagOppMode", "chk");
+            if (state.ui.inpFlagOppSec) {
+                state.ui.inpFlagOppSec.addEventListener("change", (e) => {
+                    const v = Math.min(10, Math.max(1, Math.round(parseFloat(e.target.value) || 3)));
+                    e.target.value = v;
+                    saveSetting("flagOppThresholdSec", v);
+                });
+            }
+            if (state.ui.inpFlagOppMin) {
+                state.ui.inpFlagOppMin.addEventListener("change", (e) => {
+                    const raw = parseFloat(e.target.value);
+                    const v = Number.isNaN(raw) ? 0.0 : Math.min(3.0, Math.max(0, Math.round(raw * 10) / 10));
+                    e.target.value = v;
+                    saveSetting("flagOppMinDelay", v);
+                    const curMax = parseFloat(settings.flagOppMaxDelay);
+                    if (v > (Number.isNaN(curMax) ? 0.1 : curMax)) {
+                        saveSetting("flagOppMaxDelay", v);
+                        if (state.ui.inpFlagOppMax) state.ui.inpFlagOppMax.value = v;
+                    }
+                });
+            }
+            if (state.ui.inpFlagOppMax) {
+                state.ui.inpFlagOppMax.addEventListener("change", (e) => {
+                    const rawMin = parseFloat(settings.flagOppMinDelay);
+                    const minV = Number.isNaN(rawMin) ? 0.0 : Math.min(3.0, Math.max(0, rawMin));
+                    const raw = parseFloat(e.target.value);
+                    const v = Number.isNaN(raw) ? Math.max(minV, 0.1) : Math.min(3.0, Math.max(minV, Math.round(raw * 10) / 10));
+                    e.target.value = v;
+                    saveSetting("flagOppMaxDelay", v);
                 });
             }
             bind(state.ui.chkEvalBar, "showEvalBar", "chk");
@@ -11300,6 +11566,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const syncKeybindLabels = (key) => {
                 const lbl = (!settings[key] || settings[key] === "None") ? t("none") : settings[key];
                 if (key === "moveKeybind" && state.ui.btnMoveKeybind) state.ui.btnMoveKeybind.innerText = lbl;
+                if (key === "autoMoveKeybind" && state.ui.btnAutoMoveKeybind) state.ui.btnAutoMoveKeybind.innerText = lbl;
                 if (key === "pzMoveKeybind" && state.ui.btnPzMoveKeybind) state.ui.btnPzMoveKeybind.innerText = lbl;
                 if (key === "varMoveKeybind" && state.ui.btnVarMoveKeybind) state.ui.btnVarMoveKeybind.innerText = lbl;
                 if (key === "uiKeybind") {
@@ -11336,6 +11603,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             };
             state._bindKeyButton = bindKeyButton;
             bindKeyButton(state.ui.btnMoveKeybind, "moveKeybind");
+            bindKeyButton(state.ui.btnAutoMoveKeybind, "autoMoveKeybind");
             bindKeyButton(state.ui.btnPzMoveKeybind, "pzMoveKeybind");
             bindKeyButton(state.ui.btnVarMoveKeybind, "varMoveKeybind");
             bindKeyButton(state.ui.btnUiKeybind, "uiKeybind");
@@ -11551,10 +11819,19 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
             if (state.ui.chkPzMove) state.ui.chkPzMove.onchange = (e) => {
                 saveSetting("pzAutoMove", e.target.checked);
+                if (state.ui.rowPzSimulateMouse) state.ui.rowPzSimulateMouse.style.display = e.target.checked ? "flex" : "none";
                 if (state.ui.rowPzMoveKeybind) state.ui.rowPzMoveKeybind.style.display = e.target.checked ? "none" : "flex";
+                if (!e.target.checked) SimCursor.hide();
                 if (e.target.checked) triggerAutoMove();
                 updateUI();
             };
+            if (state.ui.chkPzSimulateMouse) {
+                bind(state.ui.chkPzSimulateMouse, "pzSimulateMouse", "chk");
+                state.ui.chkPzSimulateMouse.addEventListener("change", (e) => {
+                    if (!e.target.checked) SimCursor.hide();
+                    updateUI();
+                });
+            }
             if (state.ui.segPzSpeed) {
                 state.ui.segPzSpeed.querySelectorAll(".seg-btn").forEach(btn => {
                     btn.onclick = () => {
@@ -12193,6 +12470,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setVal("selStreamerMouse", settings.streamerMousePreset || "custom");
             setVal("inpStreamerName", settings.streamerFakeName || "");
             setVal("selStreamerCountry", settings.streamerFakeCountry || "off");
+            setVal("inpStreamerAvatar", settings.streamerFakeAvatar || "");
+            if (g("btnStreamerAvatarClear")) g("btnStreamerAvatarClear").style.display = settings.streamerFakeAvatar ? "inline-flex" : "none";
             setChk("chkStreamerOverlays", settings.streamerHideOverlays);
             setChk("chkHideMainUi", !state.uiVisible);
             const isFolded = (k) => Boolean(settings.collapsedSubpanels?.[k]);
@@ -12208,6 +12487,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (g("rowHumanPreset")) g("rowHumanPreset").style.display = (settings.humanMode && !isFolded("human")) ? "flex" : "none";
             if (g("rowHumanTimeScale")) g("rowHumanTimeScale").style.display = (settings.humanMode && !isFolded("human")) ? "flex" : "none";
             if (g("rowScrambleOpts")) g("rowScrambleOpts").style.display = (settings.scrambleMode && !isFolded("scramble")) ? "flex" : "none";
+            if (g("rowFlagOppOpts")) g("rowFlagOppOpts").style.display = (settings.flagOppMode && !isFolded("flagOpp")) ? "flex" : "none";
             if (g("rowFocusCustom")) g("rowFocusCustom").style.display = (settings.engineFocus === "custom" && !isFolded("focus")) ? "flex" : "none";
             if (g("rowVarHumanOpts")) g("rowVarHumanOpts").style.display = (settings.varHumanMode && !isFolded("varHuman")) ? "flex" : "none";
             if (g("rowVarScrambleOpts")) g("rowVarScrambleOpts").style.display = (settings.varScrambleMode && !isFolded("varScramble")) ? "flex" : "none";
@@ -12250,6 +12530,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setVal("inpGhostOpacity", settings.ghostBoardOpacity ?? 0.65);
             if (g("lblGhostOpacity")) g("lblGhostOpacity").textContent = Math.round((settings.ghostBoardOpacity ?? 0.65) * 100) + "%";
             setChk("chkMove",          settings.autoMove);
+            setChk("chkBlunderGuard",  settings.blunderGuard);
             if (g("rowAutoMoveOpts")) g("rowAutoMoveOpts").style.display = (settings.autoMove && !isFolded("autoMove")) ? "flex" : "none";
             setChk("chkSimulateMouse", settings.simulateMouse);
             if (g("rowSimulateMouse")) g("rowSimulateMouse").style.display = settings.autoMove ? "flex" : "none";
@@ -12288,6 +12569,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setVal("inpScrambleSec", settings.scrambleThresholdSec ?? 13);
             setVal("inpScrambleMin", settings.scrambleMinDelay ?? 0.2);
             setVal("inpScrambleMax", settings.scrambleMaxDelay ?? 0.7);
+            setChk("chkFlagOppMode", settings.flagOppMode);
+            setVal("inpFlagOppSec", settings.flagOppThresholdSec ?? 3);
+            setVal("inpFlagOppMin", settings.flagOppMinDelay ?? 0.0);
+            setVal("inpFlagOppMax", settings.flagOppMaxDelay ?? 0.1);
+            setChk("chkPremoveSuggestion", settings.showPremoveSuggestion);
             setChk("chkEvalBar",   settings.showEvalBar);
             setChk("chkMoveExplainer", settings.showMoveExplainer);
             setChk("chkSaveHistory", settings.saveGameHistory);
@@ -12375,6 +12661,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (g("rowVarMoveKeybind")) g("rowVarMoveKeybind").style.display = settings.varAutoMove ? "none" : "flex";
             if (g("btnVarMoveKeybind")) g("btnVarMoveKeybind").textContent = (!settings.varMoveKeybind || settings.varMoveKeybind === "None") ? t("none") : settings.varMoveKeybind;
             setChk("chkPzMove",    settings.pzAutoMove);
+            setChk("chkPzSimulateMouse", settings.pzSimulateMouse);
+            if (g("rowPzSimulateMouse")) g("rowPzSimulateMouse").style.display = settings.pzAutoMove ? "flex" : "none";
             setChk("chkPzBarelyBeat", settings.pzBarelyBeat);
             setChk("chkPzStopRating", settings.pzStopRatingEnabled);
             setVal("inpPzStopRating", settings.pzStopRating ?? 3999);
@@ -12459,6 +12747,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             // Keybind button labels
             const btnMK = g("btnMoveKeybind");
             if (btnMK) btnMK.textContent = (!settings.moveKeybind || settings.moveKeybind === "None") ? t("none") : settings.moveKeybind;
+            const btnAMK = g("btnAutoMoveKeybind");
+            if (btnAMK) btnAMK.textContent = (!settings.autoMoveKeybind || settings.autoMoveKeybind === "None") ? t("none") : settings.autoMoveKeybind;
             const btnUK = g("btnUiKeybind");
             if (btnUK) btnUK.textContent = (!settings.uiKeybind || settings.uiKeybind === "None") ? t("none") : settings.uiKeybind;
 
@@ -12521,10 +12811,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setDisp(state.ui.rowMultiBest, (isPz || isFairyVar) ? "none" : "flex");
             setDisp(state.ui.rowMultiBestCount, (!isPz && !isFairyVar && settings.showMultiBest) ? "flex" : "none");
             setDisp(state.ui.rowMultiBestMode, (!isPz && !isFairyVar && settings.showMultiBest) ? "flex" : "none");
+            setDisp(state.ui.rowPremoveSuggestion, (isPz || isFairyVar) ? "none" : "flex");
             setDisp(state.ui.rowFakeTitle, isPz ? "none" : "flex");
             setDisp(state.ui.rowFakeBadge, isPz ? "none" : "flex");
             setDisp(state.ui.rowFakeName, isPz ? "none" : "flex");
             setDisp(state.ui.rowFakeCountry, isPz ? "none" : "flex");
+            setDisp(state.ui.rowFakeAvatar, isPz ? "none" : "flex");
             const isMaiaLocal = (settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx");
             if (!isPz && !isFairyVar) {
                 const humanActive = isHumanModeActive();
@@ -12584,6 +12876,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 }
                 syncFoldBtn("scramble", Boolean(settings.scrambleMode));
                 setDisp(state.ui.rowScrambleOpts, (settings.scrambleMode && !isFolded("scramble")) ? "flex" : "none");
+                syncFoldBtn("flagOpp", Boolean(settings.flagOppMode));
+                setDisp(state.ui.rowFlagOppOpts, (settings.flagOppMode && !isFolded("flagOpp")) ? "flex" : "none");
                 setDisp(state.ui.rowDelayWindow, (isFairyVar || !settings.humanMode) ? "flex" : "none");
                 if (state.ui.rowFocus) {
                     const titleEl = state.shadow?.getElementById("lblFocusTitle");
@@ -12740,6 +13034,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setDis(state.ui.inpPzQueueMin, hQueuePz);
                 setDis(state.ui.inpPzQueueMax, hQueuePz);
                 setDisp(state.ui.lblPzQueueHumanStatus, (mpPz && settings.autoQueue && hQueuePz) ? "block" : "none");
+                setDisp(state.ui.rowPzSimulateMouse, settings.pzAutoMove ? "flex" : "none");
                 setDisp(state.ui.rowPzMoveKeybind, settings.pzAutoMove ? "none" : "flex");
                 syncFoldBtn("streamer", Boolean(settings.streamerMode));
                 setDisp(state.ui.rowStreamerOpts, (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none");

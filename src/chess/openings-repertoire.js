@@ -8,6 +8,7 @@ const eloToHumanPreset = (...args) => require("../analysis/human-gradient.js").e
 const openModalOv = (...args) => require("../ui/theme.js").openModalOv(...args);
 const closeModalOv = (...args) => require("../ui/theme.js").closeModalOv(...args);
 const getPieceSvgs = () => require("../features/game-history.js").PIECE_SVGS || {};
+const seeCapture = (...args) => require("../engines/grader.js").seeCapture(...args);
 const { t, escapeHtml } = require("../i18n/index.js");
 
 const START_BOARD64 = new ChessMini().b.slice();
@@ -192,11 +193,16 @@ const OpeningRepertoire = {
             if (/^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(tok)) {
                 try { san = new ChessMini(beforeFen).uciToSAN(uci); } catch (_) { san = tok; }
             }
+            const isCapStep = Boolean(
+                beforeBoard[matchedMove.toIdx] !== "." ||
+                (matchedMove.piece === "p" && (matchedMove.fromIdx % 8) !== (matchedMove.toIdx % 8))
+            );
             steps.push({
                 ply,
                 side,
                 uci,
                 san,
+                isCapture: isCapStep,
                 fromIdx: matchedMove.fromIdx,
                 toIdx: matchedMove.toIdx,
                 pieceChar: beforeBoard[matchedMove.fromIdx],
@@ -278,7 +284,42 @@ const OpeningRepertoire = {
         }
     },
 
-    _pickClosestFromSources(sources, side, ply, curBoard, legalSet) {
+    _pickClosestFromSources(sources, side, ply, curBoard, legalSet, curFen = null) {
+        const pVals = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+        const isEnemyCh = (ch) => ch !== "." && (side === "w" ? ch === ch.toLowerCase() : ch === ch.toUpperCase());
+        const isOwnCh = (ch) => ch !== "." && (side === "w" ? ch === ch.toUpperCase() : ch === ch.toLowerCase());
+        const isSafeForcedMove = (st) => {
+            if (!curFen) return true;
+            try {
+                const cmProbe = new ChessMini(curFen);
+                if (!cmProbe.moveUCI(st.uci)) return false;
+                const bAfter = cmProbe.b;
+                const oppIsW = (side === "b");
+                const pLow = st.pieceChar.toLowerCase();
+                const destCur = curBoard[st.toIdx];
+                const capVal = destCur !== "." ? (pVals[destCur.toLowerCase()] || 0) : (st.isCapture ? 1 : 0);
+                if (pLow !== "k") {
+                    const destSee = seeCapture(bAfter, st.toIdx, oppIsW);
+                    const netLoss = destSee - capVal;
+                    if (pLow === "p" ? netLoss >= 2 : netLoss >= 1) return false;
+                }
+                for (let idx = 0; idx < 64; idx++) {
+                    if (idx === st.toIdx) continue;
+                    const ch = bAfter[idx];
+                    if (!isOwnCh(ch)) continue;
+                    if ((pVals[ch.toLowerCase()] || 0) < 3) continue;
+                    const seeAfter = seeCapture(bAfter, idx, oppIsW);
+                    if (seeAfter - capVal >= 2) {
+                        const seeBefore = curBoard[idx] === ch ? seeCapture(curBoard, idx, oppIsW) : 0;
+                        if (seeAfter > seeBefore) return false;
+                    }
+                }
+                return true;
+            } catch (_) {
+                return false;
+            }
+        };
+
         let bestScore = -Infinity;
         let tied = [];
         for (const src of sources) {
@@ -303,21 +344,40 @@ const OpeningRepertoire = {
                 }
                 for (const p of candPlies) {
                     const st = steps[p];
+                    if (curBoard[st.fromIdx] !== st.pieceChar) continue;
+                    const destCur = curBoard[st.toIdx];
+                    const isEpCand = st.pieceChar.toLowerCase() === "p" && (st.fromIdx % 8) !== (st.toIdx % 8) && destCur === ".";
+                    if (st.isCapture && destCur === "." && !isEpCand) continue;
+                    if (!st.isCapture && destCur !== ".") continue;
+
                     const refB = st.beforeBoard;
+                    let oppMovedInRef = 0, oppMatched = 0, oppMismatched = 0;
                     let score = 0;
                     for (let sq = 0; sq < 64; sq++) {
                         const c = curBoard[sq];
                         const r = refB[sq];
+                        const s0 = START_BOARD64[sq];
+                        if (isEnemyCh(r) && r !== s0) {
+                            oppMovedInRef++;
+                            if (c === r) oppMatched++;
+                            else oppMismatched++;
+                        } else if (isEnemyCh(s0) && r === "." && c === s0) {
+                            oppMismatched++;
+                        }
                         if (c !== "." && c === r) {
-                            if (START_BOARD64[sq] === c) score += 1;
+                            if (s0 === c) score += 1;
                             else {
                                 const isOurs = side === "w" ? (c === c.toUpperCase()) : (c === c.toLowerCase());
                                 score += isOurs ? 6 : 7;
                             }
-                        } else if (c !== r && r !== "." && START_BOARD64[sq] === r) {
+                        } else if (c !== r && r !== "." && s0 === r) {
                             score -= 1;
                         }
                     }
+                    if (oppMovedInRef >= 2 && oppMatched === 0) continue;
+                    if (oppMovedInRef >= 2 && oppMismatched >= oppMovedInRef + 2 && oppMatched < Math.ceil(oppMovedInRef * 0.5)) continue;
+                    if (!isSafeForcedMove(st)) continue;
+
                     score -= Math.abs(p - ply) * 4;
                     score += Math.min(4, steps.length - 1 - p) * 0.4;
                     if (score > bestScore + 0.5) {
@@ -534,6 +594,7 @@ const OpeningRepertoire = {
         const counts = this.getCounts();
         const enabledSideCount = side === "w" ? counts.wOn : counts.bOn;
         if (enabledSideCount === 0 && enabledChains.length === 0 && !playerActive) return null;
+        const playerHasExactPosMoves = Boolean(playerActive && Array.isArray(PlayerOpeningBook.moves?.[k]) && PlayerOpeningBook.moves[k].length > 0);
 
         const moveAcc = {};
         const addWeight = (uci, san, w, opObj, pctVal) => {
@@ -569,13 +630,15 @@ const OpeningRepertoire = {
                     }
                 }
 
-                const cEntries = this.movesByOp[op.id]?.[k];
-                if (Array.isArray(cEntries) && cEntries.length) {
-                    const validC = cEntries.filter(e => isLegal(e.uci));
-                    if (validC.length) {
-                        const share = opWeight / validC.length;
-                        for (const item of validC) {
-                            addWeight(item.uci, item.san, share, op, rawPct);
+                if (!playerHasExactPosMoves) {
+                    const cEntries = this.movesByOp[op.id]?.[k];
+                    if (Array.isArray(cEntries) && cEntries.length) {
+                        const validC = cEntries.filter(e => isLegal(e.uci));
+                        if (validC.length) {
+                            const share = opWeight / validC.length;
+                            for (const item of validC) {
+                                addWeight(item.uci, item.san, share, op, rawPct);
+                            }
                         }
                     }
                 }
@@ -606,11 +669,25 @@ const OpeningRepertoire = {
             };
         }
 
+        if (playerActive && PlayerOpeningBook.moves && (!this.epdToOps[k] || ply <= 4 || state._enteredEnabledOpening || playerHasExactPosMoves)) {
+            const pHit = PlayerOpeningBook.pickMove(fen);
+            if (pHit && pHit.uci) {
+                state._enteredEnabledOpening = true;
+                return {
+                    uci: pHit.uci,
+                    san: pHit.san,
+                    label: `${t("playerBookShort")} (${pHit.san})`,
+                    sourceKey: "__book__",
+                    tag: "PLAYER-BOOK"
+                };
+            }
+        }
+
         // Force Opening mode: stay in the closest matching enabled chain/opening until it runs out or becomes illegal.
         if (forceOn) {
             if (enabledChains.length) {
                 const chainSrcs = enabledChains.map(c => ({ name: c.name, seqs: c.seqs, isCustom: true }));
-                const closestChain = this._pickClosestFromSources(chainSrcs, side, ply, cm.b, legalSet);
+                const closestChain = this._pickClosestFromSources(chainSrcs, side, ply, cm.b, legalSet, fen);
                 if (closestChain) {
                     state._enteredEnabledOpening = true;
                     return {
@@ -626,7 +703,7 @@ const OpeningRepertoire = {
                 const opSrcs = OPENING_CATALOG
                     .filter(op => this.getToggle(op.id)[side] && this.seqsByOp[op.id]?.length)
                     .map(op => ({ name: op.name, seqs: this.seqsByOp[op.id], isCustom: false }));
-                const closestOp = this._pickClosestFromSources(opSrcs, side, ply, cm.b, legalSet);
+                const closestOp = this._pickClosestFromSources(opSrcs, side, ply, cm.b, legalSet, fen);
                 if (closestOp) {
                     state._enteredEnabledOpening = true;
                     return {

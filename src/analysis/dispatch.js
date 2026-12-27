@@ -79,15 +79,21 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
         const maxMs = maxSec * 1000;
         let delay = Math.random() * (maxMs - minMs) + minMs;
         const scrOn = isVarCtx ? Boolean(settings.varScrambleMode) : Boolean(settings.scrambleMode);
-        if (scrOn) {
+        const flagOn = !isVarCtx && Boolean(settings.flagOppMode);
+        if (scrOn || flagOn) {
             const clksNow = getClockTimesMs(getActiveGame(), finalFEN);
             const sideNow = (finalFEN.split(" ")[1] || "w");
             const myMsNow = clksNow ? (sideNow === "w" ? clksNow.wMs : clksNow.bMs) : null;
             const scrNow = getScrambleConfig();
-            if (myMsNow !== null && myMsNow <= scrNow.threshMs) {
+            if (scrOn && myMsNow !== null && myMsNow <= scrNow.threshMs) {
                 delay = ((!isVarCtx && settings.scramblePremoveMode === "fullsend") || scrNow.maxMs <= 0)
                     ? 0
                     : Math.round(scrNow.minMs + Math.random() * Math.max(0, scrNow.maxMs - scrNow.minMs));
+            } else if (flagOn && isFlagOppActive(clksNow, sideNow)) {
+                const flCfg = getFlagOppConfig();
+                delay = flCfg.maxMs <= 0
+                    ? 0
+                    : Math.round(flCfg.minMs + Math.random() * Math.max(0, flCfg.maxMs - flCfg.minMs));
             }
         }
         state._chosenDelayMs = delay;
@@ -229,6 +235,7 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
     const trapHit = (isPz || isVarCtx || !activeDispatchVar.isStandard || (settings.openingBook && settings.forceOpening)) ? null : getTrapBookMove(finalFEN);
     if (trapHit) {
         state.isThinking = false;
+        state.localMultiPV = {};
         if (settings.engineMode !== "local") state.lastCloudSource = "__trap__";
         state.lastCandidates = [{ move: trapHit.uci, evalWhite: 0, mate: null, cpMover: 0, rank: 0, side: sideDisp, evalPending: true }];
         if (settings.humanMode) {
@@ -261,6 +268,7 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
         const bookHit = OpeningRepertoire.pickMove(finalFEN);
         if (bookHit && bookHit.uci) {
             state.isThinking = false;
+            state.localMultiPV = {};
             if (settings.engineMode !== "local") state.lastCloudSource = bookHit.sourceKey || "__book__";
             const sideToMove = sideDisp;
             state.lastCandidates = [{ move: bookHit.uci, evalWhite: 0, mate: null, cpMover: 0, rank: 0, side: sideToMove, evalPending: true }];
@@ -369,6 +377,24 @@ function getScrambleConfig() {
     const minS = Number.isNaN(rawMin) ? 0.2 : Math.min(3.0, Math.max(0.0, rawMin));
     const maxS = Number.isNaN(rawMax) ? Math.max(minS, 0.7) : Math.min(3.0, Math.max(minS, rawMax));
     return { threshMs: threshSec * 1000, minMs: Math.round(minS * 1000), maxMs: Math.round(maxS * 1000) };
+}
+
+function getFlagOppConfig() {
+    const threshSec = Math.min(10, Math.max(1, parseInt(settings.flagOppThresholdSec, 10) || 3));
+    const rawMin = parseFloat(settings.flagOppMinDelay);
+    const rawMax = parseFloat(settings.flagOppMaxDelay);
+    const minS = Number.isNaN(rawMin) ? 0.0 : Math.min(3.0, Math.max(0.0, rawMin));
+    const maxS = Number.isNaN(rawMax) ? Math.max(minS, 0.1) : Math.min(3.0, Math.max(minS, rawMax));
+    return { threshMs: threshSec * 1000, minMs: Math.round(minS * 1000), maxMs: Math.round(maxS * 1000) };
+}
+
+function isFlagOppActive(clocks, side = "w") {
+    if (isPuzzlePage() || isFairyVariantContext() || !settings.flagOppMode || !clocks) return false;
+    const myMs = side === "w" ? clocks.wMs : clocks.bMs;
+    const oppMs = side === "w" ? clocks.bMs : clocks.wMs;
+    if (!Number.isFinite(myMs) || !Number.isFinite(oppMs)) return false;
+    const cfg = getFlagOppConfig();
+    return oppMs <= cfg.threshMs && myMs > oppMs + 1000;
 }
 
 function computeClockPacing(effectiveMs, myMs, matPhase, scr, hasClock, timeScale = null) {
@@ -569,6 +595,15 @@ function processBestMove(bestMove, evalScore, mate, continuationArr, winChance, 
                 effDelayMs = effDelayMs > 0 ? Math.min(effDelayMs, scrRand) : scrRand;
                 state.lastTelemetryTag = "SCRAMBLE";
             }
+        } else if (state.searchTrace?.isFlagOpp) {
+            const flCfg = getFlagOppConfig();
+            if (flCfg.maxMs <= 0) {
+                effDelayMs = 0;
+            } else {
+                const flRand = Math.round(flCfg.minMs + Math.random() * Math.max(0, flCfg.maxMs - flCfg.minMs));
+                effDelayMs = effDelayMs > 0 ? Math.min(effDelayMs, flRand) : flRand;
+            }
+            state.lastTelemetryTag = "FLAG-OPP";
         }
         state.moveTargetTime = performance.now() + effDelayMs;
         state.calculatedDelay = (effDelayMs / 1000).toFixed(2);
@@ -746,6 +781,8 @@ Object.assign(exports, {
     analyze,
     estimateCursorTrajectoryMs,
     getScrambleConfig,
+    getFlagOppConfig,
+    isFlagOppActive,
     computeClockPacing,
     tSafe,
     getCloudSourceLabel,

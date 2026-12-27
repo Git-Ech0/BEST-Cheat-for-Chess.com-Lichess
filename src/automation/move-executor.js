@@ -1,15 +1,135 @@
 const { RT } = require("../core/runtime.js");
 const { state, settings } = require("../core/state.js");
-const { _pageWin, sfDbg, isCgSite, isMobileDevice, isPuzzlePage, isAutoRunOn, isSimMouseOn, getActiveGame, isBoardFlipped } = require("../core/config.js");
+const { _pageWin, sfDbg, isCgSite, isMobileDevice, isPuzzlePage, isAutoRunOn, isAutoMoveOn, isSimMouseOn, getActiveGame, isBoardFlipped } = require("../core/config.js");
+const { saveSetting } = require("../core/storage.js");
 const { _wsState, _cgDocMoves, _cgDocUps, _cgDocTouchEnds } = require("../hooks/ws-capture.js");
 const { getRawBoardFEN, sanitizeFEN } = require("../chess/board-fen.js");
+const { ChessMini } = require("../chess/chess-mini.js");
 const { readRawClocks } = require("../analysis/clocks.js");
+const { SoundMods } = require("../features/studio-mods.js");
 const { Visuals } = require("../visuals/visual-manager.js");
 const { SimCursor } = require("../visuals/sim-cursor.js");
 const { PromoVisual } = require("../visuals/grade-promo-visuals.js");
-const { getScrambleConfig, isUserTurn } = require("../analysis/dispatch.js");
+const { evalToWinPct, seeCapture } = require("../engines/grader.js");
+const { getScrambleConfig, getFlagOppConfig, isUserTurn } = require("../analysis/dispatch.js");
+const formatLiveResult = (...args) => require("../analysis/dispatch.js").formatLiveResult(...args);
+const updateUI = (...args) => require("../ui/update-ui.js").updateUI(...args);
 const { dispatchCurvedMouseSteps, watchCgPromoChoice, watchCcPromoChoice, dismissStaleCcPromo, deselectBoardSelection, cancelHoverMove, completeHoverDrop, isStartPosFen, isPremoveBlockingTurn, hasActivePremove, clearPendingPremove, getActiveBoardEl, getBoardGridEl, dispatchBoardHoverPress, dispatchBoardHoverMove, dispatchBoardHoverRelease, getSqClientPt } = require("./hover-premove.js");
 const cancelOppTurnPrecompute = (...args) => require("./precompute.js").cancelOppTurnPrecompute(...args);
+
+function playBlunderGuardAlertSound() {
+    try { SoundMods.play("lowTime"); } catch (_) {}
+    try {
+        const AudioCtx = _pageWin.AudioContext || _pageWin.webkitAudioContext || (typeof AudioContext === "function" ? AudioContext : null);
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const now = ctx.currentTime;
+        const playTone = (freq, startOff, dur) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(freq, now + startOff);
+            gain.gain.setValueAtTime(0.001, now + startOff);
+            gain.gain.exponentialRampToValueAtTime(0.14, now + startOff + 0.015);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + startOff + dur);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now + startOff);
+            osc.stop(now + startOff + dur + 0.02);
+        };
+        playTone(660, 0, 0.11);
+        playTone(440, 0.13, 0.18);
+        setTimeout(() => { try { ctx.close(); } catch (_) {} }, 500);
+    } catch (_) {}
+}
+
+function checkBlunderGuard(move, fen) {
+    if (!settings.blunderGuard || isPuzzlePage() || !move || move.length < 4 || !fen) {
+        return { triggered: false, reason: "" };
+    }
+    const side = fen.split(" ")[1] || "w";
+    const samePos = Boolean(state.lastSentFEN && state.lastSentFEN.split(" ")[0] === fen.split(" ")[0]);
+    const pv1 = samePos ? state.localMultiPV?.[1] : null;
+    const eqMove = (a, b) => Boolean(a && b && a.slice(0, 4) === b.slice(0, 4) && (a.length <= 4 || b.length <= 4 || a[4] === b[4]));
+    if (pv1 && pv1.move && eqMove(pv1.move, move)) {
+        return { triggered: false, reason: "" };
+    }
+
+    if (pv1 && pv1.move) {
+        const pv1Win = evalToWinPct(pv1.type === "mate" ? null : pv1.whiteVal / 100, pv1.type === "mate" ? pv1.whiteVal : null, side);
+        let chosenEntry = Object.values(state.localMultiPV || {}).find((p) => p && eqMove(p.move, move)) || null;
+        if (!chosenEntry && Array.isArray(state.lastCandidates)) {
+            const cand = state.lastCandidates.find((c) => c && !c.evalPending && eqMove(c.move, move));
+            if (cand) {
+                chosenEntry = {
+                    type: cand.mate != null ? "mate" : "cp",
+                    whiteVal: cand.mate != null ? cand.mate : Math.round((cand.evalWhite || 0) * 100),
+                    rawVal: cand.mate != null ? (side === "b" ? -cand.mate : cand.mate) : cand.cpMover
+                };
+            }
+        }
+        if (chosenEntry) {
+            const chosenWin = evalToWinPct(
+                chosenEntry.type === "mate" ? null : chosenEntry.whiteVal / 100,
+                chosenEntry.type === "mate" ? chosenEntry.whiteVal : null,
+                side
+            );
+            const winLoss = Math.max(0, pv1Win - chosenWin);
+            const walksIntoMate = (chosenEntry.type === "mate" && chosenEntry.rawVal < 0) && !(pv1.type === "mate" && pv1.rawVal < 0);
+            const dropsShortMate = (pv1.type === "mate" && pv1.rawVal > 0 && pv1.rawVal <= 5) && !(chosenEntry.type === "mate" && chosenEntry.rawVal > 0);
+            if (walksIntoMate) return { triggered: true, reason: "Walks into forced mate" };
+            if (dropsShortMate) return { triggered: true, reason: "Misses forced mate" };
+            if (winLoss >= 15.0) return { triggered: true, reason: `-${winLoss.toFixed(0)}% win chance` };
+        }
+    }
+
+    if (!String(move).includes("@")) {
+        try {
+            const cm = new ChessMini(fen);
+            const bBefore = cm.b.slice();
+            const ff = move.charCodeAt(0) - 97, fr = 8 - parseInt(move[1], 10);
+            const tf = move.charCodeAt(2) - 97, tr = 8 - parseInt(move[3], 10);
+            const fromIdx = fr * 8 + ff, toIdx = tr * 8 + tf;
+            if (fromIdx >= 0 && fromIdx < 64 && toIdx >= 0 && toIdx < 64 && cm.moveUCI(move)) {
+                const pVals = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+                const movedLow = bBefore[fromIdx].toLowerCase();
+                const capCh = bBefore[toIdx];
+                const isEp = movedLow === "p" && ff !== tf && capCh === ".";
+                const capVal = isEp ? 1 : (capCh !== "." ? (pVals[capCh.toLowerCase()] || 0) : 0);
+                const oppIsW = side !== "w";
+                if (movedLow !== "k") {
+                    const destSee = seeCapture(cm.b, toIdx, oppIsW);
+                    if ((destSee - capVal) >= 3) {
+                        return { triggered: true, reason: `Hangs material (-${destSee - capVal})` };
+                    }
+                }
+            }
+        } catch (_) {}
+    }
+    return { triggered: false, reason: "" };
+}
+
+function triggerBlunderGuardPause(move, reason) {
+    if (state._autoMoveTimerId) {
+        clearTimeout(state._autoMoveTimerId);
+        state._autoMoveTimerId = null;
+    }
+    state._playMoveInFlight = 0;
+    state.pendingManualMove = false;
+    state._siteMouseDown = false;
+    cancelOppTurnPrecompute();
+    cancelHoverMove();
+    SimCursor.abortMarkings();
+    SimCursor.abortAttempt();
+    SimCursor.hide();
+    saveSetting("autoMove", false);
+    if (state.ui?.chkMove) state.ui.chkMove.checked = false;
+    if (state.ui?.rowAutoMoveOpts) state.ui.rowAutoMoveOpts.style.display = "none";
+    if (state.ui?.rowMoveKeybind) state.ui.rowMoveKeybind.style.display = "flex";
+    state.lastLiveResult = formatLiveResult("!!", { text: "Blunder Guard: Auto-Move Paused", color: "#f85149" }, "", `Blocked ${move} (${reason || "blunder"})`);
+    playBlunderGuardAlertSound();
+    updateUI();
+}
 
 function playCcVarDomClickMove(uci, boardElOverride = null, preFen = "", forceInstant = false) {
     const boardEl = boardElOverride || getActiveBoardEl();
@@ -187,7 +307,7 @@ function playCgDomClickMove(move, curved = false, onFinished = null) {
         return { x: rect.left + (col + 0.5) * sqW + jx, y: rect.top + (row + 0.5) * sqH + jy };
     };
     const curStart = isSimMouseOn() ? SimCursor.getLivePt(boardEl) : { x: rect.left + rect.width * (0.42 + Math.random() * 0.16), y: rect.top + rect.height * (0.42 + Math.random() * 0.16) };
-    const isScr = Boolean(state.searchTrace?.isScramble);
+    const isScr = Boolean(state.searchTrace?.isScramble || state.searchTrace?.isFlagOpp);
     const a = curved ? (SimCursor.sqToClientPt(move.slice(0, 2), 0.52, curStart, isScr) || sqCenter(move.slice(0, 2), true)) : sqCenter(move.slice(0, 2), false);
     const b = curved ? (SimCursor.sqToClientPt(move.slice(2, 4), 0.52, a, isScr) || sqCenter(move.slice(2, 4), true)) : sqCenter(move.slice(2, 4), false);
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
@@ -268,7 +388,7 @@ function playCgDomClickMove(move, curved = false, onFinished = null) {
         const preDist = Math.hypot(a.x - curStart.x, a.y - curStart.y);
         const dragDist = Math.hypot(b.x - a.x, b.y - a.y);
         const fitts = (d, base, slope) => base + slope * Math.log2(1 + (Number.isFinite(d) ? d : 120) / Math.max(24, sqW));
-        const isFs = Boolean(isScr && settings.scramblePremoveMode === "fullsend");
+        const isFs = Boolean((state.searchTrace?.isFlagOpp && getFlagOppConfig().maxMs <= 200) || (state.searchTrace?.isScramble && settings.scramblePremoveMode === "fullsend"));
         const scrSpeedJit = Math.max(0.84, Math.min(1.18, SimCursor._logNorm(1.0, 0.10)));
         const preMs = isFs
             ? Math.min(22, Math.max(8, preDist / 16.0))
@@ -507,6 +627,13 @@ function playMove(move, isManual = false) {
         return;
     }
     const isPz = isPuzzlePage();
+    if (!isManual && !isPz && settings.blunderGuard && isAutoMoveOn() && preFen) {
+        const bg = checkBlunderGuard(move, preFen);
+        if (bg.triggered) {
+            triggerBlunderGuardPause(move, bg.reason);
+            return;
+        }
+    }
     if (!isPz) {
         if (!isManual && isPremoveBlockingTurn()) return;
         if (isStartPosFen(preFen)) {
@@ -532,12 +659,33 @@ function playMove(move, isManual = false) {
         }
         if (isPz) {
             const pzPreFen = state.lastSentFEN;
-            state._pzLastPlayAt = performance.now();
-            state._pzMoveLockUntil = state._pzLastPlayAt + 480;
-            state._pzAttemptedMove = { fen: pzPreFen, move: uci, at: state._pzLastPlayAt };
+            const nowPzCg = performance.now();
+            state._pzLastPlayAt = nowPzCg;
+            state._pzAttemptedMove = { fen: pzPreFen, move: uci, at: nowPzCg };
             Visuals.onMovePlayed();
             state.currentBestMove = null;
             state.pendingManualMove = false;
+            const useCurvedCgPz = Boolean(isSimMouseOn() && !isMobileDevice() && !document.hidden);
+            if (useCurvedCgPz) {
+                const pzCgFlightId = nowPzCg;
+                state._playMoveInFlight = pzCgFlightId;
+                state._pzMoveLockUntil = nowPzCg + 1200;
+                const started = playCgDomClickMove(uci, true, () => {
+                    if (state._playMoveInFlight === pzCgFlightId) state._playMoveInFlight = 0;
+                    state._pzMoveLockUntil = performance.now() + 260;
+                    setTimeout(() => {
+                        if (!isPuzzlePage() || !isAutoRunOn()) return;
+                        if (document.querySelector("#promotion-choice, .promotion-choice")) return;
+                        const nowRaw = getRawBoardFEN();
+                        if (nowRaw && sanitizeFEN(nowRaw) === pzPreFen && isUserTurn(getActiveGame())) {
+                            state.lastSanitizedBoardFEN = "";
+                        }
+                    }, 350);
+                });
+                if (started) return;
+                if (state._playMoveInFlight === pzCgFlightId) state._playMoveInFlight = 0;
+            }
+            state._pzMoveLockUntil = nowPzCg + 480;
             playCgDomClickMove(uci);
             setTimeout(() => {
                 if (!isPuzzlePage() || !isAutoRunOn()) return;
@@ -582,8 +730,12 @@ function playMove(move, isManual = false) {
         const myClocksCg = isSimMouseOn() ? readRawClocks(game) : null;
         const myRemCg = myClocksCg ? ((state.playingAs === 2 || preFen.split(" ")[1] === "b") ? myClocksCg.bMs : myClocksCg.wMs) : 60000;
         const scrCfgCg = state.searchTrace?.isScramble ? getScrambleConfig() : null;
+        const flagCfgCg = state.searchTrace?.isFlagOpp ? getFlagOppConfig() : null;
         const isFullSendCg = Boolean(scrCfgCg && settings.scramblePremoveMode === "fullsend");
-        const instantScrCg = Boolean(!isFullSendCg && scrCfgCg && (myRemCg <= 8000 || scrCfgCg.maxMs <= 200 || (scrCfgCg.minMs <= 0 && (parseFloat(state.calculatedDelay) || 0) <= 0.12)));
+        const instantScrCg = Boolean(
+            (!isFullSendCg && scrCfgCg && (myRemCg <= 8000 || scrCfgCg.maxMs <= 200 || (scrCfgCg.minMs <= 0 && (parseFloat(state.calculatedDelay) || 0) <= 0.12))) ||
+            (flagCfgCg && flagCfgCg.maxMs <= 200)
+        );
         // Underpromotions must bypass Lichess DOM auto-queen by sending exact 5-char UCI over WS.
         const isUnderpromoCg = Boolean(promotion && promotion !== "q");
         const minRemMouseCg = isFullSendCg ? 400 : 2000;
@@ -648,9 +800,10 @@ function playMove(move, isManual = false) {
             const myClocksCc = (!isPz && isSimMouseOn()) ? readRawClocks(game) : null;
             const myRemCc = myClocksCc ? ((state.playingAs === 2 || preFen.split(" ")[1] === "b") ? myClocksCc.bMs : myClocksCc.wMs) : 60000;
             const scrCfgCc = state.searchTrace?.isScramble ? getScrambleConfig() : null;
+            const flagCfgCc = state.searchTrace?.isFlagOpp ? getFlagOppConfig() : null;
             const isFullSendCc = Boolean(scrCfgCc && settings.scramblePremoveMode === "fullsend");
-            const lowClockSkipDrag = isMobileDevice() || myRemCc < (isFullSendCc ? 400 : 2000) || Boolean(!isFullSendCc && scrCfgCc && (myRemCc <= 10000 || scrCfgCc.maxMs <= 200 || (scrCfgCc.minMs <= 0 && (parseFloat(state.calculatedDelay) || 0) <= 0.12)));
-            const useCurvedCc = Boolean(!isPz && isSimMouseOn() && !document.hidden && !lowClockSkipDrag && state.board);
+            const lowClockSkipDrag = isMobileDevice() || myRemCc < (isFullSendCc ? 400 : 2000) || Boolean((!isFullSendCc && scrCfgCc && (myRemCc <= 10000 || scrCfgCc.maxMs <= 200 || (scrCfgCc.minMs <= 0 && (parseFloat(state.calculatedDelay) || 0) <= 0.12))) || (flagCfgCc && flagCfgCc.maxMs <= 200));
+            const useCurvedCc = Boolean(isSimMouseOn() && !document.hidden && !lowClockSkipDrag && state.board);
             const payload = { ...m, animate: Boolean(useCurvedCc && !state.searchTrace?.isScramble), userGenerated: true };
             const resolvedPromo = wantPromo || (m.promotion ? String(m.promotion).toLowerCase() : "");
             if (resolvedPromo) payload.promotion = resolvedPromo;
@@ -660,7 +813,7 @@ function playMove(move, isManual = false) {
                     const flipped = isBoardFlipped(state.board);
                     const sqW = rect.width / 8, sqH = rect.height / 8;
                     const curStart = SimCursor.getLivePt(state.board);
-                    const isScr = Boolean(state.searchTrace?.isScramble);
+                    const isScr = Boolean(state.searchTrace?.isScramble || state.searchTrace?.isFlagOpp);
                     const sqPt = (sq, fromRef) => {
                         const p = SimCursor.sqToClientPt(sq, 0.52, fromRef, isScr);
                         if (p) return p;
@@ -725,6 +878,9 @@ function playMove(move, isManual = false) {
                     const lockFen = state.lastSentFEN;
                     if (lockFen) state.lastSanitizedBoardFEN = lockFen;
                     state._playMoveInFlight = myCcFlightId;
+                    if (isPz) {
+                        state._pzMoveLockUntil = Math.max(state._pzMoveLockUntil || 0, myCcFlightId + Math.round(preMs + dwellMs + dragMs + relMs + 280));
+                    }
                     ccWatchdog = setTimeout(() => {
                         if (!ccMoveDone) finishCcMove(b);
                     }, Math.max(1200, Math.round(preMs + dwellMs + dragMs + relMs + 400)));
@@ -801,6 +957,8 @@ function playMove(move, isManual = false) {
 }
 
 Object.assign(exports, {
+    checkBlunderGuard,
+    triggerBlunderGuardPause,
     playCgDomClickMove,
     playCcVarDomClickMove,
     playCcDomClickMove,

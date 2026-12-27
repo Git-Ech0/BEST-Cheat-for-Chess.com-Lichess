@@ -59,13 +59,13 @@ const TAB_KEYS = {
     main: new Set([
         "engineMode", "depth", "autoFallback", "humanMode", "humanPreset", "humanTimingMode", "humanTimeScale", "skillReduction",
         "openingBook", "forceOpening", "customOpeningChains", "customBookEnabled", "scrambleMode", "scrambleThresholdSec", "scrambleMinDelay", "scrambleMaxDelay",
-        "scramblePremoveMode", "moveKeybind", "uiKeybind", "panelLayout", "compactMode", "streamerMousePreset",
+        "scramblePremoveMode", "flagOppMode", "flagOppThresholdSec", "flagOppMinDelay", "flagOppMaxDelay", "moveKeybind", "uiKeybind", "panelLayout", "compactMode", "streamerMousePreset",
         "moveAudio", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume",
         "autoQueue", "autoQueueHumanDelay", "autoQueueDelay", "autoQueueMinDelay", "autoQueueMaxDelay", "autoQueueMaxGames",
         "autoRematch", "autoRematchMode", "autoRematchDelay", "autoRematchDeclineChance", "maxThinkingTime", "searchMoves", "autoRun",
         "streamerMode", "streamerStyle", "streamerHideOverlays", "uiHidden", "hideUiConfirmed", "saveGameHistory",
         "moveGrading", "showMoveExplainer", "gradeDepth", "gradeOrder", "gradeDisplay", "gradeEngine",
-        "autoMove", "autoPremove", "premoveScrambleOnly", "autoHover", "autoAbortLowGames", "autoAbortMinGames",
+        "autoMove", "autoMoveKeybind", "blunderGuard", "autoPremove", "premoveScrambleOnly", "autoHover", "autoAbortLowGames", "autoAbortMinGames",
         "autoDrawEnabled", "playInsufficientDraw", "showEvalBar", "simulateMouse", "simThinkMarkings", "simCuriosity",
         "engineFocus", "maiaFocus", "focusAttack", "focusSafety", "focusSimplify", "focusTolerance",
         "autoSkill", "autoSkillFatigue", "autoSkillEndurance", "autoSkillGoalElo", "autoSkillTcMin", "autoSkillTcSec", "autoSkillTcIncMin", "autoSkillTcIncSec", "autoSkillMin", "autoSkillAvg", "autoSkillMax", "minDelay", "maxDelay", "language",
@@ -75,11 +75,11 @@ const TAB_KEYS = {
         "visualType", "outlineWidth", "arrowOpacity", "arrowWidth", "visualDuration", "visualFadeOut",
         "highlightPersist", "highlightColor", "showPVArrows", "pvDepth", "pvShowNumbers", "pvCustomGradient",
         "pvStartColor", "pvEndColor", "showMultiBest", "multiBestCount", "multiBestBadgeMode",
-        "showGhostBoard", "ghostBoardPlies", "ghostBoardOpacity", "pieceDefenseDisplay",
+        "showGhostBoard", "ghostBoardPlies", "ghostBoardOpacity", "showPremoveSuggestion", "pieceDefenseDisplay",
         "showDefenseBoxes", "showThreatArrows", "showPinOverlays", "pinScope", "pieceDefenseSide",
         "showEvalBar", "panelLayout", "compactMode", "panicHideOverlays", "uiPreset", "menuAnimationLevel",
         "menuPosition", "menuOpacity", "themeBg", "themeText", "themeBorder", "themePrimary",
-        "fakeTitle", "fakeMembership", "streamerFakeName", "streamerFakeCountry"
+        "fakeTitle", "fakeMembership", "streamerFakeName", "streamerFakeCountry", "streamerFakeAvatar"
     ]),
     studio: new Set(
         Object.keys(DEFAULT_SETTINGS).filter((k) => /^(pm|bm|mm|sm)[A-Z]/.test(k))
@@ -101,7 +101,7 @@ const TAB_KEYS = {
         "menuPosition", "panelLayout", "compactMode", "moveAudio", "moveAudioMode", "moveAudioStyle",
         "moveAudioRate", "moveAudioVolume", "musicTab", "musicGenre", "radioCategory", "ytCategory",
         "musicVolume", "musicLoop", "musicShuffle",
-        "pzDepth", "pzAutoMove", "pzMoveKeybind", "pzSpeed", "pzBarelyBeat", "pzStopRatingEnabled", "pzStopRating"
+        "pzDepth", "pzAutoMove", "pzSimulateMouse", "pzMoveKeybind", "pzSpeed", "pzBarelyBeat", "pzStopRatingEnabled", "pzStopRating"
     ])
 };
 
@@ -694,12 +694,14 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                             <div class="cpv-mp-col">
                                 <div class="cpv-section-h">Features</div>
                                 ${swRow("Auto-Move", "autoMove", s)}
+                                ${kvRow("Auto-Move Key", "autoMoveKeybind", `<span class="cpv-kbd">${escapeHtml(s.autoMoveKeybind || "None")}</span>`)}
                                 ${kvRow("Manual Move Key", "moveKeybind", `<span class="cpv-kbd">${escapeHtml(s.moveKeybind || "None")}</span>`)}
                                 ${swRow("Simulate Mouse", "simulateMouse", s)}
                                 ${swRow("Thinking Markings", "simThinkMarkings", s)}
                                 ${swRow("Profile Curiosity", "simCuriosity", s)}
                                 ${swRow("Premove", "autoPremove", s)}
                                 ${swRow("Premove Scramble Only", "premoveScrambleOnly", s)}
+                                ${swRow("Blunder Guard", "blunderGuard", s)}
                                 ${swRow("Piece Hovering", "autoHover", s)}
                                 ${swRow("Human Timing", "humanMode", s)}
                                 ${selRow("Human Profile", "humanPreset", s)}
@@ -710,6 +712,9 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                                 ${numRow("Scramble Below (s)", "scrambleThresholdSec", s, "s")}
                                 ${kvRow("Scramble Speed", "scrambleMinDelay", `<span>${s.scrambleMinDelay}s – ${s.scrambleMaxDelay}s</span>`)}
                                 ${selRow("Scramble Premove", "scramblePremoveMode", s)}
+                                ${swRow("Flag Opponent", "flagOppMode", s)}
+                                ${numRow("Flag Below (s)", "flagOppThresholdSec", s, "s")}
+                                ${kvRow("Flag Spam Speed", "flagOppMinDelay", `<span>${s.flagOppMinDelay}s – ${s.flagOppMaxDelay}s</span>`)}
                                 ${swRow("Auto-Queue", "autoQueue", s)}
                                 ${swRow("Human Delay", "autoQueueHumanDelay", s)}
                                 ${kvRow("Queue Delay", "autoQueueMinDelay", `<span>${s.autoQueueMinDelay}s – ${s.autoQueueMaxDelay}s</span>`)}
@@ -766,6 +771,7 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                         ${swRow("Hover Ghost Board", "showGhostBoard", s)}
                         ${rngRow("Ghost Lookahead", "ghostBoardPlies", s, 2, 6, " plies")}
                         ${rngRow("Ghost Opacity", "ghostBoardOpacity", s, 0.25, 0.9)}
+                        ${swRow("Suggested Premove Arrow", "showPremoveSuggestion", s)}
                         ${rngRow("Arrow Width", "arrowWidth", s, 8, 45)}
                         ${rngRow("Arrow Opacity", "arrowOpacity", s, 0.2, 1)}
                         ${rngRow("Fade Duration", "visualDuration", s, 0, 5, "s")}
@@ -788,6 +794,7 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                         ${selRow("Fake Badge", "fakeMembership", s)}
                         ${kvRow("Display Name", "streamerFakeName", `<span>${escapeHtml(s.streamerFakeName || "(real)")}</span>`)}
                         ${selRow("Country Flag", "streamerFakeCountry", s)}
+                        ${kvRow("Fake Avatar", "streamerFakeAvatar", `<span>${s.streamerFakeAvatar ? "Custom" : "(real)"}</span>`)}
                     </div>
                 </div>
             </div>
@@ -1107,6 +1114,7 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                         <div class="cpv-section-h">Puzzle Settings</div>
                         ${numRow("Puzzle Depth", "pzDepth", s)}
                         ${swRow("Auto-Solve", "pzAutoMove", s)}
+                        ${swRow("Simulate Mouse", "pzSimulateMouse", s)}
                         ${kvRow("Manual Move Key", "pzMoveKeybind", `<span class="cpv-kbd">${escapeHtml(s.pzMoveKeybind || "None")}</span>`)}
                         ${selRow("Puzzle Speed", "pzSpeed", s)}
                         ${swRow("Barely Beat", "pzBarelyBeat", s)}

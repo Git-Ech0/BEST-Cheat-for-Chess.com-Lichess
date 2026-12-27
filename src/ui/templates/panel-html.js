@@ -406,6 +406,11 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     <input type="checkbox" id="chkPzMove" ${settings.pzAutoMove ? "checked" : ""}>
                     <span class="switch-pill"></span>
                 </label>
+                <label class="switch-row" id="rowPzSimulateMouse" style="display:${settings.pzAutoMove ? "flex" : "none"}; padding-left:10px;" title="Simulate curved human mouse movement when playing puzzle moves.">
+                    <span style="color:var(--bot-t-sec); font-size:11.5px;" data-i18n="simulateMouse">Simulate Mouse</span>
+                    <input type="checkbox" id="chkPzSimulateMouse" ${settings.pzSimulateMouse ? "checked" : ""}>
+                    <span class="switch-pill"></span>
+                </label>
                 <div class="row" data-i18n-title="pzSpeed">
                     <label data-i18n="puzzleSpeed">Speed</label>
                     <div class="seg-control seg-compact" id="segPzSpeed" style="flex:0 1 214px;">
@@ -569,6 +574,10 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                         <span class="switch-pill"></span>
                     </label>
                 </div>
+                <div class="row" id="rowAutoMoveKeybind" title="Keyboard shortcut to toggle Auto-Move on or off.">
+                    <label>Auto-Move Key</label>
+                    <button type="button" id="btnAutoMoveKeybind" style="width:90px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${escapeHtml(settings.autoMoveKeybind || "None")}</button>
+                </div>
                 <div class="row" id="rowMoveKeybind" style="display:${settings.autoMove ? 'none' : 'flex'};" data-i18n-title="moveKey">
                     <label data-i18n="manualMoveKey">Manual Move Key</label>
                     <button id="btnMoveKeybind" style="width:90px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${settings.moveKeybind || "None"}</button>
@@ -607,6 +616,11 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     <label class="switch-row" id="rowPremoveScrOnly" style="display:${settings.autoPremove ? "flex" : "none"}; padding-left:10px; opacity:${settings.scrambleMode ? "1" : "0.45"};" data-i18n-title="premoveScrambleOnly">
                         <span style="color:var(--bot-t-sec); font-size:11px;" data-i18n="pmScrOnlyLbl">Premove Scramble Only</span>
                         <input type="checkbox" id="chkPremoveScrambleOnly" ${settings.premoveScrambleOnly ? "checked" : ""}>
+                        <span class="switch-pill"></span>
+                    </label>
+                    <label class="switch-row" id="rowBlunderGuard" title="If the engine is about to play a blunder, automatically pauses Auto-Move and plays an alert sound.">
+                        <span style="color:var(--bot-t-sec); font-size:11.5px;">Blunder Guard</span>
+                        <input type="checkbox" id="chkBlunderGuard" ${settings.blunderGuard ? "checked" : ""}>
                         <span class="switch-pill"></span>
                     </label>
                     <div class="row" id="rowDelayWindow" style="display:${!settings.humanMode ? "flex" : "none"};" data-i18n-title="delayWindow">
@@ -688,6 +702,28 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                         <div class="seg-control seg-compact" id="segScramblePm">
                             <button type="button" class="seg-btn ${(settings.scramblePremoveMode||"smart")!=="fullsend"?"active":""}" data-scrpm="smart" data-i18n="scrPmSmart">Smart</button>
                             <button type="button" class="seg-btn ${settings.scramblePremoveMode==="fullsend"?"active":""}" data-scrpm="fullsend" data-i18n="scrPmFullSend">Full Send</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="switch-row switch-row-foldable" id="rowFlagOppMode" title="Automatically switches to ultra-fast low-delay moves when your opponent's clock drops below the threshold while you have more time.">
+                    ${foldBtn("flagOpp", settings.flagOppMode)}
+                    <label class="switch-row-lbl" for="chkFlagOppMode">
+                        <span>Flag Opponent</span>
+                        <input type="checkbox" id="chkFlagOppMode" ${settings.flagOppMode ? "checked" : ""}>
+                        <span class="switch-pill"></span>
+                    </label>
+                </div>
+                <div id="rowFlagOppOpts" class="sub-panel-card" style="display:${(settings.flagOppMode && !folded("flagOpp")) ? "flex" : "none"};">
+                    <div class="row" title="Activates Flag Opponent speed when opponent's remaining clock drops to or below this many seconds (1–10s).">
+                        <label style="color:var(--bot-t-sec); font-size:11.5px;"><span>Flag Below (s)</span> <span style="font-size:10px;">(1–10)</span></label>
+                        <input type="number" id="inpFlagOppSec" min="1" max="10" step="1" value="${settings.flagOppThresholdSec ?? 3}">
+                    </div>
+                    <div class="row" title="Delay range in seconds (0.0–3.0s) used when flagging a low-clock opponent.">
+                        <label style="color:var(--bot-t-sec); font-size:11.5px;">Spam Speed (s)</label>
+                        <div style="display:flex; align-items:center; gap:5px;">
+                            <input type="number" id="inpFlagOppMin" style="width:48px;" min="0" max="3" step="0.1" value="${settings.flagOppMinDelay ?? 0.0}">
+                            <span style="color:var(--bot-t-sec); font-size:10.5px;">–</span>
+                            <input type="number" id="inpFlagOppMax" style="width:48px;" min="0" max="3" step="0.1" value="${settings.flagOppMaxDelay ?? 0.1}">
                         </div>
                     </div>
                 </div>
@@ -1477,6 +1513,11 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                         <span id="lblGhostOpacity" style="width:36px; text-align:right; font-family:monospace;">${Math.round((settings.ghostBoardOpacity ?? 0.65) * 100)}%</span>
                     </div>
                 </div>
+                <label class="switch-row standard-only-ctrl" id="rowPremoveSuggestion" title="Shows a dashed purple arrow predicting your best premove during the opponent's turn.">
+                    <span>Suggested Premove Arrow</span>
+                    <input type="checkbox" id="chkPremoveSuggestion" ${settings.showPremoveSuggestion ? "checked" : ""}>
+                    <span class="switch-pill"></span>
+                </label>
                 <div class="row" id="rowArrowWidth" data-i18n-title="arrowW">
                     <label data-i18n="arrowWidth">Arrow Width</label>
                     <div class="slider-group">
@@ -1527,7 +1568,16 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
             </div>
 
             <div class="vis-card" id="sectConfigIO" data-card="visConfig" data-collapsed="${folded("visConfig") ? "true" : "false"}">
-                <div class="vis-card-title is-collapsible" data-cardfold-hdr="visConfig"><span style="display:inline-flex; align-items:center; gap:5px;">${cardFoldBtn("visConfig")}<span>Config Backup</span></span></div>
+                <div class="vis-card-title is-collapsible" data-cardfold-hdr="visConfig"><span style="display:inline-flex; align-items:center; gap:5px;">${cardFoldBtn("visConfig")}<span>Config Backup &amp; Presets</span></span></div>
+                <div style="display:flex; gap:5px; align-items:center;">
+                    <select id="selConfigPreset" style="flex:1; min-width:0; height:26px; font-size:11px;"><option value="">Saved Presets (0)</option></select>
+                    <button type="button" id="btnConfigPresetLoad" class="btn-action-primary" style="width:auto; height:26px; padding:0 8px; font-size:10.5px;" disabled>Load</button>
+                    <button type="button" id="btnConfigPresetDel" class="btn-action-secondary" style="width:auto; height:26px; padding:0 7px; font-size:11px; color:#f85149 !important;" title="Delete selected preset" disabled>×</button>
+                </div>
+                <div style="display:flex; gap:5px; align-items:center;">
+                    <input type="text" id="inpConfigPresetName" maxlength="32" placeholder="Preset name (e.g. Bullet 1000)..." style="flex:1; min-width:0; height:26px; font-size:11px;">
+                    <button type="button" id="btnConfigPresetSave" class="btn-action-secondary" style="width:auto; height:26px; padding:0 9px; font-size:10.5px;">Save Preset</button>
+                </div>
                 <div style="font-size:10px; color:var(--bot-t-sec); line-height:1.3;">Export or import all settings, or choose exact sections &amp; sub-sections.</div>
                 <div style="display:flex; gap:6px;">
                     <button type="button" id="btnConfigExport" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;">Download All</button>
@@ -1692,6 +1742,15 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     <select id="selStreamerCountry" style="min-width:0; width:136px; max-width:50%; flex:0 1 136px; font-size:11.5px;">
                         ${STREAMER_COUNTRIES.map(c => `<option value="${escapeHtml(c.code)}" ${(settings.streamerFakeCountry||"off")===c.code?"selected":""}>${escapeHtml(c.label)}</option>`).join("")}
                     </select>
+                </div>
+                <div class="row" id="rowStreamerAvatar" title="Replaces your displayed Chess.com avatar locally (HTTPS image URL or uploaded image/GIF; visual only).">
+                    <label>Fake Avatar (Visual Only)</label>
+                    <div style="display:flex; align-items:center; gap:4px; min-width:0; max-width:56%; flex:0 1 178px;">
+                        <input type="text" id="inpStreamerAvatar" maxlength="360000" placeholder="https://... or upload" value="${escapeHtml(settings.streamerFakeAvatar || "")}" style="min-width:0; flex:1 1 auto; font-size:11px; height:26px;">
+                        <button type="button" id="btnStreamerAvatarUpload" class="btn-action-secondary" style="width:auto; height:26px; padding:0 7px; font-size:10.5px; flex-shrink:0;" title="Upload image or GIF">Up</button>
+                        <button type="button" id="btnStreamerAvatarClear" class="btn-action-secondary" style="display:${settings.streamerFakeAvatar ? "inline-flex" : "none"}; width:24px; height:26px; padding:0; font-size:12px; flex-shrink:0; color:#f85149 !important;" title="Clear fake avatar">×</button>
+                        <input type="file" id="inpStreamerAvatarFile" accept="image/png,image/jpeg,image/gif,image/webp" style="position:fixed; left:-9999px; top:-9999px; width:1px; height:1px; opacity:0; pointer-events:none;">
+                    </div>
                 </div>
                 <div class="row" id="rowUiDesign">
                     <label>UI Design</label>

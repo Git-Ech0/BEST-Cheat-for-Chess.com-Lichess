@@ -2,7 +2,7 @@ const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
 const { hexToRgb, rgbToHsl } = require("../core/colors.js");
 const { getScriptVersion, getActiveDepth, isSimMouseOn, isSilentOn, isEvalBarOn, isPvArrowsOn, isPuzzlePage, isSupportedScriptPage, getActiveGame, isFairyVariantContext } = require("../core/config.js");
-const { getSiteKey, gmSave, saveSetting, CONFIG_SECTIONS, getAllConfigSectionIds, filterConfigBySections, getAvailableSectionsForConfig, exportConfigPayload, parseImportedConfig, diffImportedConfig, applyImportedConfig } = require("../core/storage.js");
+const { lsGet, getSiteKey, gmSave, saveSetting, CONFIG_SECTIONS, getAllConfigSectionIds, filterConfigBySections, getAvailableSectionsForConfig, exportConfigPayload, parseImportedConfig, diffImportedConfig, applyImportedConfig } = require("../core/storage.js");
 const { isOverlayHidden, applyStreamerMode, applyCosmetics } = require("../features/cosmetics-streamer.js");
 const { PieceMods, BoardMods, MouseMods } = require("../features/studio-mods.js");
 const { MoveAudio } = require("../features/move-audio.js");
@@ -136,11 +136,13 @@ function bindVisualsModal(shadow) {
         if (silent || isOverlayHidden("arrows")) {
             Visuals.removeByType('bestmove');
             Visuals.removeByType('analysis');
+            Visuals.clearPremoveHint();
             PV.clear();
             MultiBest.clear();
             PromoVisual.clear();
         } else {
             if (state.currentBestMove) Visuals.add(state.currentBestMove, 'bestmove');
+            if (!settings.showPremoveSuggestion) Visuals.clearPremoveHint();
             if (isPvArrowsOn()) PV.update(state.currentPV);
             if (settings.showMultiBest && state.lastCandidates?.length) MultiBest.update(state.lastCandidates, state.lastSentFEN);
             PromoVisual.draw();
@@ -302,6 +304,12 @@ function bindVisualsModal(shadow) {
         });
     }
     bind(state.ui.chkMultiBest, "showMultiBest", "chk");
+    if (state.ui.chkPremoveSuggestion) {
+        bind(state.ui.chkPremoveSuggestion, "showPremoveSuggestion", "chk");
+        state.ui.chkPremoveSuggestion.addEventListener("change", (e) => {
+            if (!e.target.checked) Visuals.clearPremoveHint();
+        });
+    }
     if (state.ui.inpMultiBestCount) {
         state.ui.inpMultiBestCount.oninput = (e) => {
             const v = Math.min(5, Math.max(1, parseInt(e.target.value, 10) || 3));
@@ -480,7 +488,13 @@ function bindVisualsModal(shadow) {
         }
     };
 
-    // --- Config Backup: Full & Selective Export / Import / Diff Preview ---
+    // --- Config Backup & Presets: Full & Selective Export / Import / Diff Preview ---
+    const PRESETS_KEY = "bot_configPresets_v1";
+    const selCfgPreset = shadow.getElementById("selConfigPreset");
+    const inpCfgPresetName = shadow.getElementById("inpConfigPresetName");
+    const btnCfgPresetSave = shadow.getElementById("btnConfigPresetSave");
+    const btnCfgPresetLoad = shadow.getElementById("btnConfigPresetLoad");
+    const btnCfgPresetDel = shadow.getElementById("btnConfigPresetDel");
     const btnCfgExport = shadow.getElementById("btnConfigExport");
     const btnCfgExportParts = shadow.getElementById("btnConfigExportParts");
     const btnCfgImport = shadow.getElementById("btnConfigImport");
@@ -655,16 +669,16 @@ function bindVisualsModal(shadow) {
     };
     if (cfgSecOv) cfgSecOv.onclick = (e) => { if (e.target === cfgSecOv) closeModalOv(cfgSecOv); };
 
-    const applyPendingCfg = () => {
-        if (!pendingCfg) return;
-        const changeCount = pendingCfg.diffs.length;
+    const applyParsedConfigObj = (parsedObj) => {
+        if (!parsedObj || !parsedObj.ok) return 0;
+        const changeCount = diffImportedConfig(parsedObj).length;
         const prevMode = settings.engineMode;
         const prevModelId = settings.localModelId;
         const prevGrading = settings.moveGrading;
         const prevMoveAudio = settings.moveAudio;
         const prevSaveHist = settings.saveGameHistory;
 
-        applyImportedConfig(pendingCfg.parsed);
+        applyImportedConfig(parsedObj);
 
         if (typeof state._applyHiddenPanelItems === "function") state._applyHiddenPanelItems();
         if (typeof state._syncAdvControls === "function") state._syncAdvControls();
@@ -700,7 +714,82 @@ function bindVisualsModal(shadow) {
         }
         toggleAutoQueue();
         updateUI();
+        return changeCount;
+    };
 
+    const readSavedPresets = () => {
+        let raw;
+        try { if (typeof GM_getValue === "function") raw = GM_getValue(PRESETS_KEY); } catch (_) {}
+        if (raw === undefined || raw === null) raw = lsGet(PRESETS_KEY, []);
+        return Array.isArray(raw) ? raw.filter(p => p && typeof p.name === "string" && p.payload) : [];
+    };
+    const writeSavedPresets = (list) => {
+        gmSave(PRESETS_KEY, list);
+    };
+    const syncPresetDropdown = (selectName = "") => {
+        if (!selCfgPreset) return;
+        const list = readSavedPresets();
+        const prev = selectName || selCfgPreset.value;
+        selCfgPreset.innerHTML = list.length
+            ? list.map(p => `<option value="${escapeHtml(p.name)}">${escapeHtml(p.name)}</option>`).join("")
+            : `<option value="">Saved Presets (0)</option>`;
+        if (list.some(p => p.name === prev)) selCfgPreset.value = prev;
+        const hasSel = Boolean(list.length && selCfgPreset.value);
+        if (btnCfgPresetLoad) btnCfgPresetLoad.disabled = !hasSel;
+        if (btnCfgPresetDel) btnCfgPresetDel.disabled = !hasSel;
+    };
+    syncPresetDropdown();
+    if (selCfgPreset) {
+        selCfgPreset.onchange = () => {
+            const hasSel = Boolean(readSavedPresets().length && selCfgPreset.value);
+            if (btnCfgPresetLoad) btnCfgPresetLoad.disabled = !hasSel;
+            if (btnCfgPresetDel) btnCfgPresetDel.disabled = !hasSel;
+        };
+    }
+    if (btnCfgPresetSave) {
+        btnCfgPresetSave.onclick = () => {
+            const list = readSavedPresets();
+            const rawName = String(inpCfgPresetName?.value || "").trim().slice(0, 32);
+            const name = rawName || `Preset ${list.length + 1}`;
+            const entry = { name, payload: exportConfigPayload(), savedAt: Date.now() };
+            const idx = list.findIndex(p => p.name.toLowerCase() === name.toLowerCase());
+            if (idx !== -1) list[idx] = entry;
+            else list.unshift(entry);
+            writeSavedPresets(list.slice(0, 30));
+            if (inpCfgPresetName) inpCfgPresetName.value = "";
+            syncPresetDropdown(name);
+            setCfgStatus(`Saved preset "${name}".`, "#3fb950");
+        };
+    }
+    if (btnCfgPresetLoad) {
+        btnCfgPresetLoad.onclick = () => {
+            const name = selCfgPreset?.value;
+            if (!name) return;
+            const entry = readSavedPresets().find(p => p.name === name);
+            if (!entry?.payload) return;
+            const parsed = parseImportedConfig(JSON.stringify(entry.payload));
+            if (!parsed.ok) {
+                setCfgStatus(`Preset "${name}" is invalid.`, "#f85149");
+                return;
+            }
+            const cnt = applyParsedConfigObj(parsed);
+            setCfgStatus(`Loaded preset "${name}" (${cnt} change${cnt === 1 ? "" : "s"}).`, "#3fb950");
+        };
+    }
+    if (btnCfgPresetDel) {
+        btnCfgPresetDel.onclick = () => {
+            const name = selCfgPreset?.value;
+            if (!name) return;
+            const next = readSavedPresets().filter(p => p.name !== name);
+            writeSavedPresets(next);
+            syncPresetDropdown();
+            setCfgStatus(`Deleted preset "${name}".`, "#8b949e");
+        };
+    }
+
+    const applyPendingCfg = () => {
+        if (!pendingCfg) return;
+        const changeCount = applyParsedConfigObj(pendingCfg.parsed);
         pendingCfg = null;
         if (cfgPendingBar) cfgPendingBar.style.display = "none";
         closeModalOv(cfgPreviewOv);

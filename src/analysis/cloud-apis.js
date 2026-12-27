@@ -9,6 +9,7 @@ const { triggerFallback } = require("../engines/loader.js");
 const { analyzeBoardGeometry, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, smoothAutoSkillElo, getSkillReductionProfile, eloToHumanPreset, pickAutoSkillMove, computeHumanGradientDecision, avoidUnnecessaryRepetition, isCheckmateMove } = require("./human-gradient.js");
 const analyze = (...args) => require("./dispatch.js").analyze(...args);
 const getScrambleConfig = (...args) => require("./dispatch.js").getScrambleConfig(...args);
+const isFlagOppActive = (...args) => require("./dispatch.js").isFlagOppActive(...args);
 const computeClockPacing = (...args) => require("./dispatch.js").computeClockPacing(...args);
 const formatLiveResult = (...args) => require("./dispatch.js").formatLiveResult(...args);
 const processBestMove = (...args) => require("./dispatch.js").processBestMove(...args);
@@ -18,7 +19,7 @@ const { t } = require("../i18n/index.js");
 function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
     const isPz = isPuzzlePage();
     const game = getActiveGame();
-    const clocks = (!isPz && (settings.humanMode || settings.scrambleMode)) ? getClockTimesMs(game, fen) : null;
+    const clocks = (!isPz && (settings.humanMode || settings.scrambleMode || settings.flagOppMode)) ? getClockTimesMs(game, fen) : null;
     state.localStartClocks = clocks;
     state.localEval = null; state.localMate = null; state.localPV = null; state.localDepth = null;
     state.localMultiPV = {};
@@ -35,6 +36,8 @@ function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
     const effectiveMs = myMs + incMs * 16;
     const scr = getScrambleConfig();
     const isScramble = Boolean(!isPz && settings.scrambleMode && clocks && myMs <= scr.threshMs);
+    const isFlagOpp = Boolean(!isPz && isFlagOppActive(clocks, sideToMove));
+    const isFastSpam = isScramble || isFlagOpp;
 
     const b64Now = fenToBoard64(fen);
     const oppRecapturedUs = !!(state.lastOurTo && state.oppLastTo && state.lastOurTo === state.oppLastTo);
@@ -106,7 +109,9 @@ function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
     const scrCapD = isFullSendCloud ? 4 : 6;
 
     let actualDepth = Math.min(requestedDepth, maxApiDepth, humanMaxD);
-    if (isScramble) {
+    if (isFlagOpp) {
+        actualDepth = Math.min(actualDepth, 4);
+    } else if (isScramble) {
         actualDepth = Math.min(actualDepth, scrCapD);
     } else if (useHuman) {
         const effCloudCap = Math.min(maxApiDepth, humanMaxD);
@@ -128,8 +133,8 @@ function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
     const maxPVForPreset = (pNameNow === "hikaru" || pNameNow === "gm" || pNameNow === "stealth") ? 3 : 5;
     const isFastBookOrForced = (!settings.showMultiBest && fPly <= 2) || legalLen <= 1;
 
-    if ((isScramble || (clocks && myMs <= 22000 && incMs < 2000)) && actualDepth > 8) {
-        actualDepth = Math.min(actualDepth, isScramble ? scrCapD : 8);
+    if ((isFastSpam || (clocks && myMs <= 22000 && incMs < 2000)) && actualDepth > 8) {
+        actualDepth = Math.min(actualDepth, isFlagOpp ? 4 : (isScramble ? scrCapD : 8));
     }
     const srCloud = getSkillReductionProfile();
     if (!isPz && !settings.autoSkill && srCloud.depthDrop > 0) {
@@ -146,13 +151,15 @@ function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
     const midCrunch = Boolean(useHuman && clocks && myMs <= 35000 && incMs < 2000);
     const humanScrPV = (useHuman && !isFullSendCloud && scr.maxMs > 100 && myMs > 6000 && preset.critMissRate > 0) ? Math.min(2, maxPVForPreset) : 1;
     const scrWantPV = (isFullSendCloud || scr.maxMs <= 100 || (clocks && myMs <= 8000)) ? 1 : Math.max(mbWant, humanScrPV);
-    const rawWantPV = isScramble
-        ? scrWantPV
-        : (crunchLowClock
-            ? Math.max(mbWant, humanScrPV)
-            : ((!useHuman && !needFocusMulti) || isFastBookOrForced
-                ? 1
-                : (!useHuman ? nonHumanPV : Math.max(mbWant, !settings.humanMode ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV))))));
+    const rawWantPV = isFlagOpp
+        ? 1
+        : (isScramble
+            ? scrWantPV
+            : (crunchLowClock
+                ? Math.max(mbWant, humanScrPV)
+                : ((!useHuman && !needFocusMulti) || isFastBookOrForced
+                    ? 1
+                    : (!useHuman ? nonHumanPV : Math.max(mbWant, !settings.humanMode ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV)))))));
     const wantMultiPV = midCrunch ? Math.min(rawWantPV, Math.max(mbWant, isScramble ? 1 : 2)) : rawWantPV;
 
     const finalMultiPV = Math.min(wantMultiPV, Math.max(1, legalLen));
@@ -174,6 +181,7 @@ function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
         side: sideToMove,
         hasClock: Boolean(clocks),
         isScramble,
+        isFlagOpp,
         scrambleMaxMs: scr.maxMs,
         myMs,
         oppMs,
@@ -363,7 +371,7 @@ function countFenPieces(fen) {
 }
 
 function getCloudTimeoutMs(clocks, fen, isWs = false) {
-    if (state.searchTrace?.isScramble) return isWs ? 360 : 300;
+    if (state.searchTrace?.isScramble || state.searchTrace?.isFlagOpp) return isWs ? 360 : 300;
     if (!clocks) return isWs ? 3000 : 2600;
     const side = (fen?.split(" ")[1]) || "w";
     const myMs = side === "w" ? clocks.wMs : clocks.bMs;
@@ -399,7 +407,7 @@ function analyzeCloud(finalFEN, depth, isRetry) {
     const now = performance.now();
     const canTablebase = Boolean(
         !isPuzzlePage() &&
-        !(state.searchTrace?.isScramble) &&
+        !(state.searchTrace?.isScramble || state.searchTrace?.isFlagOpp) &&
         !(settings.searchMoves || "").trim() &&
         countFenPieces(finalFEN) <= 7 &&
         now >= (state.cloudCooldowns?.tablebase || 0)
@@ -630,7 +638,7 @@ function analyzeCloudWS(finalFEN, actualDepth, wantMultiPV, isRetry, ctx, fallba
     }
 
     const myMs = ctx.clocks ? (sideToMove === "w" ? ctx.clocks.wMs : ctx.clocks.bMs) : 60000;
-    connTimer = setTimeout(() => triggerPostFallback(), state.searchTrace?.isScramble ? 220 : (myMs <= 60000 ? 700 : 950));
+    connTimer = setTimeout(() => triggerPostFallback(), (state.searchTrace?.isScramble || state.searchTrace?.isFlagOpp) ? 220 : (myMs <= 60000 ? 700 : 950));
     totalTimer = setTimeout(() => {
         if (settled) return;
         if (state.localMultiPV?.[1]?.move) finishWS();
@@ -644,8 +652,8 @@ function analyzeCloudWS(finalFEN, actualDepth, wantMultiPV, isRetry, ctx, fallba
     ws.onopen = () => {
         if (settled) return;
         if (connTimer) { clearTimeout(connTimer); connTimer = null; }
-        const scrThink = state.searchTrace?.isScramble
-            ? (settings.scramblePremoveMode === "fullsend" ? 10 : Math.min(25, Math.max(10, Math.round((state.searchTrace.scrambleMaxMs || 300) * 0.15))))
+        const scrThink = (state.searchTrace?.isScramble || state.searchTrace?.isFlagOpp)
+            ? ((state.searchTrace?.isFlagOpp || settings.scramblePremoveMode === "fullsend") ? 10 : Math.min(25, Math.max(10, Math.round((state.searchTrace.scrambleMaxMs || 300) * 0.15))))
             : ((!isPuzzlePage() && settings.maxThinkingTime > 0) ? Math.min(settings.maxThinkingTime, 100) : 90);
         const payload = {
             fen: finalFEN,
@@ -756,8 +764,8 @@ function analyzeCloudPost(finalFEN, actualDepth, wantMultiPV, isRetry, ctx, onFa
         }
     };
 
-    const scrThink = state.searchTrace?.isScramble
-        ? (settings.scramblePremoveMode === "fullsend" ? 10 : 18)
+    const scrThink = (state.searchTrace?.isScramble || state.searchTrace?.isFlagOpp)
+        ? ((state.searchTrace?.isFlagOpp || settings.scramblePremoveMode === "fullsend") ? 10 : 18)
         : ((!isPuzzlePage() && settings.maxThinkingTime > 0) ? Math.min(settings.maxThinkingTime, 100) : 90);
     const payload = {
         fen: finalFEN,

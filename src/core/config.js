@@ -239,7 +239,10 @@ function getActiveDepth() {
 }
 function isAutoRunOn() { return isPuzzlePage() ? true : (isFairyVariantContext() ? Boolean(settings.varAutoRun) : Boolean(settings.autoRun)); }
 function isAutoMoveOn() { return isPuzzlePage() ? Boolean(settings.pzAutoMove) : (isFairyVariantContext() ? Boolean(settings.varAutoMove) : Boolean(settings.autoMove)); }
-function isSimMouseOn() { return !isPuzzlePage() && isAutoMoveOn() && Boolean(isFairyVariantContext() ? settings.varSimulateMouse : settings.simulateMouse); }
+function isSimMouseOn() {
+    if (isPuzzlePage()) return isAutoMoveOn() && Boolean(settings.pzSimulateMouse);
+    return isAutoMoveOn() && Boolean(isFairyVariantContext() ? settings.varSimulateMouse : settings.simulateMouse);
+}
 function shouldLeadSimMouse() { return isSimMouseOn() && !isMobileDevice() && !document.hidden; }
 function isHumanModeActive() { return !isPuzzlePage() && !isFairyVariantContext() && Boolean(settings.humanMode); }
 function isSilentOn() { return Boolean(settings.streamerMode && settings.streamerHideOverlays); }

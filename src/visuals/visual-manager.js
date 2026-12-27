@@ -108,7 +108,64 @@ const Visuals = {
     },
     onMovePlayed: () => {
         Visuals.removeByType('analysis');
+        Visuals.clearPremoveHint();
         state.visuals.filter(v => v.type === 'bestmove').forEach(v => Visuals.startTimer(v.id));
+    },
+    _pmHintKey: "",
+    showPremoveHint: (move) => {
+        if (!move || move.length < 4 || String(move).includes("@") || !settings.showPremoveSuggestion || isPuzzlePage() || isSilentOn() || isStreamerHideOverlays()) {
+            Visuals.clearPremoveHint();
+            return;
+        }
+        if (!state.board || !state.board.isConnected) state.board = document.querySelector(CONFIG.BOARD_SEL);
+        if (!state.board) return;
+        const flipped = isBoardFlipped(state.board);
+        const key = `${move}|${flipped}`;
+        const existing = state.board.querySelector(".board-pm-hint");
+        if (existing && Visuals._pmHintKey === key) return;
+        Visuals.clearPremoveHint();
+        Visuals._pmHintKey = key;
+        const from = move.slice(0, 2), to = move.slice(2, 4);
+        const getCoords = (sq) => {
+            const file = sq.charCodeAt(0) - 97, rank = parseInt(sq[1], 10) - 1;
+            return flipped ? { x: (7 - file) * 12.5 + 6.25, y: rank * 12.5 + 6.25 } : { x: file * 12.5 + 6.25, y: (7 - rank) * 12.5 + 6.25 };
+        };
+        const start = getCoords(from), end = getCoords(to);
+        const df = Math.abs(to.charCodeAt(0) - from.charCodeAt(0));
+        const dr = Math.abs(parseInt(to[1], 10) - parseInt(from[1], 10));
+        const isKnight = (df === 1 && dr === 2) || (df === 2 && dr === 1);
+        const elbow = isKnight ? ((Math.abs(end.x - start.x) > Math.abs(end.y - start.y)) ? { x: end.x, y: start.y } : { x: start.x, y: end.y }) : start;
+        const segDx = end.x - elbow.x, segDy = end.y - elbow.y;
+        const segLen = Math.hypot(segDx, segDy) || 1;
+        const ux = segDx / segLen, uy = segDy / segLen;
+        const endLineX = end.x - ux * 3.8, endLineY = end.y - uy * 3.8;
+        const px = -uy, py = ux;
+        const ns = "http://www.w3.org/2000/svg";
+        const svg = document.createElementNS(ns, "svg");
+        svg.setAttribute("class", "board-pm-hint");
+        svg.style.cssText = "position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:195; filter:drop-shadow(0 0.7px 1.6px rgba(0,0,0,0.72));";
+        svg.setAttribute("viewBox", "0 0 100 100");
+        const grp = document.createElementNS(ns, "g");
+        grp.setAttribute("opacity", "0.80");
+        const color = "#a855f7";
+        const line = document.createElementNS(ns, "path");
+        line.setAttribute("d", require("./pv-multibest.js").buildArrowPathD(start, elbow, endLineX, endLineY, isKnight));
+        line.setAttribute("fill", "none");
+        line.setAttribute("stroke", color);
+        line.setAttribute("stroke-width", "1.45");
+        line.setAttribute("stroke-dasharray", "2.4 1.6");
+        line.setAttribute("stroke-linecap", "round");
+        const poly = document.createElementNS(ns, "polygon");
+        poly.setAttribute("points", `${end.x},${end.y} ${endLineX + px * 1.55},${endLineY + py * 1.55} ${endLineX - px * 1.55},${endLineY - py * 1.55}`);
+        poly.setAttribute("fill", color);
+        grp.appendChild(line);
+        grp.appendChild(poly);
+        svg.appendChild(grp);
+        state.board.appendChild(svg);
+    },
+    clearPremoveHint: () => {
+        Visuals._pmHintKey = "";
+        document.querySelectorAll(".board-pm-hint").forEach(el => el.remove());
     },
     fadeOut: (id) => {
         const vis = state.visuals.find(v => v.id === id);

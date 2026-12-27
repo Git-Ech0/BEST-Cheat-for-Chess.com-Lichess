@@ -1,5 +1,5 @@
 const { state, settings } = require("../core/state.js");
-const { isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoMoveOn, isSimMouseOn, isSilentOn, getMoveKeybind, getActiveGame } = require("../core/config.js");
+const { isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoMoveOn, isSimMouseOn, isSilentOn, getMoveKeybind, getActiveGame, isFairyVariantContext } = require("../core/config.js");
 const { saveSetting } = require("../core/storage.js");
 const { getRawBoardFEN, sanitizeFEN } = require("../chess/board-fen.js");
 const { isUiTargetHidden, isOverlayHidden } = require("../features/cosmetics-streamer.js");
@@ -61,6 +61,8 @@ function matchesKeybindSpec(e, spec) {
 function isScriptShortcutKey(e) {
     const uiKey = (!settings.uiKeybind || String(settings.uiKeybind).trim() === "") ? "Alt+H" : settings.uiKeybind;
     if (uiKey !== "None" && matchesKeybindSpec(e, uiKey)) return "ui";
+    const amk = settings.autoMoveKeybind;
+    if (!isPuzzlePage() && !isFairyVariantContext(getActiveGame()) && amk && amk !== "None" && matchesKeybindSpec(e, amk)) return "autoMove";
     const mk = getMoveKeybind();
     if (!isAutoMoveOn() && mk && mk !== "None" && matchesKeybindSpec(e, mk)) return "move";
     return false;
@@ -222,6 +224,20 @@ function installInputCapture() {
             state.uiVisible = !state.uiVisible;
             saveSetting("uiHidden", !state.uiVisible);
             applyUiVisibility();
+            return;
+        }
+        if (kind === "autoMove") {
+            if (e.repeat || !isSupportedScriptPage()) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
+            if (typeof state._setAutoMoveEnabled === "function") {
+                state._setAutoMoveEnabled(!settings.autoMove);
+            } else {
+                saveSetting("autoMove", !settings.autoMove);
+                if (state.ui?.chkMove) state.ui.chkMove.checked = Boolean(settings.autoMove);
+                updateUI();
+            }
             return;
         }
         if (kind === "move") {

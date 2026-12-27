@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.5.0 — 01-core.js
+// BEST Cheat for Chess.com & Lichess v19.5.1 — 01-core.js
 // Core Runtime, Engine Registry, State, Settings & Storage
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -562,7 +562,12 @@
             scrambleMinDelay: 0.2,
             scrambleMaxDelay: 0.7,
             scramblePremoveMode: "smart",
+            flagOppMode: false,
+            flagOppThresholdSec: 3,
+            flagOppMinDelay: 0.0,
+            flagOppMaxDelay: 0.1,
             moveKeybind: "None",
+            autoMoveKeybind: "None",
             uiKeybind: "Alt+H",
             panelLayout: "double",
             compactMode: false,
@@ -618,6 +623,7 @@
             streamerHideOverlays: false,
             streamerFakeName: "",
             streamerFakeCountry: "off",
+            streamerFakeAvatar: "",
             uiHidden: false,
             hideUiConfirmed: false,
             fakeTitle: "off",
@@ -631,8 +637,10 @@
             gradeEngine: "sf19_lite",
             customGrades: {},
             autoMove: false,
+            blunderGuard: false,
             autoPremove: false,
             premoveScrambleOnly: false,
+            showPremoveSuggestion: false,
             autoHover: true,
             autoQueue: false,
             autoAbortLowGames: false,
@@ -672,6 +680,7 @@
             autoSkillMax: 2200,
             pzDepth: 14,
             pzAutoMove: true,
+            pzSimulateMouse: false,
             pzMoveKeybind: "None",
             pzSpeed: "medium",
             pzBarelyBeat: false,
@@ -1137,7 +1146,10 @@
         }
         function isAutoRunOn() { return isPuzzlePage() ? true : (isFairyVariantContext() ? Boolean(settings.varAutoRun) : Boolean(settings.autoRun)); }
         function isAutoMoveOn() { return isPuzzlePage() ? Boolean(settings.pzAutoMove) : (isFairyVariantContext() ? Boolean(settings.varAutoMove) : Boolean(settings.autoMove)); }
-        function isSimMouseOn() { return !isPuzzlePage() && isAutoMoveOn() && Boolean(isFairyVariantContext() ? settings.varSimulateMouse : settings.simulateMouse); }
+        function isSimMouseOn() {
+            if (isPuzzlePage()) return isAutoMoveOn() && Boolean(settings.pzSimulateMouse);
+            return isAutoMoveOn() && Boolean(isFairyVariantContext() ? settings.varSimulateMouse : settings.simulateMouse);
+        }
         function shouldLeadSimMouse() { return isSimMouseOn() && !isMobileDevice() && !document.hidden; }
         function isHumanModeActive() { return !isPuzzlePage() && !isFairyVariantContext() && Boolean(settings.humanMode); }
         function isSilentOn() { return Boolean(settings.streamerMode && settings.streamerHideOverlays); }
@@ -1532,6 +1544,14 @@
             if (key === "streamerStyle") return VALID_STREAMER_STYLES.has(val) ? val : DEFAULT_SETTINGS.streamerStyle;
             if (key === "streamerMousePreset") return VALID_STREAMER_MOUSE_PRESETS.has(val) ? val : DEFAULT_SETTINGS.streamerMousePreset;
             if (key === "streamerFakeName") return typeof val === "string" ? val.trim().slice(0, 32) : "";
+            if (key === "streamerFakeAvatar") {
+                if (typeof val !== "string") return "";
+                const s = val.trim();
+                if (!s) return "";
+                if (/^https:\/\/[^\s"'<>]{4,512}$/i.test(s)) return s;
+                if (/^data:image\/(?:png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=]{16,350000}$/i.test(s)) return s;
+                return "";
+            }
             if (key === "streamerFakeCountry") {
                 if (typeof val !== "string") return "off";
                 const c = val.trim();
@@ -1688,7 +1708,7 @@
                 }
             });
             if (settings.engineMode === "sfonline") settings.engineMode = "cloud";
-            for (const k of ["localModelId", "language", "panelLayout", "uiDesign", "highlightColor", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume", "streamerStyle", "streamerMousePreset", "streamerFakeName", "streamerFakeCountry", "openingToggles", "customOpeningChains", "customGrades", "hiddenPanelItems", "collapsedSubpanels", "streamerHideTargets"]) {
+            for (const k of ["localModelId", "language", "panelLayout", "uiDesign", "highlightColor", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume", "streamerStyle", "streamerMousePreset", "streamerFakeName", "streamerFakeCountry", "streamerFakeAvatar", "openingToggles", "customOpeningChains", "customGrades", "hiddenPanelItems", "collapsedSubpanels", "streamerHideTargets"]) {
                 const prev = settings[k];
                 const safe = normalizeSettingValue(k, prev);
                 settings[k] = safe;
@@ -1798,6 +1818,9 @@
             scrambleThresholdSec: [1, 60],
             scrambleMinDelay: [0, 3],
             scrambleMaxDelay: [0, 3],
+            flagOppThresholdSec: [1, 10],
+            flagOppMinDelay: [0, 3],
+            flagOppMaxDelay: [0, 3],
             autoQueueDelay: [0.5, 180],
             autoQueueMinDelay: [0.5, 180],
             autoQueueMaxDelay: [0.5, 180],
@@ -2100,10 +2123,10 @@
                 id: "automation",
                 label: "Automation & Timing",
                 children: [
-                    { id: "auto_move", label: "Auto-Move, Mouse & Premove", keys: ["autoMove", "moveKeybind", "simulateMouse", "simThinkMarkings", "simCuriosity", "autoPremove", "premoveScrambleOnly", "autoHover", "minDelay", "maxDelay"] },
-                    { id: "auto_human", label: "Human Timing & Scramble", keys: ["humanMode", "humanPreset", "humanTimingMode", "humanTimeScale", "scrambleMode", "scrambleThresholdSec", "scrambleMinDelay", "scrambleMaxDelay", "scramblePremoveMode"] },
+                    { id: "auto_move", label: "Auto-Move, Mouse & Premove", keys: ["autoMove", "autoMoveKeybind", "blunderGuard", "moveKeybind", "simulateMouse", "simThinkMarkings", "simCuriosity", "autoPremove", "premoveScrambleOnly", "autoHover", "minDelay", "maxDelay"] },
+                    { id: "auto_human", label: "Human Timing & Scramble", keys: ["humanMode", "humanPreset", "humanTimingMode", "humanTimeScale", "scrambleMode", "scrambleThresholdSec", "scrambleMinDelay", "scrambleMaxDelay", "scramblePremoveMode", "flagOppMode", "flagOppThresholdSec", "flagOppMinDelay", "flagOppMaxDelay"] },
                     { id: "auto_queue", label: "Auto-Queue, Rematch & Match", keys: ["autoQueue", "autoQueueHumanDelay", "autoQueueDelay", "autoQueueMinDelay", "autoQueueMaxDelay", "autoQueueMaxGames", "autoRematch", "autoRematchMode", "autoRematchDelay", "autoRematchDeclineChance", "autoAbortLowGames", "autoAbortMinGames", "autoDrawEnabled"] },
-                    { id: "auto_puzzles", label: "Puzzles", keys: ["pzDepth", "pzAutoMove", "pzMoveKeybind", "pzSpeed", "pzBarelyBeat", "pzStopRatingEnabled", "pzStopRating"] },
+                    { id: "auto_puzzles", label: "Puzzles", keys: ["pzDepth", "pzAutoMove", "pzSimulateMouse", "pzMoveKeybind", "pzSpeed", "pzBarelyBeat", "pzStopRatingEnabled", "pzStopRating"] },
                     { id: "auto_variants", label: "Variants (Isolated)", keys: ["varAutoRun", "varAutoMove", "varSimulateMouse", "varAutoHover", "varDepth", "varMinDelay", "varMaxDelay", "varMoveKeybind", "varHumanMode", "varHumanPreset", "varHumanTimeScale", "varScrambleMode", "varScrambleThresholdSec", "varScrambleMinDelay", "varScrambleMaxDelay", "varShowEvalBar", "varShowPVArrows", "varModelId"] }
                 ]
             },
@@ -2111,11 +2134,11 @@
                 id: "visuals",
                 label: "Visuals & Appearance",
                 children: [
-                    { id: "vis_board", label: "Highlights, Arrows & Eval Bar", keys: ["visualType", "outlineWidth", "arrowOpacity", "arrowWidth", "visualDuration", "visualFadeOut", "highlightPersist", "highlightColor", "showPVArrows", "pvDepth", "pvShowNumbers", "pvCustomGradient", "pvStartColor", "pvEndColor", "showMultiBest", "multiBestCount", "multiBestBadgeMode", "showGhostBoard", "ghostBoardPlies", "ghostBoardOpacity", "showEvalBar"] },
+                    { id: "vis_board", label: "Highlights, Arrows & Eval Bar", keys: ["visualType", "outlineWidth", "arrowOpacity", "arrowWidth", "visualDuration", "visualFadeOut", "highlightPersist", "highlightColor", "showPVArrows", "pvDepth", "pvShowNumbers", "pvCustomGradient", "pvStartColor", "pvEndColor", "showMultiBest", "multiBestCount", "multiBestBadgeMode", "showGhostBoard", "ghostBoardPlies", "ghostBoardOpacity", "showPremoveSuggestion", "showEvalBar"] },
                     { id: "vis_tactical", label: "Tactical Overlays & Pins", keys: ["pieceDefenseDisplay", "showDefenseBoxes", "showThreatArrows", "showPinOverlays", "pinScope", "pieceDefenseSide"] },
                     { id: "vis_theme", label: "Theme, Layout & Panel UI", keys: ["panelLayout", "uiDesign", "compactMode", "panicHideOverlays", "menuOpacity", "menuPosition", "themeBg", "themeText", "themeBorder", "themePrimary", "menuAnimationLevel", "language", "uiKeybind", "uiHidden", "hideUiConfirmed", "hiddenPanelItems", "collapsedSubpanels"] },
                     { id: "vis_adv", label: "Advanced UI Style", prefix: /^adv[A-Z]/, keys: ["uiPreset"] },
-                    { id: "vis_streamer", label: "Streamer & Cosmetics", keys: ["streamerMode", "streamerStyle", "streamerHideOverlays", "streamerMousePreset", "streamerHideTargets", "streamerFakeName", "streamerFakeCountry", "fakeTitle", "fakeMembership"] }
+                    { id: "vis_streamer", label: "Streamer & Cosmetics", keys: ["streamerMode", "streamerStyle", "streamerHideOverlays", "streamerMousePreset", "streamerHideTargets", "streamerFakeName", "streamerFakeCountry", "streamerFakeAvatar", "fakeTitle", "fakeMembership"] }
                 ]
             },
             {

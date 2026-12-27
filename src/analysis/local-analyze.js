@@ -16,6 +16,7 @@ const { loadLocalEngine } = require("../engines/loader.js");
 const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, computeOpponentFingerprint, computePositionLandscape, computeNarrativeAffect, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, smoothAutoSkillElo, getSkillReductionProfile, eloToHumanPreset, pickAutoSkillMove, computeHumanTiming, computeHumanGradientDecision, computeVariantMaterialPhase, computeVariantHumanTiming, avoidUnnecessaryRepetition, pickMaiaCandidate, isCheckmateMove } = require("./human-gradient.js");
 const { prepareCloudHumanContext } = require("./cloud-apis.js");
 const getScrambleConfig = (...args) => require("./dispatch.js").getScrambleConfig(...args);
+const isFlagOppActive = (...args) => require("./dispatch.js").isFlagOppActive(...args);
 const computeClockPacing = (...args) => require("./dispatch.js").computeClockPacing(...args);
 const getActiveModelTitle = (...args) => require("./dispatch.js").getActiveModelTitle(...args);
 const formatMoveResult = (...args) => require("./dispatch.js").formatMoveResult(...args);
@@ -358,7 +359,7 @@ function analyzeLocal(fen, depth) {
     const useVarHuman = isVarMode && Boolean(settings.varHumanMode);
     const game = getActiveGame();
     const clocks = (!isPz && (
-        (!isVarMode && (settings.humanMode || settings.scrambleMode)) ||
+        (!isVarMode && (settings.humanMode || settings.scrambleMode || settings.flagOppMode)) ||
         (isVarMode && (settings.varHumanMode || settings.varScrambleMode))
     )) ? getClockTimesMs(game, fen) : null;
     state.localStartClocks = clocks;
@@ -375,6 +376,8 @@ function analyzeLocal(fen, depth) {
     const effectiveMs = myMs + incMs * 16;
     const scr = getScrambleConfig();
     const isScramble = Boolean(!isPz && (isVarMode ? settings.varScrambleMode : settings.scrambleMode) && clocks && myMs <= scr.threshMs);
+    const isFlagOpp = Boolean(!isPz && !isVarMode && isFlagOppActive(clocks, sideToMove));
+    const isFastSpam = isScramble || isFlagOpp;
 
     // Check if opponent walked into our calculated PV line or surprised us
     let onPlannedLine = false;
@@ -453,12 +456,12 @@ function analyzeLocal(fen, depth) {
 
     const isFullSendMode = !isVarMode && settings.scramblePremoveMode === "fullsend";
     const midCeiling = matPhase >= 0.50 ? 22 : (19 + Math.min(2, Math.floor(timeDepthBonus / 2)));
-    const scrCapD = isFullSendMode ? 3 : (scr.maxMs <= 100 ? 4 : 5);
-    const tankMaxD = isScramble
+    const scrCapD = isFlagOpp ? 3 : (isFullSendMode ? 3 : (scr.maxMs <= 100 ? 4 : 5));
+    const tankMaxD = isFastSpam
         ? Math.min(actualDepth, scrCapD, humanCeiling)
         : (useHuman ? Math.min(actualDepth, isEndgame ? 24 : midCeiling, humanCeiling) : Math.min(actualDepth, isEndgame ? 25 : 22));
     const rawQuickD = Math.max(4, Math.min(17, 9 + Math.round(matPhase * 2) + Math.max(0, depthAdj) + midTimeBoost - (scrambleDrop > 0 ? 1 : 0)));
-    const quickStopD = isScramble
+    const quickStopD = isFastSpam
         ? Math.min(scrCapD, 7, tankMaxD)
         : Math.min(tankMaxD, Math.round(rawQuickD * (1 - taper) + Math.min(scrCapD, 7) * taper));
     const rawBaseD = onPlannedLine
@@ -466,7 +469,7 @@ function analyzeLocal(fen, depth) {
         : Math.round(12 - 2.0 * openingFactor + 3 * Math.pow(matPhase, 1.3) + midTimeBoost - scrambleDrop + depthAdj);
     const taperedBaseD = Math.round(rawBaseD * (1 - taper) + scrCapD * taper);
     const baseFloorD = Math.min(4, tankMaxD);
-    const baseStopD = isScramble
+    const baseStopD = isFastSpam
         ? Math.min(scrCapD, 9, tankMaxD)
         : Math.max(baseFloorD, Math.min(tankMaxD, taperedBaseD));
     const tankCooldown = myMs > 180000 ? 6 : 9;
@@ -493,13 +496,13 @@ function analyzeLocal(fen, depth) {
             state.uciHistoryValid = false;
         }
     }
-    if ((isScramble || (clocks && myMs <= 22000 && incMs < 2000)) && actualDepth > 8) {
-        actualDepth = Math.min(actualDepth, isScramble ? scrCapD : 8);
+    if ((isFastSpam || (clocks && myMs <= 22000 && incMs < 2000)) && actualDepth > 8) {
+        actualDepth = Math.min(actualDepth, isFastSpam ? scrCapD : 8);
     }
     const posCmd = useHistory
         ? (state.uciHistory.length > 0 ? `position startpos moves ${state.uciHistory.join(" ")}` : "position startpos")
         : `position fen ${fen}`;
-    const goDeepCmd = isScramble
+    const goDeepCmd = isFastSpam
         ? `go depth ${Math.min(actualDepth, scrCapD)}`
         : ((!isPz && !isVarMode && settings.humanMode && clocks)
             ? (useHuman && humanCeiling <= 13
@@ -522,13 +525,15 @@ function analyzeLocal(fen, depth) {
     const midCrunch = Boolean(useHuman && clocks && myMs <= 35000 && incMs < 2000);
     const humanScrPV = (useHuman && !isFullSendMode && scr.maxMs > 100 && myMs > 6000 && preset.critMissRate > 0) ? Math.min(2, maxPVForPreset) : 1;
     const scrWantPV = (isFullSendMode || scr.maxMs <= 100 || (clocks && myMs <= 6000)) ? 1 : Math.max(mbWant, humanScrPV);
-    const rawWantPV = isScramble
+    const rawWantPV = isFlagOpp
+        ? 1
+        : (isScramble
         ? scrWantPV
         : (crunchLowClock
             ? Math.max(mbWant, humanScrPV)
             : ((!useHuman && !needFocusMulti) || isFastBookOrForced
                 ? 1
-                : (!useHuman ? nonHumanPV : Math.max(mbWant, !settings.humanMode ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV))))));
+                : (!useHuman ? nonHumanPV : Math.max(mbWant, !settings.humanMode ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV)))))));
     const wantMultiPV = midCrunch ? Math.min(rawWantPV, Math.max(mbWant, isScramble ? 1 : 2)) : rawWantPV;
 
     const varPresetPvMap = {
@@ -550,11 +555,13 @@ function analyzeLocal(fen, depth) {
     const nonHumanScrCap = isFullSendMode ? 22 : 28;
     const rawHumanCap = onPlannedLine ? Math.min(2400, Math.max(220, paceMs * 0.45)) : Math.min(8200, Math.max(320, paceMs * 1.05));
     const rawNonHumanCap = Math.min(26000, Math.max(420, effectiveMs * (effectiveMs < 90000 ? 0.034 : 0.055)));
-    let routineCapMs = isScramble
-        ? (useHuman ? scrCapMs : nonHumanScrCap)
-        : (useHuman
-            ? Math.round(rawHumanCap * (1 - taper * 0.85) + scrCapMs * (taper * 0.85))
-            : Math.round(rawNonHumanCap * (1 - taper * 0.70) + nonHumanScrCap * (taper * 0.70)));
+    let routineCapMs = isFlagOpp
+        ? 22
+        : (isScramble
+            ? (useHuman ? scrCapMs : nonHumanScrCap)
+            : (useHuman
+                ? Math.round(rawHumanCap * (1 - taper * 0.85) + scrCapMs * (taper * 0.85))
+                : Math.round(rawNonHumanCap * (1 - taper * 0.70) + nonHumanScrCap * (taper * 0.70))));
     if (clocks && myMs <= 28000 && incMs < 2000) {
         routineCapMs = Math.min(routineCapMs, Math.max(45, Math.round(myMs * 0.025)));
     }
@@ -602,6 +609,7 @@ function analyzeLocal(fen, depth) {
         side: sideToMove,
         hasClock: Boolean(clocks),
         isScramble,
+        isFlagOpp,
         scrambleMaxMs: scr.maxMs,
         myMs,
         oppMs,
@@ -653,7 +661,7 @@ function analyzeLocal(fen, depth) {
             if (m.hasMoveOverhead) cmds.push(`setoption name Move Overhead value ${settings.localMoveOverhead}`);
         }
     }
-    if (!isPz && isScramble && !state._scrForcedFast) {
+    if (!isPz && isFastSpam && !state._scrForcedFast) {
         state._scrForcedFast = true;
         if (m.hasMinThink && settings.localMinThinkTime > 0) cmds.push("setoption name Minimum Thinking Time value 0");
         if (m.hasSlowMover && settings.localSlowMover !== 10) cmds.push("setoption name Slow Mover value 10");
@@ -665,7 +673,7 @@ function analyzeLocal(fen, depth) {
         if (m.hasSkillLevel) cmds.push("setoption name Skill Level value 20");
     }
     let goFinalCmd = goDeepCmd;
-    if (!isPz && !isVarMode && settings.autoSkill && !useHuman && !isScramble) {
+    if (!isPz && !isVarMode && settings.autoSkill && !useHuman && !isFastSpam) {
         state._humanForcedFullStrength = true;
         if (!state.gradeSnapshots?.[fen] && (m.hasNNUE || m.hasSkillLevel)) {
             state.searchTrace.phase = "autoskill_eval";
@@ -715,7 +723,7 @@ function analyzeLocal(fen, depth) {
     const varCapMs = (useVarHuman && clocks)
         ? Math.round(Math.min(Math.max(260, paceMs * 0.95), Math.max(220, myMs * (myMs <= 25000 ? 0.04 : 0.10)), 6500))
         : routineCapMs;
-    const armMs = (!isPz && ((useVarHuman && clocks) || (!isVarMode && settings.humanMode && clocks) || isScramble))
+    const armMs = (!isPz && ((useVarHuman && clocks) || (!isVarMode && settings.humanMode && clocks) || isFastSpam))
         ? (isVarMode && !isScramble ? varCapMs : routineCapMs)
         : 0;
     const needFence = wasSearching || varChanged;
@@ -1431,7 +1439,7 @@ function handleLocalMessage(e) {
                     postToLocal("stop");
                 }
 
-                if (tr.isScramble && !tr.stopSent && dNum >= (tr.hardStopD || 3)) {
+                if ((tr.isScramble || tr.isFlagOpp) && !tr.stopSent && dNum >= (tr.hardStopD || 3)) {
                     tr.stopSent = true;
                     tr.isTank = false;
                     tr.tier = "quick";

@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.5.0 — 05-features.js
+// BEST Cheat for Chess.com & Lichess v19.5.1 — 05-features.js
 // Streamer Cosmetics, Studio Mods, Background Music & Game History Replay
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -129,6 +129,15 @@
             return Boolean(settings.streamerMode && settings.streamerHideOverlays) || isUiTargetHidden(kind);
         }
 
+        function sanitizeFakeAvatarUrl(raw) {
+            if (typeof raw !== "string") return "";
+            const s = raw.trim();
+            if (!s) return "";
+            if (/^https:\/\/[^\s"'<>]{4,512}$/i.test(s)) return s;
+            if (/^data:image\/(?:png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=]{16,350000}$/i.test(s)) return s;
+            return "";
+        }
+
         function applyStreamerMode() {
             const id = "sf-streamer-styles";
             const stylePref = settings.streamerStyle || "blur";
@@ -137,6 +146,7 @@
             const hasFakeCos = !isPz && Boolean(
                 String(settings.streamerFakeName || "").trim() ||
                 (settings.streamerFakeCountry && settings.streamerFakeCountry !== "off") ||
+                sanitizeFakeAvatarUrl(settings.streamerFakeAvatar) ||
                 (settings.fakeTitle && settings.fakeTitle !== "off") ||
                 (settings.fakeMembership && settings.fakeMembership !== "off")
             );
@@ -163,9 +173,9 @@
                 #board-layout-player-top [data-user-block-part="title"],
                 #board-layout-player-bottom [data-user-block-part="title"]:not(.sf-fake-title),
                 #board-layout-player-top .player-row-avatar,
-                #board-layout-player-bottom .player-row-avatar,
+                #board-layout-player-bottom .player-row-avatar:not([data-sf-unblur="1"]),
                 #board-layout-player-top .cc-avatar-component,
-                #board-layout-player-bottom .cc-avatar-component,
+                #board-layout-player-bottom .cc-avatar-component:not([data-sf-unblur="1"]),
                 .playerbox-top .player-identity-username,
                 .playerbox-bottom .player-identity-username:not([data-sf-unblur="1"]),
                 .playerbox-top .player-identity-name,
@@ -175,7 +185,7 @@
                 .playerbox-top .player-identity-flag,
                 .playerbox-bottom .player-identity-flag:not([data-sf-unblur="1"]):not(.sf-fake-flag),
                 .playerbox-top .player-identity-avatar,
-                .playerbox-bottom .player-identity-avatar,
+                .playerbox-bottom .player-identity-avatar:not([data-sf-unblur="1"]),
                 [data-test-element="user-tagline-username"]:not([data-sf-unblur="1"]),
                 .cc-user-username-component:not([data-sf-unblur="1"]),
                 .cc-user-rating-white,
@@ -196,10 +206,10 @@
                 .nav-user-popover,
                 .sidebar-user-profile,
                 a[data-user-activity-key="profile"]:not([data-sf-unblur="1"]),
-                a[data-user-activity-key="profile"] .cc-avatar-component,
+                a[data-user-activity-key="profile"] .cc-avatar-component:not([data-sf-unblur="1"]),
                 a[data-user-activity-key="profile"] .sidebar-link-text:not([data-sf-unblur="1"]),
                 .sidebar-link[href*="/member/"]:not([data-sf-unblur="1"]),
-                .sidebar-link[href*="/member/"] .cc-avatar-component,
+                .sidebar-link[href*="/member/"] .cc-avatar-component:not([data-sf-unblur="1"]),
                 .sidebar-link[href*="/member/"] .sidebar-link-text:not([data-sf-unblur="1"]),
                 .round__app .ruser-top name,
                 .round__app .ruser-bottom name:not([data-sf-unblur="1"]),
@@ -256,6 +266,21 @@
             }
         }
 
+        function restoreFakeAvatars() {
+            document.querySelectorAll("[data-sf-orig-src]").forEach(el => {
+                const origSrc = el.dataset.sfOrigSrc;
+                if (origSrc) el.setAttribute("src", origSrc);
+                else el.removeAttribute("src");
+                if (el.dataset.sfOrigSrcset) el.setAttribute("srcset", el.dataset.sfOrigSrcset);
+                else el.removeAttribute("srcset");
+                delete el.dataset.sfOrigSrc;
+                delete el.dataset.sfOrigSrcset;
+                delete el.dataset.sfUnblur;
+                const box = el.closest?.(".cc-avatar-component, .player-row-avatar, .player-identity-avatar");
+                if (box && box.dataset?.sfUnblur === "1") delete box.dataset.sfUnblur;
+            });
+        }
+
         function clearStreamerIdentity() {
             document.querySelectorAll("[data-sf-orig-text]").forEach(el => {
                 const orig = el.dataset.sfOrigText;
@@ -268,6 +293,7 @@
                 delete el.dataset.sfOrigText;
                 delete el.dataset.sfUnblur;
             });
+            restoreFakeAvatars();
             document.querySelectorAll(".sf-fake-flag").forEach(el => el.remove());
             document.querySelectorAll("[data-sf-flag-hidden]").forEach(el => {
                 delete el.dataset.sfFlagHidden;
@@ -289,10 +315,12 @@
             el.dataset.sfUnblur = "1";
         }
 
-        function applyStreamerIdentity(fakeName, fakeCountry) {
+        function applyStreamerIdentity(fakeName, fakeCountry, fakeAvatar = "") {
             const cg = isCgSite();
             const wantName = Boolean(fakeName);
             const wantFlag = Boolean(fakeCountry && fakeCountry !== "off");
+            const safeAvatar = sanitizeFakeAvatarUrl(fakeAvatar);
+            const wantAvatar = Boolean(safeAvatar);
 
             if (!wantName) {
                 document.querySelectorAll("[data-sf-orig-text]").forEach(el => {
@@ -310,6 +338,9 @@
                     delete el.dataset.sfFlagHidden;
                     el.style.removeProperty("display");
                 });
+            }
+            if (!wantAvatar) {
+                restoreFakeAvatars();
             }
 
             const mountFakeFlagAfter = (anchorEl, parentEl) => {
@@ -410,6 +441,34 @@
                     mountFakeFlagAfter(anchor, anchor?.parentElement || box);
                 });
             }
+            if (wantAvatar) {
+                const avatarImgs = document.querySelectorAll(
+                    '#board-layout-player-bottom .player-row-avatar img, ' +
+                    '#board-layout-player-bottom .player-avatar img, ' +
+                    '#board-layout-player-bottom .cc-avatar-component img, ' +
+                    '#board-layout-player-bottom img.cc-avatar-img, ' +
+                    '.player-bottom .player-avatar img, ' +
+                    '.player-bottom .cc-avatar-component img, ' +
+                    '.player-bottom img.cc-avatar-img, ' +
+                    '.playerbox-bottom .player-identity-avatar img, ' +
+                    'a[data-user-activity-key="profile"] .cc-avatar-component img, ' +
+                    'a[data-user-activity-key="profile"] img.cc-avatar-img, ' +
+                    '.sidebar-link[href*="/member/"] .cc-avatar-component img'
+                );
+                avatarImgs.forEach(img => {
+                    if (!img || img.classList?.contains?.("sf-fake-flag")) return;
+                    if (img.dataset.sfOrigSrc === undefined) {
+                        img.dataset.sfOrigSrc = img.getAttribute("src") || "";
+                        img.dataset.sfOrigSrcset = img.getAttribute("srcset") || "";
+                    }
+                    if (img.getAttribute("src") !== safeAvatar) img.setAttribute("src", safeAvatar);
+                    const wantSrcset = `${safeAvatar} 1x, ${safeAvatar} 2x`;
+                    if (img.getAttribute("srcset") !== wantSrcset) img.setAttribute("srcset", wantSrcset);
+                    img.dataset.sfUnblur = "1";
+                    const box = img.closest?.(".cc-avatar-component, .player-row-avatar, .player-identity-avatar");
+                    if (box) box.dataset.sfUnblur = "1";
+                });
+            }
         }
 
         function clearCosmetics() {
@@ -432,7 +491,8 @@
             const badge = isPz ? "off" : (settings.fakeMembership || "off");
             const fakeName = isPz ? "" : String(settings.streamerFakeName || "").trim();
             const fakeCountry = isPz ? "off" : String(settings.streamerFakeCountry || "off").trim();
-            const wantId = Boolean(fakeName || (fakeCountry && fakeCountry !== "off"));
+            const fakeAvatar = isPz ? "" : sanitizeFakeAvatarUrl(settings.streamerFakeAvatar);
+            const wantId = Boolean(fakeName || (fakeCountry && fakeCountry !== "off") || fakeAvatar);
 
             if (title === "off" && badge === "off" && !wantId) {
                 if (state._cosmeticsActive) {
@@ -442,7 +502,8 @@
                 state._lastCosmeticKey = "";
                 return;
             }
-            const cKey = `${title}|${badge}|${fakeName}|${fakeCountry}`;
+            const avSig = fakeAvatar ? `${fakeAvatar.length}:${fakeAvatar.slice(0, 24)}:${fakeAvatar.slice(-24)}` : "";
+            const cKey = `${title}|${badge}|${fakeName}|${fakeCountry}|${avSig}`;
             const now = performance.now();
             if (state._lastCosmeticKey === cKey && state._lastCosmeticsAt && (now - state._lastCosmeticsAt) < 600) return;
 
@@ -451,7 +512,7 @@
             state._cosmeticsActive = true;
 
             if (wantId) {
-                applyStreamerIdentity(fakeName, fakeCountry);
+                applyStreamerIdentity(fakeName, fakeCountry, fakeAvatar);
             } else {
                 clearStreamerIdentity();
             }
@@ -861,6 +922,7 @@
         Object.assign(exports, {
             STREAMER_COUNTRIES,
             AD_BLOCK_SELECTORS,
+            sanitizeFakeAvatarUrl,
             getFlagCdnUrl,
             loadFlagDataUri,
             isUiTargetHidden,

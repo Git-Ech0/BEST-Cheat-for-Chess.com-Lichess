@@ -3597,3 +3597,231 @@ test("Fairy variant pages restrict models to Fairy-Stockfish (ST only when non-i
     }
   }
 });
+
+test("Force Opening avoids off-line losing blunders, Player Book exact moves win, Blunder Guard pauses on blunders, Auto-Move Keybind & Puzzle Mouse Sim work cleanly", () => {
+  // 1) Force Opening safety: Alien Gambit enabled by default must NOT force hanging Nxf7 on off-book 5...e6 or 1...c6/Kxf7
+  {
+    const sb = createTestSandbox({ pathname: "/game7171" });
+    const { settings } = sb.reg.require("core/state.js");
+    const { OpeningRepertoire, OPENING_CATALOG } = sb.reg.require("chess/openings-repertoire.js");
+    const { PlayerOpeningBook } = sb.reg.require("chess/player-openings.js");
+    const { OpeningBook } = sb.reg.require("chess/openings-book.js");
+
+    const onlyAlien = {};
+    for (const op of OPENING_CATALOG) onlyAlien[op.id] = { w: op.id === "alien_gambit", b: op.id === "alien_gambit" };
+    settings.openingBook = true;
+    settings.forceOpening = true;
+    settings.openingToggles = onlyAlien;
+    settings.customOpeningChains = [];
+
+    // White played 5. Ng5, Black deviated with 5...e6 (instead of 5...h6). Nxf7 is now a pure hanging knight blunder.
+    const deviatedAlienFen = "rnbqkb1r/pp3ppp/2p1pn2/6N1/3P4/8/PPP2PPP/R1BQKB1R w KQkq - 0 6";
+    const pick = OpeningRepertoire.pickMove(deviatedAlienFen);
+    assert.notEqual(pick?.uci, "g5f7", "Force Opening must never force hanging Nxf7 onto defended f7");
+
+    // Player Opening Book exact-position move takes priority over catalog openings at the same EPD
+    const startFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    const startKey = OpeningBook.epdKey(startFen);
+    for (const op of OPENING_CATALOG) onlyAlien[op.id] = { w: true, b: true };
+    settings.forceOpening = false;
+    settings.playerBookEnabled = true;
+    settings.openingPlayerStats = { user: "TestUser", site: "chesscom", totalW: 5, totalB: 5, scannedGames: 10, byId: {} };
+    PlayerOpeningBook.movesByOp = {};
+    PlayerOpeningBook.moves = { [startKey]: [["b1c3", "Nc3", 10]] };
+    const pPick = OpeningRepertoire.pickMove(startFen);
+    assert.equal(pPick?.uci, "b1c3", "Player Opening Book exact-position move must override generic catalog openings");
+  }
+
+  // 2) Blunder Guard & Auto-Move Keybind
+  {
+    const sb = createTestSandbox({ pathname: "/game7272" });
+    const { state, settings } = sb.reg.require("core/state.js");
+    const { checkBlunderGuard, triggerBlunderGuardPause } = sb.reg.require("automation/move-executor.js");
+    const { isScriptShortcutKey } = sb.reg.require("main/input-capture.js");
+
+    settings.blunderGuard = true;
+    settings.autoMove = true;
+    const fen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3";
+    state.lastSentFEN = fen;
+    state.localMultiPV = {
+      1: { move: "f1b5", type: "cp", whiteVal: 40, rawVal: 40 },
+      2: { move: "f3e5", type: "cp", whiteVal: -260, rawVal: -260 }
+    };
+
+    assert.equal(checkBlunderGuard("f1b5", fen).triggered, false, "#1 best move must pass Blunder Guard");
+    const bgRes = checkBlunderGuard("f3e5", fen);
+    assert.equal(bgRes.triggered, true, "Blunder Guard must catch >=15% win chance drop");
+
+    // Material-hanging SEE fallback (e.g. Qh5xf7 or Nxe5 when MultiPV is absent)
+    state.localMultiPV = {};
+    const hangQueenFen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+    state.lastSentFEN = hangQueenFen;
+    assert.equal(checkBlunderGuard("d1f3", hangQueenFen).triggered, false);
+    const qHangFen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5Q2/PPPP1PPP/RNBQKBNR w KQkq - 0 3";
+    state.lastSentFEN = qHangFen;
+    assert.equal(checkBlunderGuard("f3f7", qHangFen).triggered, true, "Blunder Guard SEE check must catch hanging Queen on f7");
+
+    // triggerBlunderGuardPause cleanly disables Auto-Move
+    triggerBlunderGuardPause("f3f7", "Hangs material");
+    assert.equal(settings.autoMove, false);
+
+    // Auto-Move Keybind matches on standard game, ignored on puzzle & variant pages
+    settings.autoMoveKeybind = "Shift+A";
+    const keyEv = { key: "A", code: "KeyA", shiftKey: true, ctrlKey: false, altKey: false, metaKey: false };
+    assert.equal(isScriptShortcutKey(keyEv), "autoMove");
+  }
+
+  // 3) Puzzle Mouse Simulation
+  {
+    const sb = createTestSandbox({ hostname: "lichess.org", pathname: "/training" });
+    const { state, settings } = sb.reg.require("core/state.js");
+    const cfg = sb.reg.require("core/config.js");
+    const { SimCursor } = sb.reg.require("visuals/sim-cursor.js");
+
+    assert.equal(cfg.isPuzzlePage(), true);
+    settings.pzAutoMove = true;
+    settings.pzSimulateMouse = false;
+    assert.equal(cfg.isSimMouseOn(), false);
+
+    settings.pzSimulateMouse = true;
+    assert.equal(cfg.isSimMouseOn(), true);
+    SimCursor.ensureLayer();
+    SimCursor.move(320, 440, false);
+    assert.equal(state.ui.simCursor.style.display, "block", "SimCursor must render on puzzle page when pzSimulateMouse is enabled");
+
+    settings.pzAutoMove = false;
+    assert.equal(cfg.isSimMouseOn(), false);
+  }
+
+  // 4) Flag Opponent Mode, Suggested Premove Arrow, Fake Profile Picture & Saved Config Presets
+  {
+    const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/game/live/7373" });
+    const { state, settings } = sb.reg.require("core/state.js");
+    const { isFlagOppActive } = sb.reg.require("analysis/dispatch.js");
+    const { analyzeLocal } = sb.reg.require("analysis/local-analyze.js");
+    const { computeHumanTiming } = sb.reg.require("analysis/human-gradient.js");
+    const { Visuals } = sb.reg.require("visuals/visual-manager.js");
+    const { sanitizeFakeAvatarUrl, applyCosmetics } = sb.reg.require("features/cosmetics-streamer.js");
+    const { createUI } = sb.reg.require("ui/create-ui.js");
+
+    // Flag Opponent Mode
+    settings.flagOppMode = true;
+    settings.flagOppThresholdSec = 3;
+    settings.flagOppMinDelay = 0.0;
+    settings.flagOppMaxDelay = 0.1;
+    assert.equal(isFlagOppActive({ wMs: 12000, bMs: 2500 }, "w"), true, "must trigger when opp <= 3s and we lead by >1s");
+    assert.equal(isFlagOppActive({ wMs: 2800, bMs: 2500 }, "w"), false, "must not trigger when our clock is almost as low");
+
+    const wEl = sb.makeEl("DIV"); wEl.textContent = "0:15";
+    const bEl = sb.makeEl("DIV"); bEl.textContent = "0:02.4";
+    const boardEl = sb.makeEl("WC-CHESS-BOARD");
+    boardEl.querySelector = () => null;
+    boardEl.querySelectorAll = () => [];
+    const origQS = sb.document.querySelector.bind(sb.document);
+    const origQSA = sb.document.querySelectorAll.bind(sb.document);
+    sb.document.querySelector = (sel) => {
+      if (String(sel).includes("clock-white")) return wEl;
+      if (String(sel).includes("clock-black")) return bEl;
+      if (String(sel).includes("chess-board")) return boardEl;
+      return origQS(sel);
+    };
+    try {
+      const fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+      state.localEngine = { postMessage: () => {} };
+      state.engineStatus = "ready";
+      analyzeLocal(fen, 18);
+      assert.equal(state.searchTrace.isFlagOpp, true);
+      assert.equal(state.searchTrace.expectedMultiPV, 1);
+
+      settings.humanMode = true;
+      state.analysisStartTime = 1000;
+      const feat = { isCapture: false, isRecapture: false, givesCheck: false, isFreeCapture: false, capVal: 0, isEndgamePawnPush: false, piece: "p" };
+      const ctx = { wasOurThreatSetup: false, oppCreatedThreat: false, moveSaliency: 0.4, expectationScore: 0.5, suddenReversal: false, forcedCheckTension: false };
+      const land = { sharpness: 0.2, entropy: 0.5, gap12: 10, extRatio: 1.0, cliffType: "NORMAL" };
+      const flMs = computeHumanTiming("d2d4", { type: "cp", rawVal: 30, cpMover: 30 }, feat, {}, land, {}, {}, ctx, { fen, ply: 2, side: "w", legalCount: 25, paceMs: 2500, hasClock: true, matPhase: 0, openingFactor: 0.5, isScramble: false, isFlagOpp: true, oppMs: 2400 }, 15000, 0, 0);
+      assert.ok(flMs <= 100, `Flag Opponent delay must stay <= 100ms, got ${flMs}ms`);
+      assert.match(state.lastTelemetryTag, /^FLAG-OPP\*?$/);
+
+      // Suggested Premove Arrow
+      settings.showPremoveSuggestion = true;
+      state.board = boardEl;
+      Visuals.showPremoveHint("g1f3");
+      assert.ok(boardEl.children.some((c) => c.getAttribute("class") === "board-pm-hint"), "Suggested Premove Arrow must render .board-pm-hint");
+    } finally {
+      sb.document.querySelector = origQS;
+      sb.document.querySelectorAll = origQSA;
+    }
+
+    // Fake Profile Picture sanitization & DOM replacement + restore
+    assert.equal(sanitizeFakeAvatarUrl("https://example.com/a.gif"), "https://example.com/a.gif");
+    assert.equal(sanitizeFakeAvatarUrl("javascript:alert(1)"), "");
+    assert.equal(sanitizeFakeAvatarUrl("http://insecure.example/a.png"), "");
+
+    const avImg = sb.makeEl("IMG");
+    avImg.setAttribute("src", "https://www.chess.com/bundles/web/images/noavatar_l.gif");
+    avImg.setAttribute("srcset", "https://www.chess.com/bundles/web/images/noavatar_l.gif 1x");
+    const origQSA2 = sb.document.querySelectorAll.bind(sb.document);
+    sb.document.querySelectorAll = (sel) => {
+      const s = String(sel);
+      if (s.includes("noavatar") || s.includes("cc-avatar-img") || (s.includes("data-sf-orig-src") && avImg.dataset.sfOrigSrc !== undefined)) return [avImg];
+      return origQSA2(sel);
+    };
+    try {
+      settings.streamerFakeAvatar = "https://cdn.example.com/custom.png";
+      state._lastCosmeticKey = "";
+      applyCosmetics();
+      assert.equal(avImg.getAttribute("src"), "https://cdn.example.com/custom.png");
+      assert.equal(avImg.dataset.sfUnblur, "1");
+
+      settings.streamerFakeAvatar = "";
+      state._lastCosmeticKey = "";
+      applyCosmetics();
+      assert.equal(avImg.getAttribute("src"), "https://www.chess.com/bundles/web/images/noavatar_l.gif");
+    } finally {
+      sb.document.querySelectorAll = origQSA2;
+    }
+
+    // UI & Saved Config Presets round-trip
+    createUI();
+    assert.ok(state.shadow.getElementById("chkFlagOppMode"));
+    assert.ok(state.shadow.getElementById("chkPremoveSuggestion"));
+    assert.ok(state.shadow.getElementById("inpStreamerAvatar"));
+    const inpPName = state.shadow.getElementById("inpConfigPresetName");
+    const btnPSave = state.shadow.getElementById("btnConfigPresetSave");
+    const selPreset = state.shadow.getElementById("selConfigPreset");
+    const btnPLoad = state.shadow.getElementById("btnConfigPresetLoad");
+    const btnPDel = state.shadow.getElementById("btnConfigPresetDel");
+    assert.ok(inpPName && btnPSave && selPreset && btnPLoad && btnPDel);
+
+    settings.depth = 12;
+    inpPName.value = "Bullet 1000";
+    btnPSave.onclick();
+    settings.depth = 22;
+    selPreset.value = "Bullet 1000";
+    btnPLoad.onclick();
+    assert.equal(settings.depth, 12, "Loading saved preset must restore saved depth");
+    btnPDel.onclick();
+    assert.equal(btnPLoad.disabled, true, "Deleting last preset must disable Load button");
+
+    // Cross-system compatibility: Suggested Premove Arrow hides on variant/puzzle pages, and cloud/executor honor isFlagOpp
+    const { updateUI } = sb.reg.require("ui/update-ui.js");
+    sb.ctx.location.pathname = "/variants/crazyhouse/game/123";
+    updateUI();
+    assert.equal(state.ui.rowPremoveSuggestion.style.display, "none", "Suggested Premove Arrow row must hide on variant pages in old UI");
+    sb.ctx.location.pathname = "/game/live/7373";
+    const cloudMod = sb.reg.require("analysis/cloud-apis.js");
+    settings.flagOppMode = true;
+    sb.document.querySelector = (sel) => {
+      if (String(sel).includes("clock-white")) return wEl;
+      if (String(sel).includes("clock-black")) return bEl;
+      return origQS(sel);
+    };
+    try {
+      const cCtx = cloudMod.prepareCloudHumanContext("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2", 18, 18);
+      assert.equal(cCtx.wantMultiPV, 1);
+      assert.equal(state.searchTrace.isFlagOpp, true);
+    } finally {
+      sb.document.querySelector = origQS;
+    }
+  }
+});

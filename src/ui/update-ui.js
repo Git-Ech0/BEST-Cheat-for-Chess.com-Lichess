@@ -102,6 +102,8 @@ function syncAllUI() {
     setVal("selStreamerMouse", settings.streamerMousePreset || "custom");
     setVal("inpStreamerName", settings.streamerFakeName || "");
     setVal("selStreamerCountry", settings.streamerFakeCountry || "off");
+    setVal("inpStreamerAvatar", settings.streamerFakeAvatar || "");
+    if (g("btnStreamerAvatarClear")) g("btnStreamerAvatarClear").style.display = settings.streamerFakeAvatar ? "inline-flex" : "none";
     setChk("chkStreamerOverlays", settings.streamerHideOverlays);
     setChk("chkHideMainUi", !state.uiVisible);
     const isFolded = (k) => Boolean(settings.collapsedSubpanels?.[k]);
@@ -117,6 +119,7 @@ function syncAllUI() {
     if (g("rowHumanPreset")) g("rowHumanPreset").style.display = (settings.humanMode && !isFolded("human")) ? "flex" : "none";
     if (g("rowHumanTimeScale")) g("rowHumanTimeScale").style.display = (settings.humanMode && !isFolded("human")) ? "flex" : "none";
     if (g("rowScrambleOpts")) g("rowScrambleOpts").style.display = (settings.scrambleMode && !isFolded("scramble")) ? "flex" : "none";
+    if (g("rowFlagOppOpts")) g("rowFlagOppOpts").style.display = (settings.flagOppMode && !isFolded("flagOpp")) ? "flex" : "none";
     if (g("rowFocusCustom")) g("rowFocusCustom").style.display = (settings.engineFocus === "custom" && !isFolded("focus")) ? "flex" : "none";
     if (g("rowVarHumanOpts")) g("rowVarHumanOpts").style.display = (settings.varHumanMode && !isFolded("varHuman")) ? "flex" : "none";
     if (g("rowVarScrambleOpts")) g("rowVarScrambleOpts").style.display = (settings.varScrambleMode && !isFolded("varScramble")) ? "flex" : "none";
@@ -159,6 +162,7 @@ function syncAllUI() {
     setVal("inpGhostOpacity", settings.ghostBoardOpacity ?? 0.65);
     if (g("lblGhostOpacity")) g("lblGhostOpacity").textContent = Math.round((settings.ghostBoardOpacity ?? 0.65) * 100) + "%";
     setChk("chkMove",          settings.autoMove);
+    setChk("chkBlunderGuard",  settings.blunderGuard);
     if (g("rowAutoMoveOpts")) g("rowAutoMoveOpts").style.display = (settings.autoMove && !isFolded("autoMove")) ? "flex" : "none";
     setChk("chkSimulateMouse", settings.simulateMouse);
     if (g("rowSimulateMouse")) g("rowSimulateMouse").style.display = settings.autoMove ? "flex" : "none";
@@ -197,6 +201,11 @@ function syncAllUI() {
     setVal("inpScrambleSec", settings.scrambleThresholdSec ?? 13);
     setVal("inpScrambleMin", settings.scrambleMinDelay ?? 0.2);
     setVal("inpScrambleMax", settings.scrambleMaxDelay ?? 0.7);
+    setChk("chkFlagOppMode", settings.flagOppMode);
+    setVal("inpFlagOppSec", settings.flagOppThresholdSec ?? 3);
+    setVal("inpFlagOppMin", settings.flagOppMinDelay ?? 0.0);
+    setVal("inpFlagOppMax", settings.flagOppMaxDelay ?? 0.1);
+    setChk("chkPremoveSuggestion", settings.showPremoveSuggestion);
     setChk("chkEvalBar",   settings.showEvalBar);
     setChk("chkMoveExplainer", settings.showMoveExplainer);
     setChk("chkSaveHistory", settings.saveGameHistory);
@@ -284,6 +293,8 @@ function syncAllUI() {
     if (g("rowVarMoveKeybind")) g("rowVarMoveKeybind").style.display = settings.varAutoMove ? "none" : "flex";
     if (g("btnVarMoveKeybind")) g("btnVarMoveKeybind").textContent = (!settings.varMoveKeybind || settings.varMoveKeybind === "None") ? t("none") : settings.varMoveKeybind;
     setChk("chkPzMove",    settings.pzAutoMove);
+    setChk("chkPzSimulateMouse", settings.pzSimulateMouse);
+    if (g("rowPzSimulateMouse")) g("rowPzSimulateMouse").style.display = settings.pzAutoMove ? "flex" : "none";
     setChk("chkPzBarelyBeat", settings.pzBarelyBeat);
     setChk("chkPzStopRating", settings.pzStopRatingEnabled);
     setVal("inpPzStopRating", settings.pzStopRating ?? 3999);
@@ -368,6 +379,8 @@ function syncAllUI() {
     // Keybind button labels
     const btnMK = g("btnMoveKeybind");
     if (btnMK) btnMK.textContent = (!settings.moveKeybind || settings.moveKeybind === "None") ? t("none") : settings.moveKeybind;
+    const btnAMK = g("btnAutoMoveKeybind");
+    if (btnAMK) btnAMK.textContent = (!settings.autoMoveKeybind || settings.autoMoveKeybind === "None") ? t("none") : settings.autoMoveKeybind;
     const btnUK = g("btnUiKeybind");
     if (btnUK) btnUK.textContent = (!settings.uiKeybind || settings.uiKeybind === "None") ? t("none") : settings.uiKeybind;
 
@@ -430,10 +443,12 @@ function updateUI() {
     setDisp(state.ui.rowMultiBest, (isPz || isFairyVar) ? "none" : "flex");
     setDisp(state.ui.rowMultiBestCount, (!isPz && !isFairyVar && settings.showMultiBest) ? "flex" : "none");
     setDisp(state.ui.rowMultiBestMode, (!isPz && !isFairyVar && settings.showMultiBest) ? "flex" : "none");
+    setDisp(state.ui.rowPremoveSuggestion, (isPz || isFairyVar) ? "none" : "flex");
     setDisp(state.ui.rowFakeTitle, isPz ? "none" : "flex");
     setDisp(state.ui.rowFakeBadge, isPz ? "none" : "flex");
     setDisp(state.ui.rowFakeName, isPz ? "none" : "flex");
     setDisp(state.ui.rowFakeCountry, isPz ? "none" : "flex");
+    setDisp(state.ui.rowFakeAvatar, isPz ? "none" : "flex");
     const isMaiaLocal = (settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx");
     if (!isPz && !isFairyVar) {
         const humanActive = isHumanModeActive();
@@ -493,6 +508,8 @@ function updateUI() {
         }
         syncFoldBtn("scramble", Boolean(settings.scrambleMode));
         setDisp(state.ui.rowScrambleOpts, (settings.scrambleMode && !isFolded("scramble")) ? "flex" : "none");
+        syncFoldBtn("flagOpp", Boolean(settings.flagOppMode));
+        setDisp(state.ui.rowFlagOppOpts, (settings.flagOppMode && !isFolded("flagOpp")) ? "flex" : "none");
         setDisp(state.ui.rowDelayWindow, (isFairyVar || !settings.humanMode) ? "flex" : "none");
         if (state.ui.rowFocus) {
             const titleEl = state.shadow?.getElementById("lblFocusTitle");
@@ -649,6 +666,7 @@ function updateUI() {
         setDis(state.ui.inpPzQueueMin, hQueuePz);
         setDis(state.ui.inpPzQueueMax, hQueuePz);
         setDisp(state.ui.lblPzQueueHumanStatus, (mpPz && settings.autoQueue && hQueuePz) ? "block" : "none");
+        setDisp(state.ui.rowPzSimulateMouse, settings.pzAutoMove ? "flex" : "none");
         setDisp(state.ui.rowPzMoveKeybind, settings.pzAutoMove ? "none" : "flex");
         syncFoldBtn("streamer", Boolean(settings.streamerMode));
         setDisp(state.ui.rowStreamerOpts, (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none");

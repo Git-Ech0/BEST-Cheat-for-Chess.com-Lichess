@@ -20,7 +20,7 @@ const { EvalBar } = require("../visuals/eval-bar.js");
 const { recoverLocalEngineCrash } = require("../engines/engine-core.js");
 const { destroyGraderEngine, isLichessLobby, pumpGraderQueue, enqueueGraderFen, syncGradingToViewedState } = require("../engines/grader.js");
 const { loadLocalEngine } = require("../engines/loader.js");
-const { analyze, getScrambleConfig, formatMoveResult, formatLiveResult, isUserTurn, triggerAutoMove } = require("../analysis/dispatch.js");
+const { analyze, getScrambleConfig, isFlagOppActive, formatMoveResult, formatLiveResult, isUserTurn, triggerAutoMove } = require("../analysis/dispatch.js");
 const { escapeHtml } = require("../i18n/index.js");
 const { getLichessPuzzleSolutionObj } = require("../puzzles/solution-reader.js");
 const { readPuzzleBattleMetrics } = require("../puzzles/puzzle-pace.js");
@@ -50,6 +50,7 @@ function mainLoop() {
             }
             Visuals.removeByType('bestmove');
             Visuals.removeByType('analysis');
+            Visuals.clearPremoveHint();
             PV.clear();
             GhostBoard.clear();
             PromoVisual.clear();
@@ -135,7 +136,7 @@ function mainLoop() {
     if (isPz) {
         if (GradeVisual.items.length || GradeVisual.interval || GradeVisual._els?.length) GradeVisual.clear();
         if (MultiBest.cands.length || MultiBest.interval) MultiBest.clear();
-        if (SimCursor.active || SimCursor.dragging || SimCursor._attempt || (state.ui?.simCursor && state.ui.simCursor.style.display !== "none")) SimCursor.hide();
+        if (!isSimMouseOn() && (SimCursor.active || SimCursor.dragging || SimCursor._attempt || (state.ui?.simCursor && state.ui.simCursor.style.display !== "none"))) SimCursor.hide();
         if (state.graderEngine || state.graderSearching) destroyGraderEngine();
     } else if (isSilentOn()) {
         if (GradeVisual.items.length || GradeVisual.interval || GradeVisual._els?.length) GradeVisual.clear();
@@ -171,6 +172,7 @@ function mainLoop() {
         state._maybeSelectedSq = null;
         state._attemptedStartPosMove = false;
         state._startPosPlayAt = 0;
+        state._playMoveInFlight = 0;
         state._lastPlayMoveAt = 0;
         state._premoveGraceUntil = 0;
         state._wsMovePending = null;
@@ -197,6 +199,7 @@ function mainLoop() {
         }
         Visuals.removeByType('bestmove');
         Visuals.removeByType('analysis');
+        Visuals.clearPremoveHint();
         PV.clear();
         DefenseVisual.clear();
         GhostBoard.clear();
@@ -501,8 +504,11 @@ function mainLoop() {
                     if (isAutoRunOn() && isTurn && !waitingForSetup && nowMs >= (state._pzMoveLockUntil || 0) && nowMs >= (state._pzSettleUntil || 0) && clean !== state.lastSanitizedBoardFEN) {
                         analyze(getActiveDepth());
                     }
+                    if (state._playMoveInFlight && (nowMs - state._playMoveInFlight) > 2500) {
+                        state._playMoveInFlight = 0;
+                    }
                     if (
-                        isAutoMoveOn() && isTurn && !waitingForSetup && !state.isThinking &&
+                        isAutoMoveOn() && isTurn && !waitingForSetup && !state.isThinking && !state._playMoveInFlight &&
                         state.currentBestMove && state.lastSentFEN &&
                         clean.split(" ")[0] === state.lastSentFEN.split(" ")[0] &&
                         nowMs >= (state._pzMoveLockUntil || 0) && nowMs >= (state._pzSettleUntil || 0) &&
@@ -1059,8 +1065,13 @@ function mainLoop() {
                 if (isTurn && state._premovePending) {
                     clearPendingPremove();
                 }
+                if (isTurn || state.isBrowsingHistory || !isLiveGameActive() || !settings.showPremoveSuggestion || isFairyVarNow) {
+                    Visuals.clearPremoveHint();
+                }
+                const wantPmAuto = Boolean(isAutoMoveOn() && settings.autoPremove);
+                const wantPmSuggest = Boolean(settings.showPremoveSuggestion && !isSilentOn() && !isOverlayHidden("arrows"));
                 if (
-                    !isFairyVarNow && !document.hidden && !isTurn && !state.isBrowsingHistory && isLiveGameActive() && isAutoMoveOn() && settings.autoPremove &&
+                    !isFairyVarNow && !document.hidden && !isTurn && !state.isBrowsingHistory && isLiveGameActive() && (wantPmAuto || wantPmSuggest) &&
                     !isStartPosFen(clean) && !state._premovePlaced && !state._premovePending && !state._premoveState &&
                     state._pmAttemptedOppFen !== clean && !hasActivePremove(getActiveBoardEl()) &&
                     (state._precomputeScheduledFen !== clean || (state._pmRetryAfter && nowMs >= state._pmRetryAfter))
@@ -1068,7 +1079,8 @@ function mainLoop() {
                     const pmClk = readRawClocks(game);
                     const pmSide = (clean.split(" ")[1] === "w") ? "b" : "w";
                     const pmMyMsNow = pmClk ? (pmSide === "w" ? pmClk.wMs : pmClk.bMs) : 60000;
-                    if (!settings.premoveScrambleOnly || (settings.scrambleMode && pmClk && pmMyMsNow <= getScrambleConfig().threshMs)) {
+                    const scrOrFlag = Boolean((settings.scrambleMode && pmClk && pmMyMsNow <= getScrambleConfig().threshMs) || isFlagOppActive(pmClk, pmSide));
+                    if (wantPmSuggest || !settings.premoveScrambleOnly || scrOrFlag) {
                         state._pmRetryAfter = 0;
                         scheduleOppTurnPrecompute(clean);
                     }

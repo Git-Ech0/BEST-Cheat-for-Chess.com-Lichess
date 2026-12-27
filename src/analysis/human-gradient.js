@@ -6,6 +6,7 @@ const { ChessMini } = require("../chess/chess-mini.js");
 const { seeCapture } = require("../engines/grader.js");
 const estimateCursorTrajectoryMs = (...args) => require("./dispatch.js").estimateCursorTrajectoryMs(...args);
 const getScrambleConfig = (...args) => require("./dispatch.js").getScrambleConfig(...args);
+const getFlagOppConfig = (...args) => require("./dispatch.js").getFlagOppConfig(...args);
 
 function isCheckmateMove(fen, uci) {
     if (!fen || !uci || uci.length < 4) return false;
@@ -1076,8 +1077,21 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
         return ms;
     };
 
-    const traj = shouldLeadSimMouse() ? estimateCursorTrajectoryMs(chosenMove, isScramble) : null;
+    const flCfg = getFlagOppConfig();
+    const isFlagOpp = Boolean(
+        settings.flagOppMode &&
+        (tr?.isFlagOpp || (tr?.hasClock && typeof tr?.oppMs === "number" && tr.oppMs <= flCfg.threshMs && myMs > tr.oppMs + 1000))
+    );
+    const traj = shouldLeadSimMouse() ? estimateCursorTrajectoryMs(chosenMove, isScramble || isFlagOpp) : null;
     state._lastPlannedTrajMs = traj ? traj.totalMs : 0;
+
+    if (isFlagOpp) {
+        state._lastPlannedTrajMs = 0;
+        const overhead = Math.max(25, Math.min(80, settings.localMoveOverhead || 60));
+        const safeCap = Math.max(0, Math.min(myMs * 0.10, myMs - overhead - 80));
+        const rawFl = flCfg.maxMs <= 0 ? 0 : Math.round(flCfg.minMs + Math.random() * Math.max(0, flCfg.maxMs - flCfg.minMs));
+        return recordAndReturn(Math.round(Math.min(safeCap, rawFl)), "FLAG-OPP");
+    }
 
     if (isScramble) {
         const isFullSendScr = settings.scramblePremoveMode === "fullsend";
