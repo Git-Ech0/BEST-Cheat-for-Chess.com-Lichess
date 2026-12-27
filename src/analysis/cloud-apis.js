@@ -316,11 +316,12 @@ function finalizeCloudHumanMove(fallbackObj, sentFEN, depth, duration) {
         if (srCur.skipMoveMod) {
             picked = pv1 || null;
         } else if (settings.autoSkill) {
-            const evForYou = getEvalForYouFromPV(pv1, sentFEN);
+            const snapEv = getLatestEvalForYou(sentFEN, { requireCurrent: true });
+            const evForYou = snapEv !== null ? snapEv : getEvalForYouFromPV(pv1, sentFEN);
             const autoElo = smoothAutoSkillElo(computeAutoSkillElo(evForYou), "sf");
             state._activeAutoSkillElo = autoElo;
             state._activeAutoSkillEval = evForYou;
-            picked = pickAutoSkillMove(chosenMove, mpv, sentFEN, autoElo);
+            picked = pickAutoSkillMove(chosenMove, mpv, sentFEN, autoElo, evForYou);
         } else if (srCur.level > 50 && Object.keys(mpv).length > 1) {
             picked = pickAutoSkillMove(chosenMove, mpv, sentFEN, Math.max(600, 1800 - srCur.eloDrop * 2));
         } else if ((settings.engineFocus && settings.engineFocus !== "balanced") || settings.playInsufficientDraw) {
@@ -976,6 +977,11 @@ function handleCloudResponse(response, sentFEN, depth, isRetry, wantMultiPV = 1,
 
         if (!isHumanModeActive() && wantMultiPV <= 1) {
             state.isThinking = false;
+            if (!isPuzzlePage() && settings.autoSkill && state.localMultiPV?.[1]) {
+                const evForYou = getEvalForYouFromPV(state.localMultiPV[1], sentFEN);
+                state._activeAutoSkillEval = evForYou;
+                state._activeAutoSkillElo = smoothAutoSkillElo(computeAutoSkillElo(evForYou), "sf");
+            }
             state.lastCandidates = buildCandidatesFromMultiPV(state.localMultiPV, sentFEN);
             const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
             processBestMove(result.move || result.bestmove, result.eval, result.mate, result.continuationArr, result.winChance, duration, depth, true);
@@ -990,7 +996,7 @@ function handleCloudResponse(response, sentFEN, depth, isRetry, wantMultiPV = 1,
         };
 
         const myMsPost = ctx?.clocks ? (sideToMove === "w" ? ctx.clocks.wMs : ctx.clocks.bMs) : 60000;
-        if (Object.keys(state.localMultiPV).length < 2 && wantMultiPV > 1 && !settings.searchMoves.trim() && myMsPost > 45000) {
+        if (Object.keys(state.localMultiPV).length < 2 && wantMultiPV > 1 && !settings.searchMoves.trim() && myMsPost > 12000) {
             const game = getActiveGame();
             const legalUci = typeof game?.getLegalMoves === "function"
                 ? [...new Set(game.getLegalMoves().map(m => m.from + m.to + (m.promotion || "")))]
@@ -999,7 +1005,7 @@ function handleCloudResponse(response, sentFEN, depth, isRetry, wantMultiPV = 1,
                 if (isAborted() || sentFEN !== state.lastSentFEN || (!isPuzzlePage() && settings.engineMode === "local")) return;
                 const taken = new Set(Object.values(state.localMultiPV).map(p => p.move));
                 const remaining = legalUci.filter(u => !taken.has(u));
-                if (!remaining.length || rankIdx > Math.min(2, wantMultiPV)) { finishPost(); return; }
+                if (!remaining.length || rankIdx > Math.min(3, wantMultiPV)) { finishPost(); return; }
                 const altPayload = {
                     fen: sentFEN,
                     depth: Math.min(depth, 10),

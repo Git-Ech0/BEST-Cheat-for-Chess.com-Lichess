@@ -639,12 +639,11 @@ function computeAutoSkillElo(evalForYou = 0) {
     // A collapsed range is a fixed setting, not a division-by-zero case.
     if (minE === maxE) return minE;
 
-    // Deadband normal opening/noise swings (|ev| <= 0.4) at avgE and use a gentler ±9 span
-    // so small tactical fluctuations never whipsaw playing strength.
+    // Deadband normal opening/noise swings (|ev| <= 0.4) at avgE and curve across ±7 pawns.
     const rawEv = Number.isFinite(evalForYou) ? evalForYou : 0;
     const absEv = Math.abs(rawEv);
-    const ev = absEv <= 0.4 ? 0 : Math.max(-9, Math.min(9, Math.sign(rawEv) * (absEv - 0.4)));
-    const u = Math.max(0, Math.min(1, (-ev + 9) / 18));
+    const ev = absEv <= 0.4 ? 0 : Math.max(-7, Math.min(7, Math.sign(rawEv) * (absEv - 0.4)));
+    const u = Math.max(0, Math.min(1, (-ev + 7) / 14));
     const p = Math.max(0.01, Math.min(0.99, (avgE - minE) / (maxE - minE)));
     const k = Math.log(p) / Math.log(0.5);
     const s = 0.5 - 0.5 * Math.cos(Math.PI * u);
@@ -679,8 +678,8 @@ function smoothAutoSkillElo(rawElo, engineKey = "sf", opts = {}) {
     }
     let next = target;
     if (hasPrev) {
-        const gain = isMaia ? 0.35 : 0.30;
-        const maxStep = isMaia ? 85 : 80;
+        const gain = isMaia ? 0.45 : 0.35;
+        const maxStep = isMaia ? 110 : 80;
         const delta = Math.max(-maxStep, Math.min(maxStep, (target - prev) * gain));
         next = Math.round(Math.min(maxE, Math.max(minE, prev + delta)));
     }
@@ -1019,7 +1018,7 @@ function eloToHumanPreset(elo) {
     return anchors[4];
 }
 
-function pickAutoSkillMove(bestMove, mpv, fen, targetElo) {
+function pickAutoSkillMove(bestMove, mpv, fen, targetElo, evalForYou = null) {
     const pv1 = mpv?.[1];
     if (!pv1 || !pv1.move) return { move: bestMove };
     const sr = getSkillReductionProfile();
@@ -1031,16 +1030,26 @@ function pickAutoSkillMove(bestMove, mpv, fen, targetElo) {
     const p = applySkillReductionToPreset(eloToHumanPreset(Math.max(600, effElo)), sr);
     const side = (fen?.split(" ")[1] || "w");
     const b64 = fenToBoard64(fen);
+    const evNow = Number.isFinite(evalForYou) ? evalForYou : getEvalForYouFromPV(pv1, fen);
+    const isEvenSoftening = Boolean(settings.autoSkill && evNow >= 1.2 && effElo < 2200);
+    const evenBudgetBonus = isEvenSoftening
+        ? Math.round(Math.min(220, Math.max(0, evNow - 1.0) * 52 * Math.max(0, (2200 - effElo) / 1400)))
+        : 0;
+    const maxBudget = p.baseBudget + evenBudgetBonus;
+    const candFloor = isEvenSoftening ? Math.min(p.minEvenFloor, -95) : p.minEvenFloor;
     const cands = [1, 2, 3, 4, 5].map(i => mpv?.[i]).filter(x =>
-        x && x.move && (pv1.cpMover - x.cpMover) <= p.baseBudget && x.cpMover >= p.minEvenFloor
+        x && x.move && (pv1.cpMover - x.cpMover) <= maxBudget && x.cpMover >= candFloor
     );
     if (cands.length <= 1) return pv1;
 
     const temp = Math.max(4, p.temp);
+    const baseLossSlope = effElo >= 2200 ? 1.15 : (0.18 + 0.55 * Math.max(0, (effElo - 600) / 1600));
+    const lossSlope = isEvenSoftening ? Math.max(0.14, baseLossSlope * 0.72) : baseLossSlope;
+    const topPenalty = (isEvenSoftening && effElo < 1900) ? Math.min(18, Math.max(0, (evNow - 1.0) * 4.5)) : 0;
     const scored = cands.map((x, idx) => {
         const loss = Math.max(0, pv1.cpMover - x.cpMover);
         const feat = b64 ? analyzeMoveFeatures(x.move, b64, side, state.oppLastTo) : { score: 0 };
-        const u = (feat.score * 0.45) - loss * (targetElo >= 2200 ? 1.15 : 0.65) - (idx === 0 ? 0 : 4);
+        const u = (feat.score * 0.45) - loss * lossSlope - (idx === 0 ? topPenalty : 3);
         return { x, u };
     });
     const maxU = Math.max(...scored.map(s => s.u));
@@ -2012,12 +2021,16 @@ function computeHumanGradientDecision(bestMove, mpv, fen, clocks, opts = {}) {
     let preset = HUMAN_PRESETS[activePresetName] || HUMAN_PRESETS.master;
     const suspWeightMap = { beginner: 1.50, novice: 1.40, casual: 1.30, intermediate: 1.22, club: 1.15, expert: 0.95, master: 0.65, tal: 0.55, hikaru: 0.38, gm: 0.22, stealth: 0.10 };
     let suspWeight = suspWeightMap[activePresetName] ?? 0.65;
+    let autoEloForEv = null;
+    let autoEvalNow = 0;
     if (settings.autoSkill) {
         const evForYou = getEvalForYouFromPV(pv1, fen);
         const autoElo = smoothAutoSkillElo(computeAutoSkillElo(evForYou), "sf");
         state._activeAutoSkillElo = autoElo;
         state._activeAutoSkillEval = evForYou;
-        const dyn = eloToHumanPreset(Math.max(600, autoElo - sr.eloDrop));
+        autoEloForEv = Math.max(600, autoElo - sr.eloDrop);
+        autoEvalNow = evForYou;
+        const dyn = eloToHumanPreset(autoEloForEv);
         preset = dyn;
         activePresetName = dyn.name;
         suspWeight = dyn.suspWeight;
@@ -2227,8 +2240,14 @@ function computeHumanGradientDecision(bestMove, mpv, fen, clocks, opts = {}) {
 
             const pv1Repeats = pv1Feat.repCount >= 1 && cp >= -90;
             const repExtraBudget = pv1Repeats ? (pv1Feat.repCount >= 2 ? 95 : 55) : 0;
-            const effBudgetCp = Math.max(budgetCp, repExtraBudget);
-            const nonCritFloor = cp >= 140 ? (isHighTier ? Math.max(95, cp - effBudgetCp) : (isLowTier ? -140 : 40)) : (cp <= -100 ? cp - effBudgetCp : preset.minEvenFloor);
+            const isAutoEvenSoft = Boolean(settings.autoSkill && autoEloForEv !== null && autoEvalNow >= 1.5 && autoEloForEv < 2100 && activePresetName !== "stealth");
+            const autoEvenBudget = isAutoEvenSoft
+                ? Math.round(Math.min(220, Math.max(0, autoEvalNow - 1.0) * 48 * ((2100 - autoEloForEv) / 1500)))
+                : 0;
+            const effBudgetCp = Math.max(budgetCp + autoEvenBudget, repExtraBudget);
+            const nonCritFloor = cp >= 140
+                ? (isAutoEvenSoft ? Math.min(40, Math.max(-60, cp - effBudgetCp)) : (isHighTier ? Math.max(95, cp - effBudgetCp) : (isLowTier ? -140 : 40)))
+                : (cp <= -100 ? cp - effBudgetCp : preset.minEvenFloor);
             let cands = [pv1, pv2, pv3, pv4, pv5, pv6, pv7]
                 .map((p, idx) => ({ p, idx }))
                 .filter(x => x.p && x.p.move && (x.idx === 0 || (depthOk(x.p) && x.p.cpMover >= nonCritFloor)) && (pv1.cpMover - x.p.cpMover) <= effBudgetCp)
@@ -2245,12 +2264,18 @@ function computeHumanGradientDecision(bestMove, mpv, fen, clocks, opts = {}) {
             }
 
             const hasCleanAlt = cands.some(c => c.idx > 0 && c.feat.score >= -10);
-            const lossSlope = acplDeficit > 8 ? (isHighTier ? 1.15 : 0.80) : (isHighTier ? 1.35 : 0.95);
+            const rawLossSlope = acplDeficit > 8 ? (isHighTier ? 1.15 : 0.80) : (isHighTier ? 1.35 : 0.95);
+            const lossSlope = isAutoEvenSoft
+                ? Math.max(0.28, rawLossSlope * (1 - Math.min(0.65, Math.max(0, autoEvalNow - 1.2) * 0.14 * ((2100 - autoEloForEv) / 1500))))
+                : rawLossSlope;
             const iprNudge = (acplDeficit > 8 && hasCleanAlt && activePresetName !== "stealth") ? -Math.min(6, acplDeficit * 0.25) : 0;
+            const evenTopNudge = (isAutoEvenSoft && hasCleanAlt)
+                ? -Math.min(18, Math.max(0, autoEvalNow - 1.2) * 4.5 * ((2100 - autoEloForEv) / 1500))
+                : 0;
             cands.forEach(c => {
                 const effLoss = Math.max(0, c.cpLoss - (isHighTier ? 3 : 6));
-                const top1Adj = (c.idx === 0 && hasCleanAlt && (top1Excess > 0.08 || iprNudge < 0))
-                    ? (-(top1Excess * (isHighTier ? 24 : 45) + (isHighTier ? 2 : 4)) + iprNudge) : 0;
+                const top1Adj = (c.idx === 0 && hasCleanAlt && (top1Excess > 0.08 || iprNudge < 0 || evenTopNudge < 0))
+                    ? (-(top1Excess * (isHighTier ? 24 : 45) + (isHighTier ? 2 : 4)) + iprNudge + evenTopNudge) : 0;
                 const altFloorPenalty = (c.idx > 0 && c.feat.score < -10) ? -24 : 0;
                 c.utility = c.h + top1Adj + altFloorPenalty - effLoss * lossSlope;
             });

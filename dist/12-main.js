@@ -235,7 +235,8 @@
                     state.graderStopSent = true;
                     try { state.graderEngine.postMessage("stop"); } catch (_) {}
                 }
-                if (!isPz && settings.moveGrading && initFen) enqueueGraderFen(initFen);
+                state._blunderGuardPausedFen = "";
+                if (!isPz && (settings.moveGrading || settings.blunderGuard) && initFen) enqueueGraderFen(initFen);
                 state.currentBestMove = null;
                 state.currentPV = [];
                 state.lastSanitizedBoardFEN = "";
@@ -752,7 +753,7 @@
                             if (settings.openingBook || (settings.moveGrading && !isSilentOn())) {
                                 OpeningBook.ensureLoaded();
                             }
-                            if ((settings.moveGrading && !isSilentOn()) || settings.autoSkill) {
+                            if ((settings.moveGrading && !isSilentOn()) || settings.autoSkill || settings.blunderGuard) {
                                 if (state.graderReady && !state.graderSearching && state.graderQueue.length) pumpGraderQueue();
                             }
                         }
@@ -1014,8 +1015,9 @@
                             state.currentBestMove = null;
                             state.lastSanitizedBoardFEN = "";
                         }
+                        const bgPausedHere = Boolean(state._blunderGuardPausedFen && clean && state._blunderGuardPausedFen.split(" ")[0] === clean.split(" ")[0]);
                         if (
-                            isTurn && !state.isBrowsingHistory && isAutoRunOn() && !state._varUnsupportedClearedKey && !pmGraceActive && !activePmOnBoard && !startPosLocked && !state._hoverState &&
+                            isTurn && !state.isBrowsingHistory && isAutoRunOn() && !bgPausedHere && !state._varUnsupportedClearedKey && !pmGraceActive && !activePmOnBoard && !startPosLocked && !state._hoverState &&
                             !state._playMoveInFlight && !state.isThinking && !state.currentBestMove &&
                             (nowMs - (state._lastPlayMoveAt || 0)) >= (state.searchTrace?.isScramble ? 90 : (document.hidden ? 900 : 1500)) &&
                             clean === state.lastSanitizedBoardFEN &&
@@ -1134,7 +1136,7 @@
                             state._varUnsupportedClearedKey = "";
                         }
                         const engBlockedNow = Boolean(varUnsupportedNow || ((settings.engineMode === "local" || isFairyVarNow) && (state.engineLoadingInProgress || state.engineStatus === "loading" || state.engineStatus === "error")));
-                        const needAnalyzeNow = Boolean(!engBlockedNow && !pmGraceActive && !activePmOnBoard && !startPosLocked && isAutoRunOn() && isTurn && !state.isBrowsingHistory && (!state._hoverState || hoverVerifying) && clean !== state.lastSanitizedBoardFEN);
+                        const needAnalyzeNow = Boolean(!engBlockedNow && !bgPausedHere && !pmGraceActive && !activePmOnBoard && !startPosLocked && isAutoRunOn() && isTurn && !state.isBrowsingHistory && (!state._hoverState || hoverVerifying) && clean !== state.lastSanitizedBoardFEN);
                         const needPlayNow = Boolean(
                             !varUnsupportedNow && !pmGraceActive && !activePmOnBoard && !startPosLocked && isAutoMoveOn() && isTurn && !state.isBrowsingHistory && !state.isThinking && !state._hoverState &&
                             !state._playMoveInFlight && state.currentBestMove && state.lastSentFEN &&
@@ -1150,7 +1152,7 @@
                             }
                             const prevBest = state.currentBestMove;
                             playMove(prevBest);
-                            if (state.currentBestMove === prevBest && !state._playMoveInFlight) {
+                            if (state.currentBestMove === prevBest && !state._playMoveInFlight && !state._blunderGuardPausedFen) {
                                 state.currentBestMove = null;
                                 state.lastSanitizedBoardFEN = "";
                             }

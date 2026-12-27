@@ -3855,3 +3855,178 @@ test("Force Opening avoids off-line losing blunders, Player Book exact moves win
     }
   }
 });
+
+test("Blunder Guard catches weakened-engine/Maia-3/hover-drop blunders, activates grader, and resists 25ms tick-loop overwrite", () => {
+  // 1) Weakened-engine bypass & gradeSnapshots / left-piece SEE detection
+  {
+    const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/game/live/7474" });
+    const { state, settings } = sb.reg.require("core/state.js");
+    const { checkBlunderGuard, triggerBlunderGuardPause, playMove } = sb.reg.require("automation/move-executor.js");
+    const { initGraderEngine, enqueueGraderFen, simulateUciFen, recordGradeSnapshot } = sb.reg.require("engines/grader.js");
+    const { mainLoop } = sb.reg.require("main/tick-loop.js");
+
+    settings.blunderGuard = true;
+    settings.moveGrading = false;
+    settings.autoSkill = true;
+    settings.humanMode = false;
+    settings.engineMode = "local";
+    settings.localModelId = "sf19_lite";
+    settings.autoMove = true;
+    settings.autoRun = true;
+
+    // initGraderEngine & enqueueGraderFen activate when blunderGuard is ON (even with moveGrading OFF)
+    const fen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3";
+    state.lastSeenFEN = fen;
+    enqueueGraderFen(fen, true);
+    assert.ok(state.graderQueue.includes(fen), "enqueueGraderFen must enqueue when blunderGuard is ON");
+    initGraderEngine();
+    assert.equal(state.graderLoading, true, "initGraderEngine must start when blunderGuard is ON");
+
+    // Weakened engine returns blundering move f3e5 as pv1.move === move:
+    // checkBlunderGuard must NOT short-circuit on pv1.move === move when weakened!
+    state.lastSentFEN = fen;
+    state.localMultiPV = {
+      1: { move: "f3e5", type: "cp", whiteVal: 10, rawVal: 10 }
+    };
+    recordGradeSnapshot(fen, { bestMove: "f1b5", evalWhite: "0.40", mate: null, gap12Win: 4.0, depth: 15 });
+    const afterBad = simulateUciFen(fen, "f3e5").fen;
+    recordGradeSnapshot(afterBad, { bestMove: "d8e7", evalWhite: "-2.80", mate: null, depth: 15 });
+    const bgWeak = checkBlunderGuard("f3e5", fen);
+    assert.equal(bgWeak.triggered, true, "Blunder Guard must catch weakened-engine blunder via gradeSnapshots even when pv1.move === move");
+
+    // Maia-3 blind spot: localMultiPV is empty, and moving a piece leaves another major piece hanging
+    settings.localModelId = "maia3_5m";
+    state._loadedModelId = "maia3_5m";
+    state.localMultiPV = {};
+    state.gradeSnapshots = {};
+    // White knight on c3 blocks Black rook on a3 from taking White rook on d3? Use a clean discovered hang:
+    // White Queen on d4 is defended by Bishop on e3; moving Be3-d2 leaves Qd4 hanging to Rd8.
+    const leaveHangFen = "3rk3/8/8/8/3Q4/4B3/8/4K3 w - - 0 1";
+    state.lastSentFEN = leaveHangFen;
+    const bgLeft = checkBlunderGuard("e3d2", leaveHangFen);
+    assert.equal(bgLeft.triggered, true, `Blunder Guard must catch leaving another piece hanging, got ${JSON.stringify(bgLeft)}`);
+
+    // Hover-drop bypass + 25ms tick-loop overwrite guard
+    const boardEl = sb.makeEl("WC-CHESS-BOARD");
+    boardEl.getBoundingClientRect = () => ({ left: 0, top: 0, right: 800, bottom: 800, width: 800, height: 800 });
+    let currentFen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5Q2/PPPP1PPP/RNBQKBNR w KQkq - 0 3";
+    const mockGame = {
+      getFEN: () => currentFen,
+      getTurn: () => 1,
+      getPlayingAs: () => 1,
+      isPlaying: () => true,
+      isViewingLive: () => true,
+      isGameOver: () => false,
+      getLegalMoves: () => [{ from: "f3", to: "f7" }, { from: "f1", to: "c4" }]
+    };
+    boardEl.game = mockGame;
+    state.board = boardEl;
+    sb.document.querySelector = (sel) => (String(sel).includes("chess-board") ? boardEl : null);
+
+    settings.localModelId = "sf19_lite";
+    state._loadedModelId = "sf19_lite";
+    state.lastSeenFEN = currentFen;
+    state.lastSentFEN = currentFen;
+    state.lastSanitizedBoardFEN = currentFen;
+    state.currentBestMove = "f3f7";
+    state.moveTargetTime = 0;
+    state.ccTimeline = [{ fen: currentFen, prevFen: null, mvInfo: null }];
+    state.ccActiveIdx = 0;
+    let moveCommitted = 0;
+    mockGame.move = () => { moveCommitted++; return true; };
+
+    // Active hover on f3f7 must NOT bypass Blunder Guard inside playMove
+    state._hoverState = {
+      move: "f3f7",
+      oppFen: currentFen,
+      boardEl,
+      fromPt: { x: 550, y: 550 },
+      holdPt: { x: 550, y: 150 },
+      pressed: true,
+      aborted: false
+    };
+    mainLoop();
+    assert.equal(moveCommitted, 0, "Hovering a blundering move must not bypass Blunder Guard");
+    assert.equal(settings.autoMove, false, "Blunder Guard must pause Auto-Move");
+    assert.equal(state._hoverState, null, "Blunder Guard must cancel active hover");
+    assert.match(state.lastLiveResult, /Blunder Guard: Auto-Move Paused/);
+    assert.equal(state.lastSanitizedBoardFEN, currentFen, "tick-loop must NOT clear lastSanitizedBoardFEN after Blunder Guard pauses");
+
+    // Subsequent 25ms tick-loop runs must NOT re-trigger analyze() and overwrite the Blunder Guard alert
+    state.isThinking = false;
+    mainLoop();
+    assert.match(state.lastLiveResult, /Blunder Guard: Auto-Move Paused/);
+
+    // Direct triggerBlunderGuardPause keeps _blunderGuardPausedFen pinned until board changes
+    triggerBlunderGuardPause("f3f7", "Hangs material");
+    assert.equal(state._blunderGuardPausedFen, currentFen);
+  }
+});
+
+test("Auto-Skill levels smoothly across ±7 pawns, eliminates sub-1320 SF Skill Level cliff, and updates before weakened searches", () => {
+  const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/game/live/7575" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { computeAutoSkillElo, pickAutoSkillMove, computeHumanGradientDecision } = sb.reg.require("analysis/human-gradient.js");
+  const { applyAutoSkillUciCmds, analyzeLocal } = sb.reg.require("analysis/local-analyze.js");
+
+  settings.autoSkill = true;
+  settings.autoSkillMin = 800;
+  settings.autoSkillAvg = 1500;
+  settings.autoSkillMax = 2200;
+  settings.skillReduction = 50;
+
+  // 1) ±7 pawn curve: +7 reaches minE, -7 reaches maxE, +3 drops meaningfully below avgE
+  assert.equal(computeAutoSkillElo(7.4), 800);
+  assert.equal(computeAutoSkillElo(-7.4), 2200);
+  assert.ok(computeAutoSkillElo(3.0) < 1200, `Expected +3.0 eval to drop well below 1200, got ${computeAutoSkillElo(3.0)}`);
+
+  // 2) Sub-1320 NNUE calibration avoids jumping UP to Skill Level 12 (~2200 Elo)
+  const lowCmds = [];
+  const calLow = applyAutoSkillUciCmds(lowCmds, { hasNNUE: true, hasSkillLevel: true }, 900, { level: 50, eloDrop: 0 }, 18, false);
+  assert.ok(lowCmds.includes("setoption name UCI_LimitStrength value true"), `Sub-1320 NNUE must keep UCI_LimitStrength true, got ${lowCmds.join(", ")}`);
+  assert.ok(lowCmds.includes("setoption name UCI_Elo value 1320"), `Sub-1320 NNUE must floor UCI_Elo at 1320, got ${lowCmds.join(", ")}`);
+  assert.ok(!lowCmds.some((c) => /^setoption name Skill Level value 1[0-9]$/.test(c)), "Must not jump to Skill Level 10-12 below 1320");
+  assert.ok(calLow.cappedDepth <= 10);
+
+  // 3) Non-human Local SF advances smoothAutoSkillElo BEFORE sending UCI_Elo when gradeSnapshots already covers FEN
+  settings.engineMode = "local";
+  settings.localModelId = "sf19_lite";
+  settings.humanMode = false;
+  settings.autoSkillMin = 1320;
+  settings.autoSkillAvg = 1600;
+  settings.autoSkillMax = 2200;
+  const fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+  state.playingAs = 2; // Black to move, winning by +3.5 pawns -> evalWhite = -3.5
+  state.gradeSnapshots[fen] = { fen, side: "b", bestMove: "e7e5", evalWhite: "-3.50", mate: null, winMover: 80, depth: 15 };
+  state._smoothedSfAutoElo = 1600;
+  state._smoothedSfGameSeq = state._gameSessionSeq || 0;
+  state._lastSfFatigueState = Boolean(settings.autoSkillFatigue);
+  state._activeSearchGen = 101;
+  const sentCmds = [];
+  state.localEngine = { postMessage: (c) => sentCmds.push(c) };
+  state.engineStatus = "ready";
+  state._loadedModelId = "sf19_lite";
+  analyzeLocal(fen, 18);
+  assert.ok(state._activeAutoSkillElo < 1600, `Expected pre-search smoothed Elo to step down from 1600, got ${state._activeAutoSkillElo}`);
+  assert.ok(sentCmds.includes(`setoption name UCI_Elo value ${state._activeAutoSkillElo}`), `UCI_Elo must use stepped Elo ${state._activeAutoSkillElo}, got ${sentCmds.join(", ")}`);
+
+  // 4) pickAutoSkillMove & computeHumanGradientDecision expand leveling budget when winning ahead by +4.0
+  const mpvWin = {
+    1: { move: "e7e5", type: "cp", whiteVal: -420, cpMover: 420, depth: 14 },
+    2: { move: "d7d6", type: "cp", whiteVal: -310, cpMover: 310, depth: 14 },
+    3: { move: "a7a6", type: "cp", whiteVal: -210, cpMover: 210, depth: 14 }
+  };
+  const origRand = sb.ctx.Math.random;
+  sb.ctx.Math.random = () => 0.96;
+  try {
+    const softPick = pickAutoSkillMove("e7e5", mpvWin, fen, 900, 4.2);
+    assert.notEqual(softPick.move, "e7e5", "When winning by +4.2 at 900 target Elo, Auto-Skill should allow softer MultiPV moves beyond tight 1.1p cap");
+
+    settings.humanMode = true;
+    state.analysisStartTime = 1000;
+    const hDec = computeHumanGradientDecision("e7e5", mpvWin, fen, { wMs: 180000, bMs: 180000, incMs: 0 }, { pickMove: true });
+    assert.ok(["e7e5", "d7d6", "a7a6"].includes(hDec.move));
+  } finally {
+    sb.ctx.Math.random = origRand;
+  }
+});

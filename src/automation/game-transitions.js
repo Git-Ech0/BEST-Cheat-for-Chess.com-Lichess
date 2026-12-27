@@ -33,7 +33,7 @@ function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, tim
                 if (state.recentOurUcis.length > 6) state.recentOurUcis.shift();
             }
             state.lastOurPostMoveFen = clean;
-            if (settings.autoSkill && !settings.moveGrading) enqueueGraderFen(clean, true);
+            if ((settings.autoSkill || settings.blunderGuard) && !settings.moveGrading) enqueueGraderFen(clean, true);
             const bAfterUs = fenToBoard64(clean);
             const sqToIdx = (8 - parseInt(mvInfo.to[1], 10)) * 8 + (mvInfo.to.charCodeAt(0) - 97);
             state.ourLastThreatenedSet = bAfterUs ? getAttackedSquares(bAfterUs, sqToIdx) : new Set();
@@ -42,6 +42,7 @@ function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, tim
             state.oppLastUCI = mvInfo.uci;
             state.oppLastWasCapture = !!mvInfo.wasCapture;
             state.oppPrevBoard64 = fenToBoard64(prevFen);
+            if ((settings.autoSkill || settings.blunderGuard) && !settings.moveGrading) enqueueGraderFen(clean, true);
         }
         const moveThinkMs = (typeof state.turnStartedAt === "number") ? Math.max(0, Math.round(nowMs - state.turnStartedAt)) : null;
         if (prevParts[1] !== currParts[1] && currParts[1] === myChar && typeof state.turnStartedAt === "number") {
@@ -100,6 +101,7 @@ function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, tim
         clearTimeout(state._autoMoveTimerId);
         state._autoMoveTimerId = null;
     }
+    state._blunderGuardPausedFen = "";
     state._playMoveInFlight = 0;
     state._wsMovePending = null;
     state._ccMovePending = null;

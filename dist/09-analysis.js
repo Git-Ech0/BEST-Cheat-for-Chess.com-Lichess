@@ -652,12 +652,11 @@
             // A collapsed range is a fixed setting, not a division-by-zero case.
             if (minE === maxE) return minE;
 
-            // Deadband normal opening/noise swings (|ev| <= 0.4) at avgE and use a gentler ±9 span
-            // so small tactical fluctuations never whipsaw playing strength.
+            // Deadband normal opening/noise swings (|ev| <= 0.4) at avgE and curve across ±7 pawns.
             const rawEv = Number.isFinite(evalForYou) ? evalForYou : 0;
             const absEv = Math.abs(rawEv);
-            const ev = absEv <= 0.4 ? 0 : Math.max(-9, Math.min(9, Math.sign(rawEv) * (absEv - 0.4)));
-            const u = Math.max(0, Math.min(1, (-ev + 9) / 18));
+            const ev = absEv <= 0.4 ? 0 : Math.max(-7, Math.min(7, Math.sign(rawEv) * (absEv - 0.4)));
+            const u = Math.max(0, Math.min(1, (-ev + 7) / 14));
             const p = Math.max(0.01, Math.min(0.99, (avgE - minE) / (maxE - minE)));
             const k = Math.log(p) / Math.log(0.5);
             const s = 0.5 - 0.5 * Math.cos(Math.PI * u);
@@ -692,8 +691,8 @@
             }
             let next = target;
             if (hasPrev) {
-                const gain = isMaia ? 0.35 : 0.30;
-                const maxStep = isMaia ? 85 : 80;
+                const gain = isMaia ? 0.45 : 0.35;
+                const maxStep = isMaia ? 110 : 80;
                 const delta = Math.max(-maxStep, Math.min(maxStep, (target - prev) * gain));
                 next = Math.round(Math.min(maxE, Math.max(minE, prev + delta)));
             }
@@ -1032,7 +1031,7 @@
             return anchors[4];
         }
 
-        function pickAutoSkillMove(bestMove, mpv, fen, targetElo) {
+        function pickAutoSkillMove(bestMove, mpv, fen, targetElo, evalForYou = null) {
             const pv1 = mpv?.[1];
             if (!pv1 || !pv1.move) return { move: bestMove };
             const sr = getSkillReductionProfile();
@@ -1044,16 +1043,26 @@
             const p = applySkillReductionToPreset(eloToHumanPreset(Math.max(600, effElo)), sr);
             const side = (fen?.split(" ")[1] || "w");
             const b64 = fenToBoard64(fen);
+            const evNow = Number.isFinite(evalForYou) ? evalForYou : getEvalForYouFromPV(pv1, fen);
+            const isEvenSoftening = Boolean(settings.autoSkill && evNow >= 1.2 && effElo < 2200);
+            const evenBudgetBonus = isEvenSoftening
+                ? Math.round(Math.min(220, Math.max(0, evNow - 1.0) * 52 * Math.max(0, (2200 - effElo) / 1400)))
+                : 0;
+            const maxBudget = p.baseBudget + evenBudgetBonus;
+            const candFloor = isEvenSoftening ? Math.min(p.minEvenFloor, -95) : p.minEvenFloor;
             const cands = [1, 2, 3, 4, 5].map(i => mpv?.[i]).filter(x =>
-                x && x.move && (pv1.cpMover - x.cpMover) <= p.baseBudget && x.cpMover >= p.minEvenFloor
+                x && x.move && (pv1.cpMover - x.cpMover) <= maxBudget && x.cpMover >= candFloor
             );
             if (cands.length <= 1) return pv1;
 
             const temp = Math.max(4, p.temp);
+            const baseLossSlope = effElo >= 2200 ? 1.15 : (0.18 + 0.55 * Math.max(0, (effElo - 600) / 1600));
+            const lossSlope = isEvenSoftening ? Math.max(0.14, baseLossSlope * 0.72) : baseLossSlope;
+            const topPenalty = (isEvenSoftening && effElo < 1900) ? Math.min(18, Math.max(0, (evNow - 1.0) * 4.5)) : 0;
             const scored = cands.map((x, idx) => {
                 const loss = Math.max(0, pv1.cpMover - x.cpMover);
                 const feat = b64 ? analyzeMoveFeatures(x.move, b64, side, state.oppLastTo) : { score: 0 };
-                const u = (feat.score * 0.45) - loss * (targetElo >= 2200 ? 1.15 : 0.65) - (idx === 0 ? 0 : 4);
+                const u = (feat.score * 0.45) - loss * lossSlope - (idx === 0 ? topPenalty : 3);
                 return { x, u };
             });
             const maxU = Math.max(...scored.map(s => s.u));
@@ -2025,12 +2034,16 @@
             let preset = HUMAN_PRESETS[activePresetName] || HUMAN_PRESETS.master;
             const suspWeightMap = { beginner: 1.50, novice: 1.40, casual: 1.30, intermediate: 1.22, club: 1.15, expert: 0.95, master: 0.65, tal: 0.55, hikaru: 0.38, gm: 0.22, stealth: 0.10 };
             let suspWeight = suspWeightMap[activePresetName] ?? 0.65;
+            let autoEloForEv = null;
+            let autoEvalNow = 0;
             if (settings.autoSkill) {
                 const evForYou = getEvalForYouFromPV(pv1, fen);
                 const autoElo = smoothAutoSkillElo(computeAutoSkillElo(evForYou), "sf");
                 state._activeAutoSkillElo = autoElo;
                 state._activeAutoSkillEval = evForYou;
-                const dyn = eloToHumanPreset(Math.max(600, autoElo - sr.eloDrop));
+                autoEloForEv = Math.max(600, autoElo - sr.eloDrop);
+                autoEvalNow = evForYou;
+                const dyn = eloToHumanPreset(autoEloForEv);
                 preset = dyn;
                 activePresetName = dyn.name;
                 suspWeight = dyn.suspWeight;
@@ -2240,8 +2253,14 @@
 
                     const pv1Repeats = pv1Feat.repCount >= 1 && cp >= -90;
                     const repExtraBudget = pv1Repeats ? (pv1Feat.repCount >= 2 ? 95 : 55) : 0;
-                    const effBudgetCp = Math.max(budgetCp, repExtraBudget);
-                    const nonCritFloor = cp >= 140 ? (isHighTier ? Math.max(95, cp - effBudgetCp) : (isLowTier ? -140 : 40)) : (cp <= -100 ? cp - effBudgetCp : preset.minEvenFloor);
+                    const isAutoEvenSoft = Boolean(settings.autoSkill && autoEloForEv !== null && autoEvalNow >= 1.5 && autoEloForEv < 2100 && activePresetName !== "stealth");
+                    const autoEvenBudget = isAutoEvenSoft
+                        ? Math.round(Math.min(220, Math.max(0, autoEvalNow - 1.0) * 48 * ((2100 - autoEloForEv) / 1500)))
+                        : 0;
+                    const effBudgetCp = Math.max(budgetCp + autoEvenBudget, repExtraBudget);
+                    const nonCritFloor = cp >= 140
+                        ? (isAutoEvenSoft ? Math.min(40, Math.max(-60, cp - effBudgetCp)) : (isHighTier ? Math.max(95, cp - effBudgetCp) : (isLowTier ? -140 : 40)))
+                        : (cp <= -100 ? cp - effBudgetCp : preset.minEvenFloor);
                     let cands = [pv1, pv2, pv3, pv4, pv5, pv6, pv7]
                         .map((p, idx) => ({ p, idx }))
                         .filter(x => x.p && x.p.move && (x.idx === 0 || (depthOk(x.p) && x.p.cpMover >= nonCritFloor)) && (pv1.cpMover - x.p.cpMover) <= effBudgetCp)
@@ -2258,12 +2277,18 @@
                     }
 
                     const hasCleanAlt = cands.some(c => c.idx > 0 && c.feat.score >= -10);
-                    const lossSlope = acplDeficit > 8 ? (isHighTier ? 1.15 : 0.80) : (isHighTier ? 1.35 : 0.95);
+                    const rawLossSlope = acplDeficit > 8 ? (isHighTier ? 1.15 : 0.80) : (isHighTier ? 1.35 : 0.95);
+                    const lossSlope = isAutoEvenSoft
+                        ? Math.max(0.28, rawLossSlope * (1 - Math.min(0.65, Math.max(0, autoEvalNow - 1.2) * 0.14 * ((2100 - autoEloForEv) / 1500))))
+                        : rawLossSlope;
                     const iprNudge = (acplDeficit > 8 && hasCleanAlt && activePresetName !== "stealth") ? -Math.min(6, acplDeficit * 0.25) : 0;
+                    const evenTopNudge = (isAutoEvenSoft && hasCleanAlt)
+                        ? -Math.min(18, Math.max(0, autoEvalNow - 1.2) * 4.5 * ((2100 - autoEloForEv) / 1500))
+                        : 0;
                     cands.forEach(c => {
                         const effLoss = Math.max(0, c.cpLoss - (isHighTier ? 3 : 6));
-                        const top1Adj = (c.idx === 0 && hasCleanAlt && (top1Excess > 0.08 || iprNudge < 0))
-                            ? (-(top1Excess * (isHighTier ? 24 : 45) + (isHighTier ? 2 : 4)) + iprNudge) : 0;
+                        const top1Adj = (c.idx === 0 && hasCleanAlt && (top1Excess > 0.08 || iprNudge < 0 || evenTopNudge < 0))
+                            ? (-(top1Excess * (isHighTier ? 24 : 45) + (isHighTier ? 2 : 4)) + iprNudge + evenTopNudge) : 0;
                         const altFloorPenalty = (c.idx > 0 && c.feat.score < -10) ? -24 : 0;
                         c.utility = c.h + top1Adj + altFloorPenalty - effLoss * lossSlope;
                     });
@@ -4108,11 +4133,12 @@
                 if (srCur.skipMoveMod) {
                     picked = pv1 || null;
                 } else if (settings.autoSkill) {
-                    const evForYou = getEvalForYouFromPV(pv1, sentFEN);
+                    const snapEv = getLatestEvalForYou(sentFEN, { requireCurrent: true });
+                    const evForYou = snapEv !== null ? snapEv : getEvalForYouFromPV(pv1, sentFEN);
                     const autoElo = smoothAutoSkillElo(computeAutoSkillElo(evForYou), "sf");
                     state._activeAutoSkillElo = autoElo;
                     state._activeAutoSkillEval = evForYou;
-                    picked = pickAutoSkillMove(chosenMove, mpv, sentFEN, autoElo);
+                    picked = pickAutoSkillMove(chosenMove, mpv, sentFEN, autoElo, evForYou);
                 } else if (srCur.level > 50 && Object.keys(mpv).length > 1) {
                     picked = pickAutoSkillMove(chosenMove, mpv, sentFEN, Math.max(600, 1800 - srCur.eloDrop * 2));
                 } else if ((settings.engineFocus && settings.engineFocus !== "balanced") || settings.playInsufficientDraw) {
@@ -4768,6 +4794,11 @@
 
                 if (!isHumanModeActive() && wantMultiPV <= 1) {
                     state.isThinking = false;
+                    if (!isPuzzlePage() && settings.autoSkill && state.localMultiPV?.[1]) {
+                        const evForYou = getEvalForYouFromPV(state.localMultiPV[1], sentFEN);
+                        state._activeAutoSkillEval = evForYou;
+                        state._activeAutoSkillElo = smoothAutoSkillElo(computeAutoSkillElo(evForYou), "sf");
+                    }
                     state.lastCandidates = buildCandidatesFromMultiPV(state.localMultiPV, sentFEN);
                     const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
                     processBestMove(result.move || result.bestmove, result.eval, result.mate, result.continuationArr, result.winChance, duration, depth, true);
@@ -4782,7 +4813,7 @@
                 };
 
                 const myMsPost = ctx?.clocks ? (sideToMove === "w" ? ctx.clocks.wMs : ctx.clocks.bMs) : 60000;
-                if (Object.keys(state.localMultiPV).length < 2 && wantMultiPV > 1 && !settings.searchMoves.trim() && myMsPost > 45000) {
+                if (Object.keys(state.localMultiPV).length < 2 && wantMultiPV > 1 && !settings.searchMoves.trim() && myMsPost > 12000) {
                     const game = getActiveGame();
                     const legalUci = typeof game?.getLegalMoves === "function"
                         ? [...new Set(game.getLegalMoves().map(m => m.from + m.to + (m.promotion || "")))]
@@ -4791,7 +4822,7 @@
                         if (isAborted() || sentFEN !== state.lastSentFEN || (!isPuzzlePage() && settings.engineMode === "local")) return;
                         const taken = new Set(Object.values(state.localMultiPV).map(p => p.move));
                         const remaining = legalUci.filter(u => !taken.has(u));
-                        if (!remaining.length || rankIdx > Math.min(2, wantMultiPV)) { finishPost(); return; }
+                        if (!remaining.length || rankIdx > Math.min(3, wantMultiPV)) { finishPost(); return; }
                         const altPayload = {
                             fen: sentFEN,
                             depth: Math.min(depth, 10),
@@ -4896,25 +4927,31 @@
             const effAutoElo = Math.max(150, (Number(autoElo) || 1500) - srDrop);
             const sfCalElo = computeSfCalElo(effAutoElo);
             let cappedDepth = null;
+            let weakened = true;
             if ((sr?.level ?? 50) <= 50 && effAutoElo >= 2850) {
+                weakened = false;
                 if (m.hasNNUE) targetCmds.push("setoption name UCI_LimitStrength value false");
                 if (m.hasSkillLevel) targetCmds.push("setoption name Skill Level value 20");
-            } else if (m.hasNNUE && sfCalElo >= 1320) {
+            } else if (m.hasNNUE) {
+                // Keep NNUE UCI_LimitStrength active at >=1320 (instead of jumping to Skill Level 12) and soften sub-1320 via MultiPV.
                 targetCmds.push("setoption name UCI_LimitStrength value true");
                 targetCmds.push(`setoption name UCI_Elo value ${Math.min(3190, Math.max(1320, sfCalElo))}`);
                 if (m.hasSkillLevel) targetCmds.push("setoption name Skill Level value 20");
+                if (!isScramble && effAutoElo < 1320) {
+                    const capD = Math.max(7, Math.min(12, Math.round(7 + ((Math.max(600, effAutoElo) - 600) / 720) * 5)));
+                    cappedDepth = Math.min(maxDepth, capD);
+                }
             } else {
-                if (m.hasNNUE) targetCmds.push("setoption name UCI_LimitStrength value false");
                 if (m.hasSkillLevel) {
-                    const sk = Math.round(4 + ((Math.min(1320, Math.max(600, effAutoElo)) - 600) / 720) * 8);
-                    targetCmds.push(`setoption name Skill Level value ${Math.min(20, Math.max(4, sk))}`);
+                    const sk = Math.round(((Math.min(1320, Math.max(600, effAutoElo)) - 600) / 720) * 5);
+                    targetCmds.push(`setoption name Skill Level value ${Math.min(20, Math.max(0, sk))}`);
                 }
                 if (!isScramble && effAutoElo < 1320) {
-                    const capD = Math.max(8, Math.min(13, Math.round(8 + ((effAutoElo - 600) / 720) * 5)));
+                    const capD = Math.max(6, Math.min(11, Math.round(6 + ((Math.max(600, effAutoElo) - 600) / 720) * 5)));
                     cappedDepth = Math.min(maxDepth, capD);
                 }
             }
-            return { effAutoElo, sfCalElo, cappedDepth };
+            return { effAutoElo, sfCalElo, cappedDepth, weakened };
         }
 
         // A rolling FEN cache is not proof of where the recorded moves began.
@@ -5031,16 +5068,6 @@
                     state._smoothedMaiaGameSeq = curGameSeq;
                     state._lastMaiaFatigueState = curFatigueOn;
                 }
-                if (settings.autoSkill) {
-                    const evForYou = getLatestEvalForYou(fen);
-                    const rawAutoElo = Math.min(2600, Math.max(600, computeAutoSkillElo(evForYou)));
-                    elo = Math.min(2600, Math.max(600, smoothAutoSkillElo(rawAutoElo, "maia")));
-                    state._activeAutoSkillElo = elo;
-                    state._activeAutoSkillEval = evForYou;
-                } else {
-                    state._smoothedMaiaAutoElo = null;
-                }
-                state._lastMaiaElo = elo;
                 state._maiaSentFen = fen;
                 state._maiaSentAt = performance.now();
                 state._maiaClocks = ctx.clocks;
@@ -5078,64 +5105,123 @@
                         state._maiaReqId = reqId;
                     }
                 }
-                if (ctx.clocks && (ctx.isScramble || maiaMyMs <= 14000)) {
-                    const timeoutMs = Math.min(1800, Math.max(450, Math.round(maiaMyMs * 0.22)));
-                    state._maiaTimeoutId = setTimeout(() => {
-                        state._maiaTimeoutId = null;
-                        if (state._maiaReqId !== reqId || state._maiaSentFen !== fen) return;
-                        state._maiaReqId = null;
-                        state._maiaTimeoutCount = (state._maiaTimeoutCount || 0) + 1;
-                        state.isThinking = false;
-                        if (state.graderEngine && state.graderReady && !state.graderSearching && !state._precomputeGraderJob) {
-                            const fJob = {
-                                resolve: (gRes) => {
-                                    if (gRes?.move && fen === state.lastSentFEN) {
-                                        processBestMove(gRes.move, "0.00", null, gRes?.pv?.length ? gRes.pv : [gRes.move], 50, "0.20", "SF Backup", true);
-                                        updateUI();
-                                    }
-                                },
-                                cp1: null, cp2: null, pv: null
-                            };
-                            state.graderSearching = true;
-                            state._precomputeGraderJob = fJob;
-                            try {
-                                state.graderEngine.postMessage(`position fen ${fen}`);
-                                state.graderEngine.postMessage("go depth 5 movetime 220");
-                                return;
-                            } catch (_) {
-                                state.graderSearching = false;
-                                state._precomputeGraderJob = null;
+                const dispatchMaiaPredict = (evOverride = null) => {
+                    if (state._maiaReqId !== reqId || state._maiaSentFen !== fen) return;
+                    if (settings.autoSkill) {
+                        const evForYou = evOverride !== null ? evOverride : getLatestEvalForYou(fen);
+                        const rawAutoElo = Math.min(2600, Math.max(600, computeAutoSkillElo(evForYou)));
+                        elo = Math.min(2600, Math.max(600, smoothAutoSkillElo(rawAutoElo, "maia")));
+                        state._activeAutoSkillElo = elo;
+                        state._activeAutoSkillEval = evForYou;
+                    } else {
+                        state._smoothedMaiaAutoElo = null;
+                    }
+                    state._lastMaiaElo = elo;
+                    if (ctx.clocks && (ctx.isScramble || maiaMyMs <= 14000)) {
+                        const timeoutMs = Math.min(1800, Math.max(450, Math.round(maiaMyMs * 0.22)));
+                        state._maiaTimeoutId = setTimeout(() => {
+                            state._maiaTimeoutId = null;
+                            if (state._maiaReqId !== reqId || state._maiaSentFen !== fen) return;
+                            state._maiaReqId = null;
+                            state._maiaTimeoutCount = (state._maiaTimeoutCount || 0) + 1;
+                            state.isThinking = false;
+                            if (state.graderEngine && state.graderReady && !state.graderSearching && !state._precomputeGraderJob) {
+                                const fJob = {
+                                    resolve: (gRes) => {
+                                        if (gRes?.move && fen === state.lastSentFEN) {
+                                            processBestMove(gRes.move, "0.00", null, gRes?.pv?.length ? gRes.pv : [gRes.move], 50, "0.20", "SF Backup", true);
+                                            updateUI();
+                                        }
+                                    },
+                                    cp1: null, cp2: null, pv: null
+                                };
+                                state.graderSearching = true;
+                                state._precomputeGraderJob = fJob;
+                                try {
+                                    state.graderEngine.postMessage(`position fen ${fen}`);
+                                    state.graderEngine.postMessage("go depth 5 movetime 220");
+                                    return;
+                                } catch (_) {
+                                    state.graderSearching = false;
+                                    state._precomputeGraderJob = null;
+                                }
                             }
+                            // Avoid stacking another un-cancellable predict on top of a still-running worker; restart only if repeatedly stuck.
+                            if ((state._maiaTimeoutCount || 0) >= 2) {
+                                recoverLocalEngineCrash("Maia-3 inference stalled");
+                                return;
+                            }
+                            if ((state._maiaInFlight || 0) <= 0) state.lastSanitizedBoardFEN = "";
+                            updateUI();
+                        }, timeoutMs);
+                    }
+                    state.lastLiveResult = formatLiveResult("...", { text: `Maia-3 (${elo}) Thinking...`, color: "#58a6ff" }, "", maiaLowClock ? "Fast neural pass (low clock)..." : "Running neural forward pass...");
+                    updateUI();
+                    state._maiaInFlight = (state._maiaInFlight || 0) + 1;
+                    try {
+                        state.localEngine.postMessage({
+                            type: "predict",
+                            reqId,
+                            fen,
+                            priorMoves: canUsePriorMoves ? state.uciHistory.slice() : null,
+                            priorFens,
+                            selfElo: elo,
+                            oppoElo: elo
+                        });
+                    } catch (_) {
+                        state._maiaInFlight = Math.max(0, (state._maiaInFlight || 0) - 1);
+                        if (state._maiaTimeoutId) { clearTimeout(state._maiaTimeoutId); state._maiaTimeoutId = null; }
+                        state._maiaReqId = null;
+                        state.isThinking = false;
+                        state.lastSanitizedBoardFEN = "";
+                    }
+                };
+                const needMaiaEvalProbe = Boolean(
+                    settings.autoSkill &&
+                    !state.gradeSnapshots?.[fen] &&
+                    !ctx.isScramble &&
+                    maiaMyMs > 12000 &&
+                    state.graderEngine &&
+                    state.graderReady &&
+                    !state.graderSearching &&
+                    !state._precomputeGraderJob &&
+                    !state._replayGraderJob &&
+                    !state._maiaFocusJob
+                );
+                if (needMaiaEvalProbe) {
+                    let probeDone = false;
+                    const finishProbe = (gRes) => {
+                        if (probeDone) return;
+                        probeDone = true;
+                        clearTimeout(probeTid);
+                        let evOut = null;
+                        if (gRes && typeof gRes.cp1 === "number") {
+                            evOut = Math.max(-7, Math.min(7, gRes.cp1 / 100));
                         }
-                        // Avoid stacking another un-cancellable predict on top of a still-running worker; restart only if repeatedly stuck.
-                        if ((state._maiaTimeoutCount || 0) >= 2) {
-                            recoverLocalEngineCrash("Maia-3 inference stalled");
-                            return;
+                        dispatchMaiaPredict(evOut);
+                    };
+                    const probeJob = { resolve: finishProbe, cp1: null, cp2: null, pv: null };
+                    const probeTid = setTimeout(() => {
+                        if (state._precomputeGraderJob === probeJob) {
+                            try { state.graderEngine?.postMessage("stop"); } catch (_) {}
                         }
-                        if ((state._maiaInFlight || 0) <= 0) state.lastSanitizedBoardFEN = "";
-                        updateUI();
-                    }, timeoutMs);
+                        finishProbe(null);
+                    }, 180);
+                    state.graderSearching = true;
+                    state._precomputeGraderJob = probeJob;
+                    state.lastLiveResult = formatLiveResult("...", { text: "Auto-Skill Check...", color: "#58a6ff" }, "", "Measuring position...");
+                    updateUI();
+                    try {
+                        state.graderEngine.postMessage(`position fen ${fen}`);
+                        state.graderEngine.postMessage("go depth 9 movetime 150");
+                        return;
+                    } catch (_) {
+                        clearTimeout(probeTid);
+                        state.graderSearching = false;
+                        state._precomputeGraderJob = null;
+                    }
                 }
-                state.lastLiveResult = formatLiveResult("...", { text: `Maia-3 (${elo}) Thinking...`, color: "#58a6ff" }, "", maiaLowClock ? "Fast neural pass (low clock)..." : "Running neural forward pass...");
-                updateUI();
-                state._maiaInFlight = (state._maiaInFlight || 0) + 1;
-                try {
-                    state.localEngine.postMessage({
-                        type: "predict",
-                        reqId,
-                        fen,
-                        priorMoves: canUsePriorMoves ? state.uciHistory.slice() : null,
-                        priorFens,
-                        selfElo: elo,
-                        oppoElo: elo
-                    });
-                } catch (_) {
-                    state._maiaInFlight = Math.max(0, (state._maiaInFlight || 0) - 1);
-                    if (state._maiaTimeoutId) { clearTimeout(state._maiaTimeoutId); state._maiaTimeoutId = null; }
-                    state._maiaReqId = null;
-                    state.isThinking = false;
-                    state.lastSanitizedBoardFEN = "";
-                }
+                dispatchMaiaPredict(null);
                 return;
             }
             state.localEval = null; state.localMate = null; state.localPV = null; state.localDepth = null;
@@ -5292,8 +5378,11 @@
             const legalLen = (rawLegalLen === 0 && (activeVar.requiresFairy || activeVar.isChess960)) ? 20 : rawLegalLen;
 
             let activeHumanElo = null;
+            const autoSkillPreviewElo = (!isPz && !isVarMode && settings.autoSkill)
+                ? smoothAutoSkillElo(computeAutoSkillElo(getLatestEvalForYou(fen)), "sf", { preview: true })
+                : null;
             if (useHuman && settings.autoSkill) {
-                activeHumanElo = smoothAutoSkillElo(computeAutoSkillElo(getLatestEvalForYou(fen)), "sf", { preview: true });
+                activeHumanElo = autoSkillPreviewElo;
                 state._activeAutoSkillElo = activeHumanElo;
             }
             const preset = (useHuman && settings.autoSkill)
@@ -5367,7 +5456,10 @@
             const mbWant = (!isPz && !isVarMode && !isSilentOn() && settings.showMultiBest) ? getMultiBestCount() : 1;
             const srMultiActive = Boolean(!isPz && !isVarMode && srLocal.level > 50);
             const focusActive = Boolean(!isPz && !isVarMode && ((settings.engineFocus && settings.engineFocus !== "balanced") || settings.playInsufficientDraw));
-            const needAutoSkillMultiPV = Boolean(!isPz && !isVarMode && settings.autoSkill && !m.hasNNUE && !m.hasSkillLevel);
+            const needAutoSkillMultiPV = Boolean(
+                !isPz && !isVarMode && settings.autoSkill &&
+                ((!m.hasNNUE && !m.hasSkillLevel) || (autoSkillPreviewElo !== null && (autoSkillPreviewElo - (srLocal?.eloDrop || 0)) < 1320))
+            );
             const needFocusMulti = !isVarMode && !useHuman && (needAutoSkillMultiPV || srMultiActive || mbWant > 1 || focusActive);
             const nonHumanPV = (!isPz && !isVarMode && (needAutoSkillMultiPV || srMultiActive || focusActive))
                 ? (settings.engineFocus === "hyper_brilliant" ? 7 : (settings.engineFocus === "brilliant" ? 6 : 5))
@@ -5565,11 +5657,14 @@
                     return;
                 }
                 const evForYou = getLatestEvalForYou(fen);
-                const autoElo = smoothAutoSkillElo(computeAutoSkillElo(evForYou), "sf", { preview: true });
+                const autoElo = smoothAutoSkillElo(computeAutoSkillElo(evForYou), "sf");
                 state._activeAutoSkillElo = autoElo;
                 state._activeAutoSkillEval = evForYou;
                 const cal = applyAutoSkillUciCmds(cmds, m, autoElo, srLocal, actualDepth, isScramble);
                 if (cal.cappedDepth !== null) goFinalCmd = `go depth ${cal.cappedDepth}`;
+                state.searchTrace.wasWeakened = Boolean(cal.weakened);
+            } else if (!isPz && !isVarMode && !useHuman && (settings.localLimitStrength || (settings.localSkillLevel ?? 20) < 20 || srLocal.level > 50)) {
+                state.searchTrace.wasWeakened = true;
             }
             const varCapMs = (useVarHuman && clocks)
                 ? Math.round(Math.min(Math.max(260, paceMs * 0.95), Math.max(220, myMs * (myMs <= 25000 ? 0.04 : 0.10)), 6500))
@@ -5907,7 +6002,9 @@
                         state.moveTargetTime = state.analysisStartTime + Math.max(state.searchTrace?.isScramble ? 0 : 120, safeTargetMs - simLeadMs);
                         state.calculatedDelay = (safeTargetMs / 1000).toFixed(2);
                     }
-                    state.lastExpectedWhiteCp = cpWhiteNow;
+                    if (!settings.autoSkill || !state.gradeSnapshots?.[sentFenLocal]) {
+                        state.lastExpectedWhiteCp = cpWhiteNow;
+                    }
 
                     const cpMaia = Math.round(parseFloat(evalWhitePawns) * 100) * (sideToMove === "b" ? -1 : 1);
                     const maiaList = [];
@@ -5950,7 +6047,7 @@
                     state.hudMove = chosenMove;
                     state.lastLiveResult = formatLiveResult(scoreTxt, statusData, `(${duration}s)`, candSummary);
                         updateUI();
-                        if (!isPuzzlePage() && !isFairyVariantContext() && settings.moveGrading) pumpGraderQueue();
+                        if (!isPuzzlePage() && !isFairyVariantContext() && (settings.moveGrading || settings.autoSkill || settings.blunderGuard)) pumpGraderQueue();
                     };
 
                     // Verify tactical Maia-3 focus modes with the background SF grader (MultiPV=1 for 2x deeper checks).
@@ -6482,8 +6579,13 @@
                     const depthMatchGo = String(tr.goDeepCmd || "").match(/go depth (\d+)/);
                     const baseGoDepth = depthMatchGo ? parseInt(depthMatchGo[1], 10) : (settings.depth || 18);
                     const cal2 = applyAutoSkillUciCmds(cmds2, m, autoElo, srEval, baseGoDepth, Boolean(tr.isScramble));
+                    tr.wasWeakened = Boolean(cal2.weakened);
                     const goCmd2 = cal2.cappedDepth !== null ? `go depth ${cal2.cappedDepth}` : tr.goDeepCmd;
-                    const wantMPV = tr.expectedMultiPV || 1;
+                    let wantMPV = tr.expectedMultiPV || 1;
+                    if (cal2.effAutoElo < 1320 && !tr.isScramble && !tr.isFlagOpp) {
+                        wantMPV = Math.max(wantMPV, 4);
+                        tr.expectedMultiPV = wantMPV;
+                    }
                     if (state._lastMultiPV !== wantMPV) {
                         cmds2.push(`setoption name MultiPV value ${wantMPV}`);
                         state._lastMultiPV = wantMPV;
@@ -6492,7 +6594,7 @@
                     if (settings.humanMode && state.localStartClocks && tr.armStopTimer && tr.routineCapMs) {
                         tr.armStopTimer(tr.routineCapMs);
                     }
-                    cmds2.push(tr.posCmd, goCmd2);
+                    cmds2.push("ucinewgame", tr.posCmd, goCmd2);
                     state.lastLiveResult = formatLiveResult("...", { text: `Analyzing (${autoElo} Elo)...`, color: "#58a6ff" }, "", "Calculating...");
                     updateUI();
                     cmds2.forEach(c => postToLocal(c));
@@ -6591,13 +6693,15 @@
                             picked = state.localMultiPV?.[1] || null;
                         } else if (settings.autoSkill) {
                             const pv1 = state.localMultiPV?.[1];
-                            const evForYou = getEvalForYouFromPV(pv1, state.lastSentFEN);
+                            const snapEv = getLatestEvalForYou(state.lastSentFEN, { requireCurrent: true });
+                            const evForYou = snapEv !== null ? snapEv : getEvalForYouFromPV(pv1, state.lastSentFEN);
                             const autoElo = smoothAutoSkillElo(computeAutoSkillElo(evForYou), "sf");
                             state._activeAutoSkillElo = autoElo;
                             state._activeAutoSkillEval = evForYou;
                             const mCur = getEngineById(settings.localModelId || "sf19_lite");
-                            if ((!mCur.hasNNUE && !mCur.hasSkillLevel) && Object.keys(state.localMultiPV || {}).length > 1) {
-                                picked = pickAutoSkillMove(bestMove, state.localMultiPV, state.lastSentFEN, autoElo);
+                            const effSfElo = Math.max(150, autoElo - srCur.eloDrop);
+                            if (((!mCur.hasNNUE && !mCur.hasSkillLevel) || effSfElo < 1320) && Object.keys(state.localMultiPV || {}).length > 1) {
+                                picked = pickAutoSkillMove(bestMove, state.localMultiPV, state.lastSentFEN, autoElo, evForYou);
                             }
                         } else if (srCur.level > 50 && Object.keys(state.localMultiPV || {}).length > 1) {
                             picked = pickAutoSkillMove(bestMove, state.localMultiPV, state.lastSentFEN, Math.max(600, 1800 - srCur.eloDrop * 2));
@@ -6643,7 +6747,7 @@
                     }
                 }
                 updateUI();
-                if (!isPuzzlePage() && !isFairyVariantContext() && settings.moveGrading) pumpGraderQueue();
+                if (!isPuzzlePage() && !isFairyVariantContext() && (settings.moveGrading || settings.autoSkill || settings.blunderGuard)) pumpGraderQueue();
             }
         }
 
@@ -6673,7 +6777,7 @@
         const { PV, MultiBest } = require("visuals/pv-multibest.js");
         const { EvalBar, getEvalStatusData } = require("visuals/eval-bar.js");
         const { getEffectiveLocalModelId } = require("engines/engine-core.js");
-        const { computeGap12WinPct, pumpGraderQueue, recordGradeSnapshot } = require("engines/grader.js");
+        const { computeGap12WinPct, initGraderEngine, pumpGraderQueue, enqueueGraderFen, recordGradeSnapshot, simulateUciFen } = require("engines/grader.js");
         const { getHumanTimeScale, computeWhiteFirstMoveDelayMs, computeOpeningMoveDelayMs } = require("analysis/human-gradient.js");
         const { analyzeCloud } = require("analysis/cloud-apis.js");
         const { analyzeLocal } = require("analysis/local-analyze.js");
@@ -6711,6 +6815,7 @@
             if (isPz || isVarCtx) depth = getActiveDepth();
             let finalFEN = fenOverride || sanitizeFEN(getRawBoardFEN());
             if (!finalFEN) return;
+            state._blunderGuardPausedFen = "";
             const isNewPos = finalFEN !== state.lastSentFEN;
             state.lastSentFEN = finalFEN;
             if (!fenOverride) state.lastSanitizedBoardFEN = finalFEN;
@@ -7294,6 +7399,20 @@
                         hasAltMove: state.localMultiPV?.[2] ? Boolean(state.localMultiPV[2].move) : true,
                         depth: Math.max(snapD, getTargetGradeDepth())
                     });
+                }
+            }
+            if (!isPz && !isVarCtx && (settings.moveGrading || settings.blunderGuard || settings.autoSkill)) {
+                if (settings.blunderGuard) {
+                    if (!state.graderEngine && !state.graderLoading) initGraderEngine();
+                    if (state.lastSentFEN && !state.gradeSnapshots?.[state.lastSentFEN]) {
+                        enqueueGraderFen(state.lastSentFEN, true);
+                    }
+                    if (isFinal && bestMove && state.lastSentFEN && !String(bestMove).includes("@")) {
+                        const afterSim = simulateUciFen(state.lastSentFEN, bestMove);
+                        if (afterSim?.fen && !afterSim.isCheckmate && !state.gradeSnapshots?.[afterSim.fen]) {
+                            enqueueGraderFen(afterSim.fen, true);
+                        }
+                    }
                 }
                 pumpGraderQueue();
             }

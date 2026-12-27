@@ -14,7 +14,7 @@ const { getTargetGradeDepth, PromoVisual } = require("../visuals/grade-promo-vis
 const { PV, MultiBest } = require("../visuals/pv-multibest.js");
 const { EvalBar, getEvalStatusData } = require("../visuals/eval-bar.js");
 const { getEffectiveLocalModelId } = require("../engines/engine-core.js");
-const { computeGap12WinPct, pumpGraderQueue, recordGradeSnapshot } = require("../engines/grader.js");
+const { computeGap12WinPct, initGraderEngine, pumpGraderQueue, enqueueGraderFen, recordGradeSnapshot, simulateUciFen } = require("../engines/grader.js");
 const { getHumanTimeScale, computeWhiteFirstMoveDelayMs, computeOpeningMoveDelayMs } = require("./human-gradient.js");
 const { analyzeCloud } = require("./cloud-apis.js");
 const { analyzeLocal } = require("./local-analyze.js");
@@ -52,6 +52,7 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
     if (isPz || isVarCtx) depth = getActiveDepth();
     let finalFEN = fenOverride || sanitizeFEN(getRawBoardFEN());
     if (!finalFEN) return;
+    state._blunderGuardPausedFen = "";
     const isNewPos = finalFEN !== state.lastSentFEN;
     state.lastSentFEN = finalFEN;
     if (!fenOverride) state.lastSanitizedBoardFEN = finalFEN;
@@ -635,6 +636,20 @@ function processBestMove(bestMove, evalScore, mate, continuationArr, winChance, 
                 hasAltMove: state.localMultiPV?.[2] ? Boolean(state.localMultiPV[2].move) : true,
                 depth: Math.max(snapD, getTargetGradeDepth())
             });
+        }
+    }
+    if (!isPz && !isVarCtx && (settings.moveGrading || settings.blunderGuard || settings.autoSkill)) {
+        if (settings.blunderGuard) {
+            if (!state.graderEngine && !state.graderLoading) initGraderEngine();
+            if (state.lastSentFEN && !state.gradeSnapshots?.[state.lastSentFEN]) {
+                enqueueGraderFen(state.lastSentFEN, true);
+            }
+            if (isFinal && bestMove && state.lastSentFEN && !String(bestMove).includes("@")) {
+                const afterSim = simulateUciFen(state.lastSentFEN, bestMove);
+                if (afterSim?.fen && !afterSim.isCheckmate && !state.gradeSnapshots?.[afterSim.fen]) {
+                    enqueueGraderFen(afterSim.fen, true);
+                }
+            }
         }
         pumpGraderQueue();
     }

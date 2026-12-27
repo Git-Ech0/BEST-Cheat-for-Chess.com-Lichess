@@ -16,6 +16,7 @@ const { openCache, readCache, writeCache, deleteCache, recordCacheMeta, isValidB
 const analyzeMoveFeatures = (...args) => require("../analysis/human-gradient.js").analyzeMoveFeatures(...args);
 const explainMove = (...args) => require("../analysis/move-explainer.js").explainMove(...args);
 const computeAutoSkillElo = (...args) => require("../analysis/human-gradient.js").computeAutoSkillElo(...args);
+const smoothAutoSkillElo = (...args) => require("../analysis/human-gradient.js").smoothAutoSkillElo(...args);
 const isUserTurn = (...args) => require("../analysis/dispatch.js").isUserTurn(...args);
 const updateUI = (...args) => require("../ui/update-ui.js").updateUI(...args);
 
@@ -116,7 +117,7 @@ function precacheGraderAssets() {
     if (isIosDevice() || isFairyVariantContext()) return;
     if (state._graderPrecaching || state.graderLoading || state.graderReady) return;
     if (state.engineLoadingInProgress || (settings.engineMode === "local" && state.engineStatus === "loading" && !state._lobbyStandby)) return;
-    const needed = settings.moveGrading || settings.autoSkill || (settings.showMultiBest && isMaiaLocalActive()) || isMaiaFocusVerifyNeeded() || state._replayGradingActive;
+    const needed = settings.moveGrading || settings.autoSkill || settings.blunderGuard || (settings.showMultiBest && isMaiaLocalActive()) || isMaiaFocusVerifyNeeded() || state._replayGradingActive;
     if (!needed) return;
     const graderModelId = getTargetGraderModelId();
     const sfGrader = getEngineById(graderModelId);
@@ -161,7 +162,7 @@ function initGraderEngine() {
         const lid = settings.localModelId || "sf19_lite";
         if (lid === "maia3_79m" || lid === "maia3_23m" || lid === "sf19_full" || lid === "sf18_05") return;
     }
-    const needed = settings.moveGrading || settings.autoSkill || (settings.showMultiBest && isMaiaLocalActive()) || isMaiaFocusVerifyNeeded() || state._replayGradingActive;
+    const needed = settings.moveGrading || settings.autoSkill || settings.blunderGuard || (settings.showMultiBest && isMaiaLocalActive()) || isMaiaFocusVerifyNeeded() || state._replayGradingActive;
     if (!needed || state.graderEngine || state.graderLoading) return;
     const gGen = (state._graderGen = (state._graderGen || 0) + 1);
     const isStaleGrader = () => gGen !== state._graderGen;
@@ -438,7 +439,7 @@ function handleGraderMessage(e) {
         state.graderReady = true;
         revokeGraderBlobUrls();
         const wantMaiaCand = Boolean(settings.showMultiBest && isMaiaLocalActive());
-        if ((settings.moveGrading || settings.autoSkill || wantMaiaCand) && state.lastSeenFEN && !state.gradeSnapshots[state.lastSeenFEN] && !state.graderQueue.includes(state.lastSeenFEN)) {
+        if ((settings.moveGrading || settings.autoSkill || settings.blunderGuard || wantMaiaCand) && state.lastSeenFEN && !state.gradeSnapshots[state.lastSeenFEN] && !state.graderQueue.includes(state.lastSeenFEN)) {
             state.graderQueue.push(state.lastSeenFEN);
         }
         if (settings.showMultiBest && MultiBest.cands.length && MultiBest.fen === state.lastSeenFEN) {
@@ -652,7 +653,11 @@ function handleGraderMessage(e) {
                         ? ((mySide === "b" ? -p1.whiteVal : p1.whiteVal) >= 0 ? 7.0 : -7.0)
                         : ((mySide === "b" ? -p1.whiteVal : p1.whiteVal) / 100);
                     state._activeAutoSkillEval = evU;
-                    state._activeAutoSkillElo = computeAutoSkillElo(evU);
+                    const engKey = isMaiaLocalActive() ? "maia" : "sf";
+                    const hasSmoothed = typeof (engKey === "maia" ? state._smoothedMaiaAutoElo : state._smoothedSfAutoElo) === "number";
+                    state._activeAutoSkillElo = hasSmoothed
+                        ? smoothAutoSkillElo(computeAutoSkillElo(evU), engKey, { preview: true })
+                        : computeAutoSkillElo(evU);
                     updateUI();
                 }
             }
@@ -668,7 +673,7 @@ function pumpGraderQueue() {
     if (state._replayGradingActive && rg && (rg.isVariant || (rg.startFen && (rg.startFen.includes("[") || String(rg.startFen).split(" ")[4]?.includes("+"))))) return;
     const wantMaiaCand = Boolean(settings.showMultiBest && isMaiaLocalActive());
     const wantCandRefine = Boolean(settings.showMultiBest && !isSilentOn() && (settings.moveGrading || wantMaiaCand));
-    if (!settings.moveGrading && !settings.autoSkill && !wantMaiaCand && !state._replayGradingActive) return;
+    if (!settings.moveGrading && !settings.autoSkill && !settings.blunderGuard && !wantMaiaCand && !state._replayGradingActive) return;
     if (!state.graderEngine && !state.graderLoading) { initGraderEngine(); return; }
     if (!state.graderReady || state.graderSearching || state._precomputeGraderJob || state._replayGraderJob || state._maiaFocusJob) return;
     if (isGraderInScramble()) return;
@@ -718,7 +723,7 @@ function pumpGraderQueue() {
 
 function enqueueGraderFen(fen, toFront = false) {
     const wantMaiaCand = Boolean(settings.showMultiBest && isMaiaLocalActive());
-    if ((!settings.moveGrading && !settings.autoSkill && !wantMaiaCand) || !fen || state.gradeSnapshots[fen]) return;
+    if ((!settings.moveGrading && !settings.autoSkill && !settings.blunderGuard && !wantMaiaCand) || !fen || state.gradeSnapshots[fen]) return;
     if (state.graderActiveFen === fen) {
         if (toFront) state.graderActiveIsCand = false;
         return;

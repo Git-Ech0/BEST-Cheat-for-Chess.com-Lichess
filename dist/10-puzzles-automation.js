@@ -863,6 +863,8 @@
         const { getScrambleConfig, getFlagOppConfig, isFlagOppActive, isUserTurn } = require("analysis/dispatch.js");
         const { getEffectiveMouseSettings } = require("features/studio-mods.js");
         const playCgDomClickMove = (...args) => require("automation/move-executor.js").playCgDomClickMove(...args);
+        const checkBlunderGuard = (...args) => require("automation/move-executor.js").checkBlunderGuard(...args);
+        const triggerBlunderGuardPause = (...args) => require("automation/move-executor.js").triggerBlunderGuardPause(...args);
 
         // --- BIOMECHANICAL TRAJECTORY DISPATCHER ---
         function dispatchCurvedMouseSteps(startPt, endPt, totalMs, onMovePt, onDone, onAbort = null, opts = {}) {
@@ -1615,6 +1617,17 @@
                     if (state._hoverState === hs) cancelHoverMove({ smooth: false });
                     return;
                 }
+                if (!isPuzzlePage() && settings.blunderGuard && isAutoMoveOn()) {
+                    const rawDrop = getRawBoardFEN();
+                    const preDropFen = rawDrop ? sanitizeFEN(rawDrop) : "";
+                    if (preDropFen) {
+                        const bg = checkBlunderGuard(hs.move, preDropFen);
+                        if (bg.triggered) {
+                            triggerBlunderGuardPause(hs.move, bg.reason);
+                            return;
+                        }
+                    }
+                }
                 completeHoverDrop();
             }, wait);
         }
@@ -1658,28 +1671,35 @@
             }
         }
 
-        function completeHoverDrop(moveOverride = null) {
+        function completeHoverDrop(moveOverride = null, opts = {}) {
             const hs = state._hoverState;
             if (!hs) return;
             const uci = moveOverride || hs.move;
             const fromSq = uci.slice(0, 2);
             const toSq = uci.slice(2, 4);
+            const game = getActiveGame();
+            const boardEl = hs.boardEl || getActiveBoardEl();
+            const preRaw = getRawBoardFEN();
+            const preFen = preRaw ? sanitizeFEN(preRaw) : "";
+            if (!opts?.isManual && !isPuzzlePage() && settings.blunderGuard && isAutoMoveOn() && preFen && game && isUserTurn(game)) {
+                const bg = checkBlunderGuard(uci, preFen);
+                if (bg.triggered) {
+                    triggerBlunderGuardPause(uci, bg.reason);
+                    return;
+                }
+            }
             hs.aborted = true;
             clearHoverTimers(hs);
             state._hoverState = null;
             state._hoverDropScheduled = false;
             state._hoverDropScheduledAt = 0;
 
-            const game = getActiveGame();
-            const boardEl = hs.boardEl || getActiveBoardEl();
             if (!game || !isUserTurn(game) || !boardEl) {
                 SimCursor.setDragging(false);
                 SimCursor.active = false;
                 state.lastSanitizedBoardFEN = "";
                 return;
             }
-            const preRaw = getRawBoardFEN();
-            const preFen = preRaw ? sanitizeFEN(preRaw) : "";
             if (preFen) {
                 state.lastSanitizedBoardFEN = preFen;
                 state.lastSentFEN = preFen;
@@ -3222,8 +3242,10 @@
     // --- module: automation/move-executor.js ---
     __BC.define("automation/move-executor.js", function (module, exports, require) {
         const { RT } = require("core/runtime.js");
+        const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { _pageWin, sfDbg, isCgSite, isMobileDevice, isPuzzlePage, isAutoRunOn, isAutoMoveOn, isSimMouseOn, getActiveGame, isBoardFlipped } = require("core/config.js");
+        const { _pageWin, sfDbg, isCgSite, isMobileDevice, isPuzzlePage, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isHumanModeActive, isFairyVariantContext, getActiveGame, isBoardFlipped } = require("core/config.js");
+        const { getEffectiveLocalModelId } = require("engines/engine-core.js");
         const { saveSetting } = require("core/storage.js");
         const { _wsState, _cgDocMoves, _cgDocUps, _cgDocTouchEnds } = require("hooks/ws-capture.js");
         const { getRawBoardFEN, sanitizeFEN } = require("chess/board-fen.js");
@@ -3233,7 +3255,7 @@
         const { Visuals } = require("visuals/visual-manager.js");
         const { SimCursor } = require("visuals/sim-cursor.js");
         const { PromoVisual } = require("visuals/grade-promo-visuals.js");
-        const { evalToWinPct, seeCapture } = require("engines/grader.js");
+        const { evalToWinPct, seeCapture, simulateUciFen } = require("engines/grader.js");
         const { getScrambleConfig, getFlagOppConfig, isUserTurn } = require("analysis/dispatch.js");
         const formatLiveResult = (...args) => require("analysis/dispatch.js").formatLiveResult(...args);
         const updateUI = (...args) => require("ui/update-ui.js").updateUI(...args);
@@ -3271,14 +3293,63 @@
                 return { triggered: false, reason: "" };
             }
             const side = fen.split(" ")[1] || "w";
+            const boardTurnKey = fen.split(" ").slice(0, 2).join(" ");
             const samePos = Boolean(state.lastSentFEN && state.lastSentFEN.split(" ")[0] === fen.split(" ")[0]);
             const pv1 = samePos ? state.localMultiPV?.[1] : null;
             const eqMove = (a, b) => Boolean(a && b && a.slice(0, 4) === b.slice(0, 4) && (a.length <= 4 || b.length <= 4 || a[4] === b[4]));
-            if (pv1 && pv1.move && eqMove(pv1.move, move)) {
+            const effModel = getEngineById(state._loadedModelId || getEffectiveLocalModelId());
+            const isVarCtx = isFairyVariantContext(getActiveGame());
+            const hasTraceWeak = Boolean(samePos && state.searchTrace && typeof state.searchTrace.wasWeakened === "boolean");
+            const autoSkillWeak = hasTraceWeak ? state.searchTrace.wasWeakened : Boolean(settings.autoSkill && !isHumanModeActive());
+            const isPrimaryWeakened = Boolean(
+                (samePos && state.searchTrace?.wasWeakened) ||
+                effModel.format === "onnx" ||
+                (!isVarCtx && settings.engineMode === "local" && (
+                    settings.localLimitStrength ||
+                    (settings.localSkillLevel ?? 20) < 20 ||
+                    autoSkillWeak ||
+                    (settings.skillReduction ?? 50) > 50
+                ))
+            );
+
+            const snaps = state.gradeSnapshots || {};
+            const snap = snaps[fen] || Object.values(snaps).find((s) => s && s.fen && s.fen.split(" ").slice(0, 2).join(" ") === boardTurnKey) || null;
+            if (snap && snap.bestMove && eqMove(snap.bestMove, move)) {
                 return { triggered: false, reason: "" };
             }
 
-            if (pv1 && pv1.move) {
+            const afterSim = !String(move).includes("@") ? simulateUciFen(fen, move) : null;
+            if (afterSim?.isCheckmate) {
+                return { triggered: false, reason: "" };
+            }
+
+            let fullStrengthVerified = false;
+            if (snap && snap.bestMove) {
+                const afterFen = afterSim?.fen || "";
+                const afterKey = afterFen ? afterFen.split(" ").slice(0, 2).join(" ") : "";
+                const afterSnap = afterFen
+                    ? (snaps[afterFen] || Object.values(snaps).find((s) => s && s.fen && s.fen.split(" ").slice(0, 2).join(" ") === afterKey) || null)
+                    : null;
+                if (afterSnap) {
+                    fullStrengthVerified = true;
+                    const chosenWin = 100 - afterSnap.winMover;
+                    const winLoss = Math.max(0, snap.winMover - chosenWin);
+                    const snapMateForMover = snap.mate ? (side === "b" ? -snap.mate : snap.mate) : 0;
+                    const afterMateForMover = afterSnap.mate ? (side === "b" ? -afterSnap.mate : afterSnap.mate) : 0;
+                    const walksIntoMate = (afterMateForMover < 0) && !(snapMateForMover < 0);
+                    const dropsShortMate = (snapMateForMover > 0 && snapMateForMover <= 5) && !(afterMateForMover > 0);
+                    if (walksIntoMate) return { triggered: true, reason: "Walks into forced mate" };
+                    if (dropsShortMate) return { triggered: true, reason: "Misses forced mate" };
+                    if (winLoss >= 15.0) return { triggered: true, reason: `-${winLoss.toFixed(0)}% win chance` };
+                } else if ((snap.gap12Win || 0) >= 15.0) {
+                    return { triggered: true, reason: `-${snap.gap12Win.toFixed(0)}% win chance` };
+                }
+            }
+
+            if (!isPrimaryWeakened && pv1 && pv1.move) {
+                if (eqMove(pv1.move, move)) {
+                    return { triggered: false, reason: "" };
+                }
                 const pv1Win = evalToWinPct(pv1.type === "mate" ? null : pv1.whiteVal / 100, pv1.type === "mate" ? pv1.whiteVal : null, side);
                 let chosenEntry = Object.values(state.localMultiPV || {}).find((p) => p && eqMove(p.move, move)) || null;
                 if (!chosenEntry && Array.isArray(state.lastCandidates)) {
@@ -3292,6 +3363,7 @@
                     }
                 }
                 if (chosenEntry) {
+                    fullStrengthVerified = true;
                     const chosenWin = evalToWinPct(
                         chosenEntry.type === "mate" ? null : chosenEntry.whiteVal / 100,
                         chosenEntry.type === "mate" ? chosenEntry.whiteVal : null,
@@ -3306,7 +3378,7 @@
                 }
             }
 
-            if (!String(move).includes("@")) {
+            if (!fullStrengthVerified && !String(move).includes("@")) {
                 try {
                     const cm = new ChessMini(fen);
                     const bBefore = cm.b.slice();
@@ -3326,6 +3398,24 @@
                                 return { triggered: true, reason: `Hangs material (-${destSee - capVal})` };
                             }
                         }
+                        let leftHangLoss = 0;
+                        for (let idx = 0; idx < 64; idx++) {
+                            if (idx === toIdx) continue;
+                            const ch = cm.b[idx];
+                            if (ch === "." || ch.toLowerCase() === "k") continue;
+                            const isMine = (side === "w") ? (ch === ch.toUpperCase()) : (ch === ch.toLowerCase());
+                            if (!isMine || (pVals[ch.toLowerCase()] || 0) < 3) continue;
+                            const seeAfter = seeCapture(cm.b, idx, oppIsW);
+                            if (seeAfter >= 3) {
+                                const seeBefore = (bBefore[idx] === ch) ? seeCapture(bBefore, idx, oppIsW) : 0;
+                                if (seeAfter > seeBefore && (seeAfter - Math.max(0, seeBefore) - capVal) >= 3) {
+                                    leftHangLoss = Math.max(leftHangLoss, seeAfter - Math.max(0, seeBefore) - capVal);
+                                }
+                            }
+                        }
+                        if (leftHangLoss >= 3) {
+                            return { triggered: true, reason: `Leaves material hanging (-${leftHangLoss})` };
+                        }
                     }
                 } catch (_) {}
             }
@@ -3337,6 +3427,12 @@
                 clearTimeout(state._autoMoveTimerId);
                 state._autoMoveTimerId = null;
             }
+            const curRaw = getRawBoardFEN();
+            const curClean = curRaw ? sanitizeFEN(curRaw) : "";
+            const pauseFen = curClean || state.lastSentFEN || "";
+            state._blunderGuardPausedFen = pauseFen;
+            if (pauseFen) state.lastSanitizedBoardFEN = pauseFen;
+            state.currentBestMove = null;
             state._playMoveInFlight = 0;
             state.pendingManualMove = false;
             state._siteMouseDown = false;
@@ -3831,20 +3927,11 @@
                 cancelOppTurnPrecompute();
                 clearPendingPremove();
             }
-            if (state._hoverState) {
-                if (state._hoverState.move.slice(0, 4) === move.slice(0, 4)) {
-                    completeHoverDrop(move);
-                    return;
-                }
-                // Smoothly cancel the hovered piece and play the real move right after release so it never teleports or snaps awkwardly.
-                cancelHoverMove({ smooth: true, onDone: () => playMove(move, isManual) });
-                return;
-            }
-            SimCursor.clearThinkMarkings(getActiveBoardEl(), { skipDomClear: isCgSite() });
             const from = move.substring(0, 2), to = move.substring(2, 4);
             const currentRaw = getRawBoardFEN();
             const preFen = currentRaw ? sanitizeFEN(currentRaw) : "";
             if (preFen && state.lastSentFEN && preFen.split(" ")[0] !== state.lastSentFEN.split(" ")[0]) {
+                if (state._hoverState) cancelHoverMove({ smooth: false });
                 state.currentBestMove = null;
                 state.lastSanitizedBoardFEN = "";
                 return;
@@ -3857,6 +3944,16 @@
                     return;
                 }
             }
+            if (state._hoverState) {
+                if (state._hoverState.move.slice(0, 4) === move.slice(0, 4)) {
+                    completeHoverDrop(move, { isManual });
+                    return;
+                }
+                // Smoothly cancel the hovered piece and play the real move right after release so it never teleports or snaps awkwardly.
+                cancelHoverMove({ smooth: true, onDone: () => playMove(move, isManual) });
+                return;
+            }
+            SimCursor.clearThinkMarkings(getActiveBoardEl(), { skipDomClear: isCgSite() });
             if (!isPz) {
                 if (!isManual && isPremoveBlockingTurn()) return;
                 if (isStartPosFen(preFen)) {
@@ -5280,7 +5377,7 @@
                         if (state.recentOurUcis.length > 6) state.recentOurUcis.shift();
                     }
                     state.lastOurPostMoveFen = clean;
-                    if (settings.autoSkill && !settings.moveGrading) enqueueGraderFen(clean, true);
+                    if ((settings.autoSkill || settings.blunderGuard) && !settings.moveGrading) enqueueGraderFen(clean, true);
                     const bAfterUs = fenToBoard64(clean);
                     const sqToIdx = (8 - parseInt(mvInfo.to[1], 10)) * 8 + (mvInfo.to.charCodeAt(0) - 97);
                     state.ourLastThreatenedSet = bAfterUs ? getAttackedSquares(bAfterUs, sqToIdx) : new Set();
@@ -5289,6 +5386,7 @@
                     state.oppLastUCI = mvInfo.uci;
                     state.oppLastWasCapture = !!mvInfo.wasCapture;
                     state.oppPrevBoard64 = fenToBoard64(prevFen);
+                    if ((settings.autoSkill || settings.blunderGuard) && !settings.moveGrading) enqueueGraderFen(clean, true);
                 }
                 const moveThinkMs = (typeof state.turnStartedAt === "number") ? Math.max(0, Math.round(nowMs - state.turnStartedAt)) : null;
                 if (prevParts[1] !== currParts[1] && currParts[1] === myChar && typeof state.turnStartedAt === "number") {
@@ -5347,6 +5445,7 @@
                 clearTimeout(state._autoMoveTimerId);
                 state._autoMoveTimerId = null;
             }
+            state._blunderGuardPausedFen = "";
             state._playMoveInFlight = 0;
             state._wsMovePending = null;
             state._ccMovePending = null;

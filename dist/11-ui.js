@@ -10439,6 +10439,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     autoRun: isAutoRunOn(),
                     fen: state.lastSeenFEN
                 });
+                state._blunderGuardPausedFen = "";
                 if (state._autoMoveTimerId) { clearTimeout(state._autoMoveTimerId); state._autoMoveTimerId = null; }
                 if (isCgSite()) {
                     syncCgState();
@@ -10896,6 +10897,16 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
             bind(state.ui.chkMove, "autoMove", "chk");
             bind(state.ui.chkBlunderGuard, "blunderGuard", "chk");
+            if (state.ui.chkBlunderGuard) {
+                state.ui.chkBlunderGuard.addEventListener("change", (e) => {
+                    if (e.target.checked) {
+                        initGraderEngine();
+                        if (state.lastSeenFEN) enqueueGraderFen(state.lastSeenFEN, true);
+                    } else if (!settings.moveGrading && !settings.autoSkill && !(settings.showMultiBest && isMaiaLocalActive())) {
+                        destroyGraderEngine();
+                    }
+                });
+            }
             bind(state.ui.chkSimulateMouse, "simulateMouse", "chk");
             bind(state.ui.chkSimMarkings, "simThinkMarkings", "chk");
             if (state.ui.chkSimMarkings) {
@@ -10943,6 +10954,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             }
             const applyAutoMoveState = (on, triggerNow = false) => {
                 const enabled = Boolean(on);
+                if (enabled) {
+                    state._blunderGuardPausedFen = "";
+                    if (!state.currentBestMove && !state.isThinking) state.lastSanitizedBoardFEN = "";
+                }
                 saveSetting("autoMove", enabled);
                 if (state.ui.chkMove) state.ui.chkMove.checked = enabled;
                 if (state.ui.rowAutoMoveOpts) state.ui.rowAutoMoveOpts.style.display = (enabled && !settings.collapsedSubpanels?.autoMove) ? "flex" : "none";
@@ -11259,7 +11274,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             state._humanForcedFullStrength = false;
                             sendEngineInitCommands(settings.localModelId);
                         }
-                        if (!settings.moveGrading && !(settings.showMultiBest && isMaiaLocalActive())) destroyGraderEngine();
+                        if (!settings.moveGrading && !settings.blunderGuard && !(settings.showMultiBest && isMaiaLocalActive())) destroyGraderEngine();
                     }
                     renderAutoSkillSlider(true);
                     updateLocalSettingsUI();

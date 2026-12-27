@@ -11,6 +11,8 @@ const { PromoVisual } = require("../visuals/grade-promo-visuals.js");
 const { getScrambleConfig, getFlagOppConfig, isFlagOppActive, isUserTurn } = require("../analysis/dispatch.js");
 const { getEffectiveMouseSettings } = require("../features/studio-mods.js");
 const playCgDomClickMove = (...args) => require("./move-executor.js").playCgDomClickMove(...args);
+const checkBlunderGuard = (...args) => require("./move-executor.js").checkBlunderGuard(...args);
+const triggerBlunderGuardPause = (...args) => require("./move-executor.js").triggerBlunderGuardPause(...args);
 
 // --- BIOMECHANICAL TRAJECTORY DISPATCHER ---
 function dispatchCurvedMouseSteps(startPt, endPt, totalMs, onMovePt, onDone, onAbort = null, opts = {}) {
@@ -763,6 +765,17 @@ function scheduleHoverDrop(hs, delayMs = null) {
             if (state._hoverState === hs) cancelHoverMove({ smooth: false });
             return;
         }
+        if (!isPuzzlePage() && settings.blunderGuard && isAutoMoveOn()) {
+            const rawDrop = getRawBoardFEN();
+            const preDropFen = rawDrop ? sanitizeFEN(rawDrop) : "";
+            if (preDropFen) {
+                const bg = checkBlunderGuard(hs.move, preDropFen);
+                if (bg.triggered) {
+                    triggerBlunderGuardPause(hs.move, bg.reason);
+                    return;
+                }
+            }
+        }
         completeHoverDrop();
     }, wait);
 }
@@ -806,28 +819,35 @@ function acceptHoverMove(hs, cleanFen) {
     }
 }
 
-function completeHoverDrop(moveOverride = null) {
+function completeHoverDrop(moveOverride = null, opts = {}) {
     const hs = state._hoverState;
     if (!hs) return;
     const uci = moveOverride || hs.move;
     const fromSq = uci.slice(0, 2);
     const toSq = uci.slice(2, 4);
+    const game = getActiveGame();
+    const boardEl = hs.boardEl || getActiveBoardEl();
+    const preRaw = getRawBoardFEN();
+    const preFen = preRaw ? sanitizeFEN(preRaw) : "";
+    if (!opts?.isManual && !isPuzzlePage() && settings.blunderGuard && isAutoMoveOn() && preFen && game && isUserTurn(game)) {
+        const bg = checkBlunderGuard(uci, preFen);
+        if (bg.triggered) {
+            triggerBlunderGuardPause(uci, bg.reason);
+            return;
+        }
+    }
     hs.aborted = true;
     clearHoverTimers(hs);
     state._hoverState = null;
     state._hoverDropScheduled = false;
     state._hoverDropScheduledAt = 0;
 
-    const game = getActiveGame();
-    const boardEl = hs.boardEl || getActiveBoardEl();
     if (!game || !isUserTurn(game) || !boardEl) {
         SimCursor.setDragging(false);
         SimCursor.active = false;
         state.lastSanitizedBoardFEN = "";
         return;
     }
-    const preRaw = getRawBoardFEN();
-    const preFen = preRaw ? sanitizeFEN(preRaw) : "";
     if (preFen) {
         state.lastSanitizedBoardFEN = preFen;
         state.lastSentFEN = preFen;
