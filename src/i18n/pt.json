@@ -797,6 +797,16 @@
   "stOptWinDark": "Windows Escuro",
   "stOptLinux": "Linux (Adwaita)",
   "stOptChrome": "ChromeOS",
+  "blunderGuard": "Escudo de Gafe",
+  "guardedMovesLbl": "Lances Bloqueados",
+  "blunderGuardTitle": "Escudo de Gafe — Notas Bloqueadas",
+  "bgSubDesc": "Escolha quais notas previstas o Escudo de Gafe bloqueia de jogar e remove das setas.",
+  "bgPresetBlunders": "Só Gafes",
+  "bgPresetMistakes": "Erros+",
+  "bgPresetInaccuracies": "Imprecisões+",
+  "bgPresetClear": "Limpar Tudo",
+  "bgNone": "Nenhum (0)",
+  "bgGuardedCount": "bloqueados",
   "tt": {
     "visuals": "Aparência, setas, cores e formato do painel.",
     "history": "Abre o Histórico de Partidas salvas, análises e player em tempo real.",
@@ -924,6 +934,8 @@
     "humanTimeScale": "Ajusta manualmente a velocidade do Tempo Humano sobre o ritmo automático do relógio atual (0.25x = mais rápido, 1.0x = padrão, 2.5x = mais lento com proteção de tempo).",
     "rematchDeclineChance": "Probabilidade (0–100%) de recusar um pedido de revanche em vez de aceitar.",
     "customBook": "Envie um livro .pgn, .txt ou .json. Salvo localmente no IndexedDB com prioridade.",
-    "forceOpening": "Força o motor a continuar jogando uma das aberturas ou cadeias selecionadas (escolhendo a opção mais próxima dos lances do rival) até a linha acabar ou ficar ilegal."
+    "forceOpening": "Força o motor a continuar jogando uma das aberturas ou cadeias selecionadas (escolhendo a opção mais próxima dos lances do rival) até a linha acabar ou ficar ilegal.",
+    "blunderGuard": "Usa a Avaliação de Lances para prever a nota, bloquear lances protegidos e remover suas setas.",
+    "blunderGuardSelect": "Escolha quais classificações ativas o Escudo de Gafe irá bloquear e remover."
   }
 }

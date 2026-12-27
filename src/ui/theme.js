@@ -105,7 +105,7 @@ function applyTheme() {
         Object.keys(themeVars).forEach(k => host.style.setProperty(k, themeVars[k]));
     }
 
-    const modals = [state.ui.panel, state.ui.modal, state.ui.localModal, state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal, state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.hideUiConfirmModal, state.ui.configSectionsModal, state.ui.openingsModal, state.ui.configPreviewModal];
+    const modals = [state.ui.panel, state.ui.modal, state.ui.localModal, state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.blunderGuardModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal, state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.hideUiConfirmModal, state.ui.configSectionsModal, state.ui.openingsModal, state.ui.configPreviewModal];
 
 
     modals.forEach(m => {
@@ -138,7 +138,7 @@ function applyAdvancedUI() {
     const host = state.shadow.host;
     const targets = [
         state.ui.panel, state.ui.modal, state.ui.localModal,
-        state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal,
+        state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.blunderGuardModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal,
         state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.hideUiConfirmModal, state.ui.configSectionsModal, state.ui.openingsModal,
         state.ui.configPreviewModal, state.ui.discordToast
 
@@ -215,6 +215,7 @@ function applyMenuAnimations() {
         state.ui.localModal, state.ui.localModalOv,
         state.ui.tallyPanel,
         state.ui.gradeVariantsModal, state.ui.gradeVariantsModalOv,
+        state.ui.blunderGuardModal, state.ui.blunderGuardModalOv,
         state.ui.langModal, state.ui.langModalOv,
         state.ui.advUiModal, state.ui.advUiModalOv,
         state.ui.musicModal, state.ui.musicModalOv,

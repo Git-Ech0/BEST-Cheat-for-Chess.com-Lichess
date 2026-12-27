@@ -797,6 +797,16 @@
   "stOptWinDark": "Windows (Tối)",
   "stOptLinux": "Linux (Adwaita)",
   "stOptChrome": "ChromeOS",
+  "blunderGuard": "Chống nước tệ",
+  "guardedMovesLbl": "Nước bị chặn",
+  "blunderGuardTitle": "Chống nước tệ — Loại nước bị chặn",
+  "bgSubDesc": "Chọn các mức chấm điểm dự đoán mà Chống nước tệ sẽ chặn đi và ẩn mũi tên.",
+  "bgPresetBlunders": "Chỉ Blunder",
+  "bgPresetMistakes": "Mistake+",
+  "bgPresetInaccuracies": "Inaccuracy+",
+  "bgPresetClear": "Bỏ chọn hết",
+  "bgNone": "Không (0)",
+  "bgGuardedCount": "đã chặn",
   "tt": {
     "visuals": "Cài đặt mũi tên, màu sắc và giao diện.",
     "history": "Mở lịch sử ván đấu và xem lại.",
@@ -924,6 +934,8 @@
     "humanTimeScale": "Điều chỉnh thủ công tốc độ Thời gian người theo nhịp đồng hồ hiện tại (0.25x = nhanh hơn, 1.0x = mặc định tự động, 2.5x = chậm hơn, vẫn chống hết giờ).",
     "rematchDeclineChance": "Xác suất (0–100%) từ chối lời mời tái đấu thay vì chấp nhận.",
     "customBook": "Tải sách khai cuộc .pgn, .txt hoặc .json. Lưu trong IndexedDB và được ưu tiên.",
-    "forceOpening": "Buộc engine tiếp tục đi theo một trong các khai cuộc hoặc chuỗi đã chọn (ưu tiên nhánh gần nhất với nước đi của đối thủ) cho đến khi hết biến hoặc không còn hợp lệ."
+    "forceOpening": "Buộc engine tiếp tục đi theo một trong các khai cuộc hoặc chuỗi đã chọn (ưu tiên nhánh gần nhất với nước đi của đối thủ) cho đến khi hết biến hoặc không còn hợp lệ.",
+    "blunderGuard": "Dùng Chấm điểm nước đi để dự đoán hạng nước cờ, chặn nước bị bảo vệ và ẩn mũi tên của chúng.",
+    "blunderGuardSelect": "Chọn các loại chấm điểm đang bật mà Chống nước tệ sẽ chặn và ẩn mũi tên."
   }
 }

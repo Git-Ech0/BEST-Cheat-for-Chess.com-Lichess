@@ -129,6 +129,7 @@ function applyUiVisibility() {
         hideModalOvImmediate(state.ui?.localModalOv);
         hideModalOvImmediate(state.ui?.advUiModalOv);
         hideModalOvImmediate(state.ui?.gradeVariantsModalOv);
+        hideModalOvImmediate(state.ui?.blunderGuardModalOv);
         hideModalOvImmediate(state.ui?.langModalOv);
         hideModalOvImmediate(state.ui?.musicModalOv);
         hideModalOvImmediate(state.ui?.historyModalOv);
@@ -183,6 +184,7 @@ function installInputCapture() {
 
                 if (state.ui.studioModalOv?.style.display === "flex") { closeModalOv(state.ui.studioModalOv); e.stopImmediatePropagation(); return; }
                 if (state.ui.advUiModalOv?.style.display === "flex") { closeModalOv(state.ui.advUiModalOv); e.stopImmediatePropagation(); return; }
+                if (state.ui.blunderGuardModalOv?.style.display === "flex") { closeModalOv(state.ui.blunderGuardModalOv); e.stopImmediatePropagation(); return; }
                 if (state.ui.gradeVariantsModalOv?.style.display === "flex") { closeModalOv(state.ui.gradeVariantsModalOv); e.stopImmediatePropagation(); return; }
                 if (state.ui.langModalOv?.style.display === "flex") { closeModalOv(state.ui.langModalOv); e.stopImmediatePropagation(); return; }
                 if (state.ui.musicModalOv?.style.display === "flex") { closeModalOv(state.ui.musicModalOv); e.stopImmediatePropagation(); return; }
@@ -205,6 +207,7 @@ function installInputCapture() {
             if (state.ui.hideItemsModalOv?.style.display === "flex") { closeModalOv(state.ui.hideItemsModalOv); return; }
             if (state.ui.studioModalOv?.style.display === "flex") { closeModalOv(state.ui.studioModalOv); return; }
             if (state.ui.advUiModalOv?.style.display === "flex") { closeModalOv(state.ui.advUiModalOv); return; }
+            if (state.ui.blunderGuardModalOv?.style.display === "flex") { closeModalOv(state.ui.blunderGuardModalOv); return; }
             if (state.ui.gradeVariantsModalOv?.style.display === "flex") { closeModalOv(state.ui.gradeVariantsModalOv); return; }
             if (state.ui.langModalOv?.style.display === "flex") { closeModalOv(state.ui.langModalOv); return; }
             if (state.ui.musicModalOv?.style.display === "flex") { closeModalOv(state.ui.musicModalOv); return; }

@@ -1,6 +1,6 @@
 const { getEngineById } = require("./registry.js");
 const { state, settings } = require("../core/state.js");
-const { isCgSite, getNormalizedPath, isSafariOrWebKit, isIosDevice, isMobileDevice, isPuzzlePage, isSilentOn, getActiveGame, detectActiveVariant, isFairyVariantContext } = require("../core/config.js");
+const { isCgSite, getNormalizedPath, isSafariOrWebKit, isIosDevice, isMobileDevice, isPuzzlePage, isHumanModeActive, isSilentOn, getActiveGame, detectActiveVariant, isFairyVariantContext } = require("../core/config.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { _cgCache } = require("../chess/chessground-adapter.js");
@@ -8,8 +8,10 @@ const { isOverlayHidden } = require("../features/cosmetics-streamer.js");
 const { readRawClocks } = require("../analysis/clocks.js");
 const { GameHistory } = require("../features/game-history.js");
 const { OpeningBook } = require("../chess/openings-book.js");
-const { getTargetGradeDepth, GRADE_META, isCustomGradeOn, isMaiaLocalActive, GradeVisual } = require("../visuals/grade-promo-visuals.js");
-const { resetGradeTally, recordGradeInTally, MultiBest } = require("../visuals/pv-multibest.js");
+const { getTargetGradeDepth, GRADE_META, isCustomGradeOn, isBlunderGuardActive, isGradeGuarded, isMaiaLocalActive, GradeVisual, PromoVisual } = require("../visuals/grade-promo-visuals.js");
+const { resetGradeTally, recordGradeInTally, PV, MultiBest } = require("../visuals/pv-multibest.js");
+const { Visuals } = require("../visuals/visual-manager.js");
+const { getEffectiveLocalModelId } = require("./engine-core.js");
 const { EvalBar, getEvalStatusData } = require("../visuals/eval-bar.js");
 const { isWasmCspError } = require("./engine-core.js");
 const { openCache, readCache, writeCache, deleteCache, recordCacheMeta, isValidBinaryPayload, xhrText, xhrBinary, getBundledSfJs } = require("./cache-download.js");
@@ -117,7 +119,7 @@ function precacheGraderAssets() {
     if (isIosDevice() || isFairyVariantContext()) return;
     if (state._graderPrecaching || state.graderLoading || state.graderReady) return;
     if (state.engineLoadingInProgress || (settings.engineMode === "local" && state.engineStatus === "loading" && !state._lobbyStandby)) return;
-    const needed = settings.moveGrading || settings.autoSkill || settings.blunderGuard || (settings.showMultiBest && isMaiaLocalActive()) || isMaiaFocusVerifyNeeded() || state._replayGradingActive;
+    const needed = settings.moveGrading || settings.autoSkill || (settings.showMultiBest && isMaiaLocalActive()) || isMaiaFocusVerifyNeeded() || state._replayGradingActive;
     if (!needed) return;
     const graderModelId = getTargetGraderModelId();
     const sfGrader = getEngineById(graderModelId);
@@ -162,7 +164,7 @@ function initGraderEngine() {
         const lid = settings.localModelId || "sf19_lite";
         if (lid === "maia3_79m" || lid === "maia3_23m" || lid === "sf19_full" || lid === "sf18_05") return;
     }
-    const needed = settings.moveGrading || settings.autoSkill || settings.blunderGuard || (settings.showMultiBest && isMaiaLocalActive()) || isMaiaFocusVerifyNeeded() || state._replayGradingActive;
+    const needed = settings.moveGrading || settings.autoSkill || (settings.showMultiBest && isMaiaLocalActive()) || isMaiaFocusVerifyNeeded() || state._replayGradingActive;
     if (!needed || state.graderEngine || state.graderLoading) return;
     const gGen = (state._graderGen = (state._graderGen || 0) + 1);
     const isStaleGrader = () => gGen !== state._graderGen;
@@ -439,7 +441,7 @@ function handleGraderMessage(e) {
         state.graderReady = true;
         revokeGraderBlobUrls();
         const wantMaiaCand = Boolean(settings.showMultiBest && isMaiaLocalActive());
-        if ((settings.moveGrading || settings.autoSkill || settings.blunderGuard || wantMaiaCand) && state.lastSeenFEN && !state.gradeSnapshots[state.lastSeenFEN] && !state.graderQueue.includes(state.lastSeenFEN)) {
+        if ((settings.moveGrading || settings.autoSkill || wantMaiaCand) && state.lastSeenFEN && !state.gradeSnapshots[state.lastSeenFEN] && !state.graderQueue.includes(state.lastSeenFEN)) {
             state.graderQueue.push(state.lastSeenFEN);
         }
         if (settings.showMultiBest && MultiBest.cands.length && MultiBest.fen === state.lastSeenFEN) {
@@ -673,7 +675,7 @@ function pumpGraderQueue() {
     if (state._replayGradingActive && rg && (rg.isVariant || (rg.startFen && (rg.startFen.includes("[") || String(rg.startFen).split(" ")[4]?.includes("+"))))) return;
     const wantMaiaCand = Boolean(settings.showMultiBest && isMaiaLocalActive());
     const wantCandRefine = Boolean(settings.showMultiBest && !isSilentOn() && (settings.moveGrading || wantMaiaCand));
-    if (!settings.moveGrading && !settings.autoSkill && !settings.blunderGuard && !wantMaiaCand && !state._replayGradingActive) return;
+    if (!settings.moveGrading && !settings.autoSkill && !wantMaiaCand && !state._replayGradingActive) return;
     if (!state.graderEngine && !state.graderLoading) { initGraderEngine(); return; }
     if (!state.graderReady || state.graderSearching || state._precomputeGraderJob || state._replayGraderJob || state._maiaFocusJob) return;
     if (isGraderInScramble()) return;
@@ -723,7 +725,7 @@ function pumpGraderQueue() {
 
 function enqueueGraderFen(fen, toFront = false) {
     const wantMaiaCand = Boolean(settings.showMultiBest && isMaiaLocalActive());
-    if ((!settings.moveGrading && !settings.autoSkill && !settings.blunderGuard && !wantMaiaCand) || !fen || state.gradeSnapshots[fen]) return;
+    if ((!settings.moveGrading && !settings.autoSkill && !wantMaiaCand) || !fen || state.gradeSnapshots[fen]) return;
     if (state.graderActiveFen === fen) {
         if (toFront) state.graderActiveIsCand = false;
         return;
@@ -906,7 +908,239 @@ function recordGradeSnapshot(fen, info) {
             MultiBest.draw();
         }
     }
+    if (isBlunderGuardActive() && state.currentBestMove && state.lastSentFEN && state.lastSentFEN === state.lastSeenFEN) {
+        const pred = predictMoveGrade(state.currentBestMove, state.lastSentFEN);
+        if (pred?.meta && isGradeGuarded(pred.meta.code)) {
+            Visuals.removeByType("bestmove");
+            Visuals.removeByType("analysis");
+            PV.clear();
+            PromoVisual.draw();
+        }
+    }
     if (typeof GameHistory !== "undefined") GameHistory.syncSnapshot(fen, state.gradeSnapshots[fen]);
+}
+
+function predictMoveGrade(move, fen, opts = {}) {
+    if (!move || move.length < 4 || !fen) return null;
+    const eqMove = (a, b) => Boolean(a && b && a.slice(0, 4) === b.slice(0, 4) && (a.length <= 4 || b.length <= 4 || a[4] === b[4]));
+    const isDrop = String(move).includes("@");
+    const afterSim = !isDrop ? simulateUciFen(fen, move) : null;
+    if (!isDrop && !afterSim) return null;
+
+    const side = fen.split(" ")[1] || "w";
+    const boardTurnKey = fen.split(" ").slice(0, 2).join(" ");
+    const samePos = Boolean(state.lastSentFEN && state.lastSentFEN.split(" ").slice(0, 2).join(" ") === boardTurnKey);
+    const pv1 = samePos ? state.localMultiPV?.[1] : null;
+    const effModel = getEngineById(state._loadedModelId || getEffectiveLocalModelId());
+    const isVarCtx = isFairyVariantContext(getActiveGame());
+    const hasTraceWeak = Boolean(samePos && state.searchTrace && typeof state.searchTrace.wasWeakened === "boolean");
+    const autoSkillWeak = hasTraceWeak ? state.searchTrace.wasWeakened : Boolean(settings.autoSkill && !isHumanModeActive());
+    const isPrimaryWeakened = Boolean(
+        (samePos && state.searchTrace?.wasWeakened) ||
+        (!isVarCtx && settings.engineMode === "local" && (
+            effModel.format === "onnx" ||
+            settings.localLimitStrength ||
+            (settings.localSkillLevel ?? 20) < 20 ||
+            autoSkillWeak ||
+            (settings.skillReduction ?? 50) > 50
+        ))
+    );
+
+    const snaps = state.gradeSnapshots || {};
+    const snap = snaps[fen] || Object.values(snaps).find((s) => s && s.fen && s.fen.split(" ").slice(0, 2).join(" ") === boardTurnKey) || null;
+    let before = snap ? { ...snap } : null;
+    const candsList = Array.isArray(opts.allCands) && opts.allCands.length ? opts.allCands : (samePos && Array.isArray(state.lastCandidates) ? state.lastCandidates : null);
+    if (!before && !isPrimaryWeakened && pv1 && pv1.move) {
+        const pv1Win = evalToWinPct(pv1.type === "mate" ? null : pv1.whiteVal / 100, pv1.type === "mate" ? pv1.whiteVal : null, side);
+        before = {
+            fen,
+            side,
+            bestMove: pv1.move,
+            winMover: pv1Win,
+            mate: pv1.type === "mate" ? pv1.whiteVal : null,
+            gap12Win: computeGap12WinPct(state.localMultiPV, side),
+            hasAltMove: Boolean(state.localMultiPV?.[2]?.move),
+            wasOppBlunder: false
+        };
+    } else if (!before && !isPrimaryWeakened && candsList) {
+        const nonPend = candsList.filter((c) => c && c.move && !c.evalPending);
+        if (nonPend.length) {
+            let bestC = nonPend[0], bestW = -1, secondW = -1;
+            for (const item of nonPend) {
+                const w = evalToWinPct(item.evalWhite, item.mate, side);
+                if (w > bestW) { secondW = bestW; bestW = w; bestC = item; }
+                else if (w > secondW) { secondW = w; }
+            }
+            before = {
+                fen,
+                side,
+                bestMove: bestC.move,
+                winMover: bestW >= 0 ? bestW : 50,
+                mate: bestC.mate ?? null,
+                gap12Win: (nonPend.length > 1 && secondW >= 0) ? Math.max(0, bestW - secondW) : 0,
+                hasAltMove: candsList.length > 1,
+                wasOppBlunder: false
+            };
+        }
+    }
+
+    if (before && !before.wasOppBlunder) {
+        const { timeline, idx } = getActiveTimelineAndIdx();
+        if (timeline && timeline.length > 1) {
+            const prevE = (timeline[idx]?.fen === fen) ? timeline[idx] : timeline.find((e) => e.fen === fen);
+            const prevPrevSnap = prevE?.prevFen ? snaps[prevE.prevFen] : null;
+            if (prevPrevSnap) {
+                const oppLoss = Math.max(0, prevPrevSnap.winMover - (100 - before.winMover));
+                if (oppLoss >= 10.0) before.wasOppBlunder = true;
+            }
+        }
+    }
+
+    const afterFen = afterSim?.fen || "";
+    const afterKey = afterFen ? afterFen.split(" ").slice(0, 2).join(" ") : "";
+    let afterSnap = afterFen
+        ? (snaps[afterFen] || Object.values(snaps).find((s) => s && s.fen && s.fen.split(" ").slice(0, 2).join(" ") === afterKey) || null)
+        : null;
+
+    if (!afterSnap && afterSim?.isCheckmate) {
+        afterSnap = { winMover: 0.0, isCheckmate: true, mate: 0 };
+    }
+
+    if (!afterSnap && !isPrimaryWeakened && ((pv1 && pv1.move) || (opts.cand && !opts.cand.evalPending) || candsList)) {
+        let chosenEntry = samePos ? (Object.values(state.localMultiPV || {}).find((p) => p && eqMove(p.move, move)) || null) : null;
+        if (!chosenEntry && opts.cand && !opts.cand.evalPending) {
+            const c = opts.cand;
+            chosenEntry = {
+                type: c.mate != null ? "mate" : "cp",
+                whiteVal: c.mate != null ? c.mate : Math.round((c.evalWhite || 0) * 100),
+                rawVal: c.mate != null ? (side === "b" ? -c.mate : c.mate) : c.cpMover
+            };
+        }
+        if (!chosenEntry && candsList) {
+            const cand = candsList.find((c) => c && !c.evalPending && eqMove(c.move, move));
+            if (cand) {
+                chosenEntry = {
+                    type: cand.mate != null ? "mate" : "cp",
+                    whiteVal: cand.mate != null ? cand.mate : Math.round((cand.evalWhite || 0) * 100),
+                    rawVal: cand.mate != null ? (side === "b" ? -cand.mate : cand.mate) : cand.cpMover
+                };
+            }
+        }
+        if (chosenEntry) {
+            const chosenWin = evalToWinPct(
+                chosenEntry.type === "mate" ? null : chosenEntry.whiteVal / 100,
+                chosenEntry.type === "mate" ? chosenEntry.whiteVal : null,
+                side
+            );
+            const mateWhite = chosenEntry.type === "mate" ? chosenEntry.whiteVal : null;
+            afterSnap = {
+                winMover: 100 - chosenWin,
+                mate: mateWhite,
+                isCheckmate: Boolean(afterSim?.isCheckmate)
+            };
+        }
+    }
+
+    if (before && afterSnap && afterFen) {
+        const res = classifyMoveGrade(fen, afterFen, move, before, afterSnap, false);
+        if (res.pendingBook) OpeningBook.ensureLoaded();
+        return { meta: res.meta, winLoss: res.winLoss, verified: true, hangLoss: 0, afterFen };
+    }
+
+    if (afterSim?.isCheckmate) {
+        return {
+            meta: isCustomGradeOn("checkmate") ? GRADE_META.checkmate : GRADE_META.best,
+            winLoss: 0,
+            verified: true,
+            hangLoss: 0,
+            afterFen
+        };
+    }
+
+    if (before && before.bestMove && !eqMove(before.bestMove, move) && (before.gap12Win || 0) >= 10.0) {
+        const gap = before.gap12Win;
+        const estAfter = Math.max(0, before.winMover - gap);
+        let meta = GRADE_META.mistake;
+        if (before.wasOppBlunder && estAfter >= 38) {
+            meta = (isCustomGradeOn("missPlus") && before.winMover >= 86 && gap >= 18.0) ? GRADE_META.missPlus : GRADE_META.miss;
+        } else if (gap >= 55.0 && isCustomGradeOn("megaBlunder")) {
+            meta = GRADE_META.megaBlunder;
+        } else if (gap >= 35.0 && isCustomGradeOn("superBlunder")) {
+            meta = GRADE_META.superBlunder;
+        } else if (gap > 20.0) {
+            meta = GRADE_META.blunder;
+        }
+        return { meta, winLoss: gap, verified: false, hangLoss: 0, afterFen };
+    }
+
+    if (!isDrop) {
+        try {
+            const cm = new ChessMini(fen);
+            const bBefore = cm.b.slice();
+            const ff = move.charCodeAt(0) - 97, fr = 8 - parseInt(move[1], 10);
+            const tf = move.charCodeAt(2) - 97, tr = 8 - parseInt(move[3], 10);
+            const fromIdx = fr * 8 + ff, toIdx = tr * 8 + tf;
+            if (fromIdx >= 0 && fromIdx < 64 && toIdx >= 0 && toIdx < 64 && cm.moveUCI(move)) {
+                const pVals = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+                const movedLow = bBefore[fromIdx].toLowerCase();
+                const capCh = bBefore[toIdx];
+                const isEp = movedLow === "p" && ff !== tf && capCh === ".";
+                const capVal = isEp ? 1 : (capCh !== "." ? (pVals[capCh.toLowerCase()] || 0) : 0);
+                const oppIsW = side !== "w";
+                let destHang = 0;
+                if (movedLow !== "k") {
+                    const destSee = seeCapture(cm.b, toIdx, oppIsW);
+                    if ((destSee - capVal) >= 3) destHang = destSee - capVal;
+                }
+                let leftHangLoss = 0;
+                let leftQueenHang = 0;
+                for (let idx = 0; idx < 64; idx++) {
+                    if (idx === toIdx) continue;
+                    const ch = cm.b[idx];
+                    if (ch === "." || ch.toLowerCase() === "k") continue;
+                    const isMine = (side === "w") ? (ch === ch.toUpperCase()) : (ch === ch.toLowerCase());
+                    if (!isMine || (pVals[ch.toLowerCase()] || 0) < 3) continue;
+                    const seeAfter = seeCapture(cm.b, idx, oppIsW);
+                    if (seeAfter >= 3) {
+                        const seeBefore = (bBefore[idx] === ch) ? seeCapture(bBefore, idx, oppIsW) : 0;
+                        if (seeAfter > seeBefore && (seeAfter - Math.max(0, seeBefore) - capVal) >= 3) {
+                            const netL = seeAfter - Math.max(0, seeBefore) - capVal;
+                            leftHangLoss = Math.max(leftHangLoss, netL);
+                            if (ch.toLowerCase() === "q" && netL >= 6) leftQueenHang = Math.max(leftQueenHang, netL);
+                        }
+                    }
+                }
+                const hangLoss = Math.max(destHang, leftHangLoss);
+                if (hangLoss >= 3) {
+                    const isBotezHang = isCustomGradeOn("botez") && ((movedLow === "q" && destHang >= 6) || leftQueenHang >= 6);
+                    return {
+                        meta: isBotezHang ? GRADE_META.botez : GRADE_META.blunder,
+                        winLoss: hangLoss >= 5 ? 30 : 22,
+                        verified: false,
+                        hangLoss,
+                        afterFen
+                    };
+                }
+            }
+        } catch (_) {}
+    }
+
+    if (afterFen) {
+        const currParts = String(afterFen).split(" ");
+        const currPly = ((parseInt(currParts[5], 10) || 1) - 1) * 2 + (currParts[1] === "b" ? 1 : 0);
+        if (currPly <= 24 && OpeningBook.loaded && OpeningBook.isBookPosition(afterFen)) {
+            const isThPlus = isCustomGradeOn("theoryPlus") && currPly >= 12;
+            return {
+                meta: isThPlus ? GRADE_META.theoryPlus : GRADE_META.book,
+                winLoss: 0,
+                verified: false,
+                hangLoss: 0,
+                afterFen
+            };
+        }
+    }
+
+    return null;
 }
 
 function simulateUciFen(fen, uci) {
@@ -1498,6 +1732,7 @@ Object.assign(exports, {
     recordGradeSnapshot,
     simulateUciFen,
     classifyMoveGrade,
+    predictMoveGrade,
     buildMoveExplanation,
     computeAndShowGrade,
     getActiveTimelineAndIdx,

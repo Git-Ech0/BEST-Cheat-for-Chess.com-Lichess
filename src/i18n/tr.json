@@ -797,6 +797,16 @@
   "stOptWinDark": "Windows Koyu",
   "stOptLinux": "Linux (Adwaita)",
   "stOptChrome": "ChromeOS",
+  "blunderGuard": "Hata Koruması",
+  "guardedMovesLbl": "Engellenen Hamleler",
+  "blunderGuardTitle": "Hata Koruması — Engellenen Puanlar",
+  "bgSubDesc": "Hata Koruması'nın oynanmasını engelleyeceği ve oklarını gizleyeceği tahmini hamle puanlarını seçin.",
+  "bgPresetBlunders": "Sadece Vahim",
+  "bgPresetMistakes": "Hatalar+",
+  "bgPresetInaccuracies": "İsabetsiz+",
+  "bgPresetClear": "Temizle",
+  "bgNone": "Yok (0)",
+  "bgGuardedCount": "engelli",
   "tt": {
     "visuals": "Ok, renk ve panel düzeni ayarlarını açar.",
     "history": "Kayıtlı Oyun Geçmişini, inceleme analizlerini ve film oynatıcıyı açar.",
@@ -924,6 +934,8 @@
     "humanTimeScale": "İnsan Zamanlaması hızını mevcut oyun modunun saat temposuna göre ölçekler (0.25x = çok hızlı, 1.0x = varsayılan otomatik, 2.5x = yavaş, bayrak korumalı).",
     "rematchDeclineChance": "Gelen rövanş teklifini kabul etmek yerine reddetme olasılığı (%0–100).",
     "customBook": ".pgn, .txt veya .json açılış kitabı yükleyin. IndexedDB'de saklanır ve öncelikli kullanılır.",
-    "forceOpening": "Motoru, hat bitene veya kuralsız olana kadar seçtiğiniz açılışlardan ya da zincirlerden (rakibin hamlelerine en yakın olanı seçerek) birini oynamaya zorlar."
+    "forceOpening": "Motoru, hat bitene veya kuralsız olana kadar seçtiğiniz açılışlardan ya da zincirlerden (rakibin hamlelerine en yakın olanı seçerek) birini oynamaya zorlar.",
+    "blunderGuard": "Hamle Puanlaması ile hamlenin sonucunu öngörür, engellenen hamleleri durdurur ve oklarını kaldırır.",
+    "blunderGuardSelect": "Hata Koruması'nın engelleyeceği ve oklarını gizleyeceği aktif puan türlerini seçin."
   }
 }

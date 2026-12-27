@@ -144,10 +144,13 @@ function syncAllUI() {
     setVal("selGradeEngine", settings.gradeEngine || "sf19_lite");
     if (g("rowGradeEngine")) g("rowGradeEngine").style.display = settings.moveGrading ? "flex" : "none";
     if (g("rowGradeVariants")) g("rowGradeVariants").style.display = settings.moveGrading ? "flex" : "none";
+    if (g("rowBlunderGuard")) g("rowBlunderGuard").style.display = settings.moveGrading ? "flex" : "none";
+    if (g("rowBlunderGuardConfig")) g("rowBlunderGuardConfig").style.display = (settings.moveGrading && settings.blunderGuard) ? "flex" : "none";
     if (g("btnGradeVariants")) {
         const cnt = getCustomGradeCount();
         g("btnGradeVariants").textContent = cnt === 0 ? t("gvStandard") : `${t("gvCustom")} (${cnt}/${CUSTOM_GRADE_DEFS.length})`;
     }
+    if (typeof state._updateBlunderGuardBtn === "function") state._updateBlunderGuardBtn();
     setChk("chkOpeningBook", settings.openingBook);
     setChk("chkForceOpening", settings.forceOpening);
     if (g("rowAutoFallback")) g("rowAutoFallback").style.display = settings.engineMode !== "local" ? "flex" : "none";
@@ -620,6 +623,8 @@ function updateUI() {
         setDisp(state.ui.rowGradeDisplay, settings.moveGrading ? "flex" : "none");
         setDisp(state.ui.rowGradeEngine, settings.moveGrading ? "flex" : "none");
         setDisp(state.ui.rowGradeVariants, settings.moveGrading ? "flex" : "none");
+        setDisp(state.ui.rowBlunderGuard, settings.moveGrading ? "flex" : "none");
+        setDisp(state.ui.rowBlunderGuardConfig, (settings.moveGrading && settings.blunderGuard) ? "flex" : "none");
         syncFoldBtn("streamer", Boolean(settings.streamerMode));
         setDisp(state.ui.rowStreamerOpts, (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none");
         setDisp(state.ui.rowStreamerStyle, "flex");

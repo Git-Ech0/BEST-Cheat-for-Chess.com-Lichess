@@ -9,7 +9,8 @@ const { isSilentOn } = require("../core/config.js");
 const { isOverlayHidden } = require("../features/cosmetics-streamer.js");
 const { SimCursor } = require("../visuals/sim-cursor.js");
 const { gmRequest } = require("../engines/cache-download.js");
-const { seeCapture } = require("../engines/grader.js");
+const { isBlunderGuardActive, isGradeGuarded } = require("../visuals/grade-promo-visuals.js");
+const { seeCapture, predictMoveGrade } = require("../engines/grader.js");
 const { analyzeMoveFeatures, getLatestEvalForYou, computeAutoSkillElo } = require("../analysis/human-gradient.js");
 const { getScrambleConfig, isFlagOppActive, isUserTurn } = require("../analysis/dispatch.js");
 const { getActiveBoardEl, getOffBoardCancelPt, dispatchBoardHoverMove, dispatchBoardHoverRelease, deselectBoardSelection, isStartPosFen, hasActivePremove, clearPendingPremove, startHoverMove, tryPremoveMove } = require("./hover-premove.js");
@@ -239,7 +240,11 @@ async function runOppTurnPrecompute(oppFen, gen) {
     const canComputePm = Boolean(canPremoveRun || suggestPm);
     const canHoverRun = Boolean(autoMvOn && !isScrPm && !document.hidden && settings.autoHover && isSimMouseOn() && !state._premovePlaced && pliesSinceHover >= (oppLegals.length <= 2 ? 2 : 4));
     if (!canComputePm && !canHoverRun) return;
-    const emitSuggestedPremove = (move) => {
+    const emitSuggestedPremove = (move, targetFen = null) => {
+        if (isBlunderGuardActive() && targetFen) {
+            const pred = predictMoveGrade(move, targetFen);
+            if (pred?.meta && isGradeGuarded(pred.meta.code)) return;
+        }
         if (canPremoveRun) tryPremoveMove(move, oppFen);
         if (suggestPm && settings.showPremoveSuggestion) Visuals.showPremoveHint(move);
     };
@@ -487,7 +492,7 @@ async function runOppTurnPrecompute(oppFen, gen) {
             }
             if (instantRecap && isValidPremoveGeometry(oppB64, instantRecap) && !isDrawRepetition(instantRecap, r0.nextFen, r0.uci.slice(2, 4), 0)) {
                 if (isFullSend || isPremoveTacticallySafe(instantRecap, r0.nextFen, recapReplies, r0, true)) {
-                    emitSuggestedPremove(instantRecap);
+                    emitSuggestedPremove(instantRecap, r0.nextFen);
                     return;
                 }
             }
@@ -502,7 +507,7 @@ async function runOppTurnPrecompute(oppFen, gen) {
                 let okOnly = false;
                 try { okOnly = Boolean(new ChessMini(oppReplies[0].nextFen).moveUCI(onlyMove)); } catch (_) {}
                 if (okOnly) {
-                    emitSuggestedPremove(onlyMove);
+                    emitSuggestedPremove(onlyMove, oppReplies[0].nextFen);
                     return;
                 }
             }
@@ -517,7 +522,7 @@ async function runOppTurnPrecompute(oppFen, gen) {
                 if (pOk && hasOurPieceAt(plannedReply.slice(0, 2)) && !isDrawRepetition(plannedReply, pOppEntry.nextFen, pOppEntry.uci.slice(2, 4), 0)) {
                     const plausibleSet = [pOppEntry, ...oppReplies.filter(r => r !== pOppEntry && (r.isRecapToLast || r.prio >= 45)).slice(0, isScrPm ? 2 : 3)];
                     if (isFullSend || isPremoveTacticallySafe(plannedReply, pOppEntry.nextFen, plausibleSet, pOppEntry, true)) {
-                        emitSuggestedPremove(plannedReply);
+                        emitSuggestedPremove(plannedReply, pOppEntry.nextFen);
                         return;
                     }
                 }
@@ -548,7 +553,7 @@ async function runOppTurnPrecompute(oppFen, gen) {
                 fsMove = quickResFs?.move || null;
             }
             if (fsMove && isValidPremoveGeometry(oppB64, fsMove) && !isDrawRepetition(fsMove, topOppFs.nextFen, topOppFs.uci.slice(2, 4), 0)) {
-                emitSuggestedPremove(fsMove);
+                emitSuggestedPremove(fsMove, topOppFs.nextFen);
                 return;
             }
             state._pmRetryAfter = performance.now() + 140;
@@ -563,7 +568,7 @@ async function runOppTurnPrecompute(oppFen, gen) {
             if (recapCand?.move && recapCand.move.slice(2, 4) === state.lastOurTo &&
                 isPremoveTacticallySafe(recapCand.move, r0.nextFen, recapReplies, r0, true) &&
                 !isDrawRepetition(recapCand.move, r0.nextFen, r0.uci.slice(2, 4), recapCand.cp1)) {
-                emitSuggestedPremove(recapCand.move);
+                emitSuggestedPremove(recapCand.move, r0.nextFen);
                 return;
             }
         }
@@ -593,7 +598,7 @@ async function runOppTurnPrecompute(oppFen, gen) {
                     }
                 }
                 if (allGood) {
-                    emitSuggestedPremove(candMove);
+                    emitSuggestedPremove(candMove, seed.nextFen);
                     return;
                 }
             }
@@ -640,12 +645,12 @@ async function runOppTurnPrecompute(oppFen, gen) {
             if (candMove && isValidPremoveGeometry(oppB64, candMove) && !isDrawRepetition(candMove, topOpp.nextFen, topOpp.uci.slice(2, 4), candCp)) {
                 const isSelfCancelRecap = Boolean(state.lastOurTo && candMove.slice(2, 4) === state.lastOurTo);
                 if (isSelfCancelRecap && isPremoveTacticallySafe(candMove, topOpp.nextFen, recapReplies.length ? recapReplies : [topOpp], topOpp, true)) {
-                    emitSuggestedPremove(candMove);
+                    emitSuggestedPremove(candMove, topOpp.nextFen);
                     return;
                 }
                 const plausibleReplies = [topOpp, ...oppReplies.filter(r => r !== topOpp && (r.isRecapToLast || r.prio >= 45)).slice(0, isScrPm ? 2 : 3)];
                 if (isPremoveTacticallySafe(candMove, topOpp.nextFen, plausibleReplies, topOpp, true)) {
-                    emitSuggestedPremove(candMove);
+                    emitSuggestedPremove(candMove, topOpp.nextFen);
                     return;
                 }
             } else if (isScrPm && !candMove) {

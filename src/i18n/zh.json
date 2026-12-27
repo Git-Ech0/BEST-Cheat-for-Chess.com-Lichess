@@ -797,6 +797,16 @@
   "stOptWinDark": "Windows 深色",
   "stOptLinux": "Linux (Adwaita)",
   "stOptChrome": "ChromeOS",
+  "blunderGuard": "防漏着保护",
+  "guardedMovesLbl": "拦截着法类型",
+  "blunderGuardTitle": "防漏着保护 — 拦截评级",
+  "bgSubDesc": "选择要由防漏着保护阻止落子并从棋盘箭头中过滤的预测着法评级。",
+  "bgPresetBlunders": "仅漏着",
+  "bgPresetMistakes": "失误及以上",
+  "bgPresetInaccuracies": "缓着及以上",
+  "bgPresetClear": "全部清除",
+  "bgNone": "无 (0)",
+  "bgGuardedCount": "项已拦截",
   "tt": {
     "visuals": "设置棋盘高亮、箭头、颜色和主面板布局。",
     "history": "打开保存的对局历史、复盘分析与实时电影回放。",
@@ -924,6 +934,8 @@
     "humanTimeScale": "基于当前对局模式的时钟节奏手动缩放拟人思考时间（0.25x = 更快，1.0x = 默认自动，2.5x = 更慢，仍保留超时保护）。",
     "rematchDeclineChance": "收到再战邀请时拒绝而非接受的概率（0–100%）。",
     "customBook": "上传 .pgn、.txt 或 .json 开局库。本地存入 IndexedDB，优先于内置开局库。",
-    "forceOpening": "强制引擎持续执行所选开局或开局链（选择最贴近对手着法的分支），直到线路结束或不再合法。"
+    "forceOpening": "强制引擎持续执行所选开局或开局链（选择最贴近对手着法的分支），直到线路结束或不再合法。",
+    "blunderGuard": "使用着法评分预测每步棋的评级，阻止被拦截的着法落子并过滤其箭头。",
+    "blunderGuardSelect": "选择防漏着保护需要拦截与隐藏的当前已启用着法评级。"
   }
 }

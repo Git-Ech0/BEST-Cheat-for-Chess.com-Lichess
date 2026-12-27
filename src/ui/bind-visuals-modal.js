@@ -9,9 +9,9 @@ const { MoveAudio } = require("../features/move-audio.js");
 const { OpeningBook } = require("../chess/openings-book.js");
 const { Visuals } = require("../visuals/visual-manager.js");
 const { SimCursor } = require("../visuals/sim-cursor.js");
-const { GRADE_META, CUSTOM_GRADE_DEFS, getCustomGradeCount, gradeBadgeInnerHtml, isMaiaLocalActive, GradeVisual, PromoVisual } = require("../visuals/grade-promo-visuals.js");
+const { GRADE_META, BLUNDER_GUARD_PRESETS, CUSTOM_GRADE_DEFS, getCustomGradeCount, getActiveGradeCodes, isBlunderGuardActive, isGradeGuarded, getGuardedActiveGradeCodes, hasGuardedGrades, getGradeDesc, gradeBadgeInnerHtml, isMaiaLocalActive, GradeVisual, PromoVisual } = require("../visuals/grade-promo-visuals.js");
 const { syncTacticalDisplaySetting, DefenseVisual } = require("../visuals/tactical-overlays.js");
-const { PV, resetGradeTally, buildCandidatesFromMultiPV, MultiBest } = require("../visuals/pv-multibest.js");
+const { PV, resetGradeTally, getMultiBestCount, buildCandidatesFromMultiPV, MultiBest } = require("../visuals/pv-multibest.js");
 const { GhostBoard } = require("../visuals/ghost-board.js");
 const { EvalBar } = require("../visuals/eval-bar.js");
 const { sendEngineInitCommands } = require("../engines/engine-core.js");
@@ -231,12 +231,101 @@ function bindVisualsModal(shadow) {
             };
         });
     };
+    const updateBlunderGuardBtn = () => {
+        if (!state.ui.btnBlunderGuardConfig) return;
+        const guarded = getGuardedActiveGradeCodes();
+        if (guarded.length === 0) {
+            state.ui.btnBlunderGuardConfig.textContent = t("bgNone") || "None (0)";
+            return;
+        }
+        if (guarded.length === 1) {
+            const m = GRADE_META[guarded[0]];
+            const trLbl = t("grade_" + m.code);
+            state.ui.btnBlunderGuardConfig.textContent = (trLbl && trLbl !== "grade_" + m.code) ? trLbl : m.label;
+            return;
+        }
+        const blSet = new Set(BLUNDER_GUARD_PRESETS.blunders);
+        const activeBl = getActiveGradeCodes().filter(c => blSet.has(c));
+        if (activeBl.length === guarded.length && activeBl.every(c => guarded.includes(c))) {
+            state.ui.btnBlunderGuardConfig.textContent = `${t("bgPresetBlunders") || "Blunders"} (${guarded.length})`;
+            return;
+        }
+        state.ui.btnBlunderGuardConfig.textContent = `${guarded.length} ${t("bgGuardedCount") || "guarded"}`;
+    };
+    const refreshBlunderGuardVisuals = () => {
+        state._blunderGuardPausedFen = "";
+        MultiBest._resolvedCache = null;
+        if (state.localMultiPV && Object.keys(state.localMultiPV).length && state.lastSentFEN) {
+            state.lastCandidates = buildCandidatesFromMultiPV(state.localMultiPV, state.lastSentFEN, state.currentBestMove);
+        }
+        const gameNow = getActiveGame();
+        if (settings.showMultiBest && !isSilentOn() && !isOverlayHidden("arrows")) {
+            if (state.lastCandidates?.length && state.lastSentFEN) {
+                MultiBest.update(state.lastCandidates, state.lastSentFEN);
+            }
+            const legalCnt = typeof gameNow?.getLegalMoves === "function" ? gameNow.getLegalMoves().length : 20;
+            const targetLines = Math.min(legalCnt, Math.max(getMultiBestCount() + 6, 9));
+            const alreadyDeepPool = Boolean(state.searchTrace?.fen === state.lastSentFEN && (state.searchTrace?.expectedMultiPV || 0) >= targetLines);
+            if (isBlunderGuardActive(gameNow) && hasGuardedGrades() && !alreadyDeepPool && !state.isThinking && !isMaiaLocalActive() && !(settings.engineMode !== "local" && state.activeCloudApi !== "chessapi") && isUserTurn(gameNow) && MultiBest.getVisibleCandidates().length < Math.min(getMultiBestCount(), legalCnt)) {
+                analyze(getActiveDepth(), null, true);
+            }
+        }
+        if (state.currentBestMove && !isSilentOn() && !isOverlayHidden("arrows")) {
+            Visuals.removeByType("bestmove");
+            Visuals.add(state.currentBestMove, "bestmove");
+        }
+        if (isPvArrowsOn() && !isSilentOn() && !isOverlayHidden("arrows")) {
+            PV.clear();
+            PV.update(state.currentPV);
+        }
+        PromoVisual.draw();
+        updateUI();
+    };
+    const renderBlunderGuardModal = () => {
+        const list = shadow.getElementById("blunderGuardList");
+        if (!list) return;
+        const activeCodes = getActiveGradeCodes();
+        list.innerHTML = activeCodes.map(code => {
+            const m = GRADE_META[code];
+            if (!m) return "";
+            const on = isGradeGuarded(code);
+            const trLbl = t("grade_" + m.code);
+            const lbl = (trLbl && trLbl !== "grade_" + m.code) ? trLbl : m.label;
+            const trDesc = t("gvDesc_" + code);
+            const desc = (trDesc && trDesc !== "gvDesc_" + code) ? trDesc : getGradeDesc(code);
+            return `
+                <label class="gv-card ${on ? "active" : ""}" data-bg="${code}">
+                    <span class="gv-badge" style="background:${m.color};">${gradeBadgeInnerHtml(m, 12)}</span>
+                    <span class="gv-info">
+                        <span class="gv-name">${escapeHtml(lbl)} <span style="opacity:0.6; font-family:monospace; font-size:10px;">${escapeHtml(m.symbol)}</span></span>
+                        <span class="gv-desc">${escapeHtml(desc)}</span>
+                    </span>
+                    <input type="checkbox" data-bgchk="${code}" ${on ? "checked" : ""}>
+                    <span class="switch-pill"></span>
+                </label>
+            `;
+        }).join("");
+        list.querySelectorAll("[data-bgchk]").forEach(inp => {
+            inp.onchange = (e) => {
+                const code = e.target.dataset.bgchk;
+                const next = { ...(settings.blunderGuardGrades || {}), [code]: e.target.checked };
+                saveSetting("blunderGuardGrades", next);
+                e.target.closest(".gv-card")?.classList.toggle("active", e.target.checked);
+                updateBlunderGuardBtn();
+                refreshBlunderGuardVisuals();
+            };
+        });
+    };
     state._updateGradeVariantsBtn = updateGradeVariantsBtn;
     state._renderGradeVariantsModal = renderGradeVariantsModal;
+    state._updateBlunderGuardBtn = updateBlunderGuardBtn;
+    state._renderBlunderGuardModal = renderBlunderGuardModal;
+    state._refreshBlunderGuardVisuals = refreshBlunderGuardVisuals;
     const regradeCurrentTimeline = () => {
         state._gradeSnapRev = (state._gradeSnapRev || 0) + 1;
         MultiBest._resolvedCache = null;
         if (!settings.moveGrading) {
+            updateBlunderGuardBtn();
             if (settings.showMultiBest && MultiBest.cands.length) MultiBest.draw();
             updateUI();
             return;
@@ -253,7 +342,10 @@ function bindVisualsModal(shadow) {
             refreshGradesForTimeline(timeline, idx);
             GradeVisual.sync();
         }
-        if (settings.showMultiBest && MultiBest.cands.length) MultiBest.draw();
+        updateBlunderGuardBtn();
+        if (state.ui.blunderGuardModalOv?.style?.display === "flex") renderBlunderGuardModal();
+        if (settings.blunderGuard) refreshBlunderGuardVisuals();
+        else if (settings.showMultiBest && MultiBest.cands.length) MultiBest.draw();
         updateUI();
     };
     if (state.ui.selGradeEngine) {
@@ -294,6 +386,27 @@ function bindVisualsModal(shadow) {
     if (shadow.getElementById("btnGvAll")) shadow.getElementById("btnGvAll").onclick = () => setCustomGradePreset(CUSTOM_GRADE_DEFS.map(d => d.code));
     updateGradeVariantsBtn();
 
+    if (state.ui.btnBlunderGuardConfig) {
+        state.ui.btnBlunderGuardConfig.onclick = () => {
+            openModalOv(state.ui.blunderGuardModalOv, () => renderBlunderGuardModal());
+        };
+    }
+    if (state.ui.blunderGuardModalClose) state.ui.blunderGuardModalClose.onclick = () => closeModalOv(state.ui.blunderGuardModalOv);
+    if (state.ui.blunderGuardModalOv) state.ui.blunderGuardModalOv.onclick = (e) => { if (e.target === state.ui.blunderGuardModalOv) closeModalOv(state.ui.blunderGuardModalOv); };
+    const setBlunderGuardPreset = (codes) => {
+        const next = {};
+        for (const c of codes) next[c] = true;
+        saveSetting("blunderGuardGrades", next);
+        renderBlunderGuardModal();
+        updateBlunderGuardBtn();
+        refreshBlunderGuardVisuals();
+    };
+    if (shadow.getElementById("btnBgBlunders")) shadow.getElementById("btnBgBlunders").onclick = () => setBlunderGuardPreset(BLUNDER_GUARD_PRESETS.blunders);
+    if (shadow.getElementById("btnBgMistakes")) shadow.getElementById("btnBgMistakes").onclick = () => setBlunderGuardPreset(BLUNDER_GUARD_PRESETS.mistakes);
+    if (shadow.getElementById("btnBgInaccuracies")) shadow.getElementById("btnBgInaccuracies").onclick = () => setBlunderGuardPreset(BLUNDER_GUARD_PRESETS.inaccuracies);
+    if (shadow.getElementById("btnBgClear")) shadow.getElementById("btnBgClear").onclick = () => setBlunderGuardPreset([]);
+    updateBlunderGuardBtn();
+
     if (state.ui.chkPV) {
         state.ui.chkPV.addEventListener("change", (e) => {
             const on = Boolean(e.target.checked);
@@ -322,7 +435,8 @@ function bindVisualsModal(shadow) {
                 } else if (state.lastCandidates?.length) {
                     MultiBest.update(state.lastCandidates, state.lastSentFEN);
                 }
-                if (!state.isThinking && !isMaiaLocalActive() && !(settings.engineMode !== "local" && state.activeCloudApi !== "chessapi") && isUserTurn(getActiveGame()) && (state.lastCandidates?.length || 0) < v) {
+                const visibleCnt = MultiBest.getVisibleCandidates().length;
+                if (!state.isThinking && !isMaiaLocalActive() && !(settings.engineMode !== "local" && state.activeCloudApi !== "chessapi") && isUserTurn(getActiveGame()) && visibleCnt < v) {
                     analyze(getActiveDepth(), null, true);
                 }
             }
@@ -684,6 +798,7 @@ function bindVisualsModal(shadow) {
         if (typeof state._syncAdvControls === "function") state._syncAdvControls();
         if (typeof state._syncStudioInputs === "function") state._syncStudioInputs();
         if (typeof state._updateGradeVariantsBtn === "function") state._updateGradeVariantsBtn();
+        if (typeof state._updateBlunderGuardBtn === "function") state._updateBlunderGuardBtn();
         syncAllUI();
         applyTheme();
         applyMenuPosition();

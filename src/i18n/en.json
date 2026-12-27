@@ -797,6 +797,16 @@
   "stOptWinDark": "Windows Dark",
   "stOptLinux": "Linux (Adwaita)",
   "stOptChrome": "ChromeOS",
+  "blunderGuard": "Blunder Guard",
+  "guardedMovesLbl": "Guarded Moves",
+  "blunderGuardTitle": "Blunder Guard — Guarded Move Grades",
+  "bgSubDesc": "Select which predicted move grades Blunder Guard blocks from being played and prunes from board arrows.",
+  "bgPresetBlunders": "Blunders Only",
+  "bgPresetMistakes": "Mistakes+",
+  "bgPresetInaccuracies": "Inaccuracies+",
+  "bgPresetClear": "Clear All",
+  "bgNone": "None (0)",
+  "bgGuardedCount": "guarded",
   "tt": {
     "visuals": "Open appearance, arrow, highlight color, and panel layout settings.",
     "history": "Open saved Game History, review analytics, and movie-like replay viewer.",
@@ -924,6 +934,8 @@
     "autoSkillEndurance": "Controls how slowly Auto-Skill Fatigue drains your Elo (0–100%). 0% tires immediately with a steeper drop, 50% matches the default baseline (2-game warmup), and 100% gives marathon stamina with a longer warmup and smaller cap.",
     "humanTimeScale": "Manually scales Human Timing speed around your live game mode's clock pacing (0.25x = much faster, 1.0x = default auto pacing, 2.5x = slower, still safety-capped against flagging).",
     "rematchDeclineChance": "Probability (0–100%) of declining an incoming rematch offer instead of accepting it. Auto-Queue continues to a new opponent.",
-    "customBook": "Upload a .pgn, .txt move-line list, or .json opening book. Stored locally in IndexedDB and checked before built-in openings."
+    "customBook": "Upload a .pgn, .txt move-line list, or .json opening book. Stored locally in IndexedDB and checked before built-in openings.",
+    "blunderGuard": "Uses Move Grading to predict each move's resulting grade, blocks guarded moves from being played, and prunes their arrows.",
+    "blunderGuardSelect": "Choose which active Move Grading classifications Blunder Guard will block and prune."
   }
 }

@@ -341,6 +341,15 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="gradeVariantsLbl">Grade Variants</label>
                     <button type="button" id="btnGradeVariants" class="btn-action-secondary" style="width:136px; height:24px; font-size:11px; padding:0 8px;">Standard</button>
                 </div>
+                <label class="switch-row" id="rowBlunderGuard" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="blunderGuard">
+                    <span style="color:var(--bot-t-sec); font-size:11px;" data-i18n="blunderGuard">Blunder Guard</span>
+                    <input type="checkbox" id="chkBlunderGuard" ${settings.blunderGuard ? "checked" : ""}>
+                    <span class="switch-pill"></span>
+                </label>
+                <div class="row" id="rowBlunderGuardConfig" style="display:${(settings.moveGrading && settings.blunderGuard) ? "flex" : "none"};" data-i18n-title="blunderGuardSelect">
+                    <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="guardedMovesLbl">Guarded Moves</label>
+                    <button type="button" id="btnBlunderGuardConfig" class="btn-action-secondary" style="width:136px; height:24px; font-size:11px; padding:0 8px;">Blunders</button>
+                </div>
             </div>
             <label class="switch-row game-only-ctrl" id="chkEvalBarRow" data-i18n-title="evalBar">
                 <span data-i18n="evalBar">Evaluation Bar</span>
@@ -617,11 +626,6 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     <label class="switch-row" id="rowPremoveScrOnly" style="display:${settings.autoPremove ? "flex" : "none"}; padding-left:10px; opacity:${settings.scrambleMode ? "1" : "0.45"};" data-i18n-title="premoveScrambleOnly">
                         <span style="color:var(--bot-t-sec); font-size:10.5px;" data-i18n="pmScrOnlyLbl">Premove Scramble Only</span>
                         <input type="checkbox" id="chkPremoveScrambleOnly" ${settings.premoveScrambleOnly ? "checked" : ""}>
-                        <span class="switch-pill"></span>
-                    </label>
-                    <label class="switch-row" id="rowBlunderGuard" title="If the engine is about to play a blunder, automatically pauses Auto-Move and plays an alert sound.">
-                        <span style="color:var(--bot-t-sec); font-size:11px;">Blunder Guard</span>
-                        <input type="checkbox" id="chkBlunderGuard" ${settings.blunderGuard ? "checked" : ""}>
                         <span class="switch-pill"></span>
                     </label>
                     <div class="row" id="rowDelayWindow" style="display:${!settings.humanMode ? "flex" : "none"};" data-i18n-title="delayWindow">
@@ -931,6 +935,26 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 <button type="button" id="btnGvAll" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;" data-i18n="gvAllPreset">Enable All</button>
             </div>
             <div id="gradeVariantsList" class="gv-grid"></div>
+        </div>
+    </div>
+</div>
+
+<!-- Blunder Guard Move Types Modal -->
+<div id="blunderGuardModalOv" class="modal-overlay">
+    <div id="blunderGuardModal" class="modal-window">
+        <div class="modal-header">
+            <h3 data-i18n="blunderGuardTitle">Blunder Guard — Guarded Move Grades</h3>
+            <button id="blunderGuardModalClose" class="modal-close-btn">×</button>
+        </div>
+        <div class="modal-body">
+            <div style="font-size:11.5px; color:var(--bot-t-sec);" data-i18n="bgSubDesc">Select which predicted move grades Blunder Guard blocks from being played and prunes from board arrows.</div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" id="btnBgBlunders" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;" data-i18n="bgPresetBlunders">Blunders Only</button>
+                <button type="button" id="btnBgMistakes" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;" data-i18n="bgPresetMistakes">Mistakes+</button>
+                <button type="button" id="btnBgInaccuracies" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;" data-i18n="bgPresetInaccuracies">Inaccuracies+</button>
+                <button type="button" id="btnBgClear" class="btn-action-secondary" style="flex:0.8; height:28px; font-size:11px;" data-i18n="bgPresetClear">Clear All</button>
+            </div>
+            <div id="blunderGuardList" class="gv-grid"></div>
         </div>
     </div>
 </div>

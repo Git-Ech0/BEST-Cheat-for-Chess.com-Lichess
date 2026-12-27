@@ -797,6 +797,16 @@
   "stOptWinDark": "Windows Oscuro",
   "stOptLinux": "Linux (Adwaita)",
   "stOptChrome": "ChromeOS",
+  "blunderGuard": "Escudo de Errores",
+  "guardedMovesLbl": "Jugadas Bloqueadas",
+  "blunderGuardTitle": "Escudo de Errores — Notas Bloqueadas",
+  "bgSubDesc": "Selecciona qué notas de jugada bloquea el Escudo de Errores y oculta de las flechas.",
+  "bgPresetBlunders": "Solo Graves",
+  "bgPresetMistakes": "Errores+",
+  "bgPresetInaccuracies": "Imprecisiones+",
+  "bgPresetClear": "Limpiar",
+  "bgNone": "Ninguno (0)",
+  "bgGuardedCount": "bloqueadas",
   "tt": {
     "visuals": "Abre ajustes de flechas, colores, apariencia y diseño del panel.",
     "history": "Abre el Historial de Partidas guardadas, análisis y reproductor tipo película.",
@@ -924,6 +934,8 @@
     "humanTimeScale": "Escala manualmente la velocidad de Tiempo Humano según el ritmo de tu reloj actual (0.25x = más rápido, 1.0x = automático, 2.5x = más lento con límite de seguridad).",
     "rematchDeclineChance": "Probabilidad (0–100%) de rechazar una revancha entrante en vez de aceptarla.",
     "customBook": "Sube un libro .pgn, .txt o .json. Se guarda localmente en IndexedDB y tiene prioridad.",
-    "forceOpening": "Obliga al motor a seguir jugando una de tus aperturas o cadenas seleccionadas (eligiendo la opción más cercana a las jugadas del rival) hasta que termine o sea ilegal."
+    "forceOpening": "Obliga al motor a seguir jugando una de tus aperturas o cadenas seleccionadas (eligiendo la opción más cercana a las jugadas del rival) hasta que termine o sea ilegal.",
+    "blunderGuard": "Usa la Calificación de Jugadas para predecir la nota de cada jugada, bloquear las protegidas y podar sus flechas.",
+    "blunderGuardSelect": "Elige qué clasificaciones activas bloqueará y podará el Escudo de Errores."
   }
 }

@@ -3669,6 +3669,7 @@ test("Force Opening avoids off-line losing blunders, Player Book exact moves win
     const { checkBlunderGuard, triggerBlunderGuardPause } = sb.reg.require("automation/move-executor.js");
     const { isScriptShortcutKey } = sb.reg.require("main/input-capture.js");
 
+    settings.moveGrading = true;
     settings.blunderGuard = true;
     settings.autoMove = true;
     const fen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3";
@@ -3874,13 +3875,15 @@ test("Blunder Guard catches weakened-engine/Maia-3/hover-drop blunders, activate
     settings.autoMove = true;
     settings.autoRun = true;
 
-    // initGraderEngine & enqueueGraderFen activate when blunderGuard is ON (even with moveGrading OFF)
     const fen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3";
     state.lastSeenFEN = fen;
+    assert.equal(checkBlunderGuard("f3e5", fen).triggered, false, "Blunder Guard must stay inactive when Move Grading is OFF");
+
+    settings.moveGrading = true;
     enqueueGraderFen(fen, true);
-    assert.ok(state.graderQueue.includes(fen), "enqueueGraderFen must enqueue when blunderGuard is ON");
+    assert.ok(state.graderQueue.includes(fen), "enqueueGraderFen must enqueue when Move Grading + Blunder Guard are ON");
     initGraderEngine();
-    assert.equal(state.graderLoading, true, "initGraderEngine must start when blunderGuard is ON");
+    assert.equal(state.graderLoading, true, "initGraderEngine must start when Move Grading + Blunder Guard are ON");
 
     // Weakened engine returns blundering move f3e5 as pv1.move === move:
     // checkBlunderGuard must NOT short-circuit on pv1.move === move when weakened!
@@ -4029,4 +4032,107 @@ test("Auto-Skill levels smoothly across ±7 pawns, eliminates sub-1320 SF Skill 
   } finally {
     sb.ctx.Math.random = origRand;
   }
+});
+
+test("Blunder Guard lives under Move Grading, configures across active grade types, stops guarded grades, and prunes Multi-Best arrows to keep exact count", () => {
+  const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/game/live/7676" });
+  const { state, settings, DEFAULT_SETTINGS } = sb.reg.require("core/state.js");
+  const { getActiveGradeCodes, isBlunderGuardActive } = sb.reg.require("visuals/grade-promo-visuals.js");
+  const { PV, buildCandidatesFromMultiPV, MultiBest } = sb.reg.require("visuals/pv-multibest.js");
+  const { Visuals } = sb.reg.require("visuals/visual-manager.js");
+  const { recordGradeSnapshot, simulateUciFen } = sb.reg.require("engines/grader.js");
+  const { checkBlunderGuard, playMove } = sb.reg.require("automation/move-executor.js");
+  const { analyzeLocal } = sb.reg.require("analysis/local-analyze.js");
+  const { createUI } = sb.reg.require("ui/create-ui.js");
+
+  assert.equal(DEFAULT_SETTINGS.blunderGuardGrades.blunder, true);
+  settings.moveGrading = false;
+  settings.blunderGuard = true;
+  assert.equal(isBlunderGuardActive(), false);
+  createUI();
+  assert.equal(state.ui.rowBlunderGuard.style.display, "none", "Blunder Guard row must hide when Move Grading is OFF");
+  assert.equal(state.ui.rowBlunderGuardConfig.style.display, "none");
+
+  settings.moveGrading = true;
+  settings.customGrades = { botez: true, genius: true };
+  sb.reg.require("ui/update-ui.js").updateUI();
+  assert.equal(state.ui.rowBlunderGuard.style.display, "flex");
+  assert.equal(state.ui.rowBlunderGuardConfig.style.display, "flex");
+
+  const activeCodes = getActiveGradeCodes();
+  assert.ok(activeCodes.includes("blunder") && activeCodes.includes("mistake") && activeCodes.includes("botez") && activeCodes.includes("genius"));
+  assert.ok(!activeCodes.includes("megaBlunder"), "Unchecked custom grade must not appear in Blunder Guard selector");
+
+  state._renderBlunderGuardModal();
+  const bgList = state.shadow.getElementById("blunderGuardList");
+  assert.ok(bgList.innerHTML.includes('data-bg="botez"') && bgList.innerHTML.includes('data-bg="genius"'));
+  assert.ok(!bgList.innerHTML.includes('data-bg="megaBlunder"'));
+
+  state.shadow.getElementById("btnBgMistakes").onclick();
+  assert.equal(settings.blunderGuardGrades.mistake, true);
+  assert.equal(settings.blunderGuardGrades.blunder, true);
+  assert.equal(settings.blunderGuardGrades.inaccuracy, undefined);
+
+  const fen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3";
+  const { ChessMini } = sb.reg.require("chess/chess-mini.js");
+  const realLegals = new ChessMini(fen).genLegalMoves();
+  recordGradeSnapshot(fen, { bestMove: "f1b5", evalWhite: "0.40", mate: null, gap12Win: 3.0, depth: 15 });
+  const afterMistake = simulateUciFen(fen, "d2d3").fen;
+  recordGradeSnapshot(afterMistake, { bestMove: "g8f6", evalWhite: "-1.10", mate: null, depth: 15 });
+  const bgMistake = checkBlunderGuard("d2d3", fen);
+  assert.equal(bgMistake.triggered, true);
+  assert.equal(bgMistake.grade.code, "mistake");
+
+  const boardEl = sb.makeEl("WC-CHESS-BOARD");
+  let movedManual = 0;
+  boardEl.game = {
+    getFEN: () => fen,
+    getTurn: () => 1,
+    getPlayingAs: () => 1,
+    isPlaying: () => true,
+    isViewingLive: () => true,
+    isGameOver: () => false,
+    getLegalMoves: () => realLegals,
+    move: () => { movedManual++; return true; }
+  };
+  state.board = boardEl;
+  state.lastSeenFEN = fen;
+  state.lastSentFEN = fen;
+  sb.document.querySelector = (sel) => (String(sel).includes("chess-board") ? boardEl : null);
+  playMove("d2d3", true);
+  assert.equal(movedManual, 0, "Blunder Guard must stop guarded move even on manual move execution");
+
+  settings.showMultiBest = true;
+  settings.multiBestCount = 3;
+  settings.blunderGuardGrades = { blunder: true, mistake: true, best: true };
+  const mpvPool = {
+    1: { move: "f1b5", type: "cp", whiteVal: 40, cpMover: 40, depth: 15 },
+    2: { move: "f1c4", type: "cp", whiteVal: 25, cpMover: 25, depth: 15 },
+    3: { move: "d2d3", type: "cp", whiteVal: -110, cpMover: -110, depth: 15 },
+    4: { move: "b1c3", type: "cp", whiteVal: 18, cpMover: 18, depth: 15 },
+    5: { move: "d2d4", type: "cp", whiteVal: 5, cpMover: 5, depth: 15 }
+  };
+  state.localMultiPV = mpvPool;
+  const cands = buildCandidatesFromMultiPV(mpvPool, fen, "f1b5");
+  assert.equal(cands.length, 5, "Candidate pool must retain deeper backup moves for pruning");
+  MultiBest.update(cands, fen);
+  const vis = MultiBest.getVisibleCandidates();
+  assert.deepEqual(Array.from(vis.map(v => v.c.move)), ["f1c4", "b1c3", "d2d4"], "Multi-Best must prune guarded moves and backfill exact 3 unguarded moves");
+
+  Visuals.add("f1b5", "bestmove");
+  assert.equal(state.visuals.length, 0, "Visuals.add must not draw an arrow for a guarded move");
+
+  settings.showPVArrows = true;
+  PV.update(["f1b5", "g8f6"]);
+  assert.equal(PV._lastSig, "", "PV.draw must suppress PV arrows starting with a guarded move");
+
+  settings.engineMode = "local";
+  settings.localModelId = "sf19_lite";
+  settings.humanMode = false;
+  settings.autoSkill = false;
+  state.localEngine = { postMessage: () => {} };
+  state.engineStatus = "ready";
+  state._loadedModelId = "sf19_lite";
+  analyzeLocal(fen, 18);
+  assert.ok(state.searchTrace.expectedMultiPV >= 6, `Expected >=6 MultiPV lines for Blunder Guard pruning, got ${state.searchTrace.expectedMultiPV}`);
 });

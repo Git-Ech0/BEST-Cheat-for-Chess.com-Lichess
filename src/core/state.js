@@ -212,6 +212,14 @@ const DEFAULT_SETTINGS = {
     customGrades: {},
     autoMove: false,
     blunderGuard: false,
+    blunderGuardGrades: {
+        blunder: true,
+        superBlunder: true,
+        megaBlunder: true,
+        botez: true,
+        stalemateThrow: true,
+        mouseSlip: true
+    },
     autoPremove: false,
     premoveScrambleOnly: false,
     showPremoveSuggestion: false,
@@ -409,6 +417,7 @@ const settings = {
     openingToggles: { ...DEFAULT_SETTINGS.openingToggles },
     customOpeningChains: [],
     customGrades: { ...DEFAULT_SETTINGS.customGrades },
+    blunderGuardGrades: { ...DEFAULT_SETTINGS.blunderGuardGrades },
     hiddenPanelItems: { ...DEFAULT_SETTINGS.hiddenPanelItems },
     collapsedSubpanels: { ...DEFAULT_SETTINGS.collapsedSubpanels },
     streamerHideTargets: { ...DEFAULT_SETTINGS.streamerHideTargets }

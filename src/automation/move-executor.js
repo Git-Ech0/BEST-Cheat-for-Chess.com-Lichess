@@ -1,18 +1,16 @@
 const { RT } = require("../core/runtime.js");
-const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
-const { _pageWin, sfDbg, isCgSite, isMobileDevice, isPuzzlePage, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isHumanModeActive, isFairyVariantContext, getActiveGame, isBoardFlipped } = require("../core/config.js");
-const { getEffectiveLocalModelId } = require("../engines/engine-core.js");
+const { _pageWin, sfDbg, isCgSite, isMobileDevice, isPuzzlePage, isAutoRunOn, isSimMouseOn, getActiveGame, isBoardFlipped } = require("../core/config.js");
 const { saveSetting } = require("../core/storage.js");
 const { _wsState, _cgDocMoves, _cgDocUps, _cgDocTouchEnds } = require("../hooks/ws-capture.js");
 const { getRawBoardFEN, sanitizeFEN } = require("../chess/board-fen.js");
-const { ChessMini } = require("../chess/chess-mini.js");
 const { readRawClocks } = require("../analysis/clocks.js");
 const { SoundMods } = require("../features/studio-mods.js");
 const { Visuals } = require("../visuals/visual-manager.js");
 const { SimCursor } = require("../visuals/sim-cursor.js");
-const { PromoVisual } = require("../visuals/grade-promo-visuals.js");
-const { evalToWinPct, seeCapture, simulateUciFen } = require("../engines/grader.js");
+const { isBlunderGuardActive, isGradeGuarded, PromoVisual } = require("../visuals/grade-promo-visuals.js");
+const { PV, MultiBest } = require("../visuals/pv-multibest.js");
+const { predictMoveGrade } = require("../engines/grader.js");
 const { getScrambleConfig, getFlagOppConfig, isUserTurn } = require("../analysis/dispatch.js");
 const formatLiveResult = (...args) => require("../analysis/dispatch.js").formatLiveResult(...args);
 const updateUI = (...args) => require("../ui/update-ui.js").updateUI(...args);
@@ -46,137 +44,18 @@ function playBlunderGuardAlertSound() {
 }
 
 function checkBlunderGuard(move, fen) {
-    if (!settings.blunderGuard || isPuzzlePage() || !move || move.length < 4 || !fen) {
-        return { triggered: false, reason: "" };
+    if (!isBlunderGuardActive() || !move || move.length < 4 || !fen) {
+        return { triggered: false, reason: "", grade: null };
     }
-    const side = fen.split(" ")[1] || "w";
-    const boardTurnKey = fen.split(" ").slice(0, 2).join(" ");
-    const samePos = Boolean(state.lastSentFEN && state.lastSentFEN.split(" ")[0] === fen.split(" ")[0]);
-    const pv1 = samePos ? state.localMultiPV?.[1] : null;
-    const eqMove = (a, b) => Boolean(a && b && a.slice(0, 4) === b.slice(0, 4) && (a.length <= 4 || b.length <= 4 || a[4] === b[4]));
-    const effModel = getEngineById(state._loadedModelId || getEffectiveLocalModelId());
-    const isVarCtx = isFairyVariantContext(getActiveGame());
-    const hasTraceWeak = Boolean(samePos && state.searchTrace && typeof state.searchTrace.wasWeakened === "boolean");
-    const autoSkillWeak = hasTraceWeak ? state.searchTrace.wasWeakened : Boolean(settings.autoSkill && !isHumanModeActive());
-    const isPrimaryWeakened = Boolean(
-        (samePos && state.searchTrace?.wasWeakened) ||
-        effModel.format === "onnx" ||
-        (!isVarCtx && settings.engineMode === "local" && (
-            settings.localLimitStrength ||
-            (settings.localSkillLevel ?? 20) < 20 ||
-            autoSkillWeak ||
-            (settings.skillReduction ?? 50) > 50
-        ))
-    );
-
-    const snaps = state.gradeSnapshots || {};
-    const snap = snaps[fen] || Object.values(snaps).find((s) => s && s.fen && s.fen.split(" ").slice(0, 2).join(" ") === boardTurnKey) || null;
-    if (snap && snap.bestMove && eqMove(snap.bestMove, move)) {
-        return { triggered: false, reason: "" };
+    const pred = predictMoveGrade(move, fen);
+    if (!pred?.meta || !isGradeGuarded(pred.meta.code)) {
+        return { triggered: false, reason: "", grade: pred?.meta || null };
     }
-
-    const afterSim = !String(move).includes("@") ? simulateUciFen(fen, move) : null;
-    if (afterSim?.isCheckmate) {
-        return { triggered: false, reason: "" };
-    }
-
-    let fullStrengthVerified = false;
-    if (snap && snap.bestMove) {
-        const afterFen = afterSim?.fen || "";
-        const afterKey = afterFen ? afterFen.split(" ").slice(0, 2).join(" ") : "";
-        const afterSnap = afterFen
-            ? (snaps[afterFen] || Object.values(snaps).find((s) => s && s.fen && s.fen.split(" ").slice(0, 2).join(" ") === afterKey) || null)
-            : null;
-        if (afterSnap) {
-            fullStrengthVerified = true;
-            const chosenWin = 100 - afterSnap.winMover;
-            const winLoss = Math.max(0, snap.winMover - chosenWin);
-            const snapMateForMover = snap.mate ? (side === "b" ? -snap.mate : snap.mate) : 0;
-            const afterMateForMover = afterSnap.mate ? (side === "b" ? -afterSnap.mate : afterSnap.mate) : 0;
-            const walksIntoMate = (afterMateForMover < 0) && !(snapMateForMover < 0);
-            const dropsShortMate = (snapMateForMover > 0 && snapMateForMover <= 5) && !(afterMateForMover > 0);
-            if (walksIntoMate) return { triggered: true, reason: "Walks into forced mate" };
-            if (dropsShortMate) return { triggered: true, reason: "Misses forced mate" };
-            if (winLoss >= 15.0) return { triggered: true, reason: `-${winLoss.toFixed(0)}% win chance` };
-        } else if ((snap.gap12Win || 0) >= 15.0) {
-            return { triggered: true, reason: `-${snap.gap12Win.toFixed(0)}% win chance` };
-        }
-    }
-
-    if (!isPrimaryWeakened && pv1 && pv1.move) {
-        if (eqMove(pv1.move, move)) {
-            return { triggered: false, reason: "" };
-        }
-        const pv1Win = evalToWinPct(pv1.type === "mate" ? null : pv1.whiteVal / 100, pv1.type === "mate" ? pv1.whiteVal : null, side);
-        let chosenEntry = Object.values(state.localMultiPV || {}).find((p) => p && eqMove(p.move, move)) || null;
-        if (!chosenEntry && Array.isArray(state.lastCandidates)) {
-            const cand = state.lastCandidates.find((c) => c && !c.evalPending && eqMove(c.move, move));
-            if (cand) {
-                chosenEntry = {
-                    type: cand.mate != null ? "mate" : "cp",
-                    whiteVal: cand.mate != null ? cand.mate : Math.round((cand.evalWhite || 0) * 100),
-                    rawVal: cand.mate != null ? (side === "b" ? -cand.mate : cand.mate) : cand.cpMover
-                };
-            }
-        }
-        if (chosenEntry) {
-            fullStrengthVerified = true;
-            const chosenWin = evalToWinPct(
-                chosenEntry.type === "mate" ? null : chosenEntry.whiteVal / 100,
-                chosenEntry.type === "mate" ? chosenEntry.whiteVal : null,
-                side
-            );
-            const winLoss = Math.max(0, pv1Win - chosenWin);
-            const walksIntoMate = (chosenEntry.type === "mate" && chosenEntry.rawVal < 0) && !(pv1.type === "mate" && pv1.rawVal < 0);
-            const dropsShortMate = (pv1.type === "mate" && pv1.rawVal > 0 && pv1.rawVal <= 5) && !(chosenEntry.type === "mate" && chosenEntry.rawVal > 0);
-            if (walksIntoMate) return { triggered: true, reason: "Walks into forced mate" };
-            if (dropsShortMate) return { triggered: true, reason: "Misses forced mate" };
-            if (winLoss >= 15.0) return { triggered: true, reason: `-${winLoss.toFixed(0)}% win chance` };
-        }
-    }
-
-    if (!fullStrengthVerified && !String(move).includes("@")) {
-        try {
-            const cm = new ChessMini(fen);
-            const bBefore = cm.b.slice();
-            const ff = move.charCodeAt(0) - 97, fr = 8 - parseInt(move[1], 10);
-            const tf = move.charCodeAt(2) - 97, tr = 8 - parseInt(move[3], 10);
-            const fromIdx = fr * 8 + ff, toIdx = tr * 8 + tf;
-            if (fromIdx >= 0 && fromIdx < 64 && toIdx >= 0 && toIdx < 64 && cm.moveUCI(move)) {
-                const pVals = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
-                const movedLow = bBefore[fromIdx].toLowerCase();
-                const capCh = bBefore[toIdx];
-                const isEp = movedLow === "p" && ff !== tf && capCh === ".";
-                const capVal = isEp ? 1 : (capCh !== "." ? (pVals[capCh.toLowerCase()] || 0) : 0);
-                const oppIsW = side !== "w";
-                if (movedLow !== "k") {
-                    const destSee = seeCapture(cm.b, toIdx, oppIsW);
-                    if ((destSee - capVal) >= 3) {
-                        return { triggered: true, reason: `Hangs material (-${destSee - capVal})` };
-                    }
-                }
-                let leftHangLoss = 0;
-                for (let idx = 0; idx < 64; idx++) {
-                    if (idx === toIdx) continue;
-                    const ch = cm.b[idx];
-                    if (ch === "." || ch.toLowerCase() === "k") continue;
-                    const isMine = (side === "w") ? (ch === ch.toUpperCase()) : (ch === ch.toLowerCase());
-                    if (!isMine || (pVals[ch.toLowerCase()] || 0) < 3) continue;
-                    const seeAfter = seeCapture(cm.b, idx, oppIsW);
-                    if (seeAfter >= 3) {
-                        const seeBefore = (bBefore[idx] === ch) ? seeCapture(bBefore, idx, oppIsW) : 0;
-                        if (seeAfter > seeBefore && (seeAfter - Math.max(0, seeBefore) - capVal) >= 3) {
-                            leftHangLoss = Math.max(leftHangLoss, seeAfter - Math.max(0, seeBefore) - capVal);
-                        }
-                    }
-                }
-                if (leftHangLoss >= 3) {
-                    return { triggered: true, reason: `Leaves material hanging (-${leftHangLoss})` };
-                }
-            }
-        } catch (_) {}
-    }
-    return { triggered: false, reason: "" };
+    const extra = pred.winLoss >= 1
+        ? `-${pred.winLoss.toFixed(0)}% win`
+        : (pred.hangLoss >= 3 ? `Hangs -${pred.hangLoss}` : "");
+    const reason = extra ? `${pred.meta.label} (${extra})` : pred.meta.label;
+    return { triggered: true, reason, grade: pred.meta };
 }
 
 function triggerBlunderGuardPause(move, reason) {
@@ -193,16 +72,25 @@ function triggerBlunderGuardPause(move, reason) {
     state._playMoveInFlight = 0;
     state.pendingManualMove = false;
     state._siteMouseDown = false;
+    Visuals.removeByType("bestmove");
+    Visuals.removeByType("analysis");
+    PV.clear();
+    if (settings.showMultiBest) MultiBest.draw();
+    PromoVisual.draw();
     cancelOppTurnPrecompute();
     cancelHoverMove();
     SimCursor.abortMarkings();
     SimCursor.abortAttempt();
     SimCursor.hide();
-    saveSetting("autoMove", false);
-    if (state.ui?.chkMove) state.ui.chkMove.checked = false;
-    if (state.ui?.rowAutoMoveOpts) state.ui.rowAutoMoveOpts.style.display = "none";
-    if (state.ui?.rowMoveKeybind) state.ui.rowMoveKeybind.style.display = "flex";
-    state.lastLiveResult = formatLiveResult("!!", { text: "Blunder Guard: Auto-Move Paused", color: "#f85149" }, "", `Blocked ${move} (${reason || "blunder"})`);
+    const wasAutoOn = Boolean(settings.autoMove);
+    if (wasAutoOn) {
+        saveSetting("autoMove", false);
+        if (state.ui?.chkMove) state.ui.chkMove.checked = false;
+        if (state.ui?.rowAutoMoveOpts) state.ui.rowAutoMoveOpts.style.display = "none";
+        if (state.ui?.rowMoveKeybind) state.ui.rowMoveKeybind.style.display = "flex";
+    }
+    const title = wasAutoOn ? "Blunder Guard: Auto-Move Paused" : "Blunder Guard: Move Blocked";
+    state.lastLiveResult = formatLiveResult("!!", { text: title, color: "#f85149" }, "", `Blocked ${move} (${reason || "guarded grade"})`);
     playBlunderGuardAlertSound();
     updateUI();
 }
@@ -694,7 +582,7 @@ function playMove(move, isManual = false) {
         return;
     }
     const isPz = isPuzzlePage();
-    if (!isManual && !isPz && settings.blunderGuard && isAutoMoveOn() && preFen) {
+    if (!isPz && isBlunderGuardActive(game) && preFen) {
         const bg = checkBlunderGuard(move, preFen);
         if (bg.triggered) {
             triggerBlunderGuardPause(move, bg.reason);

@@ -6,7 +6,7 @@ const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { getClockTimesMs, isValidStandardFen, isValidVariantFen } = require("./clocks.js");
 const { Visuals } = require("../visuals/visual-manager.js");
-const { isMaiaLocalActive, getTargetGradeDepth } = require("../visuals/grade-promo-visuals.js");
+const { isMaiaLocalActive, getTargetGradeDepth, isBlunderGuardActive, hasGuardedGrades } = require("../visuals/grade-promo-visuals.js");
 const { PV, getMultiBestCount, buildCandidatesFromMultiPV, scoreFocusCandidate, pickFocusMove, pickMaiaFocusMove } = require("../visuals/pv-multibest.js");
 const { EvalBar, getEvalStatusData } = require("../visuals/eval-bar.js");
 const { setEngineStatus, sendEngineInitCommands, revokeEngineBlobUrls, isWasmCspError, getEffectiveLocalModelId, recoverLocalEngineCrash } = require("../engines/engine-core.js");
@@ -572,16 +572,21 @@ function analyzeLocal(fen, depth) {
     const maxPVForPreset = (pNameNow === "hikaru" || pNameNow === "gm" || pNameNow === "stealth") ? 3 : ((pNameNow === "beginner" || pNameNow === "novice" || pNameNow === "casual" || pNameNow === "intermediate" || pNameNow === "club") ? 7 : 5);
     const isFastBookOrForced = (!settings.showMultiBest && fPly <= 2) || legalLen <= 1;
     const mbWant = (!isPz && !isVarMode && !isSilentOn() && settings.showMultiBest) ? getMultiBestCount() : 1;
+    const bgMultiWant = (!isPz && !isVarMode && !isSilentOn() && settings.showMultiBest && isBlunderGuardActive(game) && hasGuardedGrades())
+        ? Math.min(12, Math.max(mbWant + 6, 9))
+        : 1;
+    const effMbWant = Math.max(mbWant, bgMultiWant);
     const srMultiActive = Boolean(!isPz && !isVarMode && srLocal.level > 50);
     const focusActive = Boolean(!isPz && !isVarMode && ((settings.engineFocus && settings.engineFocus !== "balanced") || settings.playInsufficientDraw));
     const needAutoSkillMultiPV = Boolean(
         !isPz && !isVarMode && settings.autoSkill &&
         ((!m.hasNNUE && !m.hasSkillLevel) || (autoSkillPreviewElo !== null && (autoSkillPreviewElo - (srLocal?.eloDrop || 0)) < 1320))
     );
-    const needFocusMulti = !isVarMode && !useHuman && (needAutoSkillMultiPV || srMultiActive || mbWant > 1 || focusActive);
-    const nonHumanPV = (!isPz && !isVarMode && (needAutoSkillMultiPV || srMultiActive || focusActive))
+    const needFocusMulti = !isVarMode && !useHuman && (needAutoSkillMultiPV || srMultiActive || effMbWant > 1 || focusActive);
+    const baseFocusPV = (!isPz && !isVarMode && (needAutoSkillMultiPV || srMultiActive || focusActive))
         ? (settings.engineFocus === "hyper_brilliant" ? 7 : (settings.engineFocus === "brilliant" ? 6 : 5))
-        : mbWant;
+        : effMbWant;
+    const nonHumanPV = Math.max(effMbWant, baseFocusPV);
     const crunchLowClock = Boolean(useHuman && clocks && myMs <= 22000 && incMs < 2000);
     const midCrunch = Boolean(useHuman && clocks && myMs <= 35000 && incMs < 2000);
     const humanScrPV = (useHuman && !isFullSendMode && scr.maxMs > 100 && myMs > 6000 && preset.critMissRate > 0) ? Math.min(2, maxPVForPreset) : 1;
@@ -594,7 +599,7 @@ function analyzeLocal(fen, depth) {
             ? Math.max(mbWant, humanScrPV)
             : ((!useHuman && !needFocusMulti) || isFastBookOrForced
                 ? 1
-                : (!useHuman ? nonHumanPV : Math.max(mbWant, !settings.humanMode ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV)))))));
+                : (!useHuman ? nonHumanPV : Math.max(effMbWant, !settings.humanMode ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV)))))));
     const wantMultiPV = midCrunch ? Math.min(rawWantPV, Math.max(mbWant, isScramble ? 1 : 2)) : rawWantPV;
 
     const varPresetPvMap = {
@@ -1131,7 +1136,7 @@ function handleLocalMessage(e) {
                 maiaSeen.add(chosenMove);
                 maiaList.push(chosenMove);
             }
-            const maiaLimit = getMultiBestCount();
+            const maiaLimit = (isBlunderGuardActive(getActiveGame()) && hasGuardedGrades()) ? Math.min(cands.length, Math.max(getMultiBestCount() + 8, 12)) : getMultiBestCount();
             for (const mc of cands) {
                 if (maiaList.length >= maiaLimit) break;
                 if (mc?.uci && !maiaSeen.has(mc.uci)) {
@@ -1165,7 +1170,7 @@ function handleLocalMessage(e) {
             state.hudMove = chosenMove;
             state.lastLiveResult = formatLiveResult(scoreTxt, statusData, `(${duration}s)`, candSummary);
                 updateUI();
-                if (!isPuzzlePage() && !isFairyVariantContext() && (settings.moveGrading || settings.autoSkill || settings.blunderGuard)) pumpGraderQueue();
+                if (!isPuzzlePage() && !isFairyVariantContext() && (settings.moveGrading || settings.autoSkill)) pumpGraderQueue();
             };
 
             // Verify tactical Maia-3 focus modes with the background SF grader (MultiPV=1 for 2x deeper checks).
@@ -1865,7 +1870,7 @@ function handleLocalMessage(e) {
             }
         }
         updateUI();
-        if (!isPuzzlePage() && !isFairyVariantContext() && (settings.moveGrading || settings.autoSkill || settings.blunderGuard)) pumpGraderQueue();
+        if (!isPuzzlePage() && !isFairyVariantContext() && (settings.moveGrading || settings.autoSkill)) pumpGraderQueue();
     }
 }
 

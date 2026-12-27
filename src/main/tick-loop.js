@@ -20,7 +20,7 @@ const { EvalBar } = require("../visuals/eval-bar.js");
 const { recoverLocalEngineCrash } = require("../engines/engine-core.js");
 const { destroyGraderEngine, isLichessLobby, pumpGraderQueue, enqueueGraderFen, syncGradingToViewedState } = require("../engines/grader.js");
 const { loadLocalEngine } = require("../engines/loader.js");
-const { analyze, getScrambleConfig, isFlagOppActive, formatMoveResult, formatLiveResult, isUserTurn, triggerAutoMove } = require("../analysis/dispatch.js");
+const { analyze, getScrambleConfig, isFlagOppActive, formatMoveResult, formatLiveResult, isUserTurn, shouldWaitForBlunderGuardGrader, triggerAutoMove } = require("../analysis/dispatch.js");
 const { escapeHtml } = require("../i18n/index.js");
 const { getLichessPuzzleSolutionObj } = require("../puzzles/solution-reader.js");
 const { readPuzzleBattleMetrics } = require("../puzzles/puzzle-pace.js");
@@ -223,7 +223,9 @@ function mainLoop() {
             try { state.graderEngine.postMessage("stop"); } catch (_) {}
         }
         state._blunderGuardPausedFen = "";
-        if (!isPz && (settings.moveGrading || settings.blunderGuard) && initFen) enqueueGraderFen(initFen);
+        state._bgWaitKey = "";
+        state._bgWaitAt = 0;
+        if (!isPz && settings.moveGrading && initFen) enqueueGraderFen(initFen);
         state.currentBestMove = null;
         state.currentPV = [];
         state.lastSanitizedBoardFEN = "";
@@ -740,7 +742,7 @@ function mainLoop() {
                     if (settings.openingBook || (settings.moveGrading && !isSilentOn())) {
                         OpeningBook.ensureLoaded();
                     }
-                    if ((settings.moveGrading && !isSilentOn()) || settings.autoSkill || settings.blunderGuard) {
+                    if ((settings.moveGrading && (!isSilentOn() || settings.blunderGuard)) || settings.autoSkill) {
                         if (state.graderReady && !state.graderSearching && state.graderQueue.length) pumpGraderQueue();
                     }
                 }
@@ -1124,9 +1126,16 @@ function mainLoop() {
                 }
                 const engBlockedNow = Boolean(varUnsupportedNow || ((settings.engineMode === "local" || isFairyVarNow) && (state.engineLoadingInProgress || state.engineStatus === "loading" || state.engineStatus === "error")));
                 const needAnalyzeNow = Boolean(!engBlockedNow && !bgPausedHere && !pmGraceActive && !activePmOnBoard && !startPosLocked && isAutoRunOn() && isTurn && !state.isBrowsingHistory && (!state._hoverState || hoverVerifying) && clean !== state.lastSanitizedBoardFEN);
+                const waitForBgGrader = Boolean(
+                    !isPz && !isFairyVarNow && isAutoMoveOn() && isTurn && !state.isBrowsingHistory && !state.isThinking && !state._hoverState &&
+                    !state._playMoveInFlight && state.currentBestMove && state.lastSentFEN &&
+                    clean.split(" ")[0] === state.lastSentFEN.split(" ")[0] &&
+                    (!Number.isFinite(state.moveTargetTime) || nowMs >= state.moveTargetTime) &&
+                    shouldWaitForBlunderGuardGrader(clean, state.currentBestMove, nowMs, game)
+                );
                 const needPlayNow = Boolean(
                     !varUnsupportedNow && !pmGraceActive && !activePmOnBoard && !startPosLocked && isAutoMoveOn() && isTurn && !state.isBrowsingHistory && !state.isThinking && !state._hoverState &&
-                    !state._playMoveInFlight && state.currentBestMove && state.lastSentFEN &&
+                    !state._playMoveInFlight && !waitForBgGrader && state.currentBestMove && state.lastSentFEN &&
                     clean.split(" ")[0] === state.lastSentFEN.split(" ")[0] &&
                     (!Number.isFinite(state.moveTargetTime) || nowMs >= state.moveTargetTime)
                 );

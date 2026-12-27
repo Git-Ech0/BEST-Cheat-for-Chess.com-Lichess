@@ -829,6 +829,16 @@
           "stOptWinDark": "Windows Dark",
           "stOptLinux": "Linux (Adwaita)",
           "stOptChrome": "ChromeOS",
+          "blunderGuard": "Blunder Guard",
+          "guardedMovesLbl": "Guarded Moves",
+          "blunderGuardTitle": "Blunder Guard — Guarded Move Grades",
+          "bgSubDesc": "Select which predicted move grades Blunder Guard blocks from being played and prunes from board arrows.",
+          "bgPresetBlunders": "Blunders Only",
+          "bgPresetMistakes": "Mistakes+",
+          "bgPresetInaccuracies": "Inaccuracies+",
+          "bgPresetClear": "Clear All",
+          "bgNone": "None (0)",
+          "bgGuardedCount": "guarded",
           "tt": {
             "visuals": "Open appearance, arrow, highlight color, and panel layout settings.",
             "history": "Open saved Game History, review analytics, and movie-like replay viewer.",
@@ -956,7 +966,9 @@
             "autoSkillEndurance": "Controls how slowly Auto-Skill Fatigue drains your Elo (0–100%). 0% tires immediately with a steeper drop, 50% matches the default baseline (2-game warmup), and 100% gives marathon stamina with a longer warmup and smaller cap.",
             "humanTimeScale": "Manually scales Human Timing speed around your live game mode's clock pacing (0.25x = much faster, 1.0x = default auto pacing, 2.5x = slower, still safety-capped against flagging).",
             "rematchDeclineChance": "Probability (0–100%) of declining an incoming rematch offer instead of accepting it. Auto-Queue continues to a new opponent.",
-            "customBook": "Upload a .pgn, .txt move-line list, or .json opening book. Stored locally in IndexedDB and checked before built-in openings."
+            "customBook": "Upload a .pgn, .txt move-line list, or .json opening book. Stored locally in IndexedDB and checked before built-in openings.",
+            "blunderGuard": "Uses Move Grading to predict each move's resulting grade, blocks guarded moves from being played, and prunes their arrows.",
+            "blunderGuardSelect": "Choose which active Move Grading classifications Blunder Guard will block and prune."
           }
         };
     });
@@ -1762,6 +1774,16 @@
           "stOptWinDark": "Windows Oscuro",
           "stOptLinux": "Linux (Adwaita)",
           "stOptChrome": "ChromeOS",
+          "blunderGuard": "Escudo de Errores",
+          "guardedMovesLbl": "Jugadas Bloqueadas",
+          "blunderGuardTitle": "Escudo de Errores — Notas Bloqueadas",
+          "bgSubDesc": "Selecciona qué notas de jugada bloquea el Escudo de Errores y oculta de las flechas.",
+          "bgPresetBlunders": "Solo Graves",
+          "bgPresetMistakes": "Errores+",
+          "bgPresetInaccuracies": "Imprecisiones+",
+          "bgPresetClear": "Limpiar",
+          "bgNone": "Ninguno (0)",
+          "bgGuardedCount": "bloqueadas",
           "tt": {
             "visuals": "Abre ajustes de flechas, colores, apariencia y diseño del panel.",
             "history": "Abre el Historial de Partidas guardadas, análisis y reproductor tipo película.",
@@ -1889,7 +1911,9 @@
             "humanTimeScale": "Escala manualmente la velocidad de Tiempo Humano según el ritmo de tu reloj actual (0.25x = más rápido, 1.0x = automático, 2.5x = más lento con límite de seguridad).",
             "rematchDeclineChance": "Probabilidad (0–100%) de rechazar una revancha entrante en vez de aceptarla.",
             "customBook": "Sube un libro .pgn, .txt o .json. Se guarda localmente en IndexedDB y tiene prioridad.",
-            "forceOpening": "Obliga al motor a seguir jugando una de tus aperturas o cadenas seleccionadas (eligiendo la opción más cercana a las jugadas del rival) hasta que termine o sea ilegal."
+            "forceOpening": "Obliga al motor a seguir jugando una de tus aperturas o cadenas seleccionadas (eligiendo la opción más cercana a las jugadas del rival) hasta que termine o sea ilegal.",
+            "blunderGuard": "Usa la Calificación de Jugadas para predecir la nota de cada jugada, bloquear las protegidas y podar sus flechas.",
+            "blunderGuardSelect": "Elige qué clasificaciones activas bloqueará y podará el Escudo de Errores."
           }
         };
     });
@@ -2695,6 +2719,16 @@
           "stOptWinDark": "Windows Sombre",
           "stOptLinux": "Linux (Adwaita)",
           "stOptChrome": "ChromeOS",
+          "blunderGuard": "Garde Gaffe",
+          "guardedMovesLbl": "Coups Bloqués",
+          "blunderGuardTitle": "Garde Gaffe — Notes Bloquées",
+          "bgSubDesc": "Choisissez les notes prédites que Garde Gaffe bloque et retire des flèches.",
+          "bgPresetBlunders": "Gaffes Seules",
+          "bgPresetMistakes": "Erreurs+",
+          "bgPresetInaccuracies": "Imprécisions+",
+          "bgPresetClear": "Tout Effacer",
+          "bgNone": "Aucun (0)",
+          "bgGuardedCount": "bloqués",
           "tt": {
             "visuals": "Apparence, flèches, couleurs et format du panneau.",
             "history": "Ouvrir l'Historique des parties, les statistiques et le lecteur vidéo.",
@@ -2822,7 +2856,9 @@
             "humanTimeScale": "Ajuste manuellement la vitesse du Temps Humain autour du rythme automatique de votre cadence (0.25x = plus rapide, 1.0x = défaut, 2.5x = plus lent, protégé contre la perte au temps).",
             "rematchDeclineChance": "Probabilité (0–100%) de refuser une revanche reçue au lieu de l'accepter.",
             "customBook": "Importez un fichier .pgn, .txt ou .json. Stocké dans IndexedDB et prioritaire sur les ouvertures intégrées.",
-            "forceOpening": "Force le moteur à continuer l'une de vos ouvertures ou chaînes sélectionnées (en choisissant l'option la plus proche des coups adverses) jusqu'à ce que la ligne s'arrête ou devienne illégale."
+            "forceOpening": "Force le moteur à continuer l'une de vos ouvertures ou chaînes sélectionnées (en choisissant l'option la plus proche des coups adverses) jusqu'à ce que la ligne s'arrête ou devienne illégale.",
+            "blunderGuard": "Utilise la Notation des Coups pour prédire la note, bloquer les coups protégés et filtrer leurs flèches.",
+            "blunderGuardSelect": "Choisissez quelles catégories actives Garde Gaffe doit bloquer et filtrer."
           }
         };
     });
@@ -3628,6 +3664,16 @@
           "stOptWinDark": "Windows Dunkel",
           "stOptLinux": "Linux (Adwaita)",
           "stOptChrome": "ChromeOS",
+          "blunderGuard": "Patzer-Schutz",
+          "guardedMovesLbl": "Gesperrte Züge",
+          "blunderGuardTitle": "Patzer-Schutz — Gesperrte Zugarten",
+          "bgSubDesc": "Wähle, welche vorhergesagten Zugbewertungen der Patzer-Schutz blockiert und aus Pfeilen entfernt.",
+          "bgPresetBlunders": "Nur Patzer",
+          "bgPresetMistakes": "Fehler+",
+          "bgPresetInaccuracies": "Ungenau+",
+          "bgPresetClear": "Alle Löschen",
+          "bgNone": "Keine (0)",
+          "bgGuardedCount": "gesperrt",
           "tt": {
             "visuals": "Markierungen, Pfeile, Farben und Panel-Layout.",
             "history": "Gespeicherten Partieverlauf, Analysen und Film-Wiedergabe öffnen.",
@@ -3755,7 +3801,9 @@
             "humanTimeScale": "Skaliert die menschliche Bedenkzeit rund um das automatische Zeit-Tempo des Spielmodus (0.25x = schneller, 1.0x = Standard, 2.5x = langsamer, mit Schutz gegen Zeitüberschreitung).",
             "rematchDeclineChance": "Wahrscheinlichkeit (0–100%), eine eingehende Revanche abzulehnen statt anzunehmen.",
             "customBook": "Lade eine .pgn-, .txt- oder .json-Eröffnungsdatei hoch. Wird lokal in IndexedDB gespeichert und bevorzugt.",
-            "forceOpening": "Zwingt die Engine, eine deiner gewählten Eröffnungen oder Ketten weiterzuspielen (nächstliegende Option zu den Gegnerzügen), bis die Variante endet oder illegal wird."
+            "forceOpening": "Zwingt die Engine, eine deiner gewählten Eröffnungen oder Ketten weiterzuspielen (nächstliegende Option zu den Gegnerzügen), bis die Variante endet oder illegal wird.",
+            "blunderGuard": "Nutzt die Zugbewertung zur Vorhersage, blockiert gesperrte Züge und entfernt deren Pfeile.",
+            "blunderGuardSelect": "Wähle, welche aktiven Zugbewertungen der Patzer-Schutz blockiert und ausblendet."
           }
         };
     });
@@ -4561,6 +4609,16 @@
           "stOptWinDark": "Windows Escuro",
           "stOptLinux": "Linux (Adwaita)",
           "stOptChrome": "ChromeOS",
+          "blunderGuard": "Escudo de Gafe",
+          "guardedMovesLbl": "Lances Bloqueados",
+          "blunderGuardTitle": "Escudo de Gafe — Notas Bloqueadas",
+          "bgSubDesc": "Escolha quais notas previstas o Escudo de Gafe bloqueia de jogar e remove das setas.",
+          "bgPresetBlunders": "Só Gafes",
+          "bgPresetMistakes": "Erros+",
+          "bgPresetInaccuracies": "Imprecisões+",
+          "bgPresetClear": "Limpar Tudo",
+          "bgNone": "Nenhum (0)",
+          "bgGuardedCount": "bloqueados",
           "tt": {
             "visuals": "Aparência, setas, cores e formato do painel.",
             "history": "Abre o Histórico de Partidas salvas, análises e player em tempo real.",
@@ -4688,7 +4746,9 @@
             "humanTimeScale": "Ajusta manualmente a velocidade do Tempo Humano sobre o ritmo automático do relógio atual (0.25x = mais rápido, 1.0x = padrão, 2.5x = mais lento com proteção de tempo).",
             "rematchDeclineChance": "Probabilidade (0–100%) de recusar um pedido de revanche em vez de aceitar.",
             "customBook": "Envie um livro .pgn, .txt ou .json. Salvo localmente no IndexedDB com prioridade.",
-            "forceOpening": "Força o motor a continuar jogando uma das aberturas ou cadeias selecionadas (escolhendo a opção mais próxima dos lances do rival) até a linha acabar ou ficar ilegal."
+            "forceOpening": "Força o motor a continuar jogando uma das aberturas ou cadeias selecionadas (escolhendo a opção mais próxima dos lances do rival) até a linha acabar ou ficar ilegal.",
+            "blunderGuard": "Usa a Avaliação de Lances para prever a nota, bloquear lances protegidos e remover suas setas.",
+            "blunderGuardSelect": "Escolha quais classificações ativas o Escudo de Gafe irá bloquear e remover."
           }
         };
     });
@@ -5512,6 +5572,16 @@
           "stOptWinDark": "Windows (тёмный)",
           "stOptLinux": "Linux (Adwaita)",
           "stOptChrome": "ChromeOS",
+          "blunderGuard": "Защита от зевков",
+          "guardedMovesLbl": "Блокируемые ходы",
+          "blunderGuardTitle": "Защита от зевков — Типы ходов",
+          "bgSubDesc": "Выберите оценки ходов, которые Защита от зевков запрещает играть и убирает со стрелок.",
+          "bgPresetBlunders": "Только зевки",
+          "bgPresetMistakes": "Ошибки+",
+          "bgPresetInaccuracies": "Неточности+",
+          "bgPresetClear": "Очистить",
+          "bgNone": "Нет (0)",
+          "bgGuardedCount": "под защитой",
           "tt": {
             "visuals": "Настройки подсветки, стрелок, цветов и формата панели.",
             "history": "Открыть Историю партий, аналитику и видео-просмотр с часами.",
@@ -5639,7 +5709,9 @@
             "humanTimeScale": "Вручную масштабирует скорость человеческого тайминга относительно темпа часов текущего режима (0.25x = быстрее, 1.0x = стандарт, 2.5x = медленнее с защитой от флага).",
             "rematchDeclineChance": "Вероятность (0–100%) отклонить входящий реванш вместо принятия.",
             "customBook": "Загрузите .pgn, .txt или .json книгу дебютов. Хранится в IndexedDB и имеет приоритет.",
-            "forceOpening": "Заставляет движок продолжать один из выбранных дебютов или цепочек (подбирая ближайший вариант к ходам соперника), пока линия не закончится или не станет невозможной."
+            "forceOpening": "Заставляет движок продолжать один из выбранных дебютов или цепочек (подбирая ближайший вариант к ходам соперника), пока линия не закончится или не станет невозможной.",
+            "blunderGuard": "Использует оценку ходов для предсказания категории, блокирует нежелательные ходы и убирает их стрелки.",
+            "blunderGuardSelect": "Выберите активные категории оценки ходов, которые будут блокироваться и скрываться."
           }
         };
     });
@@ -6445,6 +6517,16 @@
           "stOptWinDark": "Windows 深色",
           "stOptLinux": "Linux (Adwaita)",
           "stOptChrome": "ChromeOS",
+          "blunderGuard": "防漏着保护",
+          "guardedMovesLbl": "拦截着法类型",
+          "blunderGuardTitle": "防漏着保护 — 拦截评级",
+          "bgSubDesc": "选择要由防漏着保护阻止落子并从棋盘箭头中过滤的预测着法评级。",
+          "bgPresetBlunders": "仅漏着",
+          "bgPresetMistakes": "失误及以上",
+          "bgPresetInaccuracies": "缓着及以上",
+          "bgPresetClear": "全部清除",
+          "bgNone": "无 (0)",
+          "bgGuardedCount": "项已拦截",
           "tt": {
             "visuals": "设置棋盘高亮、箭头、颜色和主面板布局。",
             "history": "打开保存的对局历史、复盘分析与实时电影回放。",
@@ -6572,7 +6654,9 @@
             "humanTimeScale": "基于当前对局模式的时钟节奏手动缩放拟人思考时间（0.25x = 更快，1.0x = 默认自动，2.5x = 更慢，仍保留超时保护）。",
             "rematchDeclineChance": "收到再战邀请时拒绝而非接受的概率（0–100%）。",
             "customBook": "上传 .pgn、.txt 或 .json 开局库。本地存入 IndexedDB，优先于内置开局库。",
-            "forceOpening": "强制引擎持续执行所选开局或开局链（选择最贴近对手着法的分支），直到线路结束或不再合法。"
+            "forceOpening": "强制引擎持续执行所选开局或开局链（选择最贴近对手着法的分支），直到线路结束或不再合法。",
+            "blunderGuard": "使用着法评分预测每步棋的评级，阻止被拦截的着法落子并过滤其箭头。",
+            "blunderGuardSelect": "选择防漏着保护需要拦截与隐藏的当前已启用着法评级。"
           }
         };
     });
@@ -7378,6 +7462,16 @@
           "stOptWinDark": "Windows डार्क",
           "stOptLinux": "Linux (Adwaita)",
           "stOptChrome": "ChromeOS",
+          "blunderGuard": "ब्लंडर गार्ड",
+          "guardedMovesLbl": "रोकी गई चालें",
+          "blunderGuardTitle": "ब्लंडर गार्ड — रोकी गई श्रेणियाँ",
+          "bgSubDesc": "चुनें कि ब्लंडर गार्ड किन संभावित चाल ग्रेड को खेलने से रोके और तीरों से हटाए।",
+          "bgPresetBlunders": "केवल ब्लंडर",
+          "bgPresetMistakes": "गलतियाँ+",
+          "bgPresetInaccuracies": "अशुद्धियाँ+",
+          "bgPresetClear": "सब हटाएँ",
+          "bgNone": "कोई नहीं (0)",
+          "bgGuardedCount": "रोके गए",
           "tt": {
             "visuals": "तीर, रंग और पैनल लेआउट बदलें।",
             "history": "सहेजा गया गेम इतिहास, विश्लेषण और लाइव मूवी रीप्ले खोलें।",
@@ -7505,7 +7599,9 @@
             "humanTimeScale": "आपके लाइव गेम मोड की क्लॉक पेसिंग के अनुसार ह्यूमन टाइमिंग को मैनुअली स्केल करता है (0.25x = तेज़, 1.0x = डिफ़ॉल्ट, 2.5x = धीमा, समय समाप्ति से सुरक्षा सहित)।",
             "rematchDeclineChance": "आने वाले रीमैच ऑफ़र को स्वीकार करने के बजाय अस्वीकार करने की संभावना (0–100%)।",
             "customBook": ".pgn, .txt या .json ओपनिंग बुक अपलोड करें। यह IndexedDB में सहेजी जाती है और प्राथमिकता से चलती है।",
-            "forceOpening": "इंजन को आपकी चुनी गई ओपनिंग या चेन में से सबसे नज़दीकी विकल्प खेलते रहने के लिए मजबूर करता है जब तक लाइन समाप्त या अवैध न हो जाए।"
+            "forceOpening": "इंजन को आपकी चुनी गई ओपनिंग या चेन में से सबसे नज़दीकी विकल्प खेलते रहने के लिए मजबूर करता है जब तक लाइन समाप्त या अवैध न हो जाए।",
+            "blunderGuard": "चाल ग्रेडिंग से संभावित ग्रेड का अनुमान लगाकर रोकी गई चालों को खेलने से बचाता है और उनके तीर हटाता है।",
+            "blunderGuardSelect": "चुनें कि ब्लंडर गार्ड किन सक्रिय चाल ग्रेड को ब्लॉक और फ़िल्टर करेगा।"
           }
         };
     });
@@ -8311,6 +8407,16 @@
           "stOptWinDark": "Windows داكن",
           "stOptLinux": "Linux (Adwaita)",
           "stOptChrome": "ChromeOS",
+          "blunderGuard": "حارس الأخطاء",
+          "guardedMovesLbl": "النقلات المحظورة",
+          "blunderGuardTitle": "حارس الأخطاء — الدرجات المحظورة",
+          "bgSubDesc": "اختر درجات النقلات المتوقعة التي يمنعها حارس الأخطاء من اللعب ويزيل أسهمها.",
+          "bgPresetBlunders": "الأخطاء الفادحة",
+          "bgPresetMistakes": "الأخطاء+",
+          "bgPresetInaccuracies": "غير الدقيقة+",
+          "bgPresetClear": "مسح الكل",
+          "bgNone": "لا شيء (0)",
+          "bgGuardedCount": "محظورة",
           "tt": {
             "visuals": "إعدادات الأسهم والألوان وتخطيط اللوحة.",
             "history": "فتح سجل المباريات المحفوظة والتحليلات ومشغل الإعادة.",
@@ -8438,7 +8544,9 @@
             "humanTimeScale": "يُعدّل سرعة التوقيت البشري يدوياً حول وتيرة الساعة الحالية (0.25x = أسرع، 1.0x = الافتراضي التلقائي، 2.5x = أبطأ مع حماية من انتهاء الوقت).",
             "rematchDeclineChance": "احتمال (0–100%) لرفض عرض إعادة المباراة بدلاً من قبوله، مع متابعة البحث عن خصم جديد.",
             "customBook": "ارفع ملف .pgn أو .txt أو .json لكتاب افتتاحياتك. يُحفظ محلياً في IndexedDB وله الأولوية.",
-            "forceOpening": "يجبر المحرك على متابعة إحدى افتتاحياتك أو سلاسلك المختارة (باختيار الخيار الأقرب لنقلات خصمك) حتى ينتهي الخط أو يصبح غير قانوني."
+            "forceOpening": "يجبر المحرك على متابعة إحدى افتتاحياتك أو سلاسلك المختارة (باختيار الخيار الأقرب لنقلات خصمك) حتى ينتهي الخط أو يصبح غير قانوني.",
+            "blunderGuard": "يستخدم تقييم النقلات للتنبؤ بالدرجة ومنع النقلات المحظورة وإزالة أسهمها.",
+            "blunderGuardSelect": "اختر تصنيفات التقييم النشطة التي سيحظرها حارس الأخطاء ويخفيها."
           }
         };
     });
@@ -9244,6 +9352,16 @@
           "stOptWinDark": "Windows Koyu",
           "stOptLinux": "Linux (Adwaita)",
           "stOptChrome": "ChromeOS",
+          "blunderGuard": "Hata Koruması",
+          "guardedMovesLbl": "Engellenen Hamleler",
+          "blunderGuardTitle": "Hata Koruması — Engellenen Puanlar",
+          "bgSubDesc": "Hata Koruması'nın oynanmasını engelleyeceği ve oklarını gizleyeceği tahmini hamle puanlarını seçin.",
+          "bgPresetBlunders": "Sadece Vahim",
+          "bgPresetMistakes": "Hatalar+",
+          "bgPresetInaccuracies": "İsabetsiz+",
+          "bgPresetClear": "Temizle",
+          "bgNone": "Yok (0)",
+          "bgGuardedCount": "engelli",
           "tt": {
             "visuals": "Ok, renk ve panel düzeni ayarlarını açar.",
             "history": "Kayıtlı Oyun Geçmişini, inceleme analizlerini ve film oynatıcıyı açar.",
@@ -9371,7 +9489,9 @@
             "humanTimeScale": "İnsan Zamanlaması hızını mevcut oyun modunun saat temposuna göre ölçekler (0.25x = çok hızlı, 1.0x = varsayılan otomatik, 2.5x = yavaş, bayrak korumalı).",
             "rematchDeclineChance": "Gelen rövanş teklifini kabul etmek yerine reddetme olasılığı (%0–100).",
             "customBook": ".pgn, .txt veya .json açılış kitabı yükleyin. IndexedDB'de saklanır ve öncelikli kullanılır.",
-            "forceOpening": "Motoru, hat bitene veya kuralsız olana kadar seçtiğiniz açılışlardan ya da zincirlerden (rakibin hamlelerine en yakın olanı seçerek) birini oynamaya zorlar."
+            "forceOpening": "Motoru, hat bitene veya kuralsız olana kadar seçtiğiniz açılışlardan ya da zincirlerden (rakibin hamlelerine en yakın olanı seçerek) birini oynamaya zorlar.",
+            "blunderGuard": "Hamle Puanlaması ile hamlenin sonucunu öngörür, engellenen hamleleri durdurur ve oklarını kaldırır.",
+            "blunderGuardSelect": "Hata Koruması'nın engelleyeceği ve oklarını gizleyeceği aktif puan türlerini seçin."
           }
         };
     });
@@ -10177,6 +10297,16 @@
           "stOptWinDark": "Windows (Tối)",
           "stOptLinux": "Linux (Adwaita)",
           "stOptChrome": "ChromeOS",
+          "blunderGuard": "Chống nước tệ",
+          "guardedMovesLbl": "Nước bị chặn",
+          "blunderGuardTitle": "Chống nước tệ — Loại nước bị chặn",
+          "bgSubDesc": "Chọn các mức chấm điểm dự đoán mà Chống nước tệ sẽ chặn đi và ẩn mũi tên.",
+          "bgPresetBlunders": "Chỉ Blunder",
+          "bgPresetMistakes": "Mistake+",
+          "bgPresetInaccuracies": "Inaccuracy+",
+          "bgPresetClear": "Bỏ chọn hết",
+          "bgNone": "Không (0)",
+          "bgGuardedCount": "đã chặn",
           "tt": {
             "visuals": "Cài đặt mũi tên, màu sắc và giao diện.",
             "history": "Mở lịch sử ván đấu và xem lại.",
@@ -10304,7 +10434,9 @@
             "humanTimeScale": "Điều chỉnh thủ công tốc độ Thời gian người theo nhịp đồng hồ hiện tại (0.25x = nhanh hơn, 1.0x = mặc định tự động, 2.5x = chậm hơn, vẫn chống hết giờ).",
             "rematchDeclineChance": "Xác suất (0–100%) từ chối lời mời tái đấu thay vì chấp nhận.",
             "customBook": "Tải sách khai cuộc .pgn, .txt hoặc .json. Lưu trong IndexedDB và được ưu tiên.",
-            "forceOpening": "Buộc engine tiếp tục đi theo một trong các khai cuộc hoặc chuỗi đã chọn (ưu tiên nhánh gần nhất với nước đi của đối thủ) cho đến khi hết biến hoặc không còn hợp lệ."
+            "forceOpening": "Buộc engine tiếp tục đi theo một trong các khai cuộc hoặc chuỗi đã chọn (ưu tiên nhánh gần nhất với nước đi của đối thủ) cho đến khi hết biến hoặc không còn hợp lệ.",
+            "blunderGuard": "Dùng Chấm điểm nước đi để dự đoán hạng nước cờ, chặn nước bị bảo vệ và ẩn mũi tên của chúng.",
+            "blunderGuardSelect": "Chọn các loại chấm điểm đang bật mà Chống nước tệ sẽ chặn và ẩn mũi tên."
           }
         };
     });

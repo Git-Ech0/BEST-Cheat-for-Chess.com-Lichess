@@ -7,7 +7,7 @@ const { ChessMini } = require("../chess/chess-mini.js");
 const { readRawClocks } = require("../analysis/clocks.js");
 const { Visuals, isLiveGameActive } = require("../visuals/visual-manager.js");
 const { SimCursor } = require("../visuals/sim-cursor.js");
-const { PromoVisual } = require("../visuals/grade-promo-visuals.js");
+const { isBlunderGuardActive, PromoVisual } = require("../visuals/grade-promo-visuals.js");
 const { getScrambleConfig, getFlagOppConfig, isFlagOppActive, isUserTurn } = require("../analysis/dispatch.js");
 const { getEffectiveMouseSettings } = require("../features/studio-mods.js");
 const playCgDomClickMove = (...args) => require("./move-executor.js").playCgDomClickMove(...args);
@@ -765,7 +765,7 @@ function scheduleHoverDrop(hs, delayMs = null) {
             if (state._hoverState === hs) cancelHoverMove({ smooth: false });
             return;
         }
-        if (!isPuzzlePage() && settings.blunderGuard && isAutoMoveOn()) {
+        if (!isPuzzlePage() && isBlunderGuardActive(liveG)) {
             const rawDrop = getRawBoardFEN();
             const preDropFen = rawDrop ? sanitizeFEN(rawDrop) : "";
             if (preDropFen) {
@@ -829,7 +829,7 @@ function completeHoverDrop(moveOverride = null, opts = {}) {
     const boardEl = hs.boardEl || getActiveBoardEl();
     const preRaw = getRawBoardFEN();
     const preFen = preRaw ? sanitizeFEN(preRaw) : "";
-    if (!opts?.isManual && !isPuzzlePage() && settings.blunderGuard && isAutoMoveOn() && preFen && game && isUserTurn(game)) {
+    if (!isPuzzlePage() && isBlunderGuardActive(game) && preFen && game && isUserTurn(game)) {
         const bg = checkBlunderGuard(uci, preFen);
         if (bg.triggered) {
             triggerBlunderGuardPause(uci, bg.reason);

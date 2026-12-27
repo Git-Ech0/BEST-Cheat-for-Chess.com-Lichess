@@ -797,6 +797,16 @@
   "stOptWinDark": "Windows Sombre",
   "stOptLinux": "Linux (Adwaita)",
   "stOptChrome": "ChromeOS",
+  "blunderGuard": "Garde Gaffe",
+  "guardedMovesLbl": "Coups Bloqués",
+  "blunderGuardTitle": "Garde Gaffe — Notes Bloquées",
+  "bgSubDesc": "Choisissez les notes prédites que Garde Gaffe bloque et retire des flèches.",
+  "bgPresetBlunders": "Gaffes Seules",
+  "bgPresetMistakes": "Erreurs+",
+  "bgPresetInaccuracies": "Imprécisions+",
+  "bgPresetClear": "Tout Effacer",
+  "bgNone": "Aucun (0)",
+  "bgGuardedCount": "bloqués",
   "tt": {
     "visuals": "Apparence, flèches, couleurs et format du panneau.",
     "history": "Ouvrir l'Historique des parties, les statistiques et le lecteur vidéo.",
@@ -924,6 +934,8 @@
     "humanTimeScale": "Ajuste manuellement la vitesse du Temps Humain autour du rythme automatique de votre cadence (0.25x = plus rapide, 1.0x = défaut, 2.5x = plus lent, protégé contre la perte au temps).",
     "rematchDeclineChance": "Probabilité (0–100%) de refuser une revanche reçue au lieu de l'accepter.",
     "customBook": "Importez un fichier .pgn, .txt ou .json. Stocké dans IndexedDB et prioritaire sur les ouvertures intégrées.",
-    "forceOpening": "Force le moteur à continuer l'une de vos ouvertures ou chaînes sélectionnées (en choisissant l'option la plus proche des coups adverses) jusqu'à ce que la ligne s'arrête ou devienne illégale."
+    "forceOpening": "Force le moteur à continuer l'une de vos ouvertures ou chaînes sélectionnées (en choisissant l'option la plus proche des coups adverses) jusqu'à ce que la ligne s'arrête ou devienne illégale.",
+    "blunderGuard": "Utilise la Notation des Coups pour prédire la note, bloquer les coups protégés et filtrer leurs flèches.",
+    "blunderGuardSelect": "Choisissez quelles catégories actives Garde Gaffe doit bloquer et filtrer."
   }
 }

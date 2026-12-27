@@ -95,7 +95,7 @@ const TAB_KEYS = {
     ]),
     openings: new Set([
         "openingBook", "forceOpening", "customOpeningChains", "customBookEnabled", "playerBookEnabled", "playerBookSite", "playerBookUser",
-        "openingToggles", "openingPlayerStats", "customGrades", "streamerHideTargets", "hiddenPanelItems"
+        "openingToggles", "openingPlayerStats", "customGrades", "blunderGuardGrades", "streamerHideTargets", "hiddenPanelItems"
     ]),
     layout: new Set([
         "menuPosition", "panelLayout", "compactMode", "moveAudio", "moveAudioMode", "moveAudioStyle",
@@ -684,6 +684,7 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                                 ${selRow("Grading Order", "gradeOrder", s)}
                                 ${selRow("Grade Display", "gradeDisplay", s)}
                                 ${selRow("Grading Engine", "gradeEngine", s)}
+                                ${swRow("Blunder Guard", "blunderGuard", s)}
                                 ${swRow("Evaluation Bar", "showEvalBar", s)}
                                 ${swRow("Move Audio (TTS)", "moveAudio", s)}
                                 ${selRow("Speak Mode", "moveAudioMode", s)}
@@ -701,7 +702,6 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                                 ${swRow("Profile Curiosity", "simCuriosity", s)}
                                 ${swRow("Premove", "autoPremove", s)}
                                 ${swRow("Premove Scramble Only", "premoveScrambleOnly", s)}
-                                ${swRow("Blunder Guard", "blunderGuard", s)}
                                 ${swRow("Piece Hovering", "autoHover", s)}
                                 ${swRow("Human Timing", "humanMode", s)}
                                 ${selRow("Human Profile", "humanPreset", s)}

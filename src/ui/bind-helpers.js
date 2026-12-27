@@ -123,6 +123,7 @@ function bindSettingControl(el, key, type = "val") {
                     MultiBest.queueCandidates(state.lastCandidates, state.lastSentFEN);
                 }
             } else {
+                state._blunderGuardPausedFen = "";
                 GradeVisual.clear();
                 state.lastGrade = null;
                 state.lastUserGrade = null;
@@ -131,6 +132,12 @@ function bindSettingControl(el, key, type = "val") {
                 state.graderQueue = [];
                 state.graderCandQueue = [];
                 if (!settings.autoSkill && !(settings.showMultiBest && isMaiaLocalActive())) destroyGraderEngine();
+            }
+            MultiBest._resolvedCache = null;
+            if (settings.blunderGuard && typeof state._refreshBlunderGuardVisuals === "function") {
+                state._refreshBlunderGuardVisuals();
+            } else if (settings.showMultiBest && state.lastCandidates?.length && state.lastSentFEN === state.lastSeenFEN) {
+                MultiBest.draw();
             }
         }
 

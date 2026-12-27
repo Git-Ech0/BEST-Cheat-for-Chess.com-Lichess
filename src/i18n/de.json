@@ -797,6 +797,16 @@
   "stOptWinDark": "Windows Dunkel",
   "stOptLinux": "Linux (Adwaita)",
   "stOptChrome": "ChromeOS",
+  "blunderGuard": "Patzer-Schutz",
+  "guardedMovesLbl": "Gesperrte Züge",
+  "blunderGuardTitle": "Patzer-Schutz — Gesperrte Zugarten",
+  "bgSubDesc": "Wähle, welche vorhergesagten Zugbewertungen der Patzer-Schutz blockiert und aus Pfeilen entfernt.",
+  "bgPresetBlunders": "Nur Patzer",
+  "bgPresetMistakes": "Fehler+",
+  "bgPresetInaccuracies": "Ungenau+",
+  "bgPresetClear": "Alle Löschen",
+  "bgNone": "Keine (0)",
+  "bgGuardedCount": "gesperrt",
   "tt": {
     "visuals": "Markierungen, Pfeile, Farben und Panel-Layout.",
     "history": "Gespeicherten Partieverlauf, Analysen und Film-Wiedergabe öffnen.",
@@ -924,6 +934,8 @@
     "humanTimeScale": "Skaliert die menschliche Bedenkzeit rund um das automatische Zeit-Tempo des Spielmodus (0.25x = schneller, 1.0x = Standard, 2.5x = langsamer, mit Schutz gegen Zeitüberschreitung).",
     "rematchDeclineChance": "Wahrscheinlichkeit (0–100%), eine eingehende Revanche abzulehnen statt anzunehmen.",
     "customBook": "Lade eine .pgn-, .txt- oder .json-Eröffnungsdatei hoch. Wird lokal in IndexedDB gespeichert und bevorzugt.",
-    "forceOpening": "Zwingt die Engine, eine deiner gewählten Eröffnungen oder Ketten weiterzuspielen (nächstliegende Option zu den Gegnerzügen), bis die Variante endet oder illegal wird."
+    "forceOpening": "Zwingt die Engine, eine deiner gewählten Eröffnungen oder Ketten weiterzuspielen (nächstliegende Option zu den Gegnerzügen), bis die Variante endet oder illegal wird.",
+    "blunderGuard": "Nutzt die Zugbewertung zur Vorhersage, blockiert gesperrte Züge und entfernt deren Pfeile.",
+    "blunderGuardSelect": "Wähle, welche aktiven Zugbewertungen der Patzer-Schutz blockiert und ausblendet."
   }
 }

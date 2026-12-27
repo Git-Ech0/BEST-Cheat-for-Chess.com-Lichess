@@ -2,8 +2,12 @@ const { state, settings } = require("../core/state.js");
 const { CONFIG, isCgSite, isPuzzlePage, isSupportedScriptPage, isSilentOn, unwrapBoardEl, isVisibleDomEl, getActiveGame, isBoardFlipped } = require("../core/config.js");
 const { drawCgNativeArrow } = require("../chess/chessground-adapter.js");
 const { isStreamerHideOverlays } = require("../features/cosmetics-streamer.js");
+const isBlunderGuardActive = (...args) => require("./grade-promo-visuals.js").isBlunderGuardActive(...args);
+const isGradeGuarded = (...args) => require("./grade-promo-visuals.js").isGradeGuarded(...args);
+const hasGuardedGrades = (...args) => require("./grade-promo-visuals.js").hasGuardedGrades(...args);
 const drawOutline = (...args) => require("./pv-multibest.js").drawOutline(...args);
 const drawArrow = (...args) => require("./pv-multibest.js").drawArrow(...args);
+const predictMoveGrade = (...args) => require("../engines/grader.js").predictMoveGrade(...args);
 
 // --- VISUAL MANAGER ---
 const Visuals = {
@@ -17,6 +21,15 @@ const Visuals = {
             Visuals.removeByType('bestmove');
             Visuals.removeByType('analysis');
             return;
+        }
+        if ((type === 'bestmove' || type === 'analysis') && isBlunderGuardActive() && hasGuardedGrades()) {
+            const bgFen = state.lastSentFEN || state.lastSeenFEN;
+            const pred = bgFen ? predictMoveGrade(move, bgFen) : null;
+            if (pred?.meta && isGradeGuarded(pred.meta.code)) {
+                Visuals.removeByType(type);
+                if (type === 'bestmove') Visuals.removeByType('analysis');
+                return;
+            }
         }
         if (type === 'bestmove') {
             Visuals.removeByType('bestmove');

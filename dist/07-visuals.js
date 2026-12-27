@@ -15,8 +15,12 @@
         const { CONFIG, isCgSite, isPuzzlePage, isSupportedScriptPage, isSilentOn, unwrapBoardEl, isVisibleDomEl, getActiveGame, isBoardFlipped } = require("core/config.js");
         const { drawCgNativeArrow } = require("chess/chessground-adapter.js");
         const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
+        const isBlunderGuardActive = (...args) => require("visuals/grade-promo-visuals.js").isBlunderGuardActive(...args);
+        const isGradeGuarded = (...args) => require("visuals/grade-promo-visuals.js").isGradeGuarded(...args);
+        const hasGuardedGrades = (...args) => require("visuals/grade-promo-visuals.js").hasGuardedGrades(...args);
         const drawOutline = (...args) => require("visuals/pv-multibest.js").drawOutline(...args);
         const drawArrow = (...args) => require("visuals/pv-multibest.js").drawArrow(...args);
+        const predictMoveGrade = (...args) => require("engines/grader.js").predictMoveGrade(...args);
 
         // --- VISUAL MANAGER ---
         const Visuals = {
@@ -30,6 +34,15 @@
                     Visuals.removeByType('bestmove');
                     Visuals.removeByType('analysis');
                     return;
+                }
+                if ((type === 'bestmove' || type === 'analysis') && isBlunderGuardActive() && hasGuardedGrades()) {
+                    const bgFen = state.lastSentFEN || state.lastSeenFEN;
+                    const pred = bgFen ? predictMoveGrade(move, bgFen) : null;
+                    if (pred?.meta && isGradeGuarded(pred.meta.code)) {
+                        Visuals.removeByType(type);
+                        if (type === 'bestmove') Visuals.removeByType('analysis');
+                        return;
+                    }
                 }
                 if (type === 'bestmove') {
                     Visuals.removeByType('bestmove');
@@ -2514,7 +2527,7 @@
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
         const { hexToRgb } = require("core/colors.js");
-        const { CONFIG, isCgSite, isSilentOn, isBoardFlipped, positionSquareEl } = require("core/config.js");
+        const { CONFIG, isCgSite, isPuzzlePage, isSilentOn, getActiveGame, isBoardFlipped, positionSquareEl, isFairyVariantContext } = require("core/config.js");
         const { isOverlayHidden } = require("features/cosmetics-streamer.js");
         const getActiveBoardEl = (...args) => require("automation/hover-premove.js").getActiveBoardEl(...args);
 
@@ -2567,6 +2580,32 @@
             { code: "resign",         group: "Meme & Blunders",   desc: "Non-best move in a completely hopeless / forced-mate position." }
         ];
 
+        const STANDARD_GRADE_CODES = ["brilliant", "great", "best", "excellent", "good", "book", "inaccuracy", "miss", "mistake", "blunder"];
+        const STANDARD_GRADE_SET = new Set(STANDARD_GRADE_CODES);
+        const ALL_GRADE_ORDER = [
+            "genius", "brilliant", "checkmate", "onlyMove", "great", "novelty", "theoryPlus", "book",
+            "best", "lucky", "excellent", "interesting", "good", "dubious", "inaccuracy", "mistake",
+            "miss", "missPlus", "mouseSlip", "stalemateThrow", "botez", "blunder", "superBlunder",
+            "megaBlunder", "resign"
+        ];
+        const BLUNDER_GUARD_PRESETS = {
+            blunders: ["blunder", "superBlunder", "megaBlunder", "botez", "stalemateThrow", "mouseSlip"],
+            mistakes: ["blunder", "superBlunder", "megaBlunder", "botez", "stalemateThrow", "mouseSlip", "mistake", "miss", "missPlus"],
+            inaccuracies: ["blunder", "superBlunder", "megaBlunder", "botez", "stalemateThrow", "mouseSlip", "mistake", "miss", "missPlus", "inaccuracy", "dubious", "resign"]
+        };
+        const STD_GRADE_DESCS = {
+            brilliant: "Sound non-pawn sacrifice maintaining a playable or winning edge (!!).",
+            great: "Critical strong move finding a narrow edge or turning the game (!).",
+            best: "Top engine move or within 0.6% win probability of optimal (★).",
+            excellent: "Very strong move within 2.4% win probability of the best move.",
+            good: "Playable move within 5.5% win probability of the best move.",
+            book: "Recognized opening theory move from the ECO book.",
+            inaccuracy: "Slight slip losing ~5.5%–10% win probability (?!).",
+            miss: "Failed to capitalize on a major opponent blunder (✕).",
+            mistake: "Clear error losing ~10%–20% win probability (?).",
+            blunder: "Severe error losing 20%+ win probability or hanging mate/material (??)."
+        };
+
         function isCustomGradeOn(code) {
             return Boolean(settings.customGrades && settings.customGrades[code]);
         }
@@ -2574,6 +2613,39 @@
         function getCustomGradeCount() {
             const cg = settings.customGrades || {};
             return CUSTOM_GRADE_DEFS.filter(d => Boolean(cg[d.code])).length;
+        }
+
+        function getActiveGradeCodes() {
+            return ALL_GRADE_ORDER.filter(code => STANDARD_GRADE_SET.has(code) || isCustomGradeOn(code));
+        }
+
+        function isBlunderGuardActive(game = null) {
+            return Boolean(settings.moveGrading && settings.blunderGuard && !isPuzzlePage() && !isFairyVariantContext(game ?? getActiveGame()));
+        }
+
+        function isGradeGuarded(code) {
+            return Boolean(
+                code &&
+                code !== "pending" &&
+                (STANDARD_GRADE_SET.has(code) || isCustomGradeOn(code)) &&
+                settings.blunderGuardGrades &&
+                settings.blunderGuardGrades[code]
+            );
+        }
+
+        function getGuardedActiveGradeCodes() {
+            const active = getActiveGradeCodes();
+            return active.filter(code => isGradeGuarded(code));
+        }
+
+        function hasGuardedGrades() {
+            return getGuardedActiveGradeCodes().length > 0;
+        }
+
+        function getGradeDesc(code) {
+            if (STD_GRADE_DESCS[code]) return STD_GRADE_DESCS[code];
+            const def = CUSTOM_GRADE_DEFS.find(d => d.code === code);
+            return def ? def.desc : "";
         }
 
         function gradeIconSvg(code, px = 14) {
@@ -2709,19 +2781,26 @@
             _lastSig: "",
             getRecommendedPromoChar: () => {
                 const pickChar = (uci) => (uci && typeof uci === "string" && /^[a-h][1-8][a-h][1-8][qrbn]$/i.test(uci)) ? uci[4].toLowerCase() : null;
+                const guardOn = isBlunderGuardActive() && hasGuardedGrades();
+                const guardFen = guardOn ? (state.lastSentFEN || state.lastSeenFEN) : "";
+                const isAllowed = (uci) => {
+                    if (!guardOn || !guardFen || !uci) return true;
+                    const pred = require("engines/grader.js").predictMoveGrade(uci, guardFen);
+                    return !(pred?.meta && isGradeGuarded(pred.meta.code));
+                };
                 let ch = pickChar(state.currentBestMove);
-                if (ch) return ch;
+                if (ch && isAllowed(state.currentBestMove)) return ch;
                 if (Array.isArray(state.lastCandidates)) {
                     for (const c of state.lastCandidates) {
                         ch = pickChar(c?.move);
-                        if (ch) return ch;
+                        if (ch && isAllowed(c.move)) return ch;
                     }
                 }
                 if (state.lastRecommendedPromo) {
                     const p = state.lastRecommendedPromo;
                     if (p.fen === state.lastSeenFEN || (performance.now() - (p.at || 0)) < 4000) {
                         ch = pickChar(p.move);
-                        if (ch) return ch;
+                        if (ch && isAllowed(p.move)) return ch;
                     }
                 }
                 return null;
@@ -2853,9 +2932,18 @@
         Object.assign(exports, {
             getTargetGradeDepth,
             GRADE_META,
+            STANDARD_GRADE_CODES,
+            ALL_GRADE_ORDER,
+            BLUNDER_GUARD_PRESETS,
             CUSTOM_GRADE_DEFS,
             isCustomGradeOn,
             getCustomGradeCount,
+            getActiveGradeCodes,
+            isBlunderGuardActive,
+            isGradeGuarded,
+            getGuardedActiveGradeCodes,
+            hasGuardedGrades,
+            getGradeDesc,
             gradeIconSvg,
             gradeBadgeInnerHtml,
             isMaiaLocalActive,
@@ -3243,7 +3331,7 @@
         const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
         const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
         const { OpeningBook } = require("chess/openings-book.js");
-        const { getTargetGradeDepth, GRADE_META, gradeBadgeInnerHtml, isMaiaLocalActive } = require("visuals/grade-promo-visuals.js");
+        const { getTargetGradeDepth, GRADE_META, isBlunderGuardActive, isGradeGuarded, getGuardedActiveGradeCodes, hasGuardedGrades, gradeBadgeInnerHtml, isMaiaLocalActive } = require("visuals/grade-promo-visuals.js");
         const evalToWinPct = (...args) => require("engines/grader.js").evalToWinPct(...args);
         const initGraderEngine = (...args) => require("engines/grader.js").initGraderEngine(...args);
         const pumpGraderQueue = (...args) => require("engines/grader.js").pumpGraderQueue(...args);
@@ -3252,6 +3340,7 @@
         const recordGradeSnapshot = (...args) => require("engines/grader.js").recordGradeSnapshot(...args);
         const simulateUciFen = (...args) => require("engines/grader.js").simulateUciFen(...args);
         const classifyMoveGrade = (...args) => require("engines/grader.js").classifyMoveGrade(...args);
+        const predictMoveGrade = (...args) => require("engines/grader.js").predictMoveGrade(...args);
         const getActiveTimelineAndIdx = (...args) => require("engines/grader.js").getActiveTimelineAndIdx(...args);
         const analyzeMoveFeatures = (...args) => require("analysis/human-gradient.js").analyzeMoveFeatures(...args);
         const analyzeBoardGeometry = (...args) => require("analysis/human-gradient.js").analyzeBoardGeometry(...args);
@@ -3280,6 +3369,14 @@
                 if (!state.board || !state.board.isConnected) state.board = document.querySelector(CONFIG.BOARD_SEL);
                 if (!state.board) return;
                 if (!isPvArrowsOn() || isSilentOn() || isStreamerHideOverlays() || !PV.lastMoves.length) { PV.clear(); return; }
+                if (isBlunderGuardActive() && hasGuardedGrades()) {
+                    const pvFen = state.lastSentFEN || state.lastSeenFEN;
+                    const pred = pvFen ? predictMoveGrade(PV.lastMoves[0], pvFen) : null;
+                    if (pred?.meta && isGradeGuarded(pred.meta.code)) {
+                        PV.clear();
+                        return;
+                    }
+                }
                 const curFlip = String(isBoardFlipped(state.board));
                 const limit = Math.min(PV.lastMoves.length, settings.pvDepth);
                 const pvSig = `${curFlip}|${limit}|${settings.highlightColor}|${settings.pvCustomGradient}|${settings.pvStartColor}|${settings.pvEndColor}|${settings.pvShowNumbers}|${settings.arrowWidth}|${settings.arrowOpacity}|${PV.lastMoves.slice(0, limit).join(",")}`;
@@ -3572,10 +3669,11 @@
             const gSnap = state.gradeSnapshots?.[fen] || null;
             const nextSnap = nextFen ? (state.gradeSnapshots?.[nextFen] || null) : null;
 
-            let bestEvalCand = list[0];
+            const evalList = list.some(item => item && !item.evalPending) ? list.filter(item => item && !item.evalPending) : list;
+            let bestEvalCand = evalList[0] || list[0];
             let bestCandWin = -1;
             let secondCandWin = -1;
-            for (const item of list) {
+            for (const item of evalList) {
                 const w = evalToWinPct(item.evalWhite, item.mate, side);
                 if (w > bestCandWin) {
                     secondCandWin = bestCandWin;
@@ -3643,7 +3741,12 @@
         function buildCandidatesFromMultiPV(mpv, fen, chosenMove = null) {
             const side = (fen?.split(" ")[1] || "w");
             const limit = getMultiBestCount();
-            const raw = [1, 2, 3, 4, 5].map(i => mpv?.[i]).filter(p => p && p.move);
+            const poolCap = (isBlunderGuardActive() && hasGuardedGrades()) ? Math.max(limit + 8, 12) : limit;
+            const pvKeys = Object.keys(mpv || {})
+                .map((k) => parseInt(k, 10))
+                .filter((n) => Number.isFinite(n) && n > 0)
+                .sort((a, b) => a - b);
+            const raw = pvKeys.map((i) => mpv[i]).filter((p) => p && p.move);
             const byMove = [];
             const seen = new Set();
             if (chosenMove) {
@@ -3663,13 +3766,13 @@
                 }
             }
             for (const p of raw) {
-                if (byMove.length >= limit) break;
+                if (byMove.length >= poolCap) break;
                 if (!seen.has(p.move)) {
                     seen.add(p.move);
                     byMove.push(p);
                 }
             }
-            return byMove.slice(0, limit).map((p, idx) => ({
+            return byMove.slice(0, poolCap).map((p, idx) => ({
                 move: p.move,
                 evalWhite: p.type === "mate" ? null : (p.whiteVal / 100),
                 mate: p.type === "mate" ? p.whiteVal : null,
@@ -4313,8 +4416,10 @@
 
                 if (!wantGrader || isSilentOn()) return;
                 if (!state.gradeSnapshots[fen]) enqueueGraderFen(fen, false);
+                const maxQueueJobs = (isBlunderGuardActive() && hasGuardedGrades()) ? cands.length : (getMultiBestCount() + 4);
                 const nextJobs = [];
                 for (const c of cands) {
+                    if (nextJobs.length >= maxQueueJobs) break;
                     const nf = c._sim?.fen;
                     if (nf && !c._sim.isCheckmate && !state.gradeSnapshots[nf]) {
                         nextJobs.push({ parentFen: fen, fen: nf });
@@ -4324,8 +4429,40 @@
                 if (!state.graderEngine && !state.graderLoading) initGraderEngine();
                 pumpGraderQueue();
             },
+            getVisibleCandidates: (cands = MultiBest.cands, fen = MultiBest.fen) => {
+                if (!Array.isArray(cands) || !cands.length || !fen) return [];
+                const side = (fen.split(" ")[1] || "w");
+                const badgeMode = settings.multiBestBadgeMode || "both";
+                const limit = getMultiBestCount();
+                const guardActive = isBlunderGuardActive();
+                const guardedCodes = guardActive ? getGuardedActiveGradeCodes().sort() : [];
+                const pruningActive = Boolean(guardActive && guardedCodes.length > 0);
+                const cgSig = Object.keys(settings.customGrades || {}).filter(k => settings.customGrades[k]).sort().join(",");
+                const snapSig = `${fen}|${badgeMode}|${limit}|${pruningActive ? guardedCodes.join(",") : "off"}|${cgSig}|${state._gradeSnapRev || 0}|${Object.keys(state.gradeSnapshots || {}).length}|${cands.map(c => c?.move || "").join(",")}`;
+                if (cands === MultiBest.cands && fen === MultiBest.fen && MultiBest._resolvedCache && MultiBest._resolvedCache.key === snapSig) {
+                    return MultiBest._resolvedCache.resolved;
+                }
+                const resolved = [];
+                for (let idx = 0; idx < cands.length; idx++) {
+                    if (resolved.length >= limit) break;
+                    const c = cands[idx];
+                    if (!c?.move || c.move.length < 4) continue;
+                    if (pruningActive) {
+                        const guardPred = predictMoveGrade(c.move, fen, { cand: c, allCands: cands });
+                        if (guardPred?.meta && isGradeGuarded(guardPred.meta.code)) continue;
+                    }
+                    const meta = (badgeMode === "rank") ? null : gradeForCandidate(c, cands, side, fen);
+                    const rankNum = (typeof c.rank === "number" ? c.rank : idx) + 1;
+                    resolved.push({ c, meta, rankNum });
+                }
+                if (cands === MultiBest.cands && fen === MultiBest.fen) {
+                    MultiBest._resolvedCache = { key: snapSig, resolved };
+                }
+                return resolved;
+            },
             update: (cands, fen) => {
-                MultiBest.cands = Array.isArray(cands) ? cands.slice(0, getMultiBestCount()) : [];
+                const poolLimit = (isBlunderGuardActive() && hasGuardedGrades()) ? Math.max(getMultiBestCount() + 8, 16) : getMultiBestCount();
+                MultiBest.cands = Array.isArray(cands) ? cands.slice(0, poolLimit) : [];
                 MultiBest.fen = fen || "";
                 MultiBest._resolvedCache = null;
                 if (!settings.showMultiBest || isSilentOn() || isStreamerHideOverlays() || !MultiBest.cands.length) {
@@ -4350,27 +4487,11 @@
                 if (!state.board) return;
 
                 const curFlip = String(isBoardFlipped(state.board));
-                const side = (MultiBest.fen.split(" ")[1] || "w");
-
                 const badgeMode = settings.multiBestBadgeMode || "both";
-                const limit = getMultiBestCount();
-                const snapSig = `${MultiBest.fen}|${badgeMode}|${limit}|${state._gradeSnapRev || 0}|${Object.keys(state.gradeSnapshots || {}).length}|${MultiBest.cands.map(c => c?.move || "").join(",")}`;
-                let resolved;
-                if (MultiBest._resolvedCache && MultiBest._resolvedCache.key === snapSig) {
-                    resolved = MultiBest._resolvedCache.resolved;
-                } else {
-                    resolved = [];
-                    for (let idx = 0; idx < Math.min(MultiBest.cands.length, limit); idx++) {
-                        const c = MultiBest.cands[idx];
-                        if (!c?.move || c.move.length < 4) continue;
-                        const meta = (badgeMode === "rank") ? null : gradeForCandidate(c, MultiBest.cands, side, MultiBest.fen);
-                        const rankNum = (typeof c.rank === "number" ? c.rank : idx) + 1;
-                        resolved.push({ c, meta, rankNum });
-                    }
-                    MultiBest._resolvedCache = { key: snapSig, resolved };
-                }
+                const resolved = MultiBest.getVisibleCandidates(MultiBest.cands, MultiBest.fen);
 
                 if (!resolved.length) {
+                    MultiBest._firstEl = null;
                     document.querySelectorAll(".board-multibest-el").forEach(el => el.remove());
                     return;
                 }
@@ -4528,9 +4649,11 @@
         const { ChessMini } = require("chess/chess-mini.js");
         const { isOverlayHidden } = require("features/cosmetics-streamer.js");
         const { PIECE_SVGS } = require("features/game-history.js");
-        const { getMultiBestCount, MultiBest } = require("visuals/pv-multibest.js");
+        const { isBlunderGuardActive, isGradeGuarded, hasGuardedGrades } = require("visuals/grade-promo-visuals.js");
+        const { MultiBest } = require("visuals/pv-multibest.js");
         const gmRequest = (...args) => require("engines/cache-download.js").gmRequest(...args);
         const simulateUciFen = (...args) => require("engines/grader.js").simulateUciFen(...args);
+        const predictMoveGrade = (...args) => require("engines/grader.js").predictMoveGrade(...args);
         const analyzeMoveFeatures = (...args) => require("analysis/human-gradient.js").analyzeMoveFeatures(...args);
         const getActiveBoardEl = (...args) => require("automation/hover-premove.js").getActiveBoardEl(...args);
 
@@ -4566,9 +4689,9 @@
                 const seen = new Set();
                 const mpv = state.localMultiPV || {};
                 if (settings.showMultiBest && Array.isArray(MultiBest.cands) && MultiBest.cands.length) {
-                    const limit = getMultiBestCount();
-                    for (let i = 0; i < Math.min(MultiBest.cands.length, limit); i++) {
-                        const c = MultiBest.cands[i];
+                    const visList = MultiBest.getVisibleCandidates();
+                    for (let i = 0; i < visList.length; i++) {
+                        const c = visList[i]?.c;
                         if (!c?.move || c.move.length < 4) continue;
                         let pv = null;
                         for (const p of Object.values(mpv)) {
@@ -4586,10 +4709,12 @@
                     }
                 }
                 if (state.currentBestMove && state.currentBestMove.length >= 4 && settings.visualType !== "none") {
+                    const bgFen = state.lastSentFEN || state.lastSeenFEN;
+                    const bgHidden = isBlunderGuardActive() && hasGuardedGrades() && bgFen && isGradeGuarded(predictMoveGrade(state.currentBestMove, bgFen)?.meta?.code);
                     const k = state.currentBestMove.slice(0, 4);
-                    if (!seen.has(k)) {
+                    if (!bgHidden && !seen.has(k)) {
                         const pv = (Array.isArray(state.currentPV) && state.currentPV.length) ? state.currentPV.slice() : [state.currentBestMove];
-                        out.push({ move: state.currentBestMove, pv, fen: state.lastSentFEN || state.lastSeenFEN });
+                        out.push({ move: state.currentBestMove, pv, fen: bgFen });
                     }
                 }
                 return out;

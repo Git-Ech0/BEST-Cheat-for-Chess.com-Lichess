@@ -50,7 +50,7 @@
     background: transparent;
 }
 
-#enginePanel, #modal, #localModal, #gradeVariantsModal, #musicModal, #historyModal, #replayModal, #studioModal, #hideItemsModal, #hideUiConfirmModal, #configSectionsModal, #openingsModal, #configPreviewModal, #discordToast {
+#enginePanel, #modal, #localModal, #gradeVariantsModal, #blunderGuardModal, #musicModal, #historyModal, #replayModal, #studioModal, #hideItemsModal, #hideUiConfirmModal, #configSectionsModal, #openingsModal, #configPreviewModal, #discordToast {
 
 
     --bot-bg: {{THEME_BG}};
@@ -2026,7 +2026,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 [data-menu-anim="high"] button:active {
     transform: scale(0.96) !important;
 }
-#gradeVariantsModal { width: min(560px, 95vw); }
+#gradeVariantsModal, #blunderGuardModal { width: min(560px, 95vw); }
 .gv-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 7px; }
 @media (max-width: 520px) { .gv-grid { grid-template-columns: minmax(0, 1fr); } }
 .gv-card {
@@ -2853,7 +2853,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         height: 100vh;
         height: 100dvh;
     }
-    .modal-window, #modal.modal-two-col, #localModal, #advUiModal, #studioModal, #openingsModal, #hideItemsModal, #hideUiConfirmModal, #configSectionsModal, #gradeVariantsModal, #historyModal, #musicModal, #configPreviewModal {
+    .modal-window, #modal.modal-two-col, #localModal, #advUiModal, #studioModal, #openingsModal, #hideItemsModal, #hideUiConfirmModal, #configSectionsModal, #gradeVariantsModal, #blunderGuardModal, #historyModal, #musicModal, #configPreviewModal {
         width: min(460px, calc(100vw - 16px)) !important;
         max-height: 90dvh !important;
     }
@@ -3268,6 +3268,15 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="gradeVariantsLbl">Grade Variants</label>
                             <button type="button" id="btnGradeVariants" class="btn-action-secondary" style="width:136px; height:24px; font-size:11px; padding:0 8px;">Standard</button>
                         </div>
+                        <label class="switch-row" id="rowBlunderGuard" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="blunderGuard">
+                            <span style="color:var(--bot-t-sec); font-size:11px;" data-i18n="blunderGuard">Blunder Guard</span>
+                            <input type="checkbox" id="chkBlunderGuard" ${settings.blunderGuard ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <div class="row" id="rowBlunderGuardConfig" style="display:${(settings.moveGrading && settings.blunderGuard) ? "flex" : "none"};" data-i18n-title="blunderGuardSelect">
+                            <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="guardedMovesLbl">Guarded Moves</label>
+                            <button type="button" id="btnBlunderGuardConfig" class="btn-action-secondary" style="width:136px; height:24px; font-size:11px; padding:0 8px;">Blunders</button>
+                        </div>
                     </div>
                     <label class="switch-row game-only-ctrl" id="chkEvalBarRow" data-i18n-title="evalBar">
                         <span data-i18n="evalBar">Evaluation Bar</span>
@@ -3544,11 +3553,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <label class="switch-row" id="rowPremoveScrOnly" style="display:${settings.autoPremove ? "flex" : "none"}; padding-left:10px; opacity:${settings.scrambleMode ? "1" : "0.45"};" data-i18n-title="premoveScrambleOnly">
                                 <span style="color:var(--bot-t-sec); font-size:10.5px;" data-i18n="pmScrOnlyLbl">Premove Scramble Only</span>
                                 <input type="checkbox" id="chkPremoveScrambleOnly" ${settings.premoveScrambleOnly ? "checked" : ""}>
-                                <span class="switch-pill"></span>
-                            </label>
-                            <label class="switch-row" id="rowBlunderGuard" title="If the engine is about to play a blunder, automatically pauses Auto-Move and plays an alert sound.">
-                                <span style="color:var(--bot-t-sec); font-size:11px;">Blunder Guard</span>
-                                <input type="checkbox" id="chkBlunderGuard" ${settings.blunderGuard ? "checked" : ""}>
                                 <span class="switch-pill"></span>
                             </label>
                             <div class="row" id="rowDelayWindow" style="display:${!settings.humanMode ? "flex" : "none"};" data-i18n-title="delayWindow">
@@ -3858,6 +3862,26 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         <button type="button" id="btnGvAll" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;" data-i18n="gvAllPreset">Enable All</button>
                     </div>
                     <div id="gradeVariantsList" class="gv-grid"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Blunder Guard Move Types Modal -->
+        <div id="blunderGuardModalOv" class="modal-overlay">
+            <div id="blunderGuardModal" class="modal-window">
+                <div class="modal-header">
+                    <h3 data-i18n="blunderGuardTitle">Blunder Guard — Guarded Move Grades</h3>
+                    <button id="blunderGuardModalClose" class="modal-close-btn">×</button>
+                </div>
+                <div class="modal-body">
+                    <div style="font-size:11.5px; color:var(--bot-t-sec);" data-i18n="bgSubDesc">Select which predicted move grades Blunder Guard blocks from being played and prunes from board arrows.</div>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                        <button type="button" id="btnBgBlunders" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;" data-i18n="bgPresetBlunders">Blunders Only</button>
+                        <button type="button" id="btnBgMistakes" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;" data-i18n="bgPresetMistakes">Mistakes+</button>
+                        <button type="button" id="btnBgInaccuracies" class="btn-action-secondary" style="flex:1; height:28px; font-size:11px;" data-i18n="bgPresetInaccuracies">Inaccuracies+</button>
+                        <button type="button" id="btnBgClear" class="btn-action-secondary" style="flex:0.8; height:28px; font-size:11px;" data-i18n="bgPresetClear">Clear All</button>
+                    </div>
+                    <div id="blunderGuardList" class="gv-grid"></div>
                 </div>
             </div>
         </div>
@@ -5086,7 +5110,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 Object.keys(themeVars).forEach(k => host.style.setProperty(k, themeVars[k]));
             }
 
-            const modals = [state.ui.panel, state.ui.modal, state.ui.localModal, state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal, state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.hideUiConfirmModal, state.ui.configSectionsModal, state.ui.openingsModal, state.ui.configPreviewModal];
+            const modals = [state.ui.panel, state.ui.modal, state.ui.localModal, state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.blunderGuardModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal, state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.hideUiConfirmModal, state.ui.configSectionsModal, state.ui.openingsModal, state.ui.configPreviewModal];
 
 
             modals.forEach(m => {
@@ -5119,7 +5143,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const host = state.shadow.host;
             const targets = [
                 state.ui.panel, state.ui.modal, state.ui.localModal,
-                state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal,
+                state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.blunderGuardModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal,
                 state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.hideUiConfirmModal, state.ui.configSectionsModal, state.ui.openingsModal,
                 state.ui.configPreviewModal, state.ui.discordToast
 
@@ -5196,6 +5220,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state.ui.localModal, state.ui.localModalOv,
                 state.ui.tallyPanel,
                 state.ui.gradeVariantsModal, state.ui.gradeVariantsModalOv,
+                state.ui.blunderGuardModal, state.ui.blunderGuardModalOv,
                 state.ui.langModal, state.ui.langModalOv,
                 state.ui.advUiModal, state.ui.advUiModalOv,
                 state.ui.musicModal, state.ui.musicModalOv,
@@ -5830,8 +5855,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 gradeVariantsModalOv: shadow.getElementById("gradeVariantsModalOv"),
                 gradeVariantsModal: shadow.getElementById("gradeVariantsModal"),
                 gradeVariantsModalClose: shadow.getElementById("gradeVariantsModalClose"),
-                chkMove: shadow.getElementById("chkMove"),
+                rowBlunderGuard: shadow.getElementById("rowBlunderGuard"),
                 chkBlunderGuard: shadow.getElementById("chkBlunderGuard"),
+                rowBlunderGuardConfig: shadow.getElementById("rowBlunderGuardConfig"),
+                btnBlunderGuardConfig: shadow.getElementById("btnBlunderGuardConfig"),
+                blunderGuardModalOv: shadow.getElementById("blunderGuardModalOv"),
+                blunderGuardModal: shadow.getElementById("blunderGuardModal"),
+                blunderGuardModalClose: shadow.getElementById("blunderGuardModalClose"),
+                chkMove: shadow.getElementById("chkMove"),
                 rowAutoMoveOpts: shadow.getElementById("rowAutoMoveOpts"),
                 rowSimulateMouse: shadow.getElementById("rowSimulateMouse"),
                 chkSimulateMouse: shadow.getElementById("chkSimulateMouse"),
@@ -7261,6 +7292,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             MultiBest.queueCandidates(state.lastCandidates, state.lastSentFEN);
                         }
                     } else {
+                        state._blunderGuardPausedFen = "";
                         GradeVisual.clear();
                         state.lastGrade = null;
                         state.lastUserGrade = null;
@@ -7269,6 +7301,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         state.graderQueue = [];
                         state.graderCandQueue = [];
                         if (!settings.autoSkill && !(settings.showMultiBest && isMaiaLocalActive())) destroyGraderEngine();
+                    }
+                    MultiBest._resolvedCache = null;
+                    if (settings.blunderGuard && typeof state._refreshBlunderGuardVisuals === "function") {
+                        state._refreshBlunderGuardVisuals();
+                    } else if (settings.showMultiBest && state.lastCandidates?.length && state.lastSentFEN === state.lastSeenFEN) {
+                        MultiBest.draw();
                     }
                 }
 
@@ -8312,7 +8350,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             ]),
             openings: new Set([
                 "openingBook", "forceOpening", "customOpeningChains", "customBookEnabled", "playerBookEnabled", "playerBookSite", "playerBookUser",
-                "openingToggles", "openingPlayerStats", "customGrades", "streamerHideTargets", "hiddenPanelItems"
+                "openingToggles", "openingPlayerStats", "customGrades", "blunderGuardGrades", "streamerHideTargets", "hiddenPanelItems"
             ]),
             layout: new Set([
                 "menuPosition", "panelLayout", "compactMode", "moveAudio", "moveAudioMode", "moveAudioStyle",
@@ -8901,6 +8939,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                         ${selRow("Grading Order", "gradeOrder", s)}
                                         ${selRow("Grade Display", "gradeDisplay", s)}
                                         ${selRow("Grading Engine", "gradeEngine", s)}
+                                        ${swRow("Blunder Guard", "blunderGuard", s)}
                                         ${swRow("Evaluation Bar", "showEvalBar", s)}
                                         ${swRow("Move Audio (TTS)", "moveAudio", s)}
                                         ${selRow("Speak Mode", "moveAudioMode", s)}
@@ -8918,7 +8957,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                         ${swRow("Profile Curiosity", "simCuriosity", s)}
                                         ${swRow("Premove", "autoPremove", s)}
                                         ${swRow("Premove Scramble Only", "premoveScrambleOnly", s)}
-                                        ${swRow("Blunder Guard", "blunderGuard", s)}
                                         ${swRow("Piece Hovering", "autoHover", s)}
                                         ${swRow("Human Timing", "humanMode", s)}
                                         ${selRow("Human Profile", "humanPreset", s)}
@@ -9464,9 +9502,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { OpeningBook } = require("chess/openings-book.js");
         const { Visuals } = require("visuals/visual-manager.js");
         const { SimCursor } = require("visuals/sim-cursor.js");
-        const { GRADE_META, CUSTOM_GRADE_DEFS, getCustomGradeCount, gradeBadgeInnerHtml, isMaiaLocalActive, GradeVisual, PromoVisual } = require("visuals/grade-promo-visuals.js");
+        const { GRADE_META, BLUNDER_GUARD_PRESETS, CUSTOM_GRADE_DEFS, getCustomGradeCount, getActiveGradeCodes, isBlunderGuardActive, isGradeGuarded, getGuardedActiveGradeCodes, hasGuardedGrades, getGradeDesc, gradeBadgeInnerHtml, isMaiaLocalActive, GradeVisual, PromoVisual } = require("visuals/grade-promo-visuals.js");
         const { syncTacticalDisplaySetting, DefenseVisual } = require("visuals/tactical-overlays.js");
-        const { PV, resetGradeTally, buildCandidatesFromMultiPV, MultiBest } = require("visuals/pv-multibest.js");
+        const { PV, resetGradeTally, getMultiBestCount, buildCandidatesFromMultiPV, MultiBest } = require("visuals/pv-multibest.js");
         const { GhostBoard } = require("visuals/ghost-board.js");
         const { EvalBar } = require("visuals/eval-bar.js");
         const { sendEngineInitCommands } = require("engines/engine-core.js");
@@ -9686,12 +9724,101 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     };
                 });
             };
+            const updateBlunderGuardBtn = () => {
+                if (!state.ui.btnBlunderGuardConfig) return;
+                const guarded = getGuardedActiveGradeCodes();
+                if (guarded.length === 0) {
+                    state.ui.btnBlunderGuardConfig.textContent = t("bgNone") || "None (0)";
+                    return;
+                }
+                if (guarded.length === 1) {
+                    const m = GRADE_META[guarded[0]];
+                    const trLbl = t("grade_" + m.code);
+                    state.ui.btnBlunderGuardConfig.textContent = (trLbl && trLbl !== "grade_" + m.code) ? trLbl : m.label;
+                    return;
+                }
+                const blSet = new Set(BLUNDER_GUARD_PRESETS.blunders);
+                const activeBl = getActiveGradeCodes().filter(c => blSet.has(c));
+                if (activeBl.length === guarded.length && activeBl.every(c => guarded.includes(c))) {
+                    state.ui.btnBlunderGuardConfig.textContent = `${t("bgPresetBlunders") || "Blunders"} (${guarded.length})`;
+                    return;
+                }
+                state.ui.btnBlunderGuardConfig.textContent = `${guarded.length} ${t("bgGuardedCount") || "guarded"}`;
+            };
+            const refreshBlunderGuardVisuals = () => {
+                state._blunderGuardPausedFen = "";
+                MultiBest._resolvedCache = null;
+                if (state.localMultiPV && Object.keys(state.localMultiPV).length && state.lastSentFEN) {
+                    state.lastCandidates = buildCandidatesFromMultiPV(state.localMultiPV, state.lastSentFEN, state.currentBestMove);
+                }
+                const gameNow = getActiveGame();
+                if (settings.showMultiBest && !isSilentOn() && !isOverlayHidden("arrows")) {
+                    if (state.lastCandidates?.length && state.lastSentFEN) {
+                        MultiBest.update(state.lastCandidates, state.lastSentFEN);
+                    }
+                    const legalCnt = typeof gameNow?.getLegalMoves === "function" ? gameNow.getLegalMoves().length : 20;
+                    const targetLines = Math.min(legalCnt, Math.max(getMultiBestCount() + 6, 9));
+                    const alreadyDeepPool = Boolean(state.searchTrace?.fen === state.lastSentFEN && (state.searchTrace?.expectedMultiPV || 0) >= targetLines);
+                    if (isBlunderGuardActive(gameNow) && hasGuardedGrades() && !alreadyDeepPool && !state.isThinking && !isMaiaLocalActive() && !(settings.engineMode !== "local" && state.activeCloudApi !== "chessapi") && isUserTurn(gameNow) && MultiBest.getVisibleCandidates().length < Math.min(getMultiBestCount(), legalCnt)) {
+                        analyze(getActiveDepth(), null, true);
+                    }
+                }
+                if (state.currentBestMove && !isSilentOn() && !isOverlayHidden("arrows")) {
+                    Visuals.removeByType("bestmove");
+                    Visuals.add(state.currentBestMove, "bestmove");
+                }
+                if (isPvArrowsOn() && !isSilentOn() && !isOverlayHidden("arrows")) {
+                    PV.clear();
+                    PV.update(state.currentPV);
+                }
+                PromoVisual.draw();
+                updateUI();
+            };
+            const renderBlunderGuardModal = () => {
+                const list = shadow.getElementById("blunderGuardList");
+                if (!list) return;
+                const activeCodes = getActiveGradeCodes();
+                list.innerHTML = activeCodes.map(code => {
+                    const m = GRADE_META[code];
+                    if (!m) return "";
+                    const on = isGradeGuarded(code);
+                    const trLbl = t("grade_" + m.code);
+                    const lbl = (trLbl && trLbl !== "grade_" + m.code) ? trLbl : m.label;
+                    const trDesc = t("gvDesc_" + code);
+                    const desc = (trDesc && trDesc !== "gvDesc_" + code) ? trDesc : getGradeDesc(code);
+                    return `
+                        <label class="gv-card ${on ? "active" : ""}" data-bg="${code}">
+                            <span class="gv-badge" style="background:${m.color};">${gradeBadgeInnerHtml(m, 12)}</span>
+                            <span class="gv-info">
+                                <span class="gv-name">${escapeHtml(lbl)} <span style="opacity:0.6; font-family:monospace; font-size:10px;">${escapeHtml(m.symbol)}</span></span>
+                                <span class="gv-desc">${escapeHtml(desc)}</span>
+                            </span>
+                            <input type="checkbox" data-bgchk="${code}" ${on ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                    `;
+                }).join("");
+                list.querySelectorAll("[data-bgchk]").forEach(inp => {
+                    inp.onchange = (e) => {
+                        const code = e.target.dataset.bgchk;
+                        const next = { ...(settings.blunderGuardGrades || {}), [code]: e.target.checked };
+                        saveSetting("blunderGuardGrades", next);
+                        e.target.closest(".gv-card")?.classList.toggle("active", e.target.checked);
+                        updateBlunderGuardBtn();
+                        refreshBlunderGuardVisuals();
+                    };
+                });
+            };
             state._updateGradeVariantsBtn = updateGradeVariantsBtn;
             state._renderGradeVariantsModal = renderGradeVariantsModal;
+            state._updateBlunderGuardBtn = updateBlunderGuardBtn;
+            state._renderBlunderGuardModal = renderBlunderGuardModal;
+            state._refreshBlunderGuardVisuals = refreshBlunderGuardVisuals;
             const regradeCurrentTimeline = () => {
                 state._gradeSnapRev = (state._gradeSnapRev || 0) + 1;
                 MultiBest._resolvedCache = null;
                 if (!settings.moveGrading) {
+                    updateBlunderGuardBtn();
                     if (settings.showMultiBest && MultiBest.cands.length) MultiBest.draw();
                     updateUI();
                     return;
@@ -9708,7 +9835,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     refreshGradesForTimeline(timeline, idx);
                     GradeVisual.sync();
                 }
-                if (settings.showMultiBest && MultiBest.cands.length) MultiBest.draw();
+                updateBlunderGuardBtn();
+                if (state.ui.blunderGuardModalOv?.style?.display === "flex") renderBlunderGuardModal();
+                if (settings.blunderGuard) refreshBlunderGuardVisuals();
+                else if (settings.showMultiBest && MultiBest.cands.length) MultiBest.draw();
                 updateUI();
             };
             if (state.ui.selGradeEngine) {
@@ -9749,6 +9879,27 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (shadow.getElementById("btnGvAll")) shadow.getElementById("btnGvAll").onclick = () => setCustomGradePreset(CUSTOM_GRADE_DEFS.map(d => d.code));
             updateGradeVariantsBtn();
 
+            if (state.ui.btnBlunderGuardConfig) {
+                state.ui.btnBlunderGuardConfig.onclick = () => {
+                    openModalOv(state.ui.blunderGuardModalOv, () => renderBlunderGuardModal());
+                };
+            }
+            if (state.ui.blunderGuardModalClose) state.ui.blunderGuardModalClose.onclick = () => closeModalOv(state.ui.blunderGuardModalOv);
+            if (state.ui.blunderGuardModalOv) state.ui.blunderGuardModalOv.onclick = (e) => { if (e.target === state.ui.blunderGuardModalOv) closeModalOv(state.ui.blunderGuardModalOv); };
+            const setBlunderGuardPreset = (codes) => {
+                const next = {};
+                for (const c of codes) next[c] = true;
+                saveSetting("blunderGuardGrades", next);
+                renderBlunderGuardModal();
+                updateBlunderGuardBtn();
+                refreshBlunderGuardVisuals();
+            };
+            if (shadow.getElementById("btnBgBlunders")) shadow.getElementById("btnBgBlunders").onclick = () => setBlunderGuardPreset(BLUNDER_GUARD_PRESETS.blunders);
+            if (shadow.getElementById("btnBgMistakes")) shadow.getElementById("btnBgMistakes").onclick = () => setBlunderGuardPreset(BLUNDER_GUARD_PRESETS.mistakes);
+            if (shadow.getElementById("btnBgInaccuracies")) shadow.getElementById("btnBgInaccuracies").onclick = () => setBlunderGuardPreset(BLUNDER_GUARD_PRESETS.inaccuracies);
+            if (shadow.getElementById("btnBgClear")) shadow.getElementById("btnBgClear").onclick = () => setBlunderGuardPreset([]);
+            updateBlunderGuardBtn();
+
             if (state.ui.chkPV) {
                 state.ui.chkPV.addEventListener("change", (e) => {
                     const on = Boolean(e.target.checked);
@@ -9777,7 +9928,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         } else if (state.lastCandidates?.length) {
                             MultiBest.update(state.lastCandidates, state.lastSentFEN);
                         }
-                        if (!state.isThinking && !isMaiaLocalActive() && !(settings.engineMode !== "local" && state.activeCloudApi !== "chessapi") && isUserTurn(getActiveGame()) && (state.lastCandidates?.length || 0) < v) {
+                        const visibleCnt = MultiBest.getVisibleCandidates().length;
+                        if (!state.isThinking && !isMaiaLocalActive() && !(settings.engineMode !== "local" && state.activeCloudApi !== "chessapi") && isUserTurn(getActiveGame()) && visibleCnt < v) {
                             analyze(getActiveDepth(), null, true);
                         }
                     }
@@ -10139,6 +10291,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (typeof state._syncAdvControls === "function") state._syncAdvControls();
                 if (typeof state._syncStudioInputs === "function") state._syncStudioInputs();
                 if (typeof state._updateGradeVariantsBtn === "function") state._updateGradeVariantsBtn();
+                if (typeof state._updateBlunderGuardBtn === "function") state._updateBlunderGuardBtn();
                 syncAllUI();
                 applyTheme();
                 applyMenuPosition();
@@ -10899,12 +11052,16 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             bind(state.ui.chkBlunderGuard, "blunderGuard", "chk");
             if (state.ui.chkBlunderGuard) {
                 state.ui.chkBlunderGuard.addEventListener("change", (e) => {
+                    state._blunderGuardPausedFen = "";
                     if (e.target.checked) {
-                        initGraderEngine();
-                        if (state.lastSeenFEN) enqueueGraderFen(state.lastSeenFEN, true);
+                        if (settings.moveGrading) {
+                            initGraderEngine();
+                            if (state.lastSeenFEN) enqueueGraderFen(state.lastSeenFEN, true);
+                        }
                     } else if (!settings.moveGrading && !settings.autoSkill && !(settings.showMultiBest && isMaiaLocalActive())) {
                         destroyGraderEngine();
                     }
+                    if (typeof state._refreshBlunderGuardVisuals === "function") state._refreshBlunderGuardVisuals();
                 });
             }
             bind(state.ui.chkSimulateMouse, "simulateMouse", "chk");
@@ -11274,7 +11431,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             state._humanForcedFullStrength = false;
                             sendEngineInitCommands(settings.localModelId);
                         }
-                        if (!settings.moveGrading && !settings.blunderGuard && !(settings.showMultiBest && isMaiaLocalActive())) destroyGraderEngine();
+                        if (!settings.moveGrading && !(settings.showMultiBest && isMaiaLocalActive())) destroyGraderEngine();
                     }
                     renderAutoSkillSlider(true);
                     updateLocalSettingsUI();
@@ -12585,10 +12742,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setVal("selGradeEngine", settings.gradeEngine || "sf19_lite");
             if (g("rowGradeEngine")) g("rowGradeEngine").style.display = settings.moveGrading ? "flex" : "none";
             if (g("rowGradeVariants")) g("rowGradeVariants").style.display = settings.moveGrading ? "flex" : "none";
+            if (g("rowBlunderGuard")) g("rowBlunderGuard").style.display = settings.moveGrading ? "flex" : "none";
+            if (g("rowBlunderGuardConfig")) g("rowBlunderGuardConfig").style.display = (settings.moveGrading && settings.blunderGuard) ? "flex" : "none";
             if (g("btnGradeVariants")) {
                 const cnt = getCustomGradeCount();
                 g("btnGradeVariants").textContent = cnt === 0 ? t("gvStandard") : `${t("gvCustom")} (${cnt}/${CUSTOM_GRADE_DEFS.length})`;
             }
+            if (typeof state._updateBlunderGuardBtn === "function") state._updateBlunderGuardBtn();
             setChk("chkOpeningBook", settings.openingBook);
             setChk("chkForceOpening", settings.forceOpening);
             if (g("rowAutoFallback")) g("rowAutoFallback").style.display = settings.engineMode !== "local" ? "flex" : "none";
@@ -13061,6 +13221,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setDisp(state.ui.rowGradeDisplay, settings.moveGrading ? "flex" : "none");
                 setDisp(state.ui.rowGradeEngine, settings.moveGrading ? "flex" : "none");
                 setDisp(state.ui.rowGradeVariants, settings.moveGrading ? "flex" : "none");
+                setDisp(state.ui.rowBlunderGuard, settings.moveGrading ? "flex" : "none");
+                setDisp(state.ui.rowBlunderGuardConfig, (settings.moveGrading && settings.blunderGuard) ? "flex" : "none");
                 syncFoldBtn("streamer", Boolean(settings.streamerMode));
                 setDisp(state.ui.rowStreamerOpts, (settings.streamerMode && !isFolded("streamer")) ? "flex" : "none");
                 setDisp(state.ui.rowStreamerStyle, "flex");

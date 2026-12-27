@@ -10,7 +10,7 @@ const { OpeningBook } = require("../chess/openings-book.js");
 const { PlayerOpeningBook } = require("../chess/player-openings.js");
 const { OpeningRepertoire, getTrapBookMove } = require("../chess/openings-repertoire.js");
 const { Visuals } = require("../visuals/visual-manager.js");
-const { getTargetGradeDepth, PromoVisual } = require("../visuals/grade-promo-visuals.js");
+const { getTargetGradeDepth, isBlunderGuardActive, hasGuardedGrades, PromoVisual } = require("../visuals/grade-promo-visuals.js");
 const { PV, MultiBest } = require("../visuals/pv-multibest.js");
 const { EvalBar, getEvalStatusData } = require("../visuals/eval-bar.js");
 const { getEffectiveLocalModelId } = require("../engines/engine-core.js");
@@ -26,6 +26,7 @@ const getActiveBoardEl = (...args) => require("../automation/hover-premove.js").
 const isStartPosFen = (...args) => require("../automation/hover-premove.js").isStartPosFen(...args);
 const isPremoveBlockingTurn = (...args) => require("../automation/hover-premove.js").isPremoveBlockingTurn(...args);
 const playMove = (...args) => require("../automation/move-executor.js").playMove(...args);
+const checkBlunderGuard = (...args) => require("../automation/move-executor.js").checkBlunderGuard(...args);
 const { MoveAudio } = require("../features/move-audio.js");
 const triggerTransientAnim = (...args) => require("../ui/theme.js").triggerTransientAnim(...args);
 const updateUI = (...args) => require("../ui/update-ui.js").updateUI(...args);
@@ -233,7 +234,8 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
             return;
         }
     }
-    const trapHit = (isPz || isVarCtx || !activeDispatchVar.isStandard || (settings.openingBook && settings.forceOpening)) ? null : getTrapBookMove(finalFEN);
+    const rawTrapHit = (isPz || isVarCtx || !activeDispatchVar.isStandard || (settings.openingBook && settings.forceOpening)) ? null : getTrapBookMove(finalFEN);
+    const trapHit = (rawTrapHit && isBlunderGuardActive() && checkBlunderGuard(rawTrapHit.uci, finalFEN).triggered) ? null : rawTrapHit;
     if (trapHit) {
         state.isThinking = false;
         state.localMultiPV = {};
@@ -266,7 +268,8 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
     if (!isPz && !isVarCtx && activeDispatchVar.isStandard && settings.openingBook) {
         if (!OpeningBook.loaded) OpeningBook.ensureLoaded();
         if (settings.playerBookEnabled && !PlayerOpeningBook.moves && !PlayerOpeningBook.loading) PlayerOpeningBook.ensureLoaded();
-        const bookHit = OpeningRepertoire.pickMove(finalFEN);
+        const rawBookHit = OpeningRepertoire.pickMove(finalFEN);
+        const bookHit = (rawBookHit && rawBookHit.uci && isBlunderGuardActive() && checkBlunderGuard(rawBookHit.uci, finalFEN).triggered) ? null : rawBookHit;
         if (bookHit && bookHit.uci) {
             state.isThinking = false;
             state.localMultiPV = {};
@@ -638,8 +641,8 @@ function processBestMove(bestMove, evalScore, mate, continuationArr, winChance, 
             });
         }
     }
-    if (!isPz && !isVarCtx && (settings.moveGrading || settings.blunderGuard || settings.autoSkill)) {
-        if (settings.blunderGuard) {
+    if (!isPz && !isVarCtx && (settings.moveGrading || settings.autoSkill)) {
+        if (isBlunderGuardActive() && hasGuardedGrades()) {
             if (!state.graderEngine && !state.graderLoading) initGraderEngine();
             if (state.lastSentFEN && !state.gradeSnapshots?.[state.lastSentFEN]) {
                 enqueueGraderFen(state.lastSentFEN, true);
@@ -733,6 +736,22 @@ function isUserTurn(game) {
     return pNorm === tNorm;
 }
 
+function shouldWaitForBlunderGuardGrader(fen, move, nowMs = performance.now(), game = null) {
+    if (isPuzzlePage() || !fen || !move || !isBlunderGuardActive(game) || !hasGuardedGrades()) return false;
+    if (!state.graderReady || !state.graderEngine || state.searchTrace?.isScramble || state.searchTrace?.isFlagOpp) return false;
+    const bgWaitKey = `${fen}|${move}`;
+    const afterBg = !String(move).includes("@") ? simulateUciFen(fen, move) : null;
+    const missingSnap = !state.gradeSnapshots?.[fen] || (afterBg?.fen && !afterBg.isCheckmate && !state.gradeSnapshots?.[afterBg.fen]);
+    if (!missingSnap) return false;
+    if (state._bgWaitKey !== bgWaitKey) {
+        state._bgWaitKey = bgWaitKey;
+        state._bgWaitAt = nowMs;
+        if (!state.gradeSnapshots?.[fen]) enqueueGraderFen(fen, true);
+        if (afterBg?.fen && !afterBg.isCheckmate && !state.gradeSnapshots?.[afterBg.fen]) enqueueGraderFen(afterBg.fen, true);
+    }
+    return (nowMs - (state._bgWaitAt || nowMs)) < 650;
+}
+
 function triggerAutoMove() {
     if (state._autoMoveTimerId) {
         clearTimeout(state._autoMoveTimerId);
@@ -759,6 +778,10 @@ function triggerAutoMove() {
     const wait = Math.max(0, state.moveTargetTime - performance.now());
     sfDbg("TRIGGER_AM_ARMED", { expectedMove, waitMs: Math.round(wait) });
     if (wait <= 4) {
+        if (shouldWaitForBlunderGuardGrader(expectedFen, expectedMove, performance.now(), game)) {
+            state._autoMoveTimerId = setTimeout(triggerAutoMove, 90);
+            return;
+        }
         playMove(expectedMove);
         return;
     }
@@ -777,6 +800,10 @@ function triggerAutoMove() {
             if (isPremoveBlockingTurn()) { sfDbg("TIMER_AM_ABORT_PM"); return; }
             const spPending = Boolean(state._attemptedStartPosMove && state._startPosPlayAt && (performance.now() - state._startPosPlayAt) < 2200);
             if (isStartPosFen(expectedFen) && spPending) { sfDbg("TIMER_AM_ABORT_STARTPOS"); return; }
+            if (shouldWaitForBlunderGuardGrader(expectedFen, expectedMove, performance.now(), liveGame)) {
+                state._autoMoveTimerId = setTimeout(triggerAutoMove, 90);
+                return;
+            }
         }
         playMove(expectedMove);
     }, wait);
@@ -807,6 +834,7 @@ Object.assign(exports, {
     updateCalculatedDelay,
     processBestMove,
     isUserTurn,
+    shouldWaitForBlunderGuardGrader,
     triggerAutoMove,
     handleError
 });

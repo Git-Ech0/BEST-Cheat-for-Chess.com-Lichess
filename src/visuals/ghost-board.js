@@ -4,9 +4,11 @@ const { getRawBoardFEN, sanitizeFEN, fenToBoard64 } = require("../chess/board-fe
 const { ChessMini } = require("../chess/chess-mini.js");
 const { isOverlayHidden } = require("../features/cosmetics-streamer.js");
 const { PIECE_SVGS } = require("../features/game-history.js");
-const { getMultiBestCount, MultiBest } = require("./pv-multibest.js");
+const { isBlunderGuardActive, isGradeGuarded, hasGuardedGrades } = require("./grade-promo-visuals.js");
+const { MultiBest } = require("./pv-multibest.js");
 const gmRequest = (...args) => require("../engines/cache-download.js").gmRequest(...args);
 const simulateUciFen = (...args) => require("../engines/grader.js").simulateUciFen(...args);
+const predictMoveGrade = (...args) => require("../engines/grader.js").predictMoveGrade(...args);
 const analyzeMoveFeatures = (...args) => require("../analysis/human-gradient.js").analyzeMoveFeatures(...args);
 const getActiveBoardEl = (...args) => require("../automation/hover-premove.js").getActiveBoardEl(...args);
 
@@ -42,9 +44,9 @@ const GhostBoard = {
         const seen = new Set();
         const mpv = state.localMultiPV || {};
         if (settings.showMultiBest && Array.isArray(MultiBest.cands) && MultiBest.cands.length) {
-            const limit = getMultiBestCount();
-            for (let i = 0; i < Math.min(MultiBest.cands.length, limit); i++) {
-                const c = MultiBest.cands[i];
+            const visList = MultiBest.getVisibleCandidates();
+            for (let i = 0; i < visList.length; i++) {
+                const c = visList[i]?.c;
                 if (!c?.move || c.move.length < 4) continue;
                 let pv = null;
                 for (const p of Object.values(mpv)) {
@@ -62,10 +64,12 @@ const GhostBoard = {
             }
         }
         if (state.currentBestMove && state.currentBestMove.length >= 4 && settings.visualType !== "none") {
+            const bgFen = state.lastSentFEN || state.lastSeenFEN;
+            const bgHidden = isBlunderGuardActive() && hasGuardedGrades() && bgFen && isGradeGuarded(predictMoveGrade(state.currentBestMove, bgFen)?.meta?.code);
             const k = state.currentBestMove.slice(0, 4);
-            if (!seen.has(k)) {
+            if (!bgHidden && !seen.has(k)) {
                 const pv = (Array.isArray(state.currentPV) && state.currentPV.length) ? state.currentPV.slice() : [state.currentBestMove];
-                out.push({ move: state.currentBestMove, pv, fen: state.lastSentFEN || state.lastSeenFEN });
+                out.push({ move: state.currentBestMove, pv, fen: bgFen });
             }
         }
         return out;

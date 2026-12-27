@@ -3,6 +3,7 @@ const { isPuzzlePage, shouldLeadSimMouse, isHumanModeActive, isSilentOn, getActi
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { getClockTimesMs } = require("./clocks.js");
+const { isBlunderGuardActive, hasGuardedGrades } = require("../visuals/grade-promo-visuals.js");
 const { getMultiBestCount, buildCandidatesFromMultiPV, pickFocusMove } = require("../visuals/pv-multibest.js");
 const { gmRequest } = require("../engines/cache-download.js");
 const { triggerFallback } = require("../engines/loader.js");
@@ -141,12 +142,17 @@ function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
         actualDepth = Math.max(4, actualDepth - srCloud.depthDrop);
     }
     const mbWant = (!isPz && !isSilentOn() && settings.showMultiBest) ? getMultiBestCount() : 1;
+    const bgMultiWant = (!isPz && !isSilentOn() && settings.showMultiBest && isBlunderGuardActive(game) && hasGuardedGrades())
+        ? Math.min(8, Math.max(mbWant + 4, 6))
+        : 1;
+    const effMbWant = Math.max(mbWant, bgMultiWant);
     const srMultiCloud = Boolean(!isPz && srCloud.level > 50);
     const focusActive = Boolean(!isPz && ((settings.engineFocus && settings.engineFocus !== "balanced") || settings.playInsufficientDraw));
-    const needFocusMulti = !useHuman && ((!isPz && settings.autoSkill) || srMultiCloud || mbWant > 1 || focusActive);
-    const nonHumanPV = (!isPz && (settings.autoSkill || srMultiCloud || focusActive))
+    const needFocusMulti = !useHuman && ((!isPz && settings.autoSkill) || srMultiCloud || effMbWant > 1 || focusActive);
+    const baseCloudPV = (!isPz && (settings.autoSkill || srMultiCloud || focusActive))
         ? (settings.engineFocus === "hyper_brilliant" ? 7 : (settings.engineFocus === "brilliant" ? 6 : 5))
-        : mbWant;
+        : effMbWant;
+    const nonHumanPV = Math.max(effMbWant, baseCloudPV);
     const crunchLowClock = Boolean(useHuman && clocks && myMs <= 22000 && incMs < 2000);
     const midCrunch = Boolean(useHuman && clocks && myMs <= 35000 && incMs < 2000);
     const humanScrPV = (useHuman && !isFullSendCloud && scr.maxMs > 100 && myMs > 6000 && preset.critMissRate > 0) ? Math.min(2, maxPVForPreset) : 1;
@@ -159,7 +165,7 @@ function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
                 ? Math.max(mbWant, humanScrPV)
                 : ((!useHuman && !needFocusMulti) || isFastBookOrForced
                     ? 1
-                    : (!useHuman ? nonHumanPV : Math.max(mbWant, !settings.humanMode ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV)))))));
+                    : (!useHuman ? nonHumanPV : Math.max(effMbWant, !settings.humanMode ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV)))))));
     const wantMultiPV = midCrunch ? Math.min(rawWantPV, Math.max(mbWant, isScramble ? 1 : 2)) : rawWantPV;
 
     const finalMultiPV = Math.min(wantMultiPV, Math.max(1, legalLen));
@@ -1005,7 +1011,7 @@ function handleCloudResponse(response, sentFEN, depth, isRetry, wantMultiPV = 1,
                 if (isAborted() || sentFEN !== state.lastSentFEN || (!isPuzzlePage() && settings.engineMode === "local")) return;
                 const taken = new Set(Object.values(state.localMultiPV).map(p => p.move));
                 const remaining = legalUci.filter(u => !taken.has(u));
-                if (!remaining.length || rankIdx > Math.min(3, wantMultiPV)) { finishPost(); return; }
+                if (!remaining.length || rankIdx > Math.min(6, wantMultiPV)) { finishPost(); return; }
                 const altPayload = {
                     fen: sentFEN,
                     depth: Math.min(depth, 10),

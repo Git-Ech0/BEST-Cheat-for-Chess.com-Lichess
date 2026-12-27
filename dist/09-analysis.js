@@ -3820,6 +3820,7 @@
         const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
         const { getClockTimesMs } = require("analysis/clocks.js");
+        const { isBlunderGuardActive, hasGuardedGrades } = require("visuals/grade-promo-visuals.js");
         const { getMultiBestCount, buildCandidatesFromMultiPV, pickFocusMove } = require("visuals/pv-multibest.js");
         const { gmRequest } = require("engines/cache-download.js");
         const { triggerFallback } = require("engines/loader.js");
@@ -3958,12 +3959,17 @@
                 actualDepth = Math.max(4, actualDepth - srCloud.depthDrop);
             }
             const mbWant = (!isPz && !isSilentOn() && settings.showMultiBest) ? getMultiBestCount() : 1;
+            const bgMultiWant = (!isPz && !isSilentOn() && settings.showMultiBest && isBlunderGuardActive(game) && hasGuardedGrades())
+                ? Math.min(8, Math.max(mbWant + 4, 6))
+                : 1;
+            const effMbWant = Math.max(mbWant, bgMultiWant);
             const srMultiCloud = Boolean(!isPz && srCloud.level > 50);
             const focusActive = Boolean(!isPz && ((settings.engineFocus && settings.engineFocus !== "balanced") || settings.playInsufficientDraw));
-            const needFocusMulti = !useHuman && ((!isPz && settings.autoSkill) || srMultiCloud || mbWant > 1 || focusActive);
-            const nonHumanPV = (!isPz && (settings.autoSkill || srMultiCloud || focusActive))
+            const needFocusMulti = !useHuman && ((!isPz && settings.autoSkill) || srMultiCloud || effMbWant > 1 || focusActive);
+            const baseCloudPV = (!isPz && (settings.autoSkill || srMultiCloud || focusActive))
                 ? (settings.engineFocus === "hyper_brilliant" ? 7 : (settings.engineFocus === "brilliant" ? 6 : 5))
-                : mbWant;
+                : effMbWant;
+            const nonHumanPV = Math.max(effMbWant, baseCloudPV);
             const crunchLowClock = Boolean(useHuman && clocks && myMs <= 22000 && incMs < 2000);
             const midCrunch = Boolean(useHuman && clocks && myMs <= 35000 && incMs < 2000);
             const humanScrPV = (useHuman && !isFullSendCloud && scr.maxMs > 100 && myMs > 6000 && preset.critMissRate > 0) ? Math.min(2, maxPVForPreset) : 1;
@@ -3976,7 +3982,7 @@
                         ? Math.max(mbWant, humanScrPV)
                         : ((!useHuman && !needFocusMulti) || isFastBookOrForced
                             ? 1
-                            : (!useHuman ? nonHumanPV : Math.max(mbWant, !settings.humanMode ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV)))))));
+                            : (!useHuman ? nonHumanPV : Math.max(effMbWant, !settings.humanMode ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV)))))));
             const wantMultiPV = midCrunch ? Math.min(rawWantPV, Math.max(mbWant, isScramble ? 1 : 2)) : rawWantPV;
 
             const finalMultiPV = Math.min(wantMultiPV, Math.max(1, legalLen));
@@ -4822,7 +4828,7 @@
                         if (isAborted() || sentFEN !== state.lastSentFEN || (!isPuzzlePage() && settings.engineMode === "local")) return;
                         const taken = new Set(Object.values(state.localMultiPV).map(p => p.move));
                         const remaining = legalUci.filter(u => !taken.has(u));
-                        if (!remaining.length || rankIdx > Math.min(3, wantMultiPV)) { finishPost(); return; }
+                        if (!remaining.length || rankIdx > Math.min(6, wantMultiPV)) { finishPost(); return; }
                         const altPayload = {
                             fen: sentFEN,
                             depth: Math.min(depth, 10),
@@ -4888,7 +4894,7 @@
         const { ChessMini } = require("chess/chess-mini.js");
         const { getClockTimesMs, isValidStandardFen, isValidVariantFen } = require("analysis/clocks.js");
         const { Visuals } = require("visuals/visual-manager.js");
-        const { isMaiaLocalActive, getTargetGradeDepth } = require("visuals/grade-promo-visuals.js");
+        const { isMaiaLocalActive, getTargetGradeDepth, isBlunderGuardActive, hasGuardedGrades } = require("visuals/grade-promo-visuals.js");
         const { PV, getMultiBestCount, buildCandidatesFromMultiPV, scoreFocusCandidate, pickFocusMove, pickMaiaFocusMove } = require("visuals/pv-multibest.js");
         const { EvalBar, getEvalStatusData } = require("visuals/eval-bar.js");
         const { setEngineStatus, sendEngineInitCommands, revokeEngineBlobUrls, isWasmCspError, getEffectiveLocalModelId, recoverLocalEngineCrash } = require("engines/engine-core.js");
@@ -5454,16 +5460,21 @@
             const maxPVForPreset = (pNameNow === "hikaru" || pNameNow === "gm" || pNameNow === "stealth") ? 3 : ((pNameNow === "beginner" || pNameNow === "novice" || pNameNow === "casual" || pNameNow === "intermediate" || pNameNow === "club") ? 7 : 5);
             const isFastBookOrForced = (!settings.showMultiBest && fPly <= 2) || legalLen <= 1;
             const mbWant = (!isPz && !isVarMode && !isSilentOn() && settings.showMultiBest) ? getMultiBestCount() : 1;
+            const bgMultiWant = (!isPz && !isVarMode && !isSilentOn() && settings.showMultiBest && isBlunderGuardActive(game) && hasGuardedGrades())
+                ? Math.min(12, Math.max(mbWant + 6, 9))
+                : 1;
+            const effMbWant = Math.max(mbWant, bgMultiWant);
             const srMultiActive = Boolean(!isPz && !isVarMode && srLocal.level > 50);
             const focusActive = Boolean(!isPz && !isVarMode && ((settings.engineFocus && settings.engineFocus !== "balanced") || settings.playInsufficientDraw));
             const needAutoSkillMultiPV = Boolean(
                 !isPz && !isVarMode && settings.autoSkill &&
                 ((!m.hasNNUE && !m.hasSkillLevel) || (autoSkillPreviewElo !== null && (autoSkillPreviewElo - (srLocal?.eloDrop || 0)) < 1320))
             );
-            const needFocusMulti = !isVarMode && !useHuman && (needAutoSkillMultiPV || srMultiActive || mbWant > 1 || focusActive);
-            const nonHumanPV = (!isPz && !isVarMode && (needAutoSkillMultiPV || srMultiActive || focusActive))
+            const needFocusMulti = !isVarMode && !useHuman && (needAutoSkillMultiPV || srMultiActive || effMbWant > 1 || focusActive);
+            const baseFocusPV = (!isPz && !isVarMode && (needAutoSkillMultiPV || srMultiActive || focusActive))
                 ? (settings.engineFocus === "hyper_brilliant" ? 7 : (settings.engineFocus === "brilliant" ? 6 : 5))
-                : mbWant;
+                : effMbWant;
+            const nonHumanPV = Math.max(effMbWant, baseFocusPV);
             const crunchLowClock = Boolean(useHuman && clocks && myMs <= 22000 && incMs < 2000);
             const midCrunch = Boolean(useHuman && clocks && myMs <= 35000 && incMs < 2000);
             const humanScrPV = (useHuman && !isFullSendMode && scr.maxMs > 100 && myMs > 6000 && preset.critMissRate > 0) ? Math.min(2, maxPVForPreset) : 1;
@@ -5476,7 +5487,7 @@
                     ? Math.max(mbWant, humanScrPV)
                     : ((!useHuman && !needFocusMulti) || isFastBookOrForced
                         ? 1
-                        : (!useHuman ? nonHumanPV : Math.max(mbWant, !settings.humanMode ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV)))))));
+                        : (!useHuman ? nonHumanPV : Math.max(effMbWant, !settings.humanMode ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV)))))));
             const wantMultiPV = midCrunch ? Math.min(rawWantPV, Math.max(mbWant, isScramble ? 1 : 2)) : rawWantPV;
 
             const varPresetPvMap = {
@@ -6013,7 +6024,7 @@
                         maiaSeen.add(chosenMove);
                         maiaList.push(chosenMove);
                     }
-                    const maiaLimit = getMultiBestCount();
+                    const maiaLimit = (isBlunderGuardActive(getActiveGame()) && hasGuardedGrades()) ? Math.min(cands.length, Math.max(getMultiBestCount() + 8, 12)) : getMultiBestCount();
                     for (const mc of cands) {
                         if (maiaList.length >= maiaLimit) break;
                         if (mc?.uci && !maiaSeen.has(mc.uci)) {
@@ -6047,7 +6058,7 @@
                     state.hudMove = chosenMove;
                     state.lastLiveResult = formatLiveResult(scoreTxt, statusData, `(${duration}s)`, candSummary);
                         updateUI();
-                        if (!isPuzzlePage() && !isFairyVariantContext() && (settings.moveGrading || settings.autoSkill || settings.blunderGuard)) pumpGraderQueue();
+                        if (!isPuzzlePage() && !isFairyVariantContext() && (settings.moveGrading || settings.autoSkill)) pumpGraderQueue();
                     };
 
                     // Verify tactical Maia-3 focus modes with the background SF grader (MultiPV=1 for 2x deeper checks).
@@ -6747,7 +6758,7 @@
                     }
                 }
                 updateUI();
-                if (!isPuzzlePage() && !isFairyVariantContext() && (settings.moveGrading || settings.autoSkill || settings.blunderGuard)) pumpGraderQueue();
+                if (!isPuzzlePage() && !isFairyVariantContext() && (settings.moveGrading || settings.autoSkill)) pumpGraderQueue();
             }
         }
 
@@ -6773,7 +6784,7 @@
         const { PlayerOpeningBook } = require("chess/player-openings.js");
         const { OpeningRepertoire, getTrapBookMove } = require("chess/openings-repertoire.js");
         const { Visuals } = require("visuals/visual-manager.js");
-        const { getTargetGradeDepth, PromoVisual } = require("visuals/grade-promo-visuals.js");
+        const { getTargetGradeDepth, isBlunderGuardActive, hasGuardedGrades, PromoVisual } = require("visuals/grade-promo-visuals.js");
         const { PV, MultiBest } = require("visuals/pv-multibest.js");
         const { EvalBar, getEvalStatusData } = require("visuals/eval-bar.js");
         const { getEffectiveLocalModelId } = require("engines/engine-core.js");
@@ -6789,6 +6800,7 @@
         const isStartPosFen = (...args) => require("automation/hover-premove.js").isStartPosFen(...args);
         const isPremoveBlockingTurn = (...args) => require("automation/hover-premove.js").isPremoveBlockingTurn(...args);
         const playMove = (...args) => require("automation/move-executor.js").playMove(...args);
+        const checkBlunderGuard = (...args) => require("automation/move-executor.js").checkBlunderGuard(...args);
         const { MoveAudio } = require("features/move-audio.js");
         const triggerTransientAnim = (...args) => require("ui/theme.js").triggerTransientAnim(...args);
         const updateUI = (...args) => require("ui/update-ui.js").updateUI(...args);
@@ -6996,7 +7008,8 @@
                     return;
                 }
             }
-            const trapHit = (isPz || isVarCtx || !activeDispatchVar.isStandard || (settings.openingBook && settings.forceOpening)) ? null : getTrapBookMove(finalFEN);
+            const rawTrapHit = (isPz || isVarCtx || !activeDispatchVar.isStandard || (settings.openingBook && settings.forceOpening)) ? null : getTrapBookMove(finalFEN);
+            const trapHit = (rawTrapHit && isBlunderGuardActive() && checkBlunderGuard(rawTrapHit.uci, finalFEN).triggered) ? null : rawTrapHit;
             if (trapHit) {
                 state.isThinking = false;
                 state.localMultiPV = {};
@@ -7029,7 +7042,8 @@
             if (!isPz && !isVarCtx && activeDispatchVar.isStandard && settings.openingBook) {
                 if (!OpeningBook.loaded) OpeningBook.ensureLoaded();
                 if (settings.playerBookEnabled && !PlayerOpeningBook.moves && !PlayerOpeningBook.loading) PlayerOpeningBook.ensureLoaded();
-                const bookHit = OpeningRepertoire.pickMove(finalFEN);
+                const rawBookHit = OpeningRepertoire.pickMove(finalFEN);
+                const bookHit = (rawBookHit && rawBookHit.uci && isBlunderGuardActive() && checkBlunderGuard(rawBookHit.uci, finalFEN).triggered) ? null : rawBookHit;
                 if (bookHit && bookHit.uci) {
                     state.isThinking = false;
                     state.localMultiPV = {};
@@ -7401,8 +7415,8 @@
                     });
                 }
             }
-            if (!isPz && !isVarCtx && (settings.moveGrading || settings.blunderGuard || settings.autoSkill)) {
-                if (settings.blunderGuard) {
+            if (!isPz && !isVarCtx && (settings.moveGrading || settings.autoSkill)) {
+                if (isBlunderGuardActive() && hasGuardedGrades()) {
                     if (!state.graderEngine && !state.graderLoading) initGraderEngine();
                     if (state.lastSentFEN && !state.gradeSnapshots?.[state.lastSentFEN]) {
                         enqueueGraderFen(state.lastSentFEN, true);
@@ -7496,6 +7510,22 @@
             return pNorm === tNorm;
         }
 
+        function shouldWaitForBlunderGuardGrader(fen, move, nowMs = performance.now(), game = null) {
+            if (isPuzzlePage() || !fen || !move || !isBlunderGuardActive(game) || !hasGuardedGrades()) return false;
+            if (!state.graderReady || !state.graderEngine || state.searchTrace?.isScramble || state.searchTrace?.isFlagOpp) return false;
+            const bgWaitKey = `${fen}|${move}`;
+            const afterBg = !String(move).includes("@") ? simulateUciFen(fen, move) : null;
+            const missingSnap = !state.gradeSnapshots?.[fen] || (afterBg?.fen && !afterBg.isCheckmate && !state.gradeSnapshots?.[afterBg.fen]);
+            if (!missingSnap) return false;
+            if (state._bgWaitKey !== bgWaitKey) {
+                state._bgWaitKey = bgWaitKey;
+                state._bgWaitAt = nowMs;
+                if (!state.gradeSnapshots?.[fen]) enqueueGraderFen(fen, true);
+                if (afterBg?.fen && !afterBg.isCheckmate && !state.gradeSnapshots?.[afterBg.fen]) enqueueGraderFen(afterBg.fen, true);
+            }
+            return (nowMs - (state._bgWaitAt || nowMs)) < 650;
+        }
+
         function triggerAutoMove() {
             if (state._autoMoveTimerId) {
                 clearTimeout(state._autoMoveTimerId);
@@ -7522,6 +7552,10 @@
             const wait = Math.max(0, state.moveTargetTime - performance.now());
             sfDbg("TRIGGER_AM_ARMED", { expectedMove, waitMs: Math.round(wait) });
             if (wait <= 4) {
+                if (shouldWaitForBlunderGuardGrader(expectedFen, expectedMove, performance.now(), game)) {
+                    state._autoMoveTimerId = setTimeout(triggerAutoMove, 90);
+                    return;
+                }
                 playMove(expectedMove);
                 return;
             }
@@ -7540,6 +7574,10 @@
                     if (isPremoveBlockingTurn()) { sfDbg("TIMER_AM_ABORT_PM"); return; }
                     const spPending = Boolean(state._attemptedStartPosMove && state._startPosPlayAt && (performance.now() - state._startPosPlayAt) < 2200);
                     if (isStartPosFen(expectedFen) && spPending) { sfDbg("TIMER_AM_ABORT_STARTPOS"); return; }
+                    if (shouldWaitForBlunderGuardGrader(expectedFen, expectedMove, performance.now(), liveGame)) {
+                        state._autoMoveTimerId = setTimeout(triggerAutoMove, 90);
+                        return;
+                    }
                 }
                 playMove(expectedMove);
             }, wait);
@@ -7570,6 +7608,7 @@
             updateCalculatedDelay,
             processBestMove,
             isUserTurn,
+            shouldWaitForBlunderGuardGrader,
             triggerAutoMove,
             handleError
         });

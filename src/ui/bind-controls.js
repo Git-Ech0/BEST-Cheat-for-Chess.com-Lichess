@@ -540,12 +540,16 @@ function bindMainControls(shadow) {
     bind(state.ui.chkBlunderGuard, "blunderGuard", "chk");
     if (state.ui.chkBlunderGuard) {
         state.ui.chkBlunderGuard.addEventListener("change", (e) => {
+            state._blunderGuardPausedFen = "";
             if (e.target.checked) {
-                initGraderEngine();
-                if (state.lastSeenFEN) enqueueGraderFen(state.lastSeenFEN, true);
+                if (settings.moveGrading) {
+                    initGraderEngine();
+                    if (state.lastSeenFEN) enqueueGraderFen(state.lastSeenFEN, true);
+                }
             } else if (!settings.moveGrading && !settings.autoSkill && !(settings.showMultiBest && isMaiaLocalActive())) {
                 destroyGraderEngine();
             }
+            if (typeof state._refreshBlunderGuardVisuals === "function") state._refreshBlunderGuardVisuals();
         });
     }
     bind(state.ui.chkSimulateMouse, "simulateMouse", "chk");
@@ -915,7 +919,7 @@ function bindMainControls(shadow) {
                     state._humanForcedFullStrength = false;
                     sendEngineInitCommands(settings.localModelId);
                 }
-                if (!settings.moveGrading && !settings.blunderGuard && !(settings.showMultiBest && isMaiaLocalActive())) destroyGraderEngine();
+                if (!settings.moveGrading && !(settings.showMultiBest && isMaiaLocalActive())) destroyGraderEngine();
             }
             renderAutoSkillSlider(true);
             updateLocalSettingsUI();

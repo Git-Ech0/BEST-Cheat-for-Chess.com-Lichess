@@ -1,7 +1,7 @@
 const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
 const { hexToRgb } = require("../core/colors.js");
-const { CONFIG, isCgSite, isSilentOn, isBoardFlipped, positionSquareEl } = require("../core/config.js");
+const { CONFIG, isCgSite, isPuzzlePage, isSilentOn, getActiveGame, isBoardFlipped, positionSquareEl, isFairyVariantContext } = require("../core/config.js");
 const { isOverlayHidden } = require("../features/cosmetics-streamer.js");
 const getActiveBoardEl = (...args) => require("../automation/hover-premove.js").getActiveBoardEl(...args);
 
@@ -54,6 +54,32 @@ const CUSTOM_GRADE_DEFS = [
     { code: "resign",         group: "Meme & Blunders",   desc: "Non-best move in a completely hopeless / forced-mate position." }
 ];
 
+const STANDARD_GRADE_CODES = ["brilliant", "great", "best", "excellent", "good", "book", "inaccuracy", "miss", "mistake", "blunder"];
+const STANDARD_GRADE_SET = new Set(STANDARD_GRADE_CODES);
+const ALL_GRADE_ORDER = [
+    "genius", "brilliant", "checkmate", "onlyMove", "great", "novelty", "theoryPlus", "book",
+    "best", "lucky", "excellent", "interesting", "good", "dubious", "inaccuracy", "mistake",
+    "miss", "missPlus", "mouseSlip", "stalemateThrow", "botez", "blunder", "superBlunder",
+    "megaBlunder", "resign"
+];
+const BLUNDER_GUARD_PRESETS = {
+    blunders: ["blunder", "superBlunder", "megaBlunder", "botez", "stalemateThrow", "mouseSlip"],
+    mistakes: ["blunder", "superBlunder", "megaBlunder", "botez", "stalemateThrow", "mouseSlip", "mistake", "miss", "missPlus"],
+    inaccuracies: ["blunder", "superBlunder", "megaBlunder", "botez", "stalemateThrow", "mouseSlip", "mistake", "miss", "missPlus", "inaccuracy", "dubious", "resign"]
+};
+const STD_GRADE_DESCS = {
+    brilliant: "Sound non-pawn sacrifice maintaining a playable or winning edge (!!).",
+    great: "Critical strong move finding a narrow edge or turning the game (!).",
+    best: "Top engine move or within 0.6% win probability of optimal (★).",
+    excellent: "Very strong move within 2.4% win probability of the best move.",
+    good: "Playable move within 5.5% win probability of the best move.",
+    book: "Recognized opening theory move from the ECO book.",
+    inaccuracy: "Slight slip losing ~5.5%–10% win probability (?!).",
+    miss: "Failed to capitalize on a major opponent blunder (✕).",
+    mistake: "Clear error losing ~10%–20% win probability (?).",
+    blunder: "Severe error losing 20%+ win probability or hanging mate/material (??)."
+};
+
 function isCustomGradeOn(code) {
     return Boolean(settings.customGrades && settings.customGrades[code]);
 }
@@ -61,6 +87,39 @@ function isCustomGradeOn(code) {
 function getCustomGradeCount() {
     const cg = settings.customGrades || {};
     return CUSTOM_GRADE_DEFS.filter(d => Boolean(cg[d.code])).length;
+}
+
+function getActiveGradeCodes() {
+    return ALL_GRADE_ORDER.filter(code => STANDARD_GRADE_SET.has(code) || isCustomGradeOn(code));
+}
+
+function isBlunderGuardActive(game = null) {
+    return Boolean(settings.moveGrading && settings.blunderGuard && !isPuzzlePage() && !isFairyVariantContext(game ?? getActiveGame()));
+}
+
+function isGradeGuarded(code) {
+    return Boolean(
+        code &&
+        code !== "pending" &&
+        (STANDARD_GRADE_SET.has(code) || isCustomGradeOn(code)) &&
+        settings.blunderGuardGrades &&
+        settings.blunderGuardGrades[code]
+    );
+}
+
+function getGuardedActiveGradeCodes() {
+    const active = getActiveGradeCodes();
+    return active.filter(code => isGradeGuarded(code));
+}
+
+function hasGuardedGrades() {
+    return getGuardedActiveGradeCodes().length > 0;
+}
+
+function getGradeDesc(code) {
+    if (STD_GRADE_DESCS[code]) return STD_GRADE_DESCS[code];
+    const def = CUSTOM_GRADE_DEFS.find(d => d.code === code);
+    return def ? def.desc : "";
 }
 
 function gradeIconSvg(code, px = 14) {
@@ -196,19 +255,26 @@ const PromoVisual = {
     _lastSig: "",
     getRecommendedPromoChar: () => {
         const pickChar = (uci) => (uci && typeof uci === "string" && /^[a-h][1-8][a-h][1-8][qrbn]$/i.test(uci)) ? uci[4].toLowerCase() : null;
+        const guardOn = isBlunderGuardActive() && hasGuardedGrades();
+        const guardFen = guardOn ? (state.lastSentFEN || state.lastSeenFEN) : "";
+        const isAllowed = (uci) => {
+            if (!guardOn || !guardFen || !uci) return true;
+            const pred = require("../engines/grader.js").predictMoveGrade(uci, guardFen);
+            return !(pred?.meta && isGradeGuarded(pred.meta.code));
+        };
         let ch = pickChar(state.currentBestMove);
-        if (ch) return ch;
+        if (ch && isAllowed(state.currentBestMove)) return ch;
         if (Array.isArray(state.lastCandidates)) {
             for (const c of state.lastCandidates) {
                 ch = pickChar(c?.move);
-                if (ch) return ch;
+                if (ch && isAllowed(c.move)) return ch;
             }
         }
         if (state.lastRecommendedPromo) {
             const p = state.lastRecommendedPromo;
             if (p.fen === state.lastSeenFEN || (performance.now() - (p.at || 0)) < 4000) {
                 ch = pickChar(p.move);
-                if (ch) return ch;
+                if (ch && isAllowed(p.move)) return ch;
             }
         }
         return null;
@@ -340,9 +406,18 @@ const PromoVisual = {
 Object.assign(exports, {
     getTargetGradeDepth,
     GRADE_META,
+    STANDARD_GRADE_CODES,
+    ALL_GRADE_ORDER,
+    BLUNDER_GUARD_PRESETS,
     CUSTOM_GRADE_DEFS,
     isCustomGradeOn,
     getCustomGradeCount,
+    getActiveGradeCodes,
+    isBlunderGuardActive,
+    isGradeGuarded,
+    getGuardedActiveGradeCodes,
+    hasGuardedGrades,
+    getGradeDesc,
     gradeIconSvg,
     gradeBadgeInnerHtml,
     isMaiaLocalActive,
