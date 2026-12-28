@@ -50,7 +50,8 @@
                 } else if (type === 'analysis') {
                     Visuals.removeByType('analysis');
                 }
-                const id = `vis-${type}-${move}`;
+                const safeMoveId = String(move).replace(/[^a-zA-Z0-9_-]/g, "_");
+                const id = `vis-${type}-${safeMoveId}`;
                 const existingIdx = state.visuals.findIndex(v => v.id === id);
                 if (existingIdx !== -1) {
                     if (!state.visuals[existingIdx].isFading) return;
@@ -3499,16 +3500,22 @@
                 svg.dataset.move = move;
                 svg.dataset.flip = String(isFlipped);
                 if (visKey) svg.dataset.visKey = visKey;
-                svg.style.cssText = `position:absolute; top:0; left:0; width:100%; height:100%; overflow:visible !important; pointer-events:none; z-index:${zIndex}; opacity:1; filter:drop-shadow(0 0.7px 1.6px rgba(0,0,0,0.75));`;
+                svg.style.cssText = `position:absolute; top:0; left:0; width:100%; height:100%; overflow:visible !important; pointer-events:none; z-index:${Math.max(zIndex, 320)}; opacity:1;`;
                 svg.setAttribute("viewBox", "0 0 100 100");
                 const grp = document.createElementNS(ns, "g");
                 grp.setAttribute("opacity", opacity);
+                const casing = document.createElementNS(ns, "line");
+                casing.setAttribute("x1", start.x); casing.setAttribute("y1", start.y);
+                casing.setAttribute("x2", endLineX); casing.setAttribute("y2", endLineY);
+                casing.setAttribute("stroke", "rgba(0,0,0,0.62)");
+                casing.setAttribute("stroke-width", lineWidth + 0.9);
+                casing.setAttribute("stroke-linecap", "round");
                 const cap = document.createElementNS(ns, "circle");
                 cap.setAttribute("cx", start.x); cap.setAttribute("cy", start.y);
-                cap.setAttribute("r", Math.max(1.4, lineWidth * 0.95));
+                cap.setAttribute("r", Math.max(1.5, lineWidth * 1.0));
                 cap.setAttribute("fill", color);
                 cap.setAttribute("stroke", "#ffffff");
-                cap.setAttribute("stroke-width", "0.35");
+                cap.setAttribute("stroke-width", "0.45");
                 const line = document.createElementNS(ns, "line");
                 line.setAttribute("x1", start.x); line.setAttribute("y1", start.y);
                 line.setAttribute("x2", endLineX); line.setAttribute("y2", endLineY);
@@ -3518,7 +3525,9 @@
                 const poly = document.createElementNS(ns, "polygon");
                 poly.setAttribute("points", `${end.x},${end.y} ${endLineX + px * (headWidth / 2)},${endLineY + py * (headWidth / 2)} ${endLineX - px * (headWidth / 2)},${endLineY - py * (headWidth / 2)}`);
                 poly.setAttribute("fill", color);
-                grp.appendChild(cap); grp.appendChild(line); grp.appendChild(poly);
+                poly.setAttribute("stroke", "rgba(0,0,0,0.5)");
+                poly.setAttribute("stroke-width", "0.35");
+                grp.appendChild(casing); grp.appendChild(cap); grp.appendChild(line); grp.appendChild(poly);
                 svg.appendChild(grp);
                 boardEl.appendChild(svg);
             }
@@ -5140,11 +5149,16 @@
                     box-sizing: border-box !important;
                     overflow: visible !important;
                 }
+                #board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces),
                 .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces) {
                     grid-template-columns: [evaluation] var(--sf-cc-bar-slot, 28px) [pieces] max-content [board] minmax(0, 1fr) [board-controls] var(--boardControlsWidth, auto) !important;
+                    grid-template-areas: none !important;
                     column-gap: 0 !important;
+                    overflow: visible !important;
                 }
+                #board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces) > #board-layout-pieces,
                 .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces) > #board-layout-pieces {
+                    grid-area: auto !important;
                     grid-column: pieces !important;
                     grid-row: 1 !important;
                     position: relative !important;
@@ -5164,22 +5178,49 @@
                     overflow: visible !important;
                     z-index: 45 !important;
                 }
+                #board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces) > #board-layout-pieces > wc-hand-pieces,
                 .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces) > #board-layout-pieces > wc-hand-pieces {
                     position: relative !important;
                     inset: auto !important;
+                    left: auto !important;
+                    right: auto !important;
+                    top: auto !important;
+                    bottom: auto !important;
                     transform: none !important;
                     margin: 0 !important;
+                    width: auto !important;
+                    min-width: max-content !important;
                     display: block !important;
                     overflow: visible !important;
                 }
+                #board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces) > #board-layout-pieces .hand-pieces,
                 .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces) > #board-layout-pieces .hand-pieces {
                     position: relative !important;
                     inset: auto !important;
+                    left: auto !important;
+                    right: auto !important;
+                    top: auto !important;
+                    bottom: auto !important;
                     transform: none !important;
                     margin: 0 !important;
+                    width: auto !important;
+                    min-width: max-content !important;
+                    display: flex !important;
+                    flex-direction: column !important;
                 }
+                #board-layout-chessboard.sf-cc-eval-host > #custom-eval-wrapper,
+                .board-layout-chessboard.sf-cc-eval-host > #custom-eval-wrapper {
+                    grid-area: auto !important;
+                    grid-column: evaluation !important;
+                    grid-row: 1 !important;
+                }
+                #board-layout-chessboard.sf-cc-eval-host > wc-chess-board,
+                #board-layout-chessboard.sf-cc-eval-host > chess-board,
                 .board-layout-chessboard.sf-cc-eval-host > wc-chess-board,
                 .board-layout-chessboard.sf-cc-eval-host > chess-board {
+                    overflow: visible !important;
+                }
+                #board-layout-main:has(wc-hand-pieces) {
                     overflow: visible !important;
                 }
                 .board-layout-chessboard.sf-cc-eval-host > chess-board,
@@ -5576,6 +5617,30 @@
                             }
                         }
                     }
+                    if (EvalBar.el && typeof EvalBar.el.getBoundingClientRect === "function") {
+                        const handEl = boardLayout.querySelector('#board-layout-pieces .hand-pieces, #board-layout-pieces wc-hand-pieces, wc-hand-pieces');
+                        const prevShift = parseFloat(EvalBar.el.dataset?.sfShift || "0") || 0;
+                        const br = EvalBar.el.getBoundingClientRect();
+                        const hr = (handEl && typeof handEl.getBoundingClientRect === "function") ? handEl.getBoundingClientRect() : null;
+                        if (hr && hr.width > 0 && br.width > 0) {
+                            const unshiftedRight = br.right + prevShift;
+                            const overlap = unshiftedRight + 4 - hr.left;
+                            if (overlap > 1) {
+                                const maxLeftRoom = Math.max(0, Math.floor(br.left + prevShift - 2));
+                                const nextShift = Math.min(maxLeftRoom, Math.ceil(overlap + 2));
+                                if (nextShift > 0) {
+                                    EvalBar.el.style.setProperty("transform", `translateX(-${nextShift}px)`, "important");
+                                    if (EvalBar.el.dataset) EvalBar.el.dataset.sfShift = String(nextShift);
+                                }
+                            } else if (prevShift) {
+                                EvalBar.el.style.removeProperty("transform");
+                                if (EvalBar.el.dataset) EvalBar.el.dataset.sfShift = "0";
+                            }
+                        } else if (prevShift) {
+                            EvalBar.el.style.removeProperty("transform");
+                            if (EvalBar.el.dataset) EvalBar.el.dataset.sfShift = "0";
+                        }
+                    }
                 }
             },
 
@@ -5685,7 +5750,11 @@
                     el.style.height = '';
                 });
                 const existing = document.getElementById('custom-eval-wrapper');
-                if (existing) existing.style.display = 'none';
+                if (existing) {
+                    existing.style.display = 'none';
+                    existing.style.removeProperty("transform");
+                    if (existing.dataset) existing.dataset.sfShift = "0";
+                }
                 EvalBar.el = null; EvalBar.barInner = null;
                 EvalBar.whiteFill = null; EvalBar.scoreAbbr = null;
                 const styleEl = document.getElementById('real-eval-styles');

@@ -1,6 +1,6 @@
 const { RT } = require("../core/runtime.js");
 const { state, settings } = require("../core/state.js");
-const { _pageWin, sfDbg, isCgSite, isMobileDevice, isPuzzlePage, isAutoRunOn, isSimMouseOn, isSilentOn, getActiveGame, isBoardFlipped } = require("../core/config.js");
+const { _pageWin, sfDbg, isCgSite, isMobileDevice, isPuzzlePage, isAutoRunOn, isSimMouseOn, isSilentOn, getMainBoardEl, isCcPartnerBoardEl, getActiveGame, isBoardFlipped } = require("../core/config.js");
 const { saveSetting } = require("../core/storage.js");
 const { _wsState, _cgDocMoves, _cgDocUps, _cgDocTouchEnds } = require("../hooks/ws-capture.js");
 const { getRawBoardFEN, sanitizeFEN } = require("../chess/board-fen.js");
@@ -216,7 +216,10 @@ function playCcVarDomClickMove(uci, boardElOverride = null, preFen = "", forceIn
     let srcPt = null;
     if (isDrop) {
         const dropPiece = uci[0].toUpperCase();
-        const isBlk = (state.playingAs === 1 || state.playingAs === 2) ? (state.playingAs === 2) : isBoardFlipped(boardEl);
+        const fenTurn = (preFen || state.lastSentFEN || state.lastSeenFEN || "").split(" ")[1];
+        const isBlk = (fenTurn === "b" || fenTurn === "w")
+            ? (fenTurn === "b")
+            : ((state.playingAs === 1 || state.playingAs === 2) ? (state.playingAs === 2) : isBoardFlipped(boardEl));
         const myCol = isBlk ? "6" : "5";
         srcTarget = boardEl.querySelector?.(`.TheBoard-pieces .piece[data-bank][data-piece="${dropPiece}"][data-color="${myCol}"]`)
             || findCcBughouseHandPieceEl(dropPiece, isBlk, boardEl)
@@ -830,7 +833,9 @@ function playMove(move, isManual = false) {
         Visuals.onMovePlayed();
         state.currentBestMove = null;
         state.pendingManualMove = false;
-        const ok = playCcVarDomClickMove(move, game.getBoardEl?.() || state.board, preFen, false);
+        const rawTarget = game.getBoardEl?.() || state.board;
+        const targetBoard = (rawTarget && !isCcPartnerBoardEl(rawTarget)) ? rawTarget : getMainBoardEl();
+        const ok = playCcVarDomClickMove(move, targetBoard, preFen, false);
         if (!ok) state.lastSanitizedBoardFEN = "";
         return;
     }

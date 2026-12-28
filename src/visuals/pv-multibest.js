@@ -172,16 +172,22 @@ function drawDropOverlay(move, id, color, clsName, opacity = 0.85, labelText = "
         svg.dataset.move = move;
         svg.dataset.flip = String(isFlipped);
         if (visKey) svg.dataset.visKey = visKey;
-        svg.style.cssText = `position:absolute; top:0; left:0; width:100%; height:100%; overflow:visible !important; pointer-events:none; z-index:${zIndex}; opacity:1; filter:drop-shadow(0 0.7px 1.6px rgba(0,0,0,0.75));`;
+        svg.style.cssText = `position:absolute; top:0; left:0; width:100%; height:100%; overflow:visible !important; pointer-events:none; z-index:${Math.max(zIndex, 320)}; opacity:1;`;
         svg.setAttribute("viewBox", "0 0 100 100");
         const grp = document.createElementNS(ns, "g");
         grp.setAttribute("opacity", opacity);
+        const casing = document.createElementNS(ns, "line");
+        casing.setAttribute("x1", start.x); casing.setAttribute("y1", start.y);
+        casing.setAttribute("x2", endLineX); casing.setAttribute("y2", endLineY);
+        casing.setAttribute("stroke", "rgba(0,0,0,0.62)");
+        casing.setAttribute("stroke-width", lineWidth + 0.9);
+        casing.setAttribute("stroke-linecap", "round");
         const cap = document.createElementNS(ns, "circle");
         cap.setAttribute("cx", start.x); cap.setAttribute("cy", start.y);
-        cap.setAttribute("r", Math.max(1.4, lineWidth * 0.95));
+        cap.setAttribute("r", Math.max(1.5, lineWidth * 1.0));
         cap.setAttribute("fill", color);
         cap.setAttribute("stroke", "#ffffff");
-        cap.setAttribute("stroke-width", "0.35");
+        cap.setAttribute("stroke-width", "0.45");
         const line = document.createElementNS(ns, "line");
         line.setAttribute("x1", start.x); line.setAttribute("y1", start.y);
         line.setAttribute("x2", endLineX); line.setAttribute("y2", endLineY);
@@ -191,7 +197,9 @@ function drawDropOverlay(move, id, color, clsName, opacity = 0.85, labelText = "
         const poly = document.createElementNS(ns, "polygon");
         poly.setAttribute("points", `${end.x},${end.y} ${endLineX + px * (headWidth / 2)},${endLineY + py * (headWidth / 2)} ${endLineX - px * (headWidth / 2)},${endLineY - py * (headWidth / 2)}`);
         poly.setAttribute("fill", color);
-        grp.appendChild(cap); grp.appendChild(line); grp.appendChild(poly);
+        poly.setAttribute("stroke", "rgba(0,0,0,0.5)");
+        poly.setAttribute("stroke-width", "0.35");
+        grp.appendChild(casing); grp.appendChild(cap); grp.appendChild(line); grp.appendChild(poly);
         svg.appendChild(grp);
         boardEl.appendChild(svg);
     }

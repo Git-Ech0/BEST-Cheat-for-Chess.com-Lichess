@@ -37,7 +37,8 @@ const Visuals = {
         } else if (type === 'analysis') {
             Visuals.removeByType('analysis');
         }
-        const id = `vis-${type}-${move}`;
+        const safeMoveId = String(move).replace(/[^a-zA-Z0-9_-]/g, "_");
+        const id = `vis-${type}-${safeMoveId}`;
         const existingIdx = state.visuals.findIndex(v => v.id === id);
         if (existingIdx !== -1) {
             if (!state.visuals[existingIdx].isFading) return;
