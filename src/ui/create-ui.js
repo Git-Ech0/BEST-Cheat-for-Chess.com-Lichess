@@ -1,7 +1,7 @@
 const { RT } = require("../core/runtime.js");
 const { state, settings } = require("../core/state.js");
 const { isMobileOrLowRam, isPuzzlePage, isLichessTrainingNoEnginePage, isSupportedScriptPage, isSimMouseOn } = require("../core/config.js");
-const { lsGet, getSiteKey, gmSave } = require("../core/storage.js");
+const { readGmOrLs, getSiteKey, gmSave } = require("../core/storage.js");
 const { applyStreamerMode, applyCosmetics } = require("../features/cosmetics-streamer.js");
 const { PieceMods, BoardMods } = require("../features/studio-mods.js");
 const { OpeningBook } = require("../chess/openings-book.js");
@@ -55,7 +55,7 @@ function createUI() {
     const savedH = initSize.h;
     const siteKey = getSiteKey();
     const reportGeom = getReportStoredGeometry();
-    let isMini; try { isMini = GM_getValue(`bot_${siteKey}_isMini`); } catch(_) {} if (isMini === undefined || isMini === null) isMini = lsGet(`bot_${siteKey}_isMini`, false);
+    const isMini = readGmOrLs(`bot_${siteKey}_isMini`, false);
 
 
     const html = buildPanelHtml({
@@ -92,9 +92,7 @@ function createUI() {
     }
 
     const discordToastKey = "bot_discordToastSeen_v1";
-    let discordToastSeen;
-    try { discordToastSeen = GM_getValue(discordToastKey); } catch(_) {}
-    if (discordToastSeen === undefined || discordToastSeen === null) discordToastSeen = lsGet(discordToastKey, false);
+    const discordToastSeen = readGmOrLs(discordToastKey, false);
     if (!discordToastSeen && state.ui.discordToast && state.uiVisible) {
         gmSave(discordToastKey, true);
         state.ui.discordToast.style.display = "flex";

@@ -1,7 +1,7 @@
 const { RT } = require("../core/runtime.js");
 const { state: defaultState, settings: defaultSettings } = require("../core/state.js");
 const { isPuzzlePage: defaultIsPuzzlePage } = require("../core/config.js");
-const { lsGet, getSiteKey: defaultGetSiteKey, gmSave: defaultGmSave } = require("../core/storage.js");
+const { readGmOrLs, getSiteKey: defaultGetSiteKey, gmSave: defaultGmSave } = require("../core/storage.js");
 
 function isSyntheticResizeEvent(ev) {
     return Boolean(!ev || ev._sfSim || ev.isTrusted === false || RT.syntheticActive);
@@ -322,13 +322,7 @@ function getDefaultPanelDimensions(profile = "puzzle", viewport = null) {
 }
 
 function defaultReadStorage(key) {
-    let v;
-    try {
-        if (typeof GM_getValue === "function") v = GM_getValue(key);
-    } catch (_) {}
-    if (v === undefined || v === null || v === "") {
-        v = lsGet(key, null);
-    }
+    const v = readGmOrLs(key, null);
     return (v === undefined || v === null || v === "") ? null : v;
 }
 

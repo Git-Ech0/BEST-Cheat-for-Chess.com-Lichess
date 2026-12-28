@@ -1675,9 +1675,30 @@
             return val;
         }
         const { hexToRgb, rgbToHsl } = require("core/colors.js");
-        const { isCgSite, isFairyVariantContext, getScriptVersion } = require("core/config.js");
+        const { isCgSite, isIosDevice, isFairyVariantContext, getScriptVersion } = require("core/config.js");
 
         // --- SAVE/LOAD HELPERS ---
+        // In-memory mirror hydrated from async GM.getValue (needed on iOS Safari Userscripts app where sync GM_getValue is absent).
+        const _gmAsyncCache = new Map();
+        const _gmDirtyKeys = new Set();
+        let _gmHydrateInFlight = false;
+        let _gmHydrated = false;
+        function hasAsyncOnlyGm() {
+            return typeof GM_getValue !== "function" && typeof GM !== "undefined" && typeof GM.getValue === "function";
+        }
+        function gmGetSync(storageKey) {
+            try {
+                if (typeof GM_getValue === "function") {
+                    const v = GM_getValue(storageKey);
+                    if (v !== undefined && v !== null) return v;
+                }
+            } catch (_) {}
+            if (_gmAsyncCache.has(storageKey)) {
+                const cv = _gmAsyncCache.get(storageKey);
+                if (cv !== undefined && cv !== null) return cv;
+            }
+            return undefined;
+        }
         // --- LOCAL STORAGE HELPERS ---
         function lsGet(key, def) {
             try { const r = localStorage.getItem(key); if (r !== null) return JSON.parse(r); } catch(_) {}
@@ -1722,9 +1743,12 @@
         const SITE_ONLY_KEYS = new Set(["menuPosition"]);
 
         function gmSave(storageKey, val) {
+            _gmDirtyKeys.add(storageKey);
             let gmOk = false;
             try { if (typeof GM_setValue === "function") { GM_setValue(storageKey, val); gmOk = true; } } catch(_) {}
-            if (!gmOk) {
+            const shouldMirrorAsync = !gmOk || isIosDevice();
+            if (shouldMirrorAsync) {
+                _gmAsyncCache.set(storageKey, val);
                 try { if (typeof GM !== "undefined" && typeof GM.setValue === "function") { Promise.resolve(GM.setValue(storageKey, val)).catch(() => {}); } } catch(_) {}
                 lsSet(storageKey, val);
             }
@@ -1772,8 +1796,7 @@
             const m = getEngineById(validId);
             const d = m.defaults;
             const g = (k, def) => {
-                let v;
-                try { v = GM_getValue(`m_${validId}_${k}`); } catch(_) {}
+                const v = gmGetSync(`m_${validId}_${k}`);
                 if (v !== undefined && v !== null) return v;
                 const lsVal = lsGet(`m_${validId}_${k}`, def);
                 return (lsVal !== undefined && lsVal !== null) ? lsVal : def;
@@ -1805,13 +1828,13 @@
 
         function loadSettings() {
             const site = getSiteKey();
+            // Avoid overwriting persisted GM.getValue entries with defaults before async hydration finishes on iOS Safari.
+            const skipAutoSaves = hasAsyncOnlyGm() && !_gmHydrated;
             Object.keys(DEFAULT_SETTINGS).forEach((k) => {
                 // Skip model-specific keys — loadModelSettings() handles them
                 if (MODEL_ONLY_KEYS.has(k)) return;
                 const storageKey = SITE_ONLY_KEYS.has(k) ? `bot_${site}_${k}` : `bot_${k}`;
-                let saved;
-                // Try GM storage first
-                try { saved = GM_getValue(storageKey); } catch(_) {}
+                let saved = gmGetSync(storageKey);
                 // null is treated as missing (some GM implementations return null)
                 if (saved === undefined || saved === null) {
                     saved = undefined;
@@ -1834,24 +1857,25 @@
                         ? JSON.stringify(prev) !== JSON.stringify(safe)
                         : (!isPlainRecord(prev) || !isPlainRecord(safe))
                 );
-                if (changed) {
+                if (changed && !skipAutoSaves) {
                     gmSave(SITE_ONLY_KEYS.has(k) ? `bot_${site}_${k}` : `bot_${k}`, safe);
                 }
             }
             // Merge legacy silentMode / pzSilentMode into unified Streamer Mode
-            let legSilent, legPzSilent, hasStreamerSaved;
-            try { legSilent = GM_getValue("bot_silentMode"); } catch (_) {}
+            let legSilent = gmGetSync("bot_silentMode");
             if (legSilent === undefined || legSilent === null) legSilent = lsGet("bot_silentMode", false);
-            try { legPzSilent = GM_getValue("bot_pzSilentMode"); } catch (_) {}
+            let legPzSilent = gmGetSync("bot_pzSilentMode");
             if (legPzSilent === undefined || legPzSilent === null) legPzSilent = lsGet("bot_pzSilentMode", false);
-            try { hasStreamerSaved = GM_getValue("bot_streamerMode"); } catch (_) {}
+            const hasStreamerSaved = gmGetSync("bot_streamerMode");
             let lsStreamer = null;
             try { lsStreamer = localStorage.getItem("bot_streamerMode"); } catch (_) {}
             if ((hasStreamerSaved === undefined || hasStreamerSaved === null) && lsStreamer === null && (legSilent === true || legPzSilent === true)) {
                 settings.streamerMode = true;
                 settings.streamerHideOverlays = true;
-                gmSave("bot_streamerMode", true);
-                gmSave("bot_streamerHideOverlays", true);
+                if (!skipAutoSaves) {
+                    gmSave("bot_streamerMode", true);
+                    gmSave("bot_streamerHideOverlays", true);
+                }
             }
             if (!settings.uiKeybind || String(settings.uiKeybind).trim() === "") {
                 settings.uiKeybind = "Alt+H";
@@ -1860,9 +1884,8 @@
                 ...DEFAULT_SETTINGS.streamerHideTargets,
                 ...(isPlainRecord(settings.streamerHideTargets) ? settings.streamerHideTargets : {})
             };
-            let gmBox, gmArr;
-            try { gmBox = GM_getValue("bot_showDefenseBoxes"); } catch(_) {}
-            try { gmArr = GM_getValue("bot_showThreatArrows"); } catch(_) {}
+            const gmBox = gmGetSync("bot_showDefenseBoxes");
+            const gmArr = gmGetSync("bot_showThreatArrows");
             const lsBox = lsGet("bot_showDefenseBoxes", undefined);
             const lsArr = lsGet("bot_showThreatArrows", undefined);
             if ((gmBox === undefined || gmBox === null) && lsBox === undefined && (settings.pieceDefenseDisplay === "boxes" || settings.pieceDefenseDisplay === "both")) {
@@ -1871,8 +1894,7 @@
             if ((gmArr === undefined || gmArr === null) && lsArr === undefined && (settings.pieceDefenseDisplay === "arrows" || settings.pieceDefenseDisplay === "both")) {
                 settings.showThreatArrows = true;
             }
-            let gmMinQ;
-            try { gmMinQ = GM_getValue("bot_autoQueueMinDelay"); } catch (_) {}
+            const gmMinQ = gmGetSync("bot_autoQueueMinDelay");
             const hasMinQ = gmMinQ !== undefined && gmMinQ !== null;
             let lsMinQ = null;
             try { lsMinQ = localStorage.getItem("bot_autoQueueMinDelay"); } catch (_) {}
@@ -1883,16 +1905,15 @@
             const parsedDepth = parseInt(settings.depth, 10);
             if (!Number.isFinite(parsedDepth) || parsedDepth < 1 || parsedDepth > 30 || (settings.autoSkill && parsedDepth === 1)) {
                 settings.depth = DEFAULT_SETTINGS.depth;
-                gmSave("bot_depth", settings.depth);
+                if (!skipAutoSaves) gmSave("bot_depth", settings.depth);
             } else {
                 settings.depth = parsedDepth;
             }
             loadModelSettings(isFairyVariantContext() ? (settings.varModelId || "fairy_st") : (settings.localModelId || "sf19_lite"));
-            let savedQCount;
-            try { savedQCount = GM_getValue("bot_autoQueuePlayedCount"); } catch(_) {}
+            let savedQCount = gmGetSync("bot_autoQueuePlayedCount");
             if (savedQCount === undefined || savedQCount === null) savedQCount = lsGet("bot_autoQueuePlayedCount", 0);
             state.autoQueuePlayedCount = settings.autoQueue ? Math.max(0, parseInt(savedQCount, 10) || 0) : 0;
-            if (!settings.autoQueue) gmSave("bot_autoQueuePlayedCount", 0);
+            if (!settings.autoQueue && !skipAutoSaves) gmSave("bot_autoQueuePlayedCount", 0);
             state.uiVisible = !settings.uiHidden;
             // Init HSL from loaded highlightColor so color picker is correct on first load
             try {
@@ -2124,8 +2145,7 @@
         }
 
         function readGmOrLs(key, fallback = undefined) {
-            let v;
-            try { if (typeof GM_getValue === "function") v = GM_getValue(key); } catch (_) {}
+            let v = gmGetSync(key);
             if (v === undefined || v === null) v = lsGet(key, fallback);
             return (v === undefined || v === null) ? fallback : v;
         }
@@ -2211,8 +2231,7 @@
             const validId = VALID_MODEL_IDS.has(modelId) ? modelId : DEFAULT_SETTINGS.localModelId;
             const m = getEngineById(validId);
             const d = m.defaults || {};
-            let v;
-            try { v = GM_getValue(`m_${validId}_${key}`); } catch (_) {}
+            let v = gmGetSync(`m_${validId}_${key}`);
             if (v === undefined || v === null) v = lsGet(`m_${validId}_${key}`, undefined);
             if (key === "localLimitStrength" || key === "localShowWDL" || key === "localHmTacticalGuard") {
                 if (v !== undefined && v !== null) return Boolean(v);
@@ -2695,9 +2714,89 @@
             return { appliedSettings, appliedModels, appliedLayouts };
         }
 
+        let _gmHydrateStarted = false;
+        async function hydrateSettingsFromGmAsync(onDone = null, opts = {}) {
+            if (_gmHydrateStarted && !opts?.force) return false;
+            if (typeof GM === "undefined" || typeof GM.getValue !== "function") return false;
+            _gmHydrateStarted = true;
+            const site = getSiteKey();
+            const keys = [];
+            const seen = new Set();
+            const addKey = (k) => { if (k && !seen.has(k)) { seen.add(k); keys.push(k); } };
+            for (const k of Object.keys(DEFAULT_SETTINGS)) {
+                if (MODEL_ONLY_KEYS.has(k)) continue;
+                addKey(SITE_ONLY_KEYS.has(k) ? `bot_${site}_${k}` : `bot_${k}`);
+            }
+            for (const eng of LOCAL_ENGINES) {
+                for (const mk of MODEL_ONLY_KEYS) addKey(`m_${eng.id}_${mk}`);
+            }
+            for (const s of SITE_KEYS) {
+                addKey(`bot_${s}_menuPosition`);
+                addKey(`bot_${s}_isMini`);
+                addKey(`bot_${s}_pX`);
+                addKey(`bot_${s}_pY`);
+                addKey(`bot_${s}_wsSidebarW`);
+                addKey(`bot_${s}_tallyW`);
+                addKey(`bot_${s}_tallyH`);
+                addKey(`bot_${s}_tallyX`);
+                addKey(`bot_${s}_tallyY`);
+                for (const fmt of SITE_LAYOUT_FORMATS) {
+                    addKey(`bot_${s}_panelW_${fmt}`);
+                    addKey(`bot_${s}_panelH_${fmt}`);
+                }
+                for (const pos of SITE_LAYOUT_POSITIONS) {
+                    addKey(`bot_${s}_panelOffsetX_${pos}`);
+                    addKey(`bot_${s}_panelOffsetY_${pos}`);
+                }
+            }
+            addKey("bot_autoQueuePlayedCount");
+            addKey("bot_pendingRematchPath");
+            addKey("bot_configPresets_v1");
+            addKey("bot_discordToastSeen_v1");
+            addKey("bot_silentMode");
+            addKey("bot_pzSilentMode");
+
+            _gmHydrateInFlight = true;
+            _gmDirtyKeys.clear();
+            let changed = false;
+            try {
+                const batchSize = 24;
+                for (let i = 0; i < keys.length; i += batchSize) {
+                    const slice = keys.slice(i, i + batchSize);
+                    await Promise.all(slice.map(async (k) => {
+                        try {
+                            const val = await GM.getValue(k);
+                            if (val !== undefined && val !== null && !_gmDirtyKeys.has(k)) {
+                                const prev = _gmAsyncCache.get(k);
+                                const isDiff = (typeof val === "object" && typeof prev === "object" && prev !== null)
+                                    ? (JSON.stringify(prev) !== JSON.stringify(val))
+                                    : (prev !== val);
+                                if (isDiff) {
+                                    _gmAsyncCache.set(k, val);
+                                    lsSet(k, val);
+                                    changed = true;
+                                }
+                            }
+                        } catch (_) {}
+                    }));
+                }
+                _gmHydrated = true;
+            } finally {
+                _gmHydrateInFlight = false;
+            }
+            if (changed) {
+                loadSettings();
+                if (typeof onDone === "function") {
+                    try { onDone(true); } catch (_) {}
+                }
+            }
+            return changed;
+        }
+
         Object.assign(exports, {
             lsGet,
             lsSet,
+            readGmOrLs,
             getSiteKey,
             SITE_UI_DEFAULTS,
             SITE_ONLY_KEYS,
@@ -2705,6 +2804,7 @@
             SITE_LAYOUT_FORMATS,
             SITE_LAYOUT_POSITIONS,
             gmSave,
+            hydrateSettingsFromGmAsync,
             saveSetting,
             saveModelSetting,
             loadModelSettings,

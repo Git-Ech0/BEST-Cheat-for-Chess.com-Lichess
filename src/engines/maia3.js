@@ -1,17 +1,52 @@
 const { state } = require("../core/state.js");
 const { revokeEngineBlobUrls } = require("./engine-core.js");
-const { readCache, writeCache, deleteCache, toExactArrayBuffer, registerLocalDlHandle, xhrBinary, updateProgressUI, gmFetchTextPromise } = require("./cache-download.js");
+const { ORT_WASM_BIN_KEY, readCache, writeCache, deleteCache, toExactArrayBuffer, registerLocalDlHandle, xhrBinary, updateProgressUI, gmFetchTextPromise } = require("./cache-download.js");
+
+function _saveSlimOrtBundle(db, slimBundle, rawWasmBuf, cacheKey = "maia3_js_bundle_v020_ort1220_r5") {
+    // Store the ~10.8MB ORT WASM binary separately (OPFS / chunked IDB) so iOS Safari never has to clone a giant ArrayBuffer nested inside a JS object.
+    const metaBundle = { ...slimBundle, hasOrtWasmSep: true, ortWasmBytes: rawWasmBuf.byteLength || 0 };
+    delete metaBundle.ortWasm;
+    delete metaBundle.ortMjs;
+    delete metaBundle.modules;
+    delete metaBundle._needsInitialSave;
+    writeCache(db, ORT_WASM_BIN_KEY, rawWasmBuf, (wasmRes) => {
+        if (!wasmRes?.ok) {
+            state._rtCacheSaveWarning = wasmRes?.quota
+                ? "Storage quota full — Maia-3 runtime not saved across refresh."
+                : `Runtime cache save failed (${wasmRes?.errorName || "IDB error"}) — running in RAM only.`;
+            return;
+        }
+        writeCache(db, cacheKey, metaBundle, (res) => {
+            if (res?.ok) {
+                state._rtCacheSaveWarning = "";
+                try { deleteCache(db, "ort_mjs_1220"); } catch (_) {}
+            } else {
+                state._rtCacheSaveWarning = res?.quota
+                    ? "Storage quota full — Maia-3 runtime not saved across refresh."
+                    : `Runtime cache save failed (${res?.errorName || "IDB error"}) — running in RAM only.`;
+            }
+        });
+    });
+}
 
 async function buildMaia3RuntimeBundle(db, isCancelled = () => false, opts = {}) {
     const cacheKey = "maia3_js_bundle_v020_ort1220_r5";
     const progScale = opts.progCb || ((pct, phase, detail) => updateProgressUI(pct, phase, detail));
     if (db) {
         const cached = await new Promise(res => readCache(db, cacheKey, (_, v) => res(v)));
-        const wasmLen = cached?.ortWasm ? (cached.ortWasm.byteLength || cached.ortWasm.length || 0) : 0;
-        const hasRaw = Boolean(cached?.modules && cached?.ortMjs && cached.ortMjs.length > 1000);
-        const hasCjs = Boolean(cached?.cjsModules && cached?.cjsOrtMjs && cached.cjsOrtMjs.length > 1000);
-        if (cached && cached.entryUrl && cached.ortEntryUrl && (hasRaw || hasCjs) && wasmLen > 100000) {
-            return cached;
+        if (cached && cached.entryUrl && cached.ortEntryUrl) {
+            const hasRaw = Boolean(cached?.modules && cached?.ortMjs && cached.ortMjs.length > 1000);
+            const hasCjs = Boolean(cached?.cjsModules && cached?.cjsOrtMjs && cached.cjsOrtMjs.length > 1000);
+            if (hasRaw || hasCjs) {
+                let wasmVal = cached.ortWasm || null;
+                if (!wasmVal && cached.hasOrtWasmSep) {
+                    wasmVal = await new Promise(res => readCache(db, ORT_WASM_BIN_KEY, (_, v) => res(v)));
+                }
+                const wasmLen = wasmVal ? (wasmVal.byteLength || wasmVal.length || 0) : 0;
+                if (wasmLen > 100000) {
+                    return { ...cached, ortWasm: wasmVal };
+                }
+            }
         }
     }
     const PKG_ROOT = "https://cdn.jsdelivr.net/npm/maia3-js@0.2.0/";
@@ -121,15 +156,7 @@ async function buildMaia3RuntimeBundle(db, isCancelled = () => false, opts = {})
     if (db && opts.deferSave) {
         bundle._needsInitialSave = true;
     } else if (db) {
-        writeCache(db, cacheKey, bundle, (res) => {
-            if (res?.ok) {
-                state._rtCacheSaveWarning = "";
-            } else {
-                state._rtCacheSaveWarning = res?.quota
-                    ? "Storage quota full — Maia-3 runtime not saved across refresh."
-                    : `Runtime cache save failed (${res?.errorName || "IDB error"}) — running in RAM only.`;
-            }
-        });
+        _saveSlimOrtBundle(db, bundle, wasmBuf.slice(0), cacheKey);
     }
     return bundle;
 }
@@ -548,20 +575,7 @@ function ensureOrtCjsBundle(bundle, db) {
         didTranspile = true;
     }
     if ((didTranspile || bundle._needsInitialSave) && db) {
-        const slimBundle = { ...bundle, ortWasm: rawWasm.slice().buffer };
-        delete slimBundle.ortMjs;
-        delete slimBundle.modules;
-        delete slimBundle._needsInitialSave;
-        writeCache(db, "maia3_js_bundle_v020_ort1220_r5", slimBundle, (res) => {
-            if (res?.ok) {
-                state._rtCacheSaveWarning = "";
-                try { deleteCache(db, "ort_mjs_1220"); } catch (_) {}
-            } else {
-                state._rtCacheSaveWarning = res?.quota
-                    ? "Storage quota full — Maia-3 runtime not saved across refresh."
-                    : `Runtime cache save failed (${res?.errorName || "IDB error"}) — running in RAM only.`;
-            }
-        });
+        _saveSlimOrtBundle(db, bundle, rawWasm.slice().buffer, "maia3_js_bundle_v020_ort1220_r5");
     }
     return bundle;
 }
@@ -728,20 +742,7 @@ throw new Error("Dynamic import unsupported: " + s);
         parts.push(`__modFactories[${JSON.stringify(modUrl)}] = async function(__req, __reqDef, __exp, __dyn) {\n"use strict";\n`, cjsCode, "\n};\n");
     }
     if ((didTranspile || bundle._needsInitialSave) && db) {
-        const slimBundle = { ...bundle, ortWasm: rawWasm.slice().buffer };
-        delete slimBundle.ortMjs;
-        delete slimBundle.modules;
-        delete slimBundle._needsInitialSave;
-        writeCache(db, "maia3_js_bundle_v020_ort1220_r5", slimBundle, (res) => {
-            if (res?.ok) {
-                state._rtCacheSaveWarning = "";
-                try { deleteCache(db, "ort_mjs_1220"); } catch (_) {}
-            } else {
-                state._rtCacheSaveWarning = res?.quota
-                    ? "Storage quota full — Maia-3 runtime not saved across refresh."
-                    : `Runtime cache save failed (${res?.errorName || "IDB error"}) — running in RAM only.`;
-            }
-        });
+        _saveSlimOrtBundle(db, bundle, rawWasm.slice().buffer, "maia3_js_bundle_v020_ort1220_r5");
     }
 
     parts.push(

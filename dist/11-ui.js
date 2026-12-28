@@ -5032,7 +5032,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { state, settings } = require("core/state.js");
         const { hexToRgb, rgbToHex, hslToRgb } = require("core/colors.js");
         const { isIosDevice, isPuzzlePage, isSupportedScriptPage, isHumanModeActive, getActiveGame, isFairyVariantContext, isBughouseContext, isWasmThreadsSupported, isWasmSimdSupported } = require("core/config.js");
-        const { lsGet, getSiteKey, SITE_UI_DEFAULTS, saveSetting } = require("core/storage.js");
+        const { lsGet, readGmOrLs, getSiteKey, SITE_UI_DEFAULTS, saveSetting } = require("core/storage.js");
         const { Visuals } = require("visuals/visual-manager.js");
         const { getEffectiveLocalModelId } = require("engines/engine-core.js");
         const { peekModelStorage, inspectModelStorage } = require("engines/cache-download.js");
@@ -5376,8 +5376,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             p.style.top = ""; p.style.bottom = ""; p.style.left = ""; p.style.right = "";
             const edgePx = vw <= 640 ? 8 : 12;
             if (settings.menuPosition === "custom") {
-                let savedX; try { savedX = GM_getValue(`bot_${site}_pX`); } catch(_) {} if (savedX === undefined || savedX === null) savedX = lsGet(`bot_${site}_pX`, "auto");
-                let savedY; try { savedY = GM_getValue(`bot_${site}_pY`); } catch(_) {} if (savedY === undefined || savedY === null) savedY = lsGet(`bot_${site}_pY`, "0");
+                const savedX = readGmOrLs(`bot_${site}_pX`, "auto");
+                const savedY = readGmOrLs(`bot_${site}_pY`, "0");
                 const numX = Number(savedX), numY = Number(savedY);
                 if (savedX === "auto" || !Number.isFinite(numX)) { p.style.right = margin; p.style.left = "auto"; }
                 else p.style.left = numX + "px";
@@ -5656,10 +5656,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const site = getSiteKey();
             const key = PANEL_LAYOUT_DEFAULTS[fmt] ? fmt : "double";
             const def = getSiteDefaults().panel[key] || PANEL_LAYOUT_DEFAULTS[key];
-            let w; try { w = GM_getValue(`bot_${site}_panelW_${key}`); } catch(_) {}
-            if (w === undefined || w === null || w === "") w = lsGet(`bot_${site}_panelW_${key}`, def.w);
-            let h; try { h = GM_getValue(`bot_${site}_panelH_${key}`); } catch(_) {}
-            if (h === undefined || h === null || h === "") h = lsGet(`bot_${site}_panelH_${key}`, def.h);
+            const rawW = readGmOrLs(`bot_${site}_panelW_${key}`, def.w);
+            const w = (rawW === "") ? def.w : rawW;
+            const rawH = readGmOrLs(`bot_${site}_panelH_${key}`, def.h);
+            const h = (rawH === "") ? def.h : rawH;
             const parsedW = parseStoredDimension(w);
             const parsedH = parseStoredDimension(h);
             return {
@@ -5673,8 +5673,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const site = getSiteKey();
             const def = getSiteDefaults().tally;
             const read = (k, d) => {
-                let v; try { v = GM_getValue(`bot_${site}_${k}`); } catch(_) {}
-                if (v === undefined || v === null || v === "") v = lsGet(`bot_${site}_${k}`, d);
+                const v = readGmOrLs(`bot_${site}_${k}`, d);
                 return (v === undefined || v === null || v === "") ? d : v;
             };
             return {
@@ -6140,7 +6139,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { RT } = require("core/runtime.js");
         const { state: defaultState, settings: defaultSettings } = require("core/state.js");
         const { isPuzzlePage: defaultIsPuzzlePage } = require("core/config.js");
-        const { lsGet, getSiteKey: defaultGetSiteKey, gmSave: defaultGmSave } = require("core/storage.js");
+        const { readGmOrLs, getSiteKey: defaultGetSiteKey, gmSave: defaultGmSave } = require("core/storage.js");
 
         function isSyntheticResizeEvent(ev) {
             return Boolean(!ev || ev._sfSim || ev.isTrusted === false || RT.syntheticActive);
@@ -6461,13 +6460,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         }
 
         function defaultReadStorage(key) {
-            let v;
-            try {
-                if (typeof GM_getValue === "function") v = GM_getValue(key);
-            } catch (_) {}
-            if (v === undefined || v === null || v === "") {
-                v = lsGet(key, null);
-            }
+            const v = readGmOrLs(key, null);
             return (v === undefined || v === null || v === "") ? null : v;
         }
 
@@ -7376,7 +7369,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { DefenseVisual } = require("visuals/tactical-overlays.js");
         const { PV, MultiBest } = require("visuals/pv-multibest.js");
         const { setEngineStatus } = require("engines/engine-core.js");
-        const { openCache, readCache, invalidateStorageCache, cancelActiveLocalDownloads } = require("engines/cache-download.js");
+        const { openCache, readCache, writeCache, invalidateStorageCache, cancelActiveLocalDownloads } = require("engines/cache-download.js");
         const { destroyGraderEngine, isLichessLobby } = require("engines/grader.js");
         const { loadLocalEngine, cancelLocalDownload, reinstallEngine, uninstallEngine } = require("engines/loader.js");
         const { cancelHoverMove } = require("automation/hover-premove.js");
@@ -7517,28 +7510,20 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                 : m.cacheKey));
                     openCache((_, db) => {
                         if (!db) return;
-                        try {
-                            invalidateStorageCache();
-                            const payload = (m.format === "asmjs" || isJsFile || isWorkerJs) ? new TextDecoder().decode(bytes) : buf;
-                            const tx = db.transaction("engines", "readwrite");
-                            const store = tx.objectStore("engines");
-                            store.put(payload, key);
-                            store.put({ exists: true, bytes: typeof payload === "string" ? payload.length : (payload.byteLength || payload.length || 0) }, "meta_v1_" + key);
-                            const onWriteFail = () => {
-                                setEngineStatus("error", "IndexedDB write failed (quota exceeded?). Use Shared Folder instead.");
-                                updateLocalSettingsUI();
-                            };
-                            tx.oncomplete = () => {
+                        invalidateStorageCache();
+                        const payload = (m.format === "asmjs" || isJsFile || isWorkerJs) ? new TextDecoder().decode(bytes) : buf;
+                        writeCache(db, key, payload, (res) => {
+                            if (res?.ok) {
                                 state._cacheSaveWarning = "";
                                 updateLocalSettingsUI({ forceInspect: true });
                                 loadLocalEngine(true);
-                            };
-                            tx.onerror = onWriteFail;
-                            tx.onabort = onWriteFail;
-                        } catch (err) {
-                            setEngineStatus("error", err?.message || "IndexedDB write failed");
-                            updateLocalSettingsUI();
-                        }
+                            } else {
+                                setEngineStatus("error", res?.quota
+                                    ? "Storage quota full — use Shared Folder instead."
+                                    : (`Storage write failed (${res?.errorName || res?.error || "IDB error"}). Use Shared Folder instead.`));
+                                updateLocalSettingsUI();
+                            }
+                        });
                     });
                 };
             }
@@ -9573,7 +9558,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { state, settings } = require("core/state.js");
         const { hexToRgb, rgbToHsl } = require("core/colors.js");
         const { getScriptVersion, getActiveDepth, isSimMouseOn, isSilentOn, isEvalBarOn, isPvArrowsOn, isPuzzlePage, isSupportedScriptPage, getActiveGame, isFairyVariantContext } = require("core/config.js");
-        const { lsGet, getSiteKey, gmSave, saveSetting, CONFIG_SECTIONS, getAllConfigSectionIds, filterConfigBySections, getAvailableSectionsForConfig, exportConfigPayload, parseImportedConfig, diffImportedConfig, applyImportedConfig } = require("core/storage.js");
+        const { readGmOrLs, getSiteKey, gmSave, saveSetting, CONFIG_SECTIONS, getAllConfigSectionIds, filterConfigBySections, getAvailableSectionsForConfig, exportConfigPayload, parseImportedConfig, diffImportedConfig, applyImportedConfig } = require("core/storage.js");
         const { isOverlayHidden, applyStreamerMode, applyCosmetics } = require("features/cosmetics-streamer.js");
         const { PieceMods, BoardMods, MouseMods } = require("features/studio-mods.js");
         const { MoveAudio } = require("features/move-audio.js");
@@ -10422,9 +10407,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             };
 
             const readSavedPresets = () => {
-                let raw;
-                try { if (typeof GM_getValue === "function") raw = GM_getValue(PRESETS_KEY); } catch (_) {}
-                if (raw === undefined || raw === null) raw = lsGet(PRESETS_KEY, []);
+                const raw = readGmOrLs(PRESETS_KEY, []);
                 return Array.isArray(raw) ? raw.filter(p => p && typeof p.name === "string" && p.payload) : [];
             };
             const writeSavedPresets = (list) => {
@@ -10442,6 +10425,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (btnCfgPresetLoad) btnCfgPresetLoad.disabled = !hasSel;
                 if (btnCfgPresetDel) btnCfgPresetDel.disabled = !hasSel;
             };
+            state._syncConfigPresets = () => syncPresetDropdown();
             syncPresetDropdown();
             if (selCfgPreset) {
                 selCfgPreset.onchange = () => {
@@ -12239,7 +12223,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     // --- module: ui/workspace-layout.js ---
     __BC.define("ui/workspace-layout.js", function (module, exports, require) {
         const { state, settings } = require("core/state.js");
-        const { getSiteKey, lsGet, gmSave, saveSetting } = require("core/storage.js");
+        const { getSiteKey, readGmOrLs, gmSave, saveSetting } = require("core/storage.js");
         const { OpeningRepertoire } = require("chess/openings-repertoire.js");
         const { triggerTransientAnim, hideModalOvImmediate, applyMenuPosition, updateLocalSettingsUI } = require("ui/theme.js");
 
@@ -12333,10 +12317,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
             const restoreSidebarWidth = () => {
                 const sKey = getSiteKey();
-                let saved;
-                try { saved = GM_getValue(`bot_${sKey}_wsSidebarW`); } catch (_) {}
-                if (saved === undefined || saved === null || saved === "") saved = lsGet(`bot_${sKey}_wsSidebarW`, WS_DEFAULT_SIDEBAR_W);
-                applySidebarWidth(saved, false);
+                const saved = readGmOrLs(`bot_${sKey}_wsSidebarW`, WS_DEFAULT_SIDEBAR_W);
+                applySidebarWidth(saved === "" ? WS_DEFAULT_SIDEBAR_W : saved, false);
             };
 
             const mountIntoWorkspace = () => {
@@ -12565,7 +12547,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { RT } = require("core/runtime.js");
         const { state, settings } = require("core/state.js");
         const { isMobileOrLowRam, isPuzzlePage, isLichessTrainingNoEnginePage, isSupportedScriptPage, isSimMouseOn } = require("core/config.js");
-        const { lsGet, getSiteKey, gmSave } = require("core/storage.js");
+        const { readGmOrLs, getSiteKey, gmSave } = require("core/storage.js");
         const { applyStreamerMode, applyCosmetics } = require("features/cosmetics-streamer.js");
         const { PieceMods, BoardMods } = require("features/studio-mods.js");
         const { OpeningBook } = require("chess/openings-book.js");
@@ -12619,7 +12601,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const savedH = initSize.h;
             const siteKey = getSiteKey();
             const reportGeom = getReportStoredGeometry();
-            let isMini; try { isMini = GM_getValue(`bot_${siteKey}_isMini`); } catch(_) {} if (isMini === undefined || isMini === null) isMini = lsGet(`bot_${siteKey}_isMini`, false);
+            const isMini = readGmOrLs(`bot_${siteKey}_isMini`, false);
 
 
             const html = buildPanelHtml({
@@ -12656,9 +12638,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             }
 
             const discordToastKey = "bot_discordToastSeen_v1";
-            let discordToastSeen;
-            try { discordToastSeen = GM_getValue(discordToastKey); } catch(_) {}
-            if (discordToastSeen === undefined || discordToastSeen === null) discordToastSeen = lsGet(discordToastKey, false);
+            const discordToastSeen = readGmOrLs(discordToastKey, false);
             if (!discordToastSeen && state.ui.discordToast && state.uiVisible) {
                 gmSave(discordToastKey, true);
                 state.ui.discordToast.style.display = "flex";

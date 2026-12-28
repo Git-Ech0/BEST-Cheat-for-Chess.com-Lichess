@@ -7,7 +7,7 @@ const { GradeVisual } = require("../visuals/grade-promo-visuals.js");
 const { DefenseVisual } = require("../visuals/tactical-overlays.js");
 const { PV, MultiBest } = require("../visuals/pv-multibest.js");
 const { setEngineStatus } = require("../engines/engine-core.js");
-const { openCache, readCache, invalidateStorageCache, cancelActiveLocalDownloads } = require("../engines/cache-download.js");
+const { openCache, readCache, writeCache, invalidateStorageCache, cancelActiveLocalDownloads } = require("../engines/cache-download.js");
 const { destroyGraderEngine, isLichessLobby } = require("../engines/grader.js");
 const { loadLocalEngine, cancelLocalDownload, reinstallEngine, uninstallEngine } = require("../engines/loader.js");
 const { cancelHoverMove } = require("../automation/hover-premove.js");
@@ -148,28 +148,20 @@ function bindLocalModal(shadow) {
                         : m.cacheKey));
             openCache((_, db) => {
                 if (!db) return;
-                try {
-                    invalidateStorageCache();
-                    const payload = (m.format === "asmjs" || isJsFile || isWorkerJs) ? new TextDecoder().decode(bytes) : buf;
-                    const tx = db.transaction("engines", "readwrite");
-                    const store = tx.objectStore("engines");
-                    store.put(payload, key);
-                    store.put({ exists: true, bytes: typeof payload === "string" ? payload.length : (payload.byteLength || payload.length || 0) }, "meta_v1_" + key);
-                    const onWriteFail = () => {
-                        setEngineStatus("error", "IndexedDB write failed (quota exceeded?). Use Shared Folder instead.");
-                        updateLocalSettingsUI();
-                    };
-                    tx.oncomplete = () => {
+                invalidateStorageCache();
+                const payload = (m.format === "asmjs" || isJsFile || isWorkerJs) ? new TextDecoder().decode(bytes) : buf;
+                writeCache(db, key, payload, (res) => {
+                    if (res?.ok) {
                         state._cacheSaveWarning = "";
                         updateLocalSettingsUI({ forceInspect: true });
                         loadLocalEngine(true);
-                    };
-                    tx.onerror = onWriteFail;
-                    tx.onabort = onWriteFail;
-                } catch (err) {
-                    setEngineStatus("error", err?.message || "IndexedDB write failed");
-                    updateLocalSettingsUI();
-                }
+                    } else {
+                        setEngineStatus("error", res?.quota
+                            ? "Storage quota full — use Shared Folder instead."
+                            : (`Storage write failed (${res?.errorName || res?.error || "IDB error"}). Use Shared Folder instead.`));
+                        updateLocalSettingsUI();
+                    }
+                });
             });
         };
     }

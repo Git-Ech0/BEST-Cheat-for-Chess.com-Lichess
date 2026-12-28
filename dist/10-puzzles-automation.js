@@ -4330,7 +4330,7 @@
         const { state, DEFAULT_SETTINGS, settings } = require("core/state.js");
         const { hexToRgb, rgbToHsl } = require("core/colors.js");
         const { CONFIG, isPuzzlePage, isMultiplayerMode, isSupportedScriptPage, unwrapBoardEl, getActiveGame } = require("core/config.js");
-        const { lsGet, getSiteKey, SITE_ONLY_KEYS, gmSave, saveSetting, saveModelSetting, MODEL_ONLY_KEYS } = require("core/storage.js");
+        const { readGmOrLs, getSiteKey, SITE_ONLY_KEYS, gmSave, saveSetting, saveModelSetting, MODEL_ONLY_KEYS } = require("core/storage.js");
         const { getCgDomMoves, isCgGameOver } = require("chess/chessground-adapter.js");
         const { applyStreamerMode, applyCosmetics } = require("features/cosmetics-streamer.js");
         const { PieceMods, BoardMods, MouseMods } = require("features/studio-mods.js");
@@ -4698,9 +4698,7 @@
             const isLiveHost = location.hostname.includes("lichess.org");
 
             if (isLiveHost && !isPz) {
-                let pendingRmPath = "";
-                try { pendingRmPath = GM_getValue("bot_pendingRematchPath") || ""; } catch(_) {}
-                if (!pendingRmPath) pendingRmPath = lsGet("bot_pendingRematchPath", "");
+                const pendingRmPath = String(readGmOrLs("bot_pendingRematchPath", "") || "");
                 if (pendingRmPath && location.pathname !== pendingRmPath) {
                     if (location.pathname === "/") {
                         gmSave("bot_pendingRematchPath", "");
@@ -5346,9 +5344,7 @@
             triggerStartupAnimation();
 
             const discordToastKey = "bot_discordToastSeen_v1";
-            let discordToastSeen;
-            try { discordToastSeen = GM_getValue(discordToastKey); } catch(_) {}
-            if (discordToastSeen === undefined || discordToastSeen === null) discordToastSeen = lsGet(discordToastKey, false);
+            const discordToastSeen = readGmOrLs(discordToastKey, false);
             if (!discordToastSeen && state.ui.discordToast && state.uiVisible) {
                 gmSave(discordToastKey, true);
                 state.ui.discordToast.style.display = "flex";

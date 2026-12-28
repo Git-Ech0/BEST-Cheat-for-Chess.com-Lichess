@@ -2,7 +2,7 @@ const { LOCAL_ENGINES, getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
 const { hexToRgb, rgbToHex, hslToRgb } = require("../core/colors.js");
 const { isIosDevice, isPuzzlePage, isSupportedScriptPage, isHumanModeActive, getActiveGame, isFairyVariantContext, isBughouseContext, isWasmThreadsSupported, isWasmSimdSupported } = require("../core/config.js");
-const { lsGet, getSiteKey, SITE_UI_DEFAULTS, saveSetting } = require("../core/storage.js");
+const { lsGet, readGmOrLs, getSiteKey, SITE_UI_DEFAULTS, saveSetting } = require("../core/storage.js");
 const { Visuals } = require("../visuals/visual-manager.js");
 const { getEffectiveLocalModelId } = require("../engines/engine-core.js");
 const { peekModelStorage, inspectModelStorage } = require("../engines/cache-download.js");
@@ -346,8 +346,8 @@ function applyMenuPosition() {
     p.style.top = ""; p.style.bottom = ""; p.style.left = ""; p.style.right = "";
     const edgePx = vw <= 640 ? 8 : 12;
     if (settings.menuPosition === "custom") {
-        let savedX; try { savedX = GM_getValue(`bot_${site}_pX`); } catch(_) {} if (savedX === undefined || savedX === null) savedX = lsGet(`bot_${site}_pX`, "auto");
-        let savedY; try { savedY = GM_getValue(`bot_${site}_pY`); } catch(_) {} if (savedY === undefined || savedY === null) savedY = lsGet(`bot_${site}_pY`, "0");
+        const savedX = readGmOrLs(`bot_${site}_pX`, "auto");
+        const savedY = readGmOrLs(`bot_${site}_pY`, "0");
         const numX = Number(savedX), numY = Number(savedY);
         if (savedX === "auto" || !Number.isFinite(numX)) { p.style.right = margin; p.style.left = "auto"; }
         else p.style.left = numX + "px";
@@ -626,10 +626,10 @@ function getLayoutStoredSize(fmt) {
     const site = getSiteKey();
     const key = PANEL_LAYOUT_DEFAULTS[fmt] ? fmt : "double";
     const def = getSiteDefaults().panel[key] || PANEL_LAYOUT_DEFAULTS[key];
-    let w; try { w = GM_getValue(`bot_${site}_panelW_${key}`); } catch(_) {}
-    if (w === undefined || w === null || w === "") w = lsGet(`bot_${site}_panelW_${key}`, def.w);
-    let h; try { h = GM_getValue(`bot_${site}_panelH_${key}`); } catch(_) {}
-    if (h === undefined || h === null || h === "") h = lsGet(`bot_${site}_panelH_${key}`, def.h);
+    const rawW = readGmOrLs(`bot_${site}_panelW_${key}`, def.w);
+    const w = (rawW === "") ? def.w : rawW;
+    const rawH = readGmOrLs(`bot_${site}_panelH_${key}`, def.h);
+    const h = (rawH === "") ? def.h : rawH;
     const parsedW = parseStoredDimension(w);
     const parsedH = parseStoredDimension(h);
     return {
@@ -643,8 +643,7 @@ function getReportStoredGeometry() {
     const site = getSiteKey();
     const def = getSiteDefaults().tally;
     const read = (k, d) => {
-        let v; try { v = GM_getValue(`bot_${site}_${k}`); } catch(_) {}
-        if (v === undefined || v === null || v === "") v = lsGet(`bot_${site}_${k}`, d);
+        const v = readGmOrLs(`bot_${site}_${k}`, d);
         return (v === undefined || v === null || v === "") ? d : v;
     };
     return {

@@ -613,7 +613,7 @@ function reinstallEngine() {
                                 deleteCache(db, m.cacheKey + "_wasm", () =>
                                     deleteCache(db, m.cacheKey + "_onnx", () => {
                                         const finishReinstall = () => deleteCache(db, m.cacheKey, () => loadLocalEngine(force));
-                                        if (m.format === "onnx") deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishReinstall);
+                                        if (m.format === "onnx") deleteCache(db, "ort_wasm_1220_bin", () => deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishReinstall));
                                         else finishReinstall();
                                     })
                                 )
@@ -647,7 +647,7 @@ function uninstallEngine() {
                         deleteCache(db, m.cacheKey + "_onnx", () =>
                             deleteCache(db, m.cacheKey, () => {
                             if (m.format === "onnx") {
-                                    deleteCache(db, "ort_mjs_1220", () => deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishUninstall));
+                                    deleteCache(db, "ort_wasm_1220_bin", () => deleteCache(db, "ort_mjs_1220", () => deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishUninstall)));
                                 } else finishUninstall();
                             })
                         )

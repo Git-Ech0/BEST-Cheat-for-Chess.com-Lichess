@@ -2,7 +2,7 @@ const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
 const { hexToRgb, rgbToHsl } = require("../core/colors.js");
 const { getScriptVersion, getActiveDepth, isSimMouseOn, isSilentOn, isEvalBarOn, isPvArrowsOn, isPuzzlePage, isSupportedScriptPage, getActiveGame, isFairyVariantContext } = require("../core/config.js");
-const { lsGet, getSiteKey, gmSave, saveSetting, CONFIG_SECTIONS, getAllConfigSectionIds, filterConfigBySections, getAvailableSectionsForConfig, exportConfigPayload, parseImportedConfig, diffImportedConfig, applyImportedConfig } = require("../core/storage.js");
+const { readGmOrLs, getSiteKey, gmSave, saveSetting, CONFIG_SECTIONS, getAllConfigSectionIds, filterConfigBySections, getAvailableSectionsForConfig, exportConfigPayload, parseImportedConfig, diffImportedConfig, applyImportedConfig } = require("../core/storage.js");
 const { isOverlayHidden, applyStreamerMode, applyCosmetics } = require("../features/cosmetics-streamer.js");
 const { PieceMods, BoardMods, MouseMods } = require("../features/studio-mods.js");
 const { MoveAudio } = require("../features/move-audio.js");
@@ -851,9 +851,7 @@ function bindVisualsModal(shadow) {
     };
 
     const readSavedPresets = () => {
-        let raw;
-        try { if (typeof GM_getValue === "function") raw = GM_getValue(PRESETS_KEY); } catch (_) {}
-        if (raw === undefined || raw === null) raw = lsGet(PRESETS_KEY, []);
+        const raw = readGmOrLs(PRESETS_KEY, []);
         return Array.isArray(raw) ? raw.filter(p => p && typeof p.name === "string" && p.payload) : [];
     };
     const writeSavedPresets = (list) => {
@@ -871,6 +869,7 @@ function bindVisualsModal(shadow) {
         if (btnCfgPresetLoad) btnCfgPresetLoad.disabled = !hasSel;
         if (btnCfgPresetDel) btnCfgPresetDel.disabled = !hasSel;
     };
+    state._syncConfigPresets = () => syncPresetDropdown();
     syncPresetDropdown();
     if (selCfgPreset) {
         selCfgPreset.onchange = () => {

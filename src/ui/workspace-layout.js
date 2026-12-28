@@ -1,5 +1,5 @@
 const { state, settings } = require("../core/state.js");
-const { getSiteKey, lsGet, gmSave, saveSetting } = require("../core/storage.js");
+const { getSiteKey, readGmOrLs, gmSave, saveSetting } = require("../core/storage.js");
 const { OpeningRepertoire } = require("../chess/openings-repertoire.js");
 const { triggerTransientAnim, hideModalOvImmediate, applyMenuPosition, updateLocalSettingsUI } = require("./theme.js");
 
@@ -93,10 +93,8 @@ function initWorkspaceLayout(shadow) {
 
     const restoreSidebarWidth = () => {
         const sKey = getSiteKey();
-        let saved;
-        try { saved = GM_getValue(`bot_${sKey}_wsSidebarW`); } catch (_) {}
-        if (saved === undefined || saved === null || saved === "") saved = lsGet(`bot_${sKey}_wsSidebarW`, WS_DEFAULT_SIDEBAR_W);
-        applySidebarWidth(saved, false);
+        const saved = readGmOrLs(`bot_${sKey}_wsSidebarW`, WS_DEFAULT_SIDEBAR_W);
+        applySidebarWidth(saved === "" ? WS_DEFAULT_SIDEBAR_W : saved, false);
     };
 
     const mountIntoWorkspace = () => {

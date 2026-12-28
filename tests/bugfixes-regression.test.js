@@ -3058,6 +3058,92 @@ test("iOS Safari Maia-3 persistence: writeCache reports quota errors, retries st
   // Verify inspectEntryMeta never deletes metadata when hasCacheKey errors
   const cacheSrc = fs.readFileSync(path.join(REPO_ROOT, "src/engines/cache-download.js"), "utf8");
   assert.match(cacheSrc, /else if \(errored\)/);
+  assert.match(cacheSrc, /_opfsWriteBinary/);
+  assert.match(cacheSrc, /_writeChunkedIdb/);
+  assert.match(maia3Src, /ORT_WASM_BIN_KEY/);
+  assert.match(maia3Src, /hasOrtWasmSep/);
+});
+
+test("iOS Safari async GM.getValue hydration and chunked IDB fallback persist settings and large engines cleanly", async () => {
+  const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/play/online" });
+  const { settings } = sb.reg.require("core/state.js");
+  const { loadSettings, hydrateSettingsFromGmAsync, saveSetting } = sb.reg.require("core/storage.js");
+  const { writeCache, readCache, deleteCache } = sb.reg.require("engines/cache-download.js");
+  const { GameHistory } = sb.reg.require("features/game-history.js");
+
+  // 1) Async-only GM.getValue restores settings even when sync GM_getValue and localStorage are absent/empty,
+  //    without loadSettings() overwriting persisted GM values before hydration finishes.
+  const asyncStore = new Map([
+    ["bot_depth", 13],
+    ["bot_highlightColor", "#ff5500"],
+    ["bot_autoQueuePlayedCount", 4]
+  ]);
+  delete sb.ctx.GM_getValue;
+  delete sb.ctx.GM_setValue;
+  sb.ctx.GM = {
+    getValue: async (k) => asyncStore.get(k),
+    setValue: async (k, v) => { asyncStore.set(k, v); }
+  };
+  loadSettings();
+  assert.equal(asyncStore.get("bot_autoQueuePlayedCount"), 4, "loadSettings must not wipe persisted GM.getValue before async hydration");
+
+  let hydrated = false;
+  const hydrateP = hydrateSettingsFromGmAsync(() => { hydrated = true; }, { force: true });
+  saveSetting("highlightColor", "#00aa88");
+  const changed = await hydrateP;
+  assert.equal(changed, true);
+  assert.equal(hydrated, true);
+  assert.equal(settings.depth, 13);
+  assert.equal(settings.highlightColor, "#00aa88", "In-flight async hydration must not clobber concurrent user writes");
+
+  // GameHistory exposes resetDb() for iOS BFCache pageshow recovery
+  assert.equal(typeof GameHistory.resetDb, "function");
+
+  // 2) Chunked IDB round-trip (>4MB payload) works when OPFS is unavailable
+  const kv = new Map();
+  const fakeDb = {
+    transaction(_store, _mode) {
+      const tx = {
+        error: null, oncomplete: null, onerror: null, onabort: null,
+        objectStore() {
+          return {
+            put(v, k) {
+              kv.set(k, v);
+              const req = { error: null, onerror: null };
+              queueMicrotask(() => { if (tx.oncomplete) tx.oncomplete(); });
+              return req;
+            },
+            get(k) {
+              const req = { result: kv.get(k), error: null, onsuccess: null, onerror: null };
+              queueMicrotask(() => { if (req.onsuccess) req.onsuccess({ target: req }); });
+              return req;
+            },
+            delete(k) {
+              kv.delete(k);
+              const req = { error: null, onerror: null };
+              queueMicrotask(() => { if (tx.oncomplete) tx.oncomplete(); });
+              return req;
+            }
+          };
+        }
+      };
+      return tx;
+    }
+  };
+  const big = new Uint8Array(5 * 1024 * 1024 + 17);
+  for (let i = 0; i < big.length; i += 4096) big[i] = (i >> 12) & 0xff;
+  big[big.length - 1] = 0xab;
+  const wr = await new Promise((res) => writeCache(fakeDb, "maia3_5m_onnx", big, res));
+  assert.equal(wr.ok, true);
+  assert.equal(wr.backend, "idb_chunked");
+  assert.equal(kv.get("maia3_5m_onnx").__sfChunked, true);
+  const rd = await new Promise((res) => readCache(fakeDb, "maia3_5m_onnx", (_, v) => res(v)));
+  assert.equal(rd instanceof ArrayBuffer, true);
+  assert.equal(rd.byteLength, big.byteLength);
+  assert.equal(new Uint8Array(rd)[big.length - 1], 0xab);
+  await new Promise((res) => deleteCache(fakeDb, "maia3_5m_onnx", res));
+  assert.equal(kv.has("maia3_5m_onnx"), false);
+  assert.equal(kv.has("idb_c_maia3_5m_onnx_0"), false);
 });
 
 test("Fairy variant pages restrict models to Fairy-Stockfish (ST only when non-isolated), hide non-applicable settings, and regular games hide Fairy models", () => {

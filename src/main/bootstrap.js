@@ -1,8 +1,8 @@
 const { RT } = require("../core/runtime");
 const { CONFIG } = require("../core/config");
 const { state, settings } = require("../core/state");
-const { loadSettings } = require("../core/storage");
-const { applyStreamerMode, initAdRemover } = require("../features/cosmetics-streamer");
+const { loadSettings, hydrateSettingsFromGmAsync, readGmOrLs, getSiteKey } = require("../core/storage");
+const { applyStreamerMode, applyCosmetics, initAdRemover } = require("../features/cosmetics-streamer");
 const { installChessComPuzzleHooks } = require("../puzzles/solution-reader");
 const { toggleAutoQueue } = require("../automation/auto-queue");
 const { GameHistory } = require("../features/game-history");
@@ -40,6 +40,7 @@ function boot() {
         if (ev?.persisted) {
             // iOS Safari BFCache restores leave suspended IndexedDB handles dead without firing onclose.
             resetCachedDb();
+            GameHistory.resetDb();
             state._playMoveInFlight = 0;
             state._hoverDropScheduled = false;
             state._hoverDropScheduledAt = 0;
@@ -48,6 +49,35 @@ function boot() {
     });
 
     loadSettings();
+    hydrateSettingsFromGmAsync(() => {
+        try {
+            applyStreamerMode();
+            applyCosmetics();
+            if (state.shadow && state.ui?.panel) {
+                const { applyTheme, applyMenuPosition, applyTallyPositionAndSize } = require("../ui/theme");
+                const { applyLanguage } = require("../i18n/index");
+                const { syncAllUI, updateUI } = require("../ui/update-ui");
+                const { PieceMods, BoardMods } = require("../features/studio-mods");
+                const isMiniNow = Boolean(readGmOrLs(`bot_${getSiteKey()}_isMini`, false));
+                state.ui.panel.classList.toggle("minified", isMiniNow);
+                if (typeof state._applyUiDesign === "function" && state.ui.panel.dataset?.design !== settings.uiDesign) {
+                    state._applyUiDesign(settings.uiDesign || "old");
+                }
+                applyTheme();
+                applyLanguage();
+                applyMenuPosition();
+                applyTallyPositionAndSize();
+                PieceMods.sync();
+                BoardMods.sync();
+                if (typeof state._syncConfigPresets === "function") state._syncConfigPresets();
+                toggleAutoQueue();
+                syncAllUI();
+                updateUI();
+            } else {
+                toggleAutoQueue();
+            }
+        } catch (_) {}
+    });
     initAdRemover();
     applyStreamerMode();
     if (document.body) toggleAutoQueue();

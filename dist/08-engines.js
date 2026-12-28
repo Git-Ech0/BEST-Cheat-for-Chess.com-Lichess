@@ -644,6 +644,9 @@
         function toExactArrayBuffer(data) {
             if (!data) return null;
             if (data instanceof ArrayBuffer) return data;
+            if (Object.prototype.toString.call(data) === "[object ArrayBuffer]") {
+                try { return new Uint8Array(data).slice().buffer; } catch (_) {}
+            }
             if (ArrayBuffer.isView(data)) {
                 return (data.byteOffset === 0 && data.byteLength === data.buffer.byteLength)
                     ? data.buffer
@@ -676,13 +679,185 @@
             return typeof key === "string" && key.length > 0 && !key.startsWith(CACHE_META_PREFIX) && !key.startsWith("dl_p_");
         }
 
+        const ORT_WASM_BIN_KEY = "ort_wasm_1220_bin";
+        const OPFS_DIR_NAME = "sfEngineCache";
+
+        function _safeOpfsName(key) {
+            return String(key || "").replace(/[^a-zA-Z0-9._-]/g, "_");
+        }
+        async function _getOpfsDir() {
+            try {
+                if (typeof navigator === "undefined" || !navigator.storage || typeof navigator.storage.getDirectory !== "function") return null;
+                const root = await navigator.storage.getDirectory();
+                if (!root || typeof root.getDirectoryHandle !== "function") return null;
+                return await root.getDirectoryHandle(OPFS_DIR_NAME, { create: true });
+            } catch (_) {
+                return null;
+            }
+        }
+        async function _opfsWriteBinary(key, ab) {
+            const dir = await _getOpfsDir();
+            if (!dir) return { ok: false, error: "OPFS unavailable", errorName: "NotSupportedError", quota: false };
+            try {
+                const fh = await dir.getFileHandle(_safeOpfsName(key), { create: true });
+                if (typeof fh.createWritable !== "function") return { ok: false, error: "OPFS writable unavailable", errorName: "NotSupportedError", quota: false };
+                const wr = await fh.createWritable();
+                await wr.write(ab);
+                await wr.close();
+                return { ok: true, error: "", errorName: "", quota: false };
+            } catch (err) {
+                return { ok: false, error: err?.message || String(err || "OPFS write failed"), errorName: err?.name || "Error", quota: isQuotaIdbError(err) };
+            }
+        }
+        async function _opfsReadBinary(key) {
+            const dir = await _getOpfsDir();
+            if (!dir) return null;
+            try {
+                const fh = await dir.getFileHandle(_safeOpfsName(key), { create: false });
+                const file = await fh.getFile();
+                if (!file || !file.size) return null;
+                return await file.arrayBuffer();
+            } catch (_) {
+                return null;
+            }
+        }
+        async function _opfsHasFile(key) {
+            const dir = await _getOpfsDir();
+            if (!dir) return 0;
+            try {
+                const fh = await dir.getFileHandle(_safeOpfsName(key), { create: false });
+                const file = await fh.getFile();
+                return file?.size || 0;
+            } catch (_) {
+                return 0;
+            }
+        }
+        async function _opfsDeleteFile(key) {
+            const dir = await _getOpfsDir();
+            if (!dir) return;
+            try { await dir.removeEntry(_safeOpfsName(key)); } catch (_) {}
+        }
+
+        function _idbPutSingle(db, key, val, _retried = false) {
+            return new Promise((resolve) => {
+                let settled = false;
+                const done = (r) => { if (!settled) { settled = true; resolve(r); } };
+                const fail = (err) => {
+                    if (!_retried && isStaleIdbError(err)) {
+                        openCache((_, freshDb) => {
+                            if (freshDb) _idbPutSingle(freshDb, key, val, true).then(done);
+                            else done({ ok: false, error: err?.message || String(err || "IDB reopen failed"), errorName: err?.name || "UnknownError", quota: false, db });
+                        }, { forceReopen: true });
+                        return;
+                    }
+                    done({ ok: false, error: err?.message || String(err || "IDB write error"), errorName: err?.name || "Error", quota: isQuotaIdbError(err), db });
+                };
+                try {
+                    const tx = db.transaction("engines", "readwrite");
+                    let lastErr = null;
+                    tx.oncomplete = () => done({ ok: true, error: "", errorName: "", quota: false, db });
+                    tx.onerror = () => { lastErr = tx.error || lastErr; fail(lastErr); };
+                    tx.onabort = () => { lastErr = tx.error || lastErr; fail(lastErr); };
+                    const req = tx.objectStore("engines").put(val, key);
+                    if (req) req.onerror = () => { lastErr = req.error || lastErr; };
+                } catch (e) {
+                    fail(e);
+                }
+            });
+        }
+        function _idbCleanupOrphanChunks(db, key, prevCount, keepCount = 0) {
+            if (!db || !prevCount || prevCount <= keepCount) return Promise.resolve();
+            return new Promise((resolve) => {
+                let done = false;
+                const fin = () => { if (!done) { done = true; resolve(); } };
+                try {
+                    const tx = db.transaction("engines", "readwrite");
+                    const store = tx.objectStore("engines");
+                    for (let i = keepCount; i < prevCount; i++) store.delete(`idb_c_${key}_${i}`);
+                    tx.oncomplete = fin;
+                    tx.onerror = fin;
+                    tx.onabort = fin;
+                } catch (_) { fin(); }
+            });
+        }
+        function _idbGetSingle(db, key, _retried = false) {
+            return new Promise((resolve) => {
+                const retry = (err) => {
+                    if (!_retried && isStaleIdbError(err)) {
+                        openCache((_, freshDb) => {
+                            if (freshDb) _idbGetSingle(freshDb, key, true).then(resolve);
+                            else resolve(null);
+                        }, { forceReopen: true });
+                        return;
+                    }
+                    resolve(null);
+                };
+                try {
+                    const req = db.transaction("engines", "readonly").objectStore("engines").get(key);
+                    req.onsuccess = (e) => resolve(e.target.result ?? null);
+                    req.onerror = () => retry(req.error);
+                } catch (e) { retry(e); }
+            });
+        }
+        function _idbDeleteChunks(db, key, count) {
+            if (!db || !count) return Promise.resolve();
+            return new Promise((resolve) => {
+                let done = false;
+                const fin = () => { if (!done) { done = true; resolve(); } };
+                try {
+                    const tx = db.transaction("engines", "readwrite");
+                    const store = tx.objectStore("engines");
+                    for (let i = 0; i < count; i++) store.delete(`idb_c_${key}_${i}`);
+                    tx.oncomplete = fin;
+                    tx.onerror = fin;
+                    tx.onabort = fin;
+                } catch (_) { fin(); }
+            });
+        }
+        async function _writeChunkedIdb(db, key, ab) {
+            let curDb = db;
+            const prevRec = await _idbGetSingle(curDb, key);
+            const prevCount = (prevRec && typeof prevRec === "object" && prevRec.__sfChunked && prevRec.count > 0) ? prevRec.count : 0;
+            const view = new Uint8Array(ab);
+            const chunkSize = isIosDevice() ? (2 * 1024 * 1024) : (4 * 1024 * 1024);
+            const count = Math.ceil(view.byteLength / chunkSize);
+            for (let i = 0; i < count; i++) {
+                const start = i * chunkSize;
+                const end = Math.min(view.byteLength, start + chunkSize);
+                const sliceBuf = view.slice(start, end).buffer;
+                const res = await _idbPutSingle(curDb, `idb_c_${key}_${i}`, sliceBuf);
+                if (res.db) curDb = res.db;
+                if (!res.ok) {
+                    await _idbDeleteChunks(curDb, key, i);
+                    return res;
+                }
+            }
+            const ptr = { __sfChunked: true, count, totalBytes: view.byteLength };
+            const metaOk = await _idbPutSingle(curDb, key, ptr);
+            if (metaOk.db) curDb = metaOk.db;
+            if (!metaOk.ok) {
+                await _idbDeleteChunks(curDb, key, count);
+                return metaOk;
+            }
+            if (prevCount > count) {
+                await _idbCleanupOrphanChunks(curDb, key, prevCount, count);
+            }
+            if (isMetaTrackedKey(key)) {
+                await _idbPutSingle(curDb, CACHE_META_PREFIX + key, { exists: true, bytes: view.byteLength, chunked: true });
+            }
+            return { ok: true, error: "", errorName: "", quota: false };
+        }
+
         function buildCacheMeta(key, data) {
             if (key === MAIA3_RUNTIME_KEY) {
-                const wasmBytes = computePayloadByteLength(data?.ortWasm);
+                const wasmBytes = data?.hasOrtWasmSep ? (Number(data.ortWasmBytes) || 0) : computePayloadByteLength(data?.ortWasm);
                 const hasRaw = Boolean(data?.modules && data?.ortMjs && data.ortMjs.length > 1000);
                 const hasCjs = Boolean(data?.cjsModules && data?.cjsOrtMjs && data.cjsOrtMjs.length > 1000);
                 const hasBundle = Boolean(data && data.entryUrl && data.ortEntryUrl && (hasRaw || hasCjs) && wasmBytes > 100000);
                 return { exists: true, bytes: wasmBytes, hasBundle };
+            }
+            if (data && typeof data === "object" && (data.__sfStore === "opfs" || data.__sfChunked)) {
+                return { exists: true, bytes: Number(data.totalBytes ?? data.bytes) || 0 };
             }
             return { exists: true, bytes: computePayloadByteLength(data) };
         }
@@ -746,18 +921,55 @@
 
         function readCache(db, key, cb, _retried = false) {
             const t0 = state._sfDebug ? performance.now() : 0;
+            const isBinaryEngineKey = typeof key === "string" && (key.endsWith("_onnx") || key.endsWith("_wasm") || key === ORT_WASM_BIN_KEY);
+            const finishRead = (res) => {
+                if (state._sfDebug) {
+                    sfDbg("IDB_READ", {
+                        key,
+                        bytes: computePayloadByteLength(res),
+                        ms: Math.round((performance.now() - t0) * 10) / 10
+                    });
+                }
+                cb(null, res);
+            };
+            const unwrapPointer = (res) => {
+                if (res && typeof res === "object" && res.__sfStore === "opfs") {
+                    _opfsReadBinary(key).then((ab) => finishRead(ab || null)).catch(() => finishRead(null));
+                    return true;
+                }
+                if (res && typeof res === "object" && res.__sfChunked && res.count > 0 && res.totalBytes > 0) {
+                    (async () => {
+                        try {
+                            const out = new Uint8Array(res.totalBytes);
+                            let off = 0;
+                            for (let i = 0; i < res.count; i++) {
+                                const part = await _idbGetSingle(db, `idb_c_${key}_${i}`);
+                                const pBuf = toExactArrayBuffer(part);
+                                if (!pBuf) { finishRead(null); return; }
+                                const pView = new Uint8Array(pBuf);
+                                if (off + pView.byteLength > out.byteLength) { finishRead(null); return; }
+                                out.set(pView, off);
+                                off += pView.byteLength;
+                            }
+                            finishRead(off === res.totalBytes ? out.buffer : null);
+                        } catch (_) {
+                            finishRead(null);
+                        }
+                    })();
+                    return true;
+                }
+                return false;
+            };
             try {
                 const req = db.transaction("engines", "readonly").objectStore("engines").get(key);
                 req.onsuccess = (e) => {
                     const res = e.target.result || null;
-                    if (state._sfDebug) {
-                        sfDbg("IDB_READ", {
-                            key,
-                            bytes: computePayloadByteLength(res),
-                            ms: Math.round((performance.now() - t0) * 10) / 10
-                        });
+                    if (unwrapPointer(res)) return;
+                    if (!res && isBinaryEngineKey) {
+                        _opfsReadBinary(key).then((ab) => finishRead(ab || null)).catch(() => finishRead(null));
+                        return;
                     }
-                    cb(null, res);
+                    finishRead(res);
                 };
                 req.onerror = () => {
                     if (!_retried && isStaleIdbError(req.error)) {
@@ -765,6 +977,10 @@
                             if (freshDb) readCache(freshDb, key, cb, true);
                             else cb(null, null);
                         }, { forceReopen: true });
+                        return;
+                    }
+                    if (isBinaryEngineKey) {
+                        _opfsReadBinary(key).then((ab) => finishRead(ab || null)).catch(() => finishRead(null));
                         return;
                     }
                     cb(null, null);
@@ -775,6 +991,10 @@
                         if (freshDb) readCache(freshDb, key, cb, true);
                         else cb(null, null);
                     }, { forceReopen: true });
+                    return;
+                }
+                if (isBinaryEngineKey) {
+                    _opfsReadBinary(key).then((ab) => finishRead(ab || null)).catch(() => finishRead(null));
                     return;
                 }
                 cb(null, null);
@@ -821,6 +1041,48 @@
                 settled = true;
                 if (typeof cb === "function") cb(res);
             };
+            const isCrossRealmAb = data != null && typeof data === "object" && Object.prototype.toString.call(data) === "[object ArrayBuffer]";
+            const storedVal = (ArrayBuffer.isView(data) || data instanceof ArrayBuffer || isCrossRealmAb) ? (toExactArrayBuffer(data) || data) : data;
+            const isBinaryBuf = storedVal instanceof ArrayBuffer || (storedVal != null && typeof storedVal === "object" && Object.prototype.toString.call(storedVal) === "[object ArrayBuffer]");
+            const byteLen = isBinaryBuf ? (storedVal.byteLength || 0) : 0;
+            const isLargeBin = isBinaryBuf && byteLen > (isIosDevice() ? (2 * 1024 * 1024) : (4 * 1024 * 1024));
+            const persistLargeBinary = async (fallbackErr = null) => {
+                // Tier 1: Origin Private File System (zero structured-clone RAM doubling on iOS Safari 15.2+).
+                if (typeof navigator !== "undefined" && navigator.storage && typeof navigator.storage.getDirectory === "function") {
+                    const opfsRes = await _opfsWriteBinary(key, storedVal);
+                    if (opfsRes.ok) {
+                        if (db) {
+                            const prevRec = await _idbGetSingle(db, key);
+                            const prevCount = (prevRec && typeof prevRec === "object" && prevRec.__sfChunked && prevRec.count > 0) ? prevRec.count : 0;
+                            const ptr = { __sfStore: "opfs", bytes: byteLen };
+                            const pRes = await _idbPutSingle(db, key, ptr);
+                            const useDb = pRes.db || db;
+                            if (prevCount > 0) await _idbCleanupOrphanChunks(useDb, key, prevCount, 0);
+                            if (isMetaTrackedKey(key)) {
+                                await _idbPutSingle(useDb, CACHE_META_PREFIX + key, { exists: true, bytes: byteLen, opfs: true });
+                            }
+                        }
+                        finish({ ok: true, error: "", errorName: "", quota: false, backend: "opfs" });
+                        return;
+                    }
+                }
+                // Tier 2: Chunked IndexedDB (2MB slices on iOS / 4MB desktop) to bypass WebKit single-value IPC limits.
+                if (db) {
+                    const chRes = await _writeChunkedIdb(db, key, storedVal);
+                    if (chRes.ok) {
+                        finish({ ok: true, error: "", errorName: "", quota: false, backend: "idb_chunked" });
+                        return;
+                    }
+                    finish(chRes);
+                    return;
+                }
+                const err = fallbackErr || new Error("Persistent storage unavailable");
+                finish({ ok: false, error: err?.message || String(err), errorName: err?.name || "Error", quota: isQuotaIdbError(err) });
+            };
+            if (isLargeBin) {
+                persistLargeBinary();
+                return;
+            }
             const handleFailure = (err) => {
                 if (!_retried && isStaleIdbError(err)) {
                     openCache((_, freshDb) => {
@@ -830,53 +1092,107 @@
                     return;
                 }
                 const quota = isQuotaIdbError(err);
+                if (!quota && isBinaryBuf && byteLen > 512 * 1024) {
+                    persistLargeBinary(err);
+                    return;
+                }
                 try { console.warn("[BestChess] IndexedDB write failed for", key, err?.name || err || ""); } catch (_) {}
                 finish({ ok: false, error: err?.message || String(err || "IndexedDB write failed"), errorName: err?.name || "Error", quota });
             };
-            const storedVal = (ArrayBuffer.isView(data) || data instanceof ArrayBuffer) ? (toExactArrayBuffer(data) || data) : data;
-            try {
-                const tx = db.transaction("engines", "readwrite");
-                let lastErr = null;
-                tx.oncomplete = () => finish({ ok: true, error: "", errorName: "", quota: false });
-                tx.onerror = () => { lastErr = tx.error || lastErr; handleFailure(lastErr || new Error("IndexedDB write error")); };
-                tx.onabort = () => { lastErr = tx.error || lastErr; handleFailure(lastErr || new Error("IndexedDB write aborted")); };
-                const store = tx.objectStore("engines");
-                const req = store.put(storedVal, key);
-                if (req) req.onerror = () => { lastErr = req.error || lastErr; };
-                if (isMetaTrackedKey(key)) {
-                    store.put(buildCacheMeta(key, storedVal), CACHE_META_PREFIX + key);
+            const writeDirect = (prevCount) => {
+                try {
+                    const tx = db.transaction("engines", "readwrite");
+                    let lastErr = null;
+                    tx.oncomplete = () => {
+                        if (prevCount > 0) _idbCleanupOrphanChunks(db, key, prevCount, 0).finally(() => finish({ ok: true, error: "", errorName: "", quota: false }));
+                        else finish({ ok: true, error: "", errorName: "", quota: false });
+                    };
+                    tx.onerror = () => { lastErr = tx.error || lastErr; handleFailure(lastErr || new Error("IndexedDB write error")); };
+                    tx.onabort = () => { lastErr = tx.error || lastErr; handleFailure(lastErr || new Error("IndexedDB write aborted")); };
+                    const store = tx.objectStore("engines");
+                    const req = store.put(storedVal, key);
+                    if (req) req.onerror = () => { lastErr = req.error || lastErr; };
+                    if (isMetaTrackedKey(key)) {
+                        store.put(buildCacheMeta(key, storedVal), CACHE_META_PREFIX + key);
+                    }
+                } catch (e) {
+                    handleFailure(e);
                 }
-            } catch (e) {
-                handleFailure(e);
+            };
+            if (isBinaryBuf) {
+                try {
+                    const gReq = db.transaction("engines", "readonly").objectStore("engines").get(key);
+                    gReq.onsuccess = (ev) => {
+                        const prev = ev.target.result;
+                        const pc = (prev && typeof prev === "object" && prev.__sfChunked && prev.count > 0) ? prev.count : 0;
+                        writeDirect(pc);
+                    };
+                    gReq.onerror = () => writeDirect(0);
+                    return;
+                } catch (_) {}
             }
+            writeDirect(0);
         }
 
         function deleteCache(db, key, cb, _retried = false) {
             invalidateStorageCache();
-            try {
-                const tx = db.transaction("engines", "readwrite");
-                const store = tx.objectStore("engines");
-                const req = store.delete(key);
-                if (isMetaTrackedKey(key)) {
-                    try { store.delete(CACHE_META_PREFIX + key); } catch (_) {}
+            try { _opfsDeleteFile(key); } catch (_) {}
+            const doDelete = (cur) => {
+                try {
+                    const chunkCount = (cur && typeof cur === "object" && cur.__sfChunked && cur.count > 0) ? cur.count : 0;
+                    const tx = db.transaction("engines", "readwrite");
+                    const store = tx.objectStore("engines");
+                    const req = store.delete(key);
+                    for (let i = 0; i < chunkCount; i++) {
+                        try { store.delete(`idb_c_${key}_${i}`); } catch (_) {}
+                    }
+                    if (isMetaTrackedKey(key)) {
+                        try { store.delete(CACHE_META_PREFIX + key); } catch (_) {}
+                    }
+                    tx.oncomplete = () => cb && cb();
+                    tx.onerror = () => cb && cb();
+                    tx.onabort = () => cb && cb();
+                    if (req) req.onerror = () => cb && cb();
+                } catch (e) {
+                    if (!_retried && isStaleIdbError(e)) {
+                        openCache((_, freshDb) => {
+                            if (freshDb) deleteCache(freshDb, key, cb, true);
+                            else cb && cb();
+                        }, { forceReopen: true });
+                        return;
+                    }
+                    cb && cb();
                 }
-                tx.oncomplete = () => cb && cb();
-                tx.onerror = () => cb && cb();
-                tx.onabort = () => cb && cb();
-                if (req) req.onerror = () => cb && cb();
-            } catch (e) {
-                if (!_retried && isStaleIdbError(e)) {
+            };
+            const retryDelete = (err) => {
+                if (!_retried && isStaleIdbError(err)) {
                     openCache((_, freshDb) => {
                         if (freshDb) deleteCache(freshDb, key, cb, true);
                         else cb && cb();
                     }, { forceReopen: true });
-                    return;
+                    return true;
                 }
-                cb && cb();
+                return false;
+            };
+            try {
+                const gReq = db.transaction("engines", "readonly").objectStore("engines").get(key);
+                gReq.onsuccess = (ev) => doDelete(ev.target.result);
+                gReq.onerror = () => { if (!retryDelete(gReq.error)) doDelete(null); };
+            } catch (e) {
+                if (!retryDelete(e)) doDelete(null);
             }
         }
 
         function inspectEntryMeta(db, key, cb) {
+            const checkOpfsFallback = () => {
+                if (typeof key === "string" && (key.endsWith("_onnx") || key.endsWith("_wasm") || key === ORT_WASM_BIN_KEY)) {
+                    _opfsHasFile(key).then((sz) => {
+                        cb(sz > 0 ? { exists: true, bytes: sz, hasBundle: false } : { exists: false, bytes: 0, hasBundle: false });
+                    }).catch(() => cb({ exists: false, bytes: 0, hasBundle: false }));
+                    return;
+                }
+                cb({ exists: false, bytes: 0, hasBundle: false });
+            };
             readCache(db, CACHE_META_PREFIX + key, (_, meta) => {
                 if (meta && typeof meta === "object" && meta.exists === true && typeof meta.bytes === "number") {
                     hasCacheKey(db, key, (exists, errored) => {
@@ -890,14 +1206,14 @@
                                 const tx = db.transaction("engines", "readwrite");
                                 tx.objectStore("engines").delete(CACHE_META_PREFIX + key);
                             } catch (_) {}
-                            cb({ exists: false, bytes: 0, hasBundle: false });
+                            checkOpfsFallback();
                         }
                     });
                     return;
                 }
                 readCache(db, key, (__, data) => {
                     if (!data) {
-                        cb({ exists: false, bytes: 0, hasBundle: false });
+                        checkOpfsFallback();
                         return;
                     }
                     const built = buildCacheMeta(key, data);
@@ -2286,6 +2602,7 @@
         }
 
         Object.assign(exports, {
+            ORT_WASM_BIN_KEY,
             openCache,
             readCache,
             writeCache,
@@ -2321,18 +2638,53 @@
     __BC.define("engines/maia3.js", function (module, exports, require) {
         const { state } = require("core/state.js");
         const { revokeEngineBlobUrls } = require("engines/engine-core.js");
-        const { readCache, writeCache, deleteCache, toExactArrayBuffer, registerLocalDlHandle, xhrBinary, updateProgressUI, gmFetchTextPromise } = require("engines/cache-download.js");
+        const { ORT_WASM_BIN_KEY, readCache, writeCache, deleteCache, toExactArrayBuffer, registerLocalDlHandle, xhrBinary, updateProgressUI, gmFetchTextPromise } = require("engines/cache-download.js");
+
+        function _saveSlimOrtBundle(db, slimBundle, rawWasmBuf, cacheKey = "maia3_js_bundle_v020_ort1220_r5") {
+            // Store the ~10.8MB ORT WASM binary separately (OPFS / chunked IDB) so iOS Safari never has to clone a giant ArrayBuffer nested inside a JS object.
+            const metaBundle = { ...slimBundle, hasOrtWasmSep: true, ortWasmBytes: rawWasmBuf.byteLength || 0 };
+            delete metaBundle.ortWasm;
+            delete metaBundle.ortMjs;
+            delete metaBundle.modules;
+            delete metaBundle._needsInitialSave;
+            writeCache(db, ORT_WASM_BIN_KEY, rawWasmBuf, (wasmRes) => {
+                if (!wasmRes?.ok) {
+                    state._rtCacheSaveWarning = wasmRes?.quota
+                        ? "Storage quota full — Maia-3 runtime not saved across refresh."
+                        : `Runtime cache save failed (${wasmRes?.errorName || "IDB error"}) — running in RAM only.`;
+                    return;
+                }
+                writeCache(db, cacheKey, metaBundle, (res) => {
+                    if (res?.ok) {
+                        state._rtCacheSaveWarning = "";
+                        try { deleteCache(db, "ort_mjs_1220"); } catch (_) {}
+                    } else {
+                        state._rtCacheSaveWarning = res?.quota
+                            ? "Storage quota full — Maia-3 runtime not saved across refresh."
+                            : `Runtime cache save failed (${res?.errorName || "IDB error"}) — running in RAM only.`;
+                    }
+                });
+            });
+        }
 
         async function buildMaia3RuntimeBundle(db, isCancelled = () => false, opts = {}) {
             const cacheKey = "maia3_js_bundle_v020_ort1220_r5";
             const progScale = opts.progCb || ((pct, phase, detail) => updateProgressUI(pct, phase, detail));
             if (db) {
                 const cached = await new Promise(res => readCache(db, cacheKey, (_, v) => res(v)));
-                const wasmLen = cached?.ortWasm ? (cached.ortWasm.byteLength || cached.ortWasm.length || 0) : 0;
-                const hasRaw = Boolean(cached?.modules && cached?.ortMjs && cached.ortMjs.length > 1000);
-                const hasCjs = Boolean(cached?.cjsModules && cached?.cjsOrtMjs && cached.cjsOrtMjs.length > 1000);
-                if (cached && cached.entryUrl && cached.ortEntryUrl && (hasRaw || hasCjs) && wasmLen > 100000) {
-                    return cached;
+                if (cached && cached.entryUrl && cached.ortEntryUrl) {
+                    const hasRaw = Boolean(cached?.modules && cached?.ortMjs && cached.ortMjs.length > 1000);
+                    const hasCjs = Boolean(cached?.cjsModules && cached?.cjsOrtMjs && cached.cjsOrtMjs.length > 1000);
+                    if (hasRaw || hasCjs) {
+                        let wasmVal = cached.ortWasm || null;
+                        if (!wasmVal && cached.hasOrtWasmSep) {
+                            wasmVal = await new Promise(res => readCache(db, ORT_WASM_BIN_KEY, (_, v) => res(v)));
+                        }
+                        const wasmLen = wasmVal ? (wasmVal.byteLength || wasmVal.length || 0) : 0;
+                        if (wasmLen > 100000) {
+                            return { ...cached, ortWasm: wasmVal };
+                        }
+                    }
                 }
             }
             const PKG_ROOT = "https://cdn.jsdelivr.net/npm/maia3-js@0.2.0/";
@@ -2442,15 +2794,7 @@
             if (db && opts.deferSave) {
                 bundle._needsInitialSave = true;
             } else if (db) {
-                writeCache(db, cacheKey, bundle, (res) => {
-                    if (res?.ok) {
-                        state._rtCacheSaveWarning = "";
-                    } else {
-                        state._rtCacheSaveWarning = res?.quota
-                            ? "Storage quota full — Maia-3 runtime not saved across refresh."
-                            : `Runtime cache save failed (${res?.errorName || "IDB error"}) — running in RAM only.`;
-                    }
-                });
+                _saveSlimOrtBundle(db, bundle, wasmBuf.slice(0), cacheKey);
             }
             return bundle;
         }
@@ -2869,20 +3213,7 @@
                 didTranspile = true;
             }
             if ((didTranspile || bundle._needsInitialSave) && db) {
-                const slimBundle = { ...bundle, ortWasm: rawWasm.slice().buffer };
-                delete slimBundle.ortMjs;
-                delete slimBundle.modules;
-                delete slimBundle._needsInitialSave;
-                writeCache(db, "maia3_js_bundle_v020_ort1220_r5", slimBundle, (res) => {
-                    if (res?.ok) {
-                        state._rtCacheSaveWarning = "";
-                        try { deleteCache(db, "ort_mjs_1220"); } catch (_) {}
-                    } else {
-                        state._rtCacheSaveWarning = res?.quota
-                            ? "Storage quota full — Maia-3 runtime not saved across refresh."
-                            : `Runtime cache save failed (${res?.errorName || "IDB error"}) — running in RAM only.`;
-                    }
-                });
+                _saveSlimOrtBundle(db, bundle, rawWasm.slice().buffer, "maia3_js_bundle_v020_ort1220_r5");
             }
             return bundle;
         }
@@ -3049,20 +3380,7 @@
                 parts.push(`__modFactories[${JSON.stringify(modUrl)}] = async function(__req, __reqDef, __exp, __dyn) {\n"use strict";\n`, cjsCode, "\n};\n");
             }
             if ((didTranspile || bundle._needsInitialSave) && db) {
-                const slimBundle = { ...bundle, ortWasm: rawWasm.slice().buffer };
-                delete slimBundle.ortMjs;
-                delete slimBundle.modules;
-                delete slimBundle._needsInitialSave;
-                writeCache(db, "maia3_js_bundle_v020_ort1220_r5", slimBundle, (res) => {
-                    if (res?.ok) {
-                        state._rtCacheSaveWarning = "";
-                        try { deleteCache(db, "ort_mjs_1220"); } catch (_) {}
-                    } else {
-                        state._rtCacheSaveWarning = res?.quota
-                            ? "Storage quota full — Maia-3 runtime not saved across refresh."
-                            : `Runtime cache save failed (${res?.errorName || "IDB error"}) — running in RAM only.`;
-                    }
-                });
+                _saveSlimOrtBundle(db, bundle, rawWasm.slice().buffer, "maia3_js_bundle_v020_ort1220_r5");
             }
 
             parts.push(
@@ -6577,7 +6895,7 @@
                                         deleteCache(db, m.cacheKey + "_wasm", () =>
                                             deleteCache(db, m.cacheKey + "_onnx", () => {
                                                 const finishReinstall = () => deleteCache(db, m.cacheKey, () => loadLocalEngine(force));
-                                                if (m.format === "onnx") deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishReinstall);
+                                                if (m.format === "onnx") deleteCache(db, "ort_wasm_1220_bin", () => deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishReinstall));
                                                 else finishReinstall();
                                             })
                                         )
@@ -6611,7 +6929,7 @@
                                 deleteCache(db, m.cacheKey + "_onnx", () =>
                                     deleteCache(db, m.cacheKey, () => {
                                     if (m.format === "onnx") {
-                                            deleteCache(db, "ort_mjs_1220", () => deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishUninstall));
+                                            deleteCache(db, "ort_wasm_1220_bin", () => deleteCache(db, "ort_mjs_1220", () => deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishUninstall)));
                                         } else finishUninstall();
                                     })
                                 )

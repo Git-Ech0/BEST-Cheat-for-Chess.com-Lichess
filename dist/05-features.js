@@ -3953,7 +3953,15 @@
             _replayGradTotal: 0,
             _replayGradDone: 0,
 
-            openDb(cb) {
+            resetDb() {
+                if (this._db) {
+                    try { this._db.close(); } catch (_) {}
+                    this._db = null;
+                }
+            },
+
+            openDb(cb, opts = {}) {
+                if (opts?.forceReopen) this.resetDb();
                 if (this._db) { cb(this._db); return; }
                 if (!Array.isArray(this._openWaiters)) this._openWaiters = [];
                 this._openWaiters.push(cb);
@@ -4129,20 +4137,32 @@
                 }
                 this.refreshSessionUI();
 
-                this.openDb((db) => {
-                    if (db) {
-                        try {
-                            const tx = db.transaction(this.STORE, "readwrite");
-                            tx.objectStore(this.STORE).put(storedRec);
-                            if (rec._finalized) tx.oncomplete = () => this.pruneOldGames(db);
-                        } catch (_) {}
-                    } else {
-                        try {
-                            const slim = this._cachedList.slice(0, 25).map((g) => this.stripRecordForStorage(g));
-                            localStorage.setItem(this.LS_KEY, JSON.stringify(slim));
-                        } catch (_) {}
+                const saveLsFallback = () => {
+                    try {
+                        const slim = this._cachedList.slice(0, 25).map((g) => this.stripRecordForStorage(g));
+                        localStorage.setItem(this.LS_KEY, JSON.stringify(slim));
+                    } catch (_) {}
+                };
+                const writeRec = (db, retried) => {
+                    if (!db) { saveLsFallback(); return; }
+                    const onFail = () => {
+                        if (!retried) {
+                            this.openDb((fresh) => writeRec(fresh, true), { forceReopen: true });
+                            return;
+                        }
+                        saveLsFallback();
+                    };
+                    try {
+                        const tx = db.transaction(this.STORE, "readwrite");
+                        tx.objectStore(this.STORE).put(storedRec);
+                        tx.onerror = onFail;
+                        tx.onabort = onFail;
+                        if (rec._finalized) tx.oncomplete = () => this.pruneOldGames(db);
+                    } catch (_) {
+                        onFail();
                     }
-                });
+                };
+                this.openDb((db) => writeRec(db, false));
             },
 
             scheduleSave(rec) {
@@ -4154,36 +4174,44 @@
             },
 
             loadAll(cb) {
-                this.openDb((db) => {
-                    if (db) {
-                        try {
-                            const rows = [];
-                            const req = db.transaction(this.STORE, "readonly").objectStore(this.STORE).index("startedAt").openCursor(null, "prev");
-                            req.onsuccess = (ev) => {
-                                const cur = ev.target.result;
-                                if (cur && rows.length < this.MAX_SAVED_GAMES) {
-                                    rows.push(this.hydrateRecord(cur.value));
-                                    cur.continue();
-                                    return;
-                                }
-                                this._cachedList = rows;
-                                this._allLoaded = true;
-                                if (cb) cb(rows);
-                            };
-                            req.onerror = () => { if (cb) cb(this._cachedList || []); };
-                        } catch (_) {
-                            if (cb) cb(this._cachedList || []);
+                const readLsFallback = () => {
+                    try {
+                        const raw = localStorage.getItem(this.LS_KEY);
+                        const rows = raw ? JSON.parse(raw) : [];
+                        this._cachedList = Array.isArray(rows) ? rows.slice(0, this.MAX_SAVED_GAMES).map((r) => this.hydrateRecord(r)) : [];
+                    } catch (_) {}
+                    this._allLoaded = true;
+                    if (cb) cb(this._cachedList || []);
+                };
+                const runLoad = (db, retried) => {
+                    if (!db) { readLsFallback(); return; }
+                    const onFail = () => {
+                        if (!retried) {
+                            this.openDb((fresh) => runLoad(fresh, true), { forceReopen: true });
+                            return;
                         }
-                    } else {
-                        try {
-                            const raw = localStorage.getItem(this.LS_KEY);
-                            const rows = raw ? JSON.parse(raw) : [];
-                            this._cachedList = Array.isArray(rows) ? rows.slice(0, this.MAX_SAVED_GAMES).map((r) => this.hydrateRecord(r)) : [];
-                        } catch (_) {}
-                        this._allLoaded = true;
-                        if (cb) cb(this._cachedList || []);
+                        readLsFallback();
+                    };
+                    try {
+                        const rows = [];
+                        const req = db.transaction(this.STORE, "readonly").objectStore(this.STORE).index("startedAt").openCursor(null, "prev");
+                        req.onsuccess = (ev) => {
+                            const cur = ev.target.result;
+                            if (cur && rows.length < this.MAX_SAVED_GAMES) {
+                                rows.push(this.hydrateRecord(cur.value));
+                                cur.continue();
+                                return;
+                            }
+                            this._cachedList = rows;
+                            this._allLoaded = true;
+                            if (cb) cb(rows);
+                        };
+                        req.onerror = onFail;
+                    } catch (_) {
+                        onFail();
                     }
-                });
+                };
+                this.openDb((db) => runLoad(db, false));
             },
 
             deleteGame(id, cb) {
