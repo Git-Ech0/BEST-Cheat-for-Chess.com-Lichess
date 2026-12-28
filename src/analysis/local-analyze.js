@@ -1,10 +1,10 @@
 const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("../engines/registry.js");
 const { state, HUMAN_PRESETS, settings } = require("../core/state.js");
-const { sfDbg, isIosDevice, isPuzzlePage, isAutoRunOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, getActiveGame, detectActiveVariant, resolveUciVariantName, isFairyVariantContext } = require("../core/config.js");
+const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isAutoRunOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, getActiveGame, detectActiveVariant, resolveUciVariantName, isFairyVariantContext } = require("../core/config.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
-const { getClockTimesMs, isValidStandardFen, isValidVariantFen } = require("./clocks.js");
+const { getClockTimesMs, readBughousePartnerState, isValidStandardFen, isValidVariantFen } = require("./clocks.js");
 const { Visuals } = require("../visuals/visual-manager.js");
 const { isMaiaLocalActive, getTargetGradeDepth, isBlunderGuardActive, hasGuardedGrades } = require("../visuals/grade-promo-visuals.js");
 const { PV, getMultiBestCount, buildCandidatesFromMultiPV, scoreFocusCandidate, pickFocusMove, pickMaiaFocusMove } = require("../visuals/pv-multibest.js");
@@ -13,7 +13,7 @@ const { setEngineStatus, sendEngineInitCommands, revokeEngineBlobUrls, isWasmCsp
 const { readCache, writeCache, deleteCache, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, registerLocalDlHandle, xhrBinary, updateProgressUI } = require("../engines/cache-download.js");
 const { initGraderEngine, pumpGraderQueue } = require("../engines/grader.js");
 const { loadLocalEngine } = require("../engines/loader.js");
-const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, computeOpponentFingerprint, computePositionLandscape, computeNarrativeAffect, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, smoothAutoSkillElo, getSkillReductionProfile, eloToHumanPreset, pickAutoSkillMove, computeHumanTiming, computeHumanGradientDecision, computeVariantMaterialPhase, computeVariantHumanTiming, avoidUnnecessaryRepetition, pickMaiaCandidate, isCheckmateMove } = require("./human-gradient.js");
+const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, computeOpponentFingerprint, computePositionLandscape, computeNarrativeAffect, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, smoothAutoSkillElo, getSkillReductionProfile, eloToHumanPreset, pickAutoSkillMove, computeHumanTiming, computeHumanGradientDecision, computeVariantMaterialPhase, computeVariantHumanTiming, pickBughouseMove, avoidUnnecessaryRepetition, pickMaiaCandidate, isCheckmateMove } = require("./human-gradient.js");
 const { prepareCloudHumanContext } = require("./cloud-apis.js");
 const getScrambleConfig = (...args) => require("./dispatch.js").getScrambleConfig(...args);
 const isFlagOppActive = (...args) => require("./dispatch.js").isFlagOppActive(...args);
@@ -419,6 +419,7 @@ function analyzeLocal(fen, depth) {
         }
         preVarCmds.push("ucinewgame");
         state._loadedVariantKey = activeVar.key;
+        state._lastVarContempt = null;
     }
     state.isLocalSearching = true;
 
@@ -620,10 +621,14 @@ function analyzeLocal(fen, depth) {
         beginner: 5, novice: 5, casual: 5, intermediate: 4, club: 4,
         expert: 3, master: 3, tal: 3, hikaru: 3, gm: 3, stealth: 2
     };
+    const bugPvWant = activeVar.key === "bughouse"
+        ? ((isMobileDevice() || settings.localPerfPreset === "low" || (clocks && myMs <= 25000)) ? 3 : 5)
+        : 1;
     const varWantPV = isVarMode
         ? (isScramble
             ? 1
             : Math.max(
+                bugPvWant,
                 (!isSilentOn() && settings.showMultiBest) ? getMultiBestCount() : 1,
                 useVarHuman ? (varPresetPvMap[settings.varHumanPreset || "master"] || 3) : 1
             ))
@@ -716,6 +721,22 @@ function analyzeLocal(fen, depth) {
     if (state._lastMultiPV !== finalMultiPV) {
         cmds.push(`setoption name MultiPV value ${finalMultiPV}`);
         state._lastMultiPV = finalMultiPV;
+    }
+    if (isVarMode && activeVar.key === "bughouse" && m.hasContempt && (!state._availableEngineOptions?.size || state._availableEngineOptions.has("contempt"))) {
+        const bp = readBughousePartnerState(sideToMove);
+        const pMsB = bp && Number.isFinite(bp.partnerMs) ? bp.partnerMs : null;
+        const pOppMsB = bp && Number.isFinite(bp.partnerOppMs) ? bp.partnerOppMs : null;
+        const pLeadB = (pMsB !== null && pOppMsB !== null) ? (pMsB - pOppMsB) : null;
+        const pLowB = Boolean(pMsB !== null && pMsB <= 15000 && (pOppMsB === null || pMsB < pOppMsB - 2000));
+        const pFlagB = Boolean(pOppMsB !== null && pLeadB !== null && ((pOppMsB <= 12000 && pLeadB >= 4000) || (pOppMsB <= 25000 && pLeadB >= 18000)));
+        const pMateWin = Boolean(bp?.b2Eval && Number.isFinite(bp.b2Eval.matePartner) && bp.b2Eval.matePartner > 0);
+        const wantContempt = (pFlagB || bp?.enemyDropMate || pMateWin)
+            ? 0
+            : ((pLowB || bp?.partnerDropMate || (bp && Number.isFinite(bp.partnerNetMat) && bp.partnerNetMat <= -2)) ? 55 : settings.localContempt);
+        if (wantContempt !== state._lastVarContempt) {
+            cmds.push(`setoption name Contempt value ${wantContempt}`);
+            state._lastVarContempt = wantContempt;
+        }
     }
     if (isPz) {
         state._pzForcedFullStrength = true;
@@ -1440,16 +1461,19 @@ function handleLocalMessage(e) {
             const scM = msg.match(/score (cp|mate) (-?\d+)/);
             const pvM = msg.match(/ pv (.*)/);
             if (scM) {
-                const cp = scM[1] === "mate" ? (parseInt(scM[2], 10) > 0 ? 30000 : -30000) : parseInt(scM[2], 10);
-                if (pvIdx === 1) job.cp1 = cp;
-                else if (pvIdx === 2) job.cp2 = cp;
+                const rawM = parseInt(scM[2], 10);
+                const cp = scM[1] === "mate" ? (rawM > 0 ? 30000 : -30000) : rawM;
+                if (pvIdx === 1) {
+                    job.cp1 = cp;
+                    job.mate1 = scM[1] === "mate" ? rawM : null;
+                } else if (pvIdx === 2) job.cp2 = cp;
             }
             if (pvIdx === 1 && pvM) job.pv = pvM[1].trim().split(" ").filter(Boolean);
         } else if (msg.startsWith("bestmove")) {
             const bm = msg.split(" ")[1];
             state._precomputeLocalJob = null;
             state.isLocalSearching = false;
-            if (job.resolve) job.resolve({ move: (bm && bm !== "(none)") ? bm : null, cp1: job.cp1 ?? null, cp2: job.cp2 ?? null, pv: job.pv || (bm && bm !== "(none)" ? [bm] : []) });
+            if (job.resolve) job.resolve({ move: (bm && bm !== "(none)") ? bm : null, cp1: job.cp1 ?? null, cp2: job.cp2 ?? null, mate1: job.mate1 ?? null, pv: job.pv || (bm && bm !== "(none)" ? [bm] : []) });
         }
         return;
     }
@@ -1833,13 +1857,29 @@ function handleLocalMessage(e) {
                         }
                     }
                 }
+                if (bmVar.key === "bughouse" && vMpvList.length >= 2) {
+                    const bPick = pickBughouseMove(chosenMove, state.localMultiPV, state.lastSentFEN);
+                    if (bPick && bPick.move && bPick.pvObj) {
+                        if (bPick.swapped) {
+                            chosenMove = bPick.move;
+                            chosenMate = bPick.pvObj.type === "mate" ? bPick.pvObj.whiteVal : null;
+                            chosenEval = bPick.pvObj.type === "mate" ? null : (bPick.pvObj.whiteVal / 100).toFixed(2);
+                            if (bPick.pvObj.pv) chosenPV = bPick.pvObj.pv.split(" ");
+                            state._lastBugPickNote = { fen: state.lastSentFEN, move: bPick.move, reason: bPick.reason, at: performance.now() };
+                        } else {
+                            state._lastBugPickNote = null;
+                        }
+                    }
+                } else if (bmVar.key === "bughouse") {
+                    state._lastBugPickNote = null;
+                }
                 if (useHumanTiming) {
                     const vTiming = computeVariantHumanTiming(
                         chosenMove,
                         vMpvList.find((p) => p.move === chosenMove) || state.localMultiPV?.[1] || null,
                         { ...(state.searchTrace || {}), multiPV: state.localMultiPV || {} },
                         state.localStartClocks,
-                        detectActiveVariant(getActiveGame())
+                        bmVar
                     );
                     applyHumanTiming(vTiming.targetTotalMs);
                 }

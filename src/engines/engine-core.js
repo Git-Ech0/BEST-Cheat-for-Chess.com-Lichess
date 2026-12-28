@@ -69,6 +69,12 @@ function sendEngineInitCommands(eng) {
     }
     state._loadedVariantKey = activeVar.key;
     cmds.push("ucinewgame");
+    if (m.isFairy && m.requiresIsolation && hasOpt("Threads")) {
+        const hw = (typeof navigator !== "undefined" && Number.isFinite(navigator.hardwareConcurrency)) ? navigator.hardwareConcurrency : 2;
+        const maxT = isMobileDevice() ? 2 : 4;
+        const safeThreads = Math.max(1, Math.min(maxT, hw > 2 ? hw - 1 : hw));
+        cmds.push(`setoption name Threads value ${safeThreads}`);
+    }
     if (m.hasHash && hasOpt("Hash")) {
         const rawHash = Math.max(1, parseInt(settings.localHashMB, 10) || m.defaults?.hashMB || 16);
         const safeHash = m.maxHashMB ? Math.min(m.maxHashMB, rawHash) : rawHash;
@@ -87,7 +93,10 @@ function sendEngineInitCommands(eng) {
         cmds.push(`setoption name UCI_LimitStrength value ${settings.localLimitStrength}`);
         if (hasOpt("UCI_Elo")) cmds.push(`setoption name UCI_Elo value ${settings.localElo}`);
     }
-    if (m.hasContempt && hasOpt("Contempt")) cmds.push(`setoption name Contempt value ${settings.localContempt}`);
+    if (m.hasContempt && hasOpt("Contempt")) {
+        cmds.push(`setoption name Contempt value ${settings.localContempt}`);
+        state._lastVarContempt = settings.localContempt;
+    }
     state._lastMultiPV = 1;
     cmds.push("setoption name MultiPV value 1");
     cmds.forEach(c => state.localEngine.postMessage(c));

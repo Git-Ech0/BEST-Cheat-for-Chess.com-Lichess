@@ -4412,3 +4412,247 @@ test("Blunder Guard filters guarded moves to safe alternatives without turning o
   assert.equal(state.currentBestMove, "f1b5");
   assert.equal(state.hudMove, "f1b5");
 });
+
+test("Bughouse partner-aware stall/fast timing parses Chess.com partner DOM, flags/sits/avoids feeding safely, and speeds up when rescuing partner", () => {
+  const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/play/online/doubles-bughouse" });
+  const { settings, state } = sb.reg.require("core/state.js");
+  const { readBughousePartnerState } = sb.reg.require("analysis/clocks.js");
+  const hg = sb.reg.require("analysis/human-gradient.js");
+
+  const mkClk = (cls, txt) => ({
+    className: cls,
+    classList: { contains: (c) => cls.split(/\s+/).includes(c) },
+    textContent: txt,
+    closest: (s) => (cls.includes("clock-bottom") && s.includes("bottom") ? {} : (cls.includes("clock-top") && s.includes("top") ? {} : null)),
+    querySelector: (s) => (s.includes("clock-time-monospace") ? { textContent: txt } : null)
+  });
+  const mkPiece = (cls) => ({ className: cls });
+  const mkHand = (code, cnt = null) => ({
+    getAttribute: (k) => (k === "data-hand-piece" ? code : null),
+    querySelector: (s) => (s === ".hand-piece-count" && cnt !== null ? { textContent: String(cnt) } : null)
+  });
+
+  const pBoard = {
+    querySelectorAll: (s) => {
+      if (s === ".piece") {
+        return [
+          mkPiece("piece br square-68"), mkPiece("piece bq square-48"), mkPiece("piece br square-18"),
+          mkPiece("piece bk square-77"), mkPiece("piece bb square-57"), mkPiece("piece bb square-47"),
+          mkPiece("piece bp square-87"), mkPiece("piece bp square-67"), mkPiece("piece bp square-37"),
+          mkPiece("piece bp square-27"), mkPiece("piece bp square-17"), mkPiece("piece bp square-45"),
+          mkPiece("piece bn square-36"), mkPiece("piece bn square-85"), mkPiece("piece bn square-72"),
+          mkPiece("piece wp square-75"), mkPiece("piece wb square-25"), mkPiece("piece wk square-84"),
+          mkPiece("piece wp square-44"), mkPiece("piece wp square-83"), mkPiece("piece wn square-63"),
+          mkPiece("piece wn square-33"), mkPiece("piece wp square-82"), mkPiece("piece wp square-62"),
+          mkPiece("piece wp square-32"), mkPiece("piece wp square-22"), mkPiece("piece wp square-12"),
+          mkPiece("piece wr square-51"), mkPiece("piece wq square-41"), mkPiece("piece wr square-11")
+        ];
+      }
+      if (s === ".hand-piece[data-hand-piece]") {
+        return [mkHand("wn"), mkHand("wb", 3), mkHand("wr"), mkHand("bp"), mkHand("br"), mkHand("bq")];
+      }
+      return [];
+    }
+  };
+  const partnerRoot = {
+    querySelector: (s) => (s === "#board-single-sibling" ? pBoard : null),
+    querySelectorAll: (s) => (s.includes("bughouse-player-clock")
+      ? [
+          mkClk("clock-component clock-top clock-white clock-player-turn bughouse-player-clock", "2:13"),
+          mkClk("clock-component clock-bottom clock-black bughouse-player-clock", "2:40")
+        ]
+      : [])
+  };
+  const origQS = sb.document.querySelector.bind(sb.document);
+  sb.document.querySelector = (s) => (String(s).includes("bughouse-chessboard-component") ? partnerRoot : origQS(s));
+  try {
+    const pState = readBughousePartnerState("w");
+    assert.ok(pState);
+    assert.equal(pState.partnerColor, "b");
+    assert.equal(pState.partnerMs, 160000);
+    assert.equal(pState.partnerOppMs, 133000);
+    assert.equal(pState.partnerTurn, "opp");
+    assert.equal(pState.partnerMatDiff, 4.5);
+    assert.equal(pState.partnerHandCnt, 3);
+    assert.equal(pState.partnerOppHandQ, 0);
+    assert.equal(pState.partnerOppNearKing, 1);
+  } finally {
+    sb.document.querySelector = origQS;
+  }
+
+  settings.varHumanMode = true;
+  settings.varScrambleMode = true;
+  settings.varScrambleThresholdSec = 10;
+  settings.varHumanTimeScale = 1.0;
+  state.analysisStartTime = 1000;
+  const baseFen = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 10";
+  const baseClks = { wMs: 90000, bMs: 90000, incMs: 0 };
+
+  // 1) BUG-FLAG stalls when partner is way ahead on time and their opponent is flagging
+  const flagRes = hg.computeVariantHumanTiming(
+    "f1c4", { type: "cp", rawVal: -50, cpMover: -50 }, { fen: baseFen, side: "w", ply: 18 }, baseClks, { key: "bughouse" },
+    { randFn: () => 0.5, partner: { partnerMs: 42000, partnerOppMs: 6000, partnerDanger: false, partnerNetMat: 0, partnerOppHandQ: 0 } }
+  );
+  assert.equal(flagRes.tag.replace("*", ""), "BUG-FLAG");
+  assert.ok(flagRes.targetTotalMs >= 2500 && flagRes.targetTotalMs <= 14000, `Expected BUG-FLAG stall, got ${flagRes.targetTotalMs}ms`);
+
+  // 2) BUG-FLAG never stalls a mate-in-1 or a low/scramble clock
+  const m1Res = hg.computeVariantHumanTiming(
+    "f1c4", { type: "mate", rawVal: 1 }, { fen: baseFen, side: "w", ply: 18 }, baseClks, { key: "bughouse" },
+    { randFn: () => 0.5, partner: { partnerMs: 42000, partnerOppMs: 4000, partnerDanger: false, partnerNetMat: 0, partnerOppHandQ: 0 } }
+  );
+  assert.equal(m1Res.tag.replace("*", ""), "SNAP-M1");
+
+  const lowRes = hg.computeVariantHumanTiming(
+    "f1c4", { type: "cp", rawVal: -600, cpMover: -600 }, { fen: baseFen, side: "w", ply: 18 }, { wMs: 8000, bMs: 90000, incMs: 0 }, { key: "bughouse" },
+    { randFn: () => 0.5, partner: { partnerMs: 42000, partnerOppMs: 4000, partnerDanger: false, partnerNetMat: 0, partnerOppHandQ: 0 } }
+  );
+  assert.ok(lowRes.tag.startsWith("SCRAM-"), `Low clock must not stall, got ${lowRes.tag}`);
+
+  // 3) BUG-SIT holds when crushed on board 1 and partner is not behind on clock
+  const sitRes = hg.computeVariantHumanTiming(
+    "f1c4", { type: "cp", rawVal: -650, cpMover: -650 }, { fen: baseFen, side: "w", ply: 18 }, baseClks, { key: "bughouse" },
+    { randFn: () => 0.5, partner: { partnerMs: 80000, partnerOppMs: 75000, partnerDanger: false, partnerNetMat: 0, partnerOppHandQ: 0 } }
+  );
+  assert.equal(sitRes.tag.replace("*", ""), "BUG-SIT");
+  assert.ok(sitRes.targetTotalMs >= 2500);
+
+  // 4) BUG-FEED speeds up capturing a heavy piece when partner is in danger
+  const capFen = "4k3/8/8/3q4/8/8/8/3RK3 w - - 0 15";
+  const feedRes = hg.computeVariantHumanTiming(
+    "d1d5", { type: "cp", rawVal: 300, cpMover: 300 }, { fen: capFen, side: "w", ply: 28 }, baseClks, { key: "bughouse" },
+    { randFn: () => 0.5, partner: { partnerMs: 60000, partnerOppMs: 60000, partnerDanger: true, partnerNetMat: -5, partnerOppHandQ: 0 } }
+  );
+  assert.equal(feedRes.tag.replace("*", ""), "BUG-FEED");
+
+  // 5) BUG-NOFEED slows down offering a heavy piece when partner is in danger
+  const hangFen = "4k3/3p4/8/8/8/8/8/3QK3 w - - 0 15";
+  const noFeedRes = hg.computeVariantHumanTiming(
+    "d1e2", { type: "cp", rawVal: 0, cpMover: 0 }, { fen: "4k3/4p3/8/8/8/8/8/3QK3 w - - 0 15", side: "w", ply: 28 }, baseClks, { key: "bughouse" },
+    { randFn: () => 0.5, partner: { partnerMs: 60000, partnerOppMs: 60000, partnerDanger: true, partnerNetMat: -5, partnerOppHandQ: 1 } }
+  );
+  // e2 is unattacked -> BUG-WAIT; d1d6 is attacked by e7 pawn -> BUG-NOFEED
+  assert.equal(noFeedRes.tag.replace("*", ""), "BUG-WAIT");
+  const noFeedHang = hg.computeVariantHumanTiming(
+    "d1d6", { type: "cp", rawVal: 0, cpMover: 0 }, { fen: "4k3/4p3/8/8/8/8/8/3QK3 w - - 0 15", side: "w", ply: 28 }, baseClks, { key: "bughouse" },
+    { randFn: () => 0.5, partner: { partnerMs: 60000, partnerOppMs: 60000, partnerDanger: true, partnerNetMat: -5, partnerOppHandQ: 1 } }
+  );
+  assert.equal(noFeedHang.tag.replace("*", ""), "BUG-NOFEED");
+  assert.ok(noFeedHang.targetTotalMs > feedRes.targetTotalMs * 2, `BUG-NOFEED (${noFeedHang.targetTotalMs}ms) must be much slower than BUG-FEED (${feedRes.targetTotalMs}ms)`);
+  assert.ok(hangFen.length > 0);
+
+  // 6) BUG-SPEED rushes when partner is critically low on time
+  const speedRes = hg.computeVariantHumanTiming(
+    "f1c4", { type: "cp", rawVal: 0, cpMover: 0 }, { fen: baseFen, side: "w", ply: 18 }, baseClks, { key: "bughouse" },
+    { randFn: () => 0.5, partner: { partnerMs: 9000, partnerOppMs: 40000, partnerDanger: false, partnerNetMat: 0, partnerOppHandQ: 0 } }
+  );
+  assert.equal(speedRes.tag.replace("*", ""), "BUG-SPEED");
+  assert.ok(speedRes.targetTotalMs < noFeedRes.targetTotalMs);
+
+  // 7) Board-2 drop-mate scanner + 11-step teammate tooltip advice ("Don't take a pawn" .. "Take a queen")
+  const { findBoard2DropMateThreat, computeBughouseFeedAdvice } = sb.reg.require("analysis/clocks.js");
+  const { fenToBoard64 } = sb.reg.require("chess/board-fen.js");
+  const { BughouseTooltip } = sb.reg.require("visuals/eval-bar.js");
+
+  // White king on h1 trapped behind g2/h2 pawns and Black rook on a1? Put white king h1, black rook g3/h3? Simpler:
+  // Black king on h8 trapped behind f7/g7/h7? Even simpler:
+  // White king on h1, white pawns on g2, h2 -> actually Black pawn on g2 checks h1, blocked? Use Queen-covered g2?
+  // Exact verified pawn drop-mate: White Kh1, Ph2, Bg1 vs Black kh3 -> p@g2# (defended by kh3, Bg1 cannot capture).
+  const truePMate = findBoard2DropMateThreat(fenToBoard64("8/8/8/8/8/7k/7P/6BK w - - 0 1"), "b", 0);
+  assert.equal(truePMate?.piece, "p");
+  assert.equal(truePMate?.sq, "g2");
+  // Back-rank mate: with empty hand R@e8# hits first; when defender holds a piece, distant back-rank R/Q checks are blockable.
+  const trueRMate = findBoard2DropMateThreat(fenToBoard64("6k1/5ppp/8/8/8/8/8/4K3 w - - 0 1"), "w", 0);
+  assert.equal(trueRMate?.piece, "r");
+  const blockedBackRank = findBoard2DropMateThreat(fenToBoard64("6k1/5ppp/8/8/8/8/8/4K3 w - - 0 1"), "w", 1);
+  assert.equal(blockedBackRank, null);
+  // Contact Queen-only drop-mate: Black kg8, f7/h7, White Nf5 -> Q@g7# even when defender holds a hand piece.
+  const trueQMate = findBoard2DropMateThreat(fenToBoard64("6k1/5p1p/8/5N2/8/8/8/4K3 w - - 0 1"), "w", 1);
+  assert.equal(trueQMate?.piece, "q");
+  assert.equal(trueQMate?.sq, "g7");
+
+  assert.equal(computeBughouseFeedAdvice({ partnerMs: 60000, partnerOppMs: 60000, partnerNetMat: 0, enemyDropMate: truePMate }).label, "Don't take a pawn");
+  assert.equal(computeBughouseFeedAdvice({ partnerMs: 60000, partnerOppMs: 60000, partnerNetMat: 0, enemyDropMate: truePMate }).level, -5);
+  assert.equal(computeBughouseFeedAdvice({ partnerMs: 60000, partnerOppMs: 60000, partnerNetMat: 0, partnerDropMate: trueQMate, partnerTurn: "partner" }).label, "Take a queen");
+  assert.equal(computeBughouseFeedAdvice({ partnerMs: 60000, partnerOppMs: 60000, partnerNetMat: 0, partnerDropMate: trueQMate, partnerTurn: "partner" }).level, 5);
+  assert.equal(computeBughouseFeedAdvice({ partnerMs: 42000, partnerOppMs: 6000, partnerNetMat: 0 }).label, "Don't take a pawn");
+  assert.equal(computeBughouseFeedAdvice({ partnerMs: 60000, partnerOppMs: 60000, partnerNetMat: -6 }).label, "Take a queen");
+  assert.equal(computeBughouseFeedAdvice({ partnerMs: 60000, partnerOppMs: 60000, partnerNetMat: 0 }).label, "Play normal");
+
+  // DOM insertion directly beneath .bughouse-chessboard-component
+  let inserted = null;
+  const fakeParent = { appendChild: (n) => { inserted = n; } };
+  const fakePartner = {
+    parentElement: fakeParent,
+    insertAdjacentElement: (pos, node) => { inserted = { pos, node }; },
+    querySelector: () => null,
+    querySelectorAll: () => []
+  };
+  const origQS2 = sb.document.querySelector.bind(sb.document);
+  sb.document.querySelector = (s) => (String(s).includes("bughouse-chessboard-component") ? fakePartner : origQS2(s));
+  try {
+    BughouseTooltip.update("w");
+    assert.ok(inserted && inserted.pos === "afterend" && inserted.node.id === "sf-bughouse-tip");
+    BughouseTooltip.destroy();
+    assert.equal(BughouseTooltip.el, null);
+  } finally {
+    sb.document.querySelector = origQS2;
+  }
+
+  // 8) Teammate-aware MultiPV move picking (pickBughouseMove) + board-2 eval tooltip integration + fairy_mt Threads
+  const mpvFeed = {
+    1: { move: "e1e2", type: "cp", rawVal: 100, whiteVal: 100, cpMover: 100, depth: 10, pv: "e1e2" },
+    2: { move: "d1d5", type: "cp", rawVal: 60, whiteVal: 60, cpMover: 60, depth: 10, pv: "d1d5" }
+  };
+  const pickFeed = hg.pickBughouseMove("e1e2", mpvFeed, "4k3/8/8/3q4/8/8/8/3RK3 w - - 0 15", {
+    partnerMs: 60000, partnerOppMs: 60000, partnerDanger: true, partnerNetMat: -5, partnerOppHandQ: 0
+  });
+  assert.equal(pickFeed.move, "d1d5", "Must pick Q-capture feeding partner when partner is in danger");
+  assert.equal(pickFeed.swapped, true);
+
+  const pickNoFeed = hg.pickBughouseMove("d1d6", {
+    1: { move: "d1d6", type: "cp", rawVal: 40, whiteVal: 40, cpMover: 40, depth: 10, pv: "d1d6" },
+    2: { move: "d1e2", type: "cp", rawVal: 10, whiteVal: 10, cpMover: 10, depth: 10, pv: "d1e2" }
+  }, "4k3/4p3/8/8/8/8/8/3QK3 w - - 0 15", {
+    partnerMs: 60000, partnerOppMs: 60000, partnerDanger: true, partnerNetMat: -3, partnerOppHandQ: 1,
+    enemyDropMate: { piece: "q", sq: "g2" }
+  });
+  assert.equal(pickNoFeed.move, "d1e2", "Must dodge hanging Queen when enemy has Q drop-mate threat");
+  assert.equal(pickNoFeed.swapped, true);
+
+  const pickMateFeed = hg.pickBughouseMove("e1e2", {
+    1: { move: "e1e2", type: "cp", rawVal: 200, whiteVal: 200, cpMover: 200, depth: 10, pv: "e1e2" },
+    2: { move: "d1d5", type: "cp", rawVal: -250, whiteVal: -250, cpMover: -250, depth: 10, pv: "d1d5" }
+  }, "4k3/8/8/3q4/8/8/8/3RK3 w - - 0 15", {
+    partnerMs: 60000, partnerOppMs: 60000, partnerDanger: false, partnerNetMat: 0,
+    partnerDropMate: { piece: "q", sq: "g7" }
+  });
+  assert.equal(pickMateFeed.move, "d1d5", "Must sacrifice board-1 eval to feed partner's verified Q drop-mate");
+
+  const evTip = computeBughouseFeedAdvice({
+    partnerMs: 60000, partnerOppMs: 60000, partnerNetMat: 0, b2Eval: { matePartner: 3, cpPartner: null }
+  });
+  assert.equal(evTip.label, "Don't take a rook");
+  assert.ok(evTip.reason.includes("M3") && evTip.reason.includes("B2 M3"));
+
+  // Dynamic Contempt & MultiPV>=5 on bughouse
+  const laMod = sb.reg.require("analysis/local-analyze.js");
+  const engCore = sb.reg.require("engines/engine-core.js");
+  const sentThreads = [];
+  state.localEngine = { postMessage: (c) => sentThreads.push(c) };
+  state._availableEngineOptions = new Set(["threads", "hash", "contempt", "uci_variant", "uci_chess960"]);
+  engCore.sendEngineInitCommands("fairy_mt");
+  assert.ok(sentThreads.some((c) => /^setoption name Threads value [1-4]$/.test(c)), `Expected Threads init for fairy_mt, got ${sentThreads.join(", ")}`);
+
+  const sentBug = [];
+  state.localEngine = { postMessage: (c) => sentBug.push(c) };
+  state.engineStatus = "ready";
+  state._loadedModelId = "fairy_st";
+  state._loadedVariantKey = "bughouse";
+  state.isLocalSearching = false;
+  state._pendingFenceToken = 0;
+  state._lastMultiPV = 1;
+  settings.varHumanMode = false;
+  laMod.analyzeLocal("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR[] w KQkq - 0 1", 12);
+  assert.ok(sentBug.includes("setoption name MultiPV value 5"), `Bughouse must request MultiPV 5 even with varHumanMode off, got ${sentBug.join(", ")}`);
+});

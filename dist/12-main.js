@@ -13,12 +13,12 @@
     __BC.define("main/tick-loop.js", function (module, exports, require) {
         const { RT } = require("core/runtime.js");
         const { state, settings } = require("core/state.js");
-        const { CONFIG, sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, isMultiplayerPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, isEvalBarOn, unwrapBoardEl, isVisibleDomEl, isCcPartnerBoardEl, getCcPrimaryBoardEl, getActiveGame, isBoardFlipped, detectActiveVariant, resolveUciVariantName, isFairyVariantContext } = require("core/config.js");
+        const { CONFIG, sfDbg, sfDbgThrottle, isCgSite, isMobileDevice, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, isMultiplayerPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, isEvalBarOn, unwrapBoardEl, isVisibleDomEl, isCcPartnerBoardEl, getCcPrimaryBoardEl, getActiveGame, isBoardFlipped, detectActiveVariant, resolveUciVariantName, isFairyVariantContext } = require("core/config.js");
         const { _wsState } = require("hooks/ws-capture.js");
         const { stripFenPocket, getRawBoardFEN, sanitizeFEN, fenToBoard64, detectMoveBetweenFens } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
         const { _cgCache, getCgDomMoves, getCgPlayingColor, isCgGameOver } = require("chess/chessground-adapter.js");
-        const { readRawClocks, isValidVariantFen } = require("analysis/clocks.js");
+        const { readRawClocks, readBughousePartnerState, isValidVariantFen } = require("analysis/clocks.js");
         const { isUiTargetHidden, isOverlayHidden, applyStreamerMode, applyCosmetics, injectAdBlockStyles, removeAdsFromDom } = require("features/cosmetics-streamer.js");
         const { PieceMods, BoardMods, SoundMods } = require("features/studio-mods.js");
         const { GameHistory } = require("features/game-history.js");
@@ -29,7 +29,7 @@
         const { DefenseVisual } = require("visuals/tactical-overlays.js");
         const { PV, resetGradeTally, MultiBest } = require("visuals/pv-multibest.js");
         const { GhostBoard } = require("visuals/ghost-board.js");
-        const { EvalBar } = require("visuals/eval-bar.js");
+        const { EvalBar, BughouseTooltip } = require("visuals/eval-bar.js");
         const { recoverLocalEngineCrash } = require("engines/engine-core.js");
         const { destroyGraderEngine, isLichessLobby, pumpGraderQueue, enqueueGraderFen, syncGradingToViewedState } = require("engines/grader.js");
         const { loadLocalEngine } = require("engines/loader.js");
@@ -45,6 +45,20 @@
         const { triggerStartupAnimation, applyMenuPosition } = require("ui/theme.js");
         const { syncAllUI, updateUI } = require("ui/update-ui.js");
         const { createUI } = require("ui/create-ui.js");
+
+        function countSidePocket(fen, side) {
+            const part = String(fen || "").trim().split(/\s+/)[0] || "";
+            const br = part.indexOf("[");
+            if (br === -1) return 0;
+            const end = part.indexOf("]", br);
+            const pocket = end === -1 ? part.slice(br + 1) : part.slice(br + 1, end);
+            const wantUpper = (side === "w" || side === 1);
+            let n = 0;
+            for (const ch of pocket) {
+                if (wantUpper ? (ch >= "A" && ch <= "Z") : (ch >= "a" && ch <= "z")) n++;
+            }
+            return n;
+        }
 
         // --- MAIN TICK LOOP ---
         function mainLoop() {
@@ -72,6 +86,7 @@
                     SimCursor.hide();
                     GradeVisual.clear();
                     EvalBar.destroy();
+                    BughouseTooltip.destroy();
                 }
                 return;
             }
@@ -148,6 +163,14 @@
                 EvalBar.create();
             } else {
                 EvalBar.destroy();
+            }
+            if (isFairyVarNow && !isSilentOn() && !isOverlayHidden("evalBar") && detectActiveVariant(game).key === "bughouse") {
+                if (!state._lastBugTipAt || (nowTick - state._lastBugTipAt) >= 350) {
+                    state._lastBugTipAt = nowTick;
+                    BughouseTooltip.update(state.playingAs === 2 ? "b" : "w");
+                }
+            } else if (BughouseTooltip.el) {
+                BughouseTooltip.destroy();
             }
             if (isPz) {
                 if (GradeVisual.items.length || GradeVisual.interval || GradeVisual._els?.length) GradeVisual.clear();
@@ -310,6 +333,11 @@
                 state._domOverCache = null;
                 state._pzDomOverCache = null;
                 state._cachedCcClockEls = null;
+                state._bugB2Eval = null;
+                state._bugDropMateCache = null;
+                state._lastBugPickNote = null;
+                state._lastBugB2ProbeAt = 0;
+                state._bugStallCheckAt = 0;
                 state._lastMetaRefreshAt = 0;
                 _cgCache._lastSyncAt = 0;
 
@@ -673,11 +701,23 @@
                                 prevFen.split(" ")[0] !== clean.split(" ")[0]
                             );
                             if (isBughousePocketOnly) {
+                                const myTurnSide = clean.split(" ")[1] || "w";
+                                const isStallActive = /^BUG-(FLAG|SIT|WAIT|NOFEED)\*?$/.test(state.lastTelemetryTag || "");
+                                const grewOwnPocket = countSidePocket(clean, myTurnSide) > countSidePocket(prevFen, myTurnSide);
+                                const canWakeLongStall = Boolean(
+                                    isStallActive && grewOwnPocket &&
+                                    !state.isThinking && !state.isLocalSearching && !state._playMoveInFlight &&
+                                    state.currentBestMove && (state.moveTargetTime || 0) > nowMs + 2500
+                                );
                                 state.lastSeenFEN = clean;
                                 if (state.ccTimeline[state.ccActiveIdx]) {
                                     state.ccTimeline[state.ccActiveIdx].fen = clean;
                                 }
-                                if (state.isThinking || state.isLocalSearching || state.currentBestMove || state._playMoveInFlight || state._autoMoveTimerId) {
+                                if (canWakeLongStall) {
+                                    if (state._autoMoveTimerId) { clearTimeout(state._autoMoveTimerId); state._autoMoveTimerId = null; }
+                                    state.currentBestMove = null;
+                                    state.lastSanitizedBoardFEN = "";
+                                } else if (state.isThinking || state.isLocalSearching || state.currentBestMove || state._playMoveInFlight || state._autoMoveTimerId) {
                                     state.lastSanitizedBoardFEN = clean;
                                 }
                             } else {
@@ -1179,6 +1219,87 @@
                             state._varUnsupportedClearedKey = "";
                         }
                         const engBlockedNow = Boolean(varUnsupportedNow || ((settings.engineMode === "local" || isFairyVarNow) && (state.engineLoadingInProgress || state.engineStatus === "loading" || state.engineStatus === "error")));
+                        if (
+                            isFairyVarNow && activeVarLoop?.key === "bughouse" && !document.hidden && !state.isBrowsingHistory &&
+                            !state.isThinking && !state.isLocalSearching && !state._precomputeLocalJob && !state._pendingFenceToken &&
+                            !state._playMoveInFlight && state.engineStatus === "ready" && state.localEngine &&
+                            state._loadedVariantKey === "bughouse" &&
+                            (!isTurn || (Number.isFinite(state.moveTargetTime) && (state.moveTargetTime - nowMs) > 2200)) &&
+                            (!state._lastBugB2ProbeAt || (nowMs - state._lastBugB2ProbeAt) >= 900)
+                        ) {
+                            const pSide = state.playingAs === 2 ? "b" : "w";
+                            const pClock = readRawClocks(game, clean);
+                            const myMsB2 = pClock ? (pSide === "w" ? pClock.wMs : pClock.bMs) : null;
+                            if (!isMobileDevice() && settings.localPerfPreset !== "low" && (myMsB2 === null || myMsB2 > 22000)) {
+                                const pNow = readBughousePartnerState(pSide);
+                                if (pNow?.board2Fen && pNow.board2EvalSig && state._bugB2Eval?.sig !== pNow.board2EvalSig) {
+                                    state._lastBugB2ProbeAt = nowMs;
+                                    const b2Sig = pNow.board2EvalSig;
+                                    const b2Side = pNow.board2Fen.split(" ")[1] || pNow.partnerColor;
+                                    const b2Flip = b2Side !== pNow.partnerColor ? -1 : 1;
+                                    let probeSettled = false;
+                                    const job = {
+                                        cp1: null, cp2: null, mate1: null, pv: null,
+                                        resolve: (res) => {
+                                            if (probeSettled) return;
+                                            probeSettled = true;
+                                            clearTimeout(b2Tid);
+                                            if (res && (Number.isFinite(res.cp1) || Number.isFinite(res.mate1))) {
+                                                const cpPartner = Number.isFinite(res.cp1) ? res.cp1 * b2Flip : null;
+                                                const matePartner = Number.isFinite(res.mate1) && res.mate1 !== 0 ? res.mate1 * b2Flip : null;
+                                                state._bugB2Eval = { sig: b2Sig, cpPartner, matePartner, bestMove: res.move || null, at: performance.now() };
+                                                if (!isSilentOn() && !isOverlayHidden("evalBar")) BughouseTooltip.update(pSide);
+                                            }
+                                        }
+                                    };
+                                    const b2Tid = setTimeout(() => {
+                                        if (state._precomputeLocalJob === job) {
+                                            try { state.localEngine?.postMessage("stop"); } catch (_) {}
+                                        }
+                                    }, 550);
+                                    state._precomputeLocalJob = job;
+                                    state.isLocalSearching = true;
+                                    try {
+                                        state.localEngine.postMessage(`position fen ${pNow.board2Fen}`);
+                                        state.localEngine.postMessage("go depth 5 movetime 200");
+                                    } catch (_) {
+                                        clearTimeout(b2Tid);
+                                        state._precomputeLocalJob = null;
+                                        state.isLocalSearching = false;
+                                    }
+                                }
+                            }
+                        }
+                        if (
+                            isFairyVarNow && activeVarLoop?.key === "bughouse" && isAutoMoveOn() && isTurn &&
+                            !state.isBrowsingHistory && !state.isThinking && !state._hoverState && !state._playMoveInFlight &&
+                            state.currentBestMove && Number.isFinite(state.moveTargetTime) && state.moveTargetTime > nowMs + 600 &&
+                            /^BUG-(FLAG|SIT|WAIT|NOFEED)\*?$/.test(state.lastTelemetryTag || "") &&
+                            (!state._bugStallCheckAt || (nowMs - state._bugStallCheckAt) >= 400)
+                        ) {
+                            state._bugStallCheckAt = nowMs;
+                            const sSide = clean.split(" ")[1] || "w";
+                            const clksNow = readRawClocks(game, clean);
+                            const myMsNow = clksNow ? (sSide === "w" ? clksNow.wMs : clksNow.bMs) : null;
+                            const pState = readBughousePartnerState(sSide);
+                            const pLeadNow = (pState && Number.isFinite(pState.partnerMs) && Number.isFinite(pState.partnerOppMs))
+                                ? (pState.partnerMs - pState.partnerOppMs) : null;
+                            const pLowNow = Boolean(pState && Number.isFinite(pState.partnerMs) && pState.partnerMs <= 15000 && (pState.partnerOppMs === null || pState.partnerMs < pState.partnerOppMs - 2000));
+                            const tagNow = String(state.lastTelemetryTag || "");
+                            const releaseStall = Boolean(
+                                (myMsNow !== null && myMsNow <= 14000) ||
+                                !pState ||
+                                pLowNow ||
+                                (tagNow.startsWith("BUG-FLAG") && ((pState.partnerOppMs !== null && pState.partnerOppMs > 28000) || (pLeadNow !== null && pLeadNow < 4000))) ||
+                                ((tagNow.startsWith("BUG-WAIT") || tagNow.startsWith("BUG-NOFEED")) && !pState.partnerDanger && (pLeadNow === null || pLeadNow < 3000))
+                            );
+                            if (releaseStall) {
+                                state.moveTargetTime = Math.min(state.moveTargetTime, nowMs + 320);
+                                state.calculatedDelay = (Math.max(0, state.moveTargetTime - nowMs) / 1000).toFixed(2);
+                                state.lastTelemetryTag = "BUG-REL";
+                                triggerAutoMove();
+                            }
+                        }
                         const needAnalyzeNow = Boolean(!engBlockedNow && !bgPausedHere && !pmGraceActive && !activePmOnBoard && !startPosLocked && isAutoRunOn() && isTurn && !state.isBrowsingHistory && (!state._hoverState || hoverVerifying) && clean !== state.lastSanitizedBoardFEN);
                         const waitForBgGrader = Boolean(
                             !isPz && !isFairyVarNow && isAutoMoveOn() && isTurn && !state.isBrowsingHistory && !state.isThinking && !state._hoverState &&

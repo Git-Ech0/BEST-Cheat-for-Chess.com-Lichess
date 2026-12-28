@@ -2456,6 +2456,7 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
     const ply = Number.isFinite(tr?.ply) ? tr.ply : (((parseInt(parts[4]?.includes("+") ? parts[6] : parts[5], 10) || 1) - 1) * 2 + (side === "b" ? 1 : 0));
     const hasClock = Boolean(clocks && Number.isFinite(side === "w" ? clocks.wMs : clocks.bMs));
     const myMs = hasClock ? (side === "w" ? clocks.wMs : clocks.bMs) : 180000;
+    const oppMs = (clocks && Number.isFinite(side === "w" ? clocks.bMs : clocks.wMs)) ? (side === "w" ? clocks.bMs : clocks.wMs) : null;
     const incMs = hasClock ? (clocks.incMs || 0) : 0;
     const scr = getScrambleConfig();
     const scale = getHumanTimeScale(settings.varHumanTimeScale);
@@ -2481,6 +2482,11 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
     let isCapture = false;
     let givesCheck = false;
     let isInstantGoal = false;
+    let bugMovedVal = 0;
+    let bugCapVal = 0;
+    let feedsPartnerHeavy = false;
+    let allowsEnemyHeavyCap = false;
+    const bugValMap = { p: 1, n: 3.5, b: 3, r: 5, q: 9, k: 0 };
     const mateVal = (pvObj && pvObj.type === "mate") ? pvObj.rawVal : 0;
     if (mateVal === 1) isInstantGoal = true;
 
@@ -2496,6 +2502,8 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
                 nb[toIdx] = dropCh;
                 const ek = nb.indexOf(side === "w" ? "k" : "K");
                 if (ek >= 0) givesCheck = isAttackedBy(nb, ek, side === "w");
+                bugMovedVal = bugValMap[dropCh.toLowerCase()] || 0;
+                allowsEnemyHeavyCap = bugMovedVal >= 3 && !givesCheck && mateVal <= 0 && isAttackedBy(nb, toIdx, side !== "w");
             }
         } else if (toIdx >= 0 && toIdx < 64) {
             const ff = uci.charCodeAt(0) - 97;
@@ -2504,7 +2512,11 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
             if (fromIdx >= 0 && fromIdx < 64) {
                 const rawP = b64[fromIdx];
                 const pLow = rawP.toLowerCase();
-                isCapture = b64[toIdx] !== "." || (pLow === "p" && ff !== tf);
+                const capCh = b64[toIdx];
+                isCapture = capCh !== "." || (pLow === "p" && ff !== tf);
+                bugMovedVal = bugValMap[pLow] || 0;
+                bugCapVal = (capCh && capCh !== ".") ? (bugValMap[capCh.toLowerCase()] || 0) : (isCapture ? 1 : 0);
+                feedsPartnerHeavy = isCapture && bugCapVal >= 3;
                 if (vKey === "kingofthehill" && pLow === "k" && (toSq === "d4" || toSq === "e4" || toSq === "d5" || toSq === "e5")) {
                     isInstantGoal = true;
                 }
@@ -2535,6 +2547,9 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
                         const kingsAdj = vKey === "atomic" && wk >= 0 && bk >= 0 && Math.abs((wk >> 3) - (bk >> 3)) <= 1 && Math.abs((wk & 7) - (bk & 7)) <= 1;
                         const ek = side === "w" ? bk : wk;
                         if (ek >= 0 && !kingsAdj) givesCheck = isAttackedBy(nb, ek, side === "w");
+                        allowsEnemyHeavyCap = bugMovedVal >= 3 && !givesCheck && mateVal <= 0 &&
+                            isAttackedBy(nb, toIdx, side !== "w") &&
+                            (bugCapVal < bugMovedVal || (bugMovedVal >= 9 && bugCapVal >= 9));
                     }
                 }
             }
@@ -2617,6 +2632,52 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
         const safeCap = Math.max(120, Math.min(myMs * 0.22, myMs - overhead - 180));
         const goalTag = isWinningCheckGoal ? "CHK-WIN" : (vKey === "kingofthehill" ? "HILL-WIN" : (vKey === "racingkings" ? "RACE-WIN" : "SNAP-M1"));
         return record(Math.min(safeCap, snapMs), goalTag);
+    }
+
+    // Bughouse partner-aware stall vs. speed timing (4-clock lead, board-2 danger, don't-feed/feed-partner).
+    let bugCtx = null;
+    if (vKey === "bughouse") {
+        const partner = opts.partner !== undefined
+            ? opts.partner
+            : (tr?.partner !== undefined ? tr.partner : require("./clocks.js").readBughousePartnerState(side));
+        if (partner) {
+            const pMs = Number.isFinite(partner.partnerMs) ? partner.partnerMs : null;
+            const pOppMs = Number.isFinite(partner.partnerOppMs) ? partner.partnerOppMs : null;
+            const has4Clocks = hasClock && oppMs !== null && pMs !== null && pOppMs !== null;
+            const pTimeLead = (pMs !== null && pOppMs !== null) ? (pMs - pOppMs) : null;
+            const myTimeLead = (hasClock && oppMs !== null) ? (myMs - oppMs) : null;
+            const partnerFlagging = Boolean(has4Clocks && pOppMs <= 10000 && pMs > pOppMs + 3000);
+            const partnerLow = Boolean(pMs !== null && pMs <= 15000 && (pOppMs === null || pMs < pOppMs - 2000));
+            const bugCpMover = mateVal > 0 ? 3000 : (mateVal < 0 ? -3000 : (typeof pvObj?.cpMover === "number" ? pvObj.cpMover : (typeof pvObj?.rawVal === "number" ? pvObj.rawVal : 0)));
+            const weWinning = bugCpMover >= 300;
+            const weLosing = bugCpMover <= -250;
+            const weCrushed = bugCpMover <= -500;
+            const safeSitCap = Math.max(0, Math.min(14000, Math.round(myMs * 0.22), myMs - Math.max(12000, overhead + 2000)));
+            bugCtx = {
+                partner, pMs, pOppMs, has4Clocks, pTimeLead, myTimeLead,
+                partnerFlagging, partnerLow, bugCpMover, weWinning, weLosing, weCrushed, safeSitCap
+            };
+            if (!partnerLow && safeSitCap >= 2200 && myMs >= 16000) {
+                const canFlagSit = Boolean(
+                    !weWinning && has4Clocks && myMs >= 20000 && myMs > pOppMs + 4000 &&
+                    (partnerFlagging || (pTimeLead >= 18000 && pOppMs <= 25000) || (weLosing && pTimeLead >= 12000 && myMs >= 22000))
+                );
+                if (canFlagSit) {
+                    const baseSit = Math.max(3200, Math.min(14000, Math.max(4000, pOppMs * 0.48), myMs * 0.16));
+                    return record(Math.min(safeSitCap, baseSit * (0.82 + rand() * 0.36)), "BUG-FLAG");
+                }
+                const canCrushSit = Boolean(
+                    weCrushed && (!has4Clocks || pTimeLead >= -5000)
+                );
+                const canLosingLeadSit = Boolean(
+                    weLosing && has4Clocks && pTimeLead >= 8000 && myMs >= 18000
+                );
+                if (canCrushSit || canLosingLeadSit) {
+                    const baseSit = Math.max(2600, Math.min(10000, myMs * (canCrushSit ? 0.11 : 0.095)));
+                    return record(Math.min(safeSitCap, baseSit * (0.82 + rand() * 0.36)), "BUG-SIT");
+                }
+            }
+        }
     }
 
     const matPhase = computeVariantMaterialPhase(fen, vKey);
@@ -2726,6 +2787,35 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
         tag = "THINK";
     }
 
+    let bugHoldCapBoost = false;
+    let bugFastFloor = false;
+    if (bugCtx) {
+        const { partner, has4Clocks, pTimeLead, myTimeLead, partnerLow, bugCpMover, weWinning, weLosing, pOppMs } = bugCtx;
+        const pDanger = Boolean(partner.partnerDanger);
+        const pMatBad = partner.partnerNetMat !== null && partner.partnerNetMat <= -2;
+        if (feedsPartnerHeavy && (pDanger || pMatBad) && !(pDanger && allowsEnemyHeavyCap && (partner.partnerOppHandQ > 0 || bugMovedVal >= 9))) {
+            mult *= 0.38;
+            tag = "BUG-FEED";
+            bugFastFloor = true;
+        } else if (partnerLow) {
+            mult *= 0.50;
+            tag = "BUG-SPEED";
+            bugFastFloor = true;
+        } else if ((weWinning && has4Clocks && pTimeLead < -8000) || (has4Clocks && myTimeLead >= 12000 && pTimeLead < -5000 && !weLosing)) {
+            mult *= 0.55;
+            tag = "BUG-PUSH";
+            bugFastFloor = true;
+        } else if (allowsEnemyHeavyCap && pDanger && myMs >= 18000 && !partnerLow) {
+            mult *= 1.85;
+            tag = "BUG-NOFEED";
+            bugHoldCapBoost = true;
+        } else if (pDanger && !feedsPartnerHeavy && myMs >= 20000 && bugCpMover < 250 && !partnerLow && (!has4Clocks || myMs > pOppMs - 5000)) {
+            mult *= 1.65;
+            tag = "BUG-WAIT";
+            bugHoldCapBoost = true;
+        }
+    }
+
     // Preset variance & tank modulation
     const sigma = Math.min(0.42, Math.max(0.20, 0.24 + (presetV.tankScale || 1) * 0.06));
     const u1 = Math.max(1e-6, rand()), u2 = rand();
@@ -2753,17 +2843,161 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
         targetMs = targetMs * (1 - 0.85 * taper) + scrTarget * (0.85 * taper);
     }
 
-    const normalFloor = Math.round((isBullet ? 150 : (isBlitz ? 210 : 320)) * Math.min(1.5, Math.max(0.45, scale)));
-    const baseCap = isBullet ? 2400 : (isBlitz ? 5200 : 8800);
+    const normalFloor = Math.round((bugFastFloor ? 90 : (isBullet ? 150 : (isBlitz ? 210 : 320))) * Math.min(1.5, Math.max(0.45, scale)));
+    const baseCap = bugHoldCapBoost ? Math.max(9000, isBullet ? 2400 : (isBlitz ? 5200 : 8800)) : (isBullet ? 2400 : (isBlitz ? 5200 : 8800));
     const safeMyMs = Number.isFinite(myMs) && myMs > 0 ? myMs : 60000;
-    const safeCapMs = Math.max(150, Math.min(Math.round(baseCap * Math.max(0.5, scale)), safeMyMs * (isBullet ? 0.09 : 0.15), safeMyMs - overhead - 220));
+    const safeCapMs = Math.max(150, Math.min(Math.round(baseCap * Math.max(0.5, scale)), safeMyMs * (bugHoldCapBoost ? 0.18 : (isBullet ? 0.09 : 0.15)), safeMyMs - overhead - 220));
     targetMs = Math.min(safeCapMs, Math.max(Math.min(normalFloor, safeCapMs), targetMs));
     return record(targetMs, tag);
+}
+
+function pickBughouseMove(bestMove, mpvMap, fen, partner = null) {
+    if (!mpvMap || !fen) return { move: bestMove, pvObj: mpvMap?.[1] || null, swapped: false, reason: "" };
+    const cands = Object.keys(mpvMap)
+        .sort((a, b) => Number(a) - Number(b))
+        .map((k) => mpvMap[k])
+        .filter((c) => c && c.move);
+    if (cands.length < 2) return { move: bestMove, pvObj: cands[0] || null, swapped: false, reason: "" };
+    const top = cands[0];
+    if (top.type === "mate" && top.rawVal >= 1 && top.rawVal <= 2) {
+        return { move: top.move, pvObj: top, swapped: false, reason: "" };
+    }
+    const side = (fen.split(" ")[1] || "w");
+    const pState = partner !== null ? partner : require("./clocks.js").readBughousePartnerState(side);
+    if (!pState) return { move: bestMove, pvObj: top, swapped: false, reason: "" };
+
+    const b64 = fenToBoard64(fen);
+    if (!b64) return { move: bestMove, pvObj: top, swapped: false, reason: "" };
+    const pMs = Number.isFinite(pState.partnerMs) ? pState.partnerMs : null;
+    const pOppMs = Number.isFinite(pState.partnerOppMs) ? pState.partnerOppMs : null;
+    const pLead = (pMs !== null && pOppMs !== null) ? (pMs - pOppMs) : null;
+    const partnerLow = Boolean(pMs !== null && pMs <= 15000 && (pOppMs === null || pMs < pOppMs - 2000));
+    const partnerFlagging = Boolean(pOppMs !== null && pLead !== null && ((pOppMs <= 12000 && pLead >= 4000) || (pOppMs <= 25000 && pLead >= 18000)));
+    const pMate = pState.partnerDropMate || null;
+    const eMate = pState.enemyDropMate || null;
+    const b2Ev = pState.b2Eval || null;
+    const pHasForcedMate = Boolean(b2Ev && Number.isFinite(b2Ev.matePartner) && b2Ev.matePartner > 0);
+    const pNeedFeed = Boolean(
+        pState.partnerDanger || partnerLow ||
+        (Number.isFinite(pState.partnerNetMat) && pState.partnerNetMat <= -2) ||
+        (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -250)
+    );
+    const pAvoidGive = Boolean(
+        eMate || pState.partnerDanger || pState.partnerOppHandQ > 0 || partnerFlagging || pHasForcedMate ||
+        (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -300)
+    );
+    if (!pMate && !pNeedFeed && !pAvoidGive) {
+        return { move: top.move, pvObj: top, swapped: false, reason: "" };
+    }
+    if (top.type === "cp" && (top.cpMover ?? 0) >= 900 && !pMate) {
+        return { move: top.move, pvObj: top, swapped: false, reason: "" };
+    }
+
+    const vals = { p: 1, n: 3.5, b: 3, r: 5, q: 9, k: 0 };
+    const maxLossBase = pMate ? 600 : (eMate ? 240 : (pNeedFeed || pAvoidGive ? 160 : 45));
+    const minDepth = Math.max(1, (top.depth || 1) - 1);
+
+    let bestPick = null;
+    let bestScore = -Infinity;
+    let bestReason = "";
+    for (const c of cands) {
+        if ((c.depth || 0) < minDepth && c !== top) continue;
+        if (c.type === "mate" && c.rawVal < 0) {
+            if (!(top.type === "mate" && top.rawVal < 0 && c.rawVal <= top.rawVal)) continue;
+        }
+        const lossCp = (top.type === "mate" && top.rawVal > 0)
+            ? ((c.type === "mate" && c.rawVal > 0) ? (c.rawVal - top.rawVal) * 200 : 1200)
+            : Math.max(0, (top.cpMover ?? 0) - (c.cpMover ?? 0));
+        if (lossCp > maxLossBase) continue;
+
+        const uci = String(c.move || "");
+        const isDrop = uci.includes("@");
+        const toSq = uci.slice(2, 4);
+        if (!/^[a-h][1-8]$/.test(toSq)) continue;
+        const tf = toSq.charCodeAt(0) - 97;
+        const tRow = 8 - parseInt(toSq[1], 10);
+        const toIdx = (tRow << 3) + tf;
+        const nb = b64.slice();
+        let movedLow = "", capLow = "", isCapture = false, givesCheck = false, allowsEnemyCap = false;
+        if (isDrop) {
+            movedLow = uci[0].toLowerCase();
+            if (!(movedLow in vals)) continue;
+            nb[toIdx] = side === "w" ? movedLow.toUpperCase() : movedLow;
+        } else {
+            const ff = uci.charCodeAt(0) - 97;
+            const fRow = 8 - parseInt(uci[1], 10);
+            const fromIdx = (fRow << 3) + ff;
+            if (fromIdx < 0 || fromIdx >= 64) continue;
+            const rawP = b64[fromIdx];
+            if (rawP === ".") continue;
+            movedLow = rawP.toLowerCase();
+            const capCh = b64[toIdx];
+            if (capCh !== ".") { isCapture = true; capLow = capCh.toLowerCase(); }
+            else if (movedLow === "p" && ff !== tf) { isCapture = true; capLow = "p"; }
+            nb[toIdx] = uci.length > 4 ? (side === "w" ? uci[4].toUpperCase() : uci[4].toLowerCase()) : rawP;
+            nb[fromIdx] = ".";
+        }
+        const ek = nb.indexOf(side === "w" ? "k" : "K");
+        if (ek >= 0) givesCheck = isAttackedBy(nb, ek, side === "w");
+        allowsEnemyCap = isAttackedBy(nb, toIdx, side !== "w");
+        const movedVal = vals[movedLow] || 0;
+        const capVal = capLow ? (vals[capLow] || 0) : 0;
+
+        let bonus = 0;
+        let reason = "";
+        if (pMate && capLow === pMate.piece) {
+            bonus += 650;
+            reason = `Fed ${capLow.toUpperCase()} for mate!`;
+        }
+        if (eMate) {
+            if (allowsEnemyCap && movedLow === eMate.piece) {
+                bonus -= 420;
+            } else if (!allowsEnemyCap && !isCapture) {
+                bonus += 45;
+                if (!reason) reason = `Dodged ${eMate.piece}-mate`;
+            }
+        }
+        if (pNeedFeed && capVal >= 3) {
+            bonus += Math.round(capVal * (pState.partnerDanger ? 22 : 14));
+            if (!reason) reason = `Fed ${capLow.toUpperCase()} to partner`;
+        } else if (pNeedFeed && capVal >= 1 && (pState.partnerNetMat ?? 0) <= -1.5) {
+            bonus += 20;
+        }
+        if (partnerLow && givesCheck) bonus += 35;
+        if (pAvoidGive && allowsEnemyCap && movedVal >= 3) {
+            if (capVal < movedVal || movedVal >= 9) {
+                bonus -= Math.round(movedVal * 26);
+            } else {
+                bonus -= Math.round(movedVal * 12);
+            }
+        }
+        if (partnerFlagging || pHasForcedMate) {
+            if (!isCapture && !allowsEnemyCap) {
+                bonus += 95;
+                if (!reason) reason = "Quiet hold";
+            } else if (allowsEnemyCap && movedVal >= 3) {
+                bonus -= 160;
+            }
+        }
+        const total = -lossCp + bonus;
+        if (total > bestScore) {
+            bestScore = total;
+            bestPick = c;
+            bestReason = reason;
+        }
+    }
+    if (!bestPick) return { move: top.move, pvObj: top, swapped: false, reason: "" };
+    const swapped = bestPick.move !== top.move;
+    if (swapped && !bestReason) {
+        bestReason = (eMate || pAvoidGive) ? "Picked safer move" : "Partner-aware pick";
+    }
+    return { move: bestPick.move, pvObj: bestPick, swapped, reason: swapped ? bestReason : "" };
 }
 
 Object.assign(exports, {
     computeVariantMaterialPhase,
     computeVariantHumanTiming,
+    pickBughouseMove,
     analyzeMoveFeatures,
     analyzeBoardGeometry,
     getAttackedSquares,

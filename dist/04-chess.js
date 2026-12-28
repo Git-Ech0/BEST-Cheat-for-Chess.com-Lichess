@@ -1968,10 +1968,367 @@
             return side === "w" || side === "b";
         }
 
+        function readBughousePartnerState(mySide = "w") {
+            const root = document.querySelector?.(".bughouse-chessboard-component, #bughouse-chessboard");
+            if (!root || typeof root.querySelector !== "function") return null;
+            const partnerColor = (mySide === "b" || mySide === 2) ? "w" : "b";
+            const partnerOppColor = partnerColor === "w" ? "b" : "w";
+
+            let partnerMs = null;
+            let partnerOppMs = null;
+            let partnerTurn = null;
+            const clockNodes = typeof root.querySelectorAll === "function"
+                ? Array.from(root.querySelectorAll(".bughouse-player-clock, .clock-component"))
+                : [];
+            const readClkMs = (el) => {
+                if (!el) return null;
+                const face = el.querySelector?.(".clock-time-monospace, [role='timer']") || el;
+                return parseClockStrMs(face.textContent);
+            };
+            const hasCls = (el, cls) => Boolean(el?.classList?.contains?.(cls) || new RegExp(`(?:^|\\s)${cls}(?:\\s|$)`).test(el?.className || ""));
+            for (const clk of clockNodes) {
+                const ms = readClkMs(clk);
+                if (ms === null) continue;
+                const isW = hasCls(clk, "clock-white");
+                const isB = hasCls(clk, "clock-black");
+                let role = null;
+                if (isW || isB) {
+                    role = (isW ? "w" : "b") === partnerColor ? "partner" : "opp";
+                } else if (hasCls(clk, "clock-bottom") || clk.closest?.(".bughouse-player-bottom")) {
+                    role = "partner";
+                } else if (hasCls(clk, "clock-top") || clk.closest?.(".bughouse-player-top")) {
+                    role = "opp";
+                }
+                if (role === "partner") partnerMs = ms;
+                else if (role === "opp") partnerOppMs = ms;
+                if (role && hasCls(clk, "clock-player-turn")) partnerTurn = role;
+            }
+            if (partnerMs === null || partnerOppMs === null) {
+                const wClk = root.querySelector(".clock-white .clock-time-monospace, .clock-white");
+                const bClk = root.querySelector(".clock-black .clock-time-monospace, .clock-black");
+                const wMs = readClkMs(wClk);
+                const bMs = readClkMs(bClk);
+                if (wMs !== null && bMs !== null) {
+                    if (partnerMs === null) partnerMs = partnerColor === "w" ? wMs : bMs;
+                    if (partnerOppMs === null) partnerOppMs = partnerColor === "w" ? bMs : wMs;
+                }
+            }
+
+            const pBoard = root.querySelector("#board-single-sibling") || document.querySelector?.("#board-single-sibling") || root;
+            const pieceVals = { p: 1, n: 3.5, b: 3, r: 5, q: 9, k: 0 };
+            let wMat = 0, bMat = 0;
+            let wHandMat = 0, bHandMat = 0;
+            let partnerHandCnt = 0;
+            let partnerOppHandQ = 0;
+            let partnerOppHandCnt = 0;
+            let partnerKingSq = null;
+            const oppPieces = [];
+            const b64 = new Array(64).fill(".");
+            const boardPieces = (pBoard && typeof pBoard.querySelectorAll === "function")
+                ? Array.from(pBoard.querySelectorAll(".piece"))
+                : [];
+            for (const pe of boardPieces) {
+                const clsStr = String(pe.className || "");
+                const pm = clsStr.match(/\b([wb])([pnbrqk])\b/);
+                if (!pm) continue;
+                const c = pm[1], t = pm[2];
+                const v = pieceVals[t] || 0;
+                if (c === "w") wMat += v;
+                else bMat += v;
+                const sm = clsStr.match(/\bsquare-([1-8])([1-8])\b/);
+                if (sm) {
+                    const f1 = parseInt(sm[1], 10), r1 = parseInt(sm[2], 10);
+                    b64[(8 - r1) * 8 + (f1 - 1)] = c === "w" ? t.toUpperCase() : t;
+                    const sq = { f: f1, r: r1, t };
+                    if (c === partnerColor && t === "k") partnerKingSq = sq;
+                    else if (c === partnerOppColor) oppPieces.push(sq);
+                }
+            }
+            const handNodes = (pBoard && typeof pBoard.querySelectorAll === "function")
+                ? Array.from(pBoard.querySelectorAll(".hand-piece[data-hand-piece]"))
+                : [];
+            const handCounts = { Q: 0, R: 0, B: 0, N: 0, P: 0, q: 0, r: 0, b: 0, n: 0, p: 0 };
+            for (const he of handNodes) {
+                const code = String(he.getAttribute?.("data-hand-piece") || "").toLowerCase();
+                if (code.length < 2) continue;
+                const c = code[0], t = code[1];
+                if ((c !== "w" && c !== "b") || !(t in pieceVals)) continue;
+                const cntEl = he.querySelector?.(".hand-piece-count");
+                const parsedCnt = cntEl ? parseInt(String(cntEl.textContent || "").trim(), 10) : 1;
+                if (parsedCnt === 0) continue;
+                const cnt = Number.isFinite(parsedCnt) && parsedCnt > 0 ? parsedCnt : 1;
+                const hKey = c === "w" ? t.toUpperCase() : t;
+                if (hKey in handCounts) handCounts[hKey] += cnt;
+                const v = (pieceVals[t] || 0) * cnt;
+                if (c === "w") wHandMat += v;
+                else bHandMat += v;
+                if (c === partnerColor) partnerHandCnt += cnt;
+                else {
+                    partnerOppHandCnt += cnt;
+                    if (t === "q") partnerOppHandQ += cnt;
+                }
+            }
+            if (partnerMs === null && partnerOppMs === null && boardPieces.length === 0 && handNodes.length === 0) {
+                return null;
+            }
+            let partnerOppNearKing = 0;
+            if (partnerKingSq) {
+                for (const op of oppPieces) {
+                    const df = Math.abs(op.f - partnerKingSq.f);
+                    const dr = Math.abs(op.r - partnerKingSq.r);
+                    if (Math.max(df, dr) <= 2) partnerOppNearKing += (op.t === "q" ? 2 : 1);
+                }
+            }
+            const partnerMatDiff = Number((partnerColor === "w" ? (wMat - bMat) : (bMat - wMat)).toFixed(2));
+            const partnerHandDiff = Number((partnerColor === "w" ? (wHandMat - bHandMat) : (bHandMat - wHandMat)).toFixed(2));
+            const partnerNetMat = Number((partnerMatDiff + partnerHandDiff * 0.75).toFixed(2));
+            const hasBoardData = boardPieces.length > 0 || handNodes.length > 0;
+            const partnerDanger = Boolean(
+                hasBoardData && (
+                    partnerNetMat <= -4 ||
+                    partnerOppNearKing >= 3 ||
+                    (partnerOppHandQ > 0 && partnerOppNearKing >= 2) ||
+                    (partnerOppHandQ > 0 && partnerOppHandCnt >= 3 && partnerNetMat < 2)
+                )
+            );
+            let enemyDropMate = null;
+            let partnerDropMate = null;
+            let board2Fen = null;
+            let board2EvalSig = "";
+            let b2Eval = null;
+            if (hasBoardData) {
+                const pocketOrder = "QRBNPqrnbp";
+                let pocketStr = "";
+                for (const k of pocketOrder) {
+                    if (handCounts[k] > 0) pocketStr += k.repeat(Math.min(12, handCounts[k]));
+                }
+                let wkCount = 0, bkCount = 0, wkIdx = -1, bkIdx = -1;
+                for (let i = 0; i < 64; i++) {
+                    if (b64[i] === "K") { wkCount++; wkIdx = i; }
+                    else if (b64[i] === "k") { bkCount++; bkIdx = i; }
+                }
+                const b2Turn = partnerTurn === "opp" ? partnerOppColor : partnerColor;
+                const nonMoverK = b2Turn === "w" ? bkIdx : wkIdx;
+                const kingsValid = wkCount === 1 && bkCount === 1 && nonMoverK >= 0 && !isAttackedBy(b64, nonMoverK, b2Turn === "w");
+                if (kingsValid) {
+                    const rows = [];
+                    for (let r = 0; r < 8; r++) {
+                        let rowStr = "", emp = 0;
+                        for (let f = 0; f < 8; f++) {
+                            const ch = b64[(r << 3) + f];
+                            if (ch === ".") emp++;
+                            else { if (emp) { rowStr += emp; emp = 0; } rowStr += ch; }
+                        }
+                        if (emp) rowStr += emp;
+                        rows.push(rowStr);
+                    }
+                    board2Fen = `${rows.join("/")}[${pocketStr}] ${b2Turn} - - 0 1`;
+                    board2EvalSig = `${rows.join("/")}[${pocketStr}]|${b2Turn}|${partnerColor}`;
+                    if (state._bugB2Eval && state._bugB2Eval.sig === board2EvalSig) {
+                        b2Eval = state._bugB2Eval;
+                    }
+                }
+                const sig = `${b64.join("")}|${partnerColor}|${partnerHandCnt}|${partnerOppHandCnt}`;
+                const cached = state._bugDropMateCache;
+                if (cached && cached.sig === sig) {
+                    enemyDropMate = cached.enemyDropMate;
+                    partnerDropMate = cached.partnerDropMate;
+                } else {
+                    enemyDropMate = findBoard2DropMateThreat(b64, partnerOppColor, partnerHandCnt);
+                    partnerDropMate = findBoard2DropMateThreat(b64, partnerColor, partnerOppHandCnt);
+                    state._bugDropMateCache = { sig, enemyDropMate, partnerDropMate };
+                }
+            }
+            return {
+                partnerColor,
+                partnerMs,
+                partnerOppMs,
+                partnerTurn,
+                partnerMatDiff,
+                partnerNetMat,
+                partnerHandCnt,
+                partnerOppHandCnt,
+                partnerOppHandQ,
+                partnerOppNearKing,
+                partnerDanger,
+                enemyDropMate,
+                partnerDropMate,
+                board2Fen,
+                board2EvalSig,
+                b2Eval,
+                hasBoardData
+            };
+        }
+
+        function findBoard2DropMateThreat(b64, attackerColor, defenderHandCnt = 0) {
+            if (!b64 || b64.length !== 64) return null;
+            const attackerIsWhite = attackerColor === "w";
+            const defK = b64.indexOf(attackerIsWhite ? "k" : "K");
+            if (defK < 0) return null;
+            const kR = defK >> 3, kF = defK & 7;
+            const { ChessMini } = require("chess/chess-mini.js");
+            const sqName = (idx) => String.fromCharCode(97 + (idx & 7)) + (8 - (idx >> 3));
+            const knightDirs = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+            const diagDirs = [[-1,-1],[-1,1],[1,-1],[1,1]];
+            const orthoDirs = [[-1,0],[1,0],[0,-1],[0,1]];
+            const collectRay = (dirs) => {
+                const out = [];
+                for (const [dr, df] of dirs) {
+                    let rr = kR + dr, ff = kF + df;
+                    while (rr >= 0 && rr < 8 && ff >= 0 && ff < 8) {
+                        const idx = (rr << 3) + ff;
+                        if (b64[idx] !== ".") break;
+                        out.push(idx);
+                        rr += dr; ff += df;
+                    }
+                }
+                return out;
+            };
+            const isDropMate = (pieceLow, sqIdx) => {
+                const r = sqIdx >> 3, f = sqIdx & 7;
+                const isBlockable = (pieceLow === "b" || pieceLow === "r" || pieceLow === "q") &&
+                    Math.max(Math.abs(r - kR), Math.abs(f - kF)) >= 2;
+                if (isBlockable && defenderHandCnt > 0) return false;
+                const nb = b64.slice();
+                nb[sqIdx] = attackerIsWhite ? pieceLow.toUpperCase() : pieceLow;
+                const cm = new ChessMini();
+                cm.b = nb;
+                cm.turn = attackerIsWhite ? "b" : "w";
+                cm.castling = "-";
+                cm.ep = -1;
+                return cm.genLegalMoves().length === 0;
+            };
+
+            const pawnSqs = [];
+            const pr = attackerIsWhite ? kR + 1 : kR - 1;
+            if (pr >= 1 && pr <= 6) {
+                if (kF > 0 && b64[(pr << 3) + kF - 1] === ".") pawnSqs.push((pr << 3) + kF - 1);
+                if (kF < 7 && b64[(pr << 3) + kF + 1] === ".") pawnSqs.push((pr << 3) + kF + 1);
+            }
+            for (const sq of pawnSqs) if (isDropMate("p", sq)) return { piece: "p", sq: sqName(sq) };
+
+            for (const [dr, df] of knightDirs) {
+                const rr = kR + dr, ff = kF + df;
+                if (rr < 0 || rr > 7 || ff < 0 || ff > 7) continue;
+                const sq = (rr << 3) + ff;
+                if (b64[sq] === "." && isDropMate("n", sq)) return { piece: "n", sq: sqName(sq) };
+            }
+
+            const diagSqs = collectRay(diagDirs);
+            for (const sq of diagSqs) if (isDropMate("b", sq)) return { piece: "b", sq: sqName(sq) };
+
+            const orthoSqs = collectRay(orthoDirs);
+            for (const sq of orthoSqs) if (isDropMate("r", sq)) return { piece: "r", sq: sqName(sq) };
+
+            for (const sq of [...diagSqs, ...orthoSqs]) if (isDropMate("q", sq)) return { piece: "q", sq: sqName(sq) };
+            return null;
+        }
+
+        function computeBughouseFeedAdvice(partner) {
+            const names = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen" };
+            const negLevels = { p: -5, n: -4, b: -3, r: -2, q: -1 };
+            const posLevels = { p: 1, n: 2, b: 3, r: 4, q: 5 };
+            const colorOf = (lvl) => {
+                if (lvl <= -4) return "#f85149";
+                if (lvl <= -2) return "#f0883e";
+                if (lvl === -1) return "#d29922";
+                if (lvl === 0) return "#8b949e";
+                if (lvl <= 2) return "#56d364";
+                if (lvl <= 4) return "#3fb950";
+                return "#26a641";
+            };
+            const b2Ev = partner?.b2Eval || null;
+            const evSuffix = (() => {
+                if (!b2Ev) return "";
+                if (Number.isFinite(b2Ev.matePartner) && b2Ev.matePartner !== 0) {
+                    return ` · B2 ${b2Ev.matePartner > 0 ? "M" : "-M"}${Math.abs(b2Ev.matePartner)}`;
+                }
+                if (Number.isFinite(b2Ev.cpPartner)) {
+                    const p = b2Ev.cpPartner / 100;
+                    return ` · B2 ${p > 0 ? "+" : ""}${p.toFixed(1)}`;
+                }
+                return "";
+            })();
+            const pickSuffix = (state._lastBugPickNote && (performance.now() - (state._lastBugPickNote.at || 0)) < 12000 && state._lastBugPickNote.reason)
+                ? ` · ${state._lastBugPickNote.reason}`
+                : "";
+            const mk = (level, label, reason) => {
+                const fullReason = `${reason}${evSuffix}${pickSuffix}`;
+                return {
+                    level,
+                    pct: (level + 5) * 10,
+                    label,
+                    reason: fullReason,
+                    color: colorOf(level),
+                    sig: `${level}|${label}|${fullReason}`
+                };
+            };
+            if (!partner) return mk(0, "Play normal", "Waiting for teammate board...");
+
+            const pMs = Number.isFinite(partner.partnerMs) ? partner.partnerMs : null;
+            const pOppMs = Number.isFinite(partner.partnerOppMs) ? partner.partnerOppMs : null;
+            const pLead = (pMs !== null && pOppMs !== null) ? (pMs - pOppMs) : null;
+            const eMate = partner.enemyDropMate || null;
+            const pMate = partner.partnerDropMate || null;
+
+            if (pMate && partner.partnerTurn === "partner") {
+                const P = pMate.piece.toUpperCase();
+                return mk(posLevels[pMate.piece], `Take a ${names[pMate.piece]}`, `Partner mates with ${P}@${pMate.sq}#`);
+            }
+            if (eMate) {
+                const lvl = negLevels[eMate.piece];
+                return mk(lvl, `Don't take a ${names[eMate.piece]}`, `Enemy ${eMate.piece}@${eMate.sq}# drop-mate threat`);
+            }
+            if (pMate) {
+                const P = pMate.piece.toUpperCase();
+                return mk(posLevels[pMate.piece], `Take a ${names[pMate.piece]}`, `Partner has ${P}@${pMate.sq}# drop-mate`);
+            }
+            if (b2Ev && Number.isFinite(b2Ev.matePartner) && b2Ev.matePartner > 0) {
+                return mk(-2, "Don't take a rook", `Partner has forced M${b2Ev.matePartner} · stay safe`);
+            }
+            if (b2Ev && Number.isFinite(b2Ev.matePartner) && b2Ev.matePartner < 0) {
+                return mk(-5, "Don't take a pawn", `Partner facing M${Math.abs(b2Ev.matePartner)} · hold!`);
+            }
+            if (pOppMs !== null && pLead !== null && ((pOppMs <= 12000 && pLead >= 4000) || (pOppMs <= 25000 && pLead >= 18000))) {
+                return mk(-5, "Don't take a pawn", `Opp flagging (${fmtClockMs(pOppMs)}) · hold & sit`);
+            }
+            if (pMs !== null && pMs <= 15000 && (pOppMs === null || pMs < pOppMs - 2000)) {
+                return partner.partnerNetMat <= -3
+                    ? mk(5, "Take a queen", `Partner low (${fmtClockMs(pMs)}) & down mat`)
+                    : mk(4, "Take a rook", `Partner low (${fmtClockMs(pMs)}) · feed fast`);
+            }
+            if (partner.partnerDanger) {
+                if (partner.partnerNetMat <= -6 || (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -600)) {
+                    return mk(5, "Take a queen", `Partner in trouble · needs heavy`);
+                }
+                if (partner.partnerOppHandQ > 0 || (partner.partnerOppNearKing || 0) >= 4) {
+                    return mk(-4, "Don't take a knight", "Partner king under heavy fire");
+                }
+                if (partner.partnerNetMat <= -3 || (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -350)) {
+                    return mk(4, "Take a rook", "Partner down · feed pieces");
+                }
+                return mk(-2, "Don't take a rook", "Partner pressured · avoid trades");
+            }
+            if (partner.partnerNetMat <= -5 || (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -500)) {
+                return mk(5, "Take a queen", `Partner down ${partner.partnerNetMat.toFixed(1)} mat`);
+            }
+            if (partner.partnerNetMat <= -3 || (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -300)) {
+                return mk(4, "Take a rook", `Partner down ${partner.partnerNetMat.toFixed(1)} mat`);
+            }
+            if (partner.partnerNetMat <= -1.5) return mk(2, "Take a knight", `Partner down ${partner.partnerNetMat.toFixed(1)} mat`);
+            if ((partner.partnerNetMat >= 4 || (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner >= 450)) && pLead !== null && pLead >= 10000) {
+                return mk(-1, "Don't take a queen", "Partner crushing & up time");
+            }
+            return mk(0, "Play normal", "Board 2 balanced · no drop-mate");
+        }
+
         Object.assign(exports, {
             parseClockStrMs,
             readRawClocks,
             getClockTimesMs,
+            readBughousePartnerState,
+            findBoard2DropMateThreat,
+            computeBughouseFeedAdvice,
             fmtClockMs,
             isValidStandardFen,
             isValidVariantFen

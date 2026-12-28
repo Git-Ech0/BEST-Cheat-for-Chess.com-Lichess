@@ -695,8 +695,167 @@ function getEvalStatusData(val, isMate) {
     return { text: t("evalDecisiveDis"), color: "#f85149" };
 }
 
+const BughouseTooltip = {
+    el: null,
+    _ensureStyles: () => {
+        if (document.getElementById("sf-bughouse-tip-styles")) return;
+        const style = document.createElement("style");
+        style.id = "sf-bughouse-tip-styles";
+        style.innerHTML = `
+            #sf-bughouse-tip {
+                width: 100%;
+                max-width: 386px;
+                box-sizing: border-box;
+                margin: 8px auto 4px;
+                padding: 7px 10px 6px;
+                border-radius: 8px;
+                background: rgba(22, 27, 34, 0.94);
+                border: 1px solid rgba(255, 255, 255, 0.12);
+                box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+                color: #e6edf3;
+                font: 600 12px/1.25 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+                user-select: none;
+                flex-shrink: 0;
+            }
+            #sf-bughouse-tip .sf-bt-top {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 8px;
+                margin-bottom: 5px;
+            }
+            #sf-bughouse-tip .sf-bt-main {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                min-width: 0;
+            }
+            #sf-bughouse-tip .sf-bt-dot {
+                width: 8px;
+                height: 8px;
+                border-radius: 50%;
+                flex-shrink: 0;
+            }
+            #sf-bughouse-tip .sf-bt-label {
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                font-weight: 700;
+            }
+            #sf-bughouse-tip .sf-bt-pill {
+                font: 700 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+                padding: 2px 5px;
+                border-radius: 4px;
+                background: rgba(255, 255, 255, 0.08);
+                flex-shrink: 0;
+            }
+            #sf-bughouse-tip .sf-bt-track {
+                position: relative;
+                height: 5px;
+                border-radius: 999px;
+                background: linear-gradient(90deg, #f85149 0%, #f0883e 25%, #8b949e 50%, #56d364 75%, #26a641 100%);
+                margin-bottom: 3px;
+            }
+            #sf-bughouse-tip .sf-bt-thumb {
+                position: absolute;
+                top: 50%;
+                width: 10px;
+                height: 10px;
+                border-radius: 50%;
+                background: #ffffff;
+                border: 2px solid #0d1117;
+                transform: translate(-50%, -50%);
+                box-shadow: 0 0 6px rgba(0, 0, 0, 0.65);
+                transition: left 180ms ease;
+            }
+            #sf-bughouse-tip .sf-bt-scale {
+                display: flex;
+                justify-content: space-between;
+                font-size: 9px;
+                font-weight: 600;
+                color: #7d8590;
+                letter-spacing: 0.02em;
+                margin-bottom: 3px;
+            }
+            #sf-bughouse-tip .sf-bt-reason {
+                font-size: 11px;
+                font-weight: 500;
+                color: #9da7b3;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+        `;
+        (document.head || document.documentElement)?.appendChild?.(style);
+    },
+    update: (mySide = "w") => {
+        if (isSilentOn() || isOverlayHidden("evalBar")) {
+            BughouseTooltip.destroy();
+            return;
+        }
+        const partnerRoot = document.querySelector?.(".bughouse-chessboard-component");
+        if (!partnerRoot) {
+            BughouseTooltip.destroy();
+            return;
+        }
+        BughouseTooltip._ensureStyles();
+        let el = BughouseTooltip.el;
+        if (!el || !el.isConnected) {
+            el = document.getElementById("sf-bughouse-tip");
+        }
+        if (!el) {
+            el = document.createElement("div");
+            el.id = "sf-bughouse-tip";
+            el.setAttribute("role", "status");
+            el.setAttribute("title", "Bughouse board-1 piece suggestion from teammate board (-5 Don't take a pawn to +5 Take a queen)");
+            el.innerHTML = `
+                <div class="sf-bt-top">
+                    <div class="sf-bt-main"><span class="sf-bt-dot"></span><span class="sf-bt-label"></span></div>
+                    <span class="sf-bt-pill"></span>
+                </div>
+                <div class="sf-bt-track"><span class="sf-bt-thumb"></span></div>
+                <div class="sf-bt-scale"><span>Don't take P</span><span>Normal</span><span>Take Q</span></div>
+                <div class="sf-bt-reason"></div>
+            `;
+        }
+        if (el.previousElementSibling !== partnerRoot) {
+            if (typeof partnerRoot.insertAdjacentElement === "function") {
+                partnerRoot.insertAdjacentElement("afterend", el);
+            } else if (partnerRoot.parentElement?.appendChild) {
+                partnerRoot.parentElement.appendChild(el);
+            }
+        }
+        BughouseTooltip.el = el;
+        const { readBughousePartnerState, computeBughouseFeedAdvice } = require("../analysis/clocks.js");
+        const advice = computeBughouseFeedAdvice(readBughousePartnerState(mySide));
+        if (el.dataset?.sfSig === advice.sig) return;
+        if (el.dataset) el.dataset.sfSig = advice.sig;
+        const dot = el.querySelector?.(".sf-bt-dot");
+        const lbl = el.querySelector?.(".sf-bt-label");
+        const pill = el.querySelector?.(".sf-bt-pill");
+        const thumb = el.querySelector?.(".sf-bt-thumb");
+        const reason = el.querySelector?.(".sf-bt-reason");
+        if (dot) dot.style.background = advice.color;
+        if (lbl) { lbl.textContent = advice.label; lbl.style.color = advice.color; }
+        if (pill) {
+            pill.textContent = advice.level > 0 ? `+${advice.level}` : String(advice.level);
+            pill.style.color = advice.color;
+        }
+        if (thumb) thumb.style.left = `${advice.pct}%`;
+        if (reason) reason.textContent = advice.reason;
+    },
+    destroy: () => {
+        const el = BughouseTooltip.el || document.getElementById("sf-bughouse-tip");
+        if (el) {
+            try { el.remove(); } catch (_) {}
+        }
+        BughouseTooltip.el = null;
+    }
+};
+
 Object.assign(exports, {
     injectEvalStyles,
     EvalBar,
+    BughouseTooltip,
     getEvalStatusData
 });
