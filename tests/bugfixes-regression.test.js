@@ -4797,9 +4797,23 @@ test("Bughouse partner-aware stall/fast timing parses Chess.com partner DOM, fla
   assert.ok(planesW[37 * 64] > 0 && Math.abs(planesW[37 * 64] - planesW[(39 + 37) * 64]) < 1e-6, "Clock lead plane 37 must match on both boards");
   assert.equal(planesW[38 * 64], 0, "Equal move speeds must produce speedPlane 0");
 
-  // Legal drop generation + masked softmax decoding
+  // Legal drop generation + side-to-move/castling/ep preservation + masked softmax decoding
   const hmLegals = hm.generateBughouseLegalMoves("4k3/8/8/8/8/8/8/4K3[P] w - - 0 1");
   assert.ok(hmLegals.includes("P@e4") && !hmLegals.includes("P@e1") && !hmLegals.includes("P@e8"));
+  const hmBlackLegals = hm.generateBughouseLegalMoves("rnbqk2r/pppp1ppp/5n2/2b1p3/4P3/5N2/PPPP1PPP/RNBQKB1R[Qp] b KQkq - 2 4");
+  assert.ok(hmBlackLegals.includes("e8g8"), "Black castling must be preserved in generateBughouseLegalMoves");
+  assert.ok(hmBlackLegals.includes("P@d4") && !hmBlackLegals.includes("Q@d4"), "Black to move must only generate Black pocket drops");
+  assert.ok(!hmBlackLegals.includes("f3e5") && !hmBlackLegals.includes("e1g1"), "Black to move must never generate White moves");
+  const hmEpLegals = hm.generateBughouseLegalMoves("4k3/8/8/8/3pP3/8/8/4K3[] b - e3 0 1");
+  assert.ok(hmEpLegals.includes("d4e3"), "Black en passant must be preserved in generateBughouseLegalMoves");
+  const planesB = hm.encodeHivemindPlanes({
+    fenA: "4k3/8/8/8/3pP3/8/8/4K3[] b - e3 0 1",
+    fenB: "4k3/8/8/8/8/8/8/4K3[] b - - 0 1",
+    teamSide: "b"
+  });
+  assert.equal(planesB[25 * 64], 1.0, "Board A channel 25 must be 1.0 when Black (teamSide) is to move");
+  assert.equal(planesB[(39 + 25) * 64], 0.0, "Board B channel 25 must be 0.0 when Black (oppSide) is to move and partner is White");
+  assert.equal(planesB[24 * 64 + ((5 * 8) + 4)], 1.0, "Board A ep square e3 must flip to e6 on channel 24 for Black");
   const fakePi = new Float32Array(4672).fill(-10);
   fakePi[hm.uciToHivemindIdx("P@e4", "w")] = 5.0;
   fakePi[hm.uciToHivemindIdx("pass", "w")] = 1.0;

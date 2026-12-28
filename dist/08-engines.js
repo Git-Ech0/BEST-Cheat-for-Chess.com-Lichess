@@ -3350,13 +3350,16 @@
         }
 
         function parseFenMeta(fen) {
-            const clean = stripFenPocket(String(fen || "").trim());
-            const parts = clean.split(/\s+/);
-            const boardPart = parts[0] || "";
-            const turn = parts[1] === "b" ? "b" : "w";
-            const castling = parts[2] || "-";
-            const epSq = parts[3] && parts[3] !== "-" ? sqNameToIdxA1(parts[3].toLowerCase()) : -1;
-            const halfmove = Math.max(0, parseInt(parts[4], 10) || 0);
+            // Preserve full FEN metadata (turn, castling, ep, halfmove, fullmove); stripFenPocket only returns the board-placement field.
+            const rawParts = String(fen || "").trim().split(/\s+/);
+            const boardPart = stripFenPocket(rawParts[0] || "").replace(/~/g, "");
+            const turn = rawParts[1] === "b" ? "b" : "w";
+            const castling = rawParts[2] || "-";
+            const epRaw = rawParts[3] && rawParts[3] !== "-" ? rawParts[3].toLowerCase() : "-";
+            const halfmove = Math.max(0, parseInt(rawParts[4], 10) || 0);
+            const fullmove = Math.max(1, parseInt(rawParts[5], 10) || 1);
+            const clean = `${boardPart} ${turn} ${castling} ${epRaw} ${halfmove} ${fullmove}`;
+            const epSq = epRaw !== "-" ? sqNameToIdxA1(epRaw) : -1;
             const b64 = fenToBoard64(clean);
             return {
                 clean,
@@ -3365,6 +3368,7 @@
                 castling,
                 epSq,
                 halfmove,
+                fullmove,
                 b64,
                 pockets: parseFenPocketMap(fen)
             };

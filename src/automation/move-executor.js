@@ -236,9 +236,10 @@ function playCcVarDomClickMove(uci, boardElOverride = null, preFen = "", forceIn
     const execTok = nextExecToken();
     const useCurvedVar = Boolean(!forceInstant && isSimMouseOn() && !isMobileDevice() && !document.hidden);
     if (useCurvedVar) {
+        const isScrVar = Boolean(state.searchTrace?.isScramble);
         const gridRect = getBoardGridEl(boardEl)?.getBoundingClientRect?.();
         const curStart = SimCursor.getLivePt(boardEl);
-        const vt = computeDragTiming(curStart, srcPt, toPt, gridRect?.width || 440, { kind: "variant" });
+        const vt = computeDragTiming(curStart, srcPt, toPt, gridRect?.width || 440, { kind: "variant", isScramble: isScrVar });
         const myFlight = performance.now();
         state._playMoveInFlight = myFlight;
         state._ccMovePending = null;
@@ -270,16 +271,16 @@ function playCcVarDomClickMove(uci, boardElOverride = null, preFen = "", forceIn
                                         SimCursor.coastFrom(toPt, toPt.x - srcPt.x, toPt.y - srcPt.y);
                                         clearFlight();
                                     });
-                                }, 24);
+                                }, isScrVar ? 8 : 24);
                             },
                             clearFlight,
-                            { kind: "move" }
+                            { kind: "move", noSettle: isScrVar }
                         );
-                    }, 36);
+                    }, isScrVar ? 8 : 36);
                 });
             },
             clearFlight,
-            { kind: "move" }
+            { kind: "move", noSettle: isScrVar }
         );
         return true;
     }
@@ -931,7 +932,19 @@ function playMove(move, isManual = false, _bgDepth = 0) {
             }
             return;
         } else {
-            if (playCcDomClickMove(from + to + wantPromo, preFen)) return;
+            // Never fall back to DOM-clicking an empty square or opponent's piece when game.getLegalMoves() rejects a move.
+            let fromIsOpponent = false;
+            if (preFen && !/^[pnbrq]@[a-h][1-8]$/i.test(move) && /^[a-h][1-8]$/i.test(from)) {
+                const { fenToBoard64 } = require("../chess/board-fen.js");
+                const b64Chk = fenToBoard64(preFen);
+                const fIdx = (8 - parseInt(from[1], 10)) * 8 + (from.toLowerCase().charCodeAt(0) - 97);
+                const ch = (b64Chk && fIdx >= 0 && fIdx < 64) ? b64Chk[fIdx] : ".";
+                const myIsW = (state.playingAs === 2) ? false : ((state.playingAs === 1) ? true : ((preFen.split(" ")[1] || "w") !== "b"));
+                if (ch === "." || (myIsW ? ch !== ch.toUpperCase() : ch !== ch.toLowerCase())) {
+                    fromIsOpponent = true;
+                }
+            }
+            if (!fromIsOpponent && playCcDomClickMove(from + to + wantPromo, preFen)) return;
             state.currentBestMove = null;
             state.lastSanitizedBoardFEN = "";
         }

@@ -1192,6 +1192,15 @@ function handleLocalMessage(e) {
 
             state._hmTimeoutCount = 0;
             const evalCpMover = Math.round(parseFloat(evalWhitePawns) * 100) * (hmSide === "b" ? -1 : 1);
+            state.searchTrace = {
+                ...(state.searchTrace || {}),
+                fen: state.lastSentFEN,
+                side: hmSide,
+                variantKey: "bughouse",
+                isStandardVariant: false,
+                isScramble: isScrNow,
+                isFlagOpp: false
+            };
             state.localEval = evalWhitePawns;
             state.localMate = null;
             state.localPV = decoded.bestMove;
