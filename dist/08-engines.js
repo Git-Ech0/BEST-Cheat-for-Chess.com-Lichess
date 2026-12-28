@@ -79,7 +79,11 @@
             }
             state._loadedVariantKey = activeVar.key;
             cmds.push("ucinewgame");
-            if (m.hasHash && hasOpt("Hash")) cmds.push(`setoption name Hash value ${settings.localHashMB}`);
+            if (m.hasHash && hasOpt("Hash")) {
+                const rawHash = Math.max(1, parseInt(settings.localHashMB, 10) || m.defaults?.hashMB || 16);
+                const safeHash = m.maxHashMB ? Math.min(m.maxHashMB, rawHash) : rawHash;
+                cmds.push(`setoption name Hash value ${safeHash}`);
+            }
             if (m.hasMoveOverhead && hasOpt("Move Overhead")) cmds.push(`setoption name Move Overhead value ${settings.localMoveOverhead}`);
             if (m.hasSlowMover && hasOpt("Slow Mover")) cmds.push(`setoption name Slow Mover value ${settings.localSlowMover}`);
             if (m.hasMinThink && hasOpt("Minimum Thinking Time")) cmds.push(`setoption name Minimum Thinking Time value ${settings.localMinThinkTime}`);
@@ -5385,6 +5389,7 @@
                                 : buildWasmPatchedEngine(jsCode, wasmBytes);
                             state.localEngine.onerror = onEngineWorkerError;
                             state.localEngine.onmessage = handleLocalMessage;
+                            loadModelSettings(modelId);
                             finalizeEngine(modelId);
                         } catch (e) {
                             failLoad(e.message || "Build failed");

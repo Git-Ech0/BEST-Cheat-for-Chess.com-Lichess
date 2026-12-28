@@ -414,6 +414,7 @@ function loadLocalEngine(forceLoad = false) {
                         : buildWasmPatchedEngine(jsCode, wasmBytes);
                     state.localEngine.onerror = onEngineWorkerError;
                     state.localEngine.onmessage = handleLocalMessage;
+                    loadModelSettings(modelId);
                     finalizeEngine(modelId);
                 } catch (e) {
                     failLoad(e.message || "Build failed");

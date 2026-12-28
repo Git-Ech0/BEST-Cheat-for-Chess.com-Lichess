@@ -301,7 +301,8 @@ const LOCAL_ENGINES = [
         hasWDL:          false,
         hasContempt:     true,
         hasMinThink:     true,
-        defaults: { hashMB: 64, slowMover: 100, skillLevel: 20, contempt: 24, minThinkTime: 20 },
+        maxHashMB:       16,
+        defaults: { hashMB: 16, slowMover: 100, skillLevel: 20, contempt: 24, minThinkTime: 20 },
     },
     {
         id:              "fairy_mt",

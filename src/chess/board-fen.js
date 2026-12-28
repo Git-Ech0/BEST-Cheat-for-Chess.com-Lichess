@@ -16,7 +16,7 @@ function getRawBoardFEN() {
         const v = detectActiveVariant(game);
         if (v.key === "bughouse" || v.key === "crazyhouse") {
             const pocket = readCcBughousePocket(unwrapBoardEl(state.board) || state.board);
-            if (pocket !== null) {
+            if (pocket) {
                 const parts = fen.trim().split(/\s+/);
                 if (parts[0]) {
                     parts[0] = `${parts[0]}[${pocket}]`;
