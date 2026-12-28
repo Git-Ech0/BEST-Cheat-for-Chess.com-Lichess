@@ -3275,7 +3275,7 @@
         const { _pageWin, sfDbg, isCgSite, isMobileDevice, isPuzzlePage, isAutoRunOn, isSimMouseOn, isSilentOn, getMainBoardEl, isCcPartnerBoardEl, getActiveGame, isBoardFlipped } = require("core/config.js");
         const { saveSetting } = require("core/storage.js");
         const { _wsState, _cgDocMoves, _cgDocUps, _cgDocTouchEnds } = require("hooks/ws-capture.js");
-        const { getRawBoardFEN, sanitizeFEN } = require("chess/board-fen.js");
+        const { stripFenPocket, getRawBoardFEN, sanitizeFEN } = require("chess/board-fen.js");
         const findCcBughouseHandPieceEl = (...args) => require("chess/cc-variants-adapter.js").findCcBughouseHandPieceEl(...args);
         const { readRawClocks } = require("analysis/clocks.js");
         const { SoundMods } = require("features/studio-mods.js");
@@ -3918,7 +3918,7 @@
             const from = move.substring(0, 2), to = move.substring(2, 4);
             const currentRaw = getRawBoardFEN();
             const preFen = currentRaw ? sanitizeFEN(currentRaw) : "";
-            if (preFen && state.lastSentFEN && preFen.split(" ")[0] !== state.lastSentFEN.split(" ")[0]) {
+            if (preFen && state.lastSentFEN && stripFenPocket(preFen) !== stripFenPocket(state.lastSentFEN)) {
                 if (state._hoverState) cancelHoverMove({ smooth: false });
                 state.currentBestMove = null;
                 state.lastSanitizedBoardFEN = "";

@@ -30,76 +30,31 @@ const injectEvalStyles = () => {
             box-sizing: border-box !important;
             overflow: visible !important;
         }
-        #board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces),
-        .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces) {
-            grid-template-columns: [evaluation] var(--sf-cc-bar-slot, 28px) [pieces] max-content [board] minmax(0, 1fr) [board-controls] var(--boardControlsWidth, auto) !important;
-            grid-template-areas: none !important;
-            column-gap: 0 !important;
+        /* Chess.com Bughouse: NEVER mutate #board-layout-pieces / wc-hand-pieces / .hand-pieces layout or grid.
+           Mount eval bar as a non-intrusive left rail strictly to the left of the native hand-pieces column. */
+        .board-layout-chessboard.sf-cc-bughouse-eval {
             overflow: visible !important;
         }
-        #board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces) > #board-layout-pieces,
-        .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces) > #board-layout-pieces {
-            grid-area: auto !important;
-            grid-column: pieces !important;
-            grid-row: 1 !important;
-            position: relative !important;
-            inset: auto !important;
-            left: auto !important;
-            right: auto !important;
-            top: auto !important;
-            bottom: auto !important;
-            transform: none !important;
-            width: auto !important;
-            min-width: max-content !important;
-            height: auto !important;
-            margin: 0 6px 0 0 !important;
-            padding: 0 !important;
-            align-self: center !important;
-            justify-self: start !important;
+        .board-layout-chessboard.sf-cc-bughouse-eval > wc-chess-board,
+        .board-layout-chessboard.sf-cc-bughouse-eval > chess-board {
             overflow: visible !important;
-            z-index: 45 !important;
         }
-        #board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces) > #board-layout-pieces > wc-hand-pieces,
-        .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces) > #board-layout-pieces > wc-hand-pieces {
-            position: relative !important;
-            inset: auto !important;
-            left: auto !important;
-            right: auto !important;
-            top: auto !important;
-            bottom: auto !important;
-            transform: none !important;
+        .board-layout-chessboard.sf-cc-bughouse-eval #board-layout-evaluation,
+        .board-layout-chessboard.sf-cc-bughouse-eval .board-layout-evaluation:not(#custom-eval-wrapper) {
+            display: none !important;
+        }
+        .board-layout-chessboard.sf-cc-bughouse-eval > #custom-eval-wrapper {
+            position: absolute !important;
+            top: var(--sf-cc-bug-eval-top, 0px) !important;
+            left: var(--sf-cc-bug-eval-left, -28px) !important;
+            width: var(--sf-cc-bug-eval-w, 22px) !important;
+            height: var(--sf-cc-eval-h, 100%) !important;
+            min-height: 0 !important;
             margin: 0 !important;
-            width: auto !important;
-            min-width: max-content !important;
-            display: block !important;
-            overflow: visible !important;
-        }
-        #board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces) > #board-layout-pieces .hand-pieces,
-        .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces) > #board-layout-pieces .hand-pieces {
-            position: relative !important;
-            inset: auto !important;
-            left: auto !important;
-            right: auto !important;
-            top: auto !important;
-            bottom: auto !important;
-            transform: none !important;
-            margin: 0 !important;
-            width: auto !important;
-            min-width: max-content !important;
             display: flex !important;
-            flex-direction: column !important;
-        }
-        #board-layout-chessboard.sf-cc-eval-host > #custom-eval-wrapper,
-        .board-layout-chessboard.sf-cc-eval-host > #custom-eval-wrapper {
-            grid-area: auto !important;
-            grid-column: evaluation !important;
-            grid-row: 1 !important;
-        }
-        #board-layout-chessboard.sf-cc-eval-host > wc-chess-board,
-        #board-layout-chessboard.sf-cc-eval-host > chess-board,
-        .board-layout-chessboard.sf-cc-eval-host > wc-chess-board,
-        .board-layout-chessboard.sf-cc-eval-host > chess-board {
-            overflow: visible !important;
+            align-items: stretch !important;
+            z-index: 50 !important;
+            pointer-events: none !important;
         }
         #board-layout-main:has(wc-hand-pieces) {
             overflow: visible !important;
@@ -134,11 +89,7 @@ const injectEvalStyles = () => {
             margin-right: auto !important;
             overflow: visible !important;
         }
-        body.theatre-mode .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces),
-        body.focus-mode .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces),
-        .board-layout-chessboard.sf-cc-eval-host.sf-cc-theatre:has(wc-hand-pieces) {
-            grid-template-columns: [evaluation] var(--sf-cc-bar-slot, 28px) [pieces] max-content [board] auto [board-controls] var(--boardControlsWidth, auto) !important;
-        }
+
         body.theatre-mode .board-layout-chessboard.sf-cc-eval-host > chess-board,
         body.theatre-mode .board-layout-chessboard.sf-cc-eval-host > wc-chess-board,
         body.focus-mode .board-layout-chessboard.sf-cc-eval-host > chess-board,
@@ -464,6 +415,50 @@ const EvalBar = {
             if (!boardLayout) return;
             EvalBar._hasActiveDom = true;
             EvalBar.ensureBodyObserver();
+            const isBughouse = Boolean(boardLayout.querySelector('wc-hand-pieces'));
+            const bEl = boardLayout.querySelector('wc-chess-board#board-single, chess-board#board-single, chess-board, wc-chess-board');
+            if (isBughouse) {
+                boardLayout.classList.remove('sf-cc-eval-host', 'sf-cc-theatre');
+                boardLayout.classList.add('sf-cc-bughouse-eval');
+                boardLayout.style.removeProperty('--sf-cc-board-sz');
+                if (EvalBar.el) {
+                    EvalBar.el.style.removeProperty("transform");
+                    if (EvalBar.el.dataset) EvalBar.el.dataset.sfShift = "0";
+                }
+                if (getComputedStyle?.(boardLayout)?.position === "static") {
+                    boardLayout.style.position = "relative";
+                    boardLayout.dataset.sfBugPos = "1";
+                }
+                if (bEl) EvalBar.ensureObserver(bEl);
+                const vw = document.documentElement?.clientWidth || window.innerWidth || 1280;
+                const barW = vw <= 540 ? 10 : (vw <= 960 ? 12 : 22);
+                const gap = vw <= 540 ? 3 : (vw <= 960 ? 4 : 6);
+                const hostRect = boardLayout.getBoundingClientRect?.();
+                const bRect = bEl?.getBoundingClientRect?.();
+                const handEl = boardLayout.querySelector('#board-layout-pieces .hand-pieces, #board-layout-pieces wc-hand-pieces, wc-hand-pieces');
+                const hRect = handEl?.getBoundingClientRect?.();
+                const h = Math.round(bRect?.height || bEl?.offsetHeight || 0);
+                if (h > 0) boardLayout.style.setProperty('--sf-cc-eval-h', h + 'px');
+                boardLayout.style.setProperty('--sf-cc-bug-eval-w', barW + 'px');
+                if (hostRect) {
+                    const topPx = bRect ? Math.round(bRect.top - hostRect.top) : 0;
+                    const leftRef = (hRect && hRect.width > 0 && hRect.left < (bRect?.left ?? Infinity))
+                        ? hRect.left
+                        : (bRect?.left ?? hostRect.left);
+                    const leftPx = Math.round(leftRef - hostRect.left) - barW - gap;
+                    boardLayout.style.setProperty('--sf-cc-bug-eval-top', topPx + 'px');
+                    boardLayout.style.setProperty('--sf-cc-bug-eval-left', leftPx + 'px');
+                }
+                return;
+            }
+            boardLayout.classList.remove('sf-cc-bughouse-eval');
+            if (boardLayout.dataset?.sfBugPos === "1") {
+                boardLayout.style.position = "";
+                delete boardLayout.dataset.sfBugPos;
+            }
+            boardLayout.style.removeProperty('--sf-cc-bug-eval-left');
+            boardLayout.style.removeProperty('--sf-cc-bug-eval-top');
+            boardLayout.style.removeProperty('--sf-cc-bug-eval-w');
             if (!boardLayout.classList.contains('sf-cc-eval-host')) {
                 boardLayout.classList.add('sf-cc-eval-host');
             }
@@ -473,7 +468,6 @@ const EvalBar = {
                 document.querySelector('.player-theatre, .focus-mode-sidebar-component')
             );
             boardLayout.classList.toggle('sf-cc-theatre', isTheatre);
-            const bEl = boardLayout.querySelector('wc-chess-board#board-single, chess-board#board-single, chess-board, wc-chess-board');
             const mainContainer = isTheatre ? (boardLayout.closest?.('#board-layout-main') || null) : null;
             if (isTheatre && mainContainer) EvalBar.ensureObserver(mainContainer);
             else if (bEl && !isTheatre) EvalBar.ensureObserver(bEl);
@@ -498,30 +492,6 @@ const EvalBar = {
                     }
                 }
             }
-            if (EvalBar.el && typeof EvalBar.el.getBoundingClientRect === "function") {
-                const handEl = boardLayout.querySelector('#board-layout-pieces .hand-pieces, #board-layout-pieces wc-hand-pieces, wc-hand-pieces');
-                const prevShift = parseFloat(EvalBar.el.dataset?.sfShift || "0") || 0;
-                const br = EvalBar.el.getBoundingClientRect();
-                const hr = (handEl && typeof handEl.getBoundingClientRect === "function") ? handEl.getBoundingClientRect() : null;
-                if (hr && hr.width > 0 && br.width > 0) {
-                    const unshiftedRight = br.right + prevShift;
-                    const overlap = unshiftedRight + 4 - hr.left;
-                    if (overlap > 1) {
-                        const maxLeftRoom = Math.max(0, Math.floor(br.left + prevShift - 2));
-                        const nextShift = Math.min(maxLeftRoom, Math.ceil(overlap + 2));
-                        if (nextShift > 0) {
-                            EvalBar.el.style.setProperty("transform", `translateX(-${nextShift}px)`, "important");
-                            if (EvalBar.el.dataset) EvalBar.el.dataset.sfShift = String(nextShift);
-                        }
-                    } else if (prevShift) {
-                        EvalBar.el.style.removeProperty("transform");
-                        if (EvalBar.el.dataset) EvalBar.el.dataset.sfShift = "0";
-                    }
-                } else if (prevShift) {
-                    EvalBar.el.style.removeProperty("transform");
-                    if (EvalBar.el.dataset) EvalBar.el.dataset.sfShift = "0";
-                }
-            }
         }
     },
 
@@ -544,7 +514,11 @@ const EvalBar = {
             if (mainEl) mainEl.classList.add('with-cg-eval');
         } else if (ccVarBoard) {
             ccVarBoard.classList.add('sf-ccvar-eval-host');
+        } else if (boardLayout.querySelector('wc-hand-pieces')) {
+            boardLayout.classList.remove('sf-cc-eval-host');
+            boardLayout.classList.add('sf-cc-bughouse-eval');
         } else {
+            boardLayout.classList.remove('sf-cc-bughouse-eval');
             boardLayout.classList.add('sf-cc-eval-host');
         }
 
@@ -608,7 +582,14 @@ const EvalBar = {
         });
         const boardLayout = document.querySelector('#board-layout-main .board-layout-chessboard, .board-layout-chessboard');
         if (boardLayout) {
-            boardLayout.classList.remove('sf-cc-eval-host', 'sf-cc-theatre');
+            boardLayout.classList.remove('sf-cc-eval-host', 'sf-cc-theatre', 'sf-cc-bughouse-eval');
+            if (boardLayout.dataset?.sfBugPos === "1") {
+                boardLayout.style.position = "";
+                delete boardLayout.dataset.sfBugPos;
+            }
+            boardLayout.style.removeProperty('--sf-cc-bug-eval-left');
+            boardLayout.style.removeProperty('--sf-cc-bug-eval-top');
+            boardLayout.style.removeProperty('--sf-cc-bug-eval-w');
             boardLayout.style.removeProperty('--sf-cc-eval-h');
             boardLayout.style.removeProperty('--sf-cc-board-sz');
             boardLayout.style.removeProperty('--sf-cc-bar-slot');

@@ -13,6 +13,13 @@ function normalizePocketBoardPart(boardPart) {
     return boardPart;
 }
 
+function stripFenPocket(fen) {
+    if (!fen || typeof fen !== "string") return "";
+    const boardPart = fen.trim().split(/\s+/)[0] || "";
+    const br = boardPart.indexOf("[");
+    return br === -1 ? boardPart : boardPart.slice(0, br);
+}
+
 function readCcDomBoardFEN(game = null) {
     if (typeof document === "undefined" || isCgSite()) return null;
     const candBoard = (state.board?.isConnected && !isCcPartnerBoardEl(state.board)) ? state.board : getCcPrimaryBoardEl();
@@ -286,6 +293,7 @@ function detectMoveBetweenFens(prevFen, currFen) {
 }
 
 Object.assign(exports, {
+    stripFenPocket,
     getRawBoardFEN,
     sanitizeFEN,
     isAttackedBy,

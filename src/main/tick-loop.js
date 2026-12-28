@@ -2,7 +2,7 @@ const { RT } = require("../core/runtime.js");
 const { state, settings } = require("../core/state.js");
 const { CONFIG, sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, isMultiplayerPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, isEvalBarOn, unwrapBoardEl, isVisibleDomEl, isCcPartnerBoardEl, getCcPrimaryBoardEl, getActiveGame, isBoardFlipped, detectActiveVariant, resolveUciVariantName, isFairyVariantContext } = require("../core/config.js");
 const { _wsState } = require("../hooks/ws-capture.js");
-const { getRawBoardFEN, sanitizeFEN, fenToBoard64, detectMoveBetweenFens } = require("../chess/board-fen.js");
+const { stripFenPocket, getRawBoardFEN, sanitizeFEN, fenToBoard64, detectMoveBetweenFens } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { _cgCache, getCgDomMoves, getCgPlayingColor, isCgGameOver } = require("../chess/chessground-adapter.js");
 const { readRawClocks, isValidVariantFen } = require("../analysis/clocks.js");
@@ -651,8 +651,23 @@ function mainLoop() {
                         syncGradingToViewedState(clean, null);
                     }
                 } else if (clean !== state.lastSeenFEN) {
-
                     const prevFen = state.lastSeenFEN;
+                    const isBughousePocketOnly = Boolean(
+                        isFairyVarNow &&
+                        prevFen &&
+                        stripFenPocket(prevFen) === stripFenPocket(clean) &&
+                        (prevFen.split(" ")[1] || "w") === (clean.split(" ")[1] || "w") &&
+                        prevFen.split(" ")[0] !== clean.split(" ")[0]
+                    );
+                    if (isBughousePocketOnly) {
+                        state.lastSeenFEN = clean;
+                        if (state.ccTimeline[state.ccActiveIdx]) {
+                            state.ccTimeline[state.ccActiveIdx].fen = clean;
+                        }
+                        if (state.isThinking || state.isLocalSearching || state.currentBestMove || state._playMoveInFlight || state._autoMoveTimerId) {
+                            state.lastSanitizedBoardFEN = clean;
+                        }
+                    } else {
                     const mvInfo = detectMoveBetweenFens(prevFen, clean);
                     const prevParts = prevFen.split(" ");
                     const prevPly = ((parseInt(prevParts[4]?.includes("+") ? prevParts[6] : prevParts[5], 10) || 1) - 1) * 2 + (prevParts[1] === "b" ? 1 : 0);
@@ -709,6 +724,7 @@ function mainLoop() {
                     }
                     const entry = state.ccActiveIdx >= 1 ? state.ccTimeline[state.ccActiveIdx] : null;
                     finishFenTransition(prevFen, clean, mvInfo, !state.isBrowsingHistory, game, nowMs, entry);
+                    }
                 } else if ((ccInfo.domBrowsing === false || (ccInfo.domBrowsing === null && liveViewFlag === true && state.ccActiveIdx >= state.ccTimeline.length - 1)) && state.isBrowsingHistory) {
                     state.isBrowsingHistory = false;
                 } else if (ccInfo.domBrowsing === true && !state.isBrowsingHistory) {
@@ -1004,7 +1020,7 @@ function mainLoop() {
                 }
                 if (
                     isTurn && !state.isBrowsingHistory && !pmGraceActive && !activePmOnBoard && !startPosLocked && !state._hoverState && !state._playMoveInFlight && !state.isThinking &&
-                    state.currentBestMove && (!state.lastSentFEN || clean.split(" ")[0] !== state.lastSentFEN.split(" ")[0])
+                    state.currentBestMove && (!state.lastSentFEN || stripFenPocket(clean) !== stripFenPocket(state.lastSentFEN))
                 ) {
                     state.currentBestMove = null;
                     state.lastSanitizedBoardFEN = "";
@@ -1154,14 +1170,14 @@ function mainLoop() {
                 const waitForBgGrader = Boolean(
                     !isPz && !isFairyVarNow && isAutoMoveOn() && isTurn && !state.isBrowsingHistory && !state.isThinking && !state._hoverState &&
                     !state._playMoveInFlight && state.currentBestMove && state.lastSentFEN &&
-                    clean.split(" ")[0] === state.lastSentFEN.split(" ")[0] &&
+                    stripFenPocket(clean) === stripFenPocket(state.lastSentFEN) &&
                     (!Number.isFinite(state.moveTargetTime) || nowMs >= state.moveTargetTime) &&
                     shouldWaitForBlunderGuardGrader(clean, state.currentBestMove, nowMs, game)
                 );
                 const needPlayNow = Boolean(
                     !varUnsupportedNow && !pmGraceActive && !activePmOnBoard && !startPosLocked && isAutoMoveOn() && isTurn && !state.isBrowsingHistory && !state.isThinking && !state._hoverState &&
                     !state._playMoveInFlight && !waitForBgGrader && state.currentBestMove && state.lastSentFEN &&
-                    clean.split(" ")[0] === state.lastSentFEN.split(" ")[0] &&
+                    stripFenPocket(clean) === stripFenPocket(state.lastSentFEN) &&
                     (!Number.isFinite(state.moveTargetTime) || nowMs >= state.moveTargetTime)
                 );
                 const boardReadyForPlay = (needAnalyzeNow || needPlayNow) ? checkBoardReady() : false;
