@@ -236,6 +236,8 @@
                     try { state.graderEngine.postMessage("stop"); } catch (_) {}
                 }
                 state._blunderGuardPausedFen = "";
+                state._manualAnalyzeFen = "";
+                state._pendingManualAnalyze = false;
                 state._bgWaitKey = "";
                 state._bgWaitAt = 0;
                 if (!isPz && settings.moveGrading && initFen) enqueueGraderFen(initFen);
@@ -1123,7 +1125,8 @@
                         }
                         const hoverVerifying = Boolean(state._hoverState && state._hoverState.phase === "verifying");
                         const activeVarLoop = isFairyVarNow ? detectActiveVariant(game) : null;
-                        const varPreboardOrOver = Boolean(isFairyVarNow && game?._isCcVarProxy && (game.isGameOver?.() || !game.isPlaying?.()));
+                        const manualAnalyzeHere = Boolean(clean && state._manualAnalyzeFen && state._manualAnalyzeFen.split(" ")[0] === clean.split(" ")[0]);
+                        const varPreboardOrOver = Boolean(isFairyVarNow && !manualAnalyzeHere && game?._isCcVarProxy && (game.isGameOver?.() || !game.isPlaying?.()));
                         const varUnsupportedNow = Boolean(
                             isFairyVarNow && activeVarLoop && (
                                 activeVarLoop.isLobby ||

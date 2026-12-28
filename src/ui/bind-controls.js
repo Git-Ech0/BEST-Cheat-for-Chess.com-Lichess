@@ -1,7 +1,8 @@
 const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
-const { sfDbg, isCgSite, isMobileDevice, isPuzzlePage, isLichessTrainingPage, isPzStopRatingReached, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, getActiveGame } = require("../core/config.js");
+const { sfDbg, isCgSite, isMobileDevice, isPuzzlePage, isLichessTrainingPage, isPzStopRatingReached, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, getActiveGame, isFairyVariantContext } = require("../core/config.js");
 const { getSiteKey, gmSave, saveSetting } = require("../core/storage.js");
+const { getRawBoardFEN, sanitizeFEN } = require("../chess/board-fen.js");
 const { _cgCache, syncCgState } = require("../chess/chessground-adapter.js");
 const { isOverlayHidden, applyStreamerMode, applyCosmetics } = require("../features/cosmetics-streamer.js");
 const { MouseMods } = require("../features/studio-mods.js");
@@ -106,10 +107,14 @@ function bindMainControls(shadow) {
         SimCursor.setDragging(false);
         state.currentBestMove = null;
         state.lastSanitizedBoardFEN = "";
-        if (settings.engineMode === "local" && state.engineStatus === "error" && !state.localEngine && !state.engineLoadingInProgress) {
+        state._varUnsupportedClearedKey = "";
+        const forcedFen = sanitizeFEN(getRawBoardFEN()) || "";
+        state._manualAnalyzeFen = forcedFen;
+        state._pendingManualAnalyze = Boolean(forcedFen);
+        if ((settings.engineMode === "local" || isFairyVariantContext(getActiveGame())) && state.engineStatus === "error" && !state.localEngine && !state.engineLoadingInProgress) {
             loadLocalEngine();
         }
-        analyze(getActiveDepth(), null, true);
+        analyze(getActiveDepth(), forcedFen || null, true);
     };
 
     state.ui.btnReset.onclick = resetSettings;

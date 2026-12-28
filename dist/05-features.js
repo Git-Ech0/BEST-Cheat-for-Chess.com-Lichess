@@ -471,8 +471,171 @@
             }
         }
 
+        const TITLE_FULL_NAMES = {
+            GM:  "Grandmaster",
+            IM:  "International Master",
+            FM:  "FIDE Master",
+            NM:  "National Master",
+            CM:  "Candidate Master",
+            WGM: "Woman Grandmaster",
+            WIM: "Woman International Master",
+            WFM: "Woman FIDE Master",
+            WCM: "Woman Candidate Master",
+            WNM: "Woman National Master",
+            LM:  "Lichess Master"
+        };
+
+        let _titleTipAnchor = null;
+        let _titleTipScrollBound = false;
+
+        function ensureTitleTooltipStyles() {
+            const id = "sf-cosmetic-styles";
+            if (document.getElementById?.(id)) return;
+            const target = document.head || document.documentElement;
+            if (!target) return;
+            const el = document.createElement("style");
+            el.id = id;
+            el.textContent = `
+                .sf-title-tooltip {
+                    position: fixed !important;
+                    inset: auto !important;
+                    margin: 0 !important;
+                    padding: 0 !important;
+                    border: 0 !important;
+                    background: transparent !important;
+                    overflow: visible !important;
+                    pointer-events: none !important;
+                    z-index: 2147483000 !important;
+                    opacity: 0;
+                    transform: translate(-50%, -100%) translateY(4px);
+                    transition: opacity 200ms ease, transform 200ms ease;
+                }
+                .sf-title-tooltip.sf-visible {
+                    opacity: 1;
+                    transform: translate(-50%, -100%) translateY(0);
+                }
+                .sf-title-tooltip.sf-below {
+                    transform: translate(-50%, 0) translateY(-4px);
+                }
+                .sf-title-tooltip.sf-below.sf-visible {
+                    opacity: 1;
+                    transform: translate(-50%, 0) translateY(0);
+                }
+                .sf-title-tooltip-inner {
+                    position: relative;
+                    background: #262421;
+                    color: #fff;
+                    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Helvetica, Arial, sans-serif;
+                    font-size: 12px;
+                    font-weight: 600;
+                    line-height: 1.25;
+                    padding: 6px 8px;
+                    border-radius: 4px;
+                    white-space: nowrap;
+                    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+                    letter-spacing: 0.01em;
+                }
+                .sf-title-tooltip-inner::after {
+                    content: "";
+                    position: absolute;
+                    left: 50%;
+                    top: 100%;
+                    transform: translateX(-50%);
+                    border: 5px solid transparent;
+                    border-top-color: #262421;
+                }
+                .sf-title-tooltip.sf-below .sf-title-tooltip-inner::after {
+                    top: auto;
+                    bottom: 100%;
+                    border-top-color: transparent;
+                    border-bottom-color: #262421;
+                }
+            `;
+            target.appendChild(el);
+        }
+
+        function getTitleTooltipEl() {
+            let tip = document.getElementById?.("sf-title-tooltip");
+            if (!tip) {
+                const host = document.body || document.documentElement;
+                if (!host) return null;
+                tip = document.createElement("div");
+                tip.id = "sf-title-tooltip";
+                tip.className = "sf-title-tooltip";
+                tip.setAttribute?.("role", "tooltip");
+                tip.setAttribute?.("popover", "manual");
+                const inner = document.createElement("div");
+                inner.className = "sf-title-tooltip-inner";
+                tip.appendChild(inner);
+                host.appendChild(tip);
+            }
+            return tip;
+        }
+
+        function positionTitleTooltip(anchor, tip) {
+            if (!anchor || !tip || typeof anchor.getBoundingClientRect !== "function") return;
+            const rect = anchor.getBoundingClientRect();
+            if (!rect || (!rect.width && !rect.height)) return;
+            const placeBelow = rect.top < 36;
+            tip.classList?.toggle?.("sf-below", placeBelow);
+            const rawLeft = rect.left + rect.width / 2;
+            const vw = (typeof window !== "undefined" && window.innerWidth) ? window.innerWidth : 1280;
+            const tipHalf = ((tip.firstChild?.getBoundingClientRect?.()?.width) || 64) / 2;
+            const clampedLeft = Math.max(tipHalf + 8, Math.min(vw - tipHalf - 8, rawLeft));
+            tip.style.left = `${Math.round(clampedLeft * 10) / 10}px`;
+            tip.style.top = `${Math.round((placeBelow ? rect.bottom + 8 : rect.top - 8) * 10) / 10}px`;
+        }
+
+        function hideTitleTooltip() {
+            _titleTipAnchor = null;
+            const tip = document.getElementById?.("sf-title-tooltip");
+            if (!tip) return;
+            tip.classList?.remove?.("sf-visible");
+            if (typeof tip.hidePopover === "function") {
+                try { tip.hidePopover(); } catch (_) {}
+            }
+        }
+
+        function showTitleTooltip(anchor) {
+            if (!anchor) return;
+            const full = anchor.dataset?.titleFull || TITLE_FULL_NAMES[String(anchor.textContent || "").trim()] || "";
+            if (!full) { hideTitleTooltip(); return; }
+            ensureTitleTooltipStyles();
+            const tip = getTitleTooltipEl();
+            if (!tip) return;
+            const inner = tip.firstChild;
+            if (inner && inner.textContent !== full) inner.textContent = full;
+            _titleTipAnchor = anchor;
+            if (typeof tip.showPopover === "function") {
+                try { tip.showPopover(); } catch (_) {}
+            }
+            positionTitleTooltip(anchor, tip);
+            tip.classList?.add?.("sf-visible");
+        }
+
+        function bindTitleTooltip(el, fullLabel) {
+            if (!el) return;
+            if (el.dataset) el.dataset.titleFull = fullLabel;
+            el.setAttribute?.("aria-label", fullLabel);
+            el.removeAttribute?.("title");
+            if (el.dataset?.sfTipBound === "1" || typeof el.addEventListener !== "function") return;
+            if (el.dataset) el.dataset.sfTipBound = "1";
+            el.addEventListener("pointerenter", () => showTitleTooltip(el));
+            el.addEventListener("mouseenter", () => showTitleTooltip(el));
+            el.addEventListener("focus", () => showTitleTooltip(el));
+            el.addEventListener("pointerleave", () => { if (_titleTipAnchor === el) hideTitleTooltip(); });
+            el.addEventListener("mouseleave", () => { if (_titleTipAnchor === el) hideTitleTooltip(); });
+            el.addEventListener("blur", () => { if (_titleTipAnchor === el) hideTitleTooltip(); });
+            if (!_titleTipScrollBound && typeof window !== "undefined" && typeof window.addEventListener === "function") {
+                _titleTipScrollBound = true;
+                window.addEventListener("scroll", hideTitleTooltip, { passive: true, capture: true });
+                window.addEventListener("resize", hideTitleTooltip, { passive: true });
+            }
+        }
+
         function clearCosmetics() {
-            document.querySelectorAll(".sf-fake-title, .sf-fake-title-space, .sf-fake-flair, #sf-cosmetic-styles").forEach(el => el.remove());
+            hideTitleTooltip();
+            document.querySelectorAll(".sf-fake-title, .sf-fake-title-space, .sf-fake-flair, .sf-title-tooltip, #sf-cosmetic-styles").forEach(el => el.remove());
             document.querySelectorAll("[data-sf-hidden]").forEach(el => {
                 delete el.dataset.sfHidden;
                 el.style.removeProperty("display");
@@ -518,7 +681,8 @@
             }
 
             if (title === "off" && badge === "off") {
-                document.querySelectorAll(".sf-fake-title, .sf-fake-title-space, .sf-fake-flair").forEach(el => el.remove());
+                hideTitleTooltip();
+                document.querySelectorAll(".sf-fake-title, .sf-fake-title-space, .sf-fake-flair, .sf-title-tooltip").forEach(el => el.remove());
                 document.querySelectorAll("[data-sf-hidden]").forEach(el => {
                     delete el.dataset.sfHidden;
                     el.style.removeProperty("display");
@@ -562,6 +726,8 @@
                             link.insertBefore(tEl, sp);
                         }
                         if (tEl.textContent !== title) tEl.textContent = title;
+                        const fullLbl = TITLE_FULL_NAMES[title] || title;
+                        if (tEl.title !== fullLbl) tEl.title = fullLbl;
                     } else {
                         link.querySelectorAll(".sf-fake-title, .sf-fake-title-space").forEach(el => el.remove());
                         link.querySelectorAll("[data-sf-hidden]").forEach(el => {
@@ -613,8 +779,13 @@
                         block.insertBefore(tEl, block.firstChild);
                     }
                     if (tEl.textContent !== title) tEl.textContent = title;
+                    ensureTitleTooltipStyles();
+                    bindTitleTooltip(tEl, TITLE_FULL_NAMES[title] || title);
+                    if (_titleTipAnchor === tEl) showTitleTooltip(tEl);
                 } else {
+                    hideTitleTooltip();
                     block.querySelectorAll(".sf-fake-title").forEach(el => el.remove());
+                    document.querySelectorAll(".sf-title-tooltip").forEach(el => el.remove());
                     block.querySelectorAll("[data-sf-hidden]").forEach(el => {
                         delete el.dataset.sfHidden;
                         el.style.removeProperty("display");
@@ -921,6 +1092,7 @@
 
         Object.assign(exports, {
             STREAMER_COUNTRIES,
+            TITLE_FULL_NAMES,
             AD_BLOCK_SELECTORS,
             sanitizeFakeAvatarUrl,
             getFlagCdnUrl,

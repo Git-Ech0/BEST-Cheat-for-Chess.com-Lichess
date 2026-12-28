@@ -102,6 +102,8 @@ function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, tim
         state._autoMoveTimerId = null;
     }
     state._blunderGuardPausedFen = "";
+    state._manualAnalyzeFen = "";
+    state._pendingManualAnalyze = false;
     state._playMoveInFlight = 0;
     state._wsMovePending = null;
     state._ccMovePending = null;

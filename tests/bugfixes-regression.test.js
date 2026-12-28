@@ -2615,7 +2615,7 @@ test("Fairy-Stockfish variants normalize accurately, support Crazyhouse drops/po
     sendEngineInitCommands("fairy_st");
     assert.ok(sent.includes("setoption name UCI_Variant value 3check"));
     assert.ok(sent.includes("setoption name UCI_Chess960 value false"));
-    assert.ok(sent.includes("setoption name Hash value 64"));
+    assert.ok(sent.includes("setoption name Hash value 16"));
     assert.ok(!sent.some((c) => c.startsWith("setoption name Contempt")));
 
     // Standard Stockfish refuses Fairy variant gracefully

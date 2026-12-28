@@ -976,14 +976,18 @@ function handleLocalMessage(e) {
                 initGraderEngine();
             }
             const liveGame = getActiveGame();
-            const liveFen = (!isPuzzlePage() && !state.isBrowsingHistory && state.lastSeenFEN) ? state.lastSeenFEN : state.pendingFen;
+            const manualResume = Boolean(state._pendingManualAnalyze && state.pendingFen);
+            const liveFen = manualResume
+                ? state.pendingFen
+                : ((!isPuzzlePage() && !state.isBrowsingHistory && state.lastSeenFEN) ? state.lastSeenFEN : state.pendingFen);
             const shouldResume = Boolean(
                 liveFen &&
                 state.pendingFen &&
-                (isPuzzlePage() || (liveGame && isUserTurn(liveGame) && isAutoRunOn()))
+                (manualResume || isPuzzlePage() || (liveGame && isUserTurn(liveGame) && isAutoRunOn()))
             );
             state.pendingFen = null;
             state.pendingDepth = null;
+            state._pendingManualAnalyze = false;
             state.isThinking = false;
             state.lastSanitizedBoardFEN = shouldResume ? liveFen : "";
             if (shouldResume) {
@@ -1385,7 +1389,10 @@ function handleLocalMessage(e) {
                 initGraderEngine();
             }
             const liveGame = getActiveGame();
-            const liveFen = (!isPuzzlePage() && !state.isBrowsingHistory && state.lastSeenFEN) ? state.lastSeenFEN : state.pendingFen;
+            const manualResume = Boolean(state._pendingManualAnalyze && state.pendingFen);
+            const liveFen = manualResume
+                ? state.pendingFen
+                : ((!isPuzzlePage() && !state.isBrowsingHistory && state.lastSeenFEN) ? state.lastSeenFEN : state.pendingFen);
             const activeResumeM = getEngineById(state._loadedModelId || getEffectiveLocalModelId());
             const rawPendingD = state.pendingDepth;
             const pDepth = (activeResumeM.format !== "onnx" && rawPendingD === 1)
@@ -1394,10 +1401,11 @@ function handleLocalMessage(e) {
             const shouldResume = Boolean(
                 liveFen &&
                 state.pendingFen &&
-                (isPuzzlePage() || (liveGame && isUserTurn(liveGame) && isAutoRunOn()))
+                (manualResume || isPuzzlePage() || (liveGame && isUserTurn(liveGame) && isAutoRunOn()))
             );
             state.pendingFen = null;
             state.pendingDepth = null;
+            state._pendingManualAnalyze = false;
             state.isThinking = false;
             state.lastSanitizedBoardFEN = shouldResume ? liveFen : "";
             if (shouldResume) {
