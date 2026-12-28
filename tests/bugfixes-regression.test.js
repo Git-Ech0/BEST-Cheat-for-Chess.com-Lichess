@@ -4839,6 +4839,123 @@ test("Bughouse partner-aware stall/fast timing parses Chess.com partner DOM, fla
     settings.engineMode = prevMode;
   }
 
+  // Hivemind 1-ply tactical guard: mate-in-1 override, promotion slider blockability, enemy drop-mate dodge, partner mate-feed boost
+  const m1Guarded = hm.applyHivemindTacticalGuard(
+    { bestMove: "a1a2", passProb: 0.01, candidates: [{ uci: "a1a2", probability: 0.8 }, { uci: "g2g7", probability: 0.1 }] },
+    "6k1/5p1p/8/5N2/8/8/6Q1/Q3K3 w - - 0 1",
+    null,
+    { enabled: true }
+  );
+  assert.equal(m1Guarded.bestMove, "g2g7", "Tactical guard must immediately pick contact mate-in-1");
+  assert.equal(m1Guarded.guardNote, "Mate in 1!");
+
+  const promoBlockable = hm.applyHivemindTacticalGuard(
+    { bestMove: "e1d1", passProb: 0.01, candidates: [{ uci: "e1d1", probability: 0.7 }, { uci: "a7a8q", probability: 0.2 }] },
+    "6k1/P4ppp/8/8/8/8/8/4K3[p] w - - 0 1",
+    null,
+    { enabled: true }
+  );
+  assert.notEqual(promoBlockable.guardNote, "Mate in 1!", "Distant promoted queen check must not claim mate-in-1 when opponent holds a pocket piece");
+
+  const epSafeGuard = hm.applyHivemindTacticalGuard(
+    { bestMove: "e5d6", passProb: 0.01, candidates: [{ uci: "e5d6", probability: 0.6 }, { uci: "e1e2", probability: 0.3 }] },
+    "4k3/8/8/3pP3/8/8/8/4K3[] w - d6 0 1",
+    null,
+    { enabled: true }
+  );
+  assert.ok(epSafeGuard && epSafeGuard.bestMove, "En passant candidate must evaluate cleanly in tactical guard");
+
+  const mateFeedGuard = hm.applyHivemindTacticalGuard(
+    { bestMove: "e1e2", passProb: 0.01, candidates: [{ uci: "e1e2", probability: 0.55 }, { uci: "d1d5", probability: 0.30 }] },
+    "4k3/8/8/3q4/8/8/8/3RK3 w - - 0 15",
+    { partnerMs: 60000, partnerOppMs: 60000, partnerTurn: "partner", partnerTrust: 1.0, partnerDropMate: { piece: "q", sq: "g7" } },
+    { enabled: true }
+  );
+  assert.equal(mateFeedGuard.bestMove, "d1d5", "Tactical guard must boost trusted partner mate-feed capture");
+
+  const avoidEMateGuard = hm.applyHivemindTacticalGuard(
+    { bestMove: "d1d6", passProb: 0.01, candidates: [{ uci: "d1d6", probability: 0.65 }, { uci: "d1e2", probability: 0.25 }] },
+    "4k3/4p3/8/8/8/8/8/3QK3 w - - 0 15",
+    { partnerMs: 60000, partnerOppMs: 60000, partnerDanger: true, partnerTrust: 1.0, enemyDropMate: { piece: "q", sq: "g2" } },
+    { enabled: true }
+  );
+  assert.equal(avoidEMateGuard.bestMove, "d1e2", "Tactical guard must dodge hanging enemy drop-mate piece");
+
+  // Bughouse timeAction advice checks
+  const taFlag = computeBughouseChatAdvice("w", { partnerMs: 50000, partnerOppMs: 7000, partnerNetMat: 0 }, {
+    myFen: "4k3/8/8/8/8/8/8/4K3 w - - 0 1", myClocks: { wMs: 60000, bMs: 60000 }, myCp: 0
+  });
+  assert.equal(taFlag.timeAction?.label, "SIT / HOLD");
+  const taLow = computeBughouseChatAdvice("w", { partnerMs: 8000, partnerOppMs: 40000, partnerNetMat: 0 }, {
+    myFen: "4k3/8/8/8/8/8/8/4K3 w - - 0 1", myClocks: { wMs: 60000, bMs: 60000 }, myCp: 0
+  });
+  assert.equal(taLow.timeAction?.label, "SPEED UP");
+
+  // panel-html respects settings.varModelId ("hivemind_bughouse") on bughouse pages
+  const origLocPath = sb.ctx.location.pathname;
+  const origVarId = settings.varModelId;
+  try {
+    sb.ctx.location.pathname = "/play/online/doubles-bughouse";
+    settings.varModelId = "hivemind_bughouse";
+    const bugHtml = sb.reg.require("ui/templates/panel-html.js").buildPanelHtml({
+      STOCKFISH_ICON: "<svg></svg>", initLayout: "double", savedW: "560px", savedH: "auto",
+      initSize: { w: "560px", h: "auto", minW: 500 },
+      reportGeom: { x: "auto", y: 64, w: "276px", h: "auto", minW: 240, minH: 180, right: 340 }, isMini: false
+    });
+    assert.ok(/<option value="hivemind_bughouse" selected>/.test(bugHtml), "panel-html must preselect settings.varModelId on bughouse");
+  } finally {
+    sb.ctx.location.pathname = origLocPath;
+    settings.varModelId = origVarId;
+  }
+
+  // sendEngineInitCommands must mark _bugEngineIsCrazyhouseFallback when fairy_st boots as crazyhouse on bughouse
+  {
+    const origPathInit = sb.ctx.location.pathname;
+    const prevAvailVars = state._availableUciVariants;
+    const prevFallbackFlag = state._bugEngineIsCrazyhouseFallback;
+    try {
+      sb.ctx.location.pathname = "/play/online/doubles-bughouse";
+      state._availableUciVariants = new Set(["chess", "crazyhouse"]);
+      state._bugEngineIsCrazyhouseFallback = false;
+      engCore.sendEngineInitCommands("fairy_st");
+      assert.equal(state._bugEngineIsCrazyhouseFallback, true, "fairy_st falling back to crazyhouse on bughouse must set _bugEngineIsCrazyhouseFallback");
+    } finally {
+      sb.ctx.location.pathname = origPathInit;
+      state._availableUciVariants = prevAvailVars;
+      state._bugEngineIsCrazyhouseFallback = prevFallbackFlag;
+    }
+  }
+
+  // findCcBughouseHandPieceEl must skip zero-count hand piece nodes
+  {
+    const ccVar = sb.reg.require("chess/cc-variants-adapter.js");
+    const zeroNode = {
+      tagName: "DIV",
+      style: {},
+      classList: { contains: () => false },
+      hasAttribute: () => false,
+      getAttribute: (k) => (k === "data-hand-piece" ? "wq" : null),
+      closest: () => null,
+      querySelector: (s) => (s === ".hand-piece-count" ? { textContent: "0" } : null)
+    };
+    const fakeHandRoot = {
+      tagName: "WC-HAND-PIECES",
+      closest: () => null,
+      querySelector: (s) => (s === '[data-hand-piece="wq"]' ? zeroNode : null),
+      querySelectorAll: () => [zeroNode]
+    };
+    const origQS3 = sb.document.querySelector.bind(sb.document);
+    const origQSA3 = sb.document.querySelectorAll.bind(sb.document);
+    sb.document.querySelector = (s) => (String(s).includes("wc-hand-pieces") ? fakeHandRoot : origQS3(s));
+    sb.document.querySelectorAll = (s) => (String(s).includes("wc-hand-pieces") ? [fakeHandRoot] : origQSA3(s));
+    try {
+      assert.equal(ccVar.findCcBughouseHandPieceEl("Q", false), null, "Must never return a hand piece with count 0");
+    } finally {
+      sb.document.querySelector = origQS3;
+      sb.document.querySelectorAll = origQSA3;
+    }
+  }
+
   // Bughouse-only filter check
   assert.equal(regMod.LOCAL_ENGINES.filter(e => e.isFairy && !e.bughouseOnly).some(e => e.id === "hivemind_bughouse"), false);
   assert.equal(regMod.LOCAL_ENGINES.filter(e => e.isFairy).some(e => e.id === "hivemind_bughouse"), true);
@@ -4895,22 +5012,22 @@ test("Bughouse partner-aware stall/fast timing parses Chess.com partner DOM, fla
   });
   assert.equal(pickWinMateDodge.move, "d1e2", "Even at +11 on board 1, must avoid hanging the enemy's drop-mate piece");
 
-  // Unified Bughouse UI hides redundant Human Timing / Scramble / Delay Window rows
+  // Unified Bughouse UI exposes Scramble + Pace Profile / Time Scale / 4-clock readout while hiding redundant Human Timing & Delay Window rows
   const { createUI } = sb.reg.require("ui/create-ui.js");
   createUI();
   sb.reg.require("ui/update-ui.js").updateUI();
   assert.equal(state.ui.lblVarMoveTitle.textContent, "Smart Auto-Move");
   assert.equal(state.ui.rowVarHumanMode.style.display, "none");
-  assert.equal(state.ui.rowVarScrambleMode.style.display, "none");
+  assert.equal(state.ui.rowVarScrambleMode.style.display, "flex");
   assert.equal(state.ui.rowVarDelayWindow.style.display, "none");
   assert.equal(state.ui.rowVarHumanOpts.style.display, "flex");
 
-  // Turning Smart Auto-Move OFF disables unified bughouse timing cleanly even if legacy varHumanMode was true
+  // Turning Smart Auto-Move OFF disables unified bughouse timing cleanly while keeping Pace / Time Scale / 4-clock readout visible
   settings.varAutoMove = false;
   settings.varHumanMode = true;
   assert.equal(cfgMod.isBughouseSmartTimingOn(), false, "Leftover varHumanMode must not leave Smart Bughouse timing stuck ON");
   sb.reg.require("ui/update-ui.js").updateUI();
-  assert.equal(state.ui.rowVarHumanOpts.style.display, "none");
+  assert.equal(state.ui.rowVarHumanOpts.style.display, "flex");
 });
 
 test("Auto-Move & Timing overhaul: shared drag timing, strict premove red, exec tokens, scoped drag targets, injectable randFn, and consistent timeScale cap", () => {

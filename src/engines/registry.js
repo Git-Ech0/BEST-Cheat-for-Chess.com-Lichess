@@ -356,7 +356,7 @@ const LOCAL_ENGINES = [
         hasContempt:     false,
         hasMinThink:     false,
         hasMaiaElo:      false,
-        defaults: {},
+        defaults: { hmTemp: 0.0, hmSitThresh: 0.50, hmTacticalGuard: true },
     },
 ];
 

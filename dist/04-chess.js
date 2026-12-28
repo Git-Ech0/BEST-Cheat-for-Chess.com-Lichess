@@ -1241,9 +1241,13 @@
             const roots = [handRoot, handRoot.shadowRoot].filter(Boolean);
             for (const r of roots) {
                 const el = r.querySelector?.(`[data-hand-piece="${code}"]`);
-                if (el && !el.hasAttribute?.("hidden") && !el.classList?.contains?.("empty") && el.style?.display !== "none" && el.style?.visibility !== "hidden") {
-                    return el;
+                if (!el || el.hasAttribute?.("hidden") || el.classList?.contains?.("empty") || el.style?.display === "none" || el.style?.visibility === "hidden") continue;
+                const cntEl = el.querySelector?.(".hand-piece-count");
+                if (cntEl) {
+                    const parsedCnt = parseInt(String(cntEl.textContent || "").trim(), 10);
+                    if (Number.isFinite(parsedCnt) && parsedCnt <= 0) continue;
                 }
+                return el;
             }
             return null;
         }
@@ -2328,6 +2332,49 @@
                 tag,
                 urgent
             });
+            const computeTimeAction = (mySideArg, pObj, myClksArg = null) => {
+                const myIsW = !(mySideArg === "b" || mySideArg === 2);
+                const myMsT = myClksArg && Number.isFinite(myIsW ? myClksArg.wMs : myClksArg.bMs) ? (myIsW ? myClksArg.wMs : myClksArg.bMs) : null;
+                const myOppMsT = myClksArg && Number.isFinite(myIsW ? myClksArg.bMs : myClksArg.wMs) ? (myIsW ? myClksArg.bMs : myClksArg.wMs) : null;
+                const pMsT = pObj && Number.isFinite(pObj.partnerMs) ? pObj.partnerMs : null;
+                const pOppMsT = pObj && Number.isFinite(pObj.partnerOppMs) ? pObj.partnerOppMs : null;
+                const has4T = myMsT !== null && myOppMsT !== null && pMsT !== null && pOppMsT !== null;
+                const teamLeadMs = has4T ? (Math.min(myMsT, pMsT) - Math.min(myOppMsT, pOppMsT)) : ((myMsT !== null && myOppMsT !== null) ? (myMsT - myOppMsT) : null);
+                const leadStr = teamLeadMs !== null ? `${teamLeadMs >= 0 ? "+" : "-"}${(Math.abs(teamLeadMs) / 1000).toFixed(0)}s` : "";
+                const hmMeta = (state._hmLastMeta && (performance.now() - (state._hmLastMeta.at || 0)) < 20000) ? state._hmLastMeta : null;
+                const hmStr = hmMeta ? ` · HM W${Math.round((hmMeta.passProb || 0) * 100)}%` : "";
+                if (myMsT !== null && myMsT <= 10000) {
+                    return { tone: "bad", label: "MOVE FAST", detail: `Low clock (${fmtClockMs(myMsT)})${hmStr}` };
+                }
+                if (pObj?.partnerDropMate && pObj.partnerTurn === "partner") {
+                    return { tone: "good", label: "FEED MATE NOW", detail: `Partner has ${pObj.partnerDropMate.piece.toUpperCase()}@${pObj.partnerDropMate.sq}#` };
+                }
+                if (pMsT !== null && pMsT <= 15000 && (pOppMsT === null || pMsT < pOppMsT - 2000)) {
+                    return { tone: "good", label: "SPEED UP", detail: `Partner low (${fmtClockMs(pMsT)})${leadStr ? ` · ${leadStr}` : ""}` };
+                }
+                if (pOppMsT !== null && pMsT !== null && pOppMsT <= 12000 && (pMsT - pOppMsT) >= 4000) {
+                    return { tone: "warn", label: "SIT / HOLD", detail: `Flagging partner opp (${fmtClockMs(pOppMsT)})${leadStr ? ` · ${leadStr}` : ""}${hmStr}` };
+                }
+                if (hmMeta?.neuralSit && teamLeadMs !== null && teamLeadMs > 0) {
+                    return { tone: "warn", label: `WAIT ${(hmMeta.recMs / 1000).toFixed(1)}s`, detail: `Clock lead ${leadStr}${hmStr}` };
+                }
+                const tagNow = String(state.lastTelemetryTag || "").replace(/\*$/, "");
+                if (/^BUG-(?:SIT|WAIT|NOFEED|FLAG)$/.test(tagNow) && Number.isFinite(state._lastTargetThinkMs) && state._lastTargetThinkMs >= 1400) {
+                    return { tone: "warn", label: `HOLD ${(state._lastTargetThinkMs / 1000).toFixed(1)}s`, detail: `${tagNow}${leadStr ? ` · Lead ${leadStr}` : ""}` };
+                }
+                if (tagNow === "BUG-PUSH") {
+                    return { tone: "good", label: "PUSH TEMPO", detail: `Burn opp clock${leadStr ? ` · ${leadStr}` : ""}` };
+                }
+                if (teamLeadMs !== null) {
+                    return teamLeadMs >= 8000
+                        ? { tone: "warn", label: "CAN WAIT", detail: `Team lead ${leadStr}${hmStr}` }
+                        : (teamLeadMs <= -8000
+                            ? { tone: "bad", label: "PLAY FAST", detail: `Team down ${leadStr}${hmStr}` }
+                            : { tone: "idle", label: "EVEN PACE", detail: `Lead ${leadStr}${hmStr}` });
+                }
+                return hmMeta ? { tone: hmMeta.neuralSit ? "warn" : "idle", label: hmMeta.neuralSit ? `WAIT ${(hmMeta.recMs / 1000).toFixed(1)}s` : `PLAY ${(hmMeta.recMs / 1000).toFixed(1)}s`, detail: `Wait ${Math.round((hmMeta.passProb || 0) * 100)}%` } : null;
+            };
+            const timeAction = computeTimeAction(partner?.partnerColor === "w" ? "b" : "w", partner, null);
             const finish = (tone, headline, takeList, avoidList, note = defaultNote) => ({
                 tone,
                 title: tipTitle,
@@ -2335,8 +2382,9 @@
                 takeList,
                 avoidList,
                 b2EvalTxt,
+                timeAction,
                 note,
-                sig: `${tipTitle}|${tone}|${headline}|${takeList.map(x => `${x.piece}:${x.tag}:${x.urgent ? 1 : 0}`).join(",")}|${avoidList.map(x => `${x.piece}:${x.tag}:${x.urgent ? 1 : 0}`).join(",")}|${b2EvalTxt}|${note}`
+                sig: `${tipTitle}|${tone}|${headline}|${takeList.map(x => `${x.piece}:${x.tag}:${x.urgent ? 1 : 0}`).join(",")}|${avoidList.map(x => `${x.piece}:${x.tag}:${x.urgent ? 1 : 0}`).join(",")}|${b2EvalTxt}|${timeAction ? `${timeAction.label}:${timeAction.detail}` : ""}|${note}`
             });
             if (!partner) {
                 return finish("idle", t("bugWaitPartner"), [], [], "");
@@ -2738,6 +2786,38 @@
                 headline = `Take ${takeList.map(x => x.name).slice(0, 2).join(", ")}`;
             }
 
+            const has4T = myMs !== null && myOppMs !== null && pMs !== null && pOppMs !== null;
+            const teamLeadMs = has4T ? (Math.min(myMs, pMs) - Math.min(myOppMs, pOppMs)) : ((myMs !== null && myOppMs !== null) ? (myMs - myOppMs) : null);
+            const leadStr = teamLeadMs !== null ? `${teamLeadMs >= 0 ? "+" : "-"}${(Math.abs(teamLeadMs) / 1000).toFixed(0)}s` : "";
+            const hmMeta = (state._hmLastMeta && (performance.now() - (state._hmLastMeta.at || 0)) < 20000) ? state._hmLastMeta : null;
+            const hmStr = hmMeta ? ` · HM W${Math.round((hmMeta.passProb || 0) * 100)}%` : "";
+            let timeAction = null;
+            if (myLow) {
+                timeAction = { tone: "bad", label: "MOVE FAST", detail: `Your clock low (${fmtClockMs(myMs)})${hmStr}` };
+            } else if (myOppFlagging) {
+                timeAction = { tone: "warn", label: "FLAG OPP", detail: `Hold & push (${fmtClockMs(myOppMs)})${leadStr ? ` · ${leadStr}` : ""}` };
+            } else if (partner?.partnerDropMate && partner.partnerTurn === "partner") {
+                timeAction = { tone: "good", label: "FEED MATE NOW", detail: `Partner has ${partner.partnerDropMate.piece.toUpperCase()}@${partner.partnerDropMate.sq}#` };
+            } else if (pLow) {
+                timeAction = { tone: "good", label: "SPEED UP", detail: `Partner low (${fmtClockMs(pMs)})${leadStr ? ` · ${leadStr}` : ""}` };
+            } else if (pMs !== null && pOppMs !== null && pOppMs <= 12000 && (pMs - pOppMs) >= 4000) {
+                timeAction = { tone: "warn", label: "SIT / HOLD", detail: `Flagging partner opp (${fmtClockMs(pOppMs)})${leadStr ? ` · ${leadStr}` : ""}${hmStr}` };
+            } else if (hmMeta?.neuralSit && teamLeadMs !== null && teamLeadMs > 0) {
+                timeAction = { tone: "warn", label: `WAIT ${(hmMeta.recMs / 1000).toFixed(1)}s`, detail: `Lead ${leadStr}${hmStr}` };
+            } else if (/^BUG-(?:SIT|WAIT|NOFEED|FLAG)$/.test(String(state.lastTelemetryTag || "").replace(/\*$/, "")) && Number.isFinite(state._lastTargetThinkMs) && state._lastTargetThinkMs >= 1400) {
+                timeAction = { tone: "warn", label: `HOLD ${(state._lastTargetThinkMs / 1000).toFixed(1)}s`, detail: `${String(state.lastTelemetryTag || "").replace(/\*$/, "")}${leadStr ? ` · ${leadStr}` : ""}` };
+            } else if (String(state.lastTelemetryTag || "").replace(/\*$/, "") === "BUG-PUSH") {
+                timeAction = { tone: "good", label: "PUSH TEMPO", detail: `Burn opp clock${leadStr ? ` · ${leadStr}` : ""}` };
+            } else if (teamLeadMs !== null) {
+                timeAction = teamLeadMs >= 8000
+                    ? { tone: "warn", label: "CAN WAIT", detail: `Team lead ${leadStr}${hmStr}` }
+                    : (teamLeadMs <= -8000
+                        ? { tone: "bad", label: "PLAY FAST", detail: `Team down ${leadStr}${hmStr}` }
+                        : { tone: "idle", label: "EVEN PACE", detail: `Lead ${leadStr}${hmStr}` });
+            } else if (hmMeta) {
+                timeAction = { tone: hmMeta.neuralSit ? "warn" : "idle", label: hmMeta.neuralSit ? `WAIT ${(hmMeta.recMs / 1000).toFixed(1)}s` : `PLAY ${(hmMeta.recMs / 1000).toFixed(1)}s`, detail: `Wait ${Math.round((hmMeta.passProb || 0) * 100)}%` };
+            }
+
             return {
                 tone,
                 title: tipTitle,
@@ -2745,8 +2825,9 @@
                 takeList,
                 avoidList,
                 b2EvalTxt,
+                timeAction,
                 note: defaultNote,
-                sig: `${tipTitle}|${tone}|${headline}|${takeList.map(x => `${x.emote}:${x.tag}:${x.urgent ? 1 : 0}`).join(",")}|${avoidList.map(x => `${x.emote}:${x.tag}:${x.urgent ? 1 : 0}`).join(",")}|${b2EvalTxt}|${defaultNote}`
+                sig: `${tipTitle}|${tone}|${headline}|${takeList.map(x => `${x.emote}:${x.tag}:${x.urgent ? 1 : 0}`).join(",")}|${avoidList.map(x => `${x.emote}:${x.tag}:${x.urgent ? 1 : 0}`).join(",")}|${b2EvalTxt}|${timeAction ? `${timeAction.label}:${timeAction.detail}` : ""}|${defaultNote}`
             };
         }
 

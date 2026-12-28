@@ -389,6 +389,13 @@ function syncLocalSettingsInputs() {
     setVal("localMaiaTopP",        settings.localMaiaTopP);
     const mtpLbl = g("localMaiaTopPLbl");
     if (mtpLbl) mtpLbl.textContent = Number(settings.localMaiaTopP ?? 0.95).toFixed(2);
+    setChk("localHmTacticalGuard", settings.localHmTacticalGuard !== false);
+    setVal("localHmSitThresh",     settings.localHmSitThresh ?? 0.50);
+    const hmSitLbl = g("localHmSitThreshLbl");
+    if (hmSitLbl) hmSitLbl.textContent = `${Math.round((settings.localHmSitThresh ?? 0.50) * 100)}%`;
+    setVal("localHmTemp",          settings.localHmTemp ?? 0.0);
+    const hmTempLbl = g("localHmTempLbl");
+    if (hmTempLbl) hmTempLbl.textContent = Number(settings.localHmTemp || 0).toFixed(2);
 
     const eloRow = g("localEloRow");
     if (eloRow) eloRow.style.display = settings.localLimitStrength ? "flex" : "none";
@@ -538,18 +545,23 @@ function updateLocalSettingsUI(opts = {}) {
         if (el) el.style.display = visible ? "" : "none";
     };
     const isMaia = m.format === "onnx" && !m.isHivemind;
-    show("rowHash",          m.hasHash);
-    show("rowMoveOverhead",  m.hasMoveOverhead);
-    show("rowSlowMover",     m.hasSlowMover);
-    show("rowContempt",      m.hasContempt);
-    show("rowSkillLevel",    m.hasSkillLevel);
-    show("rowLimitStrength", m.hasNNUE);
-    show("rowMinThink",      m.hasMinThink);
-    show("rowMaiaElo",       isMaia);
-    show("rowMaiaTemp",      isMaia);
-    show("rowMaiaTopP",      isMaia);
+    const isHm = Boolean(m.isHivemind);
+    show("rowHash",              m.hasHash);
+    show("rowMoveOverhead",      m.hasMoveOverhead);
+    show("rowSlowMover",         m.hasSlowMover);
+    show("rowContempt",          m.hasContempt);
+    show("rowSkillLevel",        m.hasSkillLevel);
+    show("rowLimitStrength",     m.hasNNUE);
+    show("rowMinThink",          m.hasMinThink);
+    show("rowMaiaElo",           isMaia);
+    show("rowMaiaTemp",          isMaia);
+    show("rowMaiaTopP",          isMaia);
+    show("rowHmTacticalGuard",   isHm);
+    show("rowHmSitThresh",       isHm);
+    show("rowHmTemp",            isHm);
+    show("rowHmNote",            isHm);
     const lblParams = state.shadow.getElementById("lblLocalParamsTitle");
-    if (lblParams) lblParams.textContent = m.isHivemind ? "Hivemind 2-Board ONNX" : (isMaia ? t("maiaParams") : t("uciParams"));
+    if (lblParams) lblParams.textContent = isHm ? "Hivemind 2-Board ONNX Settings" : (isMaia ? t("maiaParams") : t("uciParams"));
 
     const isPzNow = isPuzzlePage();
     const strengthManagedBy = (!isPzNow && settings.autoSkill)

@@ -97,9 +97,13 @@ function findCcBughouseHandPieceEl(dropPiece, isBlack, boardEl = null) {
     const roots = [handRoot, handRoot.shadowRoot].filter(Boolean);
     for (const r of roots) {
         const el = r.querySelector?.(`[data-hand-piece="${code}"]`);
-        if (el && !el.hasAttribute?.("hidden") && !el.classList?.contains?.("empty") && el.style?.display !== "none" && el.style?.visibility !== "hidden") {
-            return el;
+        if (!el || el.hasAttribute?.("hidden") || el.classList?.contains?.("empty") || el.style?.display === "none" || el.style?.visibility === "hidden") continue;
+        const cntEl = el.querySelector?.(".hand-piece-count");
+        if (cntEl) {
+            const parsedCnt = parseInt(String(cntEl.textContent || "").trim(), 10);
+            if (Number.isFinite(parsedCnt) && parsedCnt <= 0) continue;
         }
+        return el;
     }
     return null;
 }

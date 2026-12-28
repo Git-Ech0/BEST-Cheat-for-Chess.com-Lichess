@@ -434,7 +434,7 @@
                 hasContempt:     false,
                 hasMinThink:     false,
                 hasMaiaElo:      false,
-                defaults: {},
+                defaults: { hmTemp: 0.0, hmSitThresh: 0.50, hmTacticalGuard: true },
             },
         ];
 
@@ -851,6 +851,9 @@
             localMaiaElo: 1500,
             localMaiaTemp: 0.0,
             localMaiaTopP: 0.95,
+            localHmTemp: 0.0,
+            localHmSitThresh: 0.50,
+            localHmTacticalGuard: true,
             localServerUrl: "",
             localServerDirect: true,
             musicTab: "youtube",
@@ -1745,13 +1748,15 @@
             localContempt: ["contempt", 24, -100, 100],
             localMaiaElo: ["maiaElo", 1500, 600, 2600],
             localMaiaTemp: ["maiaTemp", 0.0, 0.0, 1.5],
-            localMaiaTopP: ["maiaTopP", 0.95, 0.1, 1.0]
+            localMaiaTopP: ["maiaTopP", 0.95, 0.1, 1.0],
+            localHmTemp: ["hmTemp", 0.0, 0.0, 1.0],
+            localHmSitThresh: ["hmSitThresh", 0.50, 0.15, 0.90]
         };
         function saveModelSetting(key, val, modelId) {
             const rawMid = modelId || settings.localModelId || DEFAULT_SETTINGS.localModelId;
             const mid = VALID_MODEL_IDS.has(rawMid) ? rawMid : DEFAULT_SETTINGS.localModelId;
             let safeVal = val;
-            if (key === "localLimitStrength" || key === "localShowWDL") {
+            if (key === "localLimitStrength" || key === "localShowWDL" || key === "localHmTacticalGuard") {
                 safeVal = Boolean(val);
             } else if (Object.prototype.hasOwnProperty.call(MODEL_SETTING_LIMITS, key)) {
                 const [defKey, fallback, min, max] = MODEL_SETTING_LIMITS[key];
@@ -1785,13 +1790,17 @@
             settings.localMaiaElo = clampNum(g("localMaiaElo", d.maiaElo ?? 1500), d.maiaElo ?? 1500, 600, 2600);
             settings.localMaiaTemp = clampNum(g("localMaiaTemp", d.maiaTemp ?? 0.0), d.maiaTemp ?? 0.0, 0.0, 1.5);
             settings.localMaiaTopP = clampNum(g("localMaiaTopP", d.maiaTopP ?? 0.95), d.maiaTopP ?? 0.95, 0.1, 1.0);
+            settings.localHmTemp = clampNum(g("localHmTemp", d.hmTemp ?? 0.0), d.hmTemp ?? 0.0, 0.0, 1.0);
+            settings.localHmSitThresh = clampNum(g("localHmSitThresh", d.hmSitThresh ?? 0.50), d.hmSitThresh ?? 0.50, 0.15, 0.90);
+            settings.localHmTacticalGuard = Boolean(g("localHmTacticalGuard", d.hmTacticalGuard ?? true));
         }
 
         // Keys managed exclusively by loadModelSettings — do not load via bot_ prefix
         const MODEL_ONLY_KEYS = new Set([
             "localHashMB","localMoveOverhead","localSkillLevel","localLimitStrength",
             "localElo","localShowWDL","localMinThinkTime","localSlowMover","localContempt",
-            "localMaiaElo","localMaiaTemp","localMaiaTopP"
+            "localMaiaElo","localMaiaTemp","localMaiaTopP",
+            "localHmTemp","localHmSitThresh","localHmTacticalGuard"
         ]);
 
         function loadSettings() {
@@ -2205,8 +2214,9 @@
             let v;
             try { v = GM_getValue(`m_${validId}_${key}`); } catch (_) {}
             if (v === undefined || v === null) v = lsGet(`m_${validId}_${key}`, undefined);
-            if (key === "localLimitStrength" || key === "localShowWDL") {
+            if (key === "localLimitStrength" || key === "localShowWDL" || key === "localHmTacticalGuard") {
                 if (v !== undefined && v !== null) return Boolean(v);
+                if (key === "localHmTacticalGuard") return Boolean(d.hmTacticalGuard ?? true);
                 return key === "localLimitStrength" ? Boolean(d.limitStrength ?? false) : Boolean(d.showWDL ?? false);
             }
             if (Object.prototype.hasOwnProperty.call(MODEL_SETTING_LIMITS, key)) {
@@ -2500,7 +2510,7 @@
                     for (const mk of Object.keys(rawModel)) {
                         if (UNSAFE_KEYS.has(mk) || !MODEL_ONLY_KEYS.has(mk)) { ignoredCount++; continue; }
                         const rv = rawModel[mk];
-                        if (mk === "localLimitStrength" || mk === "localShowWDL") {
+                        if (mk === "localLimitStrength" || mk === "localShowWDL" || mk === "localHmTacticalGuard") {
                             if (typeof rv !== "boolean") { ignoredCount++; continue; }
                             entry[mk] = rv;
                         } else if (Object.prototype.hasOwnProperty.call(MODEL_SETTING_LIMITS, mk)) {

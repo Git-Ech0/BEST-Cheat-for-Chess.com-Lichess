@@ -5940,6 +5940,24 @@
                         background-size: contain;
                         border-radius: 3px;
                     }
+                    #sf-bughouse-tip .sf-bt-time {
+                        display: flex;
+                        align-items: center;
+                        justify-content: space-between;
+                        gap: 6px;
+                        margin-bottom: 5px;
+                        padding: 4px 7px;
+                        border-radius: 6px;
+                        background: rgba(88, 166, 255, 0.12);
+                        border: 1px solid rgba(88, 166, 255, 0.28);
+                        font-size: 11px;
+                        line-height: 1.25;
+                    }
+                    #sf-bughouse-tip .sf-bt-time[data-tone="good"] { background: rgba(46, 160, 67, 0.16); border-color: rgba(63, 185, 80, 0.38); }
+                    #sf-bughouse-tip .sf-bt-time[data-tone="warn"] { background: rgba(210, 153, 34, 0.16); border-color: rgba(210, 153, 34, 0.4); }
+                    #sf-bughouse-tip .sf-bt-time[data-tone="bad"]  { background: rgba(248, 81, 73, 0.16); border-color: rgba(248, 81, 73, 0.4); }
+                    #sf-bughouse-tip .sf-bt-time-lbl { font-weight: 800; color: #f0f6fc; white-space: nowrap; }
+                    #sf-bughouse-tip .sf-bt-time-dtl { font: 600 10px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; color: #c9d1d9; text-align: right; }
                     #sf-bughouse-tip .sf-bt-note {
                         font-size: 10px;
                         font-weight: 500;
@@ -6027,6 +6045,7 @@
                             <div class="sf-bt-main"><span class="sf-bt-dot"></span><span class="sf-bt-headline"></span></div>
                             <span class="sf-bt-eval" style="display:none;"></span>
                         </div>
+                        <div class="sf-bt-time" style="display:none;"><span class="sf-bt-time-lbl"></span><span class="sf-bt-time-dtl"></span></div>
                         <div class="sf-bt-box sf-bt-box-take">
                             <div class="sf-bt-row-title sf-bt-title-take"></div>
                             <div class="sf-bt-chips sf-bt-take"></div>
@@ -6063,6 +6082,9 @@
                 const dot = el.querySelector?.(".sf-bt-dot");
                 const hl = el.querySelector?.(".sf-bt-headline");
                 const ev = el.querySelector?.(".sf-bt-eval");
+                const timeBox = el.querySelector?.(".sf-bt-time");
+                const timeLbl = el.querySelector?.(".sf-bt-time-lbl");
+                const timeDtl = el.querySelector?.(".sf-bt-time-dtl");
                 const takeTitle = el.querySelector?.(".sf-bt-title-take");
                 const avoidTitle = el.querySelector?.(".sf-bt-title-avoid");
                 const takeBox = el.querySelector?.(".sf-bt-take");
@@ -6078,6 +6100,16 @@
                         ev.style.display = "";
                     } else {
                         ev.style.display = "none";
+                    }
+                }
+                if (timeBox) {
+                    if (advice.timeAction && advice.timeAction.label) {
+                        timeBox.style.display = "";
+                        if (timeBox.setAttribute) timeBox.setAttribute("data-tone", advice.timeAction.tone || "idle");
+                        if (timeLbl) timeLbl.textContent = `⏱ ${advice.timeAction.label}`;
+                        if (timeDtl) timeDtl.textContent = advice.timeAction.detail || "";
+                    } else {
+                        timeBox.style.display = "none";
                     }
                 }
                 BughouseTooltip._renderChips(takeBox, advice.takeList, noneLbl);

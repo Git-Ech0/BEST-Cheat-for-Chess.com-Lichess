@@ -2976,9 +2976,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const initModels = isFairyInit
                 ? LOCAL_ENGINES.filter(e => e.isFairy && (!e.bughouseOnly || isBugInit) && (!e.requiresIsolation || allowThreadsInit))
                 : LOCAL_ENGINES.filter(e => !e.isFairy);
-            const initSelModel = initModels.some(e => e.id === (settings.localModelId || "sf19_lite"))
-                ? (settings.localModelId || "sf19_lite")
-                : (initModels[0]?.id || "sf19_lite");
+            const initPrefModel = isFairyInit ? (settings.varModelId || (allowThreadsInit ? "fairy_mt" : "fairy_st")) : (settings.localModelId || "sf19_lite");
+            const initSelModel = initModels.some(e => e.id === initPrefModel)
+                ? initPrefModel
+                : (initModels[0]?.id || initPrefModel);
             return `
         <style>${style}</style>
         <div id="enginePanel" data-design="${settings.uiDesign === "new" ? "new" : "old"}" data-layout="${initLayout}" data-compact="${settings.compactMode ? "true" : "false"}" data-tab="${state.activeMainTab || "engine"}" data-mode="${initMode}" data-mobile="${isMobileInit ? "true" : "false"}" class="${isMini ? "minified" : ""}${(!state.uiVisible && settings.streamerHideTargets?.panel !== false) ? " ui-hidden" : ""}">
@@ -4988,6 +4989,28 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                 <span id="localMaiaTopPLbl" style="width:32px; text-align:right; font-family:monospace;">${Number(settings.localMaiaTopP ?? 0.95).toFixed(2)}</span>
                             </div>
                         </div>
+                        <label class="switch-row" id="rowHmTacticalGuard" style="display:none;" title="1-ply safety net over raw Hivemind policy: takes immediate mate-in-1, avoids hanging heavy pieces / enemy drop-mate feeds, and feeds trusted partner mates.">
+                            <span>Tactical &amp; Teammate Guard</span>
+                            <input type="checkbox" id="localHmTacticalGuard" ${settings.localHmTacticalGuard !== false ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                        <div class="row" id="rowHmSitThresh" style="display:none;" title="Probability ratio threshold for recommending/executing HM-SIT when your team leads on clock. Lower = wait more, Higher = play faster.">
+                            <label>Sit / Wait Sensitivity</label>
+                            <div class="slider-group">
+                                <input type="range" id="localHmSitThresh" min="0.15" max="0.90" step="0.05" value="${settings.localHmSitThresh ?? 0.50}">
+                                <span id="localHmSitThreshLbl" style="width:36px; text-align:right; font-family:monospace;">${Math.round((settings.localHmSitThresh ?? 0.50) * 100)}%</span>
+                            </div>
+                        </div>
+                        <div class="row" id="rowHmTemp" style="display:none;" title="Sampling temperature for Hivemind moves (0.0 = greedy best policy move).">
+                            <label>Move Variety (Temp)</label>
+                            <div class="slider-group">
+                                <input type="range" id="localHmTemp" min="0" max="1.0" step="0.05" value="${settings.localHmTemp ?? 0.0}">
+                                <span id="localHmTempLbl" style="width:36px; text-align:right; font-family:monospace;">${Number(settings.localHmTemp || 0).toFixed(2)}</span>
+                            </div>
+                        </div>
+                        <div id="rowHmNote" style="display:none; font-size:10.5px; color:#d29922; line-height:1.3; padding:4px 6px; border-radius:6px; background:rgba(210,153,34,0.1); border:1px solid rgba(210,153,34,0.28);">
+                            Raw 1-node ONNX policy (no tree search) — weaker tactically than Fairy-Stockfish. Best used for clock/wait advice or with Tactical Guard enabled.
+                        </div>
                         <label class="switch-row" id="rowWDLHidden" style="display:none;">
                             <span>WDL Output (Win/Draw/Loss)</span>
                             <input type="checkbox" id="localShowWDL" ${settings.localShowWDL ? "checked" : ""}>
@@ -5396,6 +5419,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setVal("localMaiaTopP",        settings.localMaiaTopP);
             const mtpLbl = g("localMaiaTopPLbl");
             if (mtpLbl) mtpLbl.textContent = Number(settings.localMaiaTopP ?? 0.95).toFixed(2);
+            setChk("localHmTacticalGuard", settings.localHmTacticalGuard !== false);
+            setVal("localHmSitThresh",     settings.localHmSitThresh ?? 0.50);
+            const hmSitLbl = g("localHmSitThreshLbl");
+            if (hmSitLbl) hmSitLbl.textContent = `${Math.round((settings.localHmSitThresh ?? 0.50) * 100)}%`;
+            setVal("localHmTemp",          settings.localHmTemp ?? 0.0);
+            const hmTempLbl = g("localHmTempLbl");
+            if (hmTempLbl) hmTempLbl.textContent = Number(settings.localHmTemp || 0).toFixed(2);
 
             const eloRow = g("localEloRow");
             if (eloRow) eloRow.style.display = settings.localLimitStrength ? "flex" : "none";
@@ -5545,18 +5575,23 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (el) el.style.display = visible ? "" : "none";
             };
             const isMaia = m.format === "onnx" && !m.isHivemind;
-            show("rowHash",          m.hasHash);
-            show("rowMoveOverhead",  m.hasMoveOverhead);
-            show("rowSlowMover",     m.hasSlowMover);
-            show("rowContempt",      m.hasContempt);
-            show("rowSkillLevel",    m.hasSkillLevel);
-            show("rowLimitStrength", m.hasNNUE);
-            show("rowMinThink",      m.hasMinThink);
-            show("rowMaiaElo",       isMaia);
-            show("rowMaiaTemp",      isMaia);
-            show("rowMaiaTopP",      isMaia);
+            const isHm = Boolean(m.isHivemind);
+            show("rowHash",              m.hasHash);
+            show("rowMoveOverhead",      m.hasMoveOverhead);
+            show("rowSlowMover",         m.hasSlowMover);
+            show("rowContempt",          m.hasContempt);
+            show("rowSkillLevel",        m.hasSkillLevel);
+            show("rowLimitStrength",     m.hasNNUE);
+            show("rowMinThink",          m.hasMinThink);
+            show("rowMaiaElo",           isMaia);
+            show("rowMaiaTemp",          isMaia);
+            show("rowMaiaTopP",          isMaia);
+            show("rowHmTacticalGuard",   isHm);
+            show("rowHmSitThresh",       isHm);
+            show("rowHmTemp",            isHm);
+            show("rowHmNote",            isHm);
             const lblParams = state.shadow.getElementById("lblLocalParamsTitle");
-            if (lblParams) lblParams.textContent = m.isHivemind ? "Hivemind 2-Board ONNX" : (isMaia ? t("maiaParams") : t("uciParams"));
+            if (lblParams) lblParams.textContent = isHm ? "Hivemind 2-Board ONNX Settings" : (isMaia ? t("maiaParams") : t("uciParams"));
 
             const isPzNow = isPuzzlePage();
             const strengthManagedBy = (!isPzNow && settings.autoSkill)
@@ -7515,7 +7550,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (m.format === "onnx") return;
                 try { state.localEngine.postMessage(`setoption name ${name} value ${val}`); } catch (_) {}
             };
-            const ms = (key, val) => saveModelSetting(key, val);
+            const getActiveModalModelId = () => shadow.getElementById("localModelSel")?.value || state._loadedModelId || settings.localModelId || "sf19_lite";
+            const ms = (key, val) => saveModelSetting(key, val, getActiveModalModelId());
 
             const applyLocalPerfPreset = (preset) => {
                 const m = getEngineById(settings.localModelId || "sf19_lite");
@@ -7604,6 +7640,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state._hmReqId = null;
                 state._hmSentFen = null;
                 state._hmTimeoutCount = 0;
+                state._hmLastMeta = null;
+                state._hmTeamMoveMs = 0;
+                state._hmOppMoveMs = 0;
                 state.engineLoadingInProgress = false;
                 state._wasmBlockedByCsp = false;
                 state._cspSwitchAttempted = false;
@@ -7716,6 +7755,30 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     const v = Math.min(1.0, Math.max(0.1, parseFloat(e.target.value) || 0.95));
                     if (maiaTopPLbl) maiaTopPLbl.textContent = v.toFixed(2);
                     ms("localMaiaTopP", v);
+                };
+            }
+            const hmGuardEl = shadow.getElementById("localHmTacticalGuard");
+            if (hmGuardEl) {
+                hmGuardEl.onchange = (e) => {
+                    ms("localHmTacticalGuard", Boolean(e.target.checked));
+                };
+            }
+            const hmSitEl  = shadow.getElementById("localHmSitThresh");
+            const hmSitLbl = shadow.getElementById("localHmSitThreshLbl");
+            if (hmSitEl) {
+                hmSitEl.oninput = (e) => {
+                    const v = Math.min(0.90, Math.max(0.15, parseFloat(e.target.value) || 0.50));
+                    if (hmSitLbl) hmSitLbl.textContent = `${Math.round(v * 100)}%`;
+                    ms("localHmSitThresh", v);
+                };
+            }
+            const hmTempEl  = shadow.getElementById("localHmTemp");
+            const hmTempLbl = shadow.getElementById("localHmTempLbl");
+            if (hmTempEl) {
+                hmTempEl.oninput = (e) => {
+                    const v = Math.min(1.0, Math.max(0.0, parseFloat(e.target.value) || 0));
+                    if (hmTempLbl) hmTempLbl.textContent = v.toFixed(2);
+                    ms("localHmTemp", v);
                 };
             }
 
@@ -13305,17 +13368,20 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setDisp(state.ui.rowVarSimulateMouse, settings.varAutoMove ? "flex" : "none");
                 if (state.ui.chkPV) state.ui.chkPV.checked = Boolean(settings.varShowPVArrows);
                 setDisp(state.ui.rowVarHumanMode, isBugVarUi ? "none" : "flex");
-                setDisp(state.ui.rowVarScrambleMode, isBugVarUi ? "none" : "flex");
+                setDisp(state.ui.rowVarScrambleMode, "flex");
                 setDisp(state.ui.varBugHint, isBugVarUi ? "block" : "none");
                 if (state.ui.varBugHint && isBugVarUi) {
-                    const wantHint = isHivemindUi ? "2-Board ONNX · twin-s-clock" : t("varBugHint");
+                    const wantHint = isHivemindUi
+                        ? "Hivemind (1-ply ONNX · weaker than SF search). Open Local Engines to tune Guard / Sit % / Temp."
+                        : `${t("varBugHint")} · Default (Recommended) — open Local Engines to switch/tune.`;
                     if (state.ui.varBugHint.textContent !== wantHint) state.ui.varBugHint.textContent = wantHint;
                 }
                 syncFoldBtn("varHuman", Boolean(!isBugVarUi && settings.varHumanMode));
-                const showVarHumanOpts = isBugVarUi ? bugSmartOn : Boolean(settings.varHumanMode && !isFolded("varHuman"));
+                // Always expose Pace Profile, Time Scale, and 4-clock readout on bughouse (even when Auto-Move is OFF).
+                const showVarHumanOpts = isBugVarUi ? true : Boolean(settings.varHumanMode && !isFolded("varHuman"));
                 setDisp(state.ui.rowVarHumanOpts, showVarHumanOpts ? "flex" : "none");
-                syncFoldBtn("varScramble", Boolean(!isBugVarUi && settings.varScrambleMode));
-                setDisp(state.ui.rowVarScrambleOpts, (!isBugVarUi && settings.varScrambleMode && !isFolded("varScramble")) ? "flex" : "none");
+                syncFoldBtn("varScramble", Boolean(settings.varScrambleMode));
+                setDisp(state.ui.rowVarScrambleOpts, (settings.varScrambleMode && !isFolded("varScramble")) ? "flex" : "none");
                 setDisp(state.ui.rowVarDelayWindow, (isBugVarUi || settings.varHumanMode) ? "none" : "flex");
                 if (state.ui.varClockDisplay && showVarHumanOpts) {
                     const rawV = readRawClocks(getActiveGame());
@@ -13335,9 +13401,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     const tagV = state.lastTelemetryTag ? ` [${state.lastTelemetryTag}]` : "";
                     const minV = Math.max(0, parseFloat(settings.varMinDelay) || 0);
                     const maxV = Math.max(minV, parseFloat(settings.varMaxDelay) || 0);
+                    const recBugTxt = (state.calculatedDelay && state.calculatedDelay !== "..." && state.lastTelemetryTag)
+                        ? `${t("bugArrowsOnly")} · ${state.calculatedDelay}s${tagV}`
+                        : `${t("bugArrowsOnly")}${tagV}`;
                     const vTxt = (isBugVarUi ? bugSmartOn : settings.varHumanMode)
                         ? `${isBugVarUi ? t("bugSmartPace") : t("humanPaceLbl")} ${state.calculatedDelay === "..." ? "..." : `${state.calculatedDelay || "0.0"}s`}${tagV}`
-                        : (isBugVarUi ? `${t("bugArrowsOnly")}${tagV}` : (((minV === 0 && maxV === 0) ? t("delayInstant") : `${t("nextDelayLbl")} ${state.calculatedDelay || "0.0"}s`) + tagV));
+                        : (isBugVarUi ? recBugTxt : (((minV === 0 && maxV === 0) ? t("delayInstant") : `${t("nextDelayLbl")} ${state.calculatedDelay || "0.0"}s`) + tagV));
                     if (state.ui.varDelayDisplay.textContent !== vTxt) state.ui.varDelayDisplay.textContent = vTxt;
                 }
                 syncFoldBtn("streamer", Boolean(settings.streamerMode));

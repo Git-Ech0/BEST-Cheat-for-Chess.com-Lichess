@@ -191,6 +191,9 @@ function mainLoop() {
         state._hmReqId = null;
         state._hmSentFen = null;
         state._hmTimeoutCount = 0;
+        state._hmLastMeta = null;
+        state._hmTeamMoveMs = 0;
+        state._hmOppMoveMs = 0;
         cancelOppTurnPrecompute();
         cancelHoverMove();
         state._moveExecSeq = (state._moveExecSeq || 0) + 1;
@@ -1292,7 +1295,7 @@ function mainLoop() {
                     const pLowNow = Boolean(pState && Number.isFinite(pState.partnerMs) && pState.partnerMs <= 15000 && (pState.partnerOppMs === null || pState.partnerMs < pState.partnerOppMs - 2000));
                     const tagNow = String(state.lastTelemetryTag || "");
                     const pMateKey = pState?.partnerDropMate ? `${clean}|${pState.partnerDropMate.piece}@${pState.partnerDropMate.sq}` : "";
-                    const wakeForPartnerMate = Boolean(state._loadedModelId !== "hivemind_bughouse" && pMateKey && pState.partnerTurn === "partner" && state._bugMateWokenKey !== pMateKey && state.moveTargetTime > nowMs + 1200 && !state.isLocalSearching);
+                    const wakeForPartnerMate = Boolean(pMateKey && pState.partnerTurn === "partner" && state._bugMateWokenKey !== pMateKey && state.moveTargetTime > nowMs + 1200 && !state.isLocalSearching);
                     const pTrustNow = Number.isFinite(pState?.partnerTrust) ? pState.partnerTrust : 1.0;
                     const pForcedMateNow = Boolean(pState?.b2Eval && Number.isFinite(pState.b2Eval.matePartner) && pState.b2Eval.matePartner < 0 && Math.abs(pState.b2Eval.matePartner) <= 2);
                     const releaseStall = Boolean(

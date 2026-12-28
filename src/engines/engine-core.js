@@ -58,14 +58,19 @@ function sendEngineInitCommands(eng) {
         const effUciVar = (resVar.uciVariant === "bughouse" && m.id === "fairy_st" && (!state._availableUciVariants || !state._availableUciVariants.has("bughouse")))
             ? "crazyhouse"
             : resVar.uciVariant;
+        state._bugEngineIsCrazyhouseFallback = Boolean(activeVar.key === "bughouse" && effUciVar === "crazyhouse");
         if (resVar.supported) {
             cmds.push(`setoption name UCI_Variant value ${effUciVar}`);
         }
         if (hasOpt("UCI_Chess960")) cmds.push(`setoption name UCI_Chess960 value ${activeVar.isChess960 ? "true" : "false"}`);
     } else if (activeVar.isChess960 && hasOpt("UCI_Chess960")) {
+        state._bugEngineIsCrazyhouseFallback = false;
         cmds.push("setoption name UCI_Chess960 value true");
     } else if (activeVar.isStandard && opts && opts.has("uci_chess960")) {
+        state._bugEngineIsCrazyhouseFallback = false;
         cmds.push("setoption name UCI_Chess960 value false");
+    } else {
+        state._bugEngineIsCrazyhouseFallback = false;
     }
     state._loadedVariantKey = activeVar.key;
     cmds.push("ucinewgame");

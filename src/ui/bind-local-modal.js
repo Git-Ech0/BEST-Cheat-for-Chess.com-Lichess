@@ -181,7 +181,8 @@ function bindLocalModal(shadow) {
         if (m.format === "onnx") return;
         try { state.localEngine.postMessage(`setoption name ${name} value ${val}`); } catch (_) {}
     };
-    const ms = (key, val) => saveModelSetting(key, val);
+    const getActiveModalModelId = () => shadow.getElementById("localModelSel")?.value || state._loadedModelId || settings.localModelId || "sf19_lite";
+    const ms = (key, val) => saveModelSetting(key, val, getActiveModalModelId());
 
     const applyLocalPerfPreset = (preset) => {
         const m = getEngineById(settings.localModelId || "sf19_lite");
@@ -270,6 +271,9 @@ function bindLocalModal(shadow) {
         state._hmReqId = null;
         state._hmSentFen = null;
         state._hmTimeoutCount = 0;
+        state._hmLastMeta = null;
+        state._hmTeamMoveMs = 0;
+        state._hmOppMoveMs = 0;
         state.engineLoadingInProgress = false;
         state._wasmBlockedByCsp = false;
         state._cspSwitchAttempted = false;
@@ -382,6 +386,30 @@ function bindLocalModal(shadow) {
             const v = Math.min(1.0, Math.max(0.1, parseFloat(e.target.value) || 0.95));
             if (maiaTopPLbl) maiaTopPLbl.textContent = v.toFixed(2);
             ms("localMaiaTopP", v);
+        };
+    }
+    const hmGuardEl = shadow.getElementById("localHmTacticalGuard");
+    if (hmGuardEl) {
+        hmGuardEl.onchange = (e) => {
+            ms("localHmTacticalGuard", Boolean(e.target.checked));
+        };
+    }
+    const hmSitEl  = shadow.getElementById("localHmSitThresh");
+    const hmSitLbl = shadow.getElementById("localHmSitThreshLbl");
+    if (hmSitEl) {
+        hmSitEl.oninput = (e) => {
+            const v = Math.min(0.90, Math.max(0.15, parseFloat(e.target.value) || 0.50));
+            if (hmSitLbl) hmSitLbl.textContent = `${Math.round(v * 100)}%`;
+            ms("localHmSitThresh", v);
+        };
+    }
+    const hmTempEl  = shadow.getElementById("localHmTemp");
+    const hmTempLbl = shadow.getElementById("localHmTempLbl");
+    if (hmTempEl) {
+        hmTempEl.oninput = (e) => {
+            const v = Math.min(1.0, Math.max(0.0, parseFloat(e.target.value) || 0));
+            if (hmTempLbl) hmTempLbl.textContent = v.toFixed(2);
+            ms("localHmTemp", v);
         };
     }
 

@@ -71,14 +71,19 @@
                 const effUciVar = (resVar.uciVariant === "bughouse" && m.id === "fairy_st" && (!state._availableUciVariants || !state._availableUciVariants.has("bughouse")))
                     ? "crazyhouse"
                     : resVar.uciVariant;
+                state._bugEngineIsCrazyhouseFallback = Boolean(activeVar.key === "bughouse" && effUciVar === "crazyhouse");
                 if (resVar.supported) {
                     cmds.push(`setoption name UCI_Variant value ${effUciVar}`);
                 }
                 if (hasOpt("UCI_Chess960")) cmds.push(`setoption name UCI_Chess960 value ${activeVar.isChess960 ? "true" : "false"}`);
             } else if (activeVar.isChess960 && hasOpt("UCI_Chess960")) {
+                state._bugEngineIsCrazyhouseFallback = false;
                 cmds.push("setoption name UCI_Chess960 value true");
             } else if (activeVar.isStandard && opts && opts.has("uci_chess960")) {
+                state._bugEngineIsCrazyhouseFallback = false;
                 cmds.push("setoption name UCI_Chess960 value false");
+            } else {
+                state._bugEngineIsCrazyhouseFallback = false;
             }
             state._loadedVariantKey = activeVar.key;
             cmds.push("ucinewgame");
@@ -3734,6 +3739,185 @@
         }
 
         /**
+         * Lightweight 1-ply tactical & teammate safety guard over raw Hivemind 1-node policy output:
+         * catches immediate mates-in-1, avoids hanging heavy pieces / enemy drop-mate feeds,
+         * and boosts partner mate-feeds when trusted. Also applies optional temperature sampling.
+         */
+        function applyHivemindTacticalGuard(decoded, fen, partner = null, opts = {}) {
+            if (!decoded || !Array.isArray(decoded.candidates) || !decoded.candidates.length) return decoded;
+            const enabled = opts.enabled !== false;
+            const temp = Math.max(0, Math.min(1.0, Number(opts.temp) || 0));
+            const rand = typeof opts.randFn === "function" ? opts.randFn : Math.random;
+            const cands = decoded.candidates.slice(0, 12);
+            if (!enabled) {
+                if (temp <= 0.02 || cands.length < 2) return decoded;
+                const weights = cands.slice(0, 5).map((c) => Math.pow(Math.max(1e-6, c.probability || 0), 1 / Math.max(0.15, temp)));
+                const wSum = weights.reduce((a, b) => a + b, 0) || 1;
+                let r = rand() * wSum;
+                for (let i = 0; i < weights.length; i++) {
+                    r -= weights[i];
+                    if (r <= 0) return { ...decoded, bestMove: cands[i].uci, guardNote: "" };
+                }
+                return decoded;
+            }
+
+            const meta = parseFenMeta(fen);
+            const b64 = meta.b64;
+            if (!b64) return decoded;
+            const side = meta.turn;
+            const isW = side === "w";
+            const oppColor = isW ? "b" : "w";
+            const oppPk = meta.pockets[oppColor];
+            const oppHandCnt = (oppPk.p || 0) + (oppPk.n || 0) + (oppPk.b || 0) + (oppPk.r || 0) + (oppPk.q || 0);
+            const vals = { p: 1, n: 3.5, b: 3, r: 5, q: 9, k: 0 };
+            const pTrustRaw = partner && Number.isFinite(partner.partnerTrust) ? partner.partnerTrust : 1.0;
+            const trust = Math.max(0, Math.min(1, pTrustRaw));
+            const pMate = partner?.partnerDropMate || null;
+            const eMate = partner?.enemyDropMate || null;
+            const pTh = partner?.partnerThreats || null;
+            const eTh = partner?.enemyThreats || null;
+            const pLow = Boolean(partner && Number.isFinite(partner.partnerMs) && partner.partnerMs <= 15000 && (partner.partnerOppMs === null || partner.partnerMs < partner.partnerOppMs - 2000));
+            const pNeedFeed = Boolean(partner && (partner.partnerDanger || pLow || (Number.isFinite(partner.partnerNetMat) && partner.partnerNetMat <= -3)));
+            const pAvoidGive = Boolean(partner && (eMate || partner.partnerDanger || partner.partnerOppHandQ > 0));
+
+            const inspectCand = (uci) => {
+                const isDrop = uci.includes("@");
+                const toSq = uci.slice(2, 4);
+                if (!/^[a-h][1-8]$/.test(toSq)) return null;
+                const tf = toSq.charCodeAt(0) - 97;
+                const tRow = 8 - parseInt(toSq[1], 10);
+                const toIdx = (tRow << 3) + tf;
+                const nb = b64.slice();
+                let movedLow = "", capLow = "", isCapture = false;
+                if (isDrop) {
+                    movedLow = uci[0].toLowerCase();
+                    if (!(movedLow in vals)) return null;
+                    nb[toIdx] = isW ? movedLow.toUpperCase() : movedLow;
+                } else {
+                    const ff = uci.charCodeAt(0) - 97;
+                    const fRow = 8 - parseInt(uci[1], 10);
+                    const fromIdx = (fRow << 3) + ff;
+                    if (fromIdx < 0 || fromIdx >= 64) return null;
+                    const rawP = b64[fromIdx];
+                    if (rawP === ".") return null;
+                    movedLow = rawP.toLowerCase();
+                    const capCh = b64[toIdx];
+                    if (capCh !== ".") { isCapture = true; capLow = capCh.toLowerCase(); }
+                    else if (movedLow === "p" && ff !== tf) {
+                        isCapture = true;
+                        capLow = "p";
+                        nb[(fRow << 3) + tf] = "."; // Clear en passant captured pawn
+                    }
+                    nb[toIdx] = uci.length > 4 ? (isW ? uci[4].toUpperCase() : uci[4].toLowerCase()) : rawP;
+                    nb[fromIdx] = ".";
+                }
+                const effPiece = (!isDrop && uci.length > 4) ? uci[4].toLowerCase() : movedLow;
+                const ek = nb.indexOf(isW ? "k" : "K");
+                const givesCheck = ek >= 0 && isAttackedBy(nb, ek, isW);
+                let isMate1 = false;
+                if (givesCheck && ek >= 0) {
+                    const kR = ek >> 3, kF = ek & 7;
+                    const isBlockableSlider = (effPiece === "b" || effPiece === "r" || effPiece === "q") &&
+                        Math.max(Math.abs(tRow - kR), Math.abs(tf - kF)) >= 2;
+                    if (!(isBlockableSlider && oppHandCnt > 0)) {
+                        try {
+                            const cm = new ChessMini();
+                            cm.b = nb;
+                            cm.turn = oppColor;
+                            cm.castling = "-";
+                            cm.ep = -1;
+                            if (cm.genLegalMoves().length === 0) isMate1 = true;
+                        } catch (_) {}
+                    }
+                }
+                const attackedByOpp = isAttackedBy(nb, toIdx, !isW);
+                const defendedByUs = isAttackedBy(nb, toIdx, isW);
+                const movedVal = vals[movedLow] || 0;
+                const capVal = capLow ? (vals[capLow] || 0) : 0;
+                const riskyHang = attackedByOpp && (!defendedByUs || capVal + 0.5 < movedVal || movedVal >= 9);
+                const feedsPartnerMate = Boolean(isCapture && pMate && capLow === pMate.piece && partner?.partnerTurn === "partner" && trust >= 0.45);
+                const allowsEnemyMate = Boolean(eMate && attackedByOpp && movedLow === eMate.piece && (riskyHang || movedVal >= 3));
+                return { uci, movedLow, capLow, isCapture, movedVal, capVal, givesCheck, isMate1, attackedByOpp, defendedByUs, riskyHang, feedsPartnerMate, allowsEnemyMate };
+            };
+
+            const evaluated = [];
+            for (let i = 0; i < cands.length; i++) {
+                const c = cands[i];
+                const info = inspectCand(c.uci);
+                if (!info) continue;
+                if (info.isMate1) {
+                    return {
+                        ...decoded,
+                        bestMove: c.uci,
+                        guardNote: "Mate in 1!",
+                        candidates: [c, ...cands.filter((x) => x !== c)]
+                    };
+                }
+                let score = Math.log(Math.max(1e-6, c.probability || 0));
+                let reason = "";
+                if (info.allowsEnemyMate) {
+                    score -= 4.5;
+                }
+                if (info.riskyHang && info.movedVal >= 5 && !info.feedsPartnerMate) {
+                    score -= 2.6;
+                } else if (info.riskyHang && info.movedVal >= 3 && !info.feedsPartnerMate) {
+                    score -= 1.3;
+                }
+                if (pAvoidGive && info.riskyHang && info.movedVal >= 3 && !info.feedsPartnerMate) {
+                    score -= 0.9 * trust;
+                }
+                if (info.feedsPartnerMate) {
+                    score += 3.0 * trust;
+                    reason = `Fed ${info.capLow.toUpperCase()} for mate!`;
+                }
+                if (pNeedFeed && info.capVal >= 3) {
+                    score += (info.capVal >= 9 ? 1.8 : 0.9) * trust;
+                    if (!reason) reason = `Fed ${info.capLow.toUpperCase()} to partner`;
+                }
+                if (pTh && info.capLow && pTh[info.capLow]?.checkSq && !pMate) {
+                    score += 0.6 * trust;
+                    if (!reason) reason = `Fed ${info.capLow.toUpperCase()} check`;
+                }
+                if (eTh && info.riskyHang && info.movedLow && eTh[info.movedLow]?.checkSq && !eMate) {
+                    score -= 0.8 * trust;
+                }
+                if (info.givesCheck && !info.riskyHang) {
+                    score += 0.35;
+                }
+                evaluated.push({ c, info, score, reason, isTop: i === 0 });
+            }
+            if (!evaluated.length) return decoded;
+            const topEv = evaluated.find((x) => x.isTop) || evaluated[0];
+            evaluated.sort((a, b) => b.score - a.score);
+            let pick = evaluated[0];
+            // Don't swap off the top policy move for a tiny low-prob alternative unless top blunders or pick feeds a mate.
+            if (pick !== topEv && pick.c.probability < 0.008 && !topEv.info.allowsEnemyMate && !(topEv.info.riskyHang && topEv.info.movedVal >= 5) && !pick.info.feedsPartnerMate) {
+                pick = topEv;
+            }
+            if (temp > 0.02 && evaluated.length >= 2 && !pick.info.feedsPartnerMate && !topEv.info.allowsEnemyMate) {
+                const topSet = evaluated.slice(0, 4);
+                const mx = Math.max(...topSet.map((x) => x.score));
+                const weights = topSet.map((x) => Math.exp((x.score - mx) / Math.max(0.18, temp)));
+                const wSum = weights.reduce((a, b) => a + b, 0) || 1;
+                let r = rand() * wSum;
+                for (let i = 0; i < topSet.length; i++) {
+                    r -= weights[i];
+                    if (r <= 0) { pick = topSet[i]; break; }
+                }
+            }
+            let guardNote = "";
+            if (pick !== topEv) {
+                guardNote = pick.reason || (topEv.info.allowsEnemyMate ? `Dodged ${eMate.piece}-mate` : (topEv.info.riskyHang ? `Saved ${topEv.info.movedLow.toUpperCase()}` : "Tactical guard"));
+            }
+            return {
+                ...decoded,
+                bestMove: pick.c.uci,
+                guardNote,
+                candidates: [pick.c, ...cands.filter((x) => x !== pick.c)]
+            };
+        }
+
+        /**
          * Spawns a lightweight ONNX Runtime Blob Worker for Hivemind twin-s-clock.onnx,
          * reusing the existing cached onnxruntime-web@1.22.0 runtime bundle from maia3.js.
          */
@@ -4011,6 +4195,7 @@
             uciToHivemindIdx,
             generateBughouseLegalMoves,
             decodeHivemindResult,
+            applyHivemindTacticalGuard,
             spawnHivemindWorker
         });
     });

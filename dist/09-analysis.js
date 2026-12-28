@@ -5280,7 +5280,7 @@
         const { readCache, writeCache, deleteCache, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, registerLocalDlHandle, xhrBinary, updateProgressUI } = require("engines/cache-download.js");
         const { initGraderEngine, pumpGraderQueue } = require("engines/grader.js");
         const { loadLocalEngine } = require("engines/loader.js");
-        const { encodeHivemindPlanes, generateBughouseLegalMoves, decodeHivemindResult } = require("engines/hivemind.js");
+        const { encodeHivemindPlanes, generateBughouseLegalMoves, decodeHivemindResult, applyHivemindTacticalGuard } = require("engines/hivemind.js");
         const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, computeOpponentFingerprint, computePositionLandscape, computeNarrativeAffect, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, smoothAutoSkillElo, getSkillReductionProfile, eloToHumanPreset, pickAutoSkillMove, computeHumanTiming, computeHumanGradientDecision, computeVariantMaterialPhase, computeVariantHumanTiming, pickBughouseMove, avoidUnnecessaryRepetition, pickMaiaCandidate, isCheckmateMove } = require("analysis/human-gradient.js");
         const { prepareCloudHumanContext } = require("analysis/cloud-apis.js");
         const getScrambleConfig = (...args) => require("analysis/dispatch.js").getScrambleConfig(...args);
@@ -5459,8 +5459,14 @@
                 const hmPartner = readBughousePartnerState(hmSide);
                 const myMs = hmClks ? (hmSide === "w" ? hmClks.wMs : hmClks.bMs) : null;
                 const myOppMs = hmClks ? (hmSide === "w" ? hmClks.bMs : hmClks.wMs) : null;
-                const teamMoveMs = Number.isFinite(state._lastTargetThinkMs) && state._lastTargetThinkMs > 100 ? state._lastTargetThinkMs : 1500;
-                const oppMoveMs = Number.isFinite(state.oppLastThinkMs) && state.oppLastThinkMs > 100 ? state.oppLastThinkMs : 1500;
+                // Use smoothed non-stall move times so HM-SIT 4s waits never poison Hivemind's clock lead/speed planes.
+                if (Number.isFinite(state.oppLastThinkMs) && state.oppLastThinkMs >= 120 && state.oppLastThinkMs <= 4000) {
+                    state._hmOppMoveMs = state._hmOppMoveMs > 0
+                        ? Math.round(state._hmOppMoveMs * 0.7 + state.oppLastThinkMs * 0.3)
+                        : Math.round(state.oppLastThinkMs);
+                }
+                const teamMoveMs = Math.max(150, Math.min(3000, Number(state._hmTeamMoveMs) || 1200));
+                const oppMoveMs = Math.max(150, Math.min(3000, Number(state._hmOppMoveMs) || 1200));
                 const posKeyA = (fenToBoard64(fen)?.join("") || "") + "|" + hmSide;
                 const repCountA = posKeyA && state.posVisitCounts ? (state.posVisitCounts[posKeyA] || 0) : 0;
                 const legalMoves = generateBughouseLegalMoves(fen);
@@ -6432,15 +6438,19 @@
                     state._hmReqId = null;
                     if (state._hmSentFen !== state.lastSentFEN) return;
                     state.isThinking = false;
-                    const decoded = decodeHivemindResult(d.result, state._hmLegalMoves, state._hmTeamSide);
-                    if (!decoded || !decoded.bestMove) {
+                    const hmSide = state._hmTeamSide || "w";
+                    const hmClks = state._hmClocks;
+                    const hmPartner = state._hmPartner;
+                    const rawDecoded = decodeHivemindResult(d.result, state._hmLegalMoves, hmSide);
+                    if (!rawDecoded || !rawDecoded.bestMove) {
                         state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Done", "None");
                         updateUI();
                         return;
                     }
-                    const hmSide = state._hmTeamSide || "w";
-                    const hmClks = state._hmClocks;
-                    const hmPartner = state._hmPartner;
+                    const decoded = applyHivemindTacticalGuard(rawDecoded, state.lastSentFEN, hmPartner, {
+                        enabled: settings.localHmTacticalGuard !== false,
+                        temp: settings.localHmTemp ?? 0.0
+                    });
                     const myMs = hmClks ? (hmSide === "w" ? hmClks.wMs : hmClks.bMs) : 180000;
                     const myOppMs = hmClks ? (hmSide === "w" ? hmClks.bMs : hmClks.wMs) : 180000;
                     const winMover = decoded.wdl
@@ -6450,12 +6460,19 @@
                     const evalWhitePawns = (-Math.log(1 / winWhite - 1) / 0.368208).toFixed(2);
                     const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
                     const topProb = decoded.candidates?.[0]?.probability ?? 0;
+                    const passProb = Number(decoded.passProb) || 0;
+                    const sitRatio = passProb / Math.max(1e-6, passProb + topProb);
+                    const sitThresh = Math.max(0.15, Math.min(0.90, Number(settings.localHmSitThresh ?? 0.50)));
                     const pMs = hmPartner && Number.isFinite(hmPartner.partnerMs) ? hmPartner.partnerMs : null;
                     const pOppMs = hmPartner && Number.isFinite(hmPartner.partnerOppMs) ? hmPartner.partnerOppMs : null;
                     const has4 = hmClks && pMs !== null && pOppMs !== null;
                     const leadMs = has4 ? (Math.min(myMs, pMs) - Math.min(myOppMs, pOppMs)) : (hmClks ? (myMs - myOppMs) : 0);
-                    const isScrNow = Boolean(hmClks && myMs <= 10000);
-                    const neuralSit = Boolean(!isScrNow && myMs >= 18000 && leadMs > 0 && decoded.passProb > topProb);
+                    const scrCfgHm = getScrambleConfig();
+                    const isScrNow = Boolean(hmClks && myMs <= scrCfgHm.threshMs);
+                    const pLowHm = Boolean(pMs !== null && pMs <= 15000 && (pOppMs === null || pMs < pOppMs - 2000));
+                    const pUrgentFeedHm = Boolean(hmPartner?.partnerDropMate && hmPartner.partnerTurn === "partner" && (hmPartner.partnerTrust ?? 1) >= 0.45);
+                    const pDangerHm = Boolean(hmPartner?.partnerDanger && Number.isFinite(hmPartner?.partnerNetMat) && hmPartner.partnerNetMat <= -3);
+                    const neuralSit = Boolean(!isScrNow && !pLowHm && !pUrgentFeedHm && !pDangerHm && myMs >= 18000 && leadMs > 0 && sitRatio >= sitThresh && !decoded.guardNote);
 
                     state._hmTimeoutCount = 0;
                     const evalCpMover = Math.round(parseFloat(evalWhitePawns) * 100) * (hmSide === "b" ? -1 : 1);
@@ -6480,30 +6497,66 @@
                         rank: idx,
                         side: hmSide
                     }));
-                    // Compute target timing BEFORE processBestMove so triggerAutoMove arms the real HM-SIT / scramble delay instead of the 800ms fallback.
-                    if (isBughouseSmartTimingOn(getActiveGame())) {
-                        let targetMs;
-                        if (neuralSit) {
-                            targetMs = Math.min(4500, Math.max(1800, Math.round(Math.min(leadMs * 0.25, myMs * 0.08))));
-                            state.lastTelemetryTag = "HM-SIT";
-                            state._lastTargetThinkMs = targetMs;
-                        } else {
-                            const hmTiming = computeVariantHumanTiming(
-                                decoded.bestMove,
-                                { type: "cp", rawVal: evalCpMover, cpMover: evalCpMover },
-                                { fen: state.lastSentFEN, side: hmSide, legalCount: state._hmLegalMoves?.length || 20, partner: hmPartner },
-                                hmClks,
-                                { key: "bughouse" }
-                            );
-                            targetMs = hmTiming.targetTotalMs;
+                    if (decoded.guardNote) {
+                        state._lastBugPickNote = { fen: state.lastSentFEN, move: decoded.bestMove, reason: decoded.guardNote, at: performance.now() };
+                    } else {
+                        state._lastBugPickNote = null;
+                    }
+                    // Always compute recommended timing (even when Auto-Move is OFF) so the user & tooltip always get time-management advice.
+                    let recMs;
+                    let recTag;
+                    if (neuralSit) {
+                        const tScale = Math.max(0.35, Math.min(2.0, Number(settings.varHumanTimeScale) || 1.0));
+                        recMs = Math.min(4800, Math.max(1400, Math.round(Math.min(leadMs * 0.25, myMs * 0.08) * tScale)));
+                        recTag = "HM-SIT";
+                    } else {
+                        const hmTiming = computeVariantHumanTiming(
+                            decoded.bestMove,
+                            { type: "cp", rawVal: evalCpMover, cpMover: evalCpMover },
+                            { fen: state.lastSentFEN, side: hmSide, legalCount: state._hmLegalMoves?.length || 20, partner: hmPartner },
+                            hmClks,
+                            { key: "bughouse" }
+                        );
+                        recMs = hmTiming.targetTotalMs;
+                        recTag = String(hmTiming.tag || "HM-PLAY").replace(/\*$/, "");
+                        if (recMs >= 120 && recMs <= 3500) {
+                            state._hmTeamMoveMs = state._hmTeamMoveMs > 0
+                                ? Math.round(state._hmTeamMoveMs * 0.7 + recMs * 0.3)
+                                : Math.round(recMs);
                         }
+                    }
+                    state._hmLastMeta = {
+                        fen: state.lastSentFEN,
+                        passProb,
+                        topProb,
+                        sitRatio,
+                        leadMs,
+                        neuralSit,
+                        recMs,
+                        recTag,
+                        movesLeft: decoded.movesLeft,
+                        guardNote: decoded.guardNote || "",
+                        at: performance.now()
+                    };
+                    state.lastTelemetryTag = recTag;
+                    state._lastTargetThinkMs = recMs;
+                    state.calculatedDelay = (Math.max(0, recMs) / 1000).toFixed(2);
+                    if (isBughouseSmartTimingOn(getActiveGame())) {
                         const simLeadMs = (shouldLeadSimMouse() && !isScrNow)
                             ? estimateCursorTrajectoryMs(decoded.bestMove, false).totalMs
                             : 0;
-                        state.moveTargetTime = state.analysisStartTime + Math.max(isScrNow ? 0 : 120, targetMs - simLeadMs);
-                        state.calculatedDelay = (Math.max(0, targetMs) / 1000).toFixed(2);
+                        state.moveTargetTime = state.analysisStartTime + Math.max(isScrNow ? 0 : 120, recMs - simLeadMs);
                     }
-                    processBestMove(decoded.bestMove, evalWhitePawns, null, [decoded.bestMove], Math.round(winMover * 100), duration, "Hivemind", true);
+                    processBestMove(decoded.bestMove, evalWhitePawns, null, [decoded.bestMove], Math.round(winMover * 100), duration, decoded.guardNote ? `HM·${decoded.guardNote}` : "Hivemind", true);
+                    const waitPct = Math.round(passProb * 100);
+                    const cSummary = decoded.candidates.slice(0, 3).map((c) => `${c.uci} ${Math.round((c.probability || 0) * 100)}%`).join(" · ");
+                    const timeTxt = neuralSit ? `WAIT ${(recMs / 1000).toFixed(1)}s (${waitPct}%)` : `PLAY ${(recMs / 1000).toFixed(1)}s${waitPct >= 10 ? ` · W${waitPct}%` : ""}`;
+                    state.lastLiveResult = formatLiveResult(
+                        (parseFloat(evalWhitePawns) > 0 ? "+" : "") + evalWhitePawns,
+                        getEvalStatusData(parseFloat(evalWhitePawns), false),
+                        timeTxt,
+                        cSummary || decoded.bestMove
+                    );
                     updateUI();
                     return;
                 }

@@ -49,9 +49,10 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
     const initModels = isFairyInit
         ? LOCAL_ENGINES.filter(e => e.isFairy && (!e.bughouseOnly || isBugInit) && (!e.requiresIsolation || allowThreadsInit))
         : LOCAL_ENGINES.filter(e => !e.isFairy);
-    const initSelModel = initModels.some(e => e.id === (settings.localModelId || "sf19_lite"))
-        ? (settings.localModelId || "sf19_lite")
-        : (initModels[0]?.id || "sf19_lite");
+    const initPrefModel = isFairyInit ? (settings.varModelId || (allowThreadsInit ? "fairy_mt" : "fairy_st")) : (settings.localModelId || "sf19_lite");
+    const initSelModel = initModels.some(e => e.id === initPrefModel)
+        ? initPrefModel
+        : (initModels[0]?.id || initPrefModel);
     return `
 <style>${style}</style>
 <div id="enginePanel" data-design="${settings.uiDesign === "new" ? "new" : "old"}" data-layout="${initLayout}" data-compact="${settings.compactMode ? "true" : "false"}" data-tab="${state.activeMainTab || "engine"}" data-mode="${initMode}" data-mobile="${isMobileInit ? "true" : "false"}" class="${isMini ? "minified" : ""}${(!state.uiVisible && settings.streamerHideTargets?.panel !== false) ? " ui-hidden" : ""}">
@@ -2060,6 +2061,28 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                         <input type="range" id="localMaiaTopP" min="0.1" max="1.0" step="0.05" value="${settings.localMaiaTopP}">
                         <span id="localMaiaTopPLbl" style="width:32px; text-align:right; font-family:monospace;">${Number(settings.localMaiaTopP ?? 0.95).toFixed(2)}</span>
                     </div>
+                </div>
+                <label class="switch-row" id="rowHmTacticalGuard" style="display:none;" title="1-ply safety net over raw Hivemind policy: takes immediate mate-in-1, avoids hanging heavy pieces / enemy drop-mate feeds, and feeds trusted partner mates.">
+                    <span>Tactical &amp; Teammate Guard</span>
+                    <input type="checkbox" id="localHmTacticalGuard" ${settings.localHmTacticalGuard !== false ? "checked" : ""}>
+                    <span class="switch-pill"></span>
+                </label>
+                <div class="row" id="rowHmSitThresh" style="display:none;" title="Probability ratio threshold for recommending/executing HM-SIT when your team leads on clock. Lower = wait more, Higher = play faster.">
+                    <label>Sit / Wait Sensitivity</label>
+                    <div class="slider-group">
+                        <input type="range" id="localHmSitThresh" min="0.15" max="0.90" step="0.05" value="${settings.localHmSitThresh ?? 0.50}">
+                        <span id="localHmSitThreshLbl" style="width:36px; text-align:right; font-family:monospace;">${Math.round((settings.localHmSitThresh ?? 0.50) * 100)}%</span>
+                    </div>
+                </div>
+                <div class="row" id="rowHmTemp" style="display:none;" title="Sampling temperature for Hivemind moves (0.0 = greedy best policy move).">
+                    <label>Move Variety (Temp)</label>
+                    <div class="slider-group">
+                        <input type="range" id="localHmTemp" min="0" max="1.0" step="0.05" value="${settings.localHmTemp ?? 0.0}">
+                        <span id="localHmTempLbl" style="width:36px; text-align:right; font-family:monospace;">${Number(settings.localHmTemp || 0).toFixed(2)}</span>
+                    </div>
+                </div>
+                <div id="rowHmNote" style="display:none; font-size:10.5px; color:#d29922; line-height:1.3; padding:4px 6px; border-radius:6px; background:rgba(210,153,34,0.1); border:1px solid rgba(210,153,34,0.28);">
+                    Raw 1-node ONNX policy (no tree search) — weaker tactically than Fairy-Stockfish. Best used for clock/wait advice or with Tactical Guard enabled.
                 </div>
                 <label class="switch-row" id="rowWDLHidden" style="display:none;">
                     <span>WDL Output (Win/Draw/Loss)</span>

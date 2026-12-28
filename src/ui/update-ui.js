@@ -658,17 +658,20 @@ function updateUI() {
         setDisp(state.ui.rowVarSimulateMouse, settings.varAutoMove ? "flex" : "none");
         if (state.ui.chkPV) state.ui.chkPV.checked = Boolean(settings.varShowPVArrows);
         setDisp(state.ui.rowVarHumanMode, isBugVarUi ? "none" : "flex");
-        setDisp(state.ui.rowVarScrambleMode, isBugVarUi ? "none" : "flex");
+        setDisp(state.ui.rowVarScrambleMode, "flex");
         setDisp(state.ui.varBugHint, isBugVarUi ? "block" : "none");
         if (state.ui.varBugHint && isBugVarUi) {
-            const wantHint = isHivemindUi ? "2-Board ONNX · twin-s-clock" : t("varBugHint");
+            const wantHint = isHivemindUi
+                ? "Hivemind (1-ply ONNX · weaker than SF search). Open Local Engines to tune Guard / Sit % / Temp."
+                : `${t("varBugHint")} · Default (Recommended) — open Local Engines to switch/tune.`;
             if (state.ui.varBugHint.textContent !== wantHint) state.ui.varBugHint.textContent = wantHint;
         }
         syncFoldBtn("varHuman", Boolean(!isBugVarUi && settings.varHumanMode));
-        const showVarHumanOpts = isBugVarUi ? bugSmartOn : Boolean(settings.varHumanMode && !isFolded("varHuman"));
+        // Always expose Pace Profile, Time Scale, and 4-clock readout on bughouse (even when Auto-Move is OFF).
+        const showVarHumanOpts = isBugVarUi ? true : Boolean(settings.varHumanMode && !isFolded("varHuman"));
         setDisp(state.ui.rowVarHumanOpts, showVarHumanOpts ? "flex" : "none");
-        syncFoldBtn("varScramble", Boolean(!isBugVarUi && settings.varScrambleMode));
-        setDisp(state.ui.rowVarScrambleOpts, (!isBugVarUi && settings.varScrambleMode && !isFolded("varScramble")) ? "flex" : "none");
+        syncFoldBtn("varScramble", Boolean(settings.varScrambleMode));
+        setDisp(state.ui.rowVarScrambleOpts, (settings.varScrambleMode && !isFolded("varScramble")) ? "flex" : "none");
         setDisp(state.ui.rowVarDelayWindow, (isBugVarUi || settings.varHumanMode) ? "none" : "flex");
         if (state.ui.varClockDisplay && showVarHumanOpts) {
             const rawV = readRawClocks(getActiveGame());
@@ -688,9 +691,12 @@ function updateUI() {
             const tagV = state.lastTelemetryTag ? ` [${state.lastTelemetryTag}]` : "";
             const minV = Math.max(0, parseFloat(settings.varMinDelay) || 0);
             const maxV = Math.max(minV, parseFloat(settings.varMaxDelay) || 0);
+            const recBugTxt = (state.calculatedDelay && state.calculatedDelay !== "..." && state.lastTelemetryTag)
+                ? `${t("bugArrowsOnly")} · ${state.calculatedDelay}s${tagV}`
+                : `${t("bugArrowsOnly")}${tagV}`;
             const vTxt = (isBugVarUi ? bugSmartOn : settings.varHumanMode)
                 ? `${isBugVarUi ? t("bugSmartPace") : t("humanPaceLbl")} ${state.calculatedDelay === "..." ? "..." : `${state.calculatedDelay || "0.0"}s`}${tagV}`
-                : (isBugVarUi ? `${t("bugArrowsOnly")}${tagV}` : (((minV === 0 && maxV === 0) ? t("delayInstant") : `${t("nextDelayLbl")} ${state.calculatedDelay || "0.0"}s`) + tagV));
+                : (isBugVarUi ? recBugTxt : (((minV === 0 && maxV === 0) ? t("delayInstant") : `${t("nextDelayLbl")} ${state.calculatedDelay || "0.0"}s`) + tagV));
             if (state.ui.varDelayDisplay.textContent !== vTxt) state.ui.varDelayDisplay.textContent = vTxt;
         }
         syncFoldBtn("streamer", Boolean(settings.streamerMode));
