@@ -1,5 +1,5 @@
 const { state, settings } = require("../core/state.js");
-const { CONFIG, isSilentOn, isBoardFlipped, positionSquareEl } = require("../core/config.js");
+const { isSilentOn, getMainBoardEl, isBoardFlipped, positionSquareEl } = require("../core/config.js");
 const { saveSetting } = require("../core/storage.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { isOverlayHidden } = require("../features/cosmetics-streamer.js");
@@ -105,7 +105,7 @@ const DefenseVisual = {
             DefenseVisual.clear();
             return;
         }
-        state.board = document.querySelector(CONFIG.BOARD_SEL);
+        state.board = getMainBoardEl();
         if (!state.board) return;
         const curFlip = String(isBoardFlipped(state.board));
         const showBoxes = Boolean(settings.showDefenseBoxes);

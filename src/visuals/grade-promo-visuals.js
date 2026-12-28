@@ -1,7 +1,7 @@
 const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
 const { hexToRgb } = require("../core/colors.js");
-const { CONFIG, isCgSite, isPuzzlePage, isSilentOn, getActiveGame, isBoardFlipped, positionSquareEl, isFairyVariantContext } = require("../core/config.js");
+const { isCgSite, isPuzzlePage, isSilentOn, getMainBoardEl, isCcPartnerBoardEl, getActiveGame, isBoardFlipped, positionSquareEl, isFairyVariantContext } = require("../core/config.js");
 const { isOverlayHidden } = require("../features/cosmetics-streamer.js");
 const getActiveBoardEl = (...args) => require("../automation/hover-premove.js").getActiveBoardEl(...args);
 
@@ -202,7 +202,7 @@ const GradeVisual = {
     _els: [],
     draw: () => {
         if (!GradeVisual.items.length || !settings.moveGrading || isSilentOn() || isOverlayHidden("grades")) { GradeVisual.clear(); return; }
-        if (!state.board || !state.board.isConnected) state.board = document.querySelector(CONFIG.BOARD_SEL);
+        if (!state.board || !state.board.isConnected || isCcPartnerBoardEl(state.board)) state.board = getMainBoardEl();
         if (!state.board) return;
         const curFlip = String(isBoardFlipped(state.board));
         const sig = GradeVisual.items.map(it => `${it.who}:${it.sq}:${it.meta.code}`).join("|") + "|" + curFlip;

@@ -31,12 +31,46 @@ const injectEvalStyles = () => {
             overflow: visible !important;
         }
         .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces) {
-            grid-template-columns: [evaluation] var(--sf-cc-bar-slot, 28px) [pieces] auto [board] minmax(0, 1fr) [board-controls] var(--boardControlsWidth, auto) !important;
+            grid-template-columns: [evaluation] var(--sf-cc-bar-slot, 28px) [pieces] max-content [board] minmax(0, 1fr) [board-controls] var(--boardControlsWidth, auto) !important;
+            column-gap: 0 !important;
         }
         .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces) > #board-layout-pieces {
             grid-column: pieces !important;
             grid-row: 1 !important;
+            position: relative !important;
+            inset: auto !important;
+            left: auto !important;
+            right: auto !important;
+            top: auto !important;
+            bottom: auto !important;
+            transform: none !important;
+            width: auto !important;
+            min-width: max-content !important;
+            height: auto !important;
+            margin: 0 6px 0 0 !important;
+            padding: 0 !important;
             align-self: center !important;
+            justify-self: start !important;
+            overflow: visible !important;
+            z-index: 45 !important;
+        }
+        .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces) > #board-layout-pieces > wc-hand-pieces {
+            position: relative !important;
+            inset: auto !important;
+            transform: none !important;
+            margin: 0 !important;
+            display: block !important;
+            overflow: visible !important;
+        }
+        .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces) > #board-layout-pieces .hand-pieces {
+            position: relative !important;
+            inset: auto !important;
+            transform: none !important;
+            margin: 0 !important;
+        }
+        .board-layout-chessboard.sf-cc-eval-host > wc-chess-board,
+        .board-layout-chessboard.sf-cc-eval-host > chess-board {
+            overflow: visible !important;
         }
         .board-layout-chessboard.sf-cc-eval-host > chess-board,
         .board-layout-chessboard.sf-cc-eval-host > wc-chess-board,
@@ -71,7 +105,7 @@ const injectEvalStyles = () => {
         body.theatre-mode .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces),
         body.focus-mode .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces),
         .board-layout-chessboard.sf-cc-eval-host.sf-cc-theatre:has(wc-hand-pieces) {
-            grid-template-columns: [evaluation] var(--sf-cc-bar-slot, 28px) [pieces] auto [board] auto [board-controls] var(--boardControlsWidth, auto) !important;
+            grid-template-columns: [evaluation] var(--sf-cc-bar-slot, 28px) [pieces] max-content [board] auto [board-controls] var(--boardControlsWidth, auto) !important;
         }
         body.theatre-mode .board-layout-chessboard.sf-cc-eval-host > chess-board,
         body.theatre-mode .board-layout-chessboard.sf-cc-eval-host > wc-chess-board,
@@ -394,7 +428,7 @@ const EvalBar = {
                 }
                 return;
             }
-            const boardLayout = document.querySelector('.board-layout-chessboard');
+            const boardLayout = document.querySelector('#board-layout-main .board-layout-chessboard, .board-layout-chessboard');
             if (!boardLayout) return;
             EvalBar._hasActiveDom = true;
             EvalBar.ensureBodyObserver();
@@ -407,7 +441,7 @@ const EvalBar = {
                 document.querySelector('.player-theatre, .focus-mode-sidebar-component')
             );
             boardLayout.classList.toggle('sf-cc-theatre', isTheatre);
-            const bEl = boardLayout.querySelector('chess-board, wc-chess-board');
+            const bEl = boardLayout.querySelector('wc-chess-board#board-single, chess-board#board-single, chess-board, wc-chess-board');
             const mainContainer = isTheatre ? (boardLayout.closest?.('#board-layout-main') || null) : null;
             if (isTheatre && mainContainer) EvalBar.ensureObserver(mainContainer);
             else if (bEl && !isTheatre) EvalBar.ensureObserver(bEl);
@@ -446,7 +480,7 @@ const EvalBar = {
 
         const cgBoardWrap = isCgSite() ? document.querySelector('.round__app__board, .puzzle__board, .puz-board, .storm__board, .racer__board') : null;
         const ccVarBoard = !cgBoardWrap ? getCcVarBoardEl() : null;
-        const boardLayout = cgBoardWrap || ccVarBoard || document.querySelector('.board-layout-chessboard');
+        const boardLayout = cgBoardWrap || ccVarBoard || document.querySelector('#board-layout-main .board-layout-chessboard, .board-layout-chessboard');
         if (!boardLayout) return;
         if (cgBoardWrap) {
             cgBoardWrap.classList.add('sf-cg-eval-host');
@@ -516,7 +550,7 @@ const EvalBar = {
             el.classList.remove('sf-ccvar-eval-host');
             el.style.removeProperty('--sf-ccvar-eval-h');
         });
-        const boardLayout = document.querySelector('.board-layout-chessboard');
+        const boardLayout = document.querySelector('#board-layout-main .board-layout-chessboard, .board-layout-chessboard');
         if (boardLayout) {
             boardLayout.classList.remove('sf-cc-eval-host', 'sf-cc-theatre');
             boardLayout.style.removeProperty('--sf-cc-eval-h');

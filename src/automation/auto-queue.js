@@ -902,7 +902,7 @@ function resetSettings() {
     PV.clear();
     GhostBoard.clear();
     PromoVisual.clear();
-    const board = state.board || document.querySelector(CONFIG.BOARD_SEL);
+    const board = (state.board?.isConnected && !require("../core/config.js").isCcPartnerBoardEl(state.board)) ? state.board : require("../core/config.js").getMainBoardEl();
     const boardMarkings = (unwrapBoardEl(board)?.game || board?.game)?.markings;
     if (boardMarkings) {
         try {

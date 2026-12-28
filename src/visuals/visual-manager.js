@@ -1,5 +1,5 @@
 const { state, settings } = require("../core/state.js");
-const { CONFIG, isCgSite, isPuzzlePage, isSupportedScriptPage, isSilentOn, unwrapBoardEl, isVisibleDomEl, getActiveGame, isBoardFlipped } = require("../core/config.js");
+const { isCgSite, isPuzzlePage, isSupportedScriptPage, isSilentOn, unwrapBoardEl, isVisibleDomEl, getCcPrimaryBoardEl, getMainBoardEl, isCcPartnerBoardEl, getActiveGame, isBoardFlipped } = require("../core/config.js");
 const { drawCgNativeArrow } = require("../chess/chessground-adapter.js");
 const { isStreamerHideOverlays } = require("../features/cosmetics-streamer.js");
 const isBlunderGuardActive = (...args) => require("./grade-promo-visuals.js").isBlunderGuardActive(...args);
@@ -48,7 +48,7 @@ const Visuals = {
 
         if (settings.visualType === "nativeArrow") {
             if (isCgSite() && !String(move).includes("@")) {
-                state.board = document.querySelector(CONFIG.BOARD_SEL);
+                state.board = getMainBoardEl();
                 drawCgNativeArrow(move, id);
                 const interval = setInterval(() => {
                     const vis = state.visuals.find(v => v.id === id);
@@ -60,8 +60,8 @@ const Visuals = {
                 if (type === 'bestmove' && !settings.highlightPersist) Visuals.startTimer(id);
                 return;
             }
-            const cb = document.querySelector("chess-board, wc-chess-board");
-            state.board = (cb && cb.game) ? cb : (document.querySelector(CONFIG.BOARD_SEL) || cb);
+            const cb = getCcPrimaryBoardEl();
+            state.board = (cb && cb.game) ? cb : (getMainBoardEl() || cb);
             if (state.board?.game?.markings && !String(move).includes("@")) {
                 try {
                     state.board.game.markings.addOne({
@@ -94,7 +94,7 @@ const Visuals = {
     _elMap: {},
     draw: (id, move) => {
         if (isSilentOn() || isStreamerHideOverlays() || (settings.visualType !== "arrow" && settings.visualType !== "outline")) return;
-        if (!state.board || !state.board.isConnected) state.board = document.querySelector(CONFIG.BOARD_SEL);
+        if (!state.board || !state.board.isConnected || isCcPartnerBoardEl(state.board)) state.board = getMainBoardEl();
         if (!state.board) return;
         const curFlip = String(isBoardFlipped(state.board));
         const curKey = `${curFlip}|${settings.visualType}|${settings.highlightColor}|${settings.outlineWidth || 2}|${settings.arrowWidth || 15}|${settings.arrowOpacity ?? 0.85}`;
@@ -130,7 +130,7 @@ const Visuals = {
             Visuals.clearPremoveHint();
             return;
         }
-        if (!state.board || !state.board.isConnected) state.board = document.querySelector(CONFIG.BOARD_SEL);
+        if (!state.board || !state.board.isConnected || isCcPartnerBoardEl(state.board)) state.board = getMainBoardEl();
         if (!state.board) return;
         const flipped = isBoardFlipped(state.board);
         const key = `${move}|${flipped}`;
@@ -188,8 +188,8 @@ const Visuals = {
         const secs = settings.visualDuration;
         const els = Array.from(document.querySelectorAll(`.${id}`));
         if (vis.isNative && els.length === 0) {
-            const cb = document.querySelector("chess-board, wc-chess-board");
-            const board = (state.board?.isConnected && (unwrapBoardEl(state.board)?.game || state.board?.game)) ? state.board : ((cb && (unwrapBoardEl(cb)?.game || cb.game)) ? cb : document.querySelector(CONFIG.BOARD_SEL));
+            const cb = getCcPrimaryBoardEl();
+            const board = (state.board?.isConnected && !isCcPartnerBoardEl(state.board) && (unwrapBoardEl(state.board)?.game || state.board?.game)) ? state.board : ((cb && (unwrapBoardEl(cb)?.game || cb.game)) ? cb : getMainBoardEl());
             const sq = vis.move ? vis.move.substring(0, 4) : "";
             if (board && sq) {
                 const roots = [board, board.shadowRoot].filter(Boolean);
@@ -225,8 +225,8 @@ const Visuals = {
 
 
         if ((vis?.isNative || settings.visualType === "nativeArrow") && !isCgSite()) {
-            const cb = document.querySelector("chess-board, wc-chess-board");
-            const board = (state.board?.isConnected && (unwrapBoardEl(state.board)?.game || state.board?.game)) ? state.board : ((cb && (unwrapBoardEl(cb)?.game || cb.game)) ? cb : document.querySelector(CONFIG.BOARD_SEL));
+            const cb = getCcPrimaryBoardEl();
+            const board = (state.board?.isConnected && !isCcPartnerBoardEl(state.board) && (unwrapBoardEl(state.board)?.game || state.board?.game)) ? state.board : ((cb && (unwrapBoardEl(cb)?.game || cb.game)) ? cb : getMainBoardEl());
             const mk = (unwrapBoardEl(board)?.game || board?.game)?.markings;
             if (mk) {
                 try {

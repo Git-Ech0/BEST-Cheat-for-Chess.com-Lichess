@@ -1211,6 +1211,21 @@
             return (fallback && !isCcPartnerBoardEl(fallback)) ? fallback : null;
         }
 
+        function getMainBoardEl() {
+            if (typeof document === "undefined") return null;
+            if (isCgSite()) return document.querySelector?.(CONFIG.BOARD_SEL) || null;
+            const primary = getCcPrimaryBoardEl();
+            if (primary) return primary;
+            const varBoard = getCcVarBoardEl();
+            if (varBoard) return varBoard;
+            const list = document.querySelectorAll?.(CONFIG.BOARD_SEL) || [];
+            for (const el of list) {
+                if (el && !isCcPartnerBoardEl(el)) return el;
+            }
+            const fb = document.querySelector?.(CONFIG.BOARD_SEL);
+            return (fb && !isCcPartnerBoardEl(fb)) ? fb : null;
+        }
+
         function getActiveGame() {
             if (isCgSite()) return getCgGameProxy();
             const cur = unwrapBoardEl(state.board);
@@ -1224,7 +1239,8 @@
 
 
         function isBoardFlipped(boardEl) {
-            const b = boardEl || state.board;
+            const rawB = boardEl || state.board;
+            const b = (rawB && !isCcPartnerBoardEl(rawB)) ? rawB : getMainBoardEl();
             if (b?.classList?.contains("flipped")) return true;
             const cgWrap = b?.closest?.(".cg-wrap") || (isCgSite() ? document.querySelector(".round__app__board .cg-wrap, .puzzle__board .cg-wrap, .puz-board .cg-wrap, .storm__board .cg-wrap, .racer__board .cg-wrap, .cg-wrap") : null);
             if (cgWrap?.classList?.contains("orientation-black")) return true;
@@ -1398,7 +1414,7 @@
                     return { ..._VARIANT_INFO_MAP.chess };
                 }
                 const g = game || (() => {
-                    const cb = typeof document !== "undefined" ? document.querySelector?.("chess-board#board-primary, wc-chess-board#board-primary, chess-board, wc-chess-board") : null;
+                    const cb = getCcPrimaryBoardEl();
                     const rawCb = unwrapBoardEl(cb);
                     return rawCb?.game || cb?.game || null;
                 })();
@@ -1553,6 +1569,7 @@
             isVisibleDomEl,
             isCcPartnerBoardEl,
             getCcPrimaryBoardEl,
+            getMainBoardEl,
             getActiveGame,
             isBoardFlipped,
             positionSquareEl,

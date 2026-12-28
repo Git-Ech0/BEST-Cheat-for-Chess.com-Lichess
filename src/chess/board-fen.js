@@ -50,6 +50,10 @@ function readCcDomBoardFEN(game = null) {
         if (rawTurn === 2 || rawTurn === "b" || rawTurn === "black") side = "b";
         else if (rawTurn === 1 || rawTurn === "w" || rawTurn === "white") side = "w";
         else {
+            const activeClk = document.querySelector?.("#board-layout-main .clock-component.clock-player-turn");
+            if (activeClk?.classList?.contains?.("clock-black")) side = "b";
+            else if (activeClk?.classList?.contains?.("clock-white")) side = "w";
+            else {
             const hls = boardEl.querySelectorAll?.(".highlight") || [];
             for (const hl of hls) {
                 const hm = String(hl?.className || "").match(/\bsquare-(\d)(\d)\b/);
@@ -59,6 +63,7 @@ function readCcDomBoardFEN(game = null) {
                     side = ch === ch.toUpperCase() ? "b" : "w";
                     break;
                 }
+            }
             }
         }
     } catch (_) {}

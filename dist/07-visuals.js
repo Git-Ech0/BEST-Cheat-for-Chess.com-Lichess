@@ -12,7 +12,7 @@
     // --- module: visuals/visual-manager.js ---
     __BC.define("visuals/visual-manager.js", function (module, exports, require) {
         const { state, settings } = require("core/state.js");
-        const { CONFIG, isCgSite, isPuzzlePage, isSupportedScriptPage, isSilentOn, unwrapBoardEl, isVisibleDomEl, getActiveGame, isBoardFlipped } = require("core/config.js");
+        const { isCgSite, isPuzzlePage, isSupportedScriptPage, isSilentOn, unwrapBoardEl, isVisibleDomEl, getCcPrimaryBoardEl, getMainBoardEl, isCcPartnerBoardEl, getActiveGame, isBoardFlipped } = require("core/config.js");
         const { drawCgNativeArrow } = require("chess/chessground-adapter.js");
         const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
         const isBlunderGuardActive = (...args) => require("visuals/grade-promo-visuals.js").isBlunderGuardActive(...args);
@@ -61,7 +61,7 @@
 
                 if (settings.visualType === "nativeArrow") {
                     if (isCgSite() && !String(move).includes("@")) {
-                        state.board = document.querySelector(CONFIG.BOARD_SEL);
+                        state.board = getMainBoardEl();
                         drawCgNativeArrow(move, id);
                         const interval = setInterval(() => {
                             const vis = state.visuals.find(v => v.id === id);
@@ -73,8 +73,8 @@
                         if (type === 'bestmove' && !settings.highlightPersist) Visuals.startTimer(id);
                         return;
                     }
-                    const cb = document.querySelector("chess-board, wc-chess-board");
-                    state.board = (cb && cb.game) ? cb : (document.querySelector(CONFIG.BOARD_SEL) || cb);
+                    const cb = getCcPrimaryBoardEl();
+                    state.board = (cb && cb.game) ? cb : (getMainBoardEl() || cb);
                     if (state.board?.game?.markings && !String(move).includes("@")) {
                         try {
                             state.board.game.markings.addOne({
@@ -107,7 +107,7 @@
             _elMap: {},
             draw: (id, move) => {
                 if (isSilentOn() || isStreamerHideOverlays() || (settings.visualType !== "arrow" && settings.visualType !== "outline")) return;
-                if (!state.board || !state.board.isConnected) state.board = document.querySelector(CONFIG.BOARD_SEL);
+                if (!state.board || !state.board.isConnected || isCcPartnerBoardEl(state.board)) state.board = getMainBoardEl();
                 if (!state.board) return;
                 const curFlip = String(isBoardFlipped(state.board));
                 const curKey = `${curFlip}|${settings.visualType}|${settings.highlightColor}|${settings.outlineWidth || 2}|${settings.arrowWidth || 15}|${settings.arrowOpacity ?? 0.85}`;
@@ -143,7 +143,7 @@
                     Visuals.clearPremoveHint();
                     return;
                 }
-                if (!state.board || !state.board.isConnected) state.board = document.querySelector(CONFIG.BOARD_SEL);
+                if (!state.board || !state.board.isConnected || isCcPartnerBoardEl(state.board)) state.board = getMainBoardEl();
                 if (!state.board) return;
                 const flipped = isBoardFlipped(state.board);
                 const key = `${move}|${flipped}`;
@@ -201,8 +201,8 @@
                 const secs = settings.visualDuration;
                 const els = Array.from(document.querySelectorAll(`.${id}`));
                 if (vis.isNative && els.length === 0) {
-                    const cb = document.querySelector("chess-board, wc-chess-board");
-                    const board = (state.board?.isConnected && (unwrapBoardEl(state.board)?.game || state.board?.game)) ? state.board : ((cb && (unwrapBoardEl(cb)?.game || cb.game)) ? cb : document.querySelector(CONFIG.BOARD_SEL));
+                    const cb = getCcPrimaryBoardEl();
+                    const board = (state.board?.isConnected && !isCcPartnerBoardEl(state.board) && (unwrapBoardEl(state.board)?.game || state.board?.game)) ? state.board : ((cb && (unwrapBoardEl(cb)?.game || cb.game)) ? cb : getMainBoardEl());
                     const sq = vis.move ? vis.move.substring(0, 4) : "";
                     if (board && sq) {
                         const roots = [board, board.shadowRoot].filter(Boolean);
@@ -238,8 +238,8 @@
 
 
                 if ((vis?.isNative || settings.visualType === "nativeArrow") && !isCgSite()) {
-                    const cb = document.querySelector("chess-board, wc-chess-board");
-                    const board = (state.board?.isConnected && (unwrapBoardEl(state.board)?.game || state.board?.game)) ? state.board : ((cb && (unwrapBoardEl(cb)?.game || cb.game)) ? cb : document.querySelector(CONFIG.BOARD_SEL));
+                    const cb = getCcPrimaryBoardEl();
+                    const board = (state.board?.isConnected && !isCcPartnerBoardEl(state.board) && (unwrapBoardEl(state.board)?.game || state.board?.game)) ? state.board : ((cb && (unwrapBoardEl(cb)?.game || cb.game)) ? cb : getMainBoardEl());
                     const mk = (unwrapBoardEl(board)?.game || board?.game)?.markings;
                     if (mk) {
                         try {
@@ -2527,7 +2527,7 @@
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
         const { hexToRgb } = require("core/colors.js");
-        const { CONFIG, isCgSite, isPuzzlePage, isSilentOn, getActiveGame, isBoardFlipped, positionSquareEl, isFairyVariantContext } = require("core/config.js");
+        const { isCgSite, isPuzzlePage, isSilentOn, getMainBoardEl, isCcPartnerBoardEl, getActiveGame, isBoardFlipped, positionSquareEl, isFairyVariantContext } = require("core/config.js");
         const { isOverlayHidden } = require("features/cosmetics-streamer.js");
         const getActiveBoardEl = (...args) => require("automation/hover-premove.js").getActiveBoardEl(...args);
 
@@ -2728,7 +2728,7 @@
             _els: [],
             draw: () => {
                 if (!GradeVisual.items.length || !settings.moveGrading || isSilentOn() || isOverlayHidden("grades")) { GradeVisual.clear(); return; }
-                if (!state.board || !state.board.isConnected) state.board = document.querySelector(CONFIG.BOARD_SEL);
+                if (!state.board || !state.board.isConnected || isCcPartnerBoardEl(state.board)) state.board = getMainBoardEl();
                 if (!state.board) return;
                 const curFlip = String(isBoardFlipped(state.board));
                 const sig = GradeVisual.items.map(it => `${it.who}:${it.sq}:${it.meta.code}`).join("|") + "|" + curFlip;
@@ -2955,7 +2955,7 @@
     // --- module: visuals/tactical-overlays.js ---
     __BC.define("visuals/tactical-overlays.js", function (module, exports, require) {
         const { state, settings } = require("core/state.js");
-        const { CONFIG, isSilentOn, isBoardFlipped, positionSquareEl } = require("core/config.js");
+        const { isSilentOn, getMainBoardEl, isBoardFlipped, positionSquareEl } = require("core/config.js");
         const { saveSetting } = require("core/storage.js");
         const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
         const { isOverlayHidden } = require("features/cosmetics-streamer.js");
@@ -3061,7 +3061,7 @@
                     DefenseVisual.clear();
                     return;
                 }
-                state.board = document.querySelector(CONFIG.BOARD_SEL);
+                state.board = getMainBoardEl();
                 if (!state.board) return;
                 const curFlip = String(isBoardFlipped(state.board));
                 const showBoxes = Boolean(settings.showDefenseBoxes);
@@ -3327,8 +3327,9 @@
     __BC.define("visuals/pv-multibest.js", function (module, exports, require) {
         const { state, settings } = require("core/state.js");
         const { hexToRgb } = require("core/colors.js");
-        const { CONFIG, isPuzzlePage, isHumanModeActive, isSilentOn, isPvArrowsOn, getActiveGame, isBoardFlipped } = require("core/config.js");
+        const { isPuzzlePage, isHumanModeActive, isSilentOn, isPvArrowsOn, getMainBoardEl, isCcPartnerBoardEl, getActiveGame, isBoardFlipped } = require("core/config.js");
         const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
+        const { findCcBughouseHandPieceEl } = require("chess/cc-variants-adapter.js");
         const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
         const { OpeningBook } = require("chess/openings-book.js");
         const { getTargetGradeDepth, GRADE_META, isBlunderGuardActive, isGradeGuarded, getGuardedActiveGradeCodes, hasGuardedGrades, gradeBadgeInnerHtml, isMaiaLocalActive } = require("visuals/grade-promo-visuals.js");
@@ -3366,7 +3367,7 @@
                 document.querySelectorAll('.board-pv-arrow').forEach(el => el.remove());
             },
             draw: () => {
-                if (!state.board || !state.board.isConnected) state.board = document.querySelector(CONFIG.BOARD_SEL);
+                if (!state.board || !state.board.isConnected || isCcPartnerBoardEl(state.board)) state.board = getMainBoardEl();
                 if (!state.board) return;
                 if (!isPvArrowsOn() || isSilentOn() || isStreamerHideOverlays() || !PV.lastMoves.length) { PV.clear(); return; }
                 if (isBlunderGuardActive() && hasGuardedGrades()) {
@@ -3444,39 +3445,103 @@
             return `M ${start.x} ${start.y} L ${eInX} ${eInY} Q ${elbow.x} ${elbow.y} ${eOutX} ${eOutY} L ${endLineX} ${endLineY}`;
         }
 
-        function drawDropOverlay(move, id, color, clsName, opacity = 0.85, labelText = "", zIndex = 200, visKey = "") {
-            if (!state.board || !move || !move.includes("@") || move.length < 4) return false;
-            const isFlipped = isBoardFlipped(state.board);
+        function drawDropOverlay(move, id, color, clsName, opacity = 0.85, labelText = "", zIndex = 200, visKey = "", plyOffset = 0) {
+            const boardEl = (state.board?.isConnected && !isCcPartnerBoardEl(state.board)) ? state.board : getMainBoardEl();
+            if (!boardEl || !move || !move.includes("@") || move.length < 4) return false;
+            state.board = boardEl;
+            const isFlipped = isBoardFlipped(boardEl);
+            const pieceLow = move[0].toLowerCase();
             const to = move.substring(2, 4).toLowerCase();
             const file = to.charCodeAt(0) - 97, rank = parseInt(to[1], 10) - 1;
             if (file < 0 || file > 7 || Number.isNaN(rank) || rank < 0 || rank > 7) return true;
             const col = isFlipped ? (7 - file) : file;
             const row = isFlipped ? rank : (7 - rank);
-            const sqLayer = state.board?.classList?.contains?.("TheBoard-layers") ? state.board.querySelector?.(".TheBoard-squares") : null;
-            const br = sqLayer ? state.board.getBoundingClientRect?.() : null;
+            const sqLayer = boardEl?.classList?.contains?.("TheBoard-layers") ? boardEl.querySelector?.(".TheBoard-squares") : null;
+            const br = typeof boardEl.getBoundingClientRect === "function" ? boardEl.getBoundingClientRect() : null;
             const sr = sqLayer ? sqLayer.getBoundingClientRect?.() : null;
             const posCss = (br && sr && sr.width >= 64 && sr.height >= 64 && (Math.abs(sr.left - br.left) > 1 || Math.abs(sr.top - br.top) > 1 || Math.abs(sr.width - br.width) > 2 || Math.abs(sr.height - br.height) > 2))
                 ? `left:${Math.round((sr.left - br.left) + (col * sr.width) / 8)}px; top:${Math.round((sr.top - br.top) + (row * sr.height) / 8)}px; width:${Math.round(sr.width / 8)}px; height:${Math.round(sr.height / 8)}px;`
                 : `left:${col * 12.5}%; top:${row * 12.5}%; width:12.5%; height:12.5%;`;
+
+            let handEl = null;
+            const activeFen = state.lastSentFEN || state.lastSeenFEN || "";
+            const baseIsBlack = (activeFen.split(" ")[1] || "w") === "b";
+            const dropIsBlack = (plyOffset % 2 === 0) ? baseIsBlack : !baseIsBlack;
+            if (/^[pnbrq]$/.test(pieceLow)) {
+                handEl = findCcBughouseHandPieceEl(pieceLow, dropIsBlack, boardEl);
+            }
+            const hr = (handEl && typeof handEl.getBoundingClientRect === "function") ? handEl.getBoundingClientRect() : null;
+            const hasHandArrow = Boolean(br && br.width > 0 && br.height > 0 && hr && hr.width > 0 && hr.height > 0);
+            if (hasHandArrow) {
+                try {
+                    if (typeof getComputedStyle === "function" && getComputedStyle(boardEl).overflow === "hidden") {
+                        boardEl.style.overflow = "visible";
+                    }
+                } catch (_) {}
+                const start = {
+                    x: ((hr.left + hr.width / 2) - br.left) / br.width * 100,
+                    y: ((hr.top + hr.height / 2) - br.top) / br.height * 100
+                };
+                const end = { x: col * 12.5 + 6.25, y: row * 12.5 + 6.25 };
+                const dx = end.x - start.x, dy = end.y - start.y;
+                const len = Math.hypot(dx, dy) || 1;
+                const ux = dx / len, uy = dy / len;
+                const px = -uy, py = ux;
+                const scale = (settings.arrowWidth || 15) / 15;
+                const headLen = 3.8 + 1.7 * (scale - 1);
+                const headWidth = 3.2 + 2.0 * (scale - 1);
+                const lineWidth = 1.65 * Math.pow(scale, 0.95);
+                const endLineX = end.x - ux * headLen;
+                const endLineY = end.y - uy * headLen;
+                const ns = "http://www.w3.org/2000/svg";
+                const svg = document.createElementNS(ns, "svg");
+                svg.setAttribute("class", `${clsName} ${id}`.trim());
+                svg.dataset.move = move;
+                svg.dataset.flip = String(isFlipped);
+                if (visKey) svg.dataset.visKey = visKey;
+                svg.style.cssText = `position:absolute; top:0; left:0; width:100%; height:100%; overflow:visible !important; pointer-events:none; z-index:${zIndex}; opacity:1; filter:drop-shadow(0 0.7px 1.6px rgba(0,0,0,0.75));`;
+                svg.setAttribute("viewBox", "0 0 100 100");
+                const grp = document.createElementNS(ns, "g");
+                grp.setAttribute("opacity", opacity);
+                const cap = document.createElementNS(ns, "circle");
+                cap.setAttribute("cx", start.x); cap.setAttribute("cy", start.y);
+                cap.setAttribute("r", Math.max(1.4, lineWidth * 0.95));
+                cap.setAttribute("fill", color);
+                cap.setAttribute("stroke", "#ffffff");
+                cap.setAttribute("stroke-width", "0.35");
+                const line = document.createElementNS(ns, "line");
+                line.setAttribute("x1", start.x); line.setAttribute("y1", start.y);
+                line.setAttribute("x2", endLineX); line.setAttribute("y2", endLineY);
+                line.setAttribute("stroke", color);
+                line.setAttribute("stroke-width", lineWidth);
+                line.setAttribute("stroke-linecap", "round");
+                const poly = document.createElementNS(ns, "polygon");
+                poly.setAttribute("points", `${end.x},${end.y} ${endLineX + px * (headWidth / 2)},${endLineY + py * (headWidth / 2)} ${endLineX - px * (headWidth / 2)},${endLineY - py * (headWidth / 2)}`);
+                poly.setAttribute("fill", color);
+                grp.appendChild(cap); grp.appendChild(line); grp.appendChild(poly);
+                svg.appendChild(grp);
+                boardEl.appendChild(svg);
+            }
+
             const box = document.createElement("div");
             box.className = `${clsName} ${id}`.trim();
             box.dataset.move = move;
             box.dataset.flip = String(isFlipped);
             if (visKey) box.dataset.visKey = visKey;
-            box.style.cssText = `position:absolute; display:flex !important; align-items:center; justify-content:center; ${posCss} pointer-events:none !important; z-index:${zIndex}; box-sizing:border-box; border:3px solid ${color}; border-radius:6px; background:transparent; opacity:${opacity};`;
+            box.style.cssText = `position:absolute; display:flex !important; align-items:${hasHandArrow ? "flex-start" : "center"}; justify-content:${hasHandArrow ? "flex-end" : "center"}; ${posCss} pointer-events:none !important; z-index:${zIndex}; box-sizing:border-box; border:${hasHandArrow ? "2px dashed" : "3px solid"} ${color}; border-radius:6px; background:transparent; opacity:${opacity};`;
             const badge = document.createElement("div");
             badge.textContent = labelText || `${move[0].toUpperCase()}@`;
-            badge.style.cssText = `padding:2px 5px; border-radius:6px; background:${color}; color:#0d1117; font-weight:900; font-size:11px; line-height:1; border:1.5px solid #fff; box-shadow:0 1px 4px rgba(0,0,0,0.65); font-family:ui-monospace,SFMono-Regular,Menlo,monospace;`;
+            badge.style.cssText = `padding:${hasHandArrow ? "1px 4px" : "2px 5px"}; border-radius:6px; background:${color}; color:#0d1117; font-weight:900; font-size:${hasHandArrow ? "10px" : "11px"}; line-height:1; border:1.5px solid #fff; box-shadow:0 1px 4px rgba(0,0,0,0.65); font-family:ui-monospace,SFMono-Regular,Menlo,monospace;${hasHandArrow ? " margin:2px;" : ""}`;
             box.appendChild(badge);
-            state.board.appendChild(box);
+            boardEl.appendChild(box);
             return true;
         }
 
         function drawPVArrow(move, id, color, index) {
-            state.board = document.querySelector(CONFIG.BOARD_SEL);
+            state.board = getMainBoardEl();
             if (!state.board) return;
             if (move.includes("@")) {
-                drawDropOverlay(move, id, color, "board-pv-arrow pv-arrow", Math.min(1, Math.max(0.35, (settings.arrowOpacity ?? 0.85) * 0.9)), settings.pvShowNumbers ? `${index}:${move[0].toUpperCase()}@` : `${move[0].toUpperCase()}@`, 900);
+                drawDropOverlay(move, id, color, "board-pv-arrow pv-arrow", Math.min(1, Math.max(0.35, (settings.arrowOpacity ?? 0.85) * 0.9)), settings.pvShowNumbers ? `${index}:${move[0].toUpperCase()}@` : `${move[0].toUpperCase()}@`, 900, "", Math.max(0, (index || 1) - 1));
                 return;
             }
             const isFlipped = isBoardFlipped(state.board);
@@ -3544,7 +3609,7 @@
         }
 
         function drawOutline(move, id, visKey = "") {
-            state.board = document.querySelector(CONFIG.BOARD_SEL);
+            state.board = getMainBoardEl();
             if (!state.board || !move || move.length < 4) return;
             const isFlipped = isBoardFlipped(state.board);
             const color = settings.highlightColor || "#58a6ff";
@@ -3573,11 +3638,11 @@
         }
 
         function drawArrow(move, id, visKey = "") {
-            state.board = document.querySelector(CONFIG.BOARD_SEL);
+            state.board = getMainBoardEl();
             if (!state.board) return;
             const color = settings.highlightColor, opacity = settings.arrowOpacity ?? 0.85, width = settings.arrowWidth || 15;
             if (move.includes("@")) {
-                drawDropOverlay(move, id, color, "board-highlight", opacity, `${move[0].toUpperCase()}@`, 200, visKey || `${isBoardFlipped(state.board)}|arrow|${color}|${settings.outlineWidth || 2}|${opacity}`);
+                drawDropOverlay(move, id, color, "board-highlight", opacity, `${move[0].toUpperCase()}@`, 200, visKey || `${isBoardFlipped(state.board)}|arrow|${color}|${settings.outlineWidth || 2}|${opacity}`, 0);
                 return;
             }
             const isFlipped = isBoardFlipped(state.board);
@@ -4483,7 +4548,7 @@
             },
             draw: () => {
                 if (!settings.showMultiBest || isSilentOn() || isStreamerHideOverlays() || !MultiBest.cands.length) { MultiBest.clear(); return; }
-                if (!state.board || !state.board.isConnected) state.board = document.querySelector(CONFIG.BOARD_SEL);
+                if (!state.board || !state.board.isConnected || isCcPartnerBoardEl(state.board)) state.board = getMainBoardEl();
                 if (!state.board) return;
 
                 const curFlip = String(isBoardFlipped(state.board));
@@ -4644,7 +4709,7 @@
     // --- module: visuals/ghost-board.js ---
     __BC.define("visuals/ghost-board.js", function (module, exports, require) {
         const { state, settings } = require("core/state.js");
-        const { CONFIG, isPuzzlePage, isSilentOn, isBoardFlipped, isFairyVariantContext } = require("core/config.js");
+        const { isPuzzlePage, isSilentOn, getMainBoardEl, isBoardFlipped, isFairyVariantContext } = require("core/config.js");
         const { getRawBoardFEN, sanitizeFEN, fenToBoard64 } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
         const { isOverlayHidden } = require("features/cosmetics-streamer.js");
@@ -4952,7 +5017,7 @@
                     this.clear();
                     return;
                 }
-                const boardEl = document.querySelector(CONFIG.BOARD_SEL);
+                const boardEl = getMainBoardEl();
                 if (!boardEl || !arrowObj?.fen) { this.clear(); return; }
                 const maxPlies = Math.min(6, Math.max(1, parseInt(settings.ghostBoardPlies, 10) || 4));
                 const curFlip = String(isBoardFlipped(boardEl));
@@ -5076,12 +5141,46 @@
                     overflow: visible !important;
                 }
                 .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces) {
-                    grid-template-columns: [evaluation] var(--sf-cc-bar-slot, 28px) [pieces] auto [board] minmax(0, 1fr) [board-controls] var(--boardControlsWidth, auto) !important;
+                    grid-template-columns: [evaluation] var(--sf-cc-bar-slot, 28px) [pieces] max-content [board] minmax(0, 1fr) [board-controls] var(--boardControlsWidth, auto) !important;
+                    column-gap: 0 !important;
                 }
                 .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces) > #board-layout-pieces {
                     grid-column: pieces !important;
                     grid-row: 1 !important;
+                    position: relative !important;
+                    inset: auto !important;
+                    left: auto !important;
+                    right: auto !important;
+                    top: auto !important;
+                    bottom: auto !important;
+                    transform: none !important;
+                    width: auto !important;
+                    min-width: max-content !important;
+                    height: auto !important;
+                    margin: 0 6px 0 0 !important;
+                    padding: 0 !important;
                     align-self: center !important;
+                    justify-self: start !important;
+                    overflow: visible !important;
+                    z-index: 45 !important;
+                }
+                .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces) > #board-layout-pieces > wc-hand-pieces {
+                    position: relative !important;
+                    inset: auto !important;
+                    transform: none !important;
+                    margin: 0 !important;
+                    display: block !important;
+                    overflow: visible !important;
+                }
+                .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces) > #board-layout-pieces .hand-pieces {
+                    position: relative !important;
+                    inset: auto !important;
+                    transform: none !important;
+                    margin: 0 !important;
+                }
+                .board-layout-chessboard.sf-cc-eval-host > wc-chess-board,
+                .board-layout-chessboard.sf-cc-eval-host > chess-board {
+                    overflow: visible !important;
                 }
                 .board-layout-chessboard.sf-cc-eval-host > chess-board,
                 .board-layout-chessboard.sf-cc-eval-host > wc-chess-board,
@@ -5116,7 +5215,7 @@
                 body.theatre-mode .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces),
                 body.focus-mode .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces),
                 .board-layout-chessboard.sf-cc-eval-host.sf-cc-theatre:has(wc-hand-pieces) {
-                    grid-template-columns: [evaluation] var(--sf-cc-bar-slot, 28px) [pieces] auto [board] auto [board-controls] var(--boardControlsWidth, auto) !important;
+                    grid-template-columns: [evaluation] var(--sf-cc-bar-slot, 28px) [pieces] max-content [board] auto [board-controls] var(--boardControlsWidth, auto) !important;
                 }
                 body.theatre-mode .board-layout-chessboard.sf-cc-eval-host > chess-board,
                 body.theatre-mode .board-layout-chessboard.sf-cc-eval-host > wc-chess-board,
@@ -5439,7 +5538,7 @@
                         }
                         return;
                     }
-                    const boardLayout = document.querySelector('.board-layout-chessboard');
+                    const boardLayout = document.querySelector('#board-layout-main .board-layout-chessboard, .board-layout-chessboard');
                     if (!boardLayout) return;
                     EvalBar._hasActiveDom = true;
                     EvalBar.ensureBodyObserver();
@@ -5452,7 +5551,7 @@
                         document.querySelector('.player-theatre, .focus-mode-sidebar-component')
                     );
                     boardLayout.classList.toggle('sf-cc-theatre', isTheatre);
-                    const bEl = boardLayout.querySelector('chess-board, wc-chess-board');
+                    const bEl = boardLayout.querySelector('wc-chess-board#board-single, chess-board#board-single, chess-board, wc-chess-board');
                     const mainContainer = isTheatre ? (boardLayout.closest?.('#board-layout-main') || null) : null;
                     if (isTheatre && mainContainer) EvalBar.ensureObserver(mainContainer);
                     else if (bEl && !isTheatre) EvalBar.ensureObserver(bEl);
@@ -5491,7 +5590,7 @@
 
                 const cgBoardWrap = isCgSite() ? document.querySelector('.round__app__board, .puzzle__board, .puz-board, .storm__board, .racer__board') : null;
                 const ccVarBoard = !cgBoardWrap ? getCcVarBoardEl() : null;
-                const boardLayout = cgBoardWrap || ccVarBoard || document.querySelector('.board-layout-chessboard');
+                const boardLayout = cgBoardWrap || ccVarBoard || document.querySelector('#board-layout-main .board-layout-chessboard, .board-layout-chessboard');
                 if (!boardLayout) return;
                 if (cgBoardWrap) {
                     cgBoardWrap.classList.add('sf-cg-eval-host');
@@ -5561,7 +5660,7 @@
                     el.classList.remove('sf-ccvar-eval-host');
                     el.style.removeProperty('--sf-ccvar-eval-h');
                 });
-                const boardLayout = document.querySelector('.board-layout-chessboard');
+                const boardLayout = document.querySelector('#board-layout-main .board-layout-chessboard, .board-layout-chessboard');
                 if (boardLayout) {
                     boardLayout.classList.remove('sf-cc-eval-host', 'sf-cc-theatre');
                     boardLayout.style.removeProperty('--sf-cc-eval-h');

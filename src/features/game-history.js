@@ -850,7 +850,7 @@ const GameHistory = {
                 }
             }
             if (result === "*") {
-                const boardRoot = state.board || document.querySelector("wc-chess-board, chess-board");
+                const boardRoot = (state.board?.isConnected && !require("../core/config.js").isCcPartnerBoardEl(state.board)) ? state.board : require("../core/config.js").getMainBoardEl();
                 if (boardRoot?.querySelector(".animated-effect.resignwhite")) result = "0-1";
                 else if (boardRoot?.querySelector(".animated-effect.resignblack")) result = "1-0";
                 else if (lastFen) {

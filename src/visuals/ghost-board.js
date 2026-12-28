@@ -1,5 +1,5 @@
 const { state, settings } = require("../core/state.js");
-const { CONFIG, isPuzzlePage, isSilentOn, isBoardFlipped, isFairyVariantContext } = require("../core/config.js");
+const { isPuzzlePage, isSilentOn, getMainBoardEl, isBoardFlipped, isFairyVariantContext } = require("../core/config.js");
 const { getRawBoardFEN, sanitizeFEN, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { isOverlayHidden } = require("../features/cosmetics-streamer.js");
@@ -307,7 +307,7 @@ const GhostBoard = {
             this.clear();
             return;
         }
-        const boardEl = document.querySelector(CONFIG.BOARD_SEL);
+        const boardEl = getMainBoardEl();
         if (!boardEl || !arrowObj?.fen) { this.clear(); return; }
         const maxPlies = Math.min(6, Math.max(1, parseInt(settings.ghostBoardPlies, 10) || 4));
         const curFlip = String(isBoardFlipped(boardEl));
