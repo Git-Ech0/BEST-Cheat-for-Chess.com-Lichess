@@ -5118,7 +5118,7 @@
     // --- module: visuals/eval-bar.js ---
     __BC.define("visuals/eval-bar.js", function (module, exports, require) {
         const { state } = require("core/state.js");
-        const { isCgSite, isSilentOn, isEvalBarOn, isBoardFlipped } = require("core/config.js");
+        const { isCgSite, isSilentOn, isEvalBarOn, isBoardFlipped, getActiveGame } = require("core/config.js");
         const getCcVarBoardEl = (...args) => require("chess/cc-variants-adapter.js").getCcVarBoardEl(...args);
         const { isOverlayHidden } = require("features/cosmetics-streamer.js");
         const { t } = require("i18n/index.js");
