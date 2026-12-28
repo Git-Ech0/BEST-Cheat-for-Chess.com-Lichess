@@ -2,6 +2,7 @@ const { RT } = require("../core/runtime.js");
 const { getNormalizedPath, isVisibleDomEl, normalizeVariantKey } = require("../core/config.js");
 
 const _CC_VAR_SEL = "[data-board-layers].TheBoard-layers, .TheBoard-layers";
+const _CC_BUGHOUSE_PARTNER_SEL = ".bughouse-chessboard-component, #bughouse-chessboard, #board-single-sibling";
 const _ccVarCache = RT.ccVarCache || (RT.ccVarCache = {
     path: "",
     castling: null,
@@ -20,6 +21,87 @@ function resetCcVarCache() {
     _ccVarCache.lastBoardPart = "";
     _ccVarCache.lastTurn = "";
     _ccVarCache.fullmove = 1;
+}
+
+function isInsideBughousePartnerBoard(el) {
+    if (!el || typeof el.closest !== "function") return false;
+    return Boolean(el.closest(_CC_BUGHOUSE_PARTNER_SEL));
+}
+
+function getCcBughouseHandRoot(boardEl = null) {
+    if (typeof document === "undefined") return null;
+    const boardId = boardEl?.id || "";
+    const selectors = [
+        ...(boardId ? [`#board-layout-pieces wc-hand-pieces[board-id="${boardId}"]`, `wc-hand-pieces[board-id="${boardId}"]`] : []),
+        "#board-layout-main #board-layout-pieces wc-hand-pieces",
+        "#board-layout-pieces wc-hand-pieces",
+        "#board-layout-main wc-hand-pieces",
+        "wc-hand-pieces"
+    ];
+    for (const sel of selectors) {
+        const list = document.querySelectorAll?.(sel) || [];
+        for (const el of list) {
+            if (el && !isInsideBughousePartnerBoard(el) && (String(el.tagName || "").toUpperCase() === "WC-HAND-PIECES" || el.querySelector?.("[data-hand-piece]"))) {
+                return el;
+            }
+        }
+        const single = document.querySelector?.(sel);
+        if (single && !isInsideBughousePartnerBoard(single) && (String(single.tagName || "").toUpperCase() === "WC-HAND-PIECES" || single.querySelector?.("[data-hand-piece]"))) {
+            return single;
+        }
+    }
+    return null;
+}
+
+function readCcBughousePocket(boardEl = null) {
+    const handRoot = getCcBughouseHandRoot(boardEl);
+    if (!handRoot) return null;
+    const roots = [handRoot, handRoot.shadowRoot].filter(Boolean);
+    const bankWhite = { Q: 0, R: 0, B: 0, N: 0, P: 0 };
+    const bankBlack = { Q: 0, R: 0, B: 0, N: 0, P: 0 };
+    const seen = new Set();
+    for (const r of roots) {
+        const items = r.querySelectorAll?.("[data-hand-piece]") || [];
+        for (const el of items) {
+            if (!el || seen.has(el) || isInsideBughousePartnerBoard(el)) continue;
+            seen.add(el);
+            if (el.hasAttribute?.("hidden") || el.classList?.contains?.("empty")) continue;
+            if (el.style?.display === "none" || el.style?.visibility === "hidden") continue;
+            const code = String(el.getAttribute?.("data-hand-piece") || "").toLowerCase();
+            const m = code.match(/^([wb])([pnbrq])$/);
+            if (!m) continue;
+            const cntEl = el.querySelector?.(".hand-piece-count");
+            let cnt = 1;
+            if (cntEl) {
+                const parsedCnt = parseInt(String(cntEl.textContent || "").trim(), 10);
+                if (Number.isFinite(parsedCnt)) cnt = parsedCnt;
+            }
+            if (cnt <= 0) continue;
+            const pCh = m[2].toUpperCase();
+            if (m[1] === "w") bankWhite[pCh] += cnt;
+            else bankBlack[pCh] += cnt;
+        }
+    }
+    let pocket = "";
+    for (const k of ["Q", "R", "B", "N", "P"]) pocket += k.repeat(bankWhite[k]);
+    for (const k of ["Q", "R", "B", "N", "P"]) pocket += k.toLowerCase().repeat(bankBlack[k]);
+    return pocket;
+}
+
+function findCcBughouseHandPieceEl(dropPiece, isBlack, boardEl = null) {
+    const pLow = String(dropPiece || "").toLowerCase();
+    if (!/^[pnbrq]$/.test(pLow)) return null;
+    const code = `${isBlack ? "b" : "w"}${pLow}`;
+    const handRoot = getCcBughouseHandRoot(boardEl);
+    if (!handRoot) return null;
+    const roots = [handRoot, handRoot.shadowRoot].filter(Boolean);
+    for (const r of roots) {
+        const el = r.querySelector?.(`[data-hand-piece="${code}"]`);
+        if (el && !el.hasAttribute?.("hidden") && !el.classList?.contains?.("empty") && el.style?.display !== "none" && el.style?.visibility !== "hidden") {
+            return el;
+        }
+    }
+    return null;
 }
 
 function getCcVarBoardEl() {
@@ -104,6 +186,9 @@ function isCcVarBoardFlipped(boardEl = null) {
 function detectCcVarDomVariant(boardEl = null) {
     const b = boardEl || getCcVarBoardEl();
     const path = getNormalizedPath();
+    if (/^\/play\/online\/doubles-bughouse(\/|$)/.test(path)) {
+        return normalizeVariantKey("bughouse");
+    }
     const vm = path.match(/^\/variants\/([^/]+)/);
     if (vm && vm[1]) {
         const parsed = normalizeVariantKey(vm[1]);
@@ -132,6 +217,7 @@ function detectCcVarDomVariant(boardEl = null) {
             if (/\bgiveaway\b/.test(low)) return normalizeVariantKey("giveaway");
             if (/\bantichess\b/.test(low)) return normalizeVariantKey("antichess");
             if (/\batomic\b/.test(low)) return normalizeVariantKey("atomic");
+            if (/\bbughouse\b/.test(low)) return normalizeVariantKey("bughouse");
             if (/\bcrazyhouse\b/.test(low)) return normalizeVariantKey("crazyhouse");
             if (/\bhorde\b/.test(low)) return normalizeVariantKey("horde");
             if (/\bking of the hill\b|\bkoth\b/.test(low)) return normalizeVariantKey("kingofthehill");
@@ -493,8 +579,13 @@ function getCcVarGameProxy() {
 
 Object.assign(exports, {
     _CC_VAR_SEL,
+    _CC_BUGHOUSE_PARTNER_SEL,
     _ccVarCache,
     resetCcVarCache,
+    isInsideBughousePartnerBoard,
+    getCcBughouseHandRoot,
+    readCcBughousePocket,
+    findCcBughouseHandPieceEl,
     getCcVarBoardEl,
     parseTranslatePx,
     getCcVarClockState,

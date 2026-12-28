@@ -322,6 +322,8 @@ const _VARIANT_INFO_MAP = {
     chess960:      { key: "chess960",      label: "Chess960",         uciVariant: "chess",         isChess960: true,  isStandard: false, requiresFairy: false, supported: true },
     fischerrandom: { key: "chess960",      label: "Chess960",         uciVariant: "chess",         isChess960: true,  isStandard: false, requiresFairy: false, supported: true },
     crazyhouse:    { key: "crazyhouse",    label: "Crazyhouse",       uciVariant: "crazyhouse",    isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
+    bughouse:        { key: "bughouse",    label: "Bughouse",         uciVariant: "bughouse",      isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
+    doublesbughouse: { key: "bughouse",    label: "Bughouse",         uciVariant: "bughouse",      isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
     antichess:     { key: "antichess",     label: "Antichess",        uciVariant: "antichess",     isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
     giveaway:      { key: "giveaway",      label: "Giveaway",         uciVariant: "giveaway",      isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
     atomic:        { key: "atomic",        label: "Atomic",           uciVariant: "atomic",        isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
@@ -370,6 +372,7 @@ function resolveUciVariantName(variant, availVars = null) {
         if (availVars.has(target)) return { uciVariant: target, supported: true };
         if (target === "antichess" && availVars.has("giveaway")) return { uciVariant: "giveaway", supported: true };
         if (target === "giveaway" && availVars.has("antichess")) return { uciVariant: "antichess", supported: true };
+        if (target === "bughouse" && availVars.has("crazyhouse")) return { uciVariant: "crazyhouse", supported: true };
         return { uciVariant: target, supported: false };
     }
     return { uciVariant: target, supported: true };
@@ -382,6 +385,7 @@ function normalizeVariantKey(raw) {
     if (_VARIANT_INFO_MAP[clean]) return { ..._VARIANT_INFO_MAP[clean] };
     if (clean.includes("fischer") || clean.includes("chess960") || clean.includes("960")) return { ..._VARIANT_INFO_MAP.chess960 };
     if (clean.includes("crazyhouse")) return { ..._VARIANT_INFO_MAP.crazyhouse };
+    if (clean.includes("bughouse")) return { ..._VARIANT_INFO_MAP.bughouse };
     if (clean.includes("antichess")) return { ..._VARIANT_INFO_MAP.antichess };
     if (clean.includes("giveaway")) return { ..._VARIANT_INFO_MAP.giveaway };
     if (clean.includes("atomic")) return { ..._VARIANT_INFO_MAP.atomic };
@@ -401,13 +405,31 @@ function isKnownVariantString(raw) {
     const clean = raw.toLowerCase().replace(/[^a-z0-9]/g, "");
     if (!clean) return false;
     if (_VARIANT_INFO_MAP[clean]) return true;
-    return /^(960|fischer|fischerrandom|chess960|crazyhouse|antichess|giveaway|atomic|horde|kingofthehill|koth|racingkings|threecheck|3check|fivecheck|5check|seirawan|schess|extinction|losers)(chess)?$/.test(clean);
+    return /^(960|fischer|fischerrandom|chess960|crazyhouse|bughouse|doublesbughouse|antichess|giveaway|atomic|horde|kingofthehill|koth|racingkings|threecheck|3check|fivecheck|5check|seirawan|schess|extinction|losers)(chess)?$/.test(clean);
+}
+
+function isCcBughousePage() {
+    if (typeof location === "undefined" || !String(location.hostname || "").includes("chess.com")) return false;
+    const p = getNormalizedPath();
+    if (/^\/play\/online\/doubles-bughouse(\/|$)/.test(p)) return true;
+    if (typeof document !== "undefined") {
+        const handOrPartner = document.querySelector?.("wc-hand-pieces, .bughouse-chessboard-component, #bughouse-chessboard, #board-single-sibling");
+        if (handOrPartner && (
+            String(handOrPartner.tagName || "").toUpperCase() === "WC-HAND-PIECES" ||
+            handOrPartner.classList?.contains?.("bughouse-chessboard-component") ||
+            handOrPartner.id === "bughouse-chessboard" ||
+            handOrPartner.id === "board-single-sibling"
+        )) return true;
+        const mainRating = document.querySelector?.('#board-layout-main [rating-type="bughouse"]');
+        if (mainRating && mainRating.getAttribute?.("rating-type") === "bughouse") return true;
+    }
+    return false;
 }
 
 function isCcVariantsPage() {
     if (typeof location === "undefined" || !String(location.hostname || "").includes("chess.com")) return false;
     const p = getNormalizedPath();
-    return /^\/variants(\/|$)/.test(p) || Boolean(getCcVarBoardEl());
+    return /^\/variants(\/|$)/.test(p) || isCcBughousePage() || Boolean(getCcVarBoardEl());
 }
 
 function isFairyVariantContext(game = null) {
@@ -444,6 +466,9 @@ function detectActiveVariant(game = null) {
             const rawCb = unwrapBoardEl(cb);
             return rawCb?.game || cb?.game || null;
         })();
+        if (isCcBughousePage()) {
+            return { ..._VARIANT_INFO_MAP.bughouse };
+        }
         // Skip rawCandidates for ccVarGameProxy so a fallback "chess" never masks /variants lobby,
         // .TheBoard-fogPreview, or URL/DOM variant detection (e.g. Giveaway on /variants/game/*).
         if (!g?._isCcVarProxy) {
@@ -595,6 +620,7 @@ Object.assign(exports, {
     positionSquareEl,
     normalizeVariantKey,
     resolveUciVariantName,
+    isCcBughousePage,
     isCcVariantsPage,
     isFairyVariantContext,
     detectActiveVariant,

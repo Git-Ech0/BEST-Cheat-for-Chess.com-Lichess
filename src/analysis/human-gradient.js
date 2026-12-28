@@ -2430,7 +2430,7 @@ function computeVariantMaterialPhase(fen, variantKey) {
         const w = wMap[ch.toLowerCase()];
         if (w) mSum += w;
     }
-    if (variantKey === "crazyhouse" && pocketStr) {
+    if ((variantKey === "crazyhouse" || variantKey === "bughouse") && pocketStr) {
         for (const ch of pocketStr) {
             const w = wMap[ch.toLowerCase()];
             if (w) mSum += w * 0.85;
@@ -2592,6 +2592,7 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
         racingkings: 0.68,
         antichess: 0.72,
         giveaway: 0.72,
+        bughouse: 0.76,
         crazyhouse: 0.78,
         kingofthehill: 0.80,
         "3check": 0.82,
@@ -2678,7 +2679,7 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
                 if (ch !== "." && ch.toLowerCase() !== "p") counts[ch] = (counts[ch] || 0) + 1;
             }
             if (Object.values(counts).some((c) => c === 1)) { posMult = 1.22; posTag = "EXTINCT"; }
-        } else if (vKey === "crazyhouse") {
+        } else if (vKey === "crazyhouse" || vKey === "bughouse") {
             const brIdx = fen.indexOf("[");
             const pocketCnt = brIdx !== -1 ? fen.slice(brIdx + 1, fen.indexOf("]", brIdx)).length : 0;
             if (pocketCnt >= 4) { posMult = 1.16; posTag = "POCKET"; }

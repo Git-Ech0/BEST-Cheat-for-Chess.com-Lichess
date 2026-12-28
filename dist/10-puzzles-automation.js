@@ -864,6 +864,7 @@
         const { getEffectiveMouseSettings } = require("features/studio-mods.js");
         const playCgDomClickMove = (...args) => require("automation/move-executor.js").playCgDomClickMove(...args);
         const checkBlunderGuard = (...args) => require("automation/move-executor.js").checkBlunderGuard(...args);
+        const findSafeUnguardedMove = (...args) => require("automation/move-executor.js").findSafeUnguardedMove(...args);
         const triggerBlunderGuardPause = (...args) => require("automation/move-executor.js").triggerBlunderGuardPause(...args);
 
         // --- BIOMECHANICAL TRAJECTORY DISPATCHER ---
@@ -1623,7 +1624,12 @@
                     if (preDropFen) {
                         const bg = checkBlunderGuard(hs.move, preDropFen);
                         if (bg.triggered) {
-                            triggerBlunderGuardPause(hs.move, bg.reason);
+                            const safeAlt = findSafeUnguardedMove(preDropFen, hs.move);
+                            if (safeAlt?.move) {
+                                cancelHoverMove({ smooth: true, onDone: () => require("automation/move-executor.js").playMove(safeAlt.move, false) });
+                            } else {
+                                triggerBlunderGuardPause(hs.move, bg.reason);
+                            }
                             return;
                         }
                     }
@@ -1684,7 +1690,25 @@
             if (!isPuzzlePage() && isBlunderGuardActive(game) && preFen && game && isUserTurn(game)) {
                 const bg = checkBlunderGuard(uci, preFen);
                 if (bg.triggered) {
-                    triggerBlunderGuardPause(uci, bg.reason);
+                    const safeAlt = !opts.isManual ? findSafeUnguardedMove(preFen, uci) : null;
+                    if (safeAlt?.move) {
+                        hs.aborted = true;
+                        clearHoverTimers(hs);
+                        state._hoverState = null;
+                        state._hoverDropScheduled = false;
+                        state._hoverDropScheduledAt = 0;
+                        if (hs.pressed) {
+                            const cancelPt = getOffBoardCancelPt(boardEl, hs.holdPt || hs.fromPt);
+                            dispatchBoardHoverMove(boardEl, cancelPt, 1);
+                            dispatchBoardHoverRelease(boardEl, cancelPt, null);
+                            deselectBoardSelection(boardEl, uci.slice(0, 2), hs.fromPt);
+                        }
+                        SimCursor.setDragging(false);
+                        SimCursor.active = false;
+                        require("automation/move-executor.js").playMove(safeAlt.move, false);
+                    } else {
+                        triggerBlunderGuardPause(uci, bg.reason);
+                    }
                     return;
                 }
             }
@@ -3248,10 +3272,11 @@
     __BC.define("automation/move-executor.js", function (module, exports, require) {
         const { RT } = require("core/runtime.js");
         const { state, settings } = require("core/state.js");
-        const { _pageWin, sfDbg, isCgSite, isMobileDevice, isPuzzlePage, isAutoRunOn, isSimMouseOn, getActiveGame, isBoardFlipped } = require("core/config.js");
+        const { _pageWin, sfDbg, isCgSite, isMobileDevice, isPuzzlePage, isAutoRunOn, isSimMouseOn, isSilentOn, getActiveGame, isBoardFlipped } = require("core/config.js");
         const { saveSetting } = require("core/storage.js");
         const { _wsState, _cgDocMoves, _cgDocUps, _cgDocTouchEnds } = require("hooks/ws-capture.js");
         const { getRawBoardFEN, sanitizeFEN } = require("chess/board-fen.js");
+        const findCcBughouseHandPieceEl = (...args) => require("chess/cc-variants-adapter.js").findCcBughouseHandPieceEl(...args);
         const { readRawClocks } = require("analysis/clocks.js");
         const { SoundMods } = require("features/studio-mods.js");
         const { Visuals } = require("visuals/visual-manager.js");
@@ -3291,11 +3316,11 @@
             } catch (_) {}
         }
 
-        function checkBlunderGuard(move, fen) {
+        function checkBlunderGuard(move, fen, opts = null) {
             if (!isBlunderGuardActive() || !move || move.length < 4 || !fen) {
                 return { triggered: false, reason: "", grade: null };
             }
-            const pred = predictMoveGrade(move, fen);
+            const pred = predictMoveGrade(move, fen, opts || undefined);
             if (!pred?.meta || !isGradeGuarded(pred.meta.code)) {
                 return { triggered: false, reason: "", grade: pred?.meta || null };
             }
@@ -3304,6 +3329,75 @@
                 : (pred.hangLoss >= 3 ? `Hangs -${pred.hangLoss}` : "");
             const reason = extra ? `${pred.meta.label} (${extra})` : pred.meta.label;
             return { triggered: true, reason, grade: pred.meta };
+        }
+
+        function findSafeUnguardedMove(fen, blockedMove = "", poolOverride = null) {
+            if (!fen || !isBlunderGuardActive()) return null;
+            const blocked = String(blockedMove || "").toLowerCase();
+            const boardTurnKey = String(fen).split(" ").slice(0, 2).join(" ");
+            const samePos = Boolean(state.lastSentFEN && state.lastSentFEN.split(" ").slice(0, 2).join(" ") === boardTurnKey);
+            const mpv = samePos ? (state.localMultiPV || {}) : {};
+            const mpvEntries = Object.keys(mpv)
+                .map((k) => parseInt(k, 10))
+                .filter((n) => Number.isFinite(n) && n > 0)
+                .sort((a, b) => a - b)
+                .map((k) => mpv[k])
+                .filter((p) => p && p.move);
+            const pvMap = new Map();
+            for (const p of mpvEntries) {
+                if (!pvMap.has(p.move.toLowerCase())) pvMap.set(p.move.toLowerCase(), p);
+            }
+            const side = (fen.split(" ")[1] || "w");
+            const pool = [];
+            const seen = new Set();
+            const pushCand = (c) => {
+                const mv = c?.move;
+                if (!mv || typeof mv !== "string" || mv.length < 4) return;
+                const key = mv.toLowerCase();
+                if (seen.has(key)) return;
+                seen.add(key);
+                pool.push(c);
+            };
+            if (Array.isArray(poolOverride)) poolOverride.forEach(pushCand);
+            if (samePos && Array.isArray(state.lastCandidates)) state.lastCandidates.forEach(pushCand);
+            for (const p of mpvEntries) {
+                pushCand({
+                    move: p.move,
+                    evalWhite: p.type === "mate" ? null : (typeof p.whiteVal === "number" ? (p.whiteVal / 100) : null),
+                    mate: p.type === "mate" ? p.whiteVal : (p.mate ?? null),
+                    cpMover: p.cpMover,
+                    side,
+                    evalPending: Boolean(p.evalPending)
+                });
+            }
+            const snaps = state.gradeSnapshots || {};
+            const snap = snaps[fen] || Object.values(snaps).find((s) => s && s.fen && s.fen.split(" ").slice(0, 2).join(" ") === boardTurnKey) || null;
+            if (snap?.bestMove) {
+                pushCand({
+                    move: snap.bestMove,
+                    evalWhite: snap.evalWhite != null ? parseFloat(snap.evalWhite) : null,
+                    mate: snap.mate ?? null,
+                    side,
+                    evalPending: false
+                });
+            }
+            if (!pool.length) return null;
+            const { ChessMini } = require("chess/chess-mini.js");
+            for (const cand of pool) {
+                if (blocked && cand.move.toLowerCase() === blocked) continue;
+                try {
+                    if (!String(cand.move).includes("@") && !new ChessMini(fen).moveUCI(cand.move)) continue;
+                } catch (_) {}
+                if (!checkBlunderGuard(cand.move, fen, { cand, allCands: pool }).triggered) {
+                    return {
+                        move: cand.move,
+                        cand,
+                        allCands: pool,
+                        pvObj: pvMap.get(cand.move.toLowerCase()) || null
+                    };
+                }
+            }
+            return null;
         }
 
         function triggerBlunderGuardPause(move, reason) {
@@ -3329,15 +3423,10 @@
             cancelHoverMove();
             SimCursor.abortMarkings();
             SimCursor.abortAttempt();
-            SimCursor.hide();
-            const wasAutoOn = Boolean(settings.autoMove);
-            if (wasAutoOn) {
-                saveSetting("autoMove", false);
-                if (state.ui?.chkMove) state.ui.chkMove.checked = false;
-                if (state.ui?.rowAutoMoveOpts) state.ui.rowAutoMoveOpts.style.display = "none";
-                if (state.ui?.rowMoveKeybind) state.ui.rowMoveKeybind.style.display = "flex";
-            }
-            const title = wasAutoOn ? "Blunder Guard: Auto-Move Paused" : "Blunder Guard: Move Blocked";
+            if (!isSimMouseOn()) SimCursor.hide();
+            // Keep Auto-Move active so Blunder Guard filters guarded moves without disabling automation.
+            const autoOn = Boolean(settings.autoMove);
+            const title = autoOn ? "Blunder Guard: Move Filtered (Auto-Move Active)" : "Blunder Guard: Move Blocked";
             state.lastLiveResult = formatLiveResult("!!", { text: title, color: "#f85149" }, "", `Blocked ${move} (${reason || "guarded grade"})`);
             playBlunderGuardAlertSound();
             updateUI();
@@ -3399,8 +3488,11 @@
             let srcPt = null;
             if (isDrop) {
                 const dropPiece = uci[0].toUpperCase();
-                const myCol = (state.playingAs === 2 || isBoardFlipped(boardEl)) ? "6" : "5";
-                srcTarget = boardEl.querySelector?.(`.TheBoard-pieces .piece[data-bank][data-piece="${dropPiece}"][data-color="${myCol}"]`) || null;
+                const isBlk = (state.playingAs === 1 || state.playingAs === 2) ? (state.playingAs === 2) : isBoardFlipped(boardEl);
+                const myCol = isBlk ? "6" : "5";
+                srcTarget = boardEl.querySelector?.(`.TheBoard-pieces .piece[data-bank][data-piece="${dropPiece}"][data-color="${myCol}"]`)
+                    || findCcBughouseHandPieceEl(dropPiece, isBlk, boardEl)
+                    || null;
                 if (!srcTarget) return false;
                 const r = srcTarget.getBoundingClientRect?.();
                 srcPt = (r && r.width > 0 && r.height > 0) ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : toPt;
@@ -3833,6 +3925,24 @@
             if (!isPz && isBlunderGuardActive(game) && preFen) {
                 const bg = checkBlunderGuard(move, preFen);
                 if (bg.triggered) {
+                    if (!isManual) {
+                        const safeAlt = findSafeUnguardedMove(preFen, move);
+                        if (safeAlt?.move) {
+                            state._blunderGuardPausedFen = "";
+                            state.currentBestMove = safeAlt.move;
+                            state.hudMove = safeAlt.move;
+                            if (safeAlt.pvObj?.pv) state.currentPV = safeAlt.pvObj.pv.split(" ");
+                            else if (Array.isArray(safeAlt.pvObj?.continuationArr) && safeAlt.pvObj.continuationArr.length) state.currentPV = safeAlt.pvObj.continuationArr.slice();
+                            else state.currentPV = [safeAlt.move];
+                            if (!isSilentOn()) {
+                                Visuals.add(safeAlt.move, "bestmove");
+                                PV.update(state.currentPV);
+                                PromoVisual.draw();
+                            }
+                            playMove(safeAlt.move, false);
+                            return;
+                        }
+                    }
                     triggerBlunderGuardPause(move, bg.reason);
                     return;
                 }
@@ -3988,7 +4098,7 @@
                 sendViaWs();
                 return;
             }
-            if (game._isCcVarProxy) {
+            if (game._isCcVarProxy || /^[pnbrq]@[a-h][1-8]$/i.test(move)) {
                 Visuals.onMovePlayed();
                 state.currentBestMove = null;
                 state.pendingManualMove = false;
@@ -4171,6 +4281,7 @@
 
         Object.assign(exports, {
             checkBlunderGuard,
+            findSafeUnguardedMove,
             triggerBlunderGuardPause,
             playCgDomClickMove,
             playCcVarDomClickMove,

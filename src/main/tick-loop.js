@@ -26,7 +26,7 @@ const { getLichessPuzzleSolutionObj } = require("../puzzles/solution-reader.js")
 const { readPuzzleBattleMetrics } = require("../puzzles/puzzle-pace.js");
 const { getActiveBoardEl, deselectBoardSelection, cancelHoverMove, acceptHoverMove, isStartPosFen, isPremoveBlockingTurn, hasActivePremove, clearPendingPremove, watchCcPromoChoice, dismissStaleCcPromo } = require("../automation/hover-premove.js");
 const { cancelOppTurnPrecompute, scheduleOppTurnPrecompute } = require("../automation/precompute.js");
-const { playCgDomClickMove, playCcVarDomClickMove, playCcDomClickMove, playMove } = require("../automation/move-executor.js");
+const { findSafeUnguardedMove, playCgDomClickMove, playCcVarDomClickMove, playCcDomClickMove, playMove } = require("../automation/move-executor.js");
 const { checkAutoQueue, toggleAutoQueue } = require("../automation/auto-queue.js");
 const { finishFenTransition, getCcDomMoveInfo, checkAutoAbortLowGames, checkAutoDraw } = require("../automation/game-transitions.js");
 const { triggerStartupAnimation, applyMenuPosition } = require("../ui/theme.js");
@@ -1004,7 +1004,26 @@ function mainLoop() {
                     state.currentBestMove = null;
                     state.lastSanitizedBoardFEN = "";
                 }
-                const bgPausedHere = Boolean(state._blunderGuardPausedFen && clean && state._blunderGuardPausedFen.split(" ")[0] === clean.split(" ")[0]);
+                const rawBgPausedHere = Boolean(state._blunderGuardPausedFen && clean && state._blunderGuardPausedFen.split(" ")[0] === clean.split(" ")[0]);
+                let bgPausedHere = rawBgPausedHere;
+                if (rawBgPausedHere && isTurn && !state.isBrowsingHistory && isAutoMoveOn() && !state._playMoveInFlight) {
+                    const lateSafe = findSafeUnguardedMove(clean, "");
+                    if (lateSafe?.move) {
+                        state._blunderGuardPausedFen = "";
+                        bgPausedHere = false;
+                        state.currentBestMove = lateSafe.move;
+                        state.hudMove = lateSafe.move;
+                        state.currentPV = lateSafe.pvObj?.pv ? lateSafe.pvObj.pv.split(" ") : (Array.isArray(lateSafe.pvObj?.continuationArr) && lateSafe.pvObj.continuationArr.length ? lateSafe.pvObj.continuationArr.slice() : [lateSafe.move]);
+                        if (!isSilentOn()) {
+                            Visuals.add(lateSafe.move, "bestmove");
+                            PV.update(state.currentPV);
+                            PromoVisual.draw();
+                        }
+                        state.lastSentFEN = clean;
+                        state.lastSanitizedBoardFEN = clean;
+                        state.moveTargetTime = nowMs;
+                    }
+                }
                 if (
                     isTurn && !state.isBrowsingHistory && isAutoRunOn() && !bgPausedHere && !state._varUnsupportedClearedKey && !pmGraceActive && !activePmOnBoard && !startPosLocked && !state._hoverState &&
                     !state._playMoveInFlight && !state.isThinking && !state.currentBestMove &&

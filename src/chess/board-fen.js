@@ -1,16 +1,31 @@
 const { state } = require("../core/state.js");
-const { unwrapBoardEl, getActiveGame } = require("../core/config.js");
+const { isCgSite, unwrapBoardEl, getActiveGame, detectActiveVariant } = require("../core/config.js");
+const readCcBughousePocket = (...args) => require("./cc-variants-adapter.js").readCcBughousePocket(...args);
 
 // --- BOARD FEN LOGIC ---
 function getRawBoardFEN() {
     const game = getActiveGame();
     if (!game) return null;
+    let fen = null;
     try {
-        if (typeof game.getFEN === "function") return game.getFEN();
-        if (typeof game.fen === "string") return game.fen;
-        if (game.getPosition) return game.getPosition();
+        if (typeof game.getFEN === "function") fen = game.getFEN();
+        else if (typeof game.fen === "string") fen = game.fen;
+        else if (game.getPosition) fen = game.getPosition();
     } catch (e) {}
-    return null;
+    if (fen && typeof fen === "string" && !game._isCcVarProxy && !isCgSite() && !fen.includes("[")) {
+        const v = detectActiveVariant(game);
+        if (v.key === "bughouse" || v.key === "crazyhouse") {
+            const pocket = readCcBughousePocket(unwrapBoardEl(state.board) || state.board);
+            if (pocket !== null) {
+                const parts = fen.trim().split(/\s+/);
+                if (parts[0]) {
+                    parts[0] = `${parts[0]}[${pocket}]`;
+                    fen = parts.join(" ");
+                }
+            }
+        }
+    }
+    return fen;
 }
 
 function sanitizeFEN(rawFEN) {

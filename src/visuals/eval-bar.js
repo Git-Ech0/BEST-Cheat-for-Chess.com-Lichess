@@ -30,6 +30,14 @@ const injectEvalStyles = () => {
             box-sizing: border-box !important;
             overflow: visible !important;
         }
+        .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces) {
+            grid-template-columns: [evaluation] var(--sf-cc-bar-slot, 28px) [pieces] auto [board] minmax(0, 1fr) [board-controls] var(--boardControlsWidth, auto) !important;
+        }
+        .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces) > #board-layout-pieces {
+            grid-column: pieces !important;
+            grid-row: 1 !important;
+            align-self: center !important;
+        }
         .board-layout-chessboard.sf-cc-eval-host > chess-board,
         .board-layout-chessboard.sf-cc-eval-host > wc-chess-board,
         .board-layout-chessboard.sf-cc-eval-host > :not(#custom-eval-wrapper):not(#board-layout-evaluation):not(#board-layout-pieces):not(#board-layout-controls):not(.board-layout-controls):not(script):not(style):not(template) {
@@ -59,6 +67,11 @@ const injectEvalStyles = () => {
             margin-left: auto !important;
             margin-right: auto !important;
             overflow: visible !important;
+        }
+        body.theatre-mode .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces),
+        body.focus-mode .board-layout-chessboard.sf-cc-eval-host:has(wc-hand-pieces),
+        .board-layout-chessboard.sf-cc-eval-host.sf-cc-theatre:has(wc-hand-pieces) {
+            grid-template-columns: [evaluation] var(--sf-cc-bar-slot, 28px) [pieces] auto [board] auto [board-controls] var(--boardControlsWidth, auto) !important;
         }
         body.theatre-mode .board-layout-chessboard.sf-cc-eval-host > chess-board,
         body.theatre-mode .board-layout-chessboard.sf-cc-eval-host > wc-chess-board,

@@ -12,6 +12,7 @@ const { getScrambleConfig, getFlagOppConfig, isFlagOppActive, isUserTurn } = req
 const { getEffectiveMouseSettings } = require("../features/studio-mods.js");
 const playCgDomClickMove = (...args) => require("./move-executor.js").playCgDomClickMove(...args);
 const checkBlunderGuard = (...args) => require("./move-executor.js").checkBlunderGuard(...args);
+const findSafeUnguardedMove = (...args) => require("./move-executor.js").findSafeUnguardedMove(...args);
 const triggerBlunderGuardPause = (...args) => require("./move-executor.js").triggerBlunderGuardPause(...args);
 
 // --- BIOMECHANICAL TRAJECTORY DISPATCHER ---
@@ -771,7 +772,12 @@ function scheduleHoverDrop(hs, delayMs = null) {
             if (preDropFen) {
                 const bg = checkBlunderGuard(hs.move, preDropFen);
                 if (bg.triggered) {
-                    triggerBlunderGuardPause(hs.move, bg.reason);
+                    const safeAlt = findSafeUnguardedMove(preDropFen, hs.move);
+                    if (safeAlt?.move) {
+                        cancelHoverMove({ smooth: true, onDone: () => require("./move-executor.js").playMove(safeAlt.move, false) });
+                    } else {
+                        triggerBlunderGuardPause(hs.move, bg.reason);
+                    }
                     return;
                 }
             }
@@ -832,7 +838,25 @@ function completeHoverDrop(moveOverride = null, opts = {}) {
     if (!isPuzzlePage() && isBlunderGuardActive(game) && preFen && game && isUserTurn(game)) {
         const bg = checkBlunderGuard(uci, preFen);
         if (bg.triggered) {
-            triggerBlunderGuardPause(uci, bg.reason);
+            const safeAlt = !opts.isManual ? findSafeUnguardedMove(preFen, uci) : null;
+            if (safeAlt?.move) {
+                hs.aborted = true;
+                clearHoverTimers(hs);
+                state._hoverState = null;
+                state._hoverDropScheduled = false;
+                state._hoverDropScheduledAt = 0;
+                if (hs.pressed) {
+                    const cancelPt = getOffBoardCancelPt(boardEl, hs.holdPt || hs.fromPt);
+                    dispatchBoardHoverMove(boardEl, cancelPt, 1);
+                    dispatchBoardHoverRelease(boardEl, cancelPt, null);
+                    deselectBoardSelection(boardEl, uci.slice(0, 2), hs.fromPt);
+                }
+                SimCursor.setDragging(false);
+                SimCursor.active = false;
+                require("./move-executor.js").playMove(safeAlt.move, false);
+            } else {
+                triggerBlunderGuardPause(uci, bg.reason);
+            }
             return;
         }
     }

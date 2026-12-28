@@ -259,16 +259,34 @@ function bindVisualsModal(shadow) {
             state.lastCandidates = buildCandidatesFromMultiPV(state.localMultiPV, state.lastSentFEN, state.currentBestMove);
         }
         const gameNow = getActiveGame();
-        if (settings.showMultiBest && !isSilentOn() && !isOverlayHidden("arrows")) {
-            if (state.lastCandidates?.length && state.lastSentFEN) {
-                MultiBest.update(state.lastCandidates, state.lastSentFEN);
+        const guardNow = isBlunderGuardActive(gameNow) && hasGuardedGrades();
+        let bestStillGuardedNoAlt = false;
+        if (guardNow && state.currentBestMove && state.lastSentFEN) {
+            const mvExec = require("../automation/move-executor.js");
+            const bgNow = mvExec.checkBlunderGuard(state.currentBestMove, state.lastSentFEN, { cand: state.lastCandidates?.[0], allCands: state.lastCandidates });
+            if (bgNow.triggered) {
+                const safeAlt = mvExec.findSafeUnguardedMove(state.lastSentFEN, state.currentBestMove, state.lastCandidates);
+                if (safeAlt?.move) {
+                    state.currentBestMove = safeAlt.move;
+                    state.hudMove = safeAlt.move;
+                    state.currentPV = safeAlt.pvObj?.pv ? safeAlt.pvObj.pv.split(" ") : (Array.isArray(safeAlt.pvObj?.continuationArr) && safeAlt.pvObj.continuationArr.length ? safeAlt.pvObj.continuationArr.slice() : [safeAlt.move]);
+                    if (state.localMultiPV && Object.keys(state.localMultiPV).length) {
+                        state.lastCandidates = buildCandidatesFromMultiPV(state.localMultiPV, state.lastSentFEN, safeAlt.move);
+                    }
+                } else {
+                    bestStillGuardedNoAlt = true;
+                }
             }
-            const legalCnt = typeof gameNow?.getLegalMoves === "function" ? gameNow.getLegalMoves().length : 20;
-            const targetLines = Math.min(legalCnt, Math.max(getMultiBestCount() + 6, 9));
-            const alreadyDeepPool = Boolean(state.searchTrace?.fen === state.lastSentFEN && (state.searchTrace?.expectedMultiPV || 0) >= targetLines);
-            if (isBlunderGuardActive(gameNow) && hasGuardedGrades() && !alreadyDeepPool && !state.isThinking && !isMaiaLocalActive() && !(settings.engineMode !== "local" && state.activeCloudApi !== "chessapi") && isUserTurn(gameNow) && MultiBest.getVisibleCandidates().length < Math.min(getMultiBestCount(), legalCnt)) {
-                analyze(getActiveDepth(), null, true);
-            }
+        }
+        if (settings.showMultiBest && !isSilentOn() && !isOverlayHidden("arrows") && state.lastCandidates?.length && state.lastSentFEN) {
+            MultiBest.update(state.lastCandidates, state.lastSentFEN);
+        }
+        const legalCnt = typeof gameNow?.getLegalMoves === "function" ? gameNow.getLegalMoves().length : 20;
+        const targetLines = Math.min(legalCnt, Math.max(getMultiBestCount() + 6, 9));
+        const alreadyDeepPool = Boolean(state.searchTrace?.fen === state.lastSentFEN && (state.searchTrace?.expectedMultiPV || 0) >= targetLines);
+        const needMoreLines = bestStillGuardedNoAlt || (settings.showMultiBest && MultiBest.getVisibleCandidates().length < Math.min(getMultiBestCount(), legalCnt));
+        if (guardNow && !alreadyDeepPool && !state.isThinking && !isMaiaLocalActive() && !(settings.engineMode !== "local" && state.activeCloudApi !== "chessapi") && isUserTurn(gameNow) && needMoreLines) {
+            analyze(getActiveDepth(), null, true);
         }
         if (state.currentBestMove && !isSilentOn() && !isOverlayHidden("arrows")) {
             Visuals.removeByType("bestmove");

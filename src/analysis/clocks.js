@@ -81,10 +81,16 @@ function readRawClocks(game, fen = state.lastSeenFEN) {
         }
     } catch (_) {}
 
-    const wElDirect = document.querySelector(".clock-white .clock-time-monospace, .clock-white, [data-cy='clock-white']");
-    const bElDirect = document.querySelector(".clock-black .clock-time-monospace, .clock-black, [data-cy='clock-black']");
-    const domW = wElDirect ? parseClockStrMs(wElDirect.textContent) : null;
-    const domB = bElDirect ? parseClockStrMs(bElDirect.textContent) : null;
+    const rawMainLayout = document.querySelector("#board-layout-main");
+    const mainLayoutEl = (rawMainLayout && (rawMainLayout.id === "board-layout-main" || rawMainLayout.classList?.contains?.("board-layout-main")) && typeof rawMainLayout.querySelector === "function")
+        ? rawMainLayout
+        : null;
+    const clockScope = mainLayoutEl || document;
+    const isPartnerClock = (el) => Boolean(el?.closest?.(".bughouse-chessboard-component, #bughouse-chessboard, #board-single-sibling"));
+    const wElDirect = clockScope.querySelector(".clock-white .clock-time-monospace, .clock-white, [data-cy='clock-white']");
+    const bElDirect = clockScope.querySelector(".clock-black .clock-time-monospace, .clock-black, [data-cy='clock-black']");
+    const domW = (wElDirect && !isPartnerClock(wElDirect)) ? parseClockStrMs(wElDirect.textContent) : null;
+    const domB = (bElDirect && !isPartnerClock(bElDirect)) ? parseClockStrMs(bElDirect.textContent) : null;
     // Guard against game.clocks reporting seconds instead of milliseconds (e.g., 600 vs 600000).
     if (domW !== null && (wMs === null || (wMs > 0 && wMs < 15000 && domW >= 15000))) wMs = domW;
     if (domB !== null && (bMs === null || (bMs > 0 && bMs < 15000 && domB >= 15000))) bMs = domB;
@@ -92,7 +98,7 @@ function readRawClocks(game, fen = state.lastSeenFEN) {
     if (wMs === null || bMs === null) {
         const nowC = performance.now();
         const cc = state._cachedCcClockEls;
-        if (cc && cc.topEl?.isConnected && cc.botEl?.isConnected && (nowC - cc.at) < 2000) {
+        if (cc && cc.topEl?.isConnected && cc.botEl?.isConnected && !isPartnerClock(cc.topEl) && !isPartnerClock(cc.botEl) && (nowC - cc.at) < 2000) {
             const topMs = parseClockStrMs(cc.topEl.textContent);
             const botMs = parseClockStrMs(cc.botEl.textContent);
             if (topMs !== null && botMs !== null) {
@@ -104,9 +110,10 @@ function readRawClocks(game, fen = state.lastSeenFEN) {
             }
         }
         if (wMs === null || bMs === null) {
-            const candidates = document.querySelectorAll('.clock-component .clock-time-monospace, [class*="clock-component"] [role="timer"], #board-layout-player-top [class*="clock"], #board-layout-player-bottom [class*="clock"], .clock-top, .clock-bottom, .clock-component, .cc-clock-component, .clock-time-monospace');
+            const candidates = clockScope.querySelectorAll('.clock-component .clock-time-monospace, [class*="clock-component"] [role="timer"], #board-layout-player-top [class*="clock"], #board-layout-player-bottom [class*="clock"], .clock-top, .clock-bottom, .clock-component, .cc-clock-component, .clock-time-monospace');
             const clocks = [];
             for (const el of candidates) {
+                if (isPartnerClock(el)) continue;
                 const cs = getComputedStyle(el);
                 if (cs.display === "none" || cs.visibility === "hidden") continue;
                 const r = el.getBoundingClientRect();

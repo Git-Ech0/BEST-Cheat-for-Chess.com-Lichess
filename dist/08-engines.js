@@ -4122,10 +4122,24 @@
             if (isBlunderGuardActive() && state.currentBestMove && state.lastSentFEN && state.lastSentFEN === state.lastSeenFEN) {
                 const pred = predictMoveGrade(state.currentBestMove, state.lastSentFEN);
                 if (pred?.meta && isGradeGuarded(pred.meta.code)) {
-                    Visuals.removeByType("bestmove");
-                    Visuals.removeByType("analysis");
-                    PV.clear();
-                    PromoVisual.draw();
+                    const mvExec = require("automation/move-executor.js");
+                    const safeAlt = mvExec.findSafeUnguardedMove(state.lastSentFEN, state.currentBestMove, state.lastCandidates);
+                    if (safeAlt?.move) {
+                        state._blunderGuardPausedFen = "";
+                        state.currentBestMove = safeAlt.move;
+                        state.hudMove = safeAlt.move;
+                        state.currentPV = safeAlt.pvObj?.pv ? safeAlt.pvObj.pv.split(" ") : (Array.isArray(safeAlt.pvObj?.continuationArr) && safeAlt.pvObj.continuationArr.length ? safeAlt.pvObj.continuationArr.slice() : [safeAlt.move]);
+                        if (!isSilentOn()) {
+                            Visuals.add(safeAlt.move, "bestmove");
+                            PV.update(state.currentPV);
+                            PromoVisual.draw();
+                        }
+                    } else {
+                        Visuals.removeByType("bestmove");
+                        Visuals.removeByType("analysis");
+                        PV.clear();
+                        PromoVisual.draw();
+                    }
                 }
             }
             if (typeof GameHistory !== "undefined") GameHistory.syncSnapshot(fen, state.gradeSnapshots[fen]);

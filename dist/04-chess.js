@@ -12,18 +12,33 @@
     // --- module: chess/board-fen.js ---
     __BC.define("chess/board-fen.js", function (module, exports, require) {
         const { state } = require("core/state.js");
-        const { unwrapBoardEl, getActiveGame } = require("core/config.js");
+        const { isCgSite, unwrapBoardEl, getActiveGame, detectActiveVariant } = require("core/config.js");
+        const readCcBughousePocket = (...args) => require("chess/cc-variants-adapter.js").readCcBughousePocket(...args);
 
         // --- BOARD FEN LOGIC ---
         function getRawBoardFEN() {
             const game = getActiveGame();
             if (!game) return null;
+            let fen = null;
             try {
-                if (typeof game.getFEN === "function") return game.getFEN();
-                if (typeof game.fen === "string") return game.fen;
-                if (game.getPosition) return game.getPosition();
+                if (typeof game.getFEN === "function") fen = game.getFEN();
+                else if (typeof game.fen === "string") fen = game.fen;
+                else if (game.getPosition) fen = game.getPosition();
             } catch (e) {}
-            return null;
+            if (fen && typeof fen === "string" && !game._isCcVarProxy && !isCgSite() && !fen.includes("[")) {
+                const v = detectActiveVariant(game);
+                if (v.key === "bughouse" || v.key === "crazyhouse") {
+                    const pocket = readCcBughousePocket(unwrapBoardEl(state.board) || state.board);
+                    if (pocket !== null) {
+                        const parts = fen.trim().split(/\s+/);
+                        if (parts[0]) {
+                            parts[0] = `${parts[0]}[${pocket}]`;
+                            fen = parts.join(" ");
+                        }
+                    }
+                }
+            }
+            return fen;
         }
 
         function sanitizeFEN(rawFEN) {
@@ -1030,6 +1045,7 @@
         const { getNormalizedPath, isVisibleDomEl, normalizeVariantKey } = require("core/config.js");
 
         const _CC_VAR_SEL = "[data-board-layers].TheBoard-layers, .TheBoard-layers";
+        const _CC_BUGHOUSE_PARTNER_SEL = ".bughouse-chessboard-component, #bughouse-chessboard, #board-single-sibling";
         const _ccVarCache = RT.ccVarCache || (RT.ccVarCache = {
             path: "",
             castling: null,
@@ -1048,6 +1064,87 @@
             _ccVarCache.lastBoardPart = "";
             _ccVarCache.lastTurn = "";
             _ccVarCache.fullmove = 1;
+        }
+
+        function isInsideBughousePartnerBoard(el) {
+            if (!el || typeof el.closest !== "function") return false;
+            return Boolean(el.closest(_CC_BUGHOUSE_PARTNER_SEL));
+        }
+
+        function getCcBughouseHandRoot(boardEl = null) {
+            if (typeof document === "undefined") return null;
+            const boardId = boardEl?.id || "";
+            const selectors = [
+                ...(boardId ? [`#board-layout-pieces wc-hand-pieces[board-id="${boardId}"]`, `wc-hand-pieces[board-id="${boardId}"]`] : []),
+                "#board-layout-main #board-layout-pieces wc-hand-pieces",
+                "#board-layout-pieces wc-hand-pieces",
+                "#board-layout-main wc-hand-pieces",
+                "wc-hand-pieces"
+            ];
+            for (const sel of selectors) {
+                const list = document.querySelectorAll?.(sel) || [];
+                for (const el of list) {
+                    if (el && !isInsideBughousePartnerBoard(el) && (String(el.tagName || "").toUpperCase() === "WC-HAND-PIECES" || el.querySelector?.("[data-hand-piece]"))) {
+                        return el;
+                    }
+                }
+                const single = document.querySelector?.(sel);
+                if (single && !isInsideBughousePartnerBoard(single) && (String(single.tagName || "").toUpperCase() === "WC-HAND-PIECES" || single.querySelector?.("[data-hand-piece]"))) {
+                    return single;
+                }
+            }
+            return null;
+        }
+
+        function readCcBughousePocket(boardEl = null) {
+            const handRoot = getCcBughouseHandRoot(boardEl);
+            if (!handRoot) return null;
+            const roots = [handRoot, handRoot.shadowRoot].filter(Boolean);
+            const bankWhite = { Q: 0, R: 0, B: 0, N: 0, P: 0 };
+            const bankBlack = { Q: 0, R: 0, B: 0, N: 0, P: 0 };
+            const seen = new Set();
+            for (const r of roots) {
+                const items = r.querySelectorAll?.("[data-hand-piece]") || [];
+                for (const el of items) {
+                    if (!el || seen.has(el) || isInsideBughousePartnerBoard(el)) continue;
+                    seen.add(el);
+                    if (el.hasAttribute?.("hidden") || el.classList?.contains?.("empty")) continue;
+                    if (el.style?.display === "none" || el.style?.visibility === "hidden") continue;
+                    const code = String(el.getAttribute?.("data-hand-piece") || "").toLowerCase();
+                    const m = code.match(/^([wb])([pnbrq])$/);
+                    if (!m) continue;
+                    const cntEl = el.querySelector?.(".hand-piece-count");
+                    let cnt = 1;
+                    if (cntEl) {
+                        const parsedCnt = parseInt(String(cntEl.textContent || "").trim(), 10);
+                        if (Number.isFinite(parsedCnt)) cnt = parsedCnt;
+                    }
+                    if (cnt <= 0) continue;
+                    const pCh = m[2].toUpperCase();
+                    if (m[1] === "w") bankWhite[pCh] += cnt;
+                    else bankBlack[pCh] += cnt;
+                }
+            }
+            let pocket = "";
+            for (const k of ["Q", "R", "B", "N", "P"]) pocket += k.repeat(bankWhite[k]);
+            for (const k of ["Q", "R", "B", "N", "P"]) pocket += k.toLowerCase().repeat(bankBlack[k]);
+            return pocket;
+        }
+
+        function findCcBughouseHandPieceEl(dropPiece, isBlack, boardEl = null) {
+            const pLow = String(dropPiece || "").toLowerCase();
+            if (!/^[pnbrq]$/.test(pLow)) return null;
+            const code = `${isBlack ? "b" : "w"}${pLow}`;
+            const handRoot = getCcBughouseHandRoot(boardEl);
+            if (!handRoot) return null;
+            const roots = [handRoot, handRoot.shadowRoot].filter(Boolean);
+            for (const r of roots) {
+                const el = r.querySelector?.(`[data-hand-piece="${code}"]`);
+                if (el && !el.hasAttribute?.("hidden") && !el.classList?.contains?.("empty") && el.style?.display !== "none" && el.style?.visibility !== "hidden") {
+                    return el;
+                }
+            }
+            return null;
         }
 
         function getCcVarBoardEl() {
@@ -1132,6 +1229,9 @@
         function detectCcVarDomVariant(boardEl = null) {
             const b = boardEl || getCcVarBoardEl();
             const path = getNormalizedPath();
+            if (/^\/play\/online\/doubles-bughouse(\/|$)/.test(path)) {
+                return normalizeVariantKey("bughouse");
+            }
             const vm = path.match(/^\/variants\/([^/]+)/);
             if (vm && vm[1]) {
                 const parsed = normalizeVariantKey(vm[1]);
@@ -1160,6 +1260,7 @@
                     if (/\bgiveaway\b/.test(low)) return normalizeVariantKey("giveaway");
                     if (/\bantichess\b/.test(low)) return normalizeVariantKey("antichess");
                     if (/\batomic\b/.test(low)) return normalizeVariantKey("atomic");
+                    if (/\bbughouse\b/.test(low)) return normalizeVariantKey("bughouse");
                     if (/\bcrazyhouse\b/.test(low)) return normalizeVariantKey("crazyhouse");
                     if (/\bhorde\b/.test(low)) return normalizeVariantKey("horde");
                     if (/\bking of the hill\b|\bkoth\b/.test(low)) return normalizeVariantKey("kingofthehill");
@@ -1521,8 +1622,13 @@
 
         Object.assign(exports, {
             _CC_VAR_SEL,
+            _CC_BUGHOUSE_PARTNER_SEL,
             _ccVarCache,
             resetCcVarCache,
+            isInsideBughousePartnerBoard,
+            getCcBughouseHandRoot,
+            readCcBughousePocket,
+            findCcBughouseHandPieceEl,
             getCcVarBoardEl,
             parseTranslatePx,
             getCcVarClockState,
@@ -1620,10 +1726,16 @@
                 }
             } catch (_) {}
 
-            const wElDirect = document.querySelector(".clock-white .clock-time-monospace, .clock-white, [data-cy='clock-white']");
-            const bElDirect = document.querySelector(".clock-black .clock-time-monospace, .clock-black, [data-cy='clock-black']");
-            const domW = wElDirect ? parseClockStrMs(wElDirect.textContent) : null;
-            const domB = bElDirect ? parseClockStrMs(bElDirect.textContent) : null;
+            const rawMainLayout = document.querySelector("#board-layout-main");
+            const mainLayoutEl = (rawMainLayout && (rawMainLayout.id === "board-layout-main" || rawMainLayout.classList?.contains?.("board-layout-main")) && typeof rawMainLayout.querySelector === "function")
+                ? rawMainLayout
+                : null;
+            const clockScope = mainLayoutEl || document;
+            const isPartnerClock = (el) => Boolean(el?.closest?.(".bughouse-chessboard-component, #bughouse-chessboard, #board-single-sibling"));
+            const wElDirect = clockScope.querySelector(".clock-white .clock-time-monospace, .clock-white, [data-cy='clock-white']");
+            const bElDirect = clockScope.querySelector(".clock-black .clock-time-monospace, .clock-black, [data-cy='clock-black']");
+            const domW = (wElDirect && !isPartnerClock(wElDirect)) ? parseClockStrMs(wElDirect.textContent) : null;
+            const domB = (bElDirect && !isPartnerClock(bElDirect)) ? parseClockStrMs(bElDirect.textContent) : null;
             // Guard against game.clocks reporting seconds instead of milliseconds (e.g., 600 vs 600000).
             if (domW !== null && (wMs === null || (wMs > 0 && wMs < 15000 && domW >= 15000))) wMs = domW;
             if (domB !== null && (bMs === null || (bMs > 0 && bMs < 15000 && domB >= 15000))) bMs = domB;
@@ -1631,7 +1743,7 @@
             if (wMs === null || bMs === null) {
                 const nowC = performance.now();
                 const cc = state._cachedCcClockEls;
-                if (cc && cc.topEl?.isConnected && cc.botEl?.isConnected && (nowC - cc.at) < 2000) {
+                if (cc && cc.topEl?.isConnected && cc.botEl?.isConnected && !isPartnerClock(cc.topEl) && !isPartnerClock(cc.botEl) && (nowC - cc.at) < 2000) {
                     const topMs = parseClockStrMs(cc.topEl.textContent);
                     const botMs = parseClockStrMs(cc.botEl.textContent);
                     if (topMs !== null && botMs !== null) {
@@ -1643,9 +1755,10 @@
                     }
                 }
                 if (wMs === null || bMs === null) {
-                    const candidates = document.querySelectorAll('.clock-component .clock-time-monospace, [class*="clock-component"] [role="timer"], #board-layout-player-top [class*="clock"], #board-layout-player-bottom [class*="clock"], .clock-top, .clock-bottom, .clock-component, .cc-clock-component, .clock-time-monospace');
+                    const candidates = clockScope.querySelectorAll('.clock-component .clock-time-monospace, [class*="clock-component"] [role="timer"], #board-layout-player-top [class*="clock"], #board-layout-player-bottom [class*="clock"], .clock-top, .clock-bottom, .clock-component, .cc-clock-component, .clock-time-monospace');
                     const clocks = [];
                     for (const el of candidates) {
+                        if (isPartnerClock(el)) continue;
                         const cs = getComputedStyle(el);
                         if (cs.display === "none" || cs.visibility === "hidden") continue;
                         const r = el.getBoundingClientRect();

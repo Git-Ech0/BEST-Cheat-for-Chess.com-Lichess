@@ -3692,9 +3692,9 @@ test("Force Opening avoids off-line losing blunders, Player Book exact moves win
     state.lastSentFEN = qHangFen;
     assert.equal(checkBlunderGuard("f3f7", qHangFen).triggered, true, "Blunder Guard SEE check must catch hanging Queen on f7");
 
-    // triggerBlunderGuardPause cleanly disables Auto-Move
+    // triggerBlunderGuardPause blocks the guarded move while keeping Auto-Move active
     triggerBlunderGuardPause("f3f7", "Hangs material");
-    assert.equal(settings.autoMove, false);
+    assert.equal(settings.autoMove, true);
 
     // Auto-Move Keybind matches on standard game, ignored on puzzle & variant pages
     settings.autoMoveKeybind = "Shift+A";
@@ -3950,15 +3950,15 @@ test("Blunder Guard catches weakened-engine/Maia-3/hover-drop blunders, activate
     };
     mainLoop();
     assert.equal(moveCommitted, 0, "Hovering a blundering move must not bypass Blunder Guard");
-    assert.equal(settings.autoMove, false, "Blunder Guard must pause Auto-Move");
+    assert.equal(settings.autoMove, true, "Blunder Guard must keep Auto-Move active while filtering");
     assert.equal(state._hoverState, null, "Blunder Guard must cancel active hover");
-    assert.match(state.lastLiveResult, /Blunder Guard: Auto-Move Paused/);
+    assert.match(state.lastLiveResult, /Blunder Guard: Move Filtered \(Auto-Move Active\)/);
     assert.equal(state.lastSanitizedBoardFEN, currentFen, "tick-loop must NOT clear lastSanitizedBoardFEN after Blunder Guard pauses");
 
     // Subsequent 25ms tick-loop runs must NOT re-trigger analyze() and overwrite the Blunder Guard alert
     state.isThinking = false;
     mainLoop();
-    assert.match(state.lastLiveResult, /Blunder Guard: Auto-Move Paused/);
+    assert.match(state.lastLiveResult, /Blunder Guard: Move Filtered \(Auto-Move Active\)/);
 
     // Direct triggerBlunderGuardPause keeps _blunderGuardPausedFen pinned until board changes
     triggerBlunderGuardPause("f3f7", "Hangs material");
@@ -4135,4 +4135,280 @@ test("Blunder Guard lives under Move Grading, configures across active grade typ
   state._loadedModelId = "sf19_lite";
   analyzeLocal(fen, 18);
   assert.ok(state.searchTrace.expectedMultiPV >= 6, `Expected >=6 MultiPV lines for Blunder Guard pruning, got ${state.searchTrace.expectedMultiPV}`);
+});
+
+test("Chess.com bughouse (/play/online/doubles-bughouse) activates variant mode, reads wc-hand-pieces pocket, scopes clocks, executes drops, and maps MV-SF10 cleanly", () => {
+  const mkHandPiece = (code, countText = null) => {
+    const attrs = { "data-hand-piece": code };
+    const cntEl = countText !== null ? { textContent: String(countText) } : null;
+    return {
+      tagName: "DIV",
+      style: {},
+      classList: { contains: () => false },
+      hasAttribute: (k) => Object.prototype.hasOwnProperty.call(attrs, k),
+      getAttribute: (k) => attrs[k] ?? null,
+      closest: () => null,
+      querySelector: (s) => (s === ".hand-piece-count" ? cntEl : null),
+      getBoundingClientRect: () => ({ left: 40, top: 200, width: 40, height: 40 }),
+      dispatchEvent() { return true; }
+    };
+  };
+
+  // 1) URL detection + locale prefix + override of board.game.getVariant() returning "chess"/"standard"
+  for (const bPath of ["/play/online/doubles-bughouse", "/es/play/online/doubles-bughouse", "/play/online/doubles-bughouse/"]) {
+    const sb = createTestSandbox({ hostname: "www.chess.com", pathname: bPath });
+    const cfg = sb.reg.require("core/config.js");
+    assert.equal(cfg.isSupportedScriptPage(), true, `${bPath} must be supported`);
+    assert.equal(cfg.isCcBughousePage(), true, `${bPath} must match isCcBughousePage()`);
+    assert.equal(cfg.isCcVariantsPage(), true, `${bPath} must match isCcVariantsPage()`);
+    assert.equal(cfg.isFairyVariantContext(), true, `${bPath} must match isFairyVariantContext()`);
+    assert.equal(cfg.detectActiveVariant({ getVariant: () => "chess" }).key, "bughouse");
+    assert.equal(cfg.getVariantDisplayInfo().text, "Bughouse");
+    assert.equal(cfg.getVariantDisplayInfo().state, "ok");
+
+    const html = sb.reg.require("ui/templates/panel-html.js").buildPanelHtml({
+      STOCKFISH_ICON: "<svg></svg>",
+      initLayout: "double",
+      savedW: "560px",
+      savedH: "auto",
+      initSize: { w: "560px", h: "auto", minW: 500 },
+      reportGeom: { x: "auto", y: 64, w: "276px", h: "auto", minW: 240, minH: 180, right: 340 },
+      isMini: false
+    });
+    assert.ok(html.includes('data-mode="variant"'), `${bPath} must render data-mode="variant"`);
+    assert.ok(html.includes('id="varActiveBadge"') && html.includes(">Bughouse</span>"));
+    const mSel = html.match(/<select id="localModelSel"[^>]*>([\s\S]*?)<\/select>/);
+    const modelOpts = mSel ? Array.from(mSel[1].matchAll(/value="([^"]+)"/g)).map((x) => x[1]) : [];
+    assert.deepEqual(modelOpts, ["fairy_st"]);
+  }
+
+  // 2) Full bughouse DOM (main board + partner sibling board): pocket reading, clock isolation, drop execution, variant fallback
+  {
+    const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/game/live/555123" });
+    sb.ctx.MouseEvent = class MockME { constructor(type, init = {}) { this.type = type; Object.assign(this, init); } };
+    sb.ctx.PointerEvent = class MockPE { constructor(type, init = {}) { this.type = type; Object.assign(this, init); } };
+
+    const partnerDispatched = [];
+    const mainWr = mkHandPiece("wr", 2);
+    const mainDispatched = [];
+    mainWr.dispatchEvent = (ev) => { mainDispatched.push(ev.type); return true; };
+    const mainHandItems = [
+      mkHandPiece("wp", 3),
+      mkHandPiece("wn"),
+      mainWr,
+      mkHandPiece("bp", 2),
+      mkHandPiece("bn"),
+      mkHandPiece("br")
+    ];
+    const mainHandEl = {
+      tagName: "WC-HAND-PIECES",
+      getAttribute: (k) => (k === "board-id" ? "board-single" : null),
+      closest: () => null,
+      querySelector: (s) => (s === '[data-hand-piece="wr"]' ? mainWr : null),
+      querySelectorAll: (s) => (s === "[data-hand-piece]" ? mainHandItems : [])
+    };
+    const partnerHandItem = {
+      ...mkHandPiece("wq", 5),
+      closest: (s) => (String(s).includes("bughouse-chessboard") ? {} : null),
+      dispatchEvent: (ev) => { partnerDispatched.push(ev.type); return true; }
+    };
+    const partnerHandEl = {
+      tagName: "DIV",
+      closest: (s) => (String(s).includes("bughouse-chessboard") ? {} : null),
+      querySelector: () => partnerHandItem,
+      querySelectorAll: () => [partnerHandItem]
+    };
+
+    const mainClkW = { textContent: "1:28", closest: () => null };
+    const mainClkB = { textContent: "0:16.4", closest: () => null };
+    const partnerClkW = { textContent: "1:01", closest: (s) => (String(s).includes("bughouse-chessboard") ? {} : null) };
+    const partnerClkB = { textContent: "0:43", closest: (s) => (String(s).includes("bughouse-chessboard") ? {} : null) };
+
+    const mainLayout = {
+      id: "board-layout-main",
+      classList: { contains: (c) => c === "board-layout-main" },
+      querySelector: (s) => {
+        if (String(s).includes("clock-white")) return mainClkW;
+        if (String(s).includes("clock-black")) return mainClkB;
+        if (String(s).includes("wc-hand-pieces")) return mainHandEl;
+        return null;
+      },
+      querySelectorAll: (s) => (String(s).includes("wc-hand-pieces") ? [mainHandEl] : [])
+    };
+    const boardEl = sb.makeEl("WC-CHESS-BOARD");
+    boardEl.id = "board-single";
+    boardEl.getBoundingClientRect = () => ({ left: 200, top: 100, right: 760, bottom: 660, width: 560, height: 560 });
+    const boardDispatched = [];
+    boardEl.dispatchEvent = (ev) => { boardDispatched.push(ev.type); return true; };
+    let baseFen = "4kbnr/R1p1pppp/2Bb4/8/3P4/2p1P3/1PQ2PPP/1NB1KBNR w Kk - 0 12";
+    boardEl.game = {
+      getVariant: () => "standard",
+      getFEN: () => baseFen,
+      getTurn: () => 1,
+      getPlayingAs: () => 1,
+      isPlaying: () => true,
+      isViewingLive: () => true,
+      isGameOver: () => false,
+      getLegalMoves: () => []
+    };
+
+    const origQS = sb.document.querySelector;
+    const origQSA = sb.document.querySelectorAll;
+    sb.document.querySelector = (sel) => {
+      const s = String(sel);
+      if (s === "#board-layout-main") return mainLayout;
+      if (s.includes("wc-hand-pieces")) return mainHandEl;
+      if (s.includes("chess-board")) return boardEl;
+      if (s.includes("clock-white")) return partnerClkW;
+      if (s.includes("clock-black")) return partnerClkB;
+      return origQS(sel);
+    };
+    sb.document.querySelectorAll = (sel) => {
+      const s = String(sel);
+      if (s.includes("wc-hand-pieces")) return [partnerHandEl, mainHandEl];
+      return origQSA(sel);
+    };
+    sb.document.elementFromPoint = () => boardEl;
+
+    const { state } = sb.reg.require("core/state.js");
+    const cfg = sb.reg.require("core/config.js");
+    const ccVar = sb.reg.require("chess/cc-variants-adapter.js");
+    const { getRawBoardFEN } = sb.reg.require("chess/board-fen.js");
+    const { readRawClocks } = sb.reg.require("analysis/clocks.js");
+    const { playMove } = sb.reg.require("automation/move-executor.js");
+    const hg = sb.reg.require("analysis/human-gradient.js");
+
+    state.board = boardEl;
+    state.playingAs = 1;
+
+    // DOM detection triggers variant mode even on /game/live/*
+    assert.equal(cfg.isCcBughousePage(), true);
+    assert.equal(cfg.isCcVariantsPage(), true);
+    assert.equal(cfg.detectActiveVariant(boardEl.game).key, "bughouse");
+
+    // Pocket excludes partner board and preserves FEN piece order Q,R,B,N,P,q,r,b,n,p
+    assert.equal(ccVar.readCcBughousePocket(boardEl), "RRNPPPrnpp");
+    assert.equal(getRawBoardFEN(), "4kbnr/R1p1pppp/2Bb4/8/3P4/2p1P3/1PQ2PPP/1NB1KBNR[RRNPPPrnpp] w Kk - 0 12");
+
+    // Does not double-append pocket if FEN already includes brackets
+    baseFen = "4kbnr/R1p1pppp/2Bb4/8/3P4/2p1P3/1PQ2PPP/1NB1KBNR[Q] w Kk - 0 12";
+    assert.equal(getRawBoardFEN(), baseFen);
+    baseFen = "4kbnr/R1p1pppp/2Bb4/8/3P4/2p1P3/1PQ2PPP/1NB1KBNR w Kk - 0 12";
+
+    // Clocks read main board (1:28 / 0:16.4), NEVER partner board (1:01 / 0:43)
+    const clks = readRawClocks(boardEl.game, getRawBoardFEN());
+    assert.equal(clks.wMs, 88000);
+    assert.equal(clks.bMs, 16400);
+
+    // resolveUciVariantName uses crazyhouse on MV-SF10 and native bughouse on Fairy-Stockfish
+    const mvSf10Vars = new Set(["chess", "giveaway", "atomic", "crazyhouse", "horde", "kingofthehill", "racingkings", "3check"]);
+    assert.deepEqual({ ...cfg.resolveUciVariantName(cfg.normalizeVariantKey("bughouse"), mvSf10Vars) }, { uciVariant: "crazyhouse", supported: true });
+    const fairyVars = new Set(["chess", "crazyhouse", "bughouse"]);
+    assert.deepEqual({ ...cfg.resolveUciVariantName(cfg.normalizeVariantKey("bughouse"), fairyVars) }, { uciVariant: "bughouse", supported: true });
+
+    // Drop execution clicks main board <wc-hand-pieces> [data-hand-piece="wr"], never partner board
+    playMove("R@e5");
+    assert.ok(mainDispatched.includes("pointerdown") && mainDispatched.includes("click"));
+    assert.equal(partnerDispatched.length, 0);
+
+    // Material phase & human timing recognize bughouse pockets
+    const bPhase = hg.computeVariantMaterialPhase("4kbnr/R1p1pppp/2Bb4/8/3P4/2p1P3/1PQ2PPP/1NB1KBNR[RRNPPPrnpp] w Kk - 0 12", "bughouse");
+    assert.ok(bPhase < 0.2);
+    const bTiming = hg.computeVariantHumanTiming("R@e5", { type: "cp", rawVal: 120 }, { fen: "4kbnr/R1p1pppp/2Bb4/8/3P4/2p1P3/1PQ2PPP/1NB1KBNR[RRNPPPrnpp] w Kk - 0 12", side: "w", ply: 22 }, clks, { key: "bughouse" }, { randFn: () => 0.5 });
+    assert.ok(bTiming.targetTotalMs > 100 && bTiming.tag.startsWith("DROP"));
+  }
+});
+
+test("Blunder Guard filters guarded moves to safe alternatives without turning off Auto-Move even when Multi-Best is off", () => {
+  const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/game/live/889900" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { analyzeLocal, handleLocalMessage } = sb.reg.require("analysis/local-analyze.js");
+  const { prepareCloudHumanContext } = sb.reg.require("analysis/cloud-apis.js");
+  const { playMove, findSafeUnguardedMove } = sb.reg.require("automation/move-executor.js");
+
+  const fen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3";
+  settings.moveGrading = true;
+  settings.blunderGuard = true;
+  settings.blunderGuardGrades = { blunder: true, mistake: true };
+  settings.showMultiBest = false;
+  settings.autoMove = true;
+  settings.simulateMouse = false;
+  settings.humanMode = false;
+  settings.autoSkill = false;
+  settings.engineMode = "local";
+  settings.localModelId = "sf19_lite";
+  state._loadedModelId = "sf19_lite";
+  state.engineStatus = "ready";
+  state.localEngine = { postMessage: () => {} };
+
+  // 1) Requests backup MultiPV lines even when showMultiBest is OFF
+  analyzeLocal(fen, 16);
+  assert.ok(state.searchTrace.expectedMultiPV >= 6, `Local Blunder Guard must fetch backup MultiPV without showMultiBest, got ${state.searchTrace.expectedMultiPV}`);
+  const cloudCtx = prepareCloudHumanContext(fen, 16, 16);
+  assert.ok(cloudCtx.wantMultiPV >= 6, `Cloud Blunder Guard must fetch backup MultiPV without showMultiBest, got ${cloudCtx.wantMultiPV}`);
+
+  // 2) Filters guarded bestmove in handleLocalMessage before processBestMove & keeps Auto-Move ON
+  const boardEl = sb.makeEl("WC-CHESS-BOARD");
+  boardEl.getElementsByClassName = () => [];
+  const played = [];
+  boardEl.game = {
+    getFEN: () => fen,
+    getTurn: () => 1,
+    getPlayingAs: () => 1,
+    isPlaying: () => true,
+    isViewingLive: () => true,
+    isGameOver: () => false,
+    getLegalMoves: () => [{ from: "f3", to: "e5" }, { from: "f1", to: "b5" }],
+    move: (m) => { played.push(`${m.from}${m.to}`); return true; }
+  };
+  state.board = boardEl;
+  sb.document.querySelector = (sel) => (String(sel).includes("chess-board") ? boardEl : null);
+  state.lastSeenFEN = fen;
+  state.lastSentFEN = fen;
+  state.lastSanitizedBoardFEN = fen;
+  state.isLocalSearching = true;
+  state.searchTrace = { fen, gen: state._pzSearchGen, phase: "deep", isStandardVariant: true };
+  state.localMultiPV = {
+    1: { move: "f1b5", type: "cp", whiteVal: 40, cpMover: 40, pv: "f1b5 a7a6", depth: 16 },
+    2: { move: "f3e5", type: "cp", whiteVal: -260, cpMover: -260, pv: "f3e5 d8e7", depth: 16 }
+  };
+
+  // Simulate engine returning guarded move f3e5 directly (autoMove immediately plays f1b5 and clears currentBestMove)
+  handleLocalMessage({ currentTarget: state.localEngine, data: "bestmove f3e5" });
+  assert.equal(state.hudMove, "f1b5", "Blunder Guard must promote safe alternative f1b5");
+  assert.equal(state.currentBestMove, null, "Auto-Move clears currentBestMove once safe alternative plays");
+  assert.equal(settings.autoMove, true, "Blunder Guard must keep Auto-Move enabled");
+  assert.deepEqual(Array.from(played), ["f1b5"]);
+
+  // 3) Direct playMove(guardedMove, false) filters cleanly to safe alternative and keeps Auto-Move ON
+  played.length = 0;
+  state.currentBestMove = "f3e5";
+  state.lastSentFEN = fen;
+  assert.equal(findSafeUnguardedMove(fen, "f3e5")?.move, "f1b5");
+  playMove("f3e5", false);
+  assert.equal(settings.autoMove, true);
+  assert.deepEqual(Array.from(played), ["f1b5"]);
+
+  // 4) recordGradeSnapshot swaps guarded currentBestMove to safe alternative instead of leaving arrows blank
+  const { recordGradeSnapshot } = sb.reg.require("engines/grader.js");
+  state.currentBestMove = "f3e5";
+  state.hudMove = "f3e5";
+  state.lastSentFEN = fen;
+  state.lastSeenFEN = fen;
+  state.localMultiPV = {
+    1: { move: "f1b5", type: "cp", whiteVal: 40, cpMover: 40, pv: "f1b5 a7a6", depth: 16 },
+    2: { move: "f3e5", type: "cp", whiteVal: -260, cpMover: -260, pv: "f3e5 d8e7", depth: 16 }
+  };
+  recordGradeSnapshot(fen, { bestMove: "f1b5", evalWhite: "0.40", mate: null, gap12Win: 25.0, depth: 15 });
+  assert.equal(state.currentBestMove, "f1b5");
+  assert.equal(state.hudMove, "f1b5");
+
+  // 5) refreshBlunderGuardVisuals promotes safe alternative when Blunder Guard settings change
+  const { createUI } = sb.reg.require("ui/create-ui.js");
+  createUI();
+  state.currentBestMove = "f3e5";
+  state.hudMove = "f3e5";
+  state._refreshBlunderGuardVisuals();
+  assert.equal(state.currentBestMove, "f1b5");
+  assert.equal(state.hudMove, "f1b5");
 });

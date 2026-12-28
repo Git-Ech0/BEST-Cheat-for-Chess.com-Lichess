@@ -132,7 +132,8 @@ function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
 
     const pNameNow = preset.name || settings.humanPreset || "master";
     const maxPVForPreset = (pNameNow === "hikaru" || pNameNow === "gm" || pNameNow === "stealth") ? 3 : 5;
-    const isFastBookOrForced = (!settings.showMultiBest && fPly <= 2) || legalLen <= 1;
+    const bgNeedMultiCloud = Boolean(!isPz && isBlunderGuardActive(game) && hasGuardedGrades());
+    const isFastBookOrForced = (!settings.showMultiBest && !bgNeedMultiCloud && fPly <= 2) || legalLen <= 1;
 
     if ((isFastSpam || (clocks && myMs <= 22000 && incMs < 2000)) && actualDepth > 8) {
         actualDepth = Math.min(actualDepth, isFlagOpp ? 4 : (isScramble ? scrCapD : 8));
@@ -142,7 +143,7 @@ function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
         actualDepth = Math.max(4, actualDepth - srCloud.depthDrop);
     }
     const mbWant = (!isPz && !isSilentOn() && settings.showMultiBest) ? getMultiBestCount() : 1;
-    const bgMultiWant = (!isPz && !isSilentOn() && settings.showMultiBest && isBlunderGuardActive(game) && hasGuardedGrades())
+    const bgMultiWant = bgNeedMultiCloud
         ? Math.min(8, Math.max(mbWant + 4, 6))
         : 1;
     const effMbWant = Math.max(mbWant, bgMultiWant);
@@ -353,7 +354,30 @@ function finalizeCloudHumanMove(fallbackObj, sentFEN, depth, duration) {
         }
     }
     state.lastCandidates = buildCandidatesFromMultiPV(mpv, sentFEN, chosenMove);
-
+    if (!isPuzzlePage() && isBlunderGuardActive() && hasGuardedGrades() && sentFEN && chosenMove) {
+        const mvExec = require("../automation/move-executor.js");
+        const bgChk = mvExec.checkBlunderGuard(chosenMove, sentFEN, { cand: state.lastCandidates[0], allCands: state.lastCandidates });
+        if (bgChk.triggered) {
+            const safeAlt = mvExec.findSafeUnguardedMove(sentFEN, chosenMove, state.lastCandidates);
+            if (safeAlt?.move) {
+                chosenMove = safeAlt.move;
+                if (safeAlt.pvObj) {
+                    chosenMate = safeAlt.pvObj.type === "mate" ? safeAlt.pvObj.whiteVal : null;
+                    chosenEval = safeAlt.pvObj.type === "mate" ? null : (typeof safeAlt.pvObj.whiteVal === "number" ? (safeAlt.pvObj.whiteVal / 100).toFixed(2) : chosenEval);
+                    chosenWin = safeAlt.pvObj.winChance ?? chosenWin;
+                    if (safeAlt.pvObj.continuationArr?.length) chosenPV = safeAlt.pvObj.continuationArr;
+                    else if (safeAlt.pvObj.pv) chosenPV = safeAlt.pvObj.pv.split(" ");
+                    else chosenPV = [chosenMove];
+                    chosenDepth = safeAlt.pvObj.depth || chosenDepth;
+                } else {
+                    chosenPV = [chosenMove];
+                }
+                state.lastOurTo = chosenMove.slice(2, 4);
+                if (state._lastPlayedAnalyzedFen === sentFEN) state._lastPlayedAnalyzedMove = chosenMove;
+                state.lastCandidates = buildCandidatesFromMultiPV(mpv, sentFEN, chosenMove);
+            }
+        }
+    }
 
     processBestMove(chosenMove, chosenEval, chosenMate, chosenPV, chosenWin, duration, chosenDepth, true);
     updateUI();
@@ -989,8 +1013,28 @@ function handleCloudResponse(response, sentFEN, depth, isRetry, wantMultiPV = 1,
                 state._activeAutoSkillElo = smoothAutoSkillElo(computeAutoSkillElo(evForYou), "sf");
             }
             state.lastCandidates = buildCandidatesFromMultiPV(state.localMultiPV, sentFEN);
+            let fastMove = result.move || result.bestmove;
+            let fastEval = result.eval;
+            let fastMate = result.mate;
+            let fastPV = result.continuationArr;
+            if (!isPuzzlePage() && isBlunderGuardActive() && hasGuardedGrades() && sentFEN && fastMove) {
+                const mvExec = require("../automation/move-executor.js");
+                const bgFast = mvExec.checkBlunderGuard(fastMove, sentFEN, { cand: state.lastCandidates[0], allCands: state.lastCandidates });
+                if (bgFast.triggered) {
+                    const safeAlt = mvExec.findSafeUnguardedMove(sentFEN, fastMove, state.lastCandidates);
+                    if (safeAlt?.move) {
+                        fastMove = safeAlt.move;
+                        fastPV = safeAlt.pvObj?.continuationArr?.length ? safeAlt.pvObj.continuationArr : (safeAlt.pvObj?.pv ? safeAlt.pvObj.pv.split(" ") : [fastMove]);
+                        if (safeAlt.pvObj) {
+                            fastMate = safeAlt.pvObj.type === "mate" ? safeAlt.pvObj.whiteVal : null;
+                            fastEval = safeAlt.pvObj.type === "mate" ? null : (typeof safeAlt.pvObj.whiteVal === "number" ? (safeAlt.pvObj.whiteVal / 100).toFixed(2) : fastEval);
+                        }
+                        state.lastCandidates = buildCandidatesFromMultiPV(state.localMultiPV, sentFEN, fastMove);
+                    }
+                }
+            }
             const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
-            processBestMove(result.move || result.bestmove, result.eval, result.mate, result.continuationArr, result.winChance, duration, depth, true);
+            processBestMove(fastMove, fastEval, fastMate, fastPV, result.winChance, duration, depth, true);
             updateUI();
             return;
         }

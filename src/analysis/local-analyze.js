@@ -570,9 +570,10 @@ function analyzeLocal(fen, depth) {
 
     const pNameNow = preset.name || settings.humanPreset || "master";
     const maxPVForPreset = (pNameNow === "hikaru" || pNameNow === "gm" || pNameNow === "stealth") ? 3 : ((pNameNow === "beginner" || pNameNow === "novice" || pNameNow === "casual" || pNameNow === "intermediate" || pNameNow === "club") ? 7 : 5);
-    const isFastBookOrForced = (!settings.showMultiBest && fPly <= 2) || legalLen <= 1;
+    const bgNeedMulti = Boolean(!isPz && !isVarMode && isBlunderGuardActive(game) && hasGuardedGrades());
+    const isFastBookOrForced = (!settings.showMultiBest && !bgNeedMulti && fPly <= 2) || legalLen <= 1;
     const mbWant = (!isPz && !isVarMode && !isSilentOn() && settings.showMultiBest) ? getMultiBestCount() : 1;
-    const bgMultiWant = (!isPz && !isVarMode && !isSilentOn() && settings.showMultiBest && isBlunderGuardActive(game) && hasGuardedGrades())
+    const bgMultiWant = bgNeedMulti
         ? Math.min(12, Math.max(mbWant + 6, 9))
         : 1;
     const effMbWant = Math.max(mbWant, bgMultiWant);
@@ -1154,20 +1155,39 @@ function handleLocalMessage(e) {
                 evalPending: true
             }));
 
-            const probPct = picked?.probability ? Math.round(picked.probability * 100) : null;
-            const candSummary = cands.slice(0, 4).map(c => `${c.uci} (${Math.round((c.probability || 0) * 100)}%)`).join(" · ") || chosenMove;
+            let finalMaiaMove = chosenMove;
+            if (!isPuzzlePage() && isBlunderGuardActive(getActiveGame()) && hasGuardedGrades()) {
+                const mvExec = require("../automation/move-executor.js");
+                const bgMaia = mvExec.checkBlunderGuard(finalMaiaMove, sentFenLocal, { cand: state.lastCandidates[0], allCands: state.lastCandidates });
+                if (bgMaia.triggered) {
+                    const safeAlt = mvExec.findSafeUnguardedMove(sentFenLocal, finalMaiaMove, state.lastCandidates);
+                    if (safeAlt?.move) {
+                        finalMaiaMove = safeAlt.move;
+                        if (isHumanModeActive()) state.lastOurTo = finalMaiaMove.slice(2, 4);
+                        const movedIdx = state.lastCandidates.findIndex(c => c.move === finalMaiaMove);
+                        if (movedIdx > 0) {
+                            const [hit] = state.lastCandidates.splice(movedIdx, 1);
+                            state.lastCandidates.unshift(hit);
+                            state.lastCandidates.forEach((c, idx) => { c.rank = idx; });
+                        }
+                    }
+                }
+            }
+            const finalCand = (finalMaiaMove !== chosenMove) ? (cands.find(c => c.uci === finalMaiaMove) || picked) : picked;
+            const probPct = finalCand?.probability ? Math.round(finalCand.probability * 100) : null;
+            const candSummary = cands.slice(0, 4).map(c => `${c.uci} (${Math.round((c.probability || 0) * 100)}%)`).join(" · ") || finalMaiaMove;
             const usedMaiaElo = state._lastMaiaElo || settings.localMaiaElo;
             const maiaTempNum = Number(settings.localMaiaTemp) || 0;
             const maiaMeta = `Elo ${usedMaiaElo}${probPct !== null ? ` · ${probPct}%` : ""}${maiaTempNum > 0.05 ? ` · T${maiaTempNum.toFixed(1)}` : ""}`;
-            processBestMove(chosenMove, evalWhitePawns, null, [chosenMove], winMover * 100, duration, null, true);
-            state.lastMoveResult = formatMoveResult(getActiveModelTitle(), maiaMeta, chosenMove);
+            processBestMove(finalMaiaMove, evalWhitePawns, null, [finalMaiaMove], winMover * 100, duration, null, true);
+            state.lastMoveResult = formatMoveResult(getActiveModelTitle(), maiaMeta, finalMaiaMove);
             const statusData = getEvalStatusData(parseFloat(evalWhitePawns), false);
             const scoreTxt = (parseFloat(evalWhitePawns) > 0 ? "+" : "") + evalWhitePawns;
             if (!(settings.moveGrading && state.graderReady)) {
                 state.hudEvalTxt = scoreTxt;
                 state.hudStatus = statusData;
             }
-            state.hudMove = chosenMove;
+            state.hudMove = finalMaiaMove;
             state.lastLiveResult = formatLiveResult(scoreTxt, statusData, `(${duration}s)`, candSummary);
                 updateUI();
                 if (!isPuzzlePage() && !isFairyVariantContext() && (settings.moveGrading || settings.autoSkill)) pumpGraderQueue();
@@ -1859,7 +1879,26 @@ function handleLocalMessage(e) {
                 }
             }
             state.lastCandidates = buildCandidatesFromMultiPV(state.localMultiPV, state.lastSentFEN, chosenMove);
-
+            if (!isPuzzlePage() && !isVarMsg && isBlunderGuardActive(getActiveGame()) && hasGuardedGrades() && state.lastSentFEN) {
+                const mvExec = require("../automation/move-executor.js");
+                const bgChk = mvExec.checkBlunderGuard(chosenMove, state.lastSentFEN, { cand: state.lastCandidates[0], allCands: state.lastCandidates });
+                if (bgChk.triggered) {
+                    const safeAlt = mvExec.findSafeUnguardedMove(state.lastSentFEN, chosenMove, state.lastCandidates);
+                    if (safeAlt?.move) {
+                        chosenMove = safeAlt.move;
+                        if (safeAlt.pvObj) {
+                            chosenMate = safeAlt.pvObj.type === "mate" ? safeAlt.pvObj.whiteVal : null;
+                            chosenEval = safeAlt.pvObj.type === "mate" ? null : (typeof safeAlt.pvObj.whiteVal === "number" ? (safeAlt.pvObj.whiteVal / 100).toFixed(2) : (safeAlt.pvObj.evalWhite != null ? String(safeAlt.pvObj.evalWhite) : chosenEval));
+                            chosenPV = safeAlt.pvObj.pv ? safeAlt.pvObj.pv.split(" ") : [chosenMove];
+                        } else {
+                            chosenPV = [chosenMove];
+                        }
+                        state.lastOurTo = chosenMove.slice(2, 4);
+                        if (state._lastPlayedAnalyzedFen === state.lastSentFEN) state._lastPlayedAnalyzedMove = chosenMove;
+                        state.lastCandidates = buildCandidatesFromMultiPV(state.localMultiPV, state.lastSentFEN, chosenMove);
+                    }
+                }
+            }
 
             const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
             processBestMove(chosenMove, chosenEval, chosenMate, chosenPV, null, duration, state.localDepth, true);

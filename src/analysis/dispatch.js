@@ -658,7 +658,9 @@ function processBestMove(bestMove, evalScore, mate, continuationArr, winChance, 
     }
     if (isFinal && !isPuzzlePage() && typeof SoundMods !== "undefined") SoundMods.play("ready");
     if (isFinal && bestMove && settings.moveAudio && typeof MoveAudio !== "undefined") {
-        MoveAudio.speakBest(bestMove, state.lastSentFEN);
+        if (!(!isPz && !isVarCtx && isBlunderGuardActive() && checkBlunderGuard(bestMove, state.lastSentFEN).triggered)) {
+            MoveAudio.speakBest(bestMove, state.lastSentFEN);
+        }
     }
     if (isAutoMoveOn()) {
         state.pendingManualMove = false;
