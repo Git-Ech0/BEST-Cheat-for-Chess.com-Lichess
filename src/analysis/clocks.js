@@ -347,6 +347,8 @@ function readBughousePartnerState(mySide = "w") {
     );
     let enemyDropMate = null;
     let partnerDropMate = null;
+    let enemyThreats = null;
+    let partnerThreats = null;
     let board2Fen = null;
     let board2EvalSig = "";
     let b2Eval = null;
@@ -384,13 +386,23 @@ function readBughousePartnerState(mySide = "w") {
         }
         const sig = `${b64.join("")}|${partnerColor}|${partnerHandCnt}|${partnerOppHandCnt}`;
         const cached = state._bugDropMateCache;
-        if (cached && cached.sig === sig) {
+        if (cached && cached.sig === sig && cached.enemyThreats && cached.partnerThreats) {
+            enemyThreats = cached.enemyThreats;
+            partnerThreats = cached.partnerThreats;
             enemyDropMate = cached.enemyDropMate;
             partnerDropMate = cached.partnerDropMate;
         } else {
-            enemyDropMate = findBoard2DropMateThreat(b64, partnerOppColor, partnerHandCnt);
-            partnerDropMate = findBoard2DropMateThreat(b64, partnerColor, partnerOppHandCnt);
-            state._bugDropMateCache = { sig, enemyDropMate, partnerDropMate };
+            enemyThreats = findBoard2DropThreats(b64, partnerOppColor, partnerHandCnt);
+            partnerThreats = findBoard2DropThreats(b64, partnerColor, partnerOppHandCnt);
+            const firstMate = (th) => {
+                for (const p of ["p", "n", "b", "r", "q"]) {
+                    if (th[p]?.mateSq) return { piece: p, sq: th[p].mateSq };
+                }
+                return null;
+            };
+            enemyDropMate = firstMate(enemyThreats);
+            partnerDropMate = firstMate(partnerThreats);
+            state._bugDropMateCache = { sig, enemyThreats, partnerThreats, enemyDropMate, partnerDropMate };
         }
     }
     return {
@@ -407,6 +419,8 @@ function readBughousePartnerState(mySide = "w") {
         partnerDanger,
         enemyDropMate,
         partnerDropMate,
+        enemyThreats,
+        partnerThreats,
         board2Fen,
         board2EvalSig,
         b2Eval,
@@ -414,11 +428,12 @@ function readBughousePartnerState(mySide = "w") {
     };
 }
 
-function findBoard2DropMateThreat(b64, attackerColor, defenderHandCnt = 0) {
-    if (!b64 || b64.length !== 64) return null;
+function findBoard2DropThreats(b64, attackerColor, defenderHandCnt = 0) {
+    const empty = { p: null, n: null, b: null, r: null, q: null };
+    if (!b64 || b64.length !== 64) return empty;
     const attackerIsWhite = attackerColor === "w";
     const defK = b64.indexOf(attackerIsWhite ? "k" : "K");
-    if (defK < 0) return null;
+    if (defK < 0) return empty;
     const kR = defK >> 3, kF = defK & 7;
     const { ChessMini } = require("../chess/chess-mini.js");
     const sqName = (idx) => String.fromCharCode(97 + (idx & 7)) + (8 - (idx >> 3));
@@ -438,19 +453,35 @@ function findBoard2DropMateThreat(b64, attackerColor, defenderHandCnt = 0) {
         }
         return out;
     };
-    const isDropMate = (pieceLow, sqIdx) => {
-        const r = sqIdx >> 3, f = sqIdx & 7;
-        const isBlockable = (pieceLow === "b" || pieceLow === "r" || pieceLow === "q") &&
-            Math.max(Math.abs(r - kR), Math.abs(f - kF)) >= 2;
-        if (isBlockable && defenderHandCnt > 0) return false;
-        const nb = b64.slice();
-        nb[sqIdx] = attackerIsWhite ? pieceLow.toUpperCase() : pieceLow;
-        const cm = new ChessMini();
-        cm.b = nb;
-        cm.turn = attackerIsWhite ? "b" : "w";
-        cm.castling = "-";
-        cm.ep = -1;
-        return cm.genLegalMoves().length === 0;
+    const scanPiece = (pieceLow, sqList) => {
+        let mateSq = null;
+        let checkSq = null;
+        for (const sqIdx of sqList) {
+            const nb = b64.slice();
+            nb[sqIdx] = attackerIsWhite ? pieceLow.toUpperCase() : pieceLow;
+            const r = sqIdx >> 3, f = sqIdx & 7;
+            const isBlockable = (pieceLow === "b" || pieceLow === "r" || pieceLow === "q") &&
+                Math.max(Math.abs(r - kR), Math.abs(f - kF)) >= 2;
+            if (!mateSq && !(isBlockable && defenderHandCnt > 0)) {
+                const cm = new ChessMini();
+                cm.b = nb;
+                cm.turn = attackerIsWhite ? "b" : "w";
+                cm.castling = "-";
+                cm.ep = -1;
+                if (cm.genLegalMoves().length === 0) {
+                    mateSq = sqName(sqIdx);
+                    break;
+                }
+            }
+            if (!checkSq) {
+                const defHits = isAttackedBy(nb, sqIdx, !attackerIsWhite);
+                const attDefs = isAttackedBy(nb, sqIdx, attackerIsWhite);
+                if (!defHits || (pieceLow !== "q" && attDefs)) {
+                    checkSq = sqName(sqIdx);
+                }
+            }
+        }
+        return (mateSq || checkSq) ? { mateSq, checkSq } : null;
     };
 
     const pawnSqs = [];
@@ -459,121 +490,190 @@ function findBoard2DropMateThreat(b64, attackerColor, defenderHandCnt = 0) {
         if (kF > 0 && b64[(pr << 3) + kF - 1] === ".") pawnSqs.push((pr << 3) + kF - 1);
         if (kF < 7 && b64[(pr << 3) + kF + 1] === ".") pawnSqs.push((pr << 3) + kF + 1);
     }
-    for (const sq of pawnSqs) if (isDropMate("p", sq)) return { piece: "p", sq: sqName(sq) };
-
+    const knightSqs = [];
     for (const [dr, df] of knightDirs) {
         const rr = kR + dr, ff = kF + df;
         if (rr < 0 || rr > 7 || ff < 0 || ff > 7) continue;
         const sq = (rr << 3) + ff;
-        if (b64[sq] === "." && isDropMate("n", sq)) return { piece: "n", sq: sqName(sq) };
+        if (b64[sq] === ".") knightSqs.push(sq);
     }
-
     const diagSqs = collectRay(diagDirs);
-    for (const sq of diagSqs) if (isDropMate("b", sq)) return { piece: "b", sq: sqName(sq) };
-
     const orthoSqs = collectRay(orthoDirs);
-    for (const sq of orthoSqs) if (isDropMate("r", sq)) return { piece: "r", sq: sqName(sq) };
+    return {
+        p: scanPiece("p", pawnSqs),
+        n: scanPiece("n", knightSqs),
+        b: scanPiece("b", diagSqs),
+        r: scanPiece("r", orthoSqs),
+        q: scanPiece("q", [...diagSqs, ...orthoSqs])
+    };
+}
 
-    for (const sq of [...diagSqs, ...orthoSqs]) if (isDropMate("q", sq)) return { piece: "q", sq: sqName(sq) };
+function findBoard2DropMateThreat(b64, attackerColor, defenderHandCnt = 0) {
+    const th = findBoard2DropThreats(b64, attackerColor, defenderHandCnt);
+    for (const p of ["p", "n", "b", "r", "q"]) {
+        if (th[p]?.mateSq) return { piece: p, sq: th[p].mateSq };
+    }
     return null;
 }
 
 function computeBughouseFeedAdvice(partner) {
-    const names = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen" };
-    const negLevels = { p: -5, n: -4, b: -3, r: -2, q: -1 };
-    const posLevels = { p: 1, n: 2, b: 3, r: 4, q: 5 };
-    const colorOf = (lvl) => {
-        if (lvl <= -4) return "#f85149";
-        if (lvl <= -2) return "#f0883e";
-        if (lvl === -1) return "#d29922";
-        if (lvl === 0) return "#8b949e";
-        if (lvl <= 2) return "#56d364";
-        if (lvl <= 4) return "#3fb950";
-        return "#26a641";
+    const meta = {
+        p: { name: "Pawn",   icon: "♟" },
+        n: { name: "Knight", icon: "♞" },
+        b: { name: "Bishop", icon: "♝" },
+        r: { name: "Rook",   icon: "♜" },
+        q: { name: "Queen",  icon: "♛" }
     };
+    const order = ["q", "r", "n", "b", "p"];
     const b2Ev = partner?.b2Eval || null;
-    const evSuffix = (() => {
+    const b2EvalTxt = (() => {
         if (!b2Ev) return "";
         if (Number.isFinite(b2Ev.matePartner) && b2Ev.matePartner !== 0) {
-            return ` · B2 ${b2Ev.matePartner > 0 ? "M" : "-M"}${Math.abs(b2Ev.matePartner)}`;
+            return b2Ev.matePartner > 0 ? `M${b2Ev.matePartner}` : `-M${Math.abs(b2Ev.matePartner)}`;
         }
         if (Number.isFinite(b2Ev.cpPartner)) {
             const p = b2Ev.cpPartner / 100;
-            return ` · B2 ${p > 0 ? "+" : ""}${p.toFixed(1)}`;
+            return `${p > 0 ? "+" : ""}${p.toFixed(1)}`;
         }
         return "";
     })();
-    const pickSuffix = (state._lastBugPickNote && (performance.now() - (state._lastBugPickNote.at || 0)) < 12000 && state._lastBugPickNote.reason)
-        ? ` · ${state._lastBugPickNote.reason}`
+    const botNote = (state._lastBugPickNote && (performance.now() - (state._lastBugPickNote.at || 0)) < 12000 && state._lastBugPickNote.reason)
+        ? `Bot: ${state._lastBugPickNote.reason}`
         : "";
-    const mk = (level, label, reason) => {
-        const fullReason = `${reason}${evSuffix}${pickSuffix}`;
-        return {
-            level,
-            pct: (level + 5) * 10,
-            label,
-            reason: fullReason,
-            color: colorOf(level),
-            sig: `${level}|${label}|${fullReason}`
-        };
-    };
-    if (!partner) return mk(0, "Play normal", "Waiting for teammate board...");
+    const defaultNote = botNote || "Taking gives pieces to teammate · Losing gives to enemy";
+    const mkItem = (piece, tag, urgent = false) => ({
+        piece,
+        name: meta[piece].name,
+        icon: meta[piece].icon,
+        tag,
+        urgent
+    });
+    const finish = (tone, headline, takeList, avoidList, note = defaultNote) => ({
+        tone,
+        headline,
+        takeList,
+        avoidList,
+        b2EvalTxt,
+        note,
+        sig: `${tone}|${headline}|${takeList.map(x => `${x.piece}:${x.tag}:${x.urgent ? 1 : 0}`).join(",")}|${avoidList.map(x => `${x.piece}:${x.tag}:${x.urgent ? 1 : 0}`).join(",")}|${b2EvalTxt}|${note}`
+    });
+    if (!partner) {
+        return finish("idle", "Waiting for teammate board...", [], [], "Piece tips appear once the game starts");
+    }
 
     const pMs = Number.isFinite(partner.partnerMs) ? partner.partnerMs : null;
     const pOppMs = Number.isFinite(partner.partnerOppMs) ? partner.partnerOppMs : null;
     const pLead = (pMs !== null && pOppMs !== null) ? (pMs - pOppMs) : null;
-    const eMate = partner.enemyDropMate || null;
-    const pMate = partner.partnerDropMate || null;
+    const partnerLow = Boolean(pMs !== null && pMs <= 15000 && (pOppMs === null || pMs < pOppMs - 2000));
+    const oppFlagging = Boolean(pOppMs !== null && pLead !== null && ((pOppMs <= 12000 && pLead >= 4000) || (pOppMs <= 25000 && pLead >= 18000)));
+    const pForcedMate = Boolean(b2Ev && Number.isFinite(b2Ev.matePartner) && b2Ev.matePartner > 0);
+    const pGettingMated = Boolean(b2Ev && Number.isFinite(b2Ev.matePartner) && b2Ev.matePartner < 0);
+    const pNetMat = Number.isFinite(partner.partnerNetMat) ? partner.partnerNetMat : 0;
 
-    if (pMate && partner.partnerTurn === "partner") {
-        const P = pMate.piece.toUpperCase();
-        return mk(posLevels[pMate.piece], `Take a ${names[pMate.piece]}`, `Partner mates with ${P}@${pMate.sq}#`);
+    const pTh = { ...(partner.partnerThreats || {}) };
+    if (partner.partnerDropMate?.piece && !pTh[partner.partnerDropMate.piece]?.mateSq) {
+        pTh[partner.partnerDropMate.piece] = { ...(pTh[partner.partnerDropMate.piece] || {}), mateSq: partner.partnerDropMate.sq };
     }
-    if (eMate) {
-        const lvl = negLevels[eMate.piece];
-        return mk(lvl, `Don't take a ${names[eMate.piece]}`, `Enemy ${eMate.piece}@${eMate.sq}# drop-mate threat`);
+    const eTh = { ...(partner.enemyThreats || {}) };
+    if (partner.enemyDropMate?.piece && !eTh[partner.enemyDropMate.piece]?.mateSq) {
+        eTh[partner.enemyDropMate.piece] = { ...(eTh[partner.enemyDropMate.piece] || {}), mateSq: partner.enemyDropMate.sq };
     }
-    if (pMate) {
-        const P = pMate.piece.toUpperCase();
-        return mk(posLevels[pMate.piece], `Take a ${names[pMate.piece]}`, `Partner has ${P}@${pMate.sq}# drop-mate`);
+
+    const takeMap = new Map();
+    const avoidMap = new Map();
+    const setTake = (p, tag, urgent = false) => {
+        const cur = takeMap.get(p);
+        if (!cur || (urgent && !cur.urgent)) takeMap.set(p, mkItem(p, tag, urgent));
+    };
+    const setAvoid = (p, tag, urgent = false) => {
+        const cur = avoidMap.get(p);
+        if (!cur || (urgent && !cur.urgent)) avoidMap.set(p, mkItem(p, tag, urgent));
+    };
+
+    // 1) Independent per-piece scan for teammate CAPTURE list (gives pieces to teammate).
+    for (const p of order) {
+        if (pTh[p]?.mateSq) setTake(p, "mate!", true);
+        else if (pTh[p]?.checkSq && (p !== "p" || partner.partnerDanger || pNetMat < 0 || partnerLow)) setTake(p, "check", false);
     }
-    if (b2Ev && Number.isFinite(b2Ev.matePartner) && b2Ev.matePartner > 0) {
-        return mk(-2, "Don't take a rook", `Partner has forced M${b2Ev.matePartner} · stay safe`);
-    }
-    if (b2Ev && Number.isFinite(b2Ev.matePartner) && b2Ev.matePartner < 0) {
-        return mk(-5, "Don't take a pawn", `Partner facing M${Math.abs(b2Ev.matePartner)} · hold!`);
-    }
-    if (pOppMs !== null && pLead !== null && ((pOppMs <= 12000 && pLead >= 4000) || (pOppMs <= 25000 && pLead >= 18000))) {
-        return mk(-5, "Don't take a pawn", `Opp flagging (${fmtClockMs(pOppMs)}) · hold & sit`);
-    }
-    if (pMs !== null && pMs <= 15000 && (pOppMs === null || pMs < pOppMs - 2000)) {
-        return partner.partnerNetMat <= -3
-            ? mk(5, "Take a queen", `Partner low (${fmtClockMs(pMs)}) & down mat`)
-            : mk(4, "Take a rook", `Partner low (${fmtClockMs(pMs)}) · feed fast`);
-    }
-    if (partner.partnerDanger) {
-        if (partner.partnerNetMat <= -6 || (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -600)) {
-            return mk(5, "Take a queen", `Partner in trouble · needs heavy`);
+    if (!oppFlagging && !pForcedMate) {
+        if (pNetMat <= -3.5 || (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -500) || (partner.partnerDanger && pNetMat < 1) || partnerLow) {
+            setTake("q", partnerLow ? "fast!" : "help", partnerLow || pNetMat <= -5);
         }
-        if (partner.partnerOppHandQ > 0 || (partner.partnerOppNearKing || 0) >= 4) {
-            return mk(-4, "Don't take a knight", "Partner king under heavy fire");
+        if (pNetMat <= -2.5 || (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -300) || (partner.partnerDanger && pNetMat < 0) || partnerLow) {
+            setTake("r", "help", false);
         }
-        if (partner.partnerNetMat <= -3 || (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -350)) {
-            return mk(4, "Take a rook", "Partner down · feed pieces");
+        if (pNetMat <= -1.5 || partnerLow) {
+            setTake("n", "help", false);
         }
-        return mk(-2, "Don't take a rook", "Partner pressured · avoid trades");
+        if (pNetMat <= -2.5) {
+            setTake("b", "help", false);
+        }
+        if (partner.partnerDanger && (partner.partnerHandCnt || 0) === 0) {
+            setTake("p", "block", false);
+        }
     }
-    if (partner.partnerNetMat <= -5 || (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -500)) {
-        return mk(5, "Take a queen", `Partner down ${partner.partnerNetMat.toFixed(1)} mat`);
+
+    // 2) Independent per-piece scan for DON'T GIVE list (protects teammate from enemy drops).
+    for (const p of order) {
+        if (eTh[p]?.mateSq) setAvoid(p, "mate!", true);
+        else if (eTh[p]?.checkSq && (partner.partnerDanger || (partner.partnerOppNearKing || 0) >= 2 || p === "q" || p === "r" || p === "n")) {
+            setAvoid(p, "check", false);
+        }
     }
-    if (partner.partnerNetMat <= -3 || (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -300)) {
-        return mk(4, "Take a rook", `Partner down ${partner.partnerNetMat.toFixed(1)} mat`);
+    if (oppFlagging) {
+        for (const p of order) setAvoid(p, "hold!", true);
+    } else if (pForcedMate) {
+        for (const p of order) setAvoid(p, "wait", false);
+    } else if (pGettingMated) {
+        for (const p of order) setAvoid(p, "danger!", true);
+    } else if (partner.partnerDanger || (partner.partnerOppHandQ || 0) > 0) {
+        setAvoid("q", "danger", true);
+        setAvoid("r", "danger", false);
+        setAvoid("n", "danger", false);
+        if ((partner.partnerOppNearKing || 0) >= 3 || (partner.partnerOppHandQ || 0) > 0) {
+            setAvoid("b", "danger", false);
+        }
     }
-    if (partner.partnerNetMat <= -1.5) return mk(2, "Take a knight", `Partner down ${partner.partnerNetMat.toFixed(1)} mat`);
-    if ((partner.partnerNetMat >= 4 || (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner >= 450)) && pLead !== null && pLead >= 10000) {
-        return mk(-1, "Don't take a queen", "Partner crushing & up time");
+
+    const takeList = order.map(p => takeMap.get(p)).filter(Boolean);
+    const avoidList = order.map(p => avoidMap.get(p)).filter(Boolean);
+    const urgentTake = takeList.find(x => x.urgent && x.tag === "mate!");
+    const urgentAvoid = avoidList.find(x => x.urgent && x.tag === "mate!");
+
+    let tone = "idle";
+    let headline = "Play normal — no urgent pieces";
+    if (urgentTake && partner.partnerTurn === "partner") {
+        tone = "good";
+        headline = `Grab a ${urgentTake.name} — wins their game!`;
+    } else if (urgentAvoid) {
+        tone = "bad";
+        headline = `Protect your ${urgentAvoid.name}s — enemy can mate!`;
+    } else if (urgentTake) {
+        tone = "good";
+        headline = `Grab a ${urgentTake.name} for your teammate!`;
+    } else if (pForcedMate) {
+        tone = "warn";
+        headline = `Teammate has checkmate (M${b2Ev.matePartner}) — don't give pieces!`;
+    } else if (pGettingMated) {
+        tone = "bad";
+        headline = `Teammate in danger (M${Math.abs(b2Ev.matePartner)}) — hold & stall!`;
+    } else if (oppFlagging) {
+        tone = "warn";
+        headline = `Enemy clock is low (${fmtClockMs(pOppMs)}) — stall & don't trade!`;
+    } else if (partnerLow) {
+        tone = "good";
+        headline = `Teammate is low (${fmtClockMs(pMs)}) — grab pieces fast!`;
+    } else if (avoidList.length && takeList.length) {
+        tone = "warn";
+        headline = `Take ${takeList[0].name}s, protect ${avoidList[0].name}s`;
+    } else if (avoidList.length) {
+        tone = "bad";
+        headline = `Keep your ${avoidList.map(x => x.name).slice(0, 2).join(" & ")} safe`;
+    } else if (takeList.length) {
+        tone = "good";
+        headline = `Help teammate — grab ${takeList.map(x => x.name).slice(0, 2).join(" or ")}`;
     }
-    return mk(0, "Play normal", "Board 2 balanced · no drop-mate");
+    return finish(tone, headline, takeList, avoidList);
 }
 
 Object.assign(exports, {
@@ -581,6 +681,7 @@ Object.assign(exports, {
     readRawClocks,
     getClockTimesMs,
     readBughousePartnerState,
+    findBoard2DropThreats,
     findBoard2DropMateThreat,
     computeBughouseFeedAdvice,
     fmtClockMs,

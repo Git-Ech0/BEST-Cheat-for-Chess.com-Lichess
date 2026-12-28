@@ -4571,13 +4571,33 @@ test("Bughouse partner-aware stall/fast timing parses Chess.com partner DOM, fla
   assert.equal(trueQMate?.piece, "q");
   assert.equal(trueQMate?.sq, "g7");
 
-  assert.equal(computeBughouseFeedAdvice({ partnerMs: 60000, partnerOppMs: 60000, partnerNetMat: 0, enemyDropMate: truePMate }).label, "Don't take a pawn");
-  assert.equal(computeBughouseFeedAdvice({ partnerMs: 60000, partnerOppMs: 60000, partnerNetMat: 0, enemyDropMate: truePMate }).level, -5);
-  assert.equal(computeBughouseFeedAdvice({ partnerMs: 60000, partnerOppMs: 60000, partnerNetMat: 0, partnerDropMate: trueQMate, partnerTurn: "partner" }).label, "Take a queen");
-  assert.equal(computeBughouseFeedAdvice({ partnerMs: 60000, partnerOppMs: 60000, partnerNetMat: 0, partnerDropMate: trueQMate, partnerTurn: "partner" }).level, 5);
-  assert.equal(computeBughouseFeedAdvice({ partnerMs: 42000, partnerOppMs: 6000, partnerNetMat: 0 }).label, "Don't take a pawn");
-  assert.equal(computeBughouseFeedAdvice({ partnerMs: 60000, partnerOppMs: 60000, partnerNetMat: -6 }).label, "Take a queen");
-  assert.equal(computeBughouseFeedAdvice({ partnerMs: 60000, partnerOppMs: 60000, partnerNetMat: 0 }).label, "Play normal");
+  const avoidPawnTip = computeBughouseFeedAdvice({ partnerMs: 60000, partnerOppMs: 60000, partnerNetMat: 0, enemyDropMate: truePMate });
+  assert.ok(avoidPawnTip.avoidList.some((x) => x.piece === "p" && x.urgent && x.tag === "mate!"));
+  assert.ok(avoidPawnTip.headline.includes("Pawn"));
+
+  // Independent TAKE and DON'T GIVE lists appear together when both apply at once.
+  const bothTip = computeBughouseFeedAdvice({
+    partnerMs: 60000, partnerOppMs: 60000, partnerNetMat: -4, partnerDanger: true,
+    partnerDropMate: trueQMate, enemyDropMate: truePMate, partnerTurn: "partner"
+  });
+  assert.ok(bothTip.takeList.some((x) => x.piece === "q" && x.urgent && x.tag === "mate!"));
+  assert.ok(bothTip.takeList.some((x) => x.piece === "r"));
+  assert.ok(bothTip.avoidList.some((x) => x.piece === "p" && x.urgent && x.tag === "mate!"));
+  assert.ok(bothTip.avoidList.some((x) => x.piece === "q"));
+
+  const flagTip = computeBughouseFeedAdvice({ partnerMs: 42000, partnerOppMs: 6000, partnerNetMat: 0 });
+  assert.equal(flagTip.avoidList.length, 5, "Flagging opponent puts all 5 pieces in DON'T GIVE");
+  assert.equal(flagTip.takeList.length, 0);
+
+  const downTip = computeBughouseFeedAdvice({ partnerMs: 60000, partnerOppMs: 60000, partnerNetMat: -6 });
+  assert.ok(downTip.takeList.some((x) => x.piece === "q" && x.urgent));
+  assert.ok(downTip.takeList.some((x) => x.piece === "r"));
+  assert.ok(downTip.takeList.some((x) => x.piece === "n"));
+
+  const normalTip = computeBughouseFeedAdvice({ partnerMs: 60000, partnerOppMs: 60000, partnerNetMat: 0 });
+  assert.equal(normalTip.takeList.length, 0);
+  assert.equal(normalTip.avoidList.length, 0);
+  assert.equal(normalTip.headline, "Play normal — no urgent pieces");
 
   // DOM insertion directly beneath .bughouse-chessboard-component
   let inserted = null;
@@ -4632,8 +4652,9 @@ test("Bughouse partner-aware stall/fast timing parses Chess.com partner DOM, fla
   const evTip = computeBughouseFeedAdvice({
     partnerMs: 60000, partnerOppMs: 60000, partnerNetMat: 0, b2Eval: { matePartner: 3, cpPartner: null }
   });
-  assert.equal(evTip.label, "Don't take a rook");
-  assert.ok(evTip.reason.includes("M3") && evTip.reason.includes("B2 M3"));
+  assert.equal(evTip.avoidList.length, 5);
+  assert.equal(evTip.b2EvalTxt, "M3");
+  assert.ok(evTip.headline.includes("M3"));
 
   // Dynamic Contempt & MultiPV>=5 on bughouse
   const laMod = sb.reg.require("analysis/local-analyze.js");

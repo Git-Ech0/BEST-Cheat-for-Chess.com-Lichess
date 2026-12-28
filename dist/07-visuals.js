@@ -5826,9 +5826,9 @@
                         max-width: 386px;
                         box-sizing: border-box;
                         margin: 8px auto 4px;
-                        padding: 7px 10px 6px;
-                        border-radius: 8px;
-                        background: rgba(22, 27, 34, 0.94);
+                        padding: 8px 10px 7px;
+                        border-radius: 9px;
+                        background: rgba(22, 27, 34, 0.95);
                         border: 1px solid rgba(255, 255, 255, 0.12);
                         box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
                         color: #e6edf3;
@@ -5836,12 +5836,12 @@
                         user-select: none;
                         flex-shrink: 0;
                     }
-                    #sf-bughouse-tip .sf-bt-top {
+                    #sf-bughouse-tip .sf-bt-hdr {
                         display: flex;
                         align-items: center;
                         justify-content: space-between;
                         gap: 8px;
-                        margin-bottom: 5px;
+                        margin-bottom: 6px;
                     }
                     #sf-bughouse-tip .sf-bt-main {
                         display: flex;
@@ -5854,58 +5854,117 @@
                         height: 8px;
                         border-radius: 50%;
                         flex-shrink: 0;
+                        background: #8b949e;
                     }
-                    #sf-bughouse-tip .sf-bt-label {
-                        white-space: nowrap;
-                        overflow: hidden;
-                        text-overflow: ellipsis;
+                    #sf-bughouse-tip .sf-bt-headline {
+                        font-size: 12px;
                         font-weight: 700;
+                        color: #e6edf3;
+                        line-height: 1.25;
                     }
-                    #sf-bughouse-tip .sf-bt-pill {
+                    #sf-bughouse-tip .sf-bt-eval {
                         font: 700 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
-                        padding: 2px 5px;
+                        padding: 3px 5px;
                         border-radius: 4px;
                         background: rgba(255, 255, 255, 0.08);
+                        color: #c9d1d9;
                         flex-shrink: 0;
                     }
-                    #sf-bughouse-tip .sf-bt-track {
-                        position: relative;
-                        height: 5px;
-                        border-radius: 999px;
-                        background: linear-gradient(90deg, #f85149 0%, #f0883e 25%, #8b949e 50%, #56d364 75%, #26a641 100%);
-                        margin-bottom: 3px;
+                    #sf-bughouse-tip .sf-bt-box {
+                        border-radius: 7px;
+                        padding: 5px 7px;
+                        margin-bottom: 5px;
                     }
-                    #sf-bughouse-tip .sf-bt-thumb {
-                        position: absolute;
-                        top: 50%;
-                        width: 10px;
-                        height: 10px;
-                        border-radius: 50%;
-                        background: #ffffff;
-                        border: 2px solid #0d1117;
-                        transform: translate(-50%, -50%);
-                        box-shadow: 0 0 6px rgba(0, 0, 0, 0.65);
-                        transition: left 180ms ease;
+                    #sf-bughouse-tip .sf-bt-box-take {
+                        background: rgba(46, 160, 67, 0.12);
+                        border: 1px solid rgba(63, 185, 80, 0.28);
                     }
-                    #sf-bughouse-tip .sf-bt-scale {
+                    #sf-bughouse-tip .sf-bt-box-avoid {
+                        background: rgba(248, 81, 73, 0.11);
+                        border: 1px solid rgba(248, 81, 73, 0.28);
+                    }
+                    #sf-bughouse-tip .sf-bt-row-title {
+                        font-size: 9.5px;
+                        font-weight: 800;
+                        letter-spacing: 0.05em;
+                        text-transform: uppercase;
+                        margin-bottom: 4px;
+                    }
+                    #sf-bughouse-tip .sf-bt-box-take .sf-bt-row-title { color: #56d364; }
+                    #sf-bughouse-tip .sf-bt-box-avoid .sf-bt-row-title { color: #ff7b72; }
+                    #sf-bughouse-tip .sf-bt-chips {
                         display: flex;
-                        justify-content: space-between;
-                        font-size: 9px;
-                        font-weight: 600;
-                        color: #7d8590;
-                        letter-spacing: 0.02em;
-                        margin-bottom: 3px;
+                        flex-wrap: wrap;
+                        gap: 4px;
+                        min-height: 20px;
+                        align-items: center;
                     }
-                    #sf-bughouse-tip .sf-bt-reason {
+                    #sf-bughouse-tip .sf-bt-chip {
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 4px;
+                        padding: 2px 6px;
+                        border-radius: 999px;
+                        font-size: 11px;
+                        font-weight: 700;
+                        line-height: 1.3;
+                        background: rgba(255, 255, 255, 0.07);
+                        color: #f0f6fc;
+                        border: 1px solid rgba(255, 255, 255, 0.12);
+                    }
+                    #sf-bughouse-tip .sf-bt-box-take .sf-bt-chip.is-urgent {
+                        background: rgba(46, 160, 67, 0.34);
+                        border-color: #3fb950;
+                    }
+                    #sf-bughouse-tip .sf-bt-box-avoid .sf-bt-chip.is-urgent {
+                        background: rgba(248, 81, 73, 0.32);
+                        border-color: #f85149;
+                    }
+                    #sf-bughouse-tip .sf-bt-tag {
+                        font-size: 9.5px;
+                        font-weight: 600;
+                        opacity: 0.85;
+                    }
+                    #sf-bughouse-tip .sf-bt-empty {
                         font-size: 11px;
                         font-weight: 500;
-                        color: #9da7b3;
-                        white-space: nowrap;
-                        overflow: hidden;
-                        text-overflow: ellipsis;
+                        color: #8b949e;
+                    }
+                    #sf-bughouse-tip .sf-bt-note {
+                        font-size: 10px;
+                        font-weight: 500;
+                        color: #8b949e;
+                        line-height: 1.25;
+                        margin-top: 2px;
                     }
                 `;
                 (document.head || document.documentElement)?.appendChild?.(style);
+            },
+            _renderChips: (container, list, emptyText) => {
+                if (!container) return;
+                container.innerHTML = "";
+                if (!list || !list.length) {
+                    const span = document.createElement("span");
+                    span.className = "sf-bt-empty";
+                    span.textContent = emptyText;
+                    container.appendChild(span);
+                    return;
+                }
+                for (const item of list) {
+                    const chip = document.createElement("span");
+                    chip.className = item.urgent ? "sf-bt-chip is-urgent" : "sf-bt-chip";
+                    const icon = document.createElement("span");
+                    icon.textContent = item.icon;
+                    const name = document.createElement("span");
+                    name.textContent = item.name;
+                    const tag = document.createElement("span");
+                    tag.className = "sf-bt-tag";
+                    tag.textContent = item.tag;
+                    chip.appendChild(icon);
+                    chip.appendChild(name);
+                    chip.appendChild(tag);
+                    container.appendChild(chip);
+                }
             },
             update: (mySide = "w") => {
                 if (isSilentOn() || isOverlayHidden("evalBar")) {
@@ -5926,15 +5985,21 @@
                     el = document.createElement("div");
                     el.id = "sf-bughouse-tip";
                     el.setAttribute("role", "status");
-                    el.setAttribute("title", "Bughouse board-1 piece suggestion from teammate board (-5 Don't take a pawn to +5 Take a queen)");
+                    el.setAttribute("title", "In bughouse, capturing gives a piece to your teammate. Losing a piece gives it to the enemy.");
                     el.innerHTML = `
-                        <div class="sf-bt-top">
-                            <div class="sf-bt-main"><span class="sf-bt-dot"></span><span class="sf-bt-label"></span></div>
-                            <span class="sf-bt-pill"></span>
+                        <div class="sf-bt-hdr">
+                            <div class="sf-bt-main"><span class="sf-bt-dot"></span><span class="sf-bt-headline"></span></div>
+                            <span class="sf-bt-eval" style="display:none;"></span>
                         </div>
-                        <div class="sf-bt-track"><span class="sf-bt-thumb"></span></div>
-                        <div class="sf-bt-scale"><span>Don't take P</span><span>Normal</span><span>Take Q</span></div>
-                        <div class="sf-bt-reason"></div>
+                        <div class="sf-bt-box sf-bt-box-take">
+                            <div class="sf-bt-row-title">Take (gives to teammate)</div>
+                            <div class="sf-bt-chips sf-bt-take"></div>
+                        </div>
+                        <div class="sf-bt-box sf-bt-box-avoid">
+                            <div class="sf-bt-row-title">Don't give (helps enemy)</div>
+                            <div class="sf-bt-chips sf-bt-avoid"></div>
+                        </div>
+                        <div class="sf-bt-note"></div>
                     `;
                 }
                 if (el.previousElementSibling !== partnerRoot) {
@@ -5949,19 +6014,26 @@
                 const advice = computeBughouseFeedAdvice(readBughousePartnerState(mySide));
                 if (el.dataset?.sfSig === advice.sig) return;
                 if (el.dataset) el.dataset.sfSig = advice.sig;
+                const toneColor = advice.tone === "good" ? "#3fb950" : (advice.tone === "bad" ? "#f85149" : (advice.tone === "warn" ? "#d29922" : "#8b949e"));
                 const dot = el.querySelector?.(".sf-bt-dot");
-                const lbl = el.querySelector?.(".sf-bt-label");
-                const pill = el.querySelector?.(".sf-bt-pill");
-                const thumb = el.querySelector?.(".sf-bt-thumb");
-                const reason = el.querySelector?.(".sf-bt-reason");
-                if (dot) dot.style.background = advice.color;
-                if (lbl) { lbl.textContent = advice.label; lbl.style.color = advice.color; }
-                if (pill) {
-                    pill.textContent = advice.level > 0 ? `+${advice.level}` : String(advice.level);
-                    pill.style.color = advice.color;
+                const hl = el.querySelector?.(".sf-bt-headline");
+                const ev = el.querySelector?.(".sf-bt-eval");
+                const takeBox = el.querySelector?.(".sf-bt-take");
+                const avoidBox = el.querySelector?.(".sf-bt-avoid");
+                const note = el.querySelector?.(".sf-bt-note");
+                if (dot) dot.style.background = toneColor;
+                if (hl) hl.textContent = advice.headline;
+                if (ev) {
+                    if (advice.b2EvalTxt) {
+                        ev.textContent = `B2 ${advice.b2EvalTxt}`;
+                        ev.style.display = "";
+                    } else {
+                        ev.style.display = "none";
+                    }
                 }
-                if (thumb) thumb.style.left = `${advice.pct}%`;
-                if (reason) reason.textContent = advice.reason;
+                BughouseTooltip._renderChips(takeBox, advice.takeList, "Nothing urgent — play your best move");
+                BughouseTooltip._renderChips(avoidBox, advice.avoidList, "None — safe to trade");
+                if (note) note.textContent = advice.note;
             },
             destroy: () => {
                 const el = BughouseTooltip.el || document.getElementById("sf-bughouse-tip");
