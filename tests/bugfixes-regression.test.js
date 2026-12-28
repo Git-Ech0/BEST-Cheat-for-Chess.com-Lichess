@@ -4597,7 +4597,7 @@ test("Bughouse partner-aware stall/fast timing parses Chess.com partner DOM, fla
   const normalTip = computeBughouseFeedAdvice({ partnerMs: 60000, partnerOppMs: 60000, partnerNetMat: 0 });
   assert.equal(normalTip.takeList.length, 0);
   assert.equal(normalTip.avoidList.length, 0);
-  assert.equal(normalTip.headline, "Play normal — no urgent pieces");
+  assert.equal(normalTip.headline, "Play normal");
 
   // DOM insertion directly beneath .bughouse-chessboard-component
   let inserted = null;

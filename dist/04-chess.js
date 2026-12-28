@@ -2283,10 +2283,9 @@
                 }
                 return "";
             })();
-            const botNote = (state._lastBugPickNote && (performance.now() - (state._lastBugPickNote.at || 0)) < 12000 && state._lastBugPickNote.reason)
+            const defaultNote = (state._lastBugPickNote && (performance.now() - (state._lastBugPickNote.at || 0)) < 12000 && state._lastBugPickNote.reason)
                 ? `Bot: ${state._lastBugPickNote.reason}`
                 : "";
-            const defaultNote = botNote || "Taking gives pieces to teammate · Losing gives to enemy";
             const mkItem = (piece, tag, urgent = false) => ({
                 piece,
                 name: meta[piece].name,
@@ -2304,7 +2303,7 @@
                 sig: `${tone}|${headline}|${takeList.map(x => `${x.piece}:${x.tag}:${x.urgent ? 1 : 0}`).join(",")}|${avoidList.map(x => `${x.piece}:${x.tag}:${x.urgent ? 1 : 0}`).join(",")}|${b2EvalTxt}|${note}`
             });
             if (!partner) {
-                return finish("idle", "Waiting for teammate board...", [], [], "Piece tips appear once the game starts");
+                return finish("idle", "Waiting for partner board...", [], [], "");
             }
 
             const pMs = Number.isFinite(partner.partnerMs) ? partner.partnerMs : null;
@@ -2387,37 +2386,37 @@
             const urgentAvoid = avoidList.find(x => x.urgent && x.tag === "mate!");
 
             let tone = "idle";
-            let headline = "Play normal — no urgent pieces";
+            let headline = "Play normal";
             if (urgentTake && partner.partnerTurn === "partner") {
                 tone = "good";
-                headline = `Grab a ${urgentTake.name} — wins their game!`;
+                headline = `Take a ${urgentTake.name} (mate)`;
             } else if (urgentAvoid) {
                 tone = "bad";
-                headline = `Protect your ${urgentAvoid.name}s — enemy can mate!`;
+                headline = `Don't give a ${urgentAvoid.name} (mate)`;
             } else if (urgentTake) {
                 tone = "good";
-                headline = `Grab a ${urgentTake.name} for your teammate!`;
+                headline = `Take a ${urgentTake.name} (mate)`;
             } else if (pForcedMate) {
                 tone = "warn";
-                headline = `Teammate has checkmate (M${b2Ev.matePartner}) — don't give pieces!`;
+                headline = `Don't give pieces (M${b2Ev.matePartner})`;
             } else if (pGettingMated) {
                 tone = "bad";
-                headline = `Teammate in danger (M${Math.abs(b2Ev.matePartner)}) — hold & stall!`;
+                headline = `Don't give pieces (-M${Math.abs(b2Ev.matePartner)})`;
             } else if (oppFlagging) {
                 tone = "warn";
-                headline = `Enemy clock is low (${fmtClockMs(pOppMs)}) — stall & don't trade!`;
+                headline = `Don't give pieces (${fmtClockMs(pOppMs)})`;
             } else if (partnerLow) {
                 tone = "good";
-                headline = `Teammate is low (${fmtClockMs(pMs)}) — grab pieces fast!`;
+                headline = `Take pieces fast (${fmtClockMs(pMs)})`;
             } else if (avoidList.length && takeList.length) {
                 tone = "warn";
-                headline = `Take ${takeList[0].name}s, protect ${avoidList[0].name}s`;
+                headline = `Take ${takeList[0].name} · Don't give ${avoidList[0].name}`;
             } else if (avoidList.length) {
                 tone = "bad";
-                headline = `Keep your ${avoidList.map(x => x.name).slice(0, 2).join(" & ")} safe`;
+                headline = `Don't give ${avoidList.map(x => x.name).slice(0, 2).join(", ")}`;
             } else if (takeList.length) {
                 tone = "good";
-                headline = `Help teammate — grab ${takeList.map(x => x.name).slice(0, 2).join(" or ")}`;
+                headline = `Take ${takeList.map(x => x.name).slice(0, 2).join(", ")}`;
             }
             return finish(tone, headline, takeList, avoidList);
         }

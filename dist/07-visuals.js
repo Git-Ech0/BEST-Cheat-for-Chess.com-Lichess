@@ -5985,21 +5985,20 @@
                     el = document.createElement("div");
                     el.id = "sf-bughouse-tip";
                     el.setAttribute("role", "status");
-                    el.setAttribute("title", "In bughouse, capturing gives a piece to your teammate. Losing a piece gives it to the enemy.");
                     el.innerHTML = `
                         <div class="sf-bt-hdr">
                             <div class="sf-bt-main"><span class="sf-bt-dot"></span><span class="sf-bt-headline"></span></div>
                             <span class="sf-bt-eval" style="display:none;"></span>
                         </div>
                         <div class="sf-bt-box sf-bt-box-take">
-                            <div class="sf-bt-row-title">Take (gives to teammate)</div>
+                            <div class="sf-bt-row-title">Take</div>
                             <div class="sf-bt-chips sf-bt-take"></div>
                         </div>
                         <div class="sf-bt-box sf-bt-box-avoid">
-                            <div class="sf-bt-row-title">Don't give (helps enemy)</div>
+                            <div class="sf-bt-row-title">Don't give</div>
                             <div class="sf-bt-chips sf-bt-avoid"></div>
                         </div>
-                        <div class="sf-bt-note"></div>
+                        <div class="sf-bt-note" style="display:none;"></div>
                     `;
                 }
                 if (el.previousElementSibling !== partnerRoot) {
@@ -6031,9 +6030,12 @@
                         ev.style.display = "none";
                     }
                 }
-                BughouseTooltip._renderChips(takeBox, advice.takeList, "Nothing urgent — play your best move");
-                BughouseTooltip._renderChips(avoidBox, advice.avoidList, "None — safe to trade");
-                if (note) note.textContent = advice.note;
+                BughouseTooltip._renderChips(takeBox, advice.takeList, "None");
+                BughouseTooltip._renderChips(avoidBox, advice.avoidList, "None");
+                if (note) {
+                    note.textContent = advice.note || "";
+                    if (note.style) note.style.display = advice.note ? "" : "none";
+                }
             },
             destroy: () => {
                 const el = BughouseTooltip.el || document.getElementById("sf-bughouse-tip");
