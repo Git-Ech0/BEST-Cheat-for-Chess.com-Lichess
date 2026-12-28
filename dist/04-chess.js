@@ -2151,6 +2151,28 @@
                     state._bugDropMateCache = { sig, enemyThreats, partnerThreats, enemyDropMate, partnerDropMate };
                 }
             }
+            let partnerTrust = Number.isFinite(state._bugPartnerTrust) ? Math.max(0.15, Math.min(1.0, state._bugPartnerTrust)) : 1.0;
+            if (hasBoardData) {
+                const b2BoardSig = `${b64.join("")}|${partnerColor}`;
+                const snap = state._bugTrustSnap || null;
+                if (snap && snap.boardSig !== b2BoardSig) {
+                    if (snap.partnerTurn === "partner" && partnerTurn === "opp" && snap.partnerDropMate && !partnerDropMate) {
+                        if (Number.isFinite(partnerNetMat) && Number.isFinite(snap.partnerNetMat) && partnerNetMat <= snap.partnerNetMat + 1) {
+                            partnerTrust = Math.max(0.15, Number((partnerTrust - 0.45).toFixed(2)));
+                        }
+                    }
+                    if (Number.isFinite(snap.partnerNetMat) && Number.isFinite(partnerNetMat) && (snap.partnerNetMat - partnerNetMat) >= 4) {
+                        partnerTrust = Math.max(0.15, Number((partnerTrust - 0.30).toFixed(2)));
+                    }
+                }
+                state._bugPartnerTrust = partnerTrust;
+                state._bugTrustSnap = {
+                    boardSig: b2BoardSig,
+                    partnerTurn,
+                    partnerDropMate: Boolean(partnerDropMate),
+                    partnerNetMat
+                };
+            }
             return {
                 partnerColor,
                 partnerMs,
@@ -2170,6 +2192,7 @@
                 board2Fen,
                 board2EvalSig,
                 b2Eval,
+                partnerTrust,
                 hasBoardData
             };
         }

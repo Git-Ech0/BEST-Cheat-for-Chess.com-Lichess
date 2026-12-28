@@ -105,6 +105,7 @@ export const CHUNKS = [
       "engines/engine-core.js",
       "engines/cache-download.js",
       "engines/maia3.js",
+      "engines/hivemind.js",
       "engines/grader.js",
       "engines/loader.js"
     ]

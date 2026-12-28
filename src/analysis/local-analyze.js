@@ -1,7 +1,7 @@
 const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("../engines/registry.js");
 const { state, HUMAN_PRESETS, settings } = require("../core/state.js");
-const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isAutoRunOn, shouldLeadSimMouse, isHumanModeActive, isBughouseSmartTimingOn, isSilentOn, getActiveGame, detectActiveVariant, resolveUciVariantName, isFairyVariantContext } = require("../core/config.js");
+const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isAutoRunOn, shouldLeadSimMouse, isHumanModeActive, isBughouseContext, isBughouseSmartTimingOn, isSilentOn, getActiveGame, detectActiveVariant, resolveUciVariantName, isFairyVariantContext } = require("../core/config.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { getClockTimesMs, readBughousePartnerState, isValidStandardFen, isValidVariantFen } = require("./clocks.js");
@@ -13,6 +13,7 @@ const { setEngineStatus, sendEngineInitCommands, revokeEngineBlobUrls, isWasmCsp
 const { readCache, writeCache, deleteCache, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, registerLocalDlHandle, xhrBinary, updateProgressUI } = require("../engines/cache-download.js");
 const { initGraderEngine, pumpGraderQueue } = require("../engines/grader.js");
 const { loadLocalEngine } = require("../engines/loader.js");
+const { encodeHivemindPlanes, generateBughouseLegalMoves, decodeHivemindResult } = require("../engines/hivemind.js");
 const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, computeOpponentFingerprint, computePositionLandscape, computeNarrativeAffect, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, smoothAutoSkillElo, getSkillReductionProfile, eloToHumanPreset, pickAutoSkillMove, computeHumanTiming, computeHumanGradientDecision, computeVariantMaterialPhase, computeVariantHumanTiming, pickBughouseMove, avoidUnnecessaryRepetition, pickMaiaCandidate, isCheckmateMove } = require("./human-gradient.js");
 const { prepareCloudHumanContext } = require("./cloud-apis.js");
 const getScrambleConfig = (...args) => require("./dispatch.js").getScrambleConfig(...args);
@@ -169,12 +170,72 @@ function analyzeLocal(fen, depth) {
         updateUI();
         return;
     }
-    if (m.isFairy && state._availableUciVariants?.size > 0 && !resolveUciVariantName(activeVar, state._availableUciVariants).supported) {
+    if (m.isFairy && !m.isHivemind && state._availableUciVariants?.size > 0 && !resolveUciVariantName(activeVar, state._availableUciVariants).supported) {
         state.isThinking = false;
         state.currentBestMove = null;
         state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Unsupported", "--");
         state.lastLiveResult = formatLiveResult("!", { text: "Variant Unsupported", color: "#f85149" }, "", `${activeVar.label || activeVar.key} is not supported by ${getActiveModelTitle()}.`);
         updateUI();
+        return;
+    }
+    if (m.format === "onnx" && m.isHivemind) {
+        if (!isBughouseContext(getActiveGame())) {
+            state.isThinking = false;
+            state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Bughouse Only", "--");
+            state.lastLiveResult = formatLiveResult("!", { text: "Bughouse Only", color: "#d29922" }, "", "Select Fairy-Stockfish ST/MT for other variants.");
+            updateUI();
+            return;
+        }
+        const gameNow = getActiveGame();
+        const hmSide = (fen.split(" ")[1] === "b") ? "b" : "w";
+        const hmClks = getClockTimesMs(gameNow, fen);
+        const hmPartner = readBughousePartnerState(hmSide);
+        const myMs = hmClks ? (hmSide === "w" ? hmClks.wMs : hmClks.bMs) : null;
+        const myOppMs = hmClks ? (hmSide === "w" ? hmClks.bMs : hmClks.wMs) : null;
+        const teamMoveMs = Number.isFinite(state._lastTargetThinkMs) && state._lastTargetThinkMs > 100 ? state._lastTargetThinkMs : 1500;
+        const oppMoveMs = Number.isFinite(state.oppLastThinkMs) && state.oppLastThinkMs > 100 ? state.oppLastThinkMs : 1500;
+        const posKeyA = (fenToBoard64(fen)?.join("") || "") + "|" + hmSide;
+        const repCountA = posKeyA && state.posVisitCounts ? (state.posVisitCounts[posKeyA] || 0) : 0;
+        const legalMoves = generateBughouseLegalMoves(fen);
+        if (!legalMoves.length) {
+            state.isThinking = false;
+            updateUI();
+            return;
+        }
+        const planes = encodeHivemindPlanes({
+            fenA: fen,
+            fenB: hmPartner?.board2Fen || "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR[] w KQkq - 0 1",
+            teamSide: hmSide,
+            myMs,
+            myOppMs,
+            partnerMs: hmPartner?.partnerMs ?? null,
+            partnerOppMs: hmPartner?.partnerOppMs ?? null,
+            teamMoveMs,
+            oppMoveMs,
+            lastMoveA: state.oppLastUCI || null,
+            repetitionsA: repCountA
+        });
+        const reqId = (state._hmRequestSeq = (state._hmRequestSeq || 0) + 1);
+        state._hmReqId = reqId;
+        state._hmSentFen = fen;
+        state._hmSentAt = performance.now();
+        state._hmLegalMoves = legalMoves;
+        state._hmTeamSide = hmSide;
+        state._hmClocks = hmClks;
+        state._hmPartner = hmPartner;
+        state.lastLiveResult = formatLiveResult("...", { text: "Hivemind Thinking...", color: "#58a6ff" }, "", "Evaluating both boards...");
+        updateUI();
+        try {
+            state.localEngine.postMessage({ type: "hm_predict", reqId, planes }, [planes.buffer]);
+        } catch (_) {
+            try {
+                state.localEngine.postMessage({ type: "hm_predict", reqId, planes });
+            } catch (__) {
+                state._hmReqId = null;
+                state.isThinking = false;
+                state.lastSanitizedBoardFEN = "";
+            }
+        }
         return;
     }
     if (m.format === "onnx") {
@@ -415,7 +476,10 @@ function analyzeLocal(fen, depth) {
             const effUciVar = (resVar.uciVariant === "bughouse" && m.id === "fairy_st" && (!state._availableUciVariants || !state._availableUciVariants.has("bughouse")))
                 ? "crazyhouse"
                 : resVar.uciVariant;
+            state._bugEngineIsCrazyhouseFallback = Boolean(activeVar.key === "bughouse" && effUciVar === "crazyhouse");
             preVarCmds.push(`setoption name UCI_Variant value ${effUciVar}`);
+        } else {
+            state._bugEngineIsCrazyhouseFallback = false;
         }
         if (!state._availableEngineOptions?.size || state._availableEngineOptions.has("uci_chess960")) {
             preVarCmds.push(`setoption name UCI_Chess960 value ${activeVar.isChess960 ? "true" : "false"}`);
@@ -626,7 +690,7 @@ function analyzeLocal(fen, depth) {
         expert: 3, master: 3, tal: 3, hikaru: 3, gm: 3, stealth: 2
     };
     const bugPvWant = activeVar.key === "bughouse"
-        ? ((isMobileDevice() || settings.localPerfPreset === "low" || (clocks && myMs <= 25000)) ? 3 : 5)
+        ? ((isMobileDevice() || settings.localPerfPreset === "low" || (clocks && myMs <= 35000)) ? 2 : 3)
         : 1;
     const varWantPV = isVarMode
         ? (isScramble
@@ -734,10 +798,11 @@ function analyzeLocal(fen, depth) {
         const pLeadB = (pMsB !== null && pOppMsB !== null) ? (pMsB - pOppMsB) : null;
         const pLowB = Boolean(pMsB !== null && pMsB <= 15000 && (pOppMsB === null || pMsB < pOppMsB - 2000));
         const pFlagB = Boolean(pOppMsB !== null && pLeadB !== null && ((pOppMsB <= 12000 && pLeadB >= 4000) || (pOppMsB <= 25000 && pLeadB >= 18000)));
-        const pMateWin = Boolean(bp?.b2Eval && Number.isFinite(bp.b2Eval.matePartner) && bp.b2Eval.matePartner > 0);
+        const pMateWin = Boolean(bp?.b2Eval && Number.isFinite(bp.b2Eval.matePartner) && bp.b2Eval.matePartner > 0 && Math.abs(bp.b2Eval.matePartner) <= 2);
+        const safeBaseContempt = Math.min(15, Math.max(0, parseInt(settings.localContempt, 10) || 0));
         const wantContempt = (pFlagB || bp?.enemyDropMate || pMateWin)
             ? 0
-            : ((pLowB || bp?.partnerDropMate || (bp && Number.isFinite(bp.partnerNetMat) && bp.partnerNetMat <= -2)) ? 55 : settings.localContempt);
+            : ((pLowB || bp?.partnerDropMate) ? 15 : safeBaseContempt);
         if (wantContempt !== state._lastVarContempt) {
             cmds.push(`setoption name Contempt value ${wantContempt}`);
             pendingContempt = wantContempt;
@@ -882,7 +947,8 @@ function handleLocalMessage(e) {
             const isOnnx = d.url.includes(".onnx");
             const modelCacheKey = worker?._maiaModel?.cacheKey || m.cacheKey;
             const onnxKey = modelCacheKey + "_onnx";
-            const aliases = isOnnx ? [`${modelCacheKey}.onnx`, "maia3.onnx"] : [];
+            const extraAliases = Array.isArray(worker?._maiaModel?.fileAliasesOnnx) ? worker._maiaModel.fileAliasesOnnx : [];
+            const aliases = isOnnx ? [...extraAliases, `${modelCacheKey}.onnx`, ...(worker?._maiaModel?.isHivemind ? [] : ["maia3.onnx"])] : [];
             const skipIdbWrite = Boolean(isOnnx && settings.localServerUrl && settings.localServerDirect);
             let replied = false;
             const replyErr = (errMsg) => {
@@ -1010,10 +1076,12 @@ function handleLocalMessage(e) {
             state.engineLoadingInProgress = false;
             revokeEngineBlobUrls();
             setEngineStatus("ready", "");
-            state.lastMoveResult = formatMoveResult(getActiveModelTitle(), `Elo ${settings.localMaiaElo}`, "Ready");
+            const readyM = getEngineById(state._loadedModelId || getEffectiveLocalModelId());
+            const readySub = readyM.isHivemind ? "2-Board ONNX" : `Elo ${settings.localMaiaElo}`;
+            state.lastMoveResult = formatMoveResult(getActiveModelTitle(), readySub, "Ready");
             state.lastLiveResult = formatLiveResult("0.0", { text: "Ready", color: "#8b949e" }, "", "Waiting for turn...");
             updateUI();
-            if (settings.moveGrading || settings.autoSkill || (settings.showMultiBest && isMaiaLocalActive())) {
+            if (!isFairyVariantContext() && (settings.moveGrading || settings.autoSkill || (settings.showMultiBest && isMaiaLocalActive()))) {
                 initGraderEngine();
             }
             const liveGame = getActiveGame();
@@ -1039,7 +1107,9 @@ function handleLocalMessage(e) {
             return;
         }
         if (d.type === "error") {
-            if (d.reqId != null) state._maiaInFlight = Math.max(0, (state._maiaInFlight || 0) - 1);
+            const isHmErr = Boolean(d.reqId != null && d.reqId === state._hmReqId);
+            const curOnnxIsHm = Boolean(getEngineById(state._loadedModelId || settings.varModelId || settings.localModelId).isHivemind);
+            if (d.reqId != null && !isHmErr) state._maiaInFlight = Math.max(0, (state._maiaInFlight || 0) - 1);
             if (state._maiaPrecomputeReq && d.reqId === state._maiaPrecomputeReq.reqId) {
                 const pReq = state._maiaPrecomputeReq;
                 state._maiaPrecomputeReq = null;
@@ -1047,18 +1117,20 @@ function handleLocalMessage(e) {
                 return;
             }
             // Ignore late errors from cancelled/superseded requests.
-            if (d.reqId != null && d.reqId !== state._maiaReqId) return;
+            if (d.reqId != null && !isHmErr && d.reqId !== state._maiaReqId) return;
             if (state._maiaTimeoutId) { clearTimeout(state._maiaTimeoutId); state._maiaTimeoutId = null; }
             if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
             state.isThinking = false;
             state.pendingManualMove = false;
+            const errTitle = (isHmErr || curOnnxIsHm) ? "Hivemind Error" : "Maia-3 Error";
             const maiaErrMsg = isWasmCspError(d.message)
                 ? ((state._wasmBlockedByCsp = true), "This site's Content Security Policy blocks WebAssembly/ONNX in Workers. Use Stockfish 19 asm.js (Zero WASM) or Cloud mode.")
                 : (d.message || "Worker error");
-            handleError("Maia-3 Error", maiaErrMsg);
+            handleError(errTitle, maiaErrMsg);
             if (!d.reqId) {
                 state._maiaInitStage = "";
                 state._maiaInFlight = 0;
+                state._hmReqId = null;
                 if (state.localEngine) {
                     try { state.localEngine.terminate(); } catch (_) {}
                 }
@@ -1067,6 +1139,14 @@ function handleLocalMessage(e) {
                 setEngineStatus("error", maiaErrMsg);
                 state.engineLoadingInProgress = false;
                 state.lastSanitizedBoardFEN = "";
+            } else if (isHmErr) {
+                state._hmReqId = null;
+                const failedFen = state._hmSentFen;
+                setTimeout(() => {
+                    if (!state.isThinking && !state.currentBestMove && failedFen && state.lastSanitizedBoardFEN === failedFen) {
+                        state.lastSanitizedBoardFEN = "";
+                    }
+                }, 1000);
             } else if (d.reqId === state._maiaReqId) {
                 state._maiaReqId = null;
                 const failedFen = state._maiaSentFen;
@@ -1078,6 +1158,77 @@ function handleLocalMessage(e) {
             }
             updateUI();
             updateLocalSettingsUI();
+            return;
+        }
+        if (d.type === "hm_result") {
+            if (d.reqId == null || d.reqId !== state._hmReqId) return;
+            state._hmReqId = null;
+            if (state._hmSentFen !== state.lastSentFEN) return;
+            state.isThinking = false;
+            const decoded = decodeHivemindResult(d.result, state._hmLegalMoves, state._hmTeamSide);
+            if (!decoded || !decoded.bestMove) {
+                state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Done", "None");
+                updateUI();
+                return;
+            }
+            const hmSide = state._hmTeamSide || "w";
+            const hmClks = state._hmClocks;
+            const hmPartner = state._hmPartner;
+            const myMs = hmClks ? (hmSide === "w" ? hmClks.wMs : hmClks.bMs) : 180000;
+            const myOppMs = hmClks ? (hmSide === "w" ? hmClks.bMs : hmClks.wMs) : 180000;
+            const winMover = decoded.wdl
+                ? Math.max(0.01, Math.min(0.99, decoded.wdl.win + 0.5 * decoded.wdl.draw))
+                : Math.max(0.01, Math.min(0.99, (decoded.value + 1) / 2));
+            const winWhite = hmSide === "b" ? (1 - winMover) : winMover;
+            const evalWhitePawns = (-Math.log(1 / winWhite - 1) / 0.368208).toFixed(2);
+            const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
+            const topProb = decoded.candidates?.[0]?.probability ?? 0;
+            const pMs = hmPartner && Number.isFinite(hmPartner.partnerMs) ? hmPartner.partnerMs : null;
+            const pOppMs = hmPartner && Number.isFinite(hmPartner.partnerOppMs) ? hmPartner.partnerOppMs : null;
+            const has4 = hmClks && pMs !== null && pOppMs !== null;
+            const leadMs = has4 ? (Math.min(myMs, pMs) - Math.min(myOppMs, pOppMs)) : (hmClks ? (myMs - myOppMs) : 0);
+            const isScrNow = Boolean(hmClks && myMs <= 10000);
+            const neuralSit = Boolean(!isScrNow && myMs >= 18000 && leadMs > 0 && decoded.passProb > topProb);
+
+            state._hmTimeoutCount = 0;
+            const evalCpMover = Math.round(parseFloat(evalWhitePawns) * 100) * (hmSide === "b" ? -1 : 1);
+            state.localEval = evalWhitePawns;
+            state.localMate = null;
+            state.localPV = decoded.bestMove;
+            state.localMultiPV = {};
+            state.lastCandidates = decoded.candidates.slice(0, 5).map((c, idx) => ({
+                move: c.uci,
+                evalWhite: parseFloat(evalWhitePawns),
+                mate: null,
+                cpMover: evalCpMover,
+                rank: idx,
+                side: hmSide
+            }));
+            // Compute target timing BEFORE processBestMove so triggerAutoMove arms the real HM-SIT / scramble delay instead of the 800ms fallback.
+            if (isBughouseSmartTimingOn(getActiveGame())) {
+                let targetMs;
+                if (neuralSit) {
+                    targetMs = Math.min(4500, Math.max(1800, Math.round(Math.min(leadMs * 0.25, myMs * 0.08))));
+                    state.lastTelemetryTag = "HM-SIT";
+                    state._lastTargetThinkMs = targetMs;
+                } else {
+                    const hmTiming = computeVariantHumanTiming(
+                        decoded.bestMove,
+                        { type: "cp", rawVal: evalCpMover, cpMover: evalCpMover },
+                        { fen: state.lastSentFEN, side: hmSide, legalCount: state._hmLegalMoves?.length || 20, partner: hmPartner },
+                        hmClks,
+                        { key: "bughouse" }
+                    );
+                    targetMs = hmTiming.targetTotalMs;
+                }
+                const simLeadMs = (shouldLeadSimMouse() && !isScrNow)
+                    ? estimateCursorTrajectoryMs(decoded.bestMove, false).totalMs
+                    : 0;
+                state.moveTargetTime = state.analysisStartTime + Math.max(isScrNow ? 0 : 120, targetMs - simLeadMs);
+                state.calculatedDelay = (Math.max(0, targetMs) / 1000).toFixed(2);
+            }
+            processBestMove(decoded.bestMove, evalWhitePawns, null, [decoded.bestMove], Math.round(winMover * 100), duration, "Hivemind", true);
+            updateUI();
             return;
         }
         if (d.type === "result") {
@@ -1871,7 +2022,9 @@ function handleLocalMessage(e) {
                     }
                 }
                 if (bmVar.key === "bughouse" && vMpvList.length >= 2) {
-                    const bPick = pickBughouseMove(chosenMove, state.localMultiPV, state.lastSentFEN);
+                    const bPick = pickBughouseMove(chosenMove, state.localMultiPV, state.lastSentFEN, null, {
+                        isCrazyhouseFallback: Boolean(state._bugEngineIsCrazyhouseFallback)
+                    });
                     if (bPick && bPick.move && bPick.pvObj) {
                         if (bPick.swapped || bPick.reason) {
                             chosenMove = bPick.move;

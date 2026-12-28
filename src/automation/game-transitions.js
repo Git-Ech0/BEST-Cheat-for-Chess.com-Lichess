@@ -124,6 +124,9 @@ function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, tim
         state._maiaTimeoutId = null;
     }
     state._maiaReqId = null;
+    state._hmReqId = null;
+    state._hmSentFen = null;
+    state._hmTimeoutCount = 0;
     if (state._pendingFenceToken) {
         state._pendingFenceToken = 0;
         state._pendingFenceAt = 0;

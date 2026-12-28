@@ -464,6 +464,9 @@ function recoverLocalEngineCrash(errDetail) {
     state._maiaReqId = null;
     state._maiaPrecomputeReq = null;
     state._maiaInFlight = 0;
+    state._hmReqId = null;
+    state._hmSentFen = null;
+    state._hmTimeoutCount = 0;
     state.searchTrace = null;
     state.isLocalSearching = false;
     state.isThinking = false;

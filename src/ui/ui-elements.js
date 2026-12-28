@@ -245,6 +245,7 @@ function collectUiRefs(shadow, panel) {
         sectVariantControls: shadow.getElementById("sectVariantControls"),
         varActiveBadge: shadow.getElementById("varActiveBadge"),
         chkVarRun: shadow.getElementById("chkVarRun"),
+        rowVarDepth: shadow.getElementById("rowVarDepth"),
         inpVarDepth: shadow.getElementById("inpVarDepth"),
         lblVarDepth: shadow.getElementById("lblVarDepth"),
         chkVarMove: shadow.getElementById("chkVarMove"),

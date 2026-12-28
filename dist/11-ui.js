@@ -2927,7 +2927,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     __BC.define("ui/templates/panel-html.js", function (module, exports, require) {
         const { LOCAL_ENGINES } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { getScriptVersion, isMobileDevice, isPuzzlePage, isMultiplayerPuzzlePage, isLichessTrainingPage, isFairyVariantContext, getVariantDisplayInfo, isWasmThreadsSupported, isWasmSimdSupported } = require("core/config.js");
+        const { getScriptVersion, isMobileDevice, isPuzzlePage, isMultiplayerPuzzlePage, isLichessTrainingPage, isFairyVariantContext, isBughouseContext, getVariantDisplayInfo, isWasmThreadsSupported, isWasmSimdSupported } = require("core/config.js");
         const { resolveAutoSkillTcSelection } = require("analysis/human-gradient.js");
         const { STREAMER_COUNTRIES } = require("features/cosmetics-streamer.js");
         const { MUSIC_ICONS } = require("features/music-player.js");
@@ -2972,8 +2972,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const tcPresetOptsInit = tcSelInit.presets.map((p) => `<option value="${escapeHtml(p.id)}"${tcSelInit.presetId === p.id ? " selected" : ""}>${escapeHtml(p.label)}</option>`).join("");
             const initVarDisp = isFairyInit ? getVariantDisplayInfo() : { text: "Standard", state: "ok" };
             const allowThreadsInit = isWasmThreadsSupported() && isWasmSimdSupported();
+            const isBugInit = isFairyInit && isBughouseContext();
             const initModels = isFairyInit
-                ? LOCAL_ENGINES.filter(e => e.isFairy && (!e.requiresIsolation || allowThreadsInit))
+                ? LOCAL_ENGINES.filter(e => e.isFairy && (!e.bughouseOnly || isBugInit) && (!e.requiresIsolation || allowThreadsInit))
                 : LOCAL_ENGINES.filter(e => !e.isFairy);
             const initSelModel = initModels.some(e => e.id === (settings.localModelId || "sf19_lite"))
                 ? (settings.localModelId || "sf19_lite")
@@ -5007,7 +5008,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { LOCAL_ENGINES, getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
         const { hexToRgb, rgbToHex, hslToRgb } = require("core/colors.js");
-        const { isIosDevice, isPuzzlePage, isSupportedScriptPage, isHumanModeActive, getActiveGame, isFairyVariantContext, isWasmThreadsSupported, isWasmSimdSupported } = require("core/config.js");
+        const { isIosDevice, isPuzzlePage, isSupportedScriptPage, isHumanModeActive, getActiveGame, isFairyVariantContext, isBughouseContext, isWasmThreadsSupported, isWasmSimdSupported } = require("core/config.js");
         const { lsGet, getSiteKey, SITE_UI_DEFAULTS, saveSetting } = require("core/storage.js");
         const { Visuals } = require("visuals/visual-manager.js");
         const { getEffectiveLocalModelId } = require("engines/engine-core.js");
@@ -5403,16 +5404,19 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         function updateLocalSettingsUI(opts = {}) {
             if (!state.shadow) return;
             const isFairyVar = !isPuzzlePage() && isFairyVariantContext(getActiveGame());
+            const isBugVar = isFairyVar && isBughouseContext(getActiveGame());
             const allowThreads = isWasmThreadsSupported() && isWasmSimdSupported();
             const allowedModels = isFairyVar
-                ? LOCAL_ENGINES.filter(e => e.isFairy && (!e.requiresIsolation || allowThreads))
+                ? LOCAL_ENGINES.filter(e => e.isFairy && (!e.bughouseOnly || isBugVar) && (!e.requiresIsolation || allowThreads))
                 : LOCAL_ENGINES.filter(e => !e.isFairy);
             const selEl = state.shadow.getElementById("localModelSel");
-            const filterKey = isFairyVar ? (allowThreads ? "fairy_iso" : "fairy_st") : "standard";
-            const rawEffId = getEffectiveLocalModelId();
+            const filterKey = isFairyVar ? (isBugVar ? (allowThreads ? "bug_iso" : "bug_st") : (allowThreads ? "fairy_iso" : "fairy_st")) : "standard";
+            const rawEffId = isFairyVar
+                ? (state._loadedModelId || settings.varModelId || (allowThreads ? "fairy_mt" : "fairy_st"))
+                : getEffectiveLocalModelId();
             const uiModelId = allowedModels.some(e => e.id === rawEffId)
                 ? rawEffId
-                : (allowedModels[0]?.id || rawEffId);
+                : (allowedModels.some(e => e.id === "fairy_mt") ? "fairy_mt" : (allowedModels[0]?.id || rawEffId));
             if (selEl) {
                 if (selEl.dataset?.modelFilter !== filterKey) {
                     selEl.innerHTML = allowedModels.map(e => `<option value="${e.id}">${e.label}</option>`).join("");
@@ -5540,7 +5544,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 const el = state.shadow.getElementById(id);
                 if (el) el.style.display = visible ? "" : "none";
             };
-            const isMaia = m.format === "onnx";
+            const isMaia = m.format === "onnx" && !m.isHivemind;
             show("rowHash",          m.hasHash);
             show("rowMoveOverhead",  m.hasMoveOverhead);
             show("rowSlowMover",     m.hasSlowMover);
@@ -5552,7 +5556,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             show("rowMaiaTemp",      isMaia);
             show("rowMaiaTopP",      isMaia);
             const lblParams = state.shadow.getElementById("lblLocalParamsTitle");
-            if (lblParams) lblParams.textContent = isMaia ? t("maiaParams") : t("uciParams");
+            if (lblParams) lblParams.textContent = m.isHivemind ? "Hivemind 2-Board ONNX" : (isMaia ? t("maiaParams") : t("uciParams"));
 
             const isPzNow = isPuzzlePage();
             const strengthManagedBy = (!isPzNow && settings.autoSkill)
@@ -5961,6 +5965,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 sectVariantControls: shadow.getElementById("sectVariantControls"),
                 varActiveBadge: shadow.getElementById("varActiveBadge"),
                 chkVarRun: shadow.getElementById("chkVarRun"),
+                rowVarDepth: shadow.getElementById("rowVarDepth"),
                 inpVarDepth: shadow.getElementById("inpVarDepth"),
                 lblVarDepth: shadow.getElementById("lblVarDepth"),
                 chkVarMove: shadow.getElementById("chkVarMove"),
@@ -7594,6 +7599,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     state.localEngine = null;
                 }
                 state._loadedModelId = "";
+                state._loadedVariantKey = "";
+                state._availableUciVariants = null;
+                state._hmReqId = null;
+                state._hmSentFen = null;
+                state._hmTimeoutCount = 0;
                 state.engineLoadingInProgress = false;
                 state._wasmBlockedByCsp = false;
                 state._cspSwitchAttempted = false;
@@ -13280,7 +13290,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             } else if (isFairyVar) {
                 const vDisp = getVariantDisplayInfo(getActiveGame());
                 const isBugVarUi = vDisp.variant?.key === "bughouse";
+                const isHivemindUi = isBugVarUi && (state._loadedModelId === "hivemind_bughouse" || settings.varModelId === "hivemind_bughouse");
                 const bugSmartOn = isBugVarUi && Boolean(settings.varAutoMove);
+                setDisp(state.ui.rowVarDepth, isHivemindUi ? "none" : "flex");
                 if (state.ui.varActiveBadge) {
                     if (state.ui.varActiveBadge.textContent !== vDisp.text) state.ui.varActiveBadge.textContent = vDisp.text;
                     if (state.ui.varActiveBadge.dataset.state !== vDisp.state) state.ui.varActiveBadge.dataset.state = vDisp.state;
@@ -13295,6 +13307,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setDisp(state.ui.rowVarHumanMode, isBugVarUi ? "none" : "flex");
                 setDisp(state.ui.rowVarScrambleMode, isBugVarUi ? "none" : "flex");
                 setDisp(state.ui.varBugHint, isBugVarUi ? "block" : "none");
+                if (state.ui.varBugHint && isBugVarUi) {
+                    const wantHint = isHivemindUi ? "2-Board ONNX · twin-s-clock" : t("varBugHint");
+                    if (state.ui.varBugHint.textContent !== wantHint) state.ui.varBugHint.textContent = wantHint;
+                }
                 syncFoldBtn("varHuman", Boolean(!isBugVarUi && settings.varHumanMode));
                 const showVarHumanOpts = isBugVarUi ? bugSmartOn : Boolean(settings.varHumanMode && !isFolded("varHuman"));
                 setDisp(state.ui.rowVarHumanOpts, showVarHumanOpts ? "flex" : "none");

@@ -1,6 +1,6 @@
 const { LOCAL_ENGINES } = require("../../engines/registry");
 const { state, settings } = require("../../core/state");
-const { getScriptVersion, isMobileDevice, isPuzzlePage, isMultiplayerPuzzlePage, isLichessTrainingPage, isFairyVariantContext, getVariantDisplayInfo, isWasmThreadsSupported, isWasmSimdSupported } = require("../../core/config");
+const { getScriptVersion, isMobileDevice, isPuzzlePage, isMultiplayerPuzzlePage, isLichessTrainingPage, isFairyVariantContext, isBughouseContext, getVariantDisplayInfo, isWasmThreadsSupported, isWasmSimdSupported } = require("../../core/config");
 const { resolveAutoSkillTcSelection } = require("../../analysis/human-gradient");
 const { STREAMER_COUNTRIES } = require("../../features/cosmetics-streamer");
 const { MUSIC_ICONS } = require("../../features/music-player");
@@ -45,8 +45,9 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
     const tcPresetOptsInit = tcSelInit.presets.map((p) => `<option value="${escapeHtml(p.id)}"${tcSelInit.presetId === p.id ? " selected" : ""}>${escapeHtml(p.label)}</option>`).join("");
     const initVarDisp = isFairyInit ? getVariantDisplayInfo() : { text: "Standard", state: "ok" };
     const allowThreadsInit = isWasmThreadsSupported() && isWasmSimdSupported();
+    const isBugInit = isFairyInit && isBughouseContext();
     const initModels = isFairyInit
-        ? LOCAL_ENGINES.filter(e => e.isFairy && (!e.requiresIsolation || allowThreadsInit))
+        ? LOCAL_ENGINES.filter(e => e.isFairy && (!e.bughouseOnly || isBugInit) && (!e.requiresIsolation || allowThreadsInit))
         : LOCAL_ENGINES.filter(e => !e.isFairy);
     const initSelModel = initModels.some(e => e.id === (settings.localModelId || "sf19_lite"))
         ? (settings.localModelId || "sf19_lite")

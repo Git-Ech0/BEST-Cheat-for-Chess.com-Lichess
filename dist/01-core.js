@@ -412,6 +412,30 @@
                 hasMinThink:     true,
                 defaults: { hashMB: 64, moveOverhead: 100, skillLevel: 20, contempt: 24, minThinkTime: 20 },
             },
+            {
+                id:              "hivemind_bughouse",
+                label:           "Hivemind Twin-S Clock (2-Board ONNX · Bughouse Only)",
+                cdn:             "huggingface",
+                format:          "onnx",
+                isHivemind:      true,
+                isFairy:         true,
+                bughouseOnly:    true,
+                cacheKey:        "hivemind_bughouse",
+                onnxUrl:         "https://huggingface.co/aminwoo/bughouse-twin-s-clock/resolve/main/twin-s-clock.onnx",
+                fileAliasesOnnx: ["twin-s-clock.onnx", "hivemind_bughouse.onnx"],
+                approxBytes:     4000000,
+                maxDepth:        1,
+                hasHash:         false,
+                hasMoveOverhead: false,
+                hasSlowMover:    false,
+                hasSkillLevel:   false,
+                hasNNUE:         false,
+                hasWDL:          true,
+                hasContempt:     false,
+                hasMinThink:     false,
+                hasMaiaElo:      false,
+                defaults: {},
+            },
         ];
 
         const getEngineById = (id) => LOCAL_ENGINES.find(e => e.id === id) || LOCAL_ENGINES[0];
@@ -1792,7 +1816,7 @@
                 }
             });
             if (settings.engineMode === "sfonline") settings.engineMode = "cloud";
-            for (const k of ["localModelId", "language", "panelLayout", "uiDesign", "highlightColor", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume", "streamerStyle", "streamerMousePreset", "streamerFakeName", "streamerFakeCountry", "streamerFakeAvatar", "openingToggles", "customOpeningChains", "customGrades", "blunderGuardGrades", "hiddenPanelItems", "collapsedSubpanels", "streamerHideTargets"]) {
+            for (const k of ["localModelId", "varModelId", "language", "panelLayout", "uiDesign", "highlightColor", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume", "streamerStyle", "streamerMousePreset", "streamerFakeName", "streamerFakeCountry", "streamerFakeAvatar", "openingToggles", "customOpeningChains", "customGrades", "blunderGuardGrades", "hiddenPanelItems", "collapsedSubpanels", "streamerHideTargets"]) {
                 const prev = settings[k];
                 const safe = normalizeSettingValue(k, prev);
                 settings[k] = safe;
@@ -2258,7 +2282,7 @@
                 children: [
                     { id: "mod_global", label: "Active Model & Server", keys: ["localModelId", "localPerfPreset", "localServerUrl", "localServerDirect"] },
                     { id: "mod_stockfish", label: "Stockfish Models", modelKind: "uci" },
-                    { id: "mod_maia", label: "Maia-3 Models", modelKind: "onnx" }
+                    { id: "mod_maia", label: "ONNX Models (Maia-3 & Hivemind)", modelKind: "onnx" }
                 ]
             },
             {
@@ -2651,7 +2675,7 @@
                     appliedLayouts++;
                 }
             }
-            loadModelSettings(settings.localModelId || DEFAULT_SETTINGS.localModelId);
+            loadModelSettings(isFairyVariantContext() ? (settings.varModelId || "fairy_st") : (settings.localModelId || DEFAULT_SETTINGS.localModelId));
             state.uiVisible = !settings.uiHidden;
             try {
                 const { r, g, b } = hexToRgb(settings.highlightColor || DEFAULT_SETTINGS.highlightColor);

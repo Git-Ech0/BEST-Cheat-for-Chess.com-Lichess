@@ -201,6 +201,9 @@
                 if (state._maiaTimeoutId) { clearTimeout(state._maiaTimeoutId); state._maiaTimeoutId = null; }
                 state._maiaReqId = null;
                 state._maiaSentFen = null;
+                state._hmReqId = null;
+                state._hmSentFen = null;
+                state._hmTimeoutCount = 0;
                 cancelOppTurnPrecompute();
                 cancelHoverMove();
                 state._moveExecSeq = (state._moveExecSeq || 0) + 1;
@@ -340,6 +343,9 @@
                 state._lastBugB2ProbeAt = 0;
                 state._bugStallCheckAt = 0;
                 state._bugMateWokenKey = "";
+                state._bugPartnerTrust = 1.0;
+                state._bugTrustSnap = null;
+                state._bugEngineIsCrazyhouseFallback = false;
                 state._lastMetaRefreshAt = 0;
                 _cgCache._lastSyncAt = 0;
 
@@ -704,7 +710,7 @@
                             );
                             if (isBughousePocketOnly) {
                                 const myTurnSide = clean.split(" ")[1] || "w";
-                                const isStallActive = /^BUG-(FLAG|SIT|WAIT|NOFEED)\*?$/.test(state.lastTelemetryTag || "");
+                                const isStallActive = /^(?:BUG-(?:FLAG|SIT|WAIT|NOFEED)|HM-SIT)\*?$/.test(state.lastTelemetryTag || "");
                                 const grewOwnPocket = countSidePocket(clean, myTurnSide) > countSidePocket(prevFen, myTurnSide);
                                 const canWakeLongStall = Boolean(
                                     isStallActive && grewOwnPocket &&
@@ -918,16 +924,25 @@
                         const localDownloadingNow = Boolean(settings.engineMode === "local" && (state.engineStatus === "loading" || state.engineLoadingInProgress));
                         if (state.isThinking && !localDownloadingNow && (stopStalled || (nowMs - (state.analysisStartTime || nowMs)) > maxThinkWatchdogMs)) {
                             const maiaStalled = Boolean(state._maiaReqId != null);
-                            if (stopStalled || (maiaStalled && (state._maiaTimeoutCount || 0) >= 1)) {
+                            const hmStalled = Boolean(state._hmReqId != null);
+                            if (stopStalled || (maiaStalled && (state._maiaTimeoutCount || 0) >= 1) || (hmStalled && (state._hmTimeoutCount || 0) >= 1)) {
                                 state._maiaReqId = null;
                                 state._maiaSentFen = null;
                                 state._maiaTimeoutCount = 0;
-                                recoverLocalEngineCrash(stopStalled ? "Engine search stalled" : "Maia-3 inference stalled");
+                                state._hmReqId = null;
+                                state._hmSentFen = null;
+                                state._hmTimeoutCount = 0;
+                                recoverLocalEngineCrash(stopStalled ? "Engine search stalled" : (hmStalled ? "Hivemind inference stalled" : "Maia-3 inference stalled"));
                             } else {
                                 if (maiaStalled) {
                                     state._maiaTimeoutCount = (state._maiaTimeoutCount || 0) + 1;
                                     state._maiaReqId = null;
                                     state._maiaSentFen = null;
+                                }
+                                if (hmStalled) {
+                                    state._hmTimeoutCount = (state._hmTimeoutCount || 0) + 1;
+                                    state._hmReqId = null;
+                                    state._hmSentFen = null;
                                 }
                                 if (state.currentCloudRequest) {
                                     try { state.currentCloudRequest.abort(); } catch (_) {}
@@ -1226,14 +1241,14 @@
                             isFairyVarNow && activeVarLoop?.key === "bughouse" && !document.hidden && !state.isBrowsingHistory &&
                             !state.isThinking && !state.isLocalSearching && !state._precomputeLocalJob && !state._pendingFenceToken &&
                             !state._playMoveInFlight && state.engineStatus === "ready" && state.localEngine &&
-                            state._loadedVariantKey === "bughouse" &&
+                            state._loadedVariantKey === "bughouse" && state._loadedModelId !== "hivemind_bughouse" &&
                             (!isTurn || (Number.isFinite(state.moveTargetTime) && (state.moveTargetTime - nowMs) > 2200)) &&
                             (!state._lastBugB2ProbeAt || (nowMs - state._lastBugB2ProbeAt) >= 900)
                         ) {
                             const pSide = state.playingAs === 2 ? "b" : "w";
                             const pClock = readRawClocks(game, clean);
                             const myMsB2 = pClock ? (pSide === "w" ? pClock.wMs : pClock.bMs) : null;
-                            if (!isMobileDevice() && settings.localPerfPreset !== "low" && (myMsB2 === null || myMsB2 > 22000)) {
+                            if (!isMobileDevice() && settings.localPerfPreset !== "low" && (myMsB2 === null || myMsB2 > 30000)) {
                                 const pNow = readBughousePartnerState(pSide);
                                 if (pNow?.board2Fen && pNow.board2EvalSig && state._bugB2Eval?.sig !== pNow.board2EvalSig) {
                                     state._lastBugB2ProbeAt = nowMs;
@@ -1277,7 +1292,7 @@
                             isFairyVarNow && activeVarLoop?.key === "bughouse" && isAutoMoveOn() && isTurn &&
                             !state.isBrowsingHistory && !state.isThinking && !state._hoverState && !state._playMoveInFlight &&
                             state.currentBestMove && Number.isFinite(state.moveTargetTime) && state.moveTargetTime > nowMs + 600 &&
-                            /^BUG-(FLAG|SIT|WAIT|NOFEED)\*?$/.test(state.lastTelemetryTag || "") &&
+                            /^(?:BUG-(?:FLAG|SIT|WAIT|NOFEED)|HM-SIT)\*?$/.test(state.lastTelemetryTag || "") &&
                             (!state._bugStallCheckAt || (nowMs - state._bugStallCheckAt) >= 400)
                         ) {
                             state._bugStallCheckAt = nowMs;
@@ -1290,15 +1305,18 @@
                             const pLowNow = Boolean(pState && Number.isFinite(pState.partnerMs) && pState.partnerMs <= 15000 && (pState.partnerOppMs === null || pState.partnerMs < pState.partnerOppMs - 2000));
                             const tagNow = String(state.lastTelemetryTag || "");
                             const pMateKey = pState?.partnerDropMate ? `${clean}|${pState.partnerDropMate.piece}@${pState.partnerDropMate.sq}` : "";
-                            const wakeForPartnerMate = Boolean(pMateKey && pState.partnerTurn === "partner" && state._bugMateWokenKey !== pMateKey && state.moveTargetTime > nowMs + 1200 && !state.isLocalSearching);
-                            const pForcedMateNow = Boolean(pState?.b2Eval && Number.isFinite(pState.b2Eval.matePartner) && pState.b2Eval.matePartner < 0);
+                            const wakeForPartnerMate = Boolean(state._loadedModelId !== "hivemind_bughouse" && pMateKey && pState.partnerTurn === "partner" && state._bugMateWokenKey !== pMateKey && state.moveTargetTime > nowMs + 1200 && !state.isLocalSearching);
+                            const pTrustNow = Number.isFinite(pState?.partnerTrust) ? pState.partnerTrust : 1.0;
+                            const pForcedMateNow = Boolean(pState?.b2Eval && Number.isFinite(pState.b2Eval.matePartner) && pState.b2Eval.matePartner < 0 && Math.abs(pState.b2Eval.matePartner) <= 2);
                             const releaseStall = Boolean(
-                                (myMsNow !== null && myMsNow <= 14000) ||
+                                (myMsNow !== null && myMsNow <= 16000) ||
                                 !pState ||
                                 pLowNow ||
-                                (tagNow.startsWith("BUG-SIT") && ((pLeadNow !== null && pLeadNow < -6000) || (pState.partnerDanger && pState.partnerNetMat <= -3) || pForcedMateNow)) ||
-                                (tagNow.startsWith("BUG-FLAG") && ((pState.partnerOppMs !== null && pState.partnerOppMs > 28000 && (pLeadNow === null || pLeadNow < 12000)) || (pLeadNow !== null && pLeadNow < 4000))) ||
-                                ((tagNow.startsWith("BUG-WAIT") || tagNow.startsWith("BUG-NOFEED")) && !pState.partnerDanger && !pState.enemyDropMate && (pLeadNow === null || pLeadNow < 3000))
+                                pTrustNow < 0.45 ||
+                                (tagNow.startsWith("HM-SIT") && (pLeadNow === null || pLeadNow < 2000)) ||
+                                (tagNow.startsWith("BUG-SIT") && ((pLeadNow === null || pLeadNow < 2000) || (pState.partnerDanger && pState.partnerNetMat <= -3) || pForcedMateNow)) ||
+                                (tagNow.startsWith("BUG-FLAG") && ((pState.partnerOppMs !== null && pState.partnerOppMs > 16000) || (pLeadNow === null || pLeadNow < 4000))) ||
+                                ((tagNow.startsWith("BUG-WAIT") || tagNow.startsWith("BUG-NOFEED")) && !pState.partnerDanger && !pState.enemyDropMate)
                             );
                             if (wakeForPartnerMate) {
                                 state._bugMateWokenKey = pMateKey;

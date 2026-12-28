@@ -643,7 +643,9 @@ function updateUI() {
     } else if (isFairyVar) {
         const vDisp = getVariantDisplayInfo(getActiveGame());
         const isBugVarUi = vDisp.variant?.key === "bughouse";
+        const isHivemindUi = isBugVarUi && (state._loadedModelId === "hivemind_bughouse" || settings.varModelId === "hivemind_bughouse");
         const bugSmartOn = isBugVarUi && Boolean(settings.varAutoMove);
+        setDisp(state.ui.rowVarDepth, isHivemindUi ? "none" : "flex");
         if (state.ui.varActiveBadge) {
             if (state.ui.varActiveBadge.textContent !== vDisp.text) state.ui.varActiveBadge.textContent = vDisp.text;
             if (state.ui.varActiveBadge.dataset.state !== vDisp.state) state.ui.varActiveBadge.dataset.state = vDisp.state;
@@ -658,6 +660,10 @@ function updateUI() {
         setDisp(state.ui.rowVarHumanMode, isBugVarUi ? "none" : "flex");
         setDisp(state.ui.rowVarScrambleMode, isBugVarUi ? "none" : "flex");
         setDisp(state.ui.varBugHint, isBugVarUi ? "block" : "none");
+        if (state.ui.varBugHint && isBugVarUi) {
+            const wantHint = isHivemindUi ? "2-Board ONNX · twin-s-clock" : t("varBugHint");
+            if (state.ui.varBugHint.textContent !== wantHint) state.ui.varBugHint.textContent = wantHint;
+        }
         syncFoldBtn("varHuman", Boolean(!isBugVarUi && settings.varHumanMode));
         const showVarHumanOpts = isBugVarUi ? bugSmartOn : Boolean(settings.varHumanMode && !isFolded("varHuman"));
         setDisp(state.ui.rowVarHumanOpts, showVarHumanOpts ? "flex" : "none");

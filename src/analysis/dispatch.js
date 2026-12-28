@@ -218,7 +218,8 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
 
     const activeDispatchVar = detectActiveVariant(getActiveGame());
     if (!isPz && isVarCtx) {
-        const engReadyVars = (state.engineStatus === "ready" && getEngineById(state._loadedModelId || settings.varModelId || "fairy_st").isFairy)
+        const activeVarModel = getEngineById(state._loadedModelId || settings.varModelId || "fairy_st");
+        const engReadyVars = (state.engineStatus === "ready" && activeVarModel.isFairy && !activeVarModel.isHivemind)
             ? state._availableUciVariants
             : null;
         const varOk = activeDispatchVar.supported !== false && !activeDispatchVar.isLobby && resolveUciVariantName(activeDispatchVar, engReadyVars).supported;
@@ -444,8 +445,10 @@ function getActiveModelTitle() {
         if (loaded && (!isFairyCtx || loaded.isFairy)) {
             return loaded.label.replace(/\s*\(.*\)/, "").trim();
         }
+        const prefVarM = isFairyCtx && settings.varModelId ? LOCAL_ENGINES.find(e => e.id === settings.varModelId) : null;
+        const prefVarOk = Boolean(prefVarM && prefVarM.isFairy && (!prefVarM.bughouseOnly || isBughouseContext(getActiveGame())) && (!prefVarM.requiresIsolation || (isWasmThreadsSupported() && isWasmSimdSupported())));
         const m = isFairyCtx
-            ? LOCAL_ENGINES.find(e => e.id === ((isWasmThreadsSupported() && isWasmSimdSupported()) ? "fairy_mt" : "fairy_st"))
+            ? (prefVarOk ? prefVarM : LOCAL_ENGINES.find(e => e.id === ((isWasmThreadsSupported() && isWasmSimdSupported()) ? "fairy_mt" : "fairy_st")))
             : LOCAL_ENGINES.find(e => e.id === getEffectiveLocalModelId());
         return m ? m.label.replace(/\s*\(.*\)/, "").trim() : (isFairyCtx ? "Fairy-Stockfish" : "Stockfish Local");
     }

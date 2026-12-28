@@ -4179,7 +4179,7 @@ test("Chess.com bughouse (/play/online/doubles-bughouse) activates variant mode,
     assert.ok(html.includes('id="varActiveBadge"') && html.includes(">Bughouse</span>"));
     const mSel = html.match(/<select id="localModelSel"[^>]*>([\s\S]*?)<\/select>/);
     const modelOpts = mSel ? Array.from(mSel[1].matchAll(/value="([^"]+)"/g)).map((x) => x[1]) : [];
-    assert.deepEqual(modelOpts, ["fairy_st"]);
+    assert.deepEqual(modelOpts, ["fairy_st", "hivemind_bughouse"]);
   }
 
   // 2) Full bughouse DOM (main board + partner sibling board): pocket reading, clock isolation, drop execution, variant fallback
@@ -4494,7 +4494,7 @@ test("Bughouse partner-aware stall/fast timing parses Chess.com partner DOM, fla
     { randFn: () => 0.5, partner: { partnerMs: 42000, partnerOppMs: 6000, partnerDanger: false, partnerNetMat: 0, partnerOppHandQ: 0 } }
   );
   assert.equal(flagRes.tag.replace("*", ""), "BUG-FLAG");
-  assert.ok(flagRes.targetTotalMs >= 2500 && flagRes.targetTotalMs <= 14000, `Expected BUG-FLAG stall, got ${flagRes.targetTotalMs}ms`);
+  assert.ok(flagRes.targetTotalMs >= 2200 && flagRes.targetTotalMs <= 6000, `Expected bounded BUG-FLAG stall, got ${flagRes.targetTotalMs}ms`);
 
   // 2) BUG-FLAG never stalls a mate-in-1 or a low/scramble clock
   const m1Res = hg.computeVariantHumanTiming(
@@ -4509,13 +4509,18 @@ test("Bughouse partner-aware stall/fast timing parses Chess.com partner DOM, fla
   );
   assert.ok(lowRes.tag.startsWith("SCRAM-"), `Low clock must not stall, got ${lowRes.tag}`);
 
-  // 3) BUG-SIT holds when crushed on board 1 and partner is not behind on clock
+  // 3) BUG-SIT holds only when crushed on board 1 AND partner holds a real clock lead (never when partner is behind)
   const sitRes = hg.computeVariantHumanTiming(
     "f1c4", { type: "cp", rawVal: -650, cpMover: -650 }, { fen: baseFen, side: "w", ply: 18 }, baseClks, { key: "bughouse" },
-    { randFn: () => 0.5, partner: { partnerMs: 80000, partnerOppMs: 75000, partnerDanger: false, partnerNetMat: 0, partnerOppHandQ: 0 } }
+    { randFn: () => 0.5, partner: { partnerMs: 80000, partnerOppMs: 75000, partnerDanger: false, partnerNetMat: 0, partnerOppHandQ: 0, partnerTrust: 1.0 } }
   );
   assert.equal(sitRes.tag.replace("*", ""), "BUG-SIT");
-  assert.ok(sitRes.targetTotalMs >= 2500);
+  assert.ok(sitRes.targetTotalMs >= 2000 && sitRes.targetTotalMs <= 6000);
+  const noSitBehind = hg.computeVariantHumanTiming(
+    "f1c4", { type: "cp", rawVal: -650, cpMover: -650 }, { fen: baseFen, side: "w", ply: 18 }, baseClks, { key: "bughouse" },
+    { randFn: () => 0.5, partner: { partnerMs: 60000, partnerOppMs: 65000, partnerDanger: false, partnerNetMat: 0, partnerOppHandQ: 0, partnerTrust: 1.0 } }
+  );
+  assert.notEqual(noSitBehind.tag.replace("*", ""), "BUG-SIT", "Must not sit when partner is behind on clock");
 
   // 4) BUG-FEED speeds up capturing a heavy piece when partner is in danger
   const capFen = "4k3/8/8/3q4/8/8/8/3RK3 w - - 0 15";
@@ -4527,11 +4532,16 @@ test("Bughouse partner-aware stall/fast timing parses Chess.com partner DOM, fla
 
   // 5) BUG-NOFEED slows down offering a heavy piece when partner is in danger
   const hangFen = "4k3/3p4/8/8/8/8/8/3QK3 w - - 0 15";
-  const noFeedRes = hg.computeVariantHumanTiming(
+  const noFeedEqClk = hg.computeVariantHumanTiming(
     "d1e2", { type: "cp", rawVal: 0, cpMover: 0 }, { fen: "4k3/4p3/8/8/8/8/8/3QK3 w - - 0 15", side: "w", ply: 28 }, baseClks, { key: "bughouse" },
     { randFn: () => 0.5, partner: { partnerMs: 60000, partnerOppMs: 60000, partnerDanger: true, partnerNetMat: -5, partnerOppHandQ: 1 } }
   );
-  // e2 is unattacked -> BUG-WAIT; d1d6 is attacked by e7 pawn -> BUG-NOFEED
+  assert.notEqual(noFeedEqClk.tag.replace("*", ""), "BUG-WAIT", "Must not stall with BUG-WAIT when partner has no clock lead");
+  const noFeedRes = hg.computeVariantHumanTiming(
+    "d1e2", { type: "cp", rawVal: 0, cpMover: 0 }, { fen: "4k3/4p3/8/8/8/8/8/3QK3 w - - 0 15", side: "w", ply: 28 }, baseClks, { key: "bughouse" },
+    { randFn: () => 0.5, partner: { partnerMs: 65000, partnerOppMs: 60000, partnerDanger: true, partnerNetMat: -5, partnerOppHandQ: 1 } }
+  );
+  // e2 is unattacked with partner clock lead -> BUG-WAIT; d1d6 is attacked by e7 pawn -> BUG-NOFEED
   assert.equal(noFeedRes.tag.replace("*", ""), "BUG-WAIT");
   const noFeedHang = hg.computeVariantHumanTiming(
     "d1d6", { type: "cp", rawVal: 0, cpMover: 0 }, { fen: "4k3/4p3/8/8/8/8/8/3QK3 w - - 0 15", side: "w", ply: 28 }, baseClks, { key: "bughouse" },
@@ -4678,14 +4688,43 @@ test("Bughouse partner-aware stall/fast timing parses Chess.com partner DOM, fla
   assert.equal(pickNoFeed.move, "d1e2", "Must dodge hanging Queen when enemy has Q drop-mate threat");
   assert.equal(pickNoFeed.swapped, true);
 
-  const pickMateFeed = hg.pickBughouseMove("e1e2", {
+  // Guardrail: refuse huge 450cp sacrifice (+200 -> -250) even for partner drop-mate
+  const refuseHugeSac = hg.pickBughouseMove("e1e2", {
     1: { move: "e1e2", type: "cp", rawVal: 200, whiteVal: 200, cpMover: 200, depth: 10, pv: "e1e2" },
     2: { move: "d1d5", type: "cp", rawVal: -250, whiteVal: -250, cpMover: -250, depth: 10, pv: "d1d5" }
   }, "4k3/8/8/3q4/8/8/8/3RK3 w - - 0 15", {
     partnerMs: 60000, partnerOppMs: 60000, partnerDanger: false, partnerNetMat: 0,
-    partnerDropMate: { piece: "q", sq: "g7" }
+    partnerDropMate: { piece: "q", sq: "g7" }, partnerTurn: "partner", partnerTrust: 1.0
   });
-  assert.equal(pickMateFeed.move, "d1d5", "Must sacrifice board-1 eval to feed partner's verified Q drop-mate");
+  assert.equal(refuseHugeSac.move, "e1e2", "Must refuse throwing away 450cp for a partner drop-mate");
+
+  // Accept bounded mate-feed (+100 -> -20) when trusted and partner is on move, reject when untrusted (0.2)
+  const pickMateFeed = hg.pickBughouseMove("e1e2", {
+    1: { move: "e1e2", type: "cp", rawVal: 100, whiteVal: 100, cpMover: 100, depth: 10, pv: "e1e2" },
+    2: { move: "d1d5", type: "cp", rawVal: -20, whiteVal: -20, cpMover: -20, depth: 10, pv: "d1d5" }
+  }, "4k3/8/8/3q4/8/8/8/3RK3 w - - 0 15", {
+    partnerMs: 60000, partnerOppMs: 60000, partnerDanger: false, partnerNetMat: 0,
+    partnerDropMate: { piece: "q", sq: "g7" }, partnerTurn: "partner", partnerTrust: 1.0
+  });
+  assert.equal(pickMateFeed.move, "d1d5", "Must accept bounded mate-feed when partner is trusted and to move");
+
+  const refuseBadPartner = hg.pickBughouseMove("e1e2", {
+    1: { move: "e1e2", type: "cp", rawVal: 100, whiteVal: 100, cpMover: 100, depth: 10, pv: "e1e2" },
+    2: { move: "d1d5", type: "cp", rawVal: -20, whiteVal: -20, cpMover: -20, depth: 10, pv: "d1d5" }
+  }, "4k3/8/8/3q4/8/8/8/3RK3 w - - 0 15", {
+    partnerMs: 60000, partnerOppMs: 60000, partnerDanger: false, partnerNetMat: 0,
+    partnerDropMate: { piece: "q", sq: "g7" }, partnerTurn: "partner", partnerTrust: 0.2
+  });
+  assert.equal(refuseBadPartner.move, "e1e2", "Must ignore partner mate-feed when partnerTrust is degraded");
+
+  // Self-preservation: never feed while Board 1 is losing (-200cp)
+  const refuseWhileLosing = hg.pickBughouseMove("e1e2", {
+    1: { move: "e1e2", type: "cp", rawVal: -200, whiteVal: -200, cpMover: -200, depth: 10, pv: "e1e2" },
+    2: { move: "d1d5", type: "cp", rawVal: -220, whiteVal: -220, cpMover: -220, depth: 10, pv: "d1d5" }
+  }, "4k3/8/8/3q4/8/8/8/3RK3 w - - 0 15", {
+    partnerMs: 60000, partnerOppMs: 60000, partnerDanger: true, partnerNetMat: -5, partnerTrust: 1.0
+  });
+  assert.equal(refuseWhileLosing.move, "e1e2", "Must keep best engine move when Board 1 is losing");
 
   const evTip = computeBughouseFeedAdvice({
     partnerMs: 60000, partnerOppMs: 60000, partnerNetMat: 0, b2Eval: { matePartner: 3, cpPartner: null }
@@ -4713,11 +4752,85 @@ test("Bughouse partner-aware stall/fast timing parses Chess.com partner DOM, fla
   state._lastMultiPV = 1;
   settings.varHumanMode = false;
   laMod.analyzeLocal("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR[] w KQkq - 0 1", 12);
-  assert.ok(sentBug.includes("setoption name MultiPV value 5"), `Bughouse must request MultiPV 5 even with varHumanMode off, got ${sentBug.join(", ")}`);
+  assert.ok(sentBug.includes("setoption name MultiPV value 3"), `Bughouse must request lean MultiPV 3 on desktop for deeper search, got ${sentBug.join(", ")}`);
+
+  // 10) Hivemind Twin-S Clock (bughouse-only 2-board ONNX): exact 78-plane encoder, 4672 move2planes policy map, legal drops & masked softmax
+  const hm = sb.reg.require("engines/hivemind.js");
+  const regMod = sb.reg.require("engines/registry.js");
+  const hmModel = regMod.getEngineById("hivemind_bughouse");
+  assert.equal(hmModel.id, "hivemind_bughouse");
+  assert.equal(hmModel.bughouseOnly, true);
+  assert.equal(hmModel.isHivemind, true);
+  assert.equal(hmModel.isFairy, true);
+  assert.equal(hmModel.format, "onnx");
+
+  // Exact policy indices from move2planes.py (drops order: p, n, r, b, q)
+  assert.equal(hm.uciToHivemindIdx("pass", "w"), 0);
+  assert.equal(hm.uciToHivemindIdx("P@a1", "w"), -1, "Pawn drop on rank 1 must be illegal");
+  assert.equal(hm.uciToHivemindIdx("P@a8", "w"), -1, "Pawn drop on rank 8 must be illegal");
+  assert.equal(hm.uciToHivemindIdx("P@a2", "w"), 64 + 8);
+  assert.equal(hm.uciToHivemindIdx("N@a1", "w"), 128);
+  assert.equal(hm.uciToHivemindIdx("R@a1", "w"), 192, "Rook drop must be plane 3 (pnrbq order)");
+  assert.equal(hm.uciToHivemindIdx("B@a1", "w"), 256, "Bishop drop must be plane 4 (pnrbq order)");
+  assert.equal(hm.uciToHivemindIdx("Q@a1", "w"), 320);
+  // e2e4 for White: N=0, steps=2 -> plane 6+1=7, from=e2 (12)
+  assert.equal(hm.uciToHivemindIdx("e2e4", "w"), 7 * 64 + 12);
+  // e7e5 for Black flips vertically -> oriented e2e4
+  assert.equal(hm.uciToHivemindIdx("e7e5", "b"), 7 * 64 + 12);
+  // Knight underpromo vs queen promo
+  assert.equal(hm.uciToHivemindIdx("e7e8n", "w"), 71 * 64 + (6 * 8 + 4));
+  assert.equal(hm.uciToHivemindIdx("e7e8q", "w"), 6 * 64 + (6 * 8 + 4));
+
+  // Exact 78-plane encoding (pocket /16.0, clock lead/speed planes 37/38 identical on both boards)
+  const planesW = hm.encodeHivemindPlanes({
+    fenA: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR[Q] w KQkq - 0 1",
+    fenB: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR[r] b KQkq - 0 1",
+    teamSide: "w",
+    myMs: 60000, myOppMs: 45000, partnerMs: 60000, partnerOppMs: 45000,
+    teamMoveMs: 1500, oppMoveMs: 1500
+  });
+  assert.equal(planesW.length, 78 * 64);
+  assert.ok(Math.abs(planesW[16 * 64] - (1 / 16)) < 1e-6, "Board A White Q pocket must be 1/16 on channel 16");
+  assert.equal(planesW[26 * 64], 1.0, "Board A constant plane 26 must be 1.0");
+  assert.equal(planesW[31 * 64], 1.0, "Board A time-advantage plane 31 must be 1.0 when ahead");
+  assert.equal(planesW[(39 + 31) * 64], 1.0, "Board B time-advantage plane must match Board A");
+  assert.ok(planesW[37 * 64] > 0 && Math.abs(planesW[37 * 64] - planesW[(39 + 37) * 64]) < 1e-6, "Clock lead plane 37 must match on both boards");
+  assert.equal(planesW[38 * 64], 0, "Equal move speeds must produce speedPlane 0");
+
+  // Legal drop generation + masked softmax decoding
+  const hmLegals = hm.generateBughouseLegalMoves("4k3/8/8/8/8/8/8/4K3[P] w - - 0 1");
+  assert.ok(hmLegals.includes("P@e4") && !hmLegals.includes("P@e1") && !hmLegals.includes("P@e8"));
+  const fakePi = new Float32Array(4672).fill(-10);
+  fakePi[hm.uciToHivemindIdx("P@e4", "w")] = 5.0;
+  fakePi[hm.uciToHivemindIdx("pass", "w")] = 1.0;
+  fakePi[1] = 50.0; // Poison unused slot in plane 0 to ensure only slot 0 counts as "pass"
+  const hmDec = hm.decodeHivemindResult({ piA: fakePi, value: 0.4, wdl: [2, 0, -1], movesLeft: 25 }, hmLegals, "w");
+  assert.equal(hmDec.bestMove, "P@e4");
+  assert.ok(hmDec.passProb > 0 && hmDec.passProb < 0.05, `Unused plane-0 slot must not inflate passProb, got ${hmDec.passProb}`);
+  assert.equal(hmDec.movesLeft, 25);
+
+  // getActiveModelTitle respects settings.varModelId ("hivemind_bughouse") on bughouse even before _loadedModelId is set
+  const dispMod = sb.reg.require("analysis/dispatch.js");
+  const prevLoadedId = state._loadedModelId;
+  const prevVarModelId = settings.varModelId;
+  const prevMode = settings.engineMode;
+  try {
+    state._loadedModelId = "";
+    settings.engineMode = "local";
+    settings.varModelId = "hivemind_bughouse";
+    assert.ok(dispMod.getActiveModelTitle().includes("Hivemind"), `Expected Hivemind title, got ${dispMod.getActiveModelTitle()}`);
+  } finally {
+    state._loadedModelId = prevLoadedId;
+    settings.varModelId = prevVarModelId;
+    settings.engineMode = prevMode;
+  }
+
+  // Bughouse-only filter check
+  assert.equal(regMod.LOCAL_ENGINES.filter(e => e.isFairy && !e.bughouseOnly).some(e => e.id === "hivemind_bughouse"), false);
+  assert.equal(regMod.LOCAL_ENGINES.filter(e => e.isFairy).some(e => e.id === "hivemind_bughouse"), true);
 
   // 9) Unified Smart Auto-Move on Bughouse: auto-scramble, eval-relative timing/budgets, check-drop threats, and unified UI
   const cfgMod = sb.reg.require("core/config.js");
-  const dispMod = sb.reg.require("analysis/dispatch.js");
   settings.varAutoMove = true;
   settings.varHumanMode = false;
   settings.varScrambleMode = false;

@@ -1625,7 +1625,7 @@ function inspectModelStorage(model, cb, opts = {}) {
                     const onnxMB = onnxBytes > 0 ? (onnxBytes / 1048576).toFixed(2) : 0;
                     finish({
                         isCached: hasRt && hasOnnx,
-                        jsStatus: hasRt ? "💾 Saved ONNX + Maia-3 Runtime" : "○ Not Downloaded",
+                        jsStatus: hasRt ? (model.isHivemind ? "💾 Saved ONNX + Hivemind Runtime" : "💾 Saved ONNX + Maia-3 Runtime") : "○ Not Downloaded",
                         wasmStatus: hasOnnx ? `💾 Saved in IndexedDB (${onnxMB} MB)` : "○ Not Downloaded",
                         totalMB: onnxMB
                     });

@@ -232,7 +232,7 @@ test("CONFIG_SECTIONS covers every DEFAULT_SETTINGS key and selective export/imp
   const maiaAndCc = filterConfigBySections(fullParsed, ["mod_maia", "lay_cc"]);
   assert.equal(Object.keys(maiaAndCc.settings).length, 0);
   assert.ok(Object.keys(maiaAndCc.modelSettings).length > 0);
-  assert.ok(Object.keys(maiaAndCc.modelSettings).every((id) => id.startsWith("maia")));
+  assert.ok(Object.keys(maiaAndCc.modelSettings).every((id) => id.startsWith("maia") || id === "hivemind_bughouse"));
   assert.deepEqual(Object.keys(maiaAndCc.siteLayout), ["cc"]);
 
   // Verify Force Opening, Custom Opening Chains, and Maia-3 Human Focus round-trip cleanly.

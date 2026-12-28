@@ -1,11 +1,12 @@
 const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("./registry.js");
 const { state, settings } = require("../core/state.js");
-const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth, getActiveGame, isFairyVariantContext, isWasmSupported, isWasmSimdSupported, isWasmThreadsSupported } = require("../core/config.js");
+const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth, getActiveGame, isFairyVariantContext, isBughouseContext, isWasmSupported, isWasmSimdSupported, isWasmThreadsSupported } = require("../core/config.js");
 const { saveSetting, loadModelSettings } = require("../core/storage.js");
 const { setEngineStatus, revokeEngineBlobUrls, buildWasmPatchedEngine, buildFairyEngine, buildAsmJsEngine, finalizeEngine, getEffectiveLocalModelId, onEngineWorkerError } = require("./engine-core.js");
 const { openCache, readCache, writeCache, deleteCache, deletePartialChunks, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, cancelActiveLocalDownloads, registerLocalDlHandle, xhrText, xhrBinary, getBundledSfJs, updateProgressUI, inspectModelStorage } = require("./cache-download.js");
 const { buildMaia3RuntimeBundle, spawnMaia3Worker } = require("./maia3.js");
+const { spawnHivemindWorker } = require("./hivemind.js");
 const { destroyGraderEngine, isLichessLobby, precacheGraderAssets } = require("./grader.js");
 const { isMaiaLocalActive } = require("../visuals/grade-promo-visuals.js");
 const analyzeLocal = (...args) => require("../analysis/local-analyze.js").analyzeLocal(...args);
@@ -20,9 +21,10 @@ const { t } = require("../i18n/index.js");
 // --- LOCAL ENGINE LOADER ---
 function resolveContextModelId(rawId = null) {
     if (isFairyVariantContext(getActiveGame())) {
+        const isBugCtx = isBughouseContext(getActiveGame());
         const prefVarId = rawId || settings.varModelId || "fairy_st";
         const vm = getEngineById(prefVarId);
-        if (!vm.isFairy || (vm.requiresIsolation && !(isWasmThreadsSupported() && isWasmSimdSupported()))) {
+        if (!vm.isFairy || (vm.bughouseOnly && !isBugCtx) || (vm.requiresIsolation && !(isWasmThreadsSupported() && isWasmSimdSupported()))) {
             return (isWasmThreadsSupported() && isWasmSimdSupported()) ? "fairy_mt" : "fairy_st";
         }
         return vm.id;
@@ -156,6 +158,12 @@ function loadLocalEngine(forceLoad = false) {
             openCache((_, db) => {
                 if (isStale()) return;
                 if (m.format === "onnx") {
+                    const onnxLbl = m.isHivemind ? "Hivemind" : "Maia-3";
+                    const onnxAliases = [
+                        ...(Array.isArray(m.fileAliasesOnnx) ? m.fileAliasesOnnx : []),
+                        `${m.cacheKey}.onnx`,
+                        ...(m.isHivemind ? [] : ["maia3.onnx"])
+                    ];
                     buildMaia3RuntimeBundle(db, isStale, {
                         progCb: (pct, phase, detail) => {
                             if (!isStale()) updateProgressUI(Math.min(35, pct), phase, detail);
@@ -179,23 +187,23 @@ function loadLocalEngine(forceLoad = false) {
                                 (bytes) => {
                                     writeCache(db, onnxKey, bytes, (res) => {
                                         if (!res?.ok) {
-                                            failLoad(res?.quota ? "Storage quota full — could not save Maia-3." : (`Maia-3 cache save failed: ${res?.errorName || res?.error || "IDB error"}`));
+                                            failLoad(res?.quota ? `Storage quota full — could not save ${onnxLbl}.` : (`${onnxLbl} cache save failed: ${res?.errorName || res?.error || "IDB error"}`));
                                             return;
                                         }
                                         state._cacheSaveWarning = "";
                                         finishCacheOnly();
                                     });
                                 },
-                                (e) => failLoad(e?.message || "Maia-3 download failed"),
+                                (e) => failLoad(e?.message || `${onnxLbl} download failed`),
                                 (pct, txt) => {
                                     if (!isStale()) updateProgressUI(36 + Math.round(pct * 0.62), `Caching ${getActiveModelTitle()}`, txt);
                                 },
-                                [`${m.cacheKey}.onnx`, "maia3.onnx"],
+                                onnxAliases,
                                 { db, cacheKey: m.cacheKey + "_onnx_dl", approxBytes: m.approxBytes || 0 }
                             ));
                         });
                     }).catch((e) => {
-                        if (!isStale()) failLoad("Maia-3 cache failed: " + (e?.message || e));
+                        if (!isStale()) failLoad(`${onnxLbl} cache failed: ` + (e?.message || e));
                     });
                     return;
                 }
@@ -277,10 +285,19 @@ function loadLocalEngine(forceLoad = false) {
                     state.engineLoadingInProgress = false;
                     return;
                 }
-                updateProgressUI(35, "Loading Maia-3 Model", "Spawning ONNX Worker...");
+                const onnxLabel = targetModel.isHivemind ? "Hivemind" : "Maia-3";
+                updateProgressUI(35, `Loading ${onnxLabel} Model`, "Spawning ONNX Worker...");
                 state._maiaRuntimeReady = true;
-                sfDbg("LOCAL_WORKER_SPAWN", { modelId: targetModel.id, format: "onnx" });
-                const w = spawnMaia3Worker(bundle, targetModel, db);
+                sfDbg("LOCAL_WORKER_SPAWN", { modelId: targetModel.id, format: "onnx", hivemind: Boolean(targetModel.isHivemind) });
+                const w = targetModel.isHivemind
+                    ? spawnHivemindWorker(bundle, targetModel, db)
+                    : spawnMaia3Worker(bundle, targetModel, db);
+                if (targetModel.isHivemind) {
+                    state._loadedVariantKey = "";
+                    state._availableUciVariants = null;
+                    state._hmReqId = null;
+                    state._bugEngineIsCrazyhouseFallback = false;
+                }
                 state.localEngine = w;
                 state._loadedModelId = targetModel.id;
                 w.onerror = onEngineWorkerError;
@@ -313,7 +330,7 @@ function loadLocalEngine(forceLoad = false) {
                         state.engineLoadingInProgress = false;
                         revokeEngineBlobUrls();
                         const hint = targetModel.id === "maia3_79m" ? " Try Maia-3 5M/23M or click Re-download." : " Click Re-download.";
-                        setEngineStatus("error", `Maia-3 stalled at "${curStage}" (${lastDetail}, ${Math.round(idleMs / 1000)}s no progress).${hint}`);
+                        setEngineStatus("error", `${onnxLabel} stalled at "${curStage}" (${lastDetail}, ${Math.round(idleMs / 1000)}s no progress).${hint}`);
                         updateUI();
                         updateLocalSettingsUI();
                     }, checkMs);
@@ -323,7 +340,9 @@ function loadLocalEngine(forceLoad = false) {
                 // Always clone before transferring so an in-flight IDB structured clone of bundle.ortWasm can never detach.
                 const wasmCopy = rawOrt?.byteLength ? rawOrt.slice().buffer : null;
                 w._ortWasmBytes = null;
-                const initPayload = { type: "init", variant: targetModel.maiaVariant || "5m", isIos: isIosDevice() };
+                const initPayload = targetModel.isHivemind
+                    ? { type: "hm_init", onnxUrl: targetModel.onnxUrl }
+                    : { type: "init", variant: targetModel.maiaVariant || "5m", isIos: isIosDevice() };
                 if (wasmCopy) {
                     initPayload.ortWasm = wasmCopy;
                     try {
@@ -338,7 +357,7 @@ function loadLocalEngine(forceLoad = false) {
                 updateLocalSettingsUI();
             }).catch((e) => {
                 if (isStale()) return;
-                failLoad("Maia-3 load failed: " + (e?.message || e));
+                failLoad((targetModel.isHivemind ? "Hivemind" : "Maia-3") + " load failed: " + (e?.message || e));
             });
             return;
         }
@@ -559,6 +578,8 @@ function resetLocalLoaderRuntime() {
     state._workerCrashTimes = [];
     state._lobbyStandby = false;
     state._maiaInitStage = "";
+    state._hmReqId = null;
+    state._hmTimeoutCount = 0;
 }
 
 function cancelLocalDownload() {

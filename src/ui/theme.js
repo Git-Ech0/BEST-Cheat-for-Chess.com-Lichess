@@ -1,7 +1,7 @@
 const { LOCAL_ENGINES, getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
 const { hexToRgb, rgbToHex, hslToRgb } = require("../core/colors.js");
-const { isIosDevice, isPuzzlePage, isSupportedScriptPage, isHumanModeActive, getActiveGame, isFairyVariantContext, isWasmThreadsSupported, isWasmSimdSupported } = require("../core/config.js");
+const { isIosDevice, isPuzzlePage, isSupportedScriptPage, isHumanModeActive, getActiveGame, isFairyVariantContext, isBughouseContext, isWasmThreadsSupported, isWasmSimdSupported } = require("../core/config.js");
 const { lsGet, getSiteKey, SITE_UI_DEFAULTS, saveSetting } = require("../core/storage.js");
 const { Visuals } = require("../visuals/visual-manager.js");
 const { getEffectiveLocalModelId } = require("../engines/engine-core.js");
@@ -397,16 +397,19 @@ function syncLocalSettingsInputs() {
 function updateLocalSettingsUI(opts = {}) {
     if (!state.shadow) return;
     const isFairyVar = !isPuzzlePage() && isFairyVariantContext(getActiveGame());
+    const isBugVar = isFairyVar && isBughouseContext(getActiveGame());
     const allowThreads = isWasmThreadsSupported() && isWasmSimdSupported();
     const allowedModels = isFairyVar
-        ? LOCAL_ENGINES.filter(e => e.isFairy && (!e.requiresIsolation || allowThreads))
+        ? LOCAL_ENGINES.filter(e => e.isFairy && (!e.bughouseOnly || isBugVar) && (!e.requiresIsolation || allowThreads))
         : LOCAL_ENGINES.filter(e => !e.isFairy);
     const selEl = state.shadow.getElementById("localModelSel");
-    const filterKey = isFairyVar ? (allowThreads ? "fairy_iso" : "fairy_st") : "standard";
-    const rawEffId = getEffectiveLocalModelId();
+    const filterKey = isFairyVar ? (isBugVar ? (allowThreads ? "bug_iso" : "bug_st") : (allowThreads ? "fairy_iso" : "fairy_st")) : "standard";
+    const rawEffId = isFairyVar
+        ? (state._loadedModelId || settings.varModelId || (allowThreads ? "fairy_mt" : "fairy_st"))
+        : getEffectiveLocalModelId();
     const uiModelId = allowedModels.some(e => e.id === rawEffId)
         ? rawEffId
-        : (allowedModels[0]?.id || rawEffId);
+        : (allowedModels.some(e => e.id === "fairy_mt") ? "fairy_mt" : (allowedModels[0]?.id || rawEffId));
     if (selEl) {
         if (selEl.dataset?.modelFilter !== filterKey) {
             selEl.innerHTML = allowedModels.map(e => `<option value="${e.id}">${e.label}</option>`).join("");
@@ -534,7 +537,7 @@ function updateLocalSettingsUI(opts = {}) {
         const el = state.shadow.getElementById(id);
         if (el) el.style.display = visible ? "" : "none";
     };
-    const isMaia = m.format === "onnx";
+    const isMaia = m.format === "onnx" && !m.isHivemind;
     show("rowHash",          m.hasHash);
     show("rowMoveOverhead",  m.hasMoveOverhead);
     show("rowSlowMover",     m.hasSlowMover);
@@ -546,7 +549,7 @@ function updateLocalSettingsUI(opts = {}) {
     show("rowMaiaTemp",      isMaia);
     show("rowMaiaTopP",      isMaia);
     const lblParams = state.shadow.getElementById("lblLocalParamsTitle");
-    if (lblParams) lblParams.textContent = isMaia ? t("maiaParams") : t("uciParams");
+    if (lblParams) lblParams.textContent = m.isHivemind ? "Hivemind 2-Board ONNX" : (isMaia ? t("maiaParams") : t("uciParams"));
 
     const isPzNow = isPuzzlePage();
     const strengthManagedBy = (!isPzNow && settings.autoSkill)

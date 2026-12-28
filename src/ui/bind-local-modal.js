@@ -265,6 +265,11 @@ function bindLocalModal(shadow) {
             state.localEngine = null;
         }
         state._loadedModelId = "";
+        state._loadedVariantKey = "";
+        state._availableUciVariants = null;
+        state._hmReqId = null;
+        state._hmSentFen = null;
+        state._hmTimeoutCount = 0;
         state.engineLoadingInProgress = false;
         state._wasmBlockedByCsp = false;
         state._cspSwitchAttempted = false;

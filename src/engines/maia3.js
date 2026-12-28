@@ -134,9 +134,7 @@ async function buildMaia3RuntimeBundle(db, isCancelled = () => false, opts = {})
     return bundle;
 }
 
-function spawnMaia3Worker(bundle, model, db) {
-    revokeEngineBlobUrls();
-    const blobUrls = [];
+function _makeOrtTranspiler(bundle) {
     const isResolvableSpec = (spec) => Boolean(
         spec && (
             spec === "chess.js" || spec.startsWith("chess.js/") ||
@@ -153,7 +151,7 @@ function spawnMaia3Worker(bundle, model, db) {
         return abs;
     };
 
-    const transpileEsmToCjs = (rawCode, modUrl, dynImportFnName) => {
+    return (rawCode, modUrl, dynImportFnName) => {
         const n = rawCode.length;
         let out = "";
         let i = 0;
@@ -525,7 +523,53 @@ function spawnMaia3Worker(bundle, model, db) {
         if (deferredExports.length) out += "\n" + deferredExports.join("\n");
         return out;
     };
+}
 
+function ensureOrtCjsBundle(bundle, db) {
+    if (!bundle) return bundle;
+    const rawWasm = ArrayBuffer.isView(bundle.ortWasm)
+        ? new Uint8Array(bundle.ortWasm.buffer, bundle.ortWasm.byteOffset, bundle.ortWasm.byteLength)
+        : new Uint8Array(bundle.ortWasm || 0);
+    const transpileEsmToCjs = _makeOrtTranspiler(bundle);
+    let didTranspile = false;
+    if (!bundle.cjsOrtMjs && bundle.ortMjs) {
+        const ortMjsFixed = bundle.ortMjs.replace(/\bimport\.meta\.url\b/g, JSON.stringify(bundle.ortMjsUrl || ""));
+        bundle.cjsOrtMjs = transpileEsmToCjs(ortMjsFixed, bundle.ortMjsUrl || "", "__noopDynImport");
+        didTranspile = true;
+    }
+    if (!bundle.cjsModules && bundle.modules) {
+        bundle.cjsModules = {};
+        for (const modUrl of Object.keys(bundle.modules)) {
+            const rawCode = bundle.modules[modUrl];
+            if (!rawCode) continue;
+            const dynFn = (modUrl === bundle.ortEntryUrl) ? "__ortDynImport" : "__dyn";
+            bundle.cjsModules[modUrl] = transpileEsmToCjs(rawCode, modUrl, dynFn);
+        }
+        didTranspile = true;
+    }
+    if ((didTranspile || bundle._needsInitialSave) && db) {
+        const slimBundle = { ...bundle, ortWasm: rawWasm.slice().buffer };
+        delete slimBundle.ortMjs;
+        delete slimBundle.modules;
+        delete slimBundle._needsInitialSave;
+        writeCache(db, "maia3_js_bundle_v020_ort1220_r5", slimBundle, (res) => {
+            if (res?.ok) {
+                state._rtCacheSaveWarning = "";
+                try { deleteCache(db, "ort_mjs_1220"); } catch (_) {}
+            } else {
+                state._rtCacheSaveWarning = res?.quota
+                    ? "Storage quota full — Maia-3 runtime not saved across refresh."
+                    : `Runtime cache save failed (${res?.errorName || "IDB error"}) — running in RAM only.`;
+            }
+        });
+    }
+    return bundle;
+}
+
+function spawnMaia3Worker(bundle, model, db) {
+    revokeEngineBlobUrls();
+    const blobUrls = [];
+    const transpileEsmToCjs = _makeOrtTranspiler(bundle);
     const rawWasm = ArrayBuffer.isView(bundle.ortWasm)
         ? new Uint8Array(bundle.ortWasm.buffer, bundle.ortWasm.byteOffset, bundle.ortWasm.byteLength)
         : new Uint8Array(bundle.ortWasm || 0);
@@ -907,5 +951,6 @@ if (d.type === "predict") {
 
 Object.assign(exports, {
     buildMaia3RuntimeBundle,
+    ensureOrtCjsBundle,
     spawnMaia3Worker
 });

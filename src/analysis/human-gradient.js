@@ -2625,7 +2625,7 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
         racingkings: 0.68,
         antichess: 0.72,
         giveaway: 0.72,
-        bughouse: 0.76,
+        bughouse: 0.64,
         crazyhouse: 0.78,
         kingofthehill: 0.80,
         "3check": 0.82,
@@ -2670,41 +2670,44 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
             const weWinning = bugCpMover >= 300;
             const weLosing = bugCpMover <= -250;
             const weCrushed = bugCpMover <= -500;
+            const pTrust = Number.isFinite(partner.partnerTrust)
+                ? Math.max(0, Math.min(1, partner.partnerTrust))
+                : (Number.isFinite(state._bugPartnerTrust) ? Math.max(0, Math.min(1, state._bugPartnerTrust)) : 1.0);
             const pMate = partner.partnerDropMate || null;
             const eMate = partner.enemyDropMate || null;
             const b2Ev = partner.b2Eval || null;
             const feedsPartnerMate = Boolean(isCapture && pMate && bugCapLow === pMate.piece);
             const allowsEnemyMate = Boolean(eMate && bugDestAttacked && bugMovedLow === eMate.piece && mateVal <= 0);
-            const partnerUrgentFeed = Boolean(feedsPartnerHeavy && (partner.partnerDanger || (partner.partnerNetMat !== null && partner.partnerNetMat <= -3) || (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -300)) && !allowsEnemyMate);
-            const safeSitCap = Math.max(0, Math.min(14000, Math.round(myMs * 0.22), myMs - Math.max(12000, overhead + 2000)));
+            const partnerUrgentFeed = Boolean(feedsPartnerHeavy && (partner.partnerDanger || (partner.partnerNetMat !== null && partner.partnerNetMat <= -3) || (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -350)) && !allowsEnemyMate);
+            const safeSitCap = Math.max(0, Math.min(6000, Math.round(myMs * 0.10), myMs - Math.max(16000, overhead + 2000)));
             bugCtx = {
-                partner, pMs, pOppMs, has4Clocks, pTimeLead, myTimeLead,
+                partner, pMs, pOppMs, has4Clocks, pTimeLead, myTimeLead, pTrust,
                 partnerFlagging, partnerLow, bugCpMover, weWinning, weLosing, weCrushed,
                 pMate, eMate, b2Ev, feedsPartnerMate, allowsEnemyMate, partnerUrgentFeed, safeSitCap
             };
-            if (feedsPartnerMate && !allowsEnemyMate) {
-                const mateFeedMs = Math.max(110, Math.min(360, (140 + rand() * 140) * snapScale));
-                const safeCapMate = Math.max(90, Math.min(myMs * 0.15, myMs - overhead - 160));
+            if (feedsPartnerMate && !allowsEnemyMate && pTrust >= 0.45 && partner.partnerTurn === "partner") {
+                const mateFeedMs = Math.max(110, Math.min(340, (130 + rand() * 130) * snapScale));
+                const safeCapMate = Math.max(90, Math.min(myMs * 0.12, myMs - overhead - 160));
                 return record(Math.min(safeCapMate, mateFeedMs), "BUG-MATE");
             }
-            if (!partnerLow && !partnerUrgentFeed && safeSitCap >= 2200 && myMs >= 16000) {
+            if (!partnerLow && !partnerUrgentFeed && pTrust >= 0.5 && safeSitCap >= 2000 && myMs >= 22000) {
                 const canFlagSit = Boolean(
-                    !weWinning && has4Clocks && myMs >= 20000 && myMs > pOppMs + 4000 &&
-                    (partnerFlagging || (pTimeLead >= 18000 && pOppMs <= 25000) || (weLosing && pTimeLead >= 12000 && myMs >= 22000))
+                    !weWinning && has4Clocks && myMs > pOppMs + 6000 &&
+                    pOppMs <= 12000 && pTimeLead >= 6000
                 );
                 if (canFlagSit) {
-                    const baseSit = Math.max(3200, Math.min(14000, Math.max(4000, pOppMs * 0.48), myMs * 0.16));
-                    return record(Math.min(safeSitCap, baseSit * (0.82 + rand() * 0.36)), "BUG-FLAG");
+                    const baseSit = Math.max(2500, Math.min(6000, Math.max(2600, pOppMs * 0.45), myMs * 0.09));
+                    return record(Math.min(safeSitCap, baseSit * (0.85 + rand() * 0.25)), "BUG-FLAG");
                 }
                 const canCrushSit = Boolean(
-                    weCrushed && (!has4Clocks || pTimeLead >= -5000)
+                    weCrushed && has4Clocks && pTimeLead >= 4000
                 );
                 const canLosingLeadSit = Boolean(
-                    weLosing && has4Clocks && pTimeLead >= 8000 && myMs >= 18000
+                    weLosing && has4Clocks && pTimeLead >= 10000
                 );
                 if (canCrushSit || canLosingLeadSit) {
-                    const baseSit = Math.max(2600, Math.min(10000, myMs * (canCrushSit ? 0.11 : 0.095)));
-                    return record(Math.min(safeSitCap, baseSit * (0.82 + rand() * 0.36)), "BUG-SIT");
+                    const baseSit = Math.max(2200, Math.min(5800, myMs * 0.08));
+                    return record(Math.min(safeSitCap, baseSit * (0.85 + rand() * 0.25)), "BUG-SIT");
                 }
             }
         }
@@ -2828,28 +2831,28 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
             : (bugCpMover >= 200 ? 0.78
             : (bugCpMover <= -450 ? 1.55
             : (bugCpMover <= -200 ? 1.28 : 1.0)));
-        if (allowsEnemyMate && myMs >= 14000 && !partnerLow) {
-            mult *= 2.05;
+        if (allowsEnemyMate && myMs >= 16000 && !partnerLow) {
+            mult *= 1.45;
             tag = "BUG-NOFEED";
             bugHoldCapBoost = true;
         } else if (feedsPartnerHeavy && (pDanger || pMatBad) && !(pDanger && allowsEnemyHeavyCap && (partner.partnerOppHandQ > 0 || bugMovedVal >= 9))) {
-            mult *= 0.38;
+            mult *= 0.42;
             tag = "BUG-FEED";
             bugFastFloor = true;
         } else if (partnerLow) {
-            mult *= 0.48;
+            mult *= 0.50;
             tag = "BUG-SPEED";
             bugFastFloor = true;
-        } else if ((weWinning && has4Clocks && pTimeLead < -6000) || (has4Clocks && myTimeLead >= 12000 && pTimeLead < -5000 && !weLosing)) {
+        } else if ((weWinning && has4Clocks && pTimeLead < -5000) || (has4Clocks && myTimeLead >= 10000 && pTimeLead < -4000 && !weLosing)) {
             mult *= 0.55;
             tag = "BUG-PUSH";
             bugFastFloor = true;
-        } else if (allowsEnemyHeavyCap && pDanger && myMs >= 18000 && !partnerLow) {
-            mult *= 1.85;
+        } else if (allowsEnemyHeavyCap && pDanger && myMs >= 20000 && !partnerLow && bugCtx.pTrust >= 0.45) {
+            mult *= 1.35;
             tag = "BUG-NOFEED";
             bugHoldCapBoost = true;
-        } else if (pDanger && !feedsPartnerHeavy && myMs >= 20000 && bugCpMover < 250 && !partnerLow && (!has4Clocks || myMs > pOppMs - 5000)) {
-            mult *= 1.65;
+        } else if (pDanger && !feedsPartnerHeavy && myMs >= 22000 && bugCpMover < 150 && !partnerLow && bugCtx.pTrust >= 0.45 && (!has4Clocks || pTimeLead >= 2000)) {
+            mult *= 1.25;
             tag = "BUG-WAIT";
             bugHoldCapBoost = true;
         } else {
@@ -2892,7 +2895,7 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
     return record(clamped.targetMs, tag);
 }
 
-function pickBughouseMove(bestMove, mpvMap, fen, partner = null) {
+function pickBughouseMove(bestMove, mpvMap, fen, partner = null, opts = {}) {
     if (!mpvMap || !fen) return { move: bestMove, pvObj: mpvMap?.[1] || null, swapped: false, reason: "" };
     const cands = Object.keys(mpvMap)
         .sort((a, b) => Number(a) - Number(b))
@@ -2900,7 +2903,8 @@ function pickBughouseMove(bestMove, mpvMap, fen, partner = null) {
         .filter((c) => c && c.move);
     if (cands.length < 2) return { move: bestMove, pvObj: cands[0] || null, swapped: false, reason: "" };
     const top = cands[0];
-    if (top.type === "mate" && top.rawVal >= 1 && top.rawVal <= 2) {
+    // Never throw away our own forced mate on Board 1 for a partner heuristic.
+    if (top.type === "mate" && top.rawVal > 0) {
         return { move: top.move, pvObj: top, swapped: false, reason: "" };
     }
     const side = (fen.split(" ")[1] || "w");
@@ -2913,52 +2917,68 @@ function pickBughouseMove(bestMove, mpvMap, fen, partner = null) {
         ? (top.rawVal > 0 ? 30000 - top.rawVal * 100 : -30000 - top.rawVal * 100)
         : (typeof top.cpMover === "number" ? top.cpMover : 0);
     const weWinning = topCp >= 300;
-    const weLosing = topCp <= -200;
+    const weLosing = topCp <= -150 || (top.type === "mate" && top.rawVal < 0);
     const pMs = Number.isFinite(pState.partnerMs) ? pState.partnerMs : null;
     const pOppMs = Number.isFinite(pState.partnerOppMs) ? pState.partnerOppMs : null;
     const pLead = (pMs !== null && pOppMs !== null) ? (pMs - pOppMs) : null;
     const partnerLow = Boolean(pMs !== null && pMs <= 15000 && (pOppMs === null || pMs < pOppMs - 2000));
-    const partnerFlagging = Boolean(pOppMs !== null && pLead !== null && ((pOppMs <= 12000 && pLead >= 4000) || (pOppMs <= 25000 && pLead >= 18000)));
+    const partnerFlagging = Boolean(pOppMs !== null && pLead !== null && pOppMs <= 12000 && pLead >= 6000);
     const pMate = pState.partnerDropMate || null;
     const eMate = pState.enemyDropMate || null;
     const pTh = pState.partnerThreats || null;
     const eTh = pState.enemyThreats || null;
     const b2Ev = pState.b2Eval || null;
-    const pHasForcedMate = Boolean(b2Ev && Number.isFinite(b2Ev.matePartner) && b2Ev.matePartner > 0);
+    // Depth-5 Fairy-Stockfish probes only reliably detect mate-in-1/2 on Board 2.
+    const pHasForcedMate = Boolean(b2Ev && Number.isFinite(b2Ev.matePartner) && b2Ev.matePartner > 0 && b2Ev.matePartner <= 2);
     const pNeedFeed = Boolean(
         pState.partnerDanger || partnerLow ||
-        (Number.isFinite(pState.partnerNetMat) && pState.partnerNetMat <= -2) ||
-        (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -250)
+        (Number.isFinite(pState.partnerNetMat) && pState.partnerNetMat <= -3) ||
+        (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -350)
     );
     const pAvoidGive = Boolean(
         eMate || pState.partnerDanger || pState.partnerOppHandQ > 0 || partnerFlagging || pHasForcedMate ||
-        (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -300)
+        (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -350)
     );
     const hasBoard2CheckBias = Boolean(
         (pTh && Object.values(pTh).some((x) => x && x.checkSq)) ||
         (eTh && Object.values(eTh).some((x) => x && x.checkSq))
     );
-    if (!pMate && !pNeedFeed && !pAvoidGive && !hasBoard2CheckBias && !weLosing && !weWinning) {
+    if (!pMate && !pNeedFeed && !pAvoidGive && !hasBoard2CheckBias) {
         return { move: top.move, pvObj: top, swapped: false, reason: "" };
     }
-    if (top.type === "cp" && topCp >= 900 && !pMate && !eMate) {
+    if (top.type === "cp" && topCp >= 900 && !eMate && !(pMate && pState.partnerTurn === "partner")) {
+        return { move: top.move, pvObj: top, swapped: false, reason: "" };
+    }
+    // Self-preservation gate: when Board 1 is losing or getting mated, only dodge verified enemy drop-mates.
+    if (weLosing && !eMate) {
+        return { move: top.move, pvObj: top, swapped: false, reason: "" };
+    }
+
+    const rawTrust = Number.isFinite(pState.partnerTrust)
+        ? pState.partnerTrust
+        : (Number.isFinite(state._bugPartnerTrust) ? state._bugPartnerTrust : 1.0);
+    const trust = Math.max(0, Math.min(1, rawTrust));
+    const effTrust = trust * (opts.isCrazyhouseFallback ? 0.55 : 1.0);
+
+    let maxLossBase;
+    if (weLosing) {
+        maxLossBase = eMate ? 55 : 0;
+    } else if (pMate && pState.partnerTurn === "partner") {
+        maxLossBase = trust < 0.45 ? 45 : Math.round(180 * effTrust);
+    } else if (eMate) {
+        maxLossBase = topCp >= 600 ? 220 : (weWinning ? 120 : 90);
+    } else if (pNeedFeed) {
+        maxLossBase = Math.round((weWinning ? 85 : 55) * effTrust);
+    } else if (pAvoidGive || partnerFlagging || pHasForcedMate) {
+        maxLossBase = Math.round((weWinning ? 45 : 35) * effTrust);
+    } else {
+        maxLossBase = Math.round(45 * effTrust);
+    }
+    if (maxLossBase <= 0) {
         return { move: top.move, pvObj: top, swapped: false, reason: "" };
     }
 
     const vals = { p: 1, n: 3.5, b: 3, r: 5, q: 9, k: 0 };
-    // Evaluation-relative eval-loss budget: winning/losing boards flex harder for team EV than sharp equal boards.
-    let maxLossBase;
-    if (pMate) {
-        maxLossBase = pState.partnerTurn === "partner" ? 900 : 600;
-    } else if (eMate) {
-        maxLossBase = weWinning ? 380 : (weLosing ? 180 : 260);
-    } else if (pNeedFeed) {
-        maxLossBase = weWinning ? 240 : (weLosing ? 220 : 170);
-    } else if (pAvoidGive || partnerFlagging || pHasForcedMate) {
-        maxLossBase = weLosing ? 260 : (weWinning ? 200 : 150);
-    } else {
-        maxLossBase = weLosing ? 110 : (weWinning ? 65 : 40);
-    }
     const minDepth = Math.max(1, (top.depth || 1) - 1);
 
     let bestPick = null;
@@ -2969,14 +2989,13 @@ function pickBughouseMove(bestMove, mpvMap, fen, partner = null) {
         if (c.type === "mate" && c.rawVal < 0) {
             if (!(top.type === "mate" && top.rawVal < 0 && c.rawVal <= top.rawVal)) continue;
         }
-        if (top.type === "mate" && top.rawVal > 0 && top.rawVal <= 4 && !(c.type === "mate" && c.rawVal > 0) && !(pMate && pState.partnerTurn === "partner")) {
-            continue;
-        }
-        const lossCp = (top.type === "mate" && top.rawVal > 0)
-            ? ((c.type === "mate" && c.rawVal > 0) ? Math.max(0, (c.rawVal - top.rawVal) * 200) : 1200)
-            : Math.max(0, topCp - (c.cpMover ?? 0));
-        const allowMateSacrifice = Boolean(pMate && pState.partnerTurn === "partner" && top.type === "mate" && top.rawVal > 2);
-        if (lossCp > maxLossBase && !allowMateSacrifice) continue;
+        const candCp = c.type === "mate"
+            ? (c.rawVal > 0 ? 30000 - c.rawVal * 100 : -30000 - c.rawVal * 100)
+            : (typeof c.cpMover === "number" ? c.cpMover : 0);
+        const lossCp = Math.max(0, topCp - candCp);
+        if (lossCp > maxLossBase) continue;
+        // Never turn a solid/winning Board 1 into a losing position (< -80cp) just to help a partner.
+        if (c !== top && topCp >= 0 && candCp < -80 && !eMate) continue;
 
         const uci = String(c.move || "");
         const isDrop = uci.includes("@");
@@ -2986,7 +3005,7 @@ function pickBughouseMove(bestMove, mpvMap, fen, partner = null) {
         const tRow = 8 - parseInt(toSq[1], 10);
         const toIdx = (tRow << 3) + tf;
         const nb = b64.slice();
-        let movedLow = "", capLow = "", isCapture = false, givesCheck = false, allowsEnemyCap = false;
+        let movedLow = "", capLow = "", isCapture = false, givesCheck = false;
         if (isDrop) {
             movedLow = uci[0].toLowerCase();
             if (!(movedLow in vals)) continue;
@@ -3005,66 +3024,58 @@ function pickBughouseMove(bestMove, mpvMap, fen, partner = null) {
             nb[toIdx] = uci.length > 4 ? (side === "w" ? uci[4].toUpperCase() : uci[4].toLowerCase()) : rawP;
             nb[fromIdx] = ".";
         }
-        const isPMateFeed = Boolean(pMate && capLow === pMate.piece);
-        if (lossCp > maxLossBase && !(allowMateSacrifice && isPMateFeed)) continue;
         const ek = nb.indexOf(side === "w" ? "k" : "K");
         if (ek >= 0) givesCheck = isAttackedBy(nb, ek, side === "w");
-        allowsEnemyCap = isAttackedBy(nb, toIdx, side !== "w");
+        const attackedByOpp = isAttackedBy(nb, toIdx, side !== "w");
+        const defendedByUs = isAttackedBy(nb, toIdx, side === "w");
         const movedVal = vals[movedLow] || 0;
         const capVal = capLow ? (vals[capLow] || 0) : 0;
+        // SEE-lite risk check: only treat piece as hanging when undefended or traded down/Q-for-Q.
+        const riskyHang = attackedByOpp && (
+            !defendedByUs ||
+            capVal < movedVal ||
+            movedVal >= 9
+        );
+        const isPMateFeed = Boolean(pMate && capLow === pMate.piece && pState.partnerTurn === "partner" && trust >= 0.45);
 
         let bonus = 0;
         let reason = "";
         if (isPMateFeed) {
-            bonus += (allowMateSacrifice && lossCp > maxLossBase) ? 1350 : (pState.partnerTurn === "partner" ? 950 : 680);
+            bonus += Math.round(220 * effTrust);
             reason = `Fed ${capLow.toUpperCase()} for mate!`;
         }
         if (eMate) {
-            if (allowsEnemyCap && movedLow === eMate.piece) {
-                bonus -= pState.partnerTurn === "opp" ? 900 : 520;
-            } else if (!allowsEnemyCap && !isCapture) {
-                bonus += 48;
+            if (attackedByOpp && movedLow === eMate.piece && (riskyHang || movedVal >= 3)) {
+                bonus -= pState.partnerTurn === "opp" ? 260 : 180;
+            } else if (!attackedByOpp && !isCapture) {
+                bonus += 45;
                 if (!reason) reason = `Dodged ${eMate.piece}-mate`;
             }
         }
-        if (pTh && capLow && pTh[capLow]?.checkSq && !pMate) {
-            bonus += (partnerLow || pState.partnerDanger) ? 85 : 55;
+        if (!weLosing && pTh && capLow && pTh[capLow]?.checkSq && !pMate) {
+            bonus += Math.round(((partnerLow || pState.partnerDanger) ? 55 : 32) * effTrust);
             if (!reason) reason = `Fed ${capLow.toUpperCase()} check`;
         }
-        if (eTh && allowsEnemyCap && movedLow && eTh[movedLow]?.checkSq && !eMate) {
-            bonus -= (partnerLow || pState.partnerDanger) ? 120 : 75;
+        if (eTh && riskyHang && movedLow && eTh[movedLow]?.checkSq && !eMate) {
+            bonus -= Math.round(((partnerLow || pState.partnerDanger) ? 65 : 42) * effTrust);
             if (!reason && c !== top) reason = `Avoided ${movedLow}-check`;
         }
-        if (pNeedFeed && capVal >= 3) {
-            bonus += Math.round(capVal * (pState.partnerDanger ? 22 : 14));
+        if (!weLosing && pNeedFeed && capVal >= 3) {
+            bonus += Math.round(capVal * (pState.partnerDanger ? 10 : 6) * effTrust);
             if (!reason) reason = `Fed ${capLow.toUpperCase()} to partner`;
-        } else if (pNeedFeed && capVal >= 1 && (pState.partnerNetMat ?? 0) <= -1.5) {
-            bonus += 20;
         }
-        if (givesCheck && (partnerLow || weWinning) && !(pAvoidGive && allowsEnemyCap && movedVal >= 3)) {
-            bonus += weWinning ? 32 : 35;
+        if (!weLosing && givesCheck && (partnerLow || weWinning) && !(pAvoidGive && riskyHang && movedVal >= 3)) {
+            bonus += Math.round(24 * effTrust);
         }
-        if (pAvoidGive && allowsEnemyCap && movedVal >= 3) {
-            if (capVal < movedVal || movedVal >= 9) {
-                bonus -= Math.round(movedVal * 30);
-            } else {
-                bonus -= Math.round(movedVal * 12);
-            }
+        if (pAvoidGive && riskyHang && movedVal >= 3 && !isPMateFeed) {
+            bonus -= Math.round(movedVal * 12);
         }
-        if (weLosing && !pNeedFeed) {
-            if (isCapture && capVal >= 5 && allowsEnemyCap && movedVal >= 5) {
-                bonus -= 65;
-                if (!reason) reason = "Kept pieces (holding)";
-            } else if (!isCapture && !allowsEnemyCap) {
-                bonus += 30;
-            }
-        }
-        if (partnerFlagging || pHasForcedMate) {
-            if (!isCapture && !allowsEnemyCap) {
-                bonus += 95;
+        if ((partnerFlagging || pHasForcedMate) && !isPMateFeed) {
+            if (!isCapture && !attackedByOpp) {
+                bonus += Math.round(40 * effTrust);
                 if (!reason) reason = "Quiet hold";
-            } else if (allowsEnemyCap && movedVal >= 3) {
-                bonus -= 160;
+            } else if (riskyHang && movedVal >= 3) {
+                bonus -= Math.round(55 * effTrust);
             }
         }
         const total = -lossCp + bonus;

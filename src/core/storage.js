@@ -192,7 +192,7 @@ function loadSettings() {
         }
     });
     if (settings.engineMode === "sfonline") settings.engineMode = "cloud";
-    for (const k of ["localModelId", "language", "panelLayout", "uiDesign", "highlightColor", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume", "streamerStyle", "streamerMousePreset", "streamerFakeName", "streamerFakeCountry", "streamerFakeAvatar", "openingToggles", "customOpeningChains", "customGrades", "blunderGuardGrades", "hiddenPanelItems", "collapsedSubpanels", "streamerHideTargets"]) {
+    for (const k of ["localModelId", "varModelId", "language", "panelLayout", "uiDesign", "highlightColor", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume", "streamerStyle", "streamerMousePreset", "streamerFakeName", "streamerFakeCountry", "streamerFakeAvatar", "openingToggles", "customOpeningChains", "customGrades", "blunderGuardGrades", "hiddenPanelItems", "collapsedSubpanels", "streamerHideTargets"]) {
         const prev = settings[k];
         const safe = normalizeSettingValue(k, prev);
         settings[k] = safe;
@@ -658,7 +658,7 @@ const CONFIG_SECTIONS = [
         children: [
             { id: "mod_global", label: "Active Model & Server", keys: ["localModelId", "localPerfPreset", "localServerUrl", "localServerDirect"] },
             { id: "mod_stockfish", label: "Stockfish Models", modelKind: "uci" },
-            { id: "mod_maia", label: "Maia-3 Models", modelKind: "onnx" }
+            { id: "mod_maia", label: "ONNX Models (Maia-3 & Hivemind)", modelKind: "onnx" }
         ]
     },
     {
@@ -1051,7 +1051,7 @@ function applyImportedConfig(parsed) {
             appliedLayouts++;
         }
     }
-    loadModelSettings(settings.localModelId || DEFAULT_SETTINGS.localModelId);
+    loadModelSettings(isFairyVariantContext() ? (settings.varModelId || "fairy_st") : (settings.localModelId || DEFAULT_SETTINGS.localModelId));
     state.uiVisible = !settings.uiHidden;
     try {
         const { r, g, b } = hexToRgb(settings.highlightColor || DEFAULT_SETTINGS.highlightColor);
