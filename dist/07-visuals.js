@@ -5930,6 +5930,16 @@
                         font-weight: 500;
                         color: #8b949e;
                     }
+                    #sf-bughouse-tip .sf-bt-emote {
+                        width: 22px;
+                        height: 22px;
+                        display: inline-block;
+                        flex-shrink: 0;
+                        background-repeat: no-repeat;
+                        background-position: center;
+                        background-size: contain;
+                        border-radius: 3px;
+                    }
                     #sf-bughouse-tip .sf-bt-note {
                         font-size: 10px;
                         font-weight: 500;
@@ -5939,6 +5949,31 @@
                     }
                 `;
                 (document.head || document.documentElement)?.appendChild?.(style);
+            },
+            _applyCcEmote: (iconEl, item) => {
+                if (!iconEl) return;
+                const code = item?.emote || "";
+                if (code && typeof document !== "undefined" && typeof document.querySelector === "function") {
+                    const src = document.querySelector(`.bughouse-emoticons-component .bughouse-emoticon-${code}`);
+                    if (src && typeof getComputedStyle === "function") {
+                        try {
+                            const probes = [getComputedStyle(src), getComputedStyle(src, "::before"), getComputedStyle(src, "::after")];
+                            for (const cs of probes) {
+                                if (cs && cs.backgroundImage && cs.backgroundImage !== "none") {
+                                    iconEl.className = "sf-bt-emote";
+                                    if (iconEl.style) {
+                                        iconEl.style.backgroundImage = cs.backgroundImage;
+                                        if (cs.backgroundPosition) iconEl.style.backgroundPosition = cs.backgroundPosition;
+                                        if (cs.backgroundSize) iconEl.style.backgroundSize = cs.backgroundSize;
+                                        if (cs.backgroundRepeat) iconEl.style.backgroundRepeat = cs.backgroundRepeat;
+                                    }
+                                    return;
+                                }
+                            }
+                        } catch (_) {}
+                    }
+                }
+                iconEl.textContent = item.icon;
             },
             _renderChips: (container, list, emptyText) => {
                 if (!container) return;
@@ -5954,15 +5989,17 @@
                     const chip = document.createElement("span");
                     chip.className = item.urgent ? "sf-bt-chip is-urgent" : "sf-bt-chip";
                     const icon = document.createElement("span");
-                    icon.textContent = item.icon;
+                    BughouseTooltip._applyCcEmote(icon, item);
                     const name = document.createElement("span");
                     name.textContent = item.name;
-                    const tag = document.createElement("span");
-                    tag.className = "sf-bt-tag";
-                    tag.textContent = item.tag;
                     chip.appendChild(icon);
                     chip.appendChild(name);
-                    chip.appendChild(tag);
+                    if (item.tag) {
+                        const tag = document.createElement("span");
+                        tag.className = "sf-bt-tag";
+                        tag.textContent = item.tag;
+                        chip.appendChild(tag);
+                    }
                     container.appendChild(chip);
                 }
             },
@@ -6009,13 +6046,17 @@
                     }
                 }
                 BughouseTooltip.el = el;
-                const { readBughousePartnerState, computeBughouseFeedAdvice } = require("analysis/clocks.js");
-                const advice = computeBughouseFeedAdvice(readBughousePartnerState(mySide));
+                const { readRawClocks, readBughousePartnerState, computeBughouseChatAdvice } = require("analysis/clocks.js");
+                const partner = readBughousePartnerState(mySide);
+                const myFen = state.lastSeenFEN || state.lastSentFEN || "";
+                const myClocks = readRawClocks(getActiveGame(), myFen);
+                const advice = computeBughouseChatAdvice(mySide, partner, { myFen, myClocks });
+                const hasSprites = Boolean(document.querySelector?.(".bughouse-emoticons-component .bughouse-emoticon-bp"));
                 const tipTitle = t("bugTipTitle");
                 const takeLbl = t("bugTakeLbl");
                 const avoidLbl = t("bugAvoidLbl");
                 const noneLbl = t("none");
-                const renderSig = `${tipTitle}|${takeLbl}|${avoidLbl}|${noneLbl}|${advice.sig}`;
+                const renderSig = `${hasSprites ? 1 : 0}|${tipTitle}|${takeLbl}|${avoidLbl}|${noneLbl}|${advice.sig}`;
                 if (el.dataset?.sfSig === renderSig) return;
                 if (el.dataset) el.dataset.sfSig = renderSig;
                 const toneColor = advice.tone === "good" ? "#3fb950" : (advice.tone === "bad" ? "#f85149" : (advice.tone === "warn" ? "#d29922" : "#8b949e"));

@@ -828,6 +828,11 @@
   "bugSmartAutoMove": "智能自动走棋",
   "bugSmartPace": "智能节奏:",
   "bugArrowsOnly": "仅箭头（含队友偏向）",
+  "bugEmoteTp": "兑子",
+  "bugEmoteNt": "别兑子",
+  "bugEmoteSt": "拖时间",
+  "bugEmoteNs": "别拖",
+  "bugEmoteMo": "快走!",
   "tt": {
     "visuals": "设置棋盘高亮、箭头、颜色和主面板布局。",
     "history": "打开保存的对局历史、复盘分析与实时电影回放。",

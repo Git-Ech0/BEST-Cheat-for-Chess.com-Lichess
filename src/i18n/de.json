@@ -828,6 +828,11 @@
   "bugSmartAutoMove": "Smarter Auto-Zug",
   "bugSmartPace": "Smartes Tempo:",
   "bugArrowsOnly": "Nur Pfeile (Partner-Fokus)",
+  "bugEmoteTp": "Figuren tauschen",
+  "bugEmoteNt": "Kein Tausch",
+  "bugEmoteSt": "Warten",
+  "bugEmoteNs": "Nicht warten",
+  "bugEmoteMo": "Zieh!",
   "tt": {
     "visuals": "Markierungen, Pfeile, Farben und Panel-Layout.",
     "history": "Gespeicherten Partieverlauf, Analysen und Film-Wiedergabe öffnen.",

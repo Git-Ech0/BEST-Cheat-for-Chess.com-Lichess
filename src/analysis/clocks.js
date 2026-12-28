@@ -551,8 +551,9 @@ function computeBughouseFeedAdvice(partner) {
     const defaultNote = (state._lastBugPickNote && (performance.now() - (state._lastBugPickNote.at || 0)) < 12000 && state._lastBugPickNote.reason)
         ? `${t("bugBotLbl")}: ${state._lastBugPickNote.reason}`
         : "";
-    const mkItem = (piece, tag, urgent = false) => ({
+    const mkItem = (piece, tag, urgent = false, emote = `b${piece}`) => ({
         piece,
+        emote,
         name: meta[piece].name,
         icon: meta[piece].icon,
         tag,
@@ -598,7 +599,7 @@ function computeBughouseFeedAdvice(partner) {
     };
     const setAvoid = (p, tag, urgent = false) => {
         const cur = avoidMap.get(p);
-        if (!cur || (urgent && !cur.urgent)) avoidMap.set(p, mkItem(p, tag, urgent));
+        if (!cur || (urgent && !cur.urgent)) avoidMap.set(p, mkItem(p, tag, urgent, `no-b${p}`));
     };
 
     // 1) Independent per-piece scan for teammate CAPTURE list (gives pieces to teammate).
@@ -687,6 +688,299 @@ function computeBughouseFeedAdvice(partner) {
     return finish(tone, headline, takeList, avoidList);
 }
 
+function parseBugFenHandCounts(fen) {
+    const counts = { Q: 0, R: 0, B: 0, N: 0, P: 0, q: 0, r: 0, b: 0, n: 0, p: 0 };
+    const s = String(fen || "");
+    const open = s.indexOf("[");
+    if (open < 0) return counts;
+    const close = s.indexOf("]", open);
+    if (close < 0) return counts;
+    const pocket = s.slice(open + 1, close);
+    for (const ch of pocket) {
+        if (ch in counts) counts[ch]++;
+    }
+    return counts;
+}
+
+function computeBughouseChatAdvice(mySide = "w", partner = null, opts = {}) {
+    const { t } = require("../i18n/index.js");
+    const myFen = opts.myFen !== undefined ? String(opts.myFen || "") : String(state.lastSeenFEN || state.lastSentFEN || "");
+    const myB64 = myFen ? fenToBoard64(myFen) : null;
+    if (!myB64) return computeBughouseFeedAdvice(partner);
+
+    const myColor = (mySide === "b" || mySide === 2) ? "b" : "w";
+    const oppColor = myColor === "w" ? "b" : "w";
+    const myFlip = myColor === "b" ? -1 : 1;
+    const meta = {
+        p: { name: t("pcPawn"),   icon: "♟" },
+        n: { name: t("pcKnight"), icon: "♞" },
+        b: { name: t("pcBishop"), icon: "♝" },
+        r: { name: t("pcRook"),   icon: "♜" },
+        q: { name: t("pcQueen"),  icon: "♛" }
+    };
+    const order = ["q", "r", "n", "b", "p"];
+    const tagMate = t("bugTagMate");
+    const tagCheck = t("bugTagCheck");
+    const tagFast = t("bugTagFast");
+    const tagHelp = t("bugTagHelp");
+    const tagBlock = t("bugTagBlock");
+    const tagHold = t("bugTagHold");
+    const tagWait = t("bugTagWait");
+    const tagDangerUrg = t("bugTagDangerUrg");
+    const tagDanger = t("bugTagDanger");
+    const tipTitle = t("bugTipTitle");
+
+    const handCounts = parseBugFenHandCounts(myFen);
+    const pieceVals = { p: 1, n: 3.5, b: 3, r: 5, q: 9, k: 0 };
+    let wMat = 0, bMat = 0, wHandMat = 0, bHandMat = 0;
+    let myKingSq = null;
+    const oppPieces = [];
+    for (let i = 0; i < 64; i++) {
+        const ch = myB64[i];
+        if (ch === ".") continue;
+        const c = ch === ch.toUpperCase() ? "w" : "b";
+        const pt = ch.toLowerCase();
+        const v = pieceVals[pt] || 0;
+        if (c === "w") wMat += v;
+        else bMat += v;
+        const f1 = (i & 7) + 1;
+        const r1 = 8 - (i >> 3);
+        if (c === myColor && pt === "k") myKingSq = { f: f1, r: r1 };
+        else if (c === oppColor) oppPieces.push({ f: f1, r: r1, t: pt });
+    }
+    let myHandCnt = 0, oppHandCnt = 0, oppHandQ = 0;
+    for (const k of Object.keys(handCounts)) {
+        const cnt = handCounts[k];
+        if (!cnt) continue;
+        const c = k === k.toUpperCase() ? "w" : "b";
+        const pt = k.toLowerCase();
+        const v = (pieceVals[pt] || 0) * cnt;
+        if (c === "w") wHandMat += v;
+        else bHandMat += v;
+        if (c === myColor) myHandCnt += cnt;
+        else {
+            oppHandCnt += cnt;
+            if (pt === "q") oppHandQ += cnt;
+        }
+    }
+    let myOppNearKing = 0;
+    if (myKingSq) {
+        for (const op of oppPieces) {
+            if (Math.max(Math.abs(op.f - myKingSq.f), Math.abs(op.r - myKingSq.r)) <= 2) {
+                myOppNearKing += (op.t === "q" ? 2 : 1);
+            }
+        }
+    }
+    const myMatDiff = myColor === "w" ? (wMat - bMat) : (bMat - wMat);
+    const myHandDiff = myColor === "w" ? (wHandMat - bHandMat) : (bHandMat - wHandMat);
+    const myNetMat = Number((myMatDiff + myHandDiff * 0.75).toFixed(2));
+    const myDanger = Boolean(
+        myNetMat <= -4 ||
+        myOppNearKing >= 3 ||
+        (oppHandQ > 0 && myOppNearKing >= 2) ||
+        (oppHandQ > 0 && oppHandCnt >= 3 && myNetMat < 2)
+    );
+
+    const b1Sig = `${myB64.join("")}|${myColor}|${myHandCnt}|${oppHandCnt}`;
+    let myAttackTh, oppThreatTh;
+    const cached = state._bugB1DropCache;
+    if (cached && cached.sig === b1Sig && cached.myAttackTh && cached.oppThreatTh) {
+        myAttackTh = cached.myAttackTh;
+        oppThreatTh = cached.oppThreatTh;
+    } else {
+        myAttackTh = findBoard2DropThreats(myB64, myColor, oppHandCnt);
+        oppThreatTh = findBoard2DropThreats(myB64, oppColor, myHandCnt);
+        state._bugB1DropCache = { sig: b1Sig, myAttackTh, oppThreatTh };
+    }
+
+    const myClks = opts.myClocks !== undefined ? opts.myClocks : null;
+    const myMs = myClks && Number.isFinite(myColor === "w" ? myClks.wMs : myClks.bMs) ? (myColor === "w" ? myClks.wMs : myClks.bMs) : null;
+    const myOppMs = myClks && Number.isFinite(myColor === "w" ? myClks.bMs : myClks.wMs) ? (myColor === "w" ? myClks.bMs : myClks.wMs) : null;
+    const pMs = partner && Number.isFinite(partner.partnerMs) ? partner.partnerMs : null;
+    const pOppMs = partner && Number.isFinite(partner.partnerOppMs) ? partner.partnerOppMs : null;
+    const pTimeLead = (pMs !== null && pOppMs !== null) ? (pMs - pOppMs) : null;
+    const myLow = Boolean(myMs !== null && myMs <= 15000 && (myOppMs === null || myMs < myOppMs - 2000));
+    const pLow = Boolean(pMs !== null && pMs <= 15000 && (pOppMs === null || pMs < pOppMs - 2000));
+    const myOppFlagging = Boolean(myOppMs !== null && myMs !== null && ((myOppMs <= 12000 && myMs - myOppMs >= 4000) || (myOppMs <= 25000 && myMs - myOppMs >= 18000)));
+
+    let myCp = null;
+    let myMate = null;
+    if (opts.myCp !== undefined) myCp = opts.myCp;
+    else if (state.localEval !== null && state.localEval !== undefined && !Number.isNaN(parseFloat(state.localEval))) {
+        myCp = Math.round(parseFloat(state.localEval) * 100) * myFlip;
+    }
+    if (opts.myMate !== undefined) myMate = opts.myMate;
+    else if (state.localMate !== null && state.localMate !== undefined && parseInt(state.localMate, 10) !== 0 && !Number.isNaN(parseInt(state.localMate, 10))) {
+        myMate = parseInt(state.localMate, 10) * myFlip;
+    }
+    const myForceMate = Boolean(myMate !== null && myMate > 0);
+    const myGettingMated = Boolean(myMate !== null && myMate < 0);
+    const myWinning = Boolean(myForceMate || (myCp !== null && myCp >= 350));
+    const myCrushed = Boolean(myGettingMated || (myCp !== null && myCp <= -450));
+
+    const b2Ev = partner?.b2Eval || null;
+    const b2EvalTxt = (() => {
+        if (!b2Ev) return "";
+        if (Number.isFinite(b2Ev.matePartner) && b2Ev.matePartner !== 0) {
+            return b2Ev.matePartner > 0 ? `M${b2Ev.matePartner}` : `-M${Math.abs(b2Ev.matePartner)}`;
+        }
+        if (Number.isFinite(b2Ev.cpPartner)) {
+            const p = b2Ev.cpPartner / 100;
+            return `${p > 0 ? "+" : ""}${p.toFixed(1)}`;
+        }
+        return "";
+    })();
+    const defaultNote = (state._lastBugPickNote && (performance.now() - (state._lastBugPickNote.at || 0)) < 12000 && state._lastBugPickNote.reason)
+        ? `${t("bugBotLbl")}: ${state._lastBugPickNote.reason}`
+        : "";
+
+    const takeMap = new Map();
+    const avoidMap = new Map();
+    const mkPieceItem = (emote, p, tag, urgent = false) => ({
+        piece: p,
+        emote,
+        name: meta[p].name,
+        icon: meta[p].icon,
+        tag,
+        urgent
+    });
+    const mkActionItem = (emote, name, icon, urgent = false) => ({
+        piece: "",
+        emote,
+        name,
+        icon,
+        tag: "",
+        urgent
+    });
+    const setTake = (p, tag, urgent = false) => {
+        const cur = takeMap.get(p);
+        if (!cur || (urgent && !cur.urgent)) takeMap.set(p, mkPieceItem(`b${p}`, p, tag, urgent));
+    };
+    const setAvoid = (p, tag, urgent = false) => {
+        const cur = avoidMap.get(p);
+        if (!cur || (urgent && !cur.urgent)) avoidMap.set(p, mkPieceItem(`no-b${p}`, p, tag, urgent));
+    };
+
+    for (const p of order) {
+        if (myAttackTh[p]?.mateSq) setTake(p, tagMate, true);
+        else if (myAttackTh[p]?.checkSq && (p !== "p" || myDanger || myNetMat < 0 || myLow || (myCp !== null && myCp >= 150))) {
+            setTake(p, tagCheck, false);
+        }
+    }
+    if (!myOppFlagging && !myForceMate) {
+        if (myNetMat <= -3.5 || (myCp !== null && myCp <= -450) || (myDanger && myNetMat < 1) || myLow) {
+            setTake("q", myLow ? tagFast : tagHelp, myLow || myNetMat <= -5);
+        }
+        if (myNetMat <= -2.5 || (myCp !== null && myCp <= -300) || (myDanger && myNetMat < 0) || myLow) {
+            setTake("r", tagHelp, false);
+        }
+        if (myNetMat <= -1.5 || myLow) setTake("n", tagHelp, false);
+        if (myNetMat <= -2.5) setTake("b", tagHelp, false);
+        if (myDanger && myHandCnt === 0) setTake("p", tagBlock, false);
+    }
+
+    for (const p of order) {
+        if (oppThreatTh[p]?.mateSq) setAvoid(p, tagMate, true);
+        else if (oppThreatTh[p]?.checkSq && (myDanger || myOppNearKing >= 2 || p === "q" || p === "r" || p === "n")) {
+            setAvoid(p, tagCheck, false);
+        }
+    }
+    if (myOppFlagging) {
+        for (const p of order) setAvoid(p, tagHold, true);
+    } else if (myForceMate) {
+        for (const p of order) setAvoid(p, tagWait, false);
+    } else if (myGettingMated) {
+        for (const p of order) setAvoid(p, tagDangerUrg, true);
+    } else if (myDanger || oppHandQ > 0) {
+        setAvoid("q", tagDanger, true);
+        setAvoid("r", tagDanger, false);
+        setAvoid("n", tagDanger, false);
+        if (myOppNearKing >= 3 || oppHandQ > 0) setAvoid("b", tagDanger, false);
+    }
+
+    const takeList = order.map(p => takeMap.get(p)).filter(Boolean);
+    const avoidList = order.map(p => avoidMap.get(p)).filter(Boolean);
+    const urgentTake = takeList.find(x => x.urgent && x.tag === tagMate);
+    const urgentAvoid = avoidList.find(x => x.urgent && x.tag === tagMate);
+
+    const wantSt = Boolean(
+        myOppFlagging ||
+        myGettingMated ||
+        (myCrushed && (pTimeLead === null || pTimeLead >= -4000)) ||
+        (myDanger && myNetMat <= -3 && pTimeLead !== null && pTimeLead >= 5000)
+    );
+    const wantNt = Boolean(
+        myOppFlagging ||
+        myForceMate ||
+        myGettingMated ||
+        urgentAvoid ||
+        myDanger ||
+        oppHandQ > 0
+    );
+    const wantTp = Boolean(
+        !wantNt &&
+        !myOppFlagging &&
+        !myForceMate &&
+        (takeList.length >= 2 || myNetMat <= -2.5 || (myCp !== null && myCp <= -300) || myLow)
+    );
+    const wantMo = Boolean(
+        !wantSt &&
+        ((myMs !== null && myMs <= 10000) || (pLow && pMs !== null && pMs <= 10000))
+    );
+    const wantNs = Boolean(
+        !wantSt &&
+        (myLow || (myWinning && pTimeLead !== null && pTimeLead > 15000 && !myDanger))
+    );
+
+    if (wantTp) takeList.unshift(mkActionItem("tp", t("bugEmoteTp"), "⇄", Boolean(urgentTake || myLow)));
+    if (wantMo) takeList.unshift(mkActionItem("mo", t("bugEmoteMo"), "»", true));
+    else if (wantNs) takeList.unshift(mkActionItem("ns", t("bugEmoteNs"), "⚡", Boolean(myLow)));
+    if (wantSt) avoidList.unshift(mkActionItem("st", t("bugEmoteSt"), "⏸", Boolean(myOppFlagging || myGettingMated)));
+    if (wantNt) avoidList.unshift(mkActionItem("nt", t("bugEmoteNt"), "⊘", Boolean(myOppFlagging || myGettingMated || urgentAvoid)));
+
+    let tone = "idle";
+    let headline = t("bugPlayNormal");
+    if (urgentTake) {
+        tone = "good";
+        headline = `Take a ${urgentTake.name} (mate)`;
+    } else if (urgentAvoid) {
+        tone = "bad";
+        headline = `Don't give a ${urgentAvoid.name} (mate)`;
+    } else if (myForceMate) {
+        tone = "warn";
+        headline = `Don't give pieces (M${myMate})`;
+    } else if (myGettingMated) {
+        tone = "bad";
+        headline = `Don't give pieces (-M${Math.abs(myMate)})`;
+    } else if (myOppFlagging) {
+        tone = "warn";
+        headline = `Don't give pieces (${fmtClockMs(myOppMs)})`;
+    } else if (myLow) {
+        tone = "good";
+        headline = `Take pieces fast (${fmtClockMs(myMs)})`;
+    } else if (avoidList.length && takeList.length) {
+        tone = "warn";
+        headline = `${takeList[0].name} · ${avoidList[0].name}`;
+    } else if (avoidList.length) {
+        tone = "bad";
+        headline = `Don't give ${avoidList.map(x => x.name).slice(0, 2).join(", ")}`;
+    } else if (takeList.length) {
+        tone = "good";
+        headline = `Take ${takeList.map(x => x.name).slice(0, 2).join(", ")}`;
+    }
+
+    return {
+        tone,
+        title: tipTitle,
+        headline,
+        takeList,
+        avoidList,
+        b2EvalTxt,
+        note: defaultNote,
+        sig: `${tipTitle}|${tone}|${headline}|${takeList.map(x => `${x.emote}:${x.tag}:${x.urgent ? 1 : 0}`).join(",")}|${avoidList.map(x => `${x.emote}:${x.tag}:${x.urgent ? 1 : 0}`).join(",")}|${b2EvalTxt}|${defaultNote}`
+    };
+}
+
 Object.assign(exports, {
     parseClockStrMs,
     readRawClocks,
@@ -695,6 +989,7 @@ Object.assign(exports, {
     findBoard2DropThreats,
     findBoard2DropMateThreat,
     computeBughouseFeedAdvice,
+    computeBughouseChatAdvice,
     fmtClockMs,
     isValidStandardFen,
     isValidVariantFen

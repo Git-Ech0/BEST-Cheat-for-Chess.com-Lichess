@@ -828,6 +828,11 @@
   "bugSmartAutoMove": "Smart Auto-Move",
   "bugSmartPace": "Smart pace:",
   "bugArrowsOnly": "Arrows only (biased)",
+  "bugEmoteTp": "Trade pieces",
+  "bugEmoteNt": "No trades",
+  "bugEmoteSt": "Stall",
+  "bugEmoteNs": "No stall",
+  "bugEmoteMo": "Move!",
   "tt": {
     "visuals": "Open appearance, arrow, highlight color, and panel layout settings.",
     "history": "Open saved Game History, review analytics, and movie-like replay viewer.",

@@ -828,6 +828,11 @@
   "bugSmartAutoMove": "Auto-Coup Intelligent",
   "bugSmartPace": "Rythme intelligent :",
   "bugArrowsOnly": "Flèches seules (biaisées)",
+  "bugEmoteTp": "Échanger",
+  "bugEmoteNt": "Pas d'échange",
+  "bugEmoteSt": "Temporise",
+  "bugEmoteNs": "Ne temporise pas",
+  "bugEmoteMo": "Joue !",
   "tt": {
     "visuals": "Apparence, flèches, couleurs et format du panneau.",
     "history": "Ouvrir l'Historique des parties, les statistiques et le lecteur vidéo.",

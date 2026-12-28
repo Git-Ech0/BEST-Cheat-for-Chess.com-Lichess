@@ -828,6 +828,11 @@
   "bugSmartAutoMove": "Tự đi thông minh",
   "bugSmartPace": "Nhịp thông minh:",
   "bugArrowsOnly": "Chỉ mũi tên (ưu tiên)",
+  "bugEmoteTp": "Đổi quân",
+  "bugEmoteNt": "Không đổi",
+  "bugEmoteSt": "Câu giờ",
+  "bugEmoteNs": "Không câu giờ",
+  "bugEmoteMo": "Đi ngay!",
   "tt": {
     "visuals": "Cài đặt mũi tên, màu sắc và giao diện.",
     "history": "Mở lịch sử ván đấu và xem lại.",

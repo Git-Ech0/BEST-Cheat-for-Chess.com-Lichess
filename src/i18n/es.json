@@ -828,6 +828,11 @@
   "bugSmartAutoMove": "Auto-Mover Inteligente",
   "bugSmartPace": "Ritmo inteligente:",
   "bugArrowsOnly": "Solo flechas (con sesgo)",
+  "bugEmoteTp": "Cambiar piezas",
+  "bugEmoteNt": "Sin cambios",
+  "bugEmoteSt": "Espera",
+  "bugEmoteNs": "Sin espera",
+  "bugEmoteMo": "¡Mueve!",
   "tt": {
     "visuals": "Abre ajustes de flechas, colores, apariencia y diseño del panel.",
     "history": "Abre el Historial de Partidas guardadas, análisis y reproductor tipo película.",

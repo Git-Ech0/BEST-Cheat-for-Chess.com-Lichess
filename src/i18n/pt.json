@@ -828,6 +828,11 @@
   "bugSmartAutoMove": "Auto-Mover Inteligente",
   "bugSmartPace": "Ritmo inteligente:",
   "bugArrowsOnly": "Só setas (com viés)",
+  "bugEmoteTp": "Trocar peças",
+  "bugEmoteNt": "Sem trocas",
+  "bugEmoteSt": "Segurar",
+  "bugEmoteNs": "Sem segurar",
+  "bugEmoteMo": "Jogue!",
   "tt": {
     "visuals": "Aparência, setas, cores e formato do painel.",
     "history": "Abre o Histórico de Partidas salvas, análises e player em tempo real.",

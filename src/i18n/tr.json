@@ -828,6 +828,11 @@
   "bugSmartAutoMove": "Akıllı Oto-Hamle",
   "bugSmartPace": "Akıllı tempo:",
   "bugArrowsOnly": "Sadece oklar (yönlendirmeli)",
+  "bugEmoteTp": "Taş değiş",
+  "bugEmoteNt": "Değişme",
+  "bugEmoteSt": "Bekle",
+  "bugEmoteNs": "Bekleme",
+  "bugEmoteMo": "Oyna!",
   "tt": {
     "visuals": "Ok, renk ve panel düzeni ayarlarını açar.",
     "history": "Kayıtlı Oyun Geçmişini, inceleme analizlerini ve film oynatıcıyı açar.",

@@ -828,6 +828,11 @@
   "bugSmartAutoMove": "لعب تلقائي ذكي",
   "bugSmartPace": "سرعة ذكية:",
   "bugArrowsOnly": "أسهم فقط (موجهة)",
+  "bugEmoteTp": "تبادل القطع",
+  "bugEmoteNt": "لا تبادل",
+  "bugEmoteSt": "تأخير",
+  "bugEmoteNs": "لا تأخير",
+  "bugEmoteMo": "العب!",
   "tt": {
     "visuals": "إعدادات الأسهم والألوان وتخطيط اللوحة.",
     "history": "فتح سجل المباريات المحفوظة والتحليلات ومشغل الإعادة.",

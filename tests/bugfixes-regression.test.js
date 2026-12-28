@@ -4599,6 +4599,44 @@ test("Bughouse partner-aware stall/fast timing parses Chess.com partner DOM, fla
   assert.equal(normalTip.avoidList.length, 0);
   assert.equal(normalTip.headline, "Play normal");
 
+  const { computeBughouseChatAdvice } = sb.reg.require("analysis/clocks.js");
+  // Board-1 enemy drop-mate (p@g2#) -> tells teammate no-bp + nt
+  const chatAvoid = computeBughouseChatAdvice("w", null, {
+    myFen: "8/8/8/8/8/7k/7P/6BK w - - 0 1",
+    myClocks: { wMs: 60000, bMs: 60000 },
+    myCp: 0
+  });
+  assert.ok(chatAvoid.avoidList.some((x) => x.emote === "no-bp" && x.urgent));
+  assert.ok(chatAvoid.avoidList.some((x) => x.emote === "nt"));
+  assert.ok(!chatAvoid.takeList.some((x) => x.emote === "tp"), "Must not recommend tp alongside nt");
+
+  // Board-1 contact Queen drop-mate -> tells teammate bq + no conflict with st when flagging opponent
+  const chatAskQ = computeBughouseChatAdvice("w", null, {
+    myFen: "6k1/5p1p/8/5N2/8/8/8/4K3 w - - 0 1",
+    myClocks: { wMs: 60000, bMs: 60000 },
+    myCp: 200
+  });
+  assert.ok(chatAskQ.takeList.some((x) => x.emote === "bq" && x.urgent));
+
+  // Flagging opponent on Board 1 -> tells teammate st + nt + all no-b* (and never ns/mo/tp)
+  const chatFlag = computeBughouseChatAdvice("w", null, {
+    myFen: "4k3/8/8/8/8/8/8/4K3 w - - 0 1",
+    myClocks: { wMs: 42000, bMs: 6000 },
+    myCp: 0
+  });
+  assert.ok(chatFlag.avoidList.some((x) => x.emote === "st" && x.urgent));
+  assert.ok(chatFlag.avoidList.some((x) => x.emote === "nt" && x.urgent));
+  assert.ok(!chatFlag.takeList.some((x) => x.emote === "ns" || x.emote === "mo" || x.emote === "tp"));
+
+  // Critically low clock on Board 1 -> tells teammate mo + tp
+  const chatLow = computeBughouseChatAdvice("w", null, {
+    myFen: "4k3/8/8/8/8/8/8/4K3 w - - 0 1",
+    myClocks: { wMs: 8000, bMs: 45000 },
+    myCp: 0
+  });
+  assert.ok(chatLow.takeList.some((x) => x.emote === "mo" && x.urgent));
+  assert.ok(chatLow.takeList.some((x) => x.emote === "tp"));
+
   // DOM insertion directly beneath .bughouse-chessboard-component
   let inserted = null;
   const fakeParent = { appendChild: (n) => { inserted = n; } };
