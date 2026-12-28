@@ -499,7 +499,7 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     </div>
                 </div>
                 <label class="switch-row">
-                    <span>Auto-Move</span>
+                    <span id="lblVarMoveTitle">Auto-Move</span>
                     <input type="checkbox" id="chkVarMove" ${settings.varAutoMove ? "checked" : ""}>
                     <span class="switch-pill"></span>
                 </label>
@@ -521,6 +521,7 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     </label>
                 </div>
                 <div id="rowVarHumanOpts" class="sub-panel-card" style="display:${(settings.varHumanMode && !folded("varHuman")) ? "flex" : "none"};">
+                    <div id="varBugHint" style="display:none; font-size:10.5px; color:#8b949e; line-height:1.3;">Partner bias, eval-relative timing &amp; auto-scramble built in</div>
                     <div class="row">
                         <label style="color:var(--bot-t-sec); font-size:11.5px;">Pace Profile</label>
                         <select id="selVarHumanPreset" style="width:128px; font-size:11.5px;">

@@ -1,5 +1,5 @@
 const { state, settings } = require("../core/state.js");
-const { isCgSite, isPuzzlePage, isMultiplayerMode, isAutoMoveOn, detectActiveVariant, isFairyVariantContext } = require("../core/config.js");
+const { isCgSite, isPuzzlePage, isMultiplayerMode, isAutoMoveOn, detectActiveVariant, isFairyVariantContext, isBughouseContext, isBughouseSmartTimingOn } = require("../core/config.js");
 const { _wsState } = require("../hooks/ws-capture.js");
 const { fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
@@ -143,7 +143,7 @@ function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, tim
         try { state.currentCloudRequest.abort(); } catch (_) {}
         state.currentCloudRequest = null;
     }
-    if (isFairyVariantContext(game) ? settings.varHumanMode : settings.humanMode) getClockTimesMs(game, clean);
+    if (isFairyVariantContext(game) ? (isBughouseContext(game) ? isBughouseSmartTimingOn(game) : settings.varHumanMode) : settings.humanMode) getClockTimesMs(game, clean);
     if (state.isBrowsingHistory) {
         Visuals.removeByType('bestmove');
         Visuals.removeByType('analysis');

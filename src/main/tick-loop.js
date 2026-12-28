@@ -190,6 +190,7 @@ function mainLoop() {
         state._maiaSentFen = null;
         cancelOppTurnPrecompute();
         cancelHoverMove();
+        state._moveExecSeq = (state._moveExecSeq || 0) + 1;
         state._premovePlaced = null;
         state._premovePending = null;
         state._pmAttemptedOppFen = "";
@@ -325,6 +326,7 @@ function mainLoop() {
         state._lastBugPickNote = null;
         state._lastBugB2ProbeAt = 0;
         state._bugStallCheckAt = 0;
+        state._bugMateWokenKey = "";
         state._lastMetaRefreshAt = 0;
         _cgCache._lastSyncAt = 0;
 
@@ -774,6 +776,7 @@ function mainLoop() {
 
             if (!isPz) {
                 if (!prevBrowsingHistory && state.isBrowsingHistory) {
+                    state._moveExecSeq = (state._moveExecSeq || 0) + 1;
                     if (state._autoMoveTimerId) { clearTimeout(state._autoMoveTimerId); state._autoMoveTimerId = null; }
                     state._playMoveInFlight = 0;
                     state.isThinking = false;
@@ -1032,8 +1035,8 @@ function mainLoop() {
 
                 if (state._wsMovePending) {
                     const wp = state._wsMovePending;
-                    const boardKeyNow = clean.split(" ")[0];
-                    if (!isTurn || state.isBrowsingHistory || isPremoveBlockingTurn() || !wp.preFen || boardKeyNow !== wp.preFen.split(" ")[0]) {
+                    const boardKeyNow = stripFenPocket(clean);
+                    if (!isTurn || state.isBrowsingHistory || isPremoveBlockingTurn() || !wp.preFen || boardKeyNow !== stripFenPocket(wp.preFen)) {
                         state._wsMovePending = null;
                     } else if ((nowMs - wp.at) >= 650) {
                         state._wsMovePending = null;
@@ -1042,9 +1045,9 @@ function mainLoop() {
                 }
                 if (state._ccMovePending) {
                     const cp = state._ccMovePending;
-                    const boardKeyNow = clean.split(" ")[0];
-                    const retryWait = cp.isVar ? 450 : 320;
-                    if (!isTurn || state.isBrowsingHistory || isPremoveBlockingTurn() || !cp.preFen || boardKeyNow !== cp.preFen.split(" ")[0]) {
+                    const boardKeyNow = stripFenPocket(clean);
+                    const retryWait = cp.confirmed ? 1200 : (cp.isVar ? 550 : 420);
+                    if (!isTurn || state.isBrowsingHistory || isPremoveBlockingTurn() || !cp.preFen || boardKeyNow !== stripFenPocket(cp.preFen)) {
                         state._ccMovePending = null;
                     } else if (!state._playMoveInFlight && (nowMs - cp.at) >= retryWait) {
                         state._ccMovePending = null;
@@ -1054,7 +1057,7 @@ function mainLoop() {
                         } else if (cp.isVar || game?._isCcVarProxy) {
                             playCcVarDomClickMove(cp.uci, game?.getBoardEl?.() || state.board, "", true);
                         } else {
-                            playCcDomClickMove(cp.uci);
+                            playCcDomClickMove(cp.uci, cp.preFen);
                         }
                     }
                 }
@@ -1273,14 +1276,24 @@ function mainLoop() {
                         ? (pState.partnerMs - pState.partnerOppMs) : null;
                     const pLowNow = Boolean(pState && Number.isFinite(pState.partnerMs) && pState.partnerMs <= 15000 && (pState.partnerOppMs === null || pState.partnerMs < pState.partnerOppMs - 2000));
                     const tagNow = String(state.lastTelemetryTag || "");
+                    const pMateKey = pState?.partnerDropMate ? `${clean}|${pState.partnerDropMate.piece}@${pState.partnerDropMate.sq}` : "";
+                    const wakeForPartnerMate = Boolean(pMateKey && pState.partnerTurn === "partner" && state._bugMateWokenKey !== pMateKey && state.moveTargetTime > nowMs + 1200 && !state.isLocalSearching);
+                    const pForcedMateNow = Boolean(pState?.b2Eval && Number.isFinite(pState.b2Eval.matePartner) && pState.b2Eval.matePartner < 0);
                     const releaseStall = Boolean(
                         (myMsNow !== null && myMsNow <= 14000) ||
                         !pState ||
                         pLowNow ||
-                        (tagNow.startsWith("BUG-FLAG") && ((pState.partnerOppMs !== null && pState.partnerOppMs > 28000) || (pLeadNow !== null && pLeadNow < 4000))) ||
-                        ((tagNow.startsWith("BUG-WAIT") || tagNow.startsWith("BUG-NOFEED")) && !pState.partnerDanger && (pLeadNow === null || pLeadNow < 3000))
+                        (tagNow.startsWith("BUG-SIT") && ((pLeadNow !== null && pLeadNow < -6000) || (pState.partnerDanger && pState.partnerNetMat <= -3) || pForcedMateNow)) ||
+                        (tagNow.startsWith("BUG-FLAG") && ((pState.partnerOppMs !== null && pState.partnerOppMs > 28000 && (pLeadNow === null || pLeadNow < 12000)) || (pLeadNow !== null && pLeadNow < 4000))) ||
+                        ((tagNow.startsWith("BUG-WAIT") || tagNow.startsWith("BUG-NOFEED")) && !pState.partnerDanger && !pState.enemyDropMate && (pLeadNow === null || pLeadNow < 3000))
                     );
-                    if (releaseStall) {
+                    if (wakeForPartnerMate) {
+                        state._bugMateWokenKey = pMateKey;
+                        if (state._autoMoveTimerId) { clearTimeout(state._autoMoveTimerId); state._autoMoveTimerId = null; }
+                        state.currentBestMove = null;
+                        state.lastSanitizedBoardFEN = "";
+                        state.lastTelemetryTag = "BUG-MATE!";
+                    } else if (releaseStall) {
                         state.moveTargetTime = Math.min(state.moveTargetTime, nowMs + 320);
                         state.calculatedDelay = (Math.max(0, state.moveTargetTime - nowMs) / 1000).toFixed(2);
                         state.lastTelemetryTag = "BUG-REL";

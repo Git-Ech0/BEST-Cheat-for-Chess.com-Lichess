@@ -1126,7 +1126,16 @@ function computeOpeningMoveDelayMs(ply, clocks, { isTrap = false, isBook = false
     return Math.round(Math.min(safeCap, Math.max(minMs, scaledMs)));
 }
 
-function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landscape, affect, oppProfile, ctx, tr, myMs, incMs, panic) {
+function clampAntiFlagMs(rawMs, minFloor, baseCap, myMs, overhead, clockFrac, timeScale = 1.0) {
+    const tsCap = Math.min(2.5, Math.max(0.25, Number.isFinite(timeScale) ? timeScale : 1.0));
+    const safeMyMs = Number.isFinite(myMs) && myMs > 0 ? myMs : 60000;
+    const capMs = Math.max(90, Math.min(Math.round(baseCap * tsCap), safeMyMs * clockFrac, safeMyMs - overhead - 220));
+    const safeRaw = Number.isFinite(rawMs) ? rawMs : Math.min(capMs, minFloor);
+    return { targetMs: Math.min(capMs, Math.max(Math.min(minFloor, capMs), safeRaw)), capMs };
+}
+
+function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landscape, affect, oppProfile, ctx, tr, myMs, incMs, panic, opts = {}) {
+    const rand = (opts && typeof opts.randFn === "function") ? opts.randFn : Math.random;
     const matPhase = tr?.matPhase ?? 0.2;
     const openingFactor = tr?.openingFactor ?? 0;
     const legalCount = tr?.legalCount ?? 20;
@@ -1187,7 +1196,7 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
         state._lastPlannedTrajMs = 0;
         const overhead = Math.max(25, Math.min(80, settings.localMoveOverhead || 60));
         const safeCap = Math.max(0, Math.min(myMs * 0.10, myMs - overhead - 80));
-        const rawFl = flCfg.maxMs <= 0 ? 0 : Math.round(flCfg.minMs + Math.random() * Math.max(0, flCfg.maxMs - flCfg.minMs));
+        const rawFl = flCfg.maxMs <= 0 ? 0 : Math.round(flCfg.minMs + rand() * Math.max(0, flCfg.maxMs - flCfg.minMs));
         return recordAndReturn(Math.round(Math.min(safeCap, rawFl)), "FLAG-OPP");
     }
 
@@ -1232,33 +1241,33 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
         let rawScr;
         let sTag = isFullSendScr ? "FULL-SEND" : "SCRAMBLE";
         if (isOnly) {
-            rawScr = scr.minMs <= 0 ? Math.round(Math.min(sMax, 20)) : Math.min(sMax, Math.max(25, sMin * (0.55 + Math.random() * 0.35)));
+            rawScr = scr.minMs <= 0 ? Math.round(Math.min(sMax, 20)) : Math.min(sMax, Math.max(25, sMin * (0.55 + rand() * 0.35)));
             sTag = "SCRAM-ONLY";
             state._scramBurstLeft = (state._scramBurstLeft || 0) + 1;
         } else if (isObviousM1) {
-            rawScr = scr.minMs <= 0 ? Math.round(Math.min(sMax, 25)) : Math.min(sMax, Math.max(30, sMin * (0.60 + Math.random() * 0.35)));
+            rawScr = scr.minMs <= 0 ? Math.round(Math.min(sMax, 25)) : Math.min(sMax, Math.max(30, sMin * (0.60 + rand() * 0.35)));
             sTag = "SCRAM-M1";
         } else if (isFastReflex) {
-            rawScr = sMin + sSpan * Math.pow(Math.random(), 2.2) * 0.42;
+            rawScr = sMin + sSpan * Math.pow(rand(), 2.2) * 0.42;
             sTag = chosenFeat.isRecapture ? "SCRAM-RECAP" : "SCRAM-SNAP";
             state._scramBurstLeft = Math.max(0, (state._scramBurstLeft || 1) - 1);
         } else if (isSurpriseOrHard) {
-            rawScr = sMin + sSpan * (affect.winToLossShock ? (0.55 + Math.random() * 0.38) : (0.42 + Math.random() * 0.46));
+            rawScr = sMin + sSpan * (affect.winToLossShock ? (0.55 + rand() * 0.38) : (0.42 + rand() * 0.46));
             sTag = (affect.winToLossShock || affect.bigAdvLoss) ? "SCRAM-SHOCK" : (tr?.oppGaveCheck ? "SCRAM-CHK" : "SCRAM-SHARP");
-            state._scramBurstLeft = 2 + Math.floor(Math.random() * 3);
+            state._scramBurstLeft = 2 + Math.floor(rand() * 3);
         } else {
-            const u1 = Math.max(1e-6, Math.random()), u2 = Math.random();
+            const u1 = Math.max(1e-6, rand()), u2 = rand();
             const z = Math.max(-1.4, Math.min(1.4, Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)));
             const center = Math.max(20, sMin + sSpan * (isFullSendScr ? 0.25 : 0.35));
             rawScr = scr.minMs <= 0 ? (sSpan * Math.min(0.80, Math.max(0.05, 0.25 * Math.exp(z * 0.30)))) : (center * Math.exp(z * 0.30));
             if ((state._scramBurstLeft || 0) > 0) {
                 state._scramBurstLeft--;
-                rawScr = sMin + sSpan * (0.04 + Math.random() * 0.32);
+                rawScr = sMin + sSpan * (0.04 + rand() * 0.32);
                 sTag = isFullSendScr ? "FULL-FAST" : "SCRAM-FAST";
             } else {
-                state._scramBurstLeft = 2 + Math.floor(Math.random() * 3);
-                if (!isFullSendScr && Math.random() < 0.48) {
-                    rawScr = sMin + sSpan * (0.52 + Math.random() * 0.42);
+                state._scramBurstLeft = 2 + Math.floor(rand() * 3);
+                if (!isFullSendScr && rand() < 0.48) {
+                    rawScr = sMin + sSpan * (0.52 + rand() * 0.42);
                     sTag = "SCRAM-SCAN";
                 }
             }
@@ -1676,11 +1685,12 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
                 : (isBlitzTc
                     ? clampVal((7800 + depthComplexity * 2100) * Math.min(1.15, clockHeadroomMult), 7200, 12200)
                     : clampVal(10800 + depthComplexity * 2200, 10800, 13800));
-            const startFloor = isBulletTc ? 780 : (isBlitzTc ? 2200 : 3000);
+            const tsFloor = Math.min(1.8, Math.max(0.4, timeScale));
+            const startFloor = (isBulletTc ? 780 : (isBlitzTc ? 2200 : 3000)) * tsFloor;
             const baseStart = isTacticalStart
                 ? Math.max(startFloor * (0.72 + 0.38 * depthComplexity) * fastScale, paceMs * depthMult * (0.94 + 0.25 * Math.min(1.2, load)))
                 : Math.max(startFloor * 0.85 * fastScale, paceMs * (matPhase < 0.70 ? 1.22 : 0.98));
-            const jitteredStart = baseStart * (0.86 + Math.random() * 0.28);
+            const jitteredStart = baseStart * (0.86 + rand() * 0.28);
             const targetStartMs = Math.min(startCap, Math.max(startFloor * 0.65 * fastScale, jitteredStart * Math.max(0.55, calcFade)));
             if (isTacticalStart) state.tacticalSeqAnchorMs = targetStartMs;
             T_calc = Math.max(T_calc, actualElapsed + 200, targetStartMs);
@@ -1780,7 +1790,7 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
     let rawTotal = (T_saccade + ((T_recognition + T_verify) * timeScale + T_calc)) * narrativeMult * panicCompress;
 
     // Asymmetric momentum-driven human jitter: brisk instinctive snaps punctuated by deliberate pauses
-    const u1 = Math.max(1e-6, Math.random()), u2 = Math.random();
+    const u1 = Math.max(1e-6, rand()), u2 = rand();
     const isSeqJitter = (tag === "TACTIC-START" || tag === "TACTIC-SEQ");
     const zMin = isSeqJitter ? -1.25 : -1.50;
     const zMax = isSeqJitter ? 1.25 : ((ply <= 6 && tag === "BOOK") ? 0.85 : (isLowCrunch ? 1.05 : 1.65));
@@ -1867,16 +1877,15 @@ function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landsc
         : (isBlitzTc
             ? (isTacSeqTag ? 12200 : (isLongThinkTag ? 10500 : 4800))
             : (isLongThinkTag ? 14000 : 7500));
-    const normalCap = Math.round(baseNormalCap * Math.max(0.5, timeScale));
-    const safeMyMs = Number.isFinite(myMs) && myMs > 0 ? myMs : 60000;
     const clockFracCap = isTacSeqTag
         ? (isBulletTc ? 0.13 : 0.16)
         : (isBulletTc ? 0.085 : 0.14);
+    const safeMyMs = Number.isFinite(myMs) && myMs > 0 ? myMs : 60000;
     const safeCapMs = isCustomTiming
         ? Math.max(60, Math.min(customMaxMs || 180000, safeMyMs * 0.35, safeMyMs - overhead - 200))
         : (isLowCrunch
-            ? Math.max(120, Math.min(isBulletTc ? 950 : 1400, safeMyMs * 0.085, safeMyMs - overhead - 200))
-            : Math.max(180, Math.min(normalCap, safeMyMs * clockFracCap, safeMyMs - overhead - 250)));
+            ? clampAntiFlagMs(0, 120, isBulletTc ? 950 : 1400, safeMyMs, overhead, 0.085, timeScale).capMs
+            : clampAntiFlagMs(0, 180, baseNormalCap, safeMyMs, overhead, clockFracCap, timeScale).capMs);
     const safeRaw = Number.isFinite(rawTotal) ? rawTotal : Math.min(safeCapMs, paceMs);
     const trajFloorNorm = traj ? Math.min(safeCapMs, traj.totalMs) : minFloorMs;
     let targetTotalMs = Math.round(Math.min(safeCapMs, Math.max(minFloorMs, trajFloorNorm, safeRaw)));
@@ -2461,7 +2470,8 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
     const scr = getScrambleConfig();
     const scale = getHumanTimeScale(settings.varHumanTimeScale);
     const snapScale = Math.min(1.5, Math.max(0.5, scale));
-    const isScramble = Boolean(settings.varScrambleMode && (tr?.isScramble || (hasClock && myMs <= scr.threshMs)));
+    const autoBugScr = Boolean(vKey === "bughouse" && settings.varAutoMove && opts.unifiedBughouse !== false);
+    const isScramble = Boolean((settings.varScrambleMode || autoBugScr) && (tr?.isScramble || (hasClock && myMs <= scr.threshMs)));
     const overhead = Math.max(25, Math.min(80, settings.localMoveOverhead || 60));
 
     const record = (ms, tag) => {
@@ -2482,8 +2492,11 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
     let isCapture = false;
     let givesCheck = false;
     let isInstantGoal = false;
+    let bugMovedLow = "";
+    let bugCapLow = "";
     let bugMovedVal = 0;
     let bugCapVal = 0;
+    let bugDestAttacked = false;
     let feedsPartnerHeavy = false;
     let allowsEnemyHeavyCap = false;
     const bugValMap = { p: 1, n: 3.5, b: 3, r: 5, q: 9, k: 0 };
@@ -2502,8 +2515,10 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
                 nb[toIdx] = dropCh;
                 const ek = nb.indexOf(side === "w" ? "k" : "K");
                 if (ek >= 0) givesCheck = isAttackedBy(nb, ek, side === "w");
-                bugMovedVal = bugValMap[dropCh.toLowerCase()] || 0;
-                allowsEnemyHeavyCap = bugMovedVal >= 3 && !givesCheck && mateVal <= 0 && isAttackedBy(nb, toIdx, side !== "w");
+                bugMovedLow = dropCh.toLowerCase();
+                bugMovedVal = bugValMap[bugMovedLow] || 0;
+                bugDestAttacked = isAttackedBy(nb, toIdx, side !== "w");
+                allowsEnemyHeavyCap = bugMovedVal >= 3 && !givesCheck && mateVal <= 0 && bugDestAttacked;
             }
         } else if (toIdx >= 0 && toIdx < 64) {
             const ff = uci.charCodeAt(0) - 97;
@@ -2514,8 +2529,10 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
                 const pLow = rawP.toLowerCase();
                 const capCh = b64[toIdx];
                 isCapture = capCh !== "." || (pLow === "p" && ff !== tf);
+                bugMovedLow = pLow;
+                bugCapLow = (capCh && capCh !== ".") ? capCh.toLowerCase() : (isCapture ? "p" : "");
                 bugMovedVal = bugValMap[pLow] || 0;
-                bugCapVal = (capCh && capCh !== ".") ? (bugValMap[capCh.toLowerCase()] || 0) : (isCapture ? 1 : 0);
+                bugCapVal = bugCapLow ? (bugValMap[bugCapLow] || 0) : 0;
                 feedsPartnerHeavy = isCapture && bugCapVal >= 3;
                 if (vKey === "kingofthehill" && pLow === "k" && (toSq === "d4" || toSq === "e4" || toSq === "d5" || toSq === "e5")) {
                     isInstantGoal = true;
@@ -2547,8 +2564,9 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
                         const kingsAdj = vKey === "atomic" && wk >= 0 && bk >= 0 && Math.abs((wk >> 3) - (bk >> 3)) <= 1 && Math.abs((wk & 7) - (bk & 7)) <= 1;
                         const ek = side === "w" ? bk : wk;
                         if (ek >= 0 && !kingsAdj) givesCheck = isAttackedBy(nb, ek, side === "w");
+                        bugDestAttacked = isAttackedBy(nb, toIdx, side !== "w");
                         allowsEnemyHeavyCap = bugMovedVal >= 3 && !givesCheck && mateVal <= 0 &&
-                            isAttackedBy(nb, toIdx, side !== "w") &&
+                            bugDestAttacked &&
                             (bugCapVal < bugMovedVal || (bugMovedVal >= 9 && bugCapVal >= 9));
                     }
                 }
@@ -2634,7 +2652,7 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
         return record(Math.min(safeCap, snapMs), goalTag);
     }
 
-    // Bughouse partner-aware stall vs. speed timing (4-clock lead, board-2 danger, don't-feed/feed-partner).
+    // Bughouse partner-aware eval-relative stall vs. speed timing (4-clock lead, board-2 threats/eval, don't-feed/feed-partner).
     let bugCtx = null;
     if (vKey === "bughouse") {
         const partner = opts.partner !== undefined
@@ -2652,12 +2670,24 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
             const weWinning = bugCpMover >= 300;
             const weLosing = bugCpMover <= -250;
             const weCrushed = bugCpMover <= -500;
+            const pMate = partner.partnerDropMate || null;
+            const eMate = partner.enemyDropMate || null;
+            const b2Ev = partner.b2Eval || null;
+            const feedsPartnerMate = Boolean(isCapture && pMate && bugCapLow === pMate.piece);
+            const allowsEnemyMate = Boolean(eMate && bugDestAttacked && bugMovedLow === eMate.piece && mateVal <= 0);
+            const partnerUrgentFeed = Boolean(feedsPartnerHeavy && (partner.partnerDanger || (partner.partnerNetMat !== null && partner.partnerNetMat <= -3) || (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -300)) && !allowsEnemyMate);
             const safeSitCap = Math.max(0, Math.min(14000, Math.round(myMs * 0.22), myMs - Math.max(12000, overhead + 2000)));
             bugCtx = {
                 partner, pMs, pOppMs, has4Clocks, pTimeLead, myTimeLead,
-                partnerFlagging, partnerLow, bugCpMover, weWinning, weLosing, weCrushed, safeSitCap
+                partnerFlagging, partnerLow, bugCpMover, weWinning, weLosing, weCrushed,
+                pMate, eMate, b2Ev, feedsPartnerMate, allowsEnemyMate, partnerUrgentFeed, safeSitCap
             };
-            if (!partnerLow && safeSitCap >= 2200 && myMs >= 16000) {
+            if (feedsPartnerMate && !allowsEnemyMate) {
+                const mateFeedMs = Math.max(110, Math.min(360, (140 + rand() * 140) * snapScale));
+                const safeCapMate = Math.max(90, Math.min(myMs * 0.15, myMs - overhead - 160));
+                return record(Math.min(safeCapMate, mateFeedMs), "BUG-MATE");
+            }
+            if (!partnerLow && !partnerUrgentFeed && safeSitCap >= 2200 && myMs >= 16000) {
                 const canFlagSit = Boolean(
                     !weWinning && has4Clocks && myMs >= 20000 && myMs > pOppMs + 4000 &&
                     (partnerFlagging || (pTimeLead >= 18000 && pOppMs <= 25000) || (weLosing && pTimeLead >= 12000 && myMs >= 22000))
@@ -2790,18 +2820,27 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
     let bugHoldCapBoost = false;
     let bugFastFloor = false;
     if (bugCtx) {
-        const { partner, has4Clocks, pTimeLead, myTimeLead, partnerLow, bugCpMover, weWinning, weLosing, pOppMs } = bugCtx;
+        const { partner, has4Clocks, pTimeLead, myTimeLead, partnerLow, bugCpMover, weWinning, weLosing, pOppMs, b2Ev, allowsEnemyMate } = bugCtx;
         const pDanger = Boolean(partner.partnerDanger);
-        const pMatBad = partner.partnerNetMat !== null && partner.partnerNetMat <= -2;
-        if (feedsPartnerHeavy && (pDanger || pMatBad) && !(pDanger && allowsEnemyHeavyCap && (partner.partnerOppHandQ > 0 || bugMovedVal >= 9))) {
+        const pMatBad = (partner.partnerNetMat !== null && partner.partnerNetMat <= -2) || (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -250);
+        // Smooth eval-relative bughouse tempo: push fast when winning, slow safely when losing.
+        const bugEvalMult = bugCpMover >= 450 ? 0.62
+            : (bugCpMover >= 200 ? 0.78
+            : (bugCpMover <= -450 ? 1.55
+            : (bugCpMover <= -200 ? 1.28 : 1.0)));
+        if (allowsEnemyMate && myMs >= 14000 && !partnerLow) {
+            mult *= 2.05;
+            tag = "BUG-NOFEED";
+            bugHoldCapBoost = true;
+        } else if (feedsPartnerHeavy && (pDanger || pMatBad) && !(pDanger && allowsEnemyHeavyCap && (partner.partnerOppHandQ > 0 || bugMovedVal >= 9))) {
             mult *= 0.38;
             tag = "BUG-FEED";
             bugFastFloor = true;
         } else if (partnerLow) {
-            mult *= 0.50;
+            mult *= 0.48;
             tag = "BUG-SPEED";
             bugFastFloor = true;
-        } else if ((weWinning && has4Clocks && pTimeLead < -8000) || (has4Clocks && myTimeLead >= 12000 && pTimeLead < -5000 && !weLosing)) {
+        } else if ((weWinning && has4Clocks && pTimeLead < -6000) || (has4Clocks && myTimeLead >= 12000 && pTimeLead < -5000 && !weLosing)) {
             mult *= 0.55;
             tag = "BUG-PUSH";
             bugFastFloor = true;
@@ -2813,6 +2852,10 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
             mult *= 1.65;
             tag = "BUG-WAIT";
             bugHoldCapBoost = true;
+        } else {
+            mult *= bugEvalMult;
+            if (bugCpMover >= 350 && (tag === "VAR-PACE" || tag === "POCKET")) tag = "BUG-PRESS";
+            else if (bugCpMover <= -200 && (tag === "VAR-PACE" || tag === "POCKET")) tag = "BUG-HOLD";
         }
     }
 
@@ -2845,10 +2888,8 @@ function computeVariantHumanTiming(chosenMove, pvObj, tr, clocks, variant, opts 
 
     const normalFloor = Math.round((bugFastFloor ? 90 : (isBullet ? 150 : (isBlitz ? 210 : 320))) * Math.min(1.5, Math.max(0.45, scale)));
     const baseCap = bugHoldCapBoost ? Math.max(9000, isBullet ? 2400 : (isBlitz ? 5200 : 8800)) : (isBullet ? 2400 : (isBlitz ? 5200 : 8800));
-    const safeMyMs = Number.isFinite(myMs) && myMs > 0 ? myMs : 60000;
-    const safeCapMs = Math.max(150, Math.min(Math.round(baseCap * Math.max(0.5, scale)), safeMyMs * (bugHoldCapBoost ? 0.18 : (isBullet ? 0.09 : 0.15)), safeMyMs - overhead - 220));
-    targetMs = Math.min(safeCapMs, Math.max(Math.min(normalFloor, safeCapMs), targetMs));
-    return record(targetMs, tag);
+    const clamped = clampAntiFlagMs(targetMs, normalFloor, baseCap, myMs, overhead, bugHoldCapBoost ? 0.18 : (isBullet ? 0.09 : 0.15), scale);
+    return record(clamped.targetMs, tag);
 }
 
 function pickBughouseMove(bestMove, mpvMap, fen, partner = null) {
@@ -2868,6 +2909,11 @@ function pickBughouseMove(bestMove, mpvMap, fen, partner = null) {
 
     const b64 = fenToBoard64(fen);
     if (!b64) return { move: bestMove, pvObj: top, swapped: false, reason: "" };
+    const topCp = top.type === "mate"
+        ? (top.rawVal > 0 ? 30000 - top.rawVal * 100 : -30000 - top.rawVal * 100)
+        : (typeof top.cpMover === "number" ? top.cpMover : 0);
+    const weWinning = topCp >= 300;
+    const weLosing = topCp <= -200;
     const pMs = Number.isFinite(pState.partnerMs) ? pState.partnerMs : null;
     const pOppMs = Number.isFinite(pState.partnerOppMs) ? pState.partnerOppMs : null;
     const pLead = (pMs !== null && pOppMs !== null) ? (pMs - pOppMs) : null;
@@ -2875,6 +2921,8 @@ function pickBughouseMove(bestMove, mpvMap, fen, partner = null) {
     const partnerFlagging = Boolean(pOppMs !== null && pLead !== null && ((pOppMs <= 12000 && pLead >= 4000) || (pOppMs <= 25000 && pLead >= 18000)));
     const pMate = pState.partnerDropMate || null;
     const eMate = pState.enemyDropMate || null;
+    const pTh = pState.partnerThreats || null;
+    const eTh = pState.enemyThreats || null;
     const b2Ev = pState.b2Eval || null;
     const pHasForcedMate = Boolean(b2Ev && Number.isFinite(b2Ev.matePartner) && b2Ev.matePartner > 0);
     const pNeedFeed = Boolean(
@@ -2886,15 +2934,31 @@ function pickBughouseMove(bestMove, mpvMap, fen, partner = null) {
         eMate || pState.partnerDanger || pState.partnerOppHandQ > 0 || partnerFlagging || pHasForcedMate ||
         (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -300)
     );
-    if (!pMate && !pNeedFeed && !pAvoidGive) {
+    const hasBoard2CheckBias = Boolean(
+        (pTh && Object.values(pTh).some((x) => x && x.checkSq)) ||
+        (eTh && Object.values(eTh).some((x) => x && x.checkSq))
+    );
+    if (!pMate && !pNeedFeed && !pAvoidGive && !hasBoard2CheckBias && !weLosing && !weWinning) {
         return { move: top.move, pvObj: top, swapped: false, reason: "" };
     }
-    if (top.type === "cp" && (top.cpMover ?? 0) >= 900 && !pMate) {
+    if (top.type === "cp" && topCp >= 900 && !pMate && !eMate) {
         return { move: top.move, pvObj: top, swapped: false, reason: "" };
     }
 
     const vals = { p: 1, n: 3.5, b: 3, r: 5, q: 9, k: 0 };
-    const maxLossBase = pMate ? 600 : (eMate ? 240 : (pNeedFeed || pAvoidGive ? 160 : 45));
+    // Evaluation-relative eval-loss budget: winning/losing boards flex harder for team EV than sharp equal boards.
+    let maxLossBase;
+    if (pMate) {
+        maxLossBase = pState.partnerTurn === "partner" ? 900 : 600;
+    } else if (eMate) {
+        maxLossBase = weWinning ? 380 : (weLosing ? 180 : 260);
+    } else if (pNeedFeed) {
+        maxLossBase = weWinning ? 240 : (weLosing ? 220 : 170);
+    } else if (pAvoidGive || partnerFlagging || pHasForcedMate) {
+        maxLossBase = weLosing ? 260 : (weWinning ? 200 : 150);
+    } else {
+        maxLossBase = weLosing ? 110 : (weWinning ? 65 : 40);
+    }
     const minDepth = Math.max(1, (top.depth || 1) - 1);
 
     let bestPick = null;
@@ -2905,10 +2969,14 @@ function pickBughouseMove(bestMove, mpvMap, fen, partner = null) {
         if (c.type === "mate" && c.rawVal < 0) {
             if (!(top.type === "mate" && top.rawVal < 0 && c.rawVal <= top.rawVal)) continue;
         }
+        if (top.type === "mate" && top.rawVal > 0 && top.rawVal <= 4 && !(c.type === "mate" && c.rawVal > 0) && !(pMate && pState.partnerTurn === "partner")) {
+            continue;
+        }
         const lossCp = (top.type === "mate" && top.rawVal > 0)
-            ? ((c.type === "mate" && c.rawVal > 0) ? (c.rawVal - top.rawVal) * 200 : 1200)
-            : Math.max(0, (top.cpMover ?? 0) - (c.cpMover ?? 0));
-        if (lossCp > maxLossBase) continue;
+            ? ((c.type === "mate" && c.rawVal > 0) ? Math.max(0, (c.rawVal - top.rawVal) * 200) : 1200)
+            : Math.max(0, topCp - (c.cpMover ?? 0));
+        const allowMateSacrifice = Boolean(pMate && pState.partnerTurn === "partner" && top.type === "mate" && top.rawVal > 2);
+        if (lossCp > maxLossBase && !allowMateSacrifice) continue;
 
         const uci = String(c.move || "");
         const isDrop = uci.includes("@");
@@ -2937,6 +3005,8 @@ function pickBughouseMove(bestMove, mpvMap, fen, partner = null) {
             nb[toIdx] = uci.length > 4 ? (side === "w" ? uci[4].toUpperCase() : uci[4].toLowerCase()) : rawP;
             nb[fromIdx] = ".";
         }
+        const isPMateFeed = Boolean(pMate && capLow === pMate.piece);
+        if (lossCp > maxLossBase && !(allowMateSacrifice && isPMateFeed)) continue;
         const ek = nb.indexOf(side === "w" ? "k" : "K");
         if (ek >= 0) givesCheck = isAttackedBy(nb, ek, side === "w");
         allowsEnemyCap = isAttackedBy(nb, toIdx, side !== "w");
@@ -2945,17 +3015,25 @@ function pickBughouseMove(bestMove, mpvMap, fen, partner = null) {
 
         let bonus = 0;
         let reason = "";
-        if (pMate && capLow === pMate.piece) {
-            bonus += 650;
+        if (isPMateFeed) {
+            bonus += (allowMateSacrifice && lossCp > maxLossBase) ? 1350 : (pState.partnerTurn === "partner" ? 950 : 680);
             reason = `Fed ${capLow.toUpperCase()} for mate!`;
         }
         if (eMate) {
             if (allowsEnemyCap && movedLow === eMate.piece) {
-                bonus -= 420;
+                bonus -= pState.partnerTurn === "opp" ? 900 : 520;
             } else if (!allowsEnemyCap && !isCapture) {
-                bonus += 45;
+                bonus += 48;
                 if (!reason) reason = `Dodged ${eMate.piece}-mate`;
             }
+        }
+        if (pTh && capLow && pTh[capLow]?.checkSq && !pMate) {
+            bonus += (partnerLow || pState.partnerDanger) ? 85 : 55;
+            if (!reason) reason = `Fed ${capLow.toUpperCase()} check`;
+        }
+        if (eTh && allowsEnemyCap && movedLow && eTh[movedLow]?.checkSq && !eMate) {
+            bonus -= (partnerLow || pState.partnerDanger) ? 120 : 75;
+            if (!reason && c !== top) reason = `Avoided ${movedLow}-check`;
         }
         if (pNeedFeed && capVal >= 3) {
             bonus += Math.round(capVal * (pState.partnerDanger ? 22 : 14));
@@ -2963,12 +3041,22 @@ function pickBughouseMove(bestMove, mpvMap, fen, partner = null) {
         } else if (pNeedFeed && capVal >= 1 && (pState.partnerNetMat ?? 0) <= -1.5) {
             bonus += 20;
         }
-        if (partnerLow && givesCheck) bonus += 35;
+        if (givesCheck && (partnerLow || weWinning) && !(pAvoidGive && allowsEnemyCap && movedVal >= 3)) {
+            bonus += weWinning ? 32 : 35;
+        }
         if (pAvoidGive && allowsEnemyCap && movedVal >= 3) {
             if (capVal < movedVal || movedVal >= 9) {
-                bonus -= Math.round(movedVal * 26);
+                bonus -= Math.round(movedVal * 30);
             } else {
                 bonus -= Math.round(movedVal * 12);
+            }
+        }
+        if (weLosing && !pNeedFeed) {
+            if (isCapture && capVal >= 5 && allowsEnemyCap && movedVal >= 5) {
+                bonus -= 65;
+                if (!reason) reason = "Kept pieces (holding)";
+            } else if (!isCapture && !allowsEnemyCap) {
+                bonus += 30;
             }
         }
         if (partnerFlagging || pHasForcedMate) {
@@ -2995,6 +3083,7 @@ function pickBughouseMove(bestMove, mpvMap, fen, partner = null) {
 }
 
 Object.assign(exports, {
+    clampAntiFlagMs,
     computeVariantMaterialPhase,
     computeVariantHumanTiming,
     pickBughouseMove,

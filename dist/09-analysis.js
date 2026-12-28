@@ -1139,7 +1139,16 @@
             return Math.round(Math.min(safeCap, Math.max(minMs, scaledMs)));
         }
 
-        function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landscape, affect, oppProfile, ctx, tr, myMs, incMs, panic) {
+        function clampAntiFlagMs(rawMs, minFloor, baseCap, myMs, overhead, clockFrac, timeScale = 1.0) {
+            const tsCap = Math.min(2.5, Math.max(0.25, Number.isFinite(timeScale) ? timeScale : 1.0));
+            const safeMyMs = Number.isFinite(myMs) && myMs > 0 ? myMs : 60000;
+            const capMs = Math.max(90, Math.min(Math.round(baseCap * tsCap), safeMyMs * clockFrac, safeMyMs - overhead - 220));
+            const safeRaw = Number.isFinite(rawMs) ? rawMs : Math.min(capMs, minFloor);
+            return { targetMs: Math.min(capMs, Math.max(Math.min(minFloor, capMs), safeRaw)), capMs };
+        }
+
+        function computeHumanTiming(chosenMove, chosenObj, chosenFeat, chosenInv, landscape, affect, oppProfile, ctx, tr, myMs, incMs, panic, opts = {}) {
+            const rand = (opts && typeof opts.randFn === "function") ? opts.randFn : Math.random;
             const matPhase = tr?.matPhase ?? 0.2;
             const openingFactor = tr?.openingFactor ?? 0;
             const legalCount = tr?.legalCount ?? 20;
@@ -1200,7 +1209,7 @@
                 state._lastPlannedTrajMs = 0;
                 const overhead = Math.max(25, Math.min(80, settings.localMoveOverhead || 60));
                 const safeCap = Math.max(0, Math.min(myMs * 0.10, myMs - overhead - 80));
-                const rawFl = flCfg.maxMs <= 0 ? 0 : Math.round(flCfg.minMs + Math.random() * Math.max(0, flCfg.maxMs - flCfg.minMs));
+                const rawFl = flCfg.maxMs <= 0 ? 0 : Math.round(flCfg.minMs + rand() * Math.max(0, flCfg.maxMs - flCfg.minMs));
                 return recordAndReturn(Math.round(Math.min(safeCap, rawFl)), "FLAG-OPP");
             }
 
@@ -1245,33 +1254,33 @@
                 let rawScr;
                 let sTag = isFullSendScr ? "FULL-SEND" : "SCRAMBLE";
                 if (isOnly) {
-                    rawScr = scr.minMs <= 0 ? Math.round(Math.min(sMax, 20)) : Math.min(sMax, Math.max(25, sMin * (0.55 + Math.random() * 0.35)));
+                    rawScr = scr.minMs <= 0 ? Math.round(Math.min(sMax, 20)) : Math.min(sMax, Math.max(25, sMin * (0.55 + rand() * 0.35)));
                     sTag = "SCRAM-ONLY";
                     state._scramBurstLeft = (state._scramBurstLeft || 0) + 1;
                 } else if (isObviousM1) {
-                    rawScr = scr.minMs <= 0 ? Math.round(Math.min(sMax, 25)) : Math.min(sMax, Math.max(30, sMin * (0.60 + Math.random() * 0.35)));
+                    rawScr = scr.minMs <= 0 ? Math.round(Math.min(sMax, 25)) : Math.min(sMax, Math.max(30, sMin * (0.60 + rand() * 0.35)));
                     sTag = "SCRAM-M1";
                 } else if (isFastReflex) {
-                    rawScr = sMin + sSpan * Math.pow(Math.random(), 2.2) * 0.42;
+                    rawScr = sMin + sSpan * Math.pow(rand(), 2.2) * 0.42;
                     sTag = chosenFeat.isRecapture ? "SCRAM-RECAP" : "SCRAM-SNAP";
                     state._scramBurstLeft = Math.max(0, (state._scramBurstLeft || 1) - 1);
                 } else if (isSurpriseOrHard) {
-                    rawScr = sMin + sSpan * (affect.winToLossShock ? (0.55 + Math.random() * 0.38) : (0.42 + Math.random() * 0.46));
+                    rawScr = sMin + sSpan * (affect.winToLossShock ? (0.55 + rand() * 0.38) : (0.42 + rand() * 0.46));
                     sTag = (affect.winToLossShock || affect.bigAdvLoss) ? "SCRAM-SHOCK" : (tr?.oppGaveCheck ? "SCRAM-CHK" : "SCRAM-SHARP");
-                    state._scramBurstLeft = 2 + Math.floor(Math.random() * 3);
+                    state._scramBurstLeft = 2 + Math.floor(rand() * 3);
                 } else {
-                    const u1 = Math.max(1e-6, Math.random()), u2 = Math.random();
+                    const u1 = Math.max(1e-6, rand()), u2 = rand();
                     const z = Math.max(-1.4, Math.min(1.4, Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)));
                     const center = Math.max(20, sMin + sSpan * (isFullSendScr ? 0.25 : 0.35));
                     rawScr = scr.minMs <= 0 ? (sSpan * Math.min(0.80, Math.max(0.05, 0.25 * Math.exp(z * 0.30)))) : (center * Math.exp(z * 0.30));
                     if ((state._scramBurstLeft || 0) > 0) {
                         state._scramBurstLeft--;
-                        rawScr = sMin + sSpan * (0.04 + Math.random() * 0.32);
+                        rawScr = sMin + sSpan * (0.04 + rand() * 0.32);
                         sTag = isFullSendScr ? "FULL-FAST" : "SCRAM-FAST";
                     } else {
-                        state._scramBurstLeft = 2 + Math.floor(Math.random() * 3);
-                        if (!isFullSendScr && Math.random() < 0.48) {
-                            rawScr = sMin + sSpan * (0.52 + Math.random() * 0.42);
+                        state._scramBurstLeft = 2 + Math.floor(rand() * 3);
+                        if (!isFullSendScr && rand() < 0.48) {
+                            rawScr = sMin + sSpan * (0.52 + rand() * 0.42);
                             sTag = "SCRAM-SCAN";
                         }
                     }
@@ -1689,11 +1698,12 @@
                         : (isBlitzTc
                             ? clampVal((7800 + depthComplexity * 2100) * Math.min(1.15, clockHeadroomMult), 7200, 12200)
                             : clampVal(10800 + depthComplexity * 2200, 10800, 13800));
-                    const startFloor = isBulletTc ? 780 : (isBlitzTc ? 2200 : 3000);
+                    const tsFloor = Math.min(1.8, Math.max(0.4, timeScale));
+                    const startFloor = (isBulletTc ? 780 : (isBlitzTc ? 2200 : 3000)) * tsFloor;
                     const baseStart = isTacticalStart
                         ? Math.max(startFloor * (0.72 + 0.38 * depthComplexity) * fastScale, paceMs * depthMult * (0.94 + 0.25 * Math.min(1.2, load)))
                         : Math.max(startFloor * 0.85 * fastScale, paceMs * (matPhase < 0.70 ? 1.22 : 0.98));
-                    const jitteredStart = baseStart * (0.86 + Math.random() * 0.28);
+                    const jitteredStart = baseStart * (0.86 + rand() * 0.28);
                     const targetStartMs = Math.min(startCap, Math.max(startFloor * 0.65 * fastScale, jitteredStart * Math.max(0.55, calcFade)));
                     if (isTacticalStart) state.tacticalSeqAnchorMs = targetStartMs;
                     T_calc = Math.max(T_calc, actualElapsed + 200, targetStartMs);
@@ -1793,7 +1803,7 @@
             let rawTotal = (T_saccade + ((T_recognition + T_verify) * timeScale + T_calc)) * narrativeMult * panicCompress;
 
             // Asymmetric momentum-driven human jitter: brisk instinctive snaps punctuated by deliberate pauses
-            const u1 = Math.max(1e-6, Math.random()), u2 = Math.random();
+            const u1 = Math.max(1e-6, rand()), u2 = rand();
             const isSeqJitter = (tag === "TACTIC-START" || tag === "TACTIC-SEQ");
             const zMin = isSeqJitter ? -1.25 : -1.50;
             const zMax = isSeqJitter ? 1.25 : ((ply <= 6 && tag === "BOOK") ? 0.85 : (isLowCrunch ? 1.05 : 1.65));
@@ -1880,16 +1890,15 @@
                 : (isBlitzTc
                     ? (isTacSeqTag ? 12200 : (isLongThinkTag ? 10500 : 4800))
                     : (isLongThinkTag ? 14000 : 7500));
-            const normalCap = Math.round(baseNormalCap * Math.max(0.5, timeScale));
-            const safeMyMs = Number.isFinite(myMs) && myMs > 0 ? myMs : 60000;
             const clockFracCap = isTacSeqTag
                 ? (isBulletTc ? 0.13 : 0.16)
                 : (isBulletTc ? 0.085 : 0.14);
+            const safeMyMs = Number.isFinite(myMs) && myMs > 0 ? myMs : 60000;
             const safeCapMs = isCustomTiming
                 ? Math.max(60, Math.min(customMaxMs || 180000, safeMyMs * 0.35, safeMyMs - overhead - 200))
                 : (isLowCrunch
-                    ? Math.max(120, Math.min(isBulletTc ? 950 : 1400, safeMyMs * 0.085, safeMyMs - overhead - 200))
-                    : Math.max(180, Math.min(normalCap, safeMyMs * clockFracCap, safeMyMs - overhead - 250)));
+                    ? clampAntiFlagMs(0, 120, isBulletTc ? 950 : 1400, safeMyMs, overhead, 0.085, timeScale).capMs
+                    : clampAntiFlagMs(0, 180, baseNormalCap, safeMyMs, overhead, clockFracCap, timeScale).capMs);
             const safeRaw = Number.isFinite(rawTotal) ? rawTotal : Math.min(safeCapMs, paceMs);
             const trajFloorNorm = traj ? Math.min(safeCapMs, traj.totalMs) : minFloorMs;
             let targetTotalMs = Math.round(Math.min(safeCapMs, Math.max(minFloorMs, trajFloorNorm, safeRaw)));
@@ -2474,7 +2483,8 @@
             const scr = getScrambleConfig();
             const scale = getHumanTimeScale(settings.varHumanTimeScale);
             const snapScale = Math.min(1.5, Math.max(0.5, scale));
-            const isScramble = Boolean(settings.varScrambleMode && (tr?.isScramble || (hasClock && myMs <= scr.threshMs)));
+            const autoBugScr = Boolean(vKey === "bughouse" && settings.varAutoMove && opts.unifiedBughouse !== false);
+            const isScramble = Boolean((settings.varScrambleMode || autoBugScr) && (tr?.isScramble || (hasClock && myMs <= scr.threshMs)));
             const overhead = Math.max(25, Math.min(80, settings.localMoveOverhead || 60));
 
             const record = (ms, tag) => {
@@ -2495,8 +2505,11 @@
             let isCapture = false;
             let givesCheck = false;
             let isInstantGoal = false;
+            let bugMovedLow = "";
+            let bugCapLow = "";
             let bugMovedVal = 0;
             let bugCapVal = 0;
+            let bugDestAttacked = false;
             let feedsPartnerHeavy = false;
             let allowsEnemyHeavyCap = false;
             const bugValMap = { p: 1, n: 3.5, b: 3, r: 5, q: 9, k: 0 };
@@ -2515,8 +2528,10 @@
                         nb[toIdx] = dropCh;
                         const ek = nb.indexOf(side === "w" ? "k" : "K");
                         if (ek >= 0) givesCheck = isAttackedBy(nb, ek, side === "w");
-                        bugMovedVal = bugValMap[dropCh.toLowerCase()] || 0;
-                        allowsEnemyHeavyCap = bugMovedVal >= 3 && !givesCheck && mateVal <= 0 && isAttackedBy(nb, toIdx, side !== "w");
+                        bugMovedLow = dropCh.toLowerCase();
+                        bugMovedVal = bugValMap[bugMovedLow] || 0;
+                        bugDestAttacked = isAttackedBy(nb, toIdx, side !== "w");
+                        allowsEnemyHeavyCap = bugMovedVal >= 3 && !givesCheck && mateVal <= 0 && bugDestAttacked;
                     }
                 } else if (toIdx >= 0 && toIdx < 64) {
                     const ff = uci.charCodeAt(0) - 97;
@@ -2527,8 +2542,10 @@
                         const pLow = rawP.toLowerCase();
                         const capCh = b64[toIdx];
                         isCapture = capCh !== "." || (pLow === "p" && ff !== tf);
+                        bugMovedLow = pLow;
+                        bugCapLow = (capCh && capCh !== ".") ? capCh.toLowerCase() : (isCapture ? "p" : "");
                         bugMovedVal = bugValMap[pLow] || 0;
-                        bugCapVal = (capCh && capCh !== ".") ? (bugValMap[capCh.toLowerCase()] || 0) : (isCapture ? 1 : 0);
+                        bugCapVal = bugCapLow ? (bugValMap[bugCapLow] || 0) : 0;
                         feedsPartnerHeavy = isCapture && bugCapVal >= 3;
                         if (vKey === "kingofthehill" && pLow === "k" && (toSq === "d4" || toSq === "e4" || toSq === "d5" || toSq === "e5")) {
                             isInstantGoal = true;
@@ -2560,8 +2577,9 @@
                                 const kingsAdj = vKey === "atomic" && wk >= 0 && bk >= 0 && Math.abs((wk >> 3) - (bk >> 3)) <= 1 && Math.abs((wk & 7) - (bk & 7)) <= 1;
                                 const ek = side === "w" ? bk : wk;
                                 if (ek >= 0 && !kingsAdj) givesCheck = isAttackedBy(nb, ek, side === "w");
+                                bugDestAttacked = isAttackedBy(nb, toIdx, side !== "w");
                                 allowsEnemyHeavyCap = bugMovedVal >= 3 && !givesCheck && mateVal <= 0 &&
-                                    isAttackedBy(nb, toIdx, side !== "w") &&
+                                    bugDestAttacked &&
                                     (bugCapVal < bugMovedVal || (bugMovedVal >= 9 && bugCapVal >= 9));
                             }
                         }
@@ -2647,7 +2665,7 @@
                 return record(Math.min(safeCap, snapMs), goalTag);
             }
 
-            // Bughouse partner-aware stall vs. speed timing (4-clock lead, board-2 danger, don't-feed/feed-partner).
+            // Bughouse partner-aware eval-relative stall vs. speed timing (4-clock lead, board-2 threats/eval, don't-feed/feed-partner).
             let bugCtx = null;
             if (vKey === "bughouse") {
                 const partner = opts.partner !== undefined
@@ -2665,12 +2683,24 @@
                     const weWinning = bugCpMover >= 300;
                     const weLosing = bugCpMover <= -250;
                     const weCrushed = bugCpMover <= -500;
+                    const pMate = partner.partnerDropMate || null;
+                    const eMate = partner.enemyDropMate || null;
+                    const b2Ev = partner.b2Eval || null;
+                    const feedsPartnerMate = Boolean(isCapture && pMate && bugCapLow === pMate.piece);
+                    const allowsEnemyMate = Boolean(eMate && bugDestAttacked && bugMovedLow === eMate.piece && mateVal <= 0);
+                    const partnerUrgentFeed = Boolean(feedsPartnerHeavy && (partner.partnerDanger || (partner.partnerNetMat !== null && partner.partnerNetMat <= -3) || (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -300)) && !allowsEnemyMate);
                     const safeSitCap = Math.max(0, Math.min(14000, Math.round(myMs * 0.22), myMs - Math.max(12000, overhead + 2000)));
                     bugCtx = {
                         partner, pMs, pOppMs, has4Clocks, pTimeLead, myTimeLead,
-                        partnerFlagging, partnerLow, bugCpMover, weWinning, weLosing, weCrushed, safeSitCap
+                        partnerFlagging, partnerLow, bugCpMover, weWinning, weLosing, weCrushed,
+                        pMate, eMate, b2Ev, feedsPartnerMate, allowsEnemyMate, partnerUrgentFeed, safeSitCap
                     };
-                    if (!partnerLow && safeSitCap >= 2200 && myMs >= 16000) {
+                    if (feedsPartnerMate && !allowsEnemyMate) {
+                        const mateFeedMs = Math.max(110, Math.min(360, (140 + rand() * 140) * snapScale));
+                        const safeCapMate = Math.max(90, Math.min(myMs * 0.15, myMs - overhead - 160));
+                        return record(Math.min(safeCapMate, mateFeedMs), "BUG-MATE");
+                    }
+                    if (!partnerLow && !partnerUrgentFeed && safeSitCap >= 2200 && myMs >= 16000) {
                         const canFlagSit = Boolean(
                             !weWinning && has4Clocks && myMs >= 20000 && myMs > pOppMs + 4000 &&
                             (partnerFlagging || (pTimeLead >= 18000 && pOppMs <= 25000) || (weLosing && pTimeLead >= 12000 && myMs >= 22000))
@@ -2803,18 +2833,27 @@
             let bugHoldCapBoost = false;
             let bugFastFloor = false;
             if (bugCtx) {
-                const { partner, has4Clocks, pTimeLead, myTimeLead, partnerLow, bugCpMover, weWinning, weLosing, pOppMs } = bugCtx;
+                const { partner, has4Clocks, pTimeLead, myTimeLead, partnerLow, bugCpMover, weWinning, weLosing, pOppMs, b2Ev, allowsEnemyMate } = bugCtx;
                 const pDanger = Boolean(partner.partnerDanger);
-                const pMatBad = partner.partnerNetMat !== null && partner.partnerNetMat <= -2;
-                if (feedsPartnerHeavy && (pDanger || pMatBad) && !(pDanger && allowsEnemyHeavyCap && (partner.partnerOppHandQ > 0 || bugMovedVal >= 9))) {
+                const pMatBad = (partner.partnerNetMat !== null && partner.partnerNetMat <= -2) || (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -250);
+                // Smooth eval-relative bughouse tempo: push fast when winning, slow safely when losing.
+                const bugEvalMult = bugCpMover >= 450 ? 0.62
+                    : (bugCpMover >= 200 ? 0.78
+                    : (bugCpMover <= -450 ? 1.55
+                    : (bugCpMover <= -200 ? 1.28 : 1.0)));
+                if (allowsEnemyMate && myMs >= 14000 && !partnerLow) {
+                    mult *= 2.05;
+                    tag = "BUG-NOFEED";
+                    bugHoldCapBoost = true;
+                } else if (feedsPartnerHeavy && (pDanger || pMatBad) && !(pDanger && allowsEnemyHeavyCap && (partner.partnerOppHandQ > 0 || bugMovedVal >= 9))) {
                     mult *= 0.38;
                     tag = "BUG-FEED";
                     bugFastFloor = true;
                 } else if (partnerLow) {
-                    mult *= 0.50;
+                    mult *= 0.48;
                     tag = "BUG-SPEED";
                     bugFastFloor = true;
-                } else if ((weWinning && has4Clocks && pTimeLead < -8000) || (has4Clocks && myTimeLead >= 12000 && pTimeLead < -5000 && !weLosing)) {
+                } else if ((weWinning && has4Clocks && pTimeLead < -6000) || (has4Clocks && myTimeLead >= 12000 && pTimeLead < -5000 && !weLosing)) {
                     mult *= 0.55;
                     tag = "BUG-PUSH";
                     bugFastFloor = true;
@@ -2826,6 +2865,10 @@
                     mult *= 1.65;
                     tag = "BUG-WAIT";
                     bugHoldCapBoost = true;
+                } else {
+                    mult *= bugEvalMult;
+                    if (bugCpMover >= 350 && (tag === "VAR-PACE" || tag === "POCKET")) tag = "BUG-PRESS";
+                    else if (bugCpMover <= -200 && (tag === "VAR-PACE" || tag === "POCKET")) tag = "BUG-HOLD";
                 }
             }
 
@@ -2858,10 +2901,8 @@
 
             const normalFloor = Math.round((bugFastFloor ? 90 : (isBullet ? 150 : (isBlitz ? 210 : 320))) * Math.min(1.5, Math.max(0.45, scale)));
             const baseCap = bugHoldCapBoost ? Math.max(9000, isBullet ? 2400 : (isBlitz ? 5200 : 8800)) : (isBullet ? 2400 : (isBlitz ? 5200 : 8800));
-            const safeMyMs = Number.isFinite(myMs) && myMs > 0 ? myMs : 60000;
-            const safeCapMs = Math.max(150, Math.min(Math.round(baseCap * Math.max(0.5, scale)), safeMyMs * (bugHoldCapBoost ? 0.18 : (isBullet ? 0.09 : 0.15)), safeMyMs - overhead - 220));
-            targetMs = Math.min(safeCapMs, Math.max(Math.min(normalFloor, safeCapMs), targetMs));
-            return record(targetMs, tag);
+            const clamped = clampAntiFlagMs(targetMs, normalFloor, baseCap, myMs, overhead, bugHoldCapBoost ? 0.18 : (isBullet ? 0.09 : 0.15), scale);
+            return record(clamped.targetMs, tag);
         }
 
         function pickBughouseMove(bestMove, mpvMap, fen, partner = null) {
@@ -2881,6 +2922,11 @@
 
             const b64 = fenToBoard64(fen);
             if (!b64) return { move: bestMove, pvObj: top, swapped: false, reason: "" };
+            const topCp = top.type === "mate"
+                ? (top.rawVal > 0 ? 30000 - top.rawVal * 100 : -30000 - top.rawVal * 100)
+                : (typeof top.cpMover === "number" ? top.cpMover : 0);
+            const weWinning = topCp >= 300;
+            const weLosing = topCp <= -200;
             const pMs = Number.isFinite(pState.partnerMs) ? pState.partnerMs : null;
             const pOppMs = Number.isFinite(pState.partnerOppMs) ? pState.partnerOppMs : null;
             const pLead = (pMs !== null && pOppMs !== null) ? (pMs - pOppMs) : null;
@@ -2888,6 +2934,8 @@
             const partnerFlagging = Boolean(pOppMs !== null && pLead !== null && ((pOppMs <= 12000 && pLead >= 4000) || (pOppMs <= 25000 && pLead >= 18000)));
             const pMate = pState.partnerDropMate || null;
             const eMate = pState.enemyDropMate || null;
+            const pTh = pState.partnerThreats || null;
+            const eTh = pState.enemyThreats || null;
             const b2Ev = pState.b2Eval || null;
             const pHasForcedMate = Boolean(b2Ev && Number.isFinite(b2Ev.matePartner) && b2Ev.matePartner > 0);
             const pNeedFeed = Boolean(
@@ -2899,15 +2947,31 @@
                 eMate || pState.partnerDanger || pState.partnerOppHandQ > 0 || partnerFlagging || pHasForcedMate ||
                 (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -300)
             );
-            if (!pMate && !pNeedFeed && !pAvoidGive) {
+            const hasBoard2CheckBias = Boolean(
+                (pTh && Object.values(pTh).some((x) => x && x.checkSq)) ||
+                (eTh && Object.values(eTh).some((x) => x && x.checkSq))
+            );
+            if (!pMate && !pNeedFeed && !pAvoidGive && !hasBoard2CheckBias && !weLosing && !weWinning) {
                 return { move: top.move, pvObj: top, swapped: false, reason: "" };
             }
-            if (top.type === "cp" && (top.cpMover ?? 0) >= 900 && !pMate) {
+            if (top.type === "cp" && topCp >= 900 && !pMate && !eMate) {
                 return { move: top.move, pvObj: top, swapped: false, reason: "" };
             }
 
             const vals = { p: 1, n: 3.5, b: 3, r: 5, q: 9, k: 0 };
-            const maxLossBase = pMate ? 600 : (eMate ? 240 : (pNeedFeed || pAvoidGive ? 160 : 45));
+            // Evaluation-relative eval-loss budget: winning/losing boards flex harder for team EV than sharp equal boards.
+            let maxLossBase;
+            if (pMate) {
+                maxLossBase = pState.partnerTurn === "partner" ? 900 : 600;
+            } else if (eMate) {
+                maxLossBase = weWinning ? 380 : (weLosing ? 180 : 260);
+            } else if (pNeedFeed) {
+                maxLossBase = weWinning ? 240 : (weLosing ? 220 : 170);
+            } else if (pAvoidGive || partnerFlagging || pHasForcedMate) {
+                maxLossBase = weLosing ? 260 : (weWinning ? 200 : 150);
+            } else {
+                maxLossBase = weLosing ? 110 : (weWinning ? 65 : 40);
+            }
             const minDepth = Math.max(1, (top.depth || 1) - 1);
 
             let bestPick = null;
@@ -2918,10 +2982,14 @@
                 if (c.type === "mate" && c.rawVal < 0) {
                     if (!(top.type === "mate" && top.rawVal < 0 && c.rawVal <= top.rawVal)) continue;
                 }
+                if (top.type === "mate" && top.rawVal > 0 && top.rawVal <= 4 && !(c.type === "mate" && c.rawVal > 0) && !(pMate && pState.partnerTurn === "partner")) {
+                    continue;
+                }
                 const lossCp = (top.type === "mate" && top.rawVal > 0)
-                    ? ((c.type === "mate" && c.rawVal > 0) ? (c.rawVal - top.rawVal) * 200 : 1200)
-                    : Math.max(0, (top.cpMover ?? 0) - (c.cpMover ?? 0));
-                if (lossCp > maxLossBase) continue;
+                    ? ((c.type === "mate" && c.rawVal > 0) ? Math.max(0, (c.rawVal - top.rawVal) * 200) : 1200)
+                    : Math.max(0, topCp - (c.cpMover ?? 0));
+                const allowMateSacrifice = Boolean(pMate && pState.partnerTurn === "partner" && top.type === "mate" && top.rawVal > 2);
+                if (lossCp > maxLossBase && !allowMateSacrifice) continue;
 
                 const uci = String(c.move || "");
                 const isDrop = uci.includes("@");
@@ -2950,6 +3018,8 @@
                     nb[toIdx] = uci.length > 4 ? (side === "w" ? uci[4].toUpperCase() : uci[4].toLowerCase()) : rawP;
                     nb[fromIdx] = ".";
                 }
+                const isPMateFeed = Boolean(pMate && capLow === pMate.piece);
+                if (lossCp > maxLossBase && !(allowMateSacrifice && isPMateFeed)) continue;
                 const ek = nb.indexOf(side === "w" ? "k" : "K");
                 if (ek >= 0) givesCheck = isAttackedBy(nb, ek, side === "w");
                 allowsEnemyCap = isAttackedBy(nb, toIdx, side !== "w");
@@ -2958,17 +3028,25 @@
 
                 let bonus = 0;
                 let reason = "";
-                if (pMate && capLow === pMate.piece) {
-                    bonus += 650;
+                if (isPMateFeed) {
+                    bonus += (allowMateSacrifice && lossCp > maxLossBase) ? 1350 : (pState.partnerTurn === "partner" ? 950 : 680);
                     reason = `Fed ${capLow.toUpperCase()} for mate!`;
                 }
                 if (eMate) {
                     if (allowsEnemyCap && movedLow === eMate.piece) {
-                        bonus -= 420;
+                        bonus -= pState.partnerTurn === "opp" ? 900 : 520;
                     } else if (!allowsEnemyCap && !isCapture) {
-                        bonus += 45;
+                        bonus += 48;
                         if (!reason) reason = `Dodged ${eMate.piece}-mate`;
                     }
+                }
+                if (pTh && capLow && pTh[capLow]?.checkSq && !pMate) {
+                    bonus += (partnerLow || pState.partnerDanger) ? 85 : 55;
+                    if (!reason) reason = `Fed ${capLow.toUpperCase()} check`;
+                }
+                if (eTh && allowsEnemyCap && movedLow && eTh[movedLow]?.checkSq && !eMate) {
+                    bonus -= (partnerLow || pState.partnerDanger) ? 120 : 75;
+                    if (!reason && c !== top) reason = `Avoided ${movedLow}-check`;
                 }
                 if (pNeedFeed && capVal >= 3) {
                     bonus += Math.round(capVal * (pState.partnerDanger ? 22 : 14));
@@ -2976,12 +3054,22 @@
                 } else if (pNeedFeed && capVal >= 1 && (pState.partnerNetMat ?? 0) <= -1.5) {
                     bonus += 20;
                 }
-                if (partnerLow && givesCheck) bonus += 35;
+                if (givesCheck && (partnerLow || weWinning) && !(pAvoidGive && allowsEnemyCap && movedVal >= 3)) {
+                    bonus += weWinning ? 32 : 35;
+                }
                 if (pAvoidGive && allowsEnemyCap && movedVal >= 3) {
                     if (capVal < movedVal || movedVal >= 9) {
-                        bonus -= Math.round(movedVal * 26);
+                        bonus -= Math.round(movedVal * 30);
                     } else {
                         bonus -= Math.round(movedVal * 12);
+                    }
+                }
+                if (weLosing && !pNeedFeed) {
+                    if (isCapture && capVal >= 5 && allowsEnemyCap && movedVal >= 5) {
+                        bonus -= 65;
+                        if (!reason) reason = "Kept pieces (holding)";
+                    } else if (!isCapture && !allowsEnemyCap) {
+                        bonus += 30;
                     }
                 }
                 if (partnerFlagging || pHasForcedMate) {
@@ -3008,6 +3096,7 @@
         }
 
         Object.assign(exports, {
+            clampAntiFlagMs,
             computeVariantMaterialPhase,
             computeVariantHumanTiming,
             pickBughouseMove,
@@ -5168,7 +5257,7 @@
         const { RT } = require("core/runtime.js");
         const { getEngineById } = require("engines/registry.js");
         const { state, HUMAN_PRESETS, settings } = require("core/state.js");
-        const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isAutoRunOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, getActiveGame, detectActiveVariant, resolveUciVariantName, isFairyVariantContext } = require("core/config.js");
+        const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isAutoRunOn, shouldLeadSimMouse, isHumanModeActive, isBughouseSmartTimingOn, isSilentOn, getActiveGame, detectActiveVariant, resolveUciVariantName, isFairyVariantContext } = require("core/config.js");
         const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
         const { getClockTimesMs, readBughousePartnerState, isValidStandardFen, isValidVariantFen } = require("analysis/clocks.js");
@@ -5185,6 +5274,7 @@
         const getScrambleConfig = (...args) => require("analysis/dispatch.js").getScrambleConfig(...args);
         const isFlagOppActive = (...args) => require("analysis/dispatch.js").isFlagOppActive(...args);
         const computeClockPacing = (...args) => require("analysis/dispatch.js").computeClockPacing(...args);
+        const estimateCursorTrajectoryMs = (...args) => require("analysis/dispatch.js").estimateCursorTrajectoryMs(...args);
         const getActiveModelTitle = (...args) => require("analysis/dispatch.js").getActiveModelTitle(...args);
         const formatMoveResult = (...args) => require("analysis/dispatch.js").formatMoveResult(...args);
         const formatLiveResult = (...args) => require("analysis/dispatch.js").formatLiveResult(...args);
@@ -5537,6 +5627,7 @@
                 tier: null
             };
             const isVarMode = isFairyVariantContext(getActiveGame());
+            const isBughouseVar = isVarMode && activeVar.key === "bughouse";
             const srLocal = isVarMode ? { level: 0, depthDrop: 0 } : getSkillReductionProfile();
             const effMaxD = (!isVarMode && settings.localPerfPreset === "low") ? Math.min(15, m.maxDepth) : m.maxDepth;
             const varPresetDepthCapMap = {
@@ -5544,7 +5635,7 @@
                 expert: 15, master: 17, tal: 18, hikaru: 18, gm: 22, stealth: 22
             };
             const rawVarDepth = parseInt(settings.varDepth, 10) || depth || 16;
-            const varPresetCap = (isVarMode && settings.varHumanMode)
+            const varPresetCap = (isVarMode && settings.varHumanMode && !isBughouseVar)
                 ? (varPresetDepthCapMap[settings.varHumanPreset || "master"] || 17)
                 : 22;
             // Never let a stale Maia depth=1 lock standard Stockfish when Auto-Skill manages strength.
@@ -5557,10 +5648,11 @@
             }
 
             // Clear and stop any lingering opp-turn precompute job so it can NEVER swallow the foreground bestmove.
+            let stoppedPrecompute = false;
             if (state._precomputeLocalJob) {
                 const staleJob = state._precomputeLocalJob;
                 state._precomputeLocalJob = null;
-                try { if (state.localEngine) state.localEngine.postMessage("stop"); } catch (_) {}
+                stoppedPrecompute = postToLocal("stop");
                 if (staleJob.resolve) try { staleJob.resolve(null); } catch (_) {}
             }
             const wasSearching = Boolean(state.isLocalSearching);
@@ -5591,12 +5683,12 @@
             state.isLocalSearching = true;
 
             const isPz = isPuzzlePage();
-            const useHuman = !isVarMode && isHumanModeActive();
-            const useVarHuman = isVarMode && Boolean(settings.varHumanMode);
             const game = getActiveGame();
+            const useHuman = !isVarMode && isHumanModeActive();
+            const useVarHuman = isVarMode && (isBughouseVar ? isBughouseSmartTimingOn(game) : Boolean(settings.varHumanMode));
             const clocks = (!isPz && (
                 (!isVarMode && (settings.humanMode || settings.scrambleMode || settings.flagOppMode)) ||
-                (isVarMode && (settings.varHumanMode || settings.varScrambleMode))
+                (isVarMode && (useVarHuman || settings.varScrambleMode))
             )) ? getClockTimesMs(game, fen) : null;
             state.localStartClocks = clocks;
 
@@ -5611,7 +5703,8 @@
             const incMs = clocks ? clocks.incMs : 0;
             const effectiveMs = myMs + incMs * 16;
             const scr = getScrambleConfig();
-            const isScramble = Boolean(!isPz && (isVarMode ? settings.varScrambleMode : settings.scrambleMode) && clocks && myMs <= scr.threshMs);
+            const varScrOn = Boolean(settings.varScrambleMode || (isBughouseVar && settings.varAutoMove));
+            const isScramble = Boolean(!isPz && (isVarMode ? varScrOn : settings.scrambleMode) && clocks && myMs <= scr.threshMs);
             const isFlagOpp = Boolean(!isPz && !isVarMode && isFlagOppActive(clocks, sideToMove));
             const isFastSpam = isScramble || isFlagOpp;
 
@@ -5889,6 +5982,7 @@
                 cmds.push(`setoption name MultiPV value ${finalMultiPV}`);
                 state._lastMultiPV = finalMultiPV;
             }
+            let pendingContempt = null;
             if (isVarMode && activeVar.key === "bughouse" && m.hasContempt && (!state._availableEngineOptions?.size || state._availableEngineOptions.has("contempt"))) {
                 const bp = readBughousePartnerState(sideToMove);
                 const pMsB = bp && Number.isFinite(bp.partnerMs) ? bp.partnerMs : null;
@@ -5902,7 +5996,7 @@
                     : ((pLowB || bp?.partnerDropMate || (bp && Number.isFinite(bp.partnerNetMat) && bp.partnerNetMat <= -2)) ? 55 : settings.localContempt);
                 if (wantContempt !== state._lastVarContempt) {
                     cmds.push(`setoption name Contempt value ${wantContempt}`);
-                    state._lastVarContempt = wantContempt;
+                    pendingContempt = wantContempt;
                 }
             }
             if (isPz) {
@@ -6005,8 +6099,8 @@
                 state._pendingFenceToken = searchToken;
                 state._pendingFenceAt = performance.now();
                 state._fenceReadyPending = (state._fenceReadyPending || 0) + 1;
-                state._pendingLocalDispatch = { cmds, armMs, fen, gen: state._activeSearchGen };
-                let fenceOk = wasSearching ? postToLocal("stop") : true;
+                state._pendingLocalDispatch = { cmds, armMs, fen, gen: state._activeSearchGen, contempt: pendingContempt };
+                let fenceOk = (wasSearching && !stoppedPrecompute) ? postToLocal("stop") : true;
                 if (fenceOk && preVarCmds.length) fenceOk = preVarCmds.every((c) => postToLocal(c));
                 if (fenceOk) fenceOk = postToLocal("isready");
                 if (!fenceOk) {
@@ -6021,7 +6115,9 @@
                 state._pendingFenceToken = 0;
                 state._pendingFenceAt = 0;
                 if (armMs > 0) armStopTimer(armMs);
-                if (!cmds.every((cmd) => postToLocal(cmd))) {
+                if (cmds.every((cmd) => postToLocal(cmd))) {
+                    if (pendingContempt !== null) state._lastVarContempt = pendingContempt;
+                } else {
                     if (state._searchCapTimer) { clearTimeout(state._searchCapTimer); state._searchCapTimer = null; state._searchCapDeadline = 0; }
                     state.isLocalSearching = false;
                     state.isThinking = false;
@@ -6573,7 +6669,9 @@
                     }
                     if (Array.isArray(job.cmds)) {
                         if (job.armMs > 0 && state.searchTrace?.armStopTimer) state.searchTrace.armStopTimer(job.armMs);
-                        job.cmds.forEach((cmd) => postToLocal(cmd));
+                        if (job.cmds.every((cmd) => postToLocal(cmd)) && job.contempt !== null && job.contempt !== undefined) {
+                            state._lastVarContempt = job.contempt;
+                        }
                     }
                     return;
                 }
@@ -6980,10 +7078,14 @@
                     let chosenPV = state.localPV ? state.localPV.split(" ") : null;
 
                     const isVarMsg = !isPuzzlePage() && isFairyVariantContext(getActiveGame());
-                    const useHumanTiming = !isPuzzlePage() && Boolean(isVarMsg ? settings.varHumanMode : settings.humanMode);
-                    const applyHumanTiming = (ms) => {
+                    const useBugUnifiedMsg = isVarMsg && bmVar.key === "bughouse" && isBughouseSmartTimingOn(getActiveGame());
+                    const useHumanTiming = !isPuzzlePage() && Boolean(isVarMsg ? (bmVar.key === "bughouse" ? useBugUnifiedMsg : settings.varHumanMode) : settings.humanMode);
+                    const applyHumanTiming = (ms, mv = "") => {
                         const isScrNow = Boolean(state.searchTrace?.isScramble);
-                        const simLeadMs = (shouldLeadSimMouse() && !isScrNow) ? (state._lastPlannedTrajMs || 180) : 0;
+                        const moveForLead = mv || chosenMove || state.currentBestMove || "";
+                        const simLeadMs = (shouldLeadSimMouse() && !isScrNow)
+                            ? (moveForLead ? estimateCursorTrajectoryMs(moveForLead, false).totalMs : (state._lastPlannedTrajMs || 180))
+                            : 0;
                         const isWhiteStart = state.searchTrace?.ply === 0 && state.searchTrace?.side === "w" && !isScrNow;
                         const minPostLead = isWhiteStart ? 450 : (isScrNow ? 0 : 120);
                         state.moveTargetTime = state.analysisStartTime + Math.max(minPostLead, ms - simLeadMs);
@@ -6995,7 +7097,7 @@
                             .sort((a, b) => Number(a) - Number(b))
                             .map((k) => state.localMultiPV[k])
                             .filter((p) => p && p.move);
-                        if (useHumanTiming && vMpvList.length >= 2) {
+                        if (useHumanTiming && bmVar.key !== "bughouse" && vMpvList.length >= 2) {
                             const top = vMpvList[0];
                             const isTopMate = top.type === "mate" && top.rawVal > 0;
                             const cpBandMap = {
@@ -7027,7 +7129,7 @@
                         if (bmVar.key === "bughouse" && vMpvList.length >= 2) {
                             const bPick = pickBughouseMove(chosenMove, state.localMultiPV, state.lastSentFEN);
                             if (bPick && bPick.move && bPick.pvObj) {
-                                if (bPick.swapped) {
+                                if (bPick.swapped || bPick.reason) {
                                     chosenMove = bPick.move;
                                     chosenMate = bPick.pvObj.type === "mate" ? bPick.pvObj.whiteVal : null;
                                     chosenEval = bPick.pvObj.type === "mate" ? null : (bPick.pvObj.whiteVal / 100).toFixed(2);
@@ -7048,7 +7150,7 @@
                                 state.localStartClocks,
                                 bmVar
                             );
-                            applyHumanTiming(vTiming.targetTotalMs);
+                            applyHumanTiming(vTiming.targetTotalMs, chosenMove);
                         }
                     } else if (isHumanModeActive()) {
                         const decision = computeHumanGradientDecision(bestMove, state.localMultiPV, state.lastSentFEN, state.localStartClocks, { pickMove: true });
@@ -7058,7 +7160,7 @@
                             chosenEval = decision.pvObj.type === "mate" ? null : (decision.pvObj.whiteVal / 100).toFixed(2);
                             if (decision.pvObj.pv) chosenPV = decision.pvObj.pv.split(" ");
                         }
-                        if (useHumanTiming) applyHumanTiming(decision.targetTotalMs);
+                        if (useHumanTiming) applyHumanTiming(decision.targetTotalMs, chosenMove);
                     } else if (!isPuzzlePage()) {
                         const srCur = getSkillReductionProfile();
                         let picked = null;
@@ -7091,7 +7193,7 @@
                         }
                         if (useHumanTiming) {
                             const timingDecision = computeHumanGradientDecision(chosenMove, state.localMultiPV, state.lastSentFEN, state.localStartClocks, { pickMove: false });
-                            applyHumanTiming(timingDecision.targetTotalMs);
+                            applyHumanTiming(timingDecision.targetTotalMs, chosenMove);
                         }
                     }
                     const msgVar = detectActiveVariant(getActiveGame());
@@ -7155,7 +7257,7 @@
     __BC.define("analysis/dispatch.js", function (module, exports, require) {
         const { LOCAL_ENGINES, getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, getActiveDepth, isAutoMoveOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, isEvalBarOn, isPvArrowsOn, getActiveDelayWindow, isVisibleDomEl, getActiveGame, isBoardFlipped, detectActiveVariant, resolveUciVariantName, isFairyVariantContext, isWasmThreadsSupported, isWasmSimdSupported } = require("core/config.js");
+        const { sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, getActiveDepth, isAutoMoveOn, shouldLeadSimMouse, isHumanModeActive, isBughouseContext, isBughouseSmartTimingOn, isSilentOn, isEvalBarOn, isPvArrowsOn, getActiveDelayWindow, isVisibleDomEl, getActiveGame, isBoardFlipped, detectActiveVariant, resolveUciVariantName, isFairyVariantContext, isWasmThreadsSupported, isWasmSimdSupported } = require("core/config.js");
         const { _lichessSolStore } = require("hooks/lichess-puzzles.js");
         const { getRawBoardFEN, sanitizeFEN } = require("chess/board-fen.js");
         const { getClockTimesMs } = require("analysis/clocks.js");
@@ -7224,7 +7326,7 @@
                 state._chosenDelayMs = 0;
                 state.moveTargetTime = performance.now();
                 state.calculatedDelay = "0.00";
-            } else if ((!isVarCtx && settings.humanMode) || (isVarCtx && settings.varHumanMode)) {
+            } else if ((!isVarCtx && settings.humanMode) || (isVarCtx && (isBughouseContext(getActiveGame()) ? isBughouseSmartTimingOn(getActiveGame()) : settings.varHumanMode))) {
                 // Keep moveTargetTime infinite and display "..." until timing computes the real delay
                 // so the HUD never flashes 0.00s and auto-move cannot fire prematurely on retry/edge paths.
                 state._chosenDelayMs = 0;
@@ -7491,45 +7593,41 @@
         }
 
         function estimateCursorTrajectoryMs(move, isScramble = false) {
+            const { computeDragTiming } = require("automation/hover-premove.js");
             const boardEl = getActiveBoardEl();
+            const isDrop = typeof move === "string" && move.includes("@");
             const sq = (s, rect, flipped) => {
-                if (!s || s.length < 2) return null;
-                const f = s.charCodeAt(0) - 97, r = parseInt(s[1], 10) - 1;
+                if (!s || s.length < 2 || !/^[a-h][1-8]$/i.test(s)) return null;
+                const f = s.toLowerCase().charCodeAt(0) - 97, r = parseInt(s[1], 10) - 1;
                 const col = flipped ? (7 - f) : f;
                 const row = flipped ? r : (7 - r);
                 return { x: rect.left + (col + 0.5) * (rect.width / 8), y: rect.top + (row + 0.5) * (rect.height / 8) };
             };
             const rect = boardEl?.getBoundingClientRect?.();
             if (!rect || !rect.width || !rect.height || !move || move.length < 4) {
-                const d = isScramble ? 110 : 210;
-                return { preMs: isScramble ? 40 : 80, dragMs: isScramble ? 50 : 95, dwellMs: isScramble ? 9 : 26, relMs: isScramble ? 7 : 20, totalMs: d, preDist: 100, dragDist: 120, totalDistPx: 220, sqW: 64, distRatio: 0.35 };
+                return computeDragTiming(null, null, null, 512, { isScramble, deterministic: true, kind: isDrop ? "variant" : "move" });
             }
             const flipped = isBoardFlipped(boardEl);
-            const sqW = rect.width / 8;
-            const a = sq(move.slice(0, 2), rect, flipped) || { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+            const center = { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+            const a = isDrop ? center : (sq(move.slice(0, 2), rect, flipped) || center);
             const b = sq(move.slice(2, 4), rect, flipped) || a;
             const curStart = (state._simMouse && Number.isFinite(state._simMouse.x) && Number.isFinite(state._simMouse.y))
                 ? state._simMouse
-                : { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
-            const preDist = Math.hypot(a.x - curStart.x, a.y - curStart.y);
-            const dragDist = Math.hypot(b.x - a.x, b.y - a.y);
-            const totalDistPx = preDist + dragDist;
-            const fitts = (d, base, slope) => base + slope * Math.log2(1 + d / Math.max(24, sqW));
-            const preMs = isScramble
-                ? Math.min(72, Math.max(14, preDist / 4.8))
-                : Math.max(48, preDist / 1.85, fitts(preDist, 52, 42));
-            const dragMs = isScramble
-                ? Math.min(82, Math.max(16, dragDist / 4.5))
-                : Math.max(58, dragDist / 1.75, fitts(dragDist, 60, 48));
-            const dwellMs = isScramble ? 6 : 28;
-            const relMs = isScramble ? 5 : 22;
-            const totalMs = Math.round(preMs + dwellMs + dragMs + relMs);
-            const distRatio = Math.min(1, totalDistPx / Math.max(220, sqW * 11));
-            return { preMs, dragMs, dwellMs, relMs, totalMs, preDist, dragDist, totalDistPx, sqW, distRatio };
+                : center;
+            return computeDragTiming(curStart, a, b, rect.width, {
+                isScramble,
+                fullSend: Boolean(isScramble && settings.scramblePremoveMode === "fullsend"),
+                deterministic: true,
+                kind: isDrop ? "variant" : "move"
+            });
         }
 
         function getScrambleConfig() {
             const isVar = !isPuzzlePage() && isFairyVariantContext();
+            const isBugUnified = isVar && isBughouseContext() && Boolean(settings.varAutoMove) && !settings.varScrambleMode;
+            if (isBugUnified) {
+                return { threshMs: 10000, minMs: 120, maxMs: 450 };
+            }
             const threshSec = Math.min(60, Math.max(1, parseInt(isVar ? settings.varScrambleThresholdSec : settings.scrambleThresholdSec, 10) || 13));
             const rawMin = parseFloat(isVar ? settings.varScrambleMinDelay : settings.scrambleMinDelay);
             const rawMax = parseFloat(isVar ? settings.varScrambleMaxDelay : settings.scrambleMaxDelay);
@@ -7730,7 +7828,7 @@
             state.lastMoveResult = formatMoveResult(activeTitle, wcHtml, bestMove || "--");
             state.lastLiveResult = formatLiveResult(scoreTxt, statusData, durHtml, pvStr);
 
-            const humanTimingActive = !isPz && Boolean(isVarCtx ? settings.varHumanMode : settings.humanMode);
+            const humanTimingActive = !isPz && Boolean(isVarCtx ? (isBughouseContext(getActiveGame()) ? isBughouseSmartTimingOn(getActiveGame()) : settings.varHumanMode) : settings.humanMode);
             if (!isPz && !isVarCtx && !isHumanModeActive() && state.lastSentFEN) {
                 state._lastPlayedAnalyzedFen = state.lastSentFEN;
                 state._lastPlayedAnalyzedMove = bestMove;

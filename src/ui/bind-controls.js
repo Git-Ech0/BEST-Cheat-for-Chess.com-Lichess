@@ -1349,8 +1349,13 @@ function bindMainControls(shadow) {
         state.ui.chkVarMove.addEventListener("change", (e) => {
             if (state.ui.rowVarMoveKeybind) state.ui.rowVarMoveKeybind.style.display = e.target.checked ? "none" : "flex";
             if (state.ui.rowVarSimulateMouse) state.ui.rowVarSimulateMouse.style.display = e.target.checked ? "flex" : "none";
-            if (!e.target.checked) SimCursor.hide();
-            if (e.target.checked) triggerAutoMove();
+            if (!e.target.checked) {
+                if (state._autoMoveTimerId) { clearTimeout(state._autoMoveTimerId); state._autoMoveTimerId = null; }
+                state._moveExecSeq = (state._moveExecSeq || 0) + 1;
+                SimCursor.hide();
+            } else {
+                triggerAutoMove();
+            }
             updateUI();
         });
     }

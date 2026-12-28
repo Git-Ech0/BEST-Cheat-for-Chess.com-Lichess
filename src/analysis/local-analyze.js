@@ -1,7 +1,7 @@
 const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("../engines/registry.js");
 const { state, HUMAN_PRESETS, settings } = require("../core/state.js");
-const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isAutoRunOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, getActiveGame, detectActiveVariant, resolveUciVariantName, isFairyVariantContext } = require("../core/config.js");
+const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isAutoRunOn, shouldLeadSimMouse, isHumanModeActive, isBughouseSmartTimingOn, isSilentOn, getActiveGame, detectActiveVariant, resolveUciVariantName, isFairyVariantContext } = require("../core/config.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { getClockTimesMs, readBughousePartnerState, isValidStandardFen, isValidVariantFen } = require("./clocks.js");
@@ -18,6 +18,7 @@ const { prepareCloudHumanContext } = require("./cloud-apis.js");
 const getScrambleConfig = (...args) => require("./dispatch.js").getScrambleConfig(...args);
 const isFlagOppActive = (...args) => require("./dispatch.js").isFlagOppActive(...args);
 const computeClockPacing = (...args) => require("./dispatch.js").computeClockPacing(...args);
+const estimateCursorTrajectoryMs = (...args) => require("./dispatch.js").estimateCursorTrajectoryMs(...args);
 const getActiveModelTitle = (...args) => require("./dispatch.js").getActiveModelTitle(...args);
 const formatMoveResult = (...args) => require("./dispatch.js").formatMoveResult(...args);
 const formatLiveResult = (...args) => require("./dispatch.js").formatLiveResult(...args);
@@ -370,6 +371,7 @@ function analyzeLocal(fen, depth) {
         tier: null
     };
     const isVarMode = isFairyVariantContext(getActiveGame());
+    const isBughouseVar = isVarMode && activeVar.key === "bughouse";
     const srLocal = isVarMode ? { level: 0, depthDrop: 0 } : getSkillReductionProfile();
     const effMaxD = (!isVarMode && settings.localPerfPreset === "low") ? Math.min(15, m.maxDepth) : m.maxDepth;
     const varPresetDepthCapMap = {
@@ -377,7 +379,7 @@ function analyzeLocal(fen, depth) {
         expert: 15, master: 17, tal: 18, hikaru: 18, gm: 22, stealth: 22
     };
     const rawVarDepth = parseInt(settings.varDepth, 10) || depth || 16;
-    const varPresetCap = (isVarMode && settings.varHumanMode)
+    const varPresetCap = (isVarMode && settings.varHumanMode && !isBughouseVar)
         ? (varPresetDepthCapMap[settings.varHumanPreset || "master"] || 17)
         : 22;
     // Never let a stale Maia depth=1 lock standard Stockfish when Auto-Skill manages strength.
@@ -390,10 +392,11 @@ function analyzeLocal(fen, depth) {
     }
 
     // Clear and stop any lingering opp-turn precompute job so it can NEVER swallow the foreground bestmove.
+    let stoppedPrecompute = false;
     if (state._precomputeLocalJob) {
         const staleJob = state._precomputeLocalJob;
         state._precomputeLocalJob = null;
-        try { if (state.localEngine) state.localEngine.postMessage("stop"); } catch (_) {}
+        stoppedPrecompute = postToLocal("stop");
         if (staleJob.resolve) try { staleJob.resolve(null); } catch (_) {}
     }
     const wasSearching = Boolean(state.isLocalSearching);
@@ -424,12 +427,12 @@ function analyzeLocal(fen, depth) {
     state.isLocalSearching = true;
 
     const isPz = isPuzzlePage();
-    const useHuman = !isVarMode && isHumanModeActive();
-    const useVarHuman = isVarMode && Boolean(settings.varHumanMode);
     const game = getActiveGame();
+    const useHuman = !isVarMode && isHumanModeActive();
+    const useVarHuman = isVarMode && (isBughouseVar ? isBughouseSmartTimingOn(game) : Boolean(settings.varHumanMode));
     const clocks = (!isPz && (
         (!isVarMode && (settings.humanMode || settings.scrambleMode || settings.flagOppMode)) ||
-        (isVarMode && (settings.varHumanMode || settings.varScrambleMode))
+        (isVarMode && (useVarHuman || settings.varScrambleMode))
     )) ? getClockTimesMs(game, fen) : null;
     state.localStartClocks = clocks;
 
@@ -444,7 +447,8 @@ function analyzeLocal(fen, depth) {
     const incMs = clocks ? clocks.incMs : 0;
     const effectiveMs = myMs + incMs * 16;
     const scr = getScrambleConfig();
-    const isScramble = Boolean(!isPz && (isVarMode ? settings.varScrambleMode : settings.scrambleMode) && clocks && myMs <= scr.threshMs);
+    const varScrOn = Boolean(settings.varScrambleMode || (isBughouseVar && settings.varAutoMove));
+    const isScramble = Boolean(!isPz && (isVarMode ? varScrOn : settings.scrambleMode) && clocks && myMs <= scr.threshMs);
     const isFlagOpp = Boolean(!isPz && !isVarMode && isFlagOppActive(clocks, sideToMove));
     const isFastSpam = isScramble || isFlagOpp;
 
@@ -722,6 +726,7 @@ function analyzeLocal(fen, depth) {
         cmds.push(`setoption name MultiPV value ${finalMultiPV}`);
         state._lastMultiPV = finalMultiPV;
     }
+    let pendingContempt = null;
     if (isVarMode && activeVar.key === "bughouse" && m.hasContempt && (!state._availableEngineOptions?.size || state._availableEngineOptions.has("contempt"))) {
         const bp = readBughousePartnerState(sideToMove);
         const pMsB = bp && Number.isFinite(bp.partnerMs) ? bp.partnerMs : null;
@@ -735,7 +740,7 @@ function analyzeLocal(fen, depth) {
             : ((pLowB || bp?.partnerDropMate || (bp && Number.isFinite(bp.partnerNetMat) && bp.partnerNetMat <= -2)) ? 55 : settings.localContempt);
         if (wantContempt !== state._lastVarContempt) {
             cmds.push(`setoption name Contempt value ${wantContempt}`);
-            state._lastVarContempt = wantContempt;
+            pendingContempt = wantContempt;
         }
     }
     if (isPz) {
@@ -838,8 +843,8 @@ function analyzeLocal(fen, depth) {
         state._pendingFenceToken = searchToken;
         state._pendingFenceAt = performance.now();
         state._fenceReadyPending = (state._fenceReadyPending || 0) + 1;
-        state._pendingLocalDispatch = { cmds, armMs, fen, gen: state._activeSearchGen };
-        let fenceOk = wasSearching ? postToLocal("stop") : true;
+        state._pendingLocalDispatch = { cmds, armMs, fen, gen: state._activeSearchGen, contempt: pendingContempt };
+        let fenceOk = (wasSearching && !stoppedPrecompute) ? postToLocal("stop") : true;
         if (fenceOk && preVarCmds.length) fenceOk = preVarCmds.every((c) => postToLocal(c));
         if (fenceOk) fenceOk = postToLocal("isready");
         if (!fenceOk) {
@@ -854,7 +859,9 @@ function analyzeLocal(fen, depth) {
         state._pendingFenceToken = 0;
         state._pendingFenceAt = 0;
         if (armMs > 0) armStopTimer(armMs);
-        if (!cmds.every((cmd) => postToLocal(cmd))) {
+        if (cmds.every((cmd) => postToLocal(cmd))) {
+            if (pendingContempt !== null) state._lastVarContempt = pendingContempt;
+        } else {
             if (state._searchCapTimer) { clearTimeout(state._searchCapTimer); state._searchCapTimer = null; state._searchCapDeadline = 0; }
             state.isLocalSearching = false;
             state.isThinking = false;
@@ -1406,7 +1413,9 @@ function handleLocalMessage(e) {
             }
             if (Array.isArray(job.cmds)) {
                 if (job.armMs > 0 && state.searchTrace?.armStopTimer) state.searchTrace.armStopTimer(job.armMs);
-                job.cmds.forEach((cmd) => postToLocal(cmd));
+                if (job.cmds.every((cmd) => postToLocal(cmd)) && job.contempt !== null && job.contempt !== undefined) {
+                    state._lastVarContempt = job.contempt;
+                }
             }
             return;
         }
@@ -1813,10 +1822,14 @@ function handleLocalMessage(e) {
             let chosenPV = state.localPV ? state.localPV.split(" ") : null;
 
             const isVarMsg = !isPuzzlePage() && isFairyVariantContext(getActiveGame());
-            const useHumanTiming = !isPuzzlePage() && Boolean(isVarMsg ? settings.varHumanMode : settings.humanMode);
-            const applyHumanTiming = (ms) => {
+            const useBugUnifiedMsg = isVarMsg && bmVar.key === "bughouse" && isBughouseSmartTimingOn(getActiveGame());
+            const useHumanTiming = !isPuzzlePage() && Boolean(isVarMsg ? (bmVar.key === "bughouse" ? useBugUnifiedMsg : settings.varHumanMode) : settings.humanMode);
+            const applyHumanTiming = (ms, mv = "") => {
                 const isScrNow = Boolean(state.searchTrace?.isScramble);
-                const simLeadMs = (shouldLeadSimMouse() && !isScrNow) ? (state._lastPlannedTrajMs || 180) : 0;
+                const moveForLead = mv || chosenMove || state.currentBestMove || "";
+                const simLeadMs = (shouldLeadSimMouse() && !isScrNow)
+                    ? (moveForLead ? estimateCursorTrajectoryMs(moveForLead, false).totalMs : (state._lastPlannedTrajMs || 180))
+                    : 0;
                 const isWhiteStart = state.searchTrace?.ply === 0 && state.searchTrace?.side === "w" && !isScrNow;
                 const minPostLead = isWhiteStart ? 450 : (isScrNow ? 0 : 120);
                 state.moveTargetTime = state.analysisStartTime + Math.max(minPostLead, ms - simLeadMs);
@@ -1828,7 +1841,7 @@ function handleLocalMessage(e) {
                     .sort((a, b) => Number(a) - Number(b))
                     .map((k) => state.localMultiPV[k])
                     .filter((p) => p && p.move);
-                if (useHumanTiming && vMpvList.length >= 2) {
+                if (useHumanTiming && bmVar.key !== "bughouse" && vMpvList.length >= 2) {
                     const top = vMpvList[0];
                     const isTopMate = top.type === "mate" && top.rawVal > 0;
                     const cpBandMap = {
@@ -1860,7 +1873,7 @@ function handleLocalMessage(e) {
                 if (bmVar.key === "bughouse" && vMpvList.length >= 2) {
                     const bPick = pickBughouseMove(chosenMove, state.localMultiPV, state.lastSentFEN);
                     if (bPick && bPick.move && bPick.pvObj) {
-                        if (bPick.swapped) {
+                        if (bPick.swapped || bPick.reason) {
                             chosenMove = bPick.move;
                             chosenMate = bPick.pvObj.type === "mate" ? bPick.pvObj.whiteVal : null;
                             chosenEval = bPick.pvObj.type === "mate" ? null : (bPick.pvObj.whiteVal / 100).toFixed(2);
@@ -1881,7 +1894,7 @@ function handleLocalMessage(e) {
                         state.localStartClocks,
                         bmVar
                     );
-                    applyHumanTiming(vTiming.targetTotalMs);
+                    applyHumanTiming(vTiming.targetTotalMs, chosenMove);
                 }
             } else if (isHumanModeActive()) {
                 const decision = computeHumanGradientDecision(bestMove, state.localMultiPV, state.lastSentFEN, state.localStartClocks, { pickMove: true });
@@ -1891,7 +1904,7 @@ function handleLocalMessage(e) {
                     chosenEval = decision.pvObj.type === "mate" ? null : (decision.pvObj.whiteVal / 100).toFixed(2);
                     if (decision.pvObj.pv) chosenPV = decision.pvObj.pv.split(" ");
                 }
-                if (useHumanTiming) applyHumanTiming(decision.targetTotalMs);
+                if (useHumanTiming) applyHumanTiming(decision.targetTotalMs, chosenMove);
             } else if (!isPuzzlePage()) {
                 const srCur = getSkillReductionProfile();
                 let picked = null;
@@ -1924,7 +1937,7 @@ function handleLocalMessage(e) {
                 }
                 if (useHumanTiming) {
                     const timingDecision = computeHumanGradientDecision(chosenMove, state.localMultiPV, state.lastSentFEN, state.localStartClocks, { pickMove: false });
-                    applyHumanTiming(timingDecision.targetTotalMs);
+                    applyHumanTiming(timingDecision.targetTotalMs, chosenMove);
                 }
             }
             const msgVar = detectActiveVariant(getActiveGame());

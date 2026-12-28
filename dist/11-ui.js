@@ -3426,7 +3426,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             </div>
                         </div>
                         <label class="switch-row">
-                            <span>Auto-Move</span>
+                            <span id="lblVarMoveTitle">Auto-Move</span>
                             <input type="checkbox" id="chkVarMove" ${settings.varAutoMove ? "checked" : ""}>
                             <span class="switch-pill"></span>
                         </label>
@@ -3448,6 +3448,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             </label>
                         </div>
                         <div id="rowVarHumanOpts" class="sub-panel-card" style="display:${(settings.varHumanMode && !folded("varHuman")) ? "flex" : "none"};">
+                            <div id="varBugHint" style="display:none; font-size:10.5px; color:#8b949e; line-height:1.3;">Partner bias, eval-relative timing &amp; auto-scramble built in</div>
                             <div class="row">
                                 <label style="color:var(--bot-t-sec); font-size:11.5px;">Pace Profile</label>
                                 <select id="selVarHumanPreset" style="width:128px; font-size:11.5px;">
@@ -5963,16 +5964,20 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 inpVarDepth: shadow.getElementById("inpVarDepth"),
                 lblVarDepth: shadow.getElementById("lblVarDepth"),
                 chkVarMove: shadow.getElementById("chkVarMove"),
+                lblVarMoveTitle: shadow.getElementById("lblVarMoveTitle"),
                 rowVarSimulateMouse: shadow.getElementById("rowVarSimulateMouse"),
                 chkVarSimulateMouse: shadow.getElementById("chkVarSimulateMouse"),
                 rowVarMoveKeybind: shadow.getElementById("rowVarMoveKeybind"),
                 btnVarMoveKeybind: shadow.getElementById("btnVarMoveKeybind"),
+                rowVarHumanMode: shadow.getElementById("rowVarHumanMode"),
                 chkVarHumanMode: shadow.getElementById("chkVarHumanMode"),
                 rowVarHumanOpts: shadow.getElementById("rowVarHumanOpts"),
+                varBugHint: shadow.getElementById("varBugHint"),
                 selVarHumanPreset: shadow.getElementById("selVarHumanPreset"),
                 inpVarHumanTimeScale: shadow.getElementById("inpVarHumanTimeScale"),
                 lblVarHumanTimeScale: shadow.getElementById("lblVarHumanTimeScale"),
                 varClockDisplay: shadow.getElementById("varClockDisplay"),
+                rowVarScrambleMode: shadow.getElementById("rowVarScrambleMode"),
                 chkVarScrambleMode: shadow.getElementById("chkVarScrambleMode"),
                 rowVarScrambleOpts: shadow.getElementById("rowVarScrambleOpts"),
                 inpVarScrambleSec: shadow.getElementById("inpVarScrambleSec"),
@@ -11879,8 +11884,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state.ui.chkVarMove.addEventListener("change", (e) => {
                     if (state.ui.rowVarMoveKeybind) state.ui.rowVarMoveKeybind.style.display = e.target.checked ? "none" : "flex";
                     if (state.ui.rowVarSimulateMouse) state.ui.rowVarSimulateMouse.style.display = e.target.checked ? "flex" : "none";
-                    if (!e.target.checked) SimCursor.hide();
-                    if (e.target.checked) triggerAutoMove();
+                    if (!e.target.checked) {
+                        if (state._autoMoveTimerId) { clearTimeout(state._autoMoveTimerId); state._autoMoveTimerId = null; }
+                        state._moveExecSeq = (state._moveExecSeq || 0) + 1;
+                        SimCursor.hide();
+                    } else {
+                        triggerAutoMove();
+                    }
                     updateUI();
                 });
             }
@@ -13268,34 +13278,50 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setDis(state.ui.inpQueueMax, hQueue);
                 setDisp(state.ui.lblQueueHumanStatus, (mpMode && settings.autoQueue && hQueue) ? "block" : "none");
             } else if (isFairyVar) {
+                const vDisp = getVariantDisplayInfo(getActiveGame());
+                const isBugVarUi = vDisp.variant?.key === "bughouse";
+                const bugSmartOn = isBugVarUi && Boolean(settings.varAutoMove);
                 if (state.ui.varActiveBadge) {
-                    const vDisp = getVariantDisplayInfo(getActiveGame());
                     if (state.ui.varActiveBadge.textContent !== vDisp.text) state.ui.varActiveBadge.textContent = vDisp.text;
                     if (state.ui.varActiveBadge.dataset.state !== vDisp.state) state.ui.varActiveBadge.dataset.state = vDisp.state;
+                }
+                if (state.ui.lblVarMoveTitle) {
+                    const wantMoveLbl = isBugVarUi ? "Smart Auto-Move" : "Auto-Move";
+                    if (state.ui.lblVarMoveTitle.textContent !== wantMoveLbl) state.ui.lblVarMoveTitle.textContent = wantMoveLbl;
                 }
                 setDisp(state.ui.rowVarMoveKeybind, settings.varAutoMove ? "none" : "flex");
                 setDisp(state.ui.rowVarSimulateMouse, settings.varAutoMove ? "flex" : "none");
                 if (state.ui.chkPV) state.ui.chkPV.checked = Boolean(settings.varShowPVArrows);
-                syncFoldBtn("varHuman", Boolean(settings.varHumanMode));
-                setDisp(state.ui.rowVarHumanOpts, (settings.varHumanMode && !isFolded("varHuman")) ? "flex" : "none");
-                syncFoldBtn("varScramble", Boolean(settings.varScrambleMode));
-                setDisp(state.ui.rowVarScrambleOpts, (settings.varScrambleMode && !isFolded("varScramble")) ? "flex" : "none");
-                setDisp(state.ui.rowVarDelayWindow, settings.varHumanMode ? "none" : "flex");
-                if (state.ui.varClockDisplay && settings.varHumanMode) {
+                setDisp(state.ui.rowVarHumanMode, isBugVarUi ? "none" : "flex");
+                setDisp(state.ui.rowVarScrambleMode, isBugVarUi ? "none" : "flex");
+                setDisp(state.ui.varBugHint, isBugVarUi ? "block" : "none");
+                syncFoldBtn("varHuman", Boolean(!isBugVarUi && settings.varHumanMode));
+                const showVarHumanOpts = isBugVarUi ? bugSmartOn : Boolean(settings.varHumanMode && !isFolded("varHuman"));
+                setDisp(state.ui.rowVarHumanOpts, showVarHumanOpts ? "flex" : "none");
+                syncFoldBtn("varScramble", Boolean(!isBugVarUi && settings.varScrambleMode));
+                setDisp(state.ui.rowVarScrambleOpts, (!isBugVarUi && settings.varScrambleMode && !isFolded("varScramble")) ? "flex" : "none");
+                setDisp(state.ui.rowVarDelayWindow, (isBugVarUi || settings.varHumanMode) ? "none" : "flex");
+                if (state.ui.varClockDisplay && showVarHumanOpts) {
                     const rawV = readRawClocks(getActiveGame());
                     const incSecV = rawV ? Math.round((rawV.metaIncMs !== null ? rawV.metaIncMs : (state._detectedIncMs || 0)) / 1000) : 0;
-                    const vClkTxt = rawV
+                    let vClkTxt = rawV
                         ? `W ${fmtClockMs(rawV.wMs)} · B ${fmtClockMs(rawV.bMs)} · +${incSecV}s`
                         : t("clockNotFound");
+                    if (isBugVarUi && rawV) {
+                        const pUi = require("analysis/clocks.js").readBughousePartnerState(state.playingAs === 2 ? "b" : "w");
+                        if (pUi && Number.isFinite(pUi.partnerMs) && Number.isFinite(pUi.partnerOppMs)) {
+                            vClkTxt = `B1 ${fmtClockMs(rawV.wMs)}/${fmtClockMs(rawV.bMs)} · B2 ${fmtClockMs(pUi.partnerMs)}/${fmtClockMs(pUi.partnerOppMs)}`;
+                        }
+                    }
                     if (state.ui.varClockDisplay.textContent !== vClkTxt) state.ui.varClockDisplay.textContent = vClkTxt;
                 }
                 if (state.ui.varDelayDisplay) {
                     const tagV = state.lastTelemetryTag ? ` [${state.lastTelemetryTag}]` : "";
                     const minV = Math.max(0, parseFloat(settings.varMinDelay) || 0);
                     const maxV = Math.max(minV, parseFloat(settings.varMaxDelay) || 0);
-                    const vTxt = settings.varHumanMode
-                        ? `${t("humanPaceLbl")} ${state.calculatedDelay === "..." ? "..." : `${state.calculatedDelay || "0.0"}s`}${tagV}`
-                        : (((minV === 0 && maxV === 0) ? t("delayInstant") : `${t("nextDelayLbl")} ${state.calculatedDelay || "0.0"}s`) + tagV);
+                    const vTxt = (isBugVarUi ? bugSmartOn : settings.varHumanMode)
+                        ? `${isBugVarUi ? "Smart pace" : t("humanPaceLbl")} ${state.calculatedDelay === "..." ? "..." : `${state.calculatedDelay || "0.0"}s`}${tagV}`
+                        : (isBugVarUi ? `Arrows only (biased)${tagV}` : (((minV === 0 && maxV === 0) ? t("delayInstant") : `${t("nextDelayLbl")} ${state.calculatedDelay || "0.0"}s`) + tagV));
                     if (state.ui.varDelayDisplay.textContent !== vTxt) state.ui.varDelayDisplay.textContent = vTxt;
                 }
                 syncFoldBtn("streamer", Boolean(settings.streamerMode));

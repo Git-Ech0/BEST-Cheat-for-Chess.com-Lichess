@@ -245,6 +245,14 @@ function isSimMouseOn() {
 }
 function shouldLeadSimMouse() { return isSimMouseOn() && !isMobileDevice() && !document.hidden; }
 function isHumanModeActive() { return !isPuzzlePage() && !isFairyVariantContext() && Boolean(settings.humanMode); }
+function isBughouseContext(game = null) {
+    if (isPuzzlePage()) return false;
+    if (isCcBughousePage()) return true;
+    return detectActiveVariant(game ?? getActiveGame()).key === "bughouse";
+}
+function isBughouseSmartTimingOn(game = null) {
+    return isBughouseContext(game) && Boolean(settings.varAutoMove);
+}
 function isSilentOn() { return Boolean(settings.streamerMode && settings.streamerHideOverlays); }
 function isEvalBarOn() { return isPuzzlePage() ? false : (isFairyVariantContext() ? Boolean(settings.varShowEvalBar) : Boolean(settings.showEvalBar)); }
 function isPvArrowsOn() { return isFairyVariantContext() ? Boolean(settings.varShowPVArrows) : Boolean(settings.showPVArrows); }
@@ -643,6 +651,8 @@ Object.assign(exports, {
     isSimMouseOn,
     shouldLeadSimMouse,
     isHumanModeActive,
+    isBughouseContext,
+    isBughouseSmartTimingOn,
     isSilentOn,
     isEvalBarOn,
     isPvArrowsOn,

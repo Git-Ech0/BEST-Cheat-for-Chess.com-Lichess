@@ -4676,4 +4676,136 @@ test("Bughouse partner-aware stall/fast timing parses Chess.com partner DOM, fla
   settings.varHumanMode = false;
   laMod.analyzeLocal("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR[] w KQkq - 0 1", 12);
   assert.ok(sentBug.includes("setoption name MultiPV value 5"), `Bughouse must request MultiPV 5 even with varHumanMode off, got ${sentBug.join(", ")}`);
+
+  // 9) Unified Smart Auto-Move on Bughouse: auto-scramble, eval-relative timing/budgets, check-drop threats, and unified UI
+  const cfgMod = sb.reg.require("core/config.js");
+  const dispMod = sb.reg.require("analysis/dispatch.js");
+  settings.varAutoMove = true;
+  settings.varHumanMode = false;
+  settings.varScrambleMode = false;
+  assert.equal(cfgMod.isBughouseSmartTimingOn(), true, "varAutoMove alone must enable unified Smart Bughouse timing");
+  assert.equal(dispMod.getScrambleConfig().threshMs, 10000, "Unified Bughouse auto-move must auto-enable scramble anti-flagging");
+  const autoScr = hg.computeVariantHumanTiming(
+    "f1c4", { type: "cp", rawVal: 0, cpMover: 0 }, { fen: baseFen, side: "w", ply: 18 }, { wMs: 6000, bMs: 60000, incMs: 0 }, { key: "bughouse" },
+    { randFn: () => 0.5, partner: { partnerMs: 60000, partnerOppMs: 60000, partnerDanger: false, partnerNetMat: 0, partnerOppHandQ: 0 } }
+  );
+  assert.ok(autoScr.tag.startsWith("SCRAM-"), `Unified Bughouse must auto-scramble at 6s left without varScrambleMode, got ${autoScr.tag}`);
+
+  // Eval-relative tempo: winning presses fast (BUG-PRESS), losing holds slow (BUG-HOLD), mate-feed overrides BUG-SIT!
+  const pressRes = hg.computeVariantHumanTiming(
+    "f1c4", { type: "cp", rawVal: 420, cpMover: 420 }, { fen: baseFen, side: "w", ply: 18 }, baseClks, { key: "bughouse" },
+    { randFn: () => 0.5, partner: { partnerMs: 60000, partnerOppMs: 60000, partnerDanger: false, partnerNetMat: 0, partnerOppHandQ: 0 } }
+  );
+  const holdRes = hg.computeVariantHumanTiming(
+    "f1c4", { type: "cp", rawVal: -320, cpMover: -320 }, { fen: baseFen, side: "w", ply: 18 }, baseClks, { key: "bughouse" },
+    { randFn: () => 0.5, partner: { partnerMs: 60000, partnerOppMs: 60000, partnerDanger: false, partnerNetMat: 0, partnerOppHandQ: 0 } }
+  );
+  assert.equal(pressRes.tag.replace("*", ""), "BUG-PRESS");
+  assert.equal(holdRes.tag.replace("*", ""), "BUG-HOLD");
+  assert.ok(pressRes.targetTotalMs < holdRes.targetTotalMs, `Winning press (${pressRes.targetTotalMs}ms) must move faster than losing hold (${holdRes.targetTotalMs}ms)`);
+
+  const mateFeedRes = hg.computeVariantHumanTiming(
+    "d1d5", { type: "cp", rawVal: -600, cpMover: -600 }, { fen: capFen, side: "w", ply: 28 }, baseClks, { key: "bughouse" },
+    { randFn: () => 0.5, partner: { partnerMs: 80000, partnerOppMs: 60000, partnerDanger: false, partnerNetMat: 0, partnerDropMate: { piece: "q", sq: "g7" }, partnerTurn: "partner" } }
+  );
+  assert.equal(mateFeedRes.tag.replace("*", ""), "BUG-MATE", "Feeding partner's drop-mate must override BUG-SIT and play fast");
+
+  // Enemy check-drop threat biases pickBughouseMove away from hanging that piece even without mate
+  const pickChkDodge = hg.pickBughouseMove("d1d6", {
+    1: { move: "d1d6", type: "cp", rawVal: 30, whiteVal: 30, cpMover: 30, depth: 10, pv: "d1d6" },
+    2: { move: "d1e2", type: "cp", rawVal: -10, whiteVal: -10, cpMover: -10, depth: 10, pv: "d1e2" }
+  }, "4k3/4p3/8/8/8/8/8/3QK3 w - - 0 15", {
+    partnerMs: 60000, partnerOppMs: 60000, partnerDanger: false, partnerNetMat: 0,
+    enemyThreats: { p: null, n: null, b: null, r: null, q: { mateSq: null, checkSq: "e2" } }
+  });
+  assert.equal(pickChkDodge.move, "d1e2", "Must avoid feeding a piece that gives enemy a board-2 check-drop");
+
+  // Winning +10 board 1 still dodges hanging enemy drop-mate piece
+  const pickWinMateDodge = hg.pickBughouseMove("d1d6", {
+    1: { move: "d1d6", type: "cp", rawVal: 1100, whiteVal: 1100, cpMover: 1100, depth: 10, pv: "d1d6" },
+    2: { move: "d1e2", type: "cp", rawVal: 950, whiteVal: 950, cpMover: 950, depth: 10, pv: "d1e2" }
+  }, "4k3/4p3/8/8/8/8/8/3QK3 w - - 0 15", {
+    partnerMs: 60000, partnerOppMs: 60000, partnerDanger: true, partnerNetMat: 0,
+    enemyDropMate: { piece: "q", sq: "g2" }, partnerTurn: "opp"
+  });
+  assert.equal(pickWinMateDodge.move, "d1e2", "Even at +11 on board 1, must avoid hanging the enemy's drop-mate piece");
+
+  // Unified Bughouse UI hides redundant Human Timing / Scramble / Delay Window rows
+  const { createUI } = sb.reg.require("ui/create-ui.js");
+  createUI();
+  sb.reg.require("ui/update-ui.js").updateUI();
+  assert.equal(state.ui.lblVarMoveTitle.textContent, "Smart Auto-Move");
+  assert.equal(state.ui.rowVarHumanMode.style.display, "none");
+  assert.equal(state.ui.rowVarScrambleMode.style.display, "none");
+  assert.equal(state.ui.rowVarDelayWindow.style.display, "none");
+  assert.equal(state.ui.rowVarHumanOpts.style.display, "flex");
+
+  // Turning Smart Auto-Move OFF disables unified bughouse timing cleanly even if legacy varHumanMode was true
+  settings.varAutoMove = false;
+  settings.varHumanMode = true;
+  assert.equal(cfgMod.isBughouseSmartTimingOn(), false, "Leftover varHumanMode must not leave Smart Bughouse timing stuck ON");
+  sb.reg.require("ui/update-ui.js").updateUI();
+  assert.equal(state.ui.rowVarHumanOpts.style.display, "none");
+});
+
+test("Auto-Move & Timing overhaul: shared drag timing, strict premove red, exec tokens, scoped drag targets, injectable randFn, and consistent timeScale cap", () => {
+  const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/game/live/995511" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const hp = sb.reg.require("automation/hover-premove.js");
+  const disp = sb.reg.require("analysis/dispatch.js");
+  const hg = sb.reg.require("analysis/human-gradient.js");
+
+  // 1) Shared computeDragTiming matches dispatch.estimateCursorTrajectoryMs and handles drop moves cleanly
+  const boardEl = sb.makeEl("WC-CHESS-BOARD");
+  boardEl.getBoundingClientRect = () => ({ left: 0, top: 0, right: 512, bottom: 512, width: 512, height: 512 });
+  state.board = boardEl;
+  state._simMouse = { x: 256, y: 256, at: 5000 };
+  const est = disp.estimateCursorTrajectoryMs("e2e4", false);
+  const direct = hp.computeDragTiming({ x: 256, y: 256 }, hp.getSqClientPt(boardEl, "e2", "center"), hp.getSqClientPt(boardEl, "e4", "center"), 512, { isScramble: false, deterministic: true, kind: "move" });
+  assert.equal(est.totalMs, direct.totalMs);
+  assert.ok(Number.isFinite(disp.estimateCursorTrajectoryMs("N@e4", false).totalMs));
+
+  // 2) nextExecToken / isExecActive invalidates stale callbacks when a new move or game starts
+  const t1 = hp.nextExecToken();
+  assert.equal(hp.isExecActive(t1, { checkTurn: false }), true);
+  const t2 = hp.nextExecToken();
+  assert.equal(hp.isExecActive(t1, { checkTurn: false }), false);
+  assert.equal(hp.isExecActive(t2, { checkTurn: false }), true);
+  state._gameSessionSeq = (state._gameSessionSeq || 0) + 1;
+  assert.equal(hp.isExecActive(t2, { checkTurn: false }), false);
+
+  // 3) hasActivePremove ignores Chess.com right-click red (#eb6150) while detecting real premove red (#f42a32)
+  const makeHl = (bg) => ({ style: { backgroundColor: bg }, classList: { contains: () => false } });
+  const fakeBoard = {
+    querySelector: () => null,
+    querySelectorAll: (sel) => (String(sel).includes(".highlight") ? [makeHl("rgb(235, 97, 80)"), makeHl("rgb(235, 97, 80)")] : []),
+    shadowRoot: null
+  };
+  assert.equal(hp.hasActivePremove(fakeBoard), false, "Right-click orange-red highlights must not look like a premove");
+  fakeBoard.querySelectorAll = (sel) => (String(sel).includes(".highlight") ? [makeHl("rgb(244, 42, 50)"), makeHl("rgb(244, 42, 50)")] : []);
+  assert.equal(hp.hasActivePremove(fakeBoard), true, "Real Chess.com #f42a32 premove highlights must be detected");
+
+  // 4) clampAntiFlagMs scales cleanly below 0.5x without flattening 0.25x == 0.5x
+  const c025 = hg.clampAntiFlagMs(5000, 100, 4000, 180000, 100, 0.25, 0.25);
+  const c050 = hg.clampAntiFlagMs(5000, 100, 4000, 180000, 100, 0.25, 0.50);
+  assert.ok(c025.capMs < c050.capMs, `0.25x cap (${c025.capMs}) must be smaller than 0.50x cap (${c050.capMs})`);
+
+  // 5) computeHumanTiming accepts deterministic opts.randFn cleanly
+  settings.humanMode = true;
+  state.analysisStartTime = 1000;
+  const feat = { isCapture: false, isRecapture: false, givesCheck: false, isFreeCapture: false, capVal: 0, isEndgamePawnPush: false, piece: "p" };
+  const ctx = { wasOurThreatSetup: false, oppCreatedThreat: false, moveSaliency: 0.4, expectationScore: 0.5, suddenReversal: false, forcedCheckTension: false };
+  const land = { sharpness: 0.25, entropy: 0.5, gap12: 20, extRatio: 1.0, cliffType: "NORMAL" };
+  const tr = { fen: "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 10", ply: 18, side: "w", legalCount: 25, paceMs: 2300, hasClock: true, matPhase: 0.2, openingFactor: 0, isScramble: false };
+  const d1 = hg.computeHumanTiming("f1b5", { type: "cp", rawVal: 30, cpMover: 30 }, feat, {}, land, {}, {}, ctx, tr, 180000, 0, 0, { randFn: () => 0.25 });
+  const d2 = hg.computeHumanTiming("f1b5", { type: "cp", rawVal: 30, cpMover: 30 }, feat, {}, land, {}, {}, ctx, tr, 180000, 0, 0, { randFn: () => 0.25 });
+  assert.ok(Number.isFinite(d1) && d1 > 0);
+  assert.equal(Number.isFinite(d2), true);
+  // 6) Verify cancelled fenced dispatch does not mutate state._lastVarContempt
+  state._lastVarContempt = 24;
+  state._pendingFenceToken = 99;
+  state._fenceReadyPending = 1;
+  state._pendingLocalDispatch = { cmds: ["setoption name Contempt value 55"], armMs: 0, fen: "stale-fen", gen: -1, contempt: 55 };
+  sb.reg.require("analysis/local-analyze.js").handleLocalMessage({ data: "readyok" });
+  assert.equal(state._lastVarContempt, 24, "Cancelled fence must not commit pending Contempt");
 });

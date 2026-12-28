@@ -1,6 +1,6 @@
 const { LOCAL_ENGINES, getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
-const { sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, getActiveDepth, isAutoMoveOn, shouldLeadSimMouse, isHumanModeActive, isSilentOn, isEvalBarOn, isPvArrowsOn, getActiveDelayWindow, isVisibleDomEl, getActiveGame, isBoardFlipped, detectActiveVariant, resolveUciVariantName, isFairyVariantContext, isWasmThreadsSupported, isWasmSimdSupported } = require("../core/config.js");
+const { sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, getActiveDepth, isAutoMoveOn, shouldLeadSimMouse, isHumanModeActive, isBughouseContext, isBughouseSmartTimingOn, isSilentOn, isEvalBarOn, isPvArrowsOn, getActiveDelayWindow, isVisibleDomEl, getActiveGame, isBoardFlipped, detectActiveVariant, resolveUciVariantName, isFairyVariantContext, isWasmThreadsSupported, isWasmSimdSupported } = require("../core/config.js");
 const { _lichessSolStore } = require("../hooks/lichess-puzzles.js");
 const { getRawBoardFEN, sanitizeFEN } = require("../chess/board-fen.js");
 const { getClockTimesMs } = require("./clocks.js");
@@ -69,7 +69,7 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
         state._chosenDelayMs = 0;
         state.moveTargetTime = performance.now();
         state.calculatedDelay = "0.00";
-    } else if ((!isVarCtx && settings.humanMode) || (isVarCtx && settings.varHumanMode)) {
+    } else if ((!isVarCtx && settings.humanMode) || (isVarCtx && (isBughouseContext(getActiveGame()) ? isBughouseSmartTimingOn(getActiveGame()) : settings.varHumanMode))) {
         // Keep moveTargetTime infinite and display "..." until timing computes the real delay
         // so the HUD never flashes 0.00s and auto-move cannot fire prematurely on retry/edge paths.
         state._chosenDelayMs = 0;
@@ -336,45 +336,41 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
 }
 
 function estimateCursorTrajectoryMs(move, isScramble = false) {
+    const { computeDragTiming } = require("../automation/hover-premove.js");
     const boardEl = getActiveBoardEl();
+    const isDrop = typeof move === "string" && move.includes("@");
     const sq = (s, rect, flipped) => {
-        if (!s || s.length < 2) return null;
-        const f = s.charCodeAt(0) - 97, r = parseInt(s[1], 10) - 1;
+        if (!s || s.length < 2 || !/^[a-h][1-8]$/i.test(s)) return null;
+        const f = s.toLowerCase().charCodeAt(0) - 97, r = parseInt(s[1], 10) - 1;
         const col = flipped ? (7 - f) : f;
         const row = flipped ? r : (7 - r);
         return { x: rect.left + (col + 0.5) * (rect.width / 8), y: rect.top + (row + 0.5) * (rect.height / 8) };
     };
     const rect = boardEl?.getBoundingClientRect?.();
     if (!rect || !rect.width || !rect.height || !move || move.length < 4) {
-        const d = isScramble ? 110 : 210;
-        return { preMs: isScramble ? 40 : 80, dragMs: isScramble ? 50 : 95, dwellMs: isScramble ? 9 : 26, relMs: isScramble ? 7 : 20, totalMs: d, preDist: 100, dragDist: 120, totalDistPx: 220, sqW: 64, distRatio: 0.35 };
+        return computeDragTiming(null, null, null, 512, { isScramble, deterministic: true, kind: isDrop ? "variant" : "move" });
     }
     const flipped = isBoardFlipped(boardEl);
-    const sqW = rect.width / 8;
-    const a = sq(move.slice(0, 2), rect, flipped) || { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+    const center = { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+    const a = isDrop ? center : (sq(move.slice(0, 2), rect, flipped) || center);
     const b = sq(move.slice(2, 4), rect, flipped) || a;
     const curStart = (state._simMouse && Number.isFinite(state._simMouse.x) && Number.isFinite(state._simMouse.y))
         ? state._simMouse
-        : { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
-    const preDist = Math.hypot(a.x - curStart.x, a.y - curStart.y);
-    const dragDist = Math.hypot(b.x - a.x, b.y - a.y);
-    const totalDistPx = preDist + dragDist;
-    const fitts = (d, base, slope) => base + slope * Math.log2(1 + d / Math.max(24, sqW));
-    const preMs = isScramble
-        ? Math.min(72, Math.max(14, preDist / 4.8))
-        : Math.max(48, preDist / 1.85, fitts(preDist, 52, 42));
-    const dragMs = isScramble
-        ? Math.min(82, Math.max(16, dragDist / 4.5))
-        : Math.max(58, dragDist / 1.75, fitts(dragDist, 60, 48));
-    const dwellMs = isScramble ? 6 : 28;
-    const relMs = isScramble ? 5 : 22;
-    const totalMs = Math.round(preMs + dwellMs + dragMs + relMs);
-    const distRatio = Math.min(1, totalDistPx / Math.max(220, sqW * 11));
-    return { preMs, dragMs, dwellMs, relMs, totalMs, preDist, dragDist, totalDistPx, sqW, distRatio };
+        : center;
+    return computeDragTiming(curStart, a, b, rect.width, {
+        isScramble,
+        fullSend: Boolean(isScramble && settings.scramblePremoveMode === "fullsend"),
+        deterministic: true,
+        kind: isDrop ? "variant" : "move"
+    });
 }
 
 function getScrambleConfig() {
     const isVar = !isPuzzlePage() && isFairyVariantContext();
+    const isBugUnified = isVar && isBughouseContext() && Boolean(settings.varAutoMove) && !settings.varScrambleMode;
+    if (isBugUnified) {
+        return { threshMs: 10000, minMs: 120, maxMs: 450 };
+    }
     const threshSec = Math.min(60, Math.max(1, parseInt(isVar ? settings.varScrambleThresholdSec : settings.scrambleThresholdSec, 10) || 13));
     const rawMin = parseFloat(isVar ? settings.varScrambleMinDelay : settings.scrambleMinDelay);
     const rawMax = parseFloat(isVar ? settings.varScrambleMaxDelay : settings.scrambleMaxDelay);
@@ -575,7 +571,7 @@ function processBestMove(bestMove, evalScore, mate, continuationArr, winChance, 
     state.lastMoveResult = formatMoveResult(activeTitle, wcHtml, bestMove || "--");
     state.lastLiveResult = formatLiveResult(scoreTxt, statusData, durHtml, pvStr);
 
-    const humanTimingActive = !isPz && Boolean(isVarCtx ? settings.varHumanMode : settings.humanMode);
+    const humanTimingActive = !isPz && Boolean(isVarCtx ? (isBughouseContext(getActiveGame()) ? isBughouseSmartTimingOn(getActiveGame()) : settings.varHumanMode) : settings.humanMode);
     if (!isPz && !isVarCtx && !isHumanModeActive() && state.lastSentFEN) {
         state._lastPlayedAnalyzedFen = state.lastSentFEN;
         state._lastPlayedAnalyzedMove = bestMove;
