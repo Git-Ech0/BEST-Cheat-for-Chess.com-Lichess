@@ -1192,11 +1192,30 @@
             return true;
         }
 
+        function isCcPartnerBoardEl(el) {
+            if (!el) return false;
+            if (el.id === "board-single-sibling" || el.id === "bughouse-chessboard") return true;
+            return Boolean(el.closest?.(".bughouse-chessboard-component, #bughouse-chessboard, #board-single-sibling"));
+        }
+
+        function getCcPrimaryBoardEl() {
+            if (typeof document === "undefined") return null;
+            const mainSel = "wc-chess-board#board-primary, chess-board#board-primary, #board-layout-main wc-chess-board, #board-layout-main chess-board, wc-chess-board#board-single, chess-board#board-single";
+            const preferred = document.querySelector?.(mainSel);
+            if (preferred && !isCcPartnerBoardEl(preferred)) return preferred;
+            const all = document.querySelectorAll?.("wc-chess-board, chess-board") || [];
+            for (const el of all) {
+                if (el && !isCcPartnerBoardEl(el)) return el;
+            }
+            const fallback = document.querySelector?.("chess-board#board-primary, wc-chess-board#board-primary, chess-board, wc-chess-board");
+            return (fallback && !isCcPartnerBoardEl(fallback)) ? fallback : null;
+        }
+
         function getActiveGame() {
             if (isCgSite()) return getCgGameProxy();
             const cur = unwrapBoardEl(state.board);
-            if (state.board?.isConnected && (cur?.game || state.board.game)) return cur?.game || state.board.game;
-            const cb = document.querySelector("chess-board#board-primary, wc-chess-board#board-primary, chess-board, wc-chess-board");
+            if (state.board?.isConnected && !isCcPartnerBoardEl(state.board) && (cur?.game || state.board.game)) return cur?.game || state.board.game;
+            const cb = getCcPrimaryBoardEl();
             const rawCb = unwrapBoardEl(cb);
             if (rawCb?.game || cb?.game) return rawCb?.game || cb?.game;
             if (getCcVarBoardEl()) return getCcVarGameProxy();
@@ -1532,6 +1551,8 @@
             getActiveDelayWindow,
             unwrapBoardEl,
             isVisibleDomEl,
+            isCcPartnerBoardEl,
+            getCcPrimaryBoardEl,
             getActiveGame,
             isBoardFlipped,
             positionSquareEl,

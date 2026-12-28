@@ -10550,7 +10550,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { destroyGraderEngine, initGraderEngine, enqueueGraderFen } = require("engines/grader.js");
         const { loadLocalEngine, cancelLocalDownload } = require("engines/loader.js");
         const { getAutoSkillBounds, getAutoSkillRange, getLatestEvalForYou, computeAutoSkillElo, computeGoalRatingAutoSkillPreset, AUTO_SKILL_TC_PRESETS, getAutoSkillTcPresetById, resolveAutoSkillTcSelection, getSkillReductionProfile, getHumanTimeScale } = require("analysis/human-gradient.js");
-        const { analyze, updateCalculatedDelay, isUserTurn, triggerAutoMove } = require("analysis/dispatch.js");
+        const { analyze, updateCalculatedDelay, isUserTurn, triggerAutoMove, getActiveModelTitle, formatMoveResult, formatLiveResult } = require("analysis/dispatch.js");
         const { cancelHoverMove, tryPremoveMove } = require("automation/hover-premove.js");
         const { cancelOppTurnPrecompute } = require("automation/precompute.js");
         const { updateAutoQueueProgressUI, stopAutoQueueLimitReached, checkAutoQueue, toggleAutoQueue, resetSettings } = require("automation/auto-queue.js");
@@ -10641,10 +10641,16 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 const forcedFen = sanitizeFEN(getRawBoardFEN()) || "";
                 state._manualAnalyzeFen = forcedFen;
                 state._pendingManualAnalyze = Boolean(forcedFen);
-                if ((settings.engineMode === "local" || isFairyVariantContext(getActiveGame())) && state.engineStatus === "error" && !state.localEngine && !state.engineLoadingInProgress) {
-                    loadLocalEngine();
+                if (!forcedFen) {
+                    state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "No FEN", "--");
+                    state.lastLiveResult = formatLiveResult("!", { text: "No Board FEN", color: "#f85149" }, "", "Could not read board position.");
+                    updateUI();
+                    return;
                 }
-                analyze(getActiveDepth(), forcedFen || null, true);
+                if ((settings.engineMode === "local" || isFairyVariantContext(getActiveGame())) && !state.localEngine && !state.engineLoadingInProgress) {
+                    loadLocalEngine(true);
+                }
+                analyze(getActiveDepth(), forcedFen, true);
             };
 
             state.ui.btnReset.onclick = resetSettings;

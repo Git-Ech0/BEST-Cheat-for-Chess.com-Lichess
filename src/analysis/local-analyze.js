@@ -108,6 +108,12 @@ function analyzeLocal(fen, depth) {
         sfDbg("LOCAL_INVALID_FEN", { fen, variant: activeVar.key });
         state.isThinking = false;
         state.lastSanitizedBoardFEN = "";
+        if (state._pendingManualAnalyze) {
+            state._pendingManualAnalyze = false;
+            state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Invalid FEN", "--");
+            state.lastLiveResult = formatLiveResult("!", { text: "Invalid Position FEN", color: "#f85149" }, "", String(fen || "").slice(0, 80) || "Empty FEN");
+            updateUI();
+        }
         return;
     }
     if (!state.localEngine || state.engineStatus !== "ready") {
@@ -131,6 +137,10 @@ function analyzeLocal(fen, depth) {
         state.pendingFen = fen;
         state.pendingDepth = depth;
         state.isThinking = false;
+        if (state._pendingManualAnalyze) {
+            state.lastLiveResult = formatLiveResult("...", { text: state.engineStatus === "error" ? "Restarting Engine..." : "Waiting for Engine...", color: "#58a6ff" }, "", `Status: ${state.engineStatus || "idle"}`);
+            updateUI();
+        }
         // Never clear lastSanitizedBoardFEN while engineStatus === "error" — that caused a 40Hz retry/lag loop!
         if (state.engineStatus !== "error" && !isIosDevice() && !state.localEngine && !state.engineLoadingInProgress && state.engineStatus !== "loading") {
             loadLocalEngine();
@@ -399,7 +409,10 @@ function analyzeLocal(fen, depth) {
                 state.isLocalSearching = false;
                 return;
             }
-            preVarCmds.push(`setoption name UCI_Variant value ${resVar.uciVariant}`);
+            const effUciVar = (resVar.uciVariant === "bughouse" && m.id === "fairy_st" && (!state._availableUciVariants || !state._availableUciVariants.has("bughouse")))
+                ? "crazyhouse"
+                : resVar.uciVariant;
+            preVarCmds.push(`setoption name UCI_Variant value ${effUciVar}`);
         }
         if (!state._availableEngineOptions?.size || state._availableEngineOptions.has("uci_chess960")) {
             preVarCmds.push(`setoption name UCI_Chess960 value ${activeVar.isChess960 ? "true" : "false"}`);
@@ -1302,8 +1315,9 @@ function handleLocalMessage(e) {
         }
         return;
     }
-    const msg = typeof e.data === "string" ? e.data : (e.data?.toString ? e.data.toString() : null);
-    if (!msg || typeof msg !== "string") return;
+    const rawMsg = typeof e.data === "string" ? e.data : (e.data?.toString ? e.data.toString() : null);
+    const msg = typeof rawMsg === "string" ? rawMsg.trim() : null;
+    if (!msg) return;
 
     if (msg.startsWith("worker_err:")) {
         const errDetail = msg.substring(11);
@@ -1355,10 +1369,11 @@ function handleLocalMessage(e) {
             state._pendingFenceToken = 0;
             state._pendingFenceAt = 0;
             state._pendingLocalDispatch = null;
+            const isManualJob = Boolean(job?.fen && state._manualAnalyzeFen && job.fen.split(" ")[0] === state._manualAnalyzeFen.split(" ")[0]);
             const staleJob = Boolean(
                 !job ||
                 (job.fen && job.fen !== state.lastSentFEN) ||
-                (!isPuzzlePage() && !state.isBrowsingHistory && state.lastSeenFEN && job.fen && job.fen !== state.lastSeenFEN) ||
+                (!isManualJob && !isPuzzlePage() && !state.isBrowsingHistory && state.lastSeenFEN && job.fen && job.fen !== state.lastSeenFEN) ||
                 (job.gen && job.gen !== state._pzSearchGen) ||
                 (isPuzzlePage() && state.lastSentFEN && getPuzzleSolutionObj(state.lastSentFEN)?.uci)
             );

@@ -13,7 +13,7 @@
     __BC.define("main/tick-loop.js", function (module, exports, require) {
         const { RT } = require("core/runtime.js");
         const { state, settings } = require("core/state.js");
-        const { CONFIG, sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, isMultiplayerPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, isEvalBarOn, unwrapBoardEl, isVisibleDomEl, getActiveGame, isBoardFlipped, detectActiveVariant, resolveUciVariantName, isFairyVariantContext } = require("core/config.js");
+        const { CONFIG, sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, isMultiplayerPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, isEvalBarOn, unwrapBoardEl, isVisibleDomEl, isCcPartnerBoardEl, getCcPrimaryBoardEl, getActiveGame, isBoardFlipped, detectActiveVariant, resolveUciVariantName, isFairyVariantContext } = require("core/config.js");
         const { _wsState } = require("hooks/ws-capture.js");
         const { getRawBoardFEN, sanitizeFEN, fenToBoard64, detectMoveBetweenFens } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
@@ -116,13 +116,16 @@
                         document.querySelector(".round__app__board cg-board, .puzzle__board cg-board, .puz-board cg-board, .storm__board cg-board, .racer__board cg-board, cg-board");
                     if (state.board && getComputedStyle(state.board).position === "static") state.board.style.position = "relative";
                 }
-            } else if (!state.board || !state.board.isConnected || !(unwrapBoardEl(state.board)?.game || state.board.game)) {
-                const customBoard = document.querySelector("chess-board#board-primary, wc-chess-board#board-primary, chess-board, wc-chess-board");
+            } else if (!state.board || !state.board.isConnected || isCcPartnerBoardEl(state.board) || !(unwrapBoardEl(state.board)?.game || state.board.game)) {
+                const customBoard = getCcPrimaryBoardEl();
                 const rawCustom = unwrapBoardEl(customBoard);
                 const varBoard = (!customBoard || !(rawCustom?.game || customBoard.game))
                     ? document.querySelector("[data-board-layers].TheBoard-layers, .TheBoard-layers")
                     : null;
-                state.board = (customBoard && (rawCustom?.game || customBoard.game)) ? customBoard : (varBoard || document.querySelector(CONFIG.BOARD_SEL) || customBoard);
+                const fallbackBoard = document.querySelector(CONFIG.BOARD_SEL);
+                state.board = (customBoard && (rawCustom?.game || customBoard.game))
+                    ? customBoard
+                    : (varBoard || (fallbackBoard && !isCcPartnerBoardEl(fallbackBoard) ? fallbackBoard : null) || customBoard);
             }
 
             const game = getActiveGame();

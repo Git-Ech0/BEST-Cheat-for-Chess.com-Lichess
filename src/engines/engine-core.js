@@ -55,8 +55,11 @@ function sendEngineInitCommands(eng) {
     const cmds = [];
     if (m.isFairy) {
         const resVar = resolveUciVariantName(activeVar, state._availableUciVariants);
+        const effUciVar = (resVar.uciVariant === "bughouse" && m.id === "fairy_st" && (!state._availableUciVariants || !state._availableUciVariants.has("bughouse")))
+            ? "crazyhouse"
+            : resVar.uciVariant;
         if (resVar.supported) {
-            cmds.push(`setoption name UCI_Variant value ${resVar.uciVariant}`);
+            cmds.push(`setoption name UCI_Variant value ${effUciVar}`);
         }
         if (hasOpt("UCI_Chess960")) cmds.push(`setoption name UCI_Chess960 value ${activeVar.isChess960 ? "true" : "false"}`);
     } else if (activeVar.isChess960 && hasOpt("UCI_Chess960")) {
@@ -414,6 +417,7 @@ function finalizeEngine(modelId) {
     state._loadedModelId = modelId;
     state._awaitingInitModelId = modelId;
     state._awaitingInitStage = "uci";
+    state._loadedVariantKey = "";
     state._availableEngineOptions = new Set();
     state._availableUciVariants = new Set();
     setEngineStatus("loading", "Initializing engine...");
