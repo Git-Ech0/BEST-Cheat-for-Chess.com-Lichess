@@ -649,7 +649,7 @@ function updateUI() {
             if (state.ui.varActiveBadge.dataset.state !== vDisp.state) state.ui.varActiveBadge.dataset.state = vDisp.state;
         }
         if (state.ui.lblVarMoveTitle) {
-            const wantMoveLbl = isBugVarUi ? "Smart Auto-Move" : "Auto-Move";
+            const wantMoveLbl = t(isBugVarUi ? "bugSmartAutoMove" : "autoMove");
             if (state.ui.lblVarMoveTitle.textContent !== wantMoveLbl) state.ui.lblVarMoveTitle.textContent = wantMoveLbl;
         }
         setDisp(state.ui.rowVarMoveKeybind, settings.varAutoMove ? "none" : "flex");
@@ -683,8 +683,8 @@ function updateUI() {
             const minV = Math.max(0, parseFloat(settings.varMinDelay) || 0);
             const maxV = Math.max(minV, parseFloat(settings.varMaxDelay) || 0);
             const vTxt = (isBugVarUi ? bugSmartOn : settings.varHumanMode)
-                ? `${isBugVarUi ? "Smart pace" : t("humanPaceLbl")} ${state.calculatedDelay === "..." ? "..." : `${state.calculatedDelay || "0.0"}s`}${tagV}`
-                : (isBugVarUi ? `Arrows only (biased)${tagV}` : (((minV === 0 && maxV === 0) ? t("delayInstant") : `${t("nextDelayLbl")} ${state.calculatedDelay || "0.0"}s`) + tagV));
+                ? `${isBugVarUi ? t("bugSmartPace") : t("humanPaceLbl")} ${state.calculatedDelay === "..." ? "..." : `${state.calculatedDelay || "0.0"}s`}${tagV}`
+                : (isBugVarUi ? `${t("bugArrowsOnly")}${tagV}` : (((minV === 0 && maxV === 0) ? t("delayInstant") : `${t("nextDelayLbl")} ${state.calculatedDelay || "0.0"}s`) + tagV));
             if (state.ui.varDelayDisplay.textContent !== vTxt) state.ui.varDelayDisplay.textContent = vTxt;
         }
         syncFoldBtn("streamer", Boolean(settings.streamerMode));

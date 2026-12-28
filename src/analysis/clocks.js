@@ -517,13 +517,24 @@ function findBoard2DropMateThreat(b64, attackerColor, defenderHandCnt = 0) {
 }
 
 function computeBughouseFeedAdvice(partner) {
+    const { t } = require("../i18n/index.js");
     const meta = {
-        p: { name: "Pawn",   icon: "♟" },
-        n: { name: "Knight", icon: "♞" },
-        b: { name: "Bishop", icon: "♝" },
-        r: { name: "Rook",   icon: "♜" },
-        q: { name: "Queen",  icon: "♛" }
+        p: { name: t("pcPawn"),   icon: "♟" },
+        n: { name: t("pcKnight"), icon: "♞" },
+        b: { name: t("pcBishop"), icon: "♝" },
+        r: { name: t("pcRook"),   icon: "♜" },
+        q: { name: t("pcQueen"),  icon: "♛" }
     };
+    const tagMate = t("bugTagMate");
+    const tagCheck = t("bugTagCheck");
+    const tagFast = t("bugTagFast");
+    const tagHelp = t("bugTagHelp");
+    const tagBlock = t("bugTagBlock");
+    const tagHold = t("bugTagHold");
+    const tagWait = t("bugTagWait");
+    const tagDangerUrg = t("bugTagDangerUrg");
+    const tagDanger = t("bugTagDanger");
+    const tipTitle = t("bugTipTitle");
     const order = ["q", "r", "n", "b", "p"];
     const b2Ev = partner?.b2Eval || null;
     const b2EvalTxt = (() => {
@@ -538,7 +549,7 @@ function computeBughouseFeedAdvice(partner) {
         return "";
     })();
     const defaultNote = (state._lastBugPickNote && (performance.now() - (state._lastBugPickNote.at || 0)) < 12000 && state._lastBugPickNote.reason)
-        ? `Bot: ${state._lastBugPickNote.reason}`
+        ? `${t("bugBotLbl")}: ${state._lastBugPickNote.reason}`
         : "";
     const mkItem = (piece, tag, urgent = false) => ({
         piece,
@@ -549,15 +560,16 @@ function computeBughouseFeedAdvice(partner) {
     });
     const finish = (tone, headline, takeList, avoidList, note = defaultNote) => ({
         tone,
+        title: tipTitle,
         headline,
         takeList,
         avoidList,
         b2EvalTxt,
         note,
-        sig: `${tone}|${headline}|${takeList.map(x => `${x.piece}:${x.tag}:${x.urgent ? 1 : 0}`).join(",")}|${avoidList.map(x => `${x.piece}:${x.tag}:${x.urgent ? 1 : 0}`).join(",")}|${b2EvalTxt}|${note}`
+        sig: `${tipTitle}|${tone}|${headline}|${takeList.map(x => `${x.piece}:${x.tag}:${x.urgent ? 1 : 0}`).join(",")}|${avoidList.map(x => `${x.piece}:${x.tag}:${x.urgent ? 1 : 0}`).join(",")}|${b2EvalTxt}|${note}`
     });
     if (!partner) {
-        return finish("idle", "Waiting for partner board...", [], [], "");
+        return finish("idle", t("bugWaitPartner"), [], [], "");
     }
 
     const pMs = Number.isFinite(partner.partnerMs) ? partner.partnerMs : null;
@@ -591,56 +603,56 @@ function computeBughouseFeedAdvice(partner) {
 
     // 1) Independent per-piece scan for teammate CAPTURE list (gives pieces to teammate).
     for (const p of order) {
-        if (pTh[p]?.mateSq) setTake(p, "mate!", true);
-        else if (pTh[p]?.checkSq && (p !== "p" || partner.partnerDanger || pNetMat < 0 || partnerLow)) setTake(p, "check", false);
+        if (pTh[p]?.mateSq) setTake(p, tagMate, true);
+        else if (pTh[p]?.checkSq && (p !== "p" || partner.partnerDanger || pNetMat < 0 || partnerLow)) setTake(p, tagCheck, false);
     }
     if (!oppFlagging && !pForcedMate) {
         if (pNetMat <= -3.5 || (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -500) || (partner.partnerDanger && pNetMat < 1) || partnerLow) {
-            setTake("q", partnerLow ? "fast!" : "help", partnerLow || pNetMat <= -5);
+            setTake("q", partnerLow ? tagFast : tagHelp, partnerLow || pNetMat <= -5);
         }
         if (pNetMat <= -2.5 || (b2Ev && Number.isFinite(b2Ev.cpPartner) && b2Ev.cpPartner <= -300) || (partner.partnerDanger && pNetMat < 0) || partnerLow) {
-            setTake("r", "help", false);
+            setTake("r", tagHelp, false);
         }
         if (pNetMat <= -1.5 || partnerLow) {
-            setTake("n", "help", false);
+            setTake("n", tagHelp, false);
         }
         if (pNetMat <= -2.5) {
-            setTake("b", "help", false);
+            setTake("b", tagHelp, false);
         }
         if (partner.partnerDanger && (partner.partnerHandCnt || 0) === 0) {
-            setTake("p", "block", false);
+            setTake("p", tagBlock, false);
         }
     }
 
     // 2) Independent per-piece scan for DON'T GIVE list (protects teammate from enemy drops).
     for (const p of order) {
-        if (eTh[p]?.mateSq) setAvoid(p, "mate!", true);
+        if (eTh[p]?.mateSq) setAvoid(p, tagMate, true);
         else if (eTh[p]?.checkSq && (partner.partnerDanger || (partner.partnerOppNearKing || 0) >= 2 || p === "q" || p === "r" || p === "n")) {
-            setAvoid(p, "check", false);
+            setAvoid(p, tagCheck, false);
         }
     }
     if (oppFlagging) {
-        for (const p of order) setAvoid(p, "hold!", true);
+        for (const p of order) setAvoid(p, tagHold, true);
     } else if (pForcedMate) {
-        for (const p of order) setAvoid(p, "wait", false);
+        for (const p of order) setAvoid(p, tagWait, false);
     } else if (pGettingMated) {
-        for (const p of order) setAvoid(p, "danger!", true);
+        for (const p of order) setAvoid(p, tagDangerUrg, true);
     } else if (partner.partnerDanger || (partner.partnerOppHandQ || 0) > 0) {
-        setAvoid("q", "danger", true);
-        setAvoid("r", "danger", false);
-        setAvoid("n", "danger", false);
+        setAvoid("q", tagDanger, true);
+        setAvoid("r", tagDanger, false);
+        setAvoid("n", tagDanger, false);
         if ((partner.partnerOppNearKing || 0) >= 3 || (partner.partnerOppHandQ || 0) > 0) {
-            setAvoid("b", "danger", false);
+            setAvoid("b", tagDanger, false);
         }
     }
 
     const takeList = order.map(p => takeMap.get(p)).filter(Boolean);
     const avoidList = order.map(p => avoidMap.get(p)).filter(Boolean);
-    const urgentTake = takeList.find(x => x.urgent && x.tag === "mate!");
-    const urgentAvoid = avoidList.find(x => x.urgent && x.tag === "mate!");
+    const urgentTake = takeList.find(x => x.urgent && x.tag === tagMate);
+    const urgentAvoid = avoidList.find(x => x.urgent && x.tag === tagMate);
 
     let tone = "idle";
-    let headline = "Play normal";
+    let headline = t("bugPlayNormal");
     if (urgentTake && partner.partnerTurn === "partner") {
         tone = "good";
         headline = `Take a ${urgentTake.name} (mate)`;

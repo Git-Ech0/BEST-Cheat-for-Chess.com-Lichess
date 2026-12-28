@@ -492,44 +492,44 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     <span class="switch-pill"></span>
                 </label>
                 <div class="row" id="rowVarDepth">
-                    <label>Search Depth</label>
+                    <label data-i18n="searchDepth">${t("searchDepth")}</label>
                     <div class="slider-group">
                         <input type="range" id="inpVarDepth" min="1" max="22" step="1" value="${settings.varDepth ?? 16}">
                         <span id="lblVarDepth" style="width:26px; text-align:right; font-family:monospace;">${settings.varDepth ?? 16}</span>
                     </div>
                 </div>
                 <label class="switch-row">
-                    <span id="lblVarMoveTitle">Auto-Move</span>
+                    <span id="lblVarMoveTitle">${t("autoMove")}</span>
                     <input type="checkbox" id="chkVarMove" ${settings.varAutoMove ? "checked" : ""}>
                     <span class="switch-pill"></span>
                 </label>
                 <label class="switch-row" id="rowVarSimulateMouse" style="display:${settings.varAutoMove ? "flex" : "none"}; padding-left:10px;">
-                    <span style="color:var(--bot-t-sec); font-size:11.5px;">Simulate Mouse</span>
+                    <span data-i18n="simulateMouse" style="color:var(--bot-t-sec); font-size:11.5px;">${t("simulateMouse")}</span>
                     <input type="checkbox" id="chkVarSimulateMouse" ${settings.varSimulateMouse ? "checked" : ""}>
                     <span class="switch-pill"></span>
                 </label>
                 <div class="row desktop-only-ctrl" id="rowVarMoveKeybind" style="display:${settings.varAutoMove ? "none" : "flex"};">
-                    <label>Manual Move Key</label>
+                    <label data-i18n="manualMoveKey">${t("manualMoveKey")}</label>
                     <button type="button" id="btnVarMoveKeybind" style="width:90px; height:26px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${escapeHtml(settings.varMoveKeybind || "None")}</button>
                 </div>
                 <div class="switch-row switch-row-foldable" id="rowVarHumanMode">
                     ${foldBtn("varHuman", settings.varHumanMode)}
                     <label class="switch-row-lbl" for="chkVarHumanMode">
-                        <span>Human Timing</span>
+                        <span data-i18n="varHumanTiming">${t("varHumanTiming")}</span>
                         <input type="checkbox" id="chkVarHumanMode" ${settings.varHumanMode ? "checked" : ""}>
                         <span class="switch-pill"></span>
                     </label>
                 </div>
                 <div id="rowVarHumanOpts" class="sub-panel-card" style="display:${(settings.varHumanMode && !folded("varHuman")) ? "flex" : "none"};">
-                    <div id="varBugHint" style="display:none; font-size:10.5px; color:#8b949e; line-height:1.3;">Partner bias, eval-relative timing &amp; auto-scramble built in</div>
+                    <div id="varBugHint" data-i18n="varBugHint" style="display:none; font-size:10.5px; color:#8b949e; line-height:1.3;">${t("varBugHint")}</div>
                     <div class="row">
-                        <label style="color:var(--bot-t-sec); font-size:11.5px;">Pace Profile</label>
+                        <label data-i18n="varPaceProfile" style="color:var(--bot-t-sec); font-size:11.5px;">${t("varPaceProfile")}</label>
                         <select id="selVarHumanPreset" style="width:128px; font-size:11.5px;">
                             ${["beginner","novice","casual","intermediate","club","expert","master","tal","hikaru","gm","stealth"].map(k => `<option value="${k}" ${(settings.varHumanPreset||"master")===k?"selected":""}>${k.charAt(0).toUpperCase()+k.slice(1)}</option>`).join("")}
                         </select>
                     </div>
                     <div class="row">
-                        <label style="color:var(--bot-t-sec); font-size:11.5px;">Time Scale</label>
+                        <label data-i18n="humanTimeScale" style="color:var(--bot-t-sec); font-size:11.5px;">${t("humanTimeScale")}</label>
                         <span id="lblVarHumanTimeScale" style="font-size:10.5px; color:#58a6ff; font-family:monospace;">${Number(settings.varHumanTimeScale ?? 1).toFixed(2)}x</span>
                     </div>
                     <input type="range" id="inpVarHumanTimeScale" min="0.25" max="2.5" step="0.05" value="${settings.varHumanTimeScale ?? 1}">
@@ -538,18 +538,18 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 <div class="switch-row switch-row-foldable" id="rowVarScrambleMode">
                     ${foldBtn("varScramble", settings.varScrambleMode)}
                     <label class="switch-row-lbl" for="chkVarScrambleMode">
-                        <span>Scramble Mode</span>
+                        <span data-i18n="scrambleMode">${t("scrambleMode")}</span>
                         <input type="checkbox" id="chkVarScrambleMode" ${settings.varScrambleMode ? "checked" : ""}>
                         <span class="switch-pill"></span>
                     </label>
                 </div>
                 <div id="rowVarScrambleOpts" class="sub-panel-card" style="display:${(settings.varScrambleMode && !folded("varScramble")) ? "flex" : "none"};">
                     <div class="row">
-                        <label style="color:var(--bot-t-sec); font-size:11.5px;">Scramble Below (s)</label>
+                        <label data-i18n="scrambleBelow" style="color:var(--bot-t-sec); font-size:11.5px;">${t("scrambleBelow")}</label>
                         <input type="number" id="inpVarScrambleSec" style="width:52px;" min="1" max="60" step="1" value="${settings.varScrambleThresholdSec ?? 13}">
                     </div>
                     <div class="row">
-                        <label style="color:var(--bot-t-sec); font-size:11.5px;">Scramble Speed (s)</label>
+                        <label data-i18n="scrambleSpeed" style="color:var(--bot-t-sec); font-size:11.5px;">${t("scrambleSpeed")}</label>
                         <div style="display:flex; align-items:center; gap:5px;">
                             <input type="number" id="inpVarScrambleMin" style="width:48px;" min="0" max="3" step="0.1" value="${settings.varScrambleMinDelay ?? 0.2}">
                             <span style="color:var(--bot-t-sec); font-size:10.5px;">–</span>
@@ -558,7 +558,7 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     </div>
                 </div>
                 <div class="row" id="rowVarDelayWindow" style="display:${settings.varHumanMode ? "none" : "flex"};">
-                    <label>Delay Window (s)</label>
+                    <label data-i18n="delayWindow">${t("delayWindow")}</label>
                     <div style="display:flex; align-items:center; gap:5px;">
                         <input type="number" id="inpVarMin" style="width:52px;" min="0" max="180" step="0.1" value="${settings.varMinDelay ?? 0}">
                         <span style="color:var(--bot-t-sec); font-size:10.5px;">–</span>
@@ -566,7 +566,7 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     </div>
                 </div>
                 <label class="switch-row">
-                    <span>Eval Bar</span>
+                    <span data-i18n="evalBar">${t("evalBar")}</span>
                     <input type="checkbox" id="chkVarEvalBar" ${settings.varShowEvalBar !== false ? "checked" : ""}>
                     <span class="switch-pill"></span>
                 </label>

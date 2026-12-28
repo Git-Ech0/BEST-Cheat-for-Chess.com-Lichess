@@ -872,11 +872,11 @@ const BughouseTooltip = {
                     <span class="sf-bt-eval" style="display:none;"></span>
                 </div>
                 <div class="sf-bt-box sf-bt-box-take">
-                    <div class="sf-bt-row-title">Take</div>
+                    <div class="sf-bt-row-title sf-bt-title-take"></div>
                     <div class="sf-bt-chips sf-bt-take"></div>
                 </div>
                 <div class="sf-bt-box sf-bt-box-avoid">
-                    <div class="sf-bt-row-title">Don't give</div>
+                    <div class="sf-bt-row-title sf-bt-title-avoid"></div>
                     <div class="sf-bt-chips sf-bt-avoid"></div>
                 </div>
                 <div class="sf-bt-note" style="display:none;"></div>
@@ -892,17 +892,26 @@ const BughouseTooltip = {
         BughouseTooltip.el = el;
         const { readBughousePartnerState, computeBughouseFeedAdvice } = require("../analysis/clocks.js");
         const advice = computeBughouseFeedAdvice(readBughousePartnerState(mySide));
-        if (el.dataset?.sfSig === advice.sig) return;
-        if (el.dataset) el.dataset.sfSig = advice.sig;
+        const tipTitle = t("bugTipTitle");
+        const takeLbl = t("bugTakeLbl");
+        const avoidLbl = t("bugAvoidLbl");
+        const noneLbl = t("none");
+        const renderSig = `${tipTitle}|${takeLbl}|${avoidLbl}|${noneLbl}|${advice.sig}`;
+        if (el.dataset?.sfSig === renderSig) return;
+        if (el.dataset) el.dataset.sfSig = renderSig;
         const toneColor = advice.tone === "good" ? "#3fb950" : (advice.tone === "bad" ? "#f85149" : (advice.tone === "warn" ? "#d29922" : "#8b949e"));
         const dot = el.querySelector?.(".sf-bt-dot");
         const hl = el.querySelector?.(".sf-bt-headline");
         const ev = el.querySelector?.(".sf-bt-eval");
+        const takeTitle = el.querySelector?.(".sf-bt-title-take");
+        const avoidTitle = el.querySelector?.(".sf-bt-title-avoid");
         const takeBox = el.querySelector?.(".sf-bt-take");
         const avoidBox = el.querySelector?.(".sf-bt-avoid");
         const note = el.querySelector?.(".sf-bt-note");
         if (dot) dot.style.background = toneColor;
-        if (hl) hl.textContent = advice.headline;
+        if (hl) hl.textContent = tipTitle;
+        if (takeTitle) takeTitle.textContent = takeLbl;
+        if (avoidTitle) avoidTitle.textContent = avoidLbl;
         if (ev) {
             if (advice.b2EvalTxt) {
                 ev.textContent = `B2 ${advice.b2EvalTxt}`;
@@ -911,8 +920,8 @@ const BughouseTooltip = {
                 ev.style.display = "none";
             }
         }
-        BughouseTooltip._renderChips(takeBox, advice.takeList, "None");
-        BughouseTooltip._renderChips(avoidBox, advice.avoidList, "None");
+        BughouseTooltip._renderChips(takeBox, advice.takeList, noneLbl);
+        BughouseTooltip._renderChips(avoidBox, advice.avoidList, noneLbl);
         if (note) {
             note.textContent = advice.note || "";
             if (note.style) note.style.display = advice.note ? "" : "none";
