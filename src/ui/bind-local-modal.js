@@ -426,7 +426,7 @@ function bindLocalModal(shadow) {
     const fowTimeEl = shadow.getElementById("localFowTimeMs");
     if (fowTimeEl) {
         fowTimeEl.onchange = (e) => {
-            const v = Math.min(15000, Math.max(0, parseInt(e.target.value, 10) || 0));
+            const v = Math.min(30000, Math.max(0, parseInt(e.target.value, 10) || 0));
             e.target.value = v;
             ms("localFowTimeMs", v);
         };

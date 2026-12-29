@@ -585,7 +585,12 @@ function createFowSfBridge(db, isCancelled = () => false) {
                     }
                     if (!settled && !sentReady && (ln === "uciok" || ln.startsWith("uciok"))) {
                         sentReady = true;
-                        try { w.postMessage("isready"); } catch (err) { done(false, err?.message || "isready failed"); }
+                        try {
+                            w.postMessage("setoption name Hash value 64");
+                            w.postMessage("setoption name UCI_ShowWDL value true");
+                            sentWdl = true;
+                            w.postMessage("isready");
+                        } catch (err) { done(false, err?.message || "isready failed"); }
                         return;
                     }
                     if (!settled && (ln === "readyok" || ln.startsWith("readyok"))) {
@@ -895,13 +900,15 @@ function toObscuroObservation(domObs, opts = {}) {
             halfMoveClock: opts.halfMoveClock || 0,
             inCheck: false,
             fogOfWar: true,
-            // Power mode must pass aiTimeMs: null (0 triggers random play in ObscuroAgent.js).
-            aiTimeMs: timeMs > 0 ? timeMs : null,
-            difficulty: timeMs > 0 ? null : diff,
+            // Keep Obscuro in full power mode (aiTimeMs: null, difficulty: diff) and pass
+            // timeBudgetMs explicitly in gameSpecific.obscuro to lift upstream's silent 2000ms cap.
+            aiTimeMs: null,
+            difficulty: diff,
             obscuro: {
                 worlds,
                 particles: worlds,
-                maxRounds
+                maxRounds,
+                timeBudgetMs: timeMs > 0 ? timeMs : 6000
             }
         }
     };

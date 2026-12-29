@@ -404,7 +404,7 @@ const DEFAULT_SETTINGS = {
     localHmSitThresh: 0.50,
     localHmTacticalGuard: true,
     localFowDifficulty: 100,
-    localFowTimeMs: 0,
+    localFowTimeMs: 6000,
     localFowWorlds: 48,
     localFowMaxRounds: 100,
     localFowSfDepth: 4,
