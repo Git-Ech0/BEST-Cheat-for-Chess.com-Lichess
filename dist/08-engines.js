@@ -5881,6 +5881,83 @@
                                         const topBadSqs = Object.entries(badSqHist)
                                             .sort((a, b) => b[1] - a[1])
                                             .slice(0, 10);
+                                        // Check whether the closest sampled parents even had a pseudo-legal move landing on
+                                        // the single missing square (distinguishes sampling loss vs visibility mismatch).
+                                        let movesToBad = 0;
+                                        let extraVisSample = null;
+                                        let missVisSample = null;
+                                        if (minBad === 1 && bestIdx >= 0 && typeof ebMod.genFogMoves === "function") {
+                                            const par = snapSample.subarray(bestIdx * stride, (bestIdx + 1) * stride);
+                                            const targetStr = bestBadList[0].split(":")[0];
+                                            const targetIdx = (targetStr.charCodeAt(1) - 49) * 8 + (targetStr.charCodeAt(0) - 97);
+                                            const oppSign = -this.mySign;
+                                            const mvs = ebMod.genFogMoves(par, oppSign) || [];
+                                            for (const m of mvs) {
+                                                if (m.t === targetIdx) {
+                                                    movesToBad++;
+                                                    if (!extraVisSample) {
+                                                        // Compute visibility difference for this candidate move on a scratch board.
+                                                        const ch = par.slice();
+                                                        const mv = ch[m.f];
+                                                        ch[m.t] = m.promo ? m.promo * oppSign : mv;
+                                                        ch[m.f] = 0;
+                                                        if (m.ep >= 0) ch[m.ep] = 0;
+                                                        const ex = [], ms = [];
+                                                        const myVis = new Uint8Array(64);
+                                                        const mark = (sq) => { if (sq >= 0 && sq < 64) myVis[sq] = 1; };
+                                                        const pDr = this.mySign > 0 ? 1 : -1;
+                                                        const pStart = this.mySign > 0 ? 1 : 6;
+                                                        const ND = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+                                                        const KD = [[0,1],[0,-1],[1,0],[-1,0],[1,1],[1,-1],[-1,1],[-1,-1]];
+                                                        const RD = [[0,1],[0,-1],[1,0],[-1,0]];
+                                                        const BD = [[1,1],[1,-1],[-1,1],[-1,-1]];
+                                                        for (let i = 0; i < 64; i++) {
+                                                            const pc = ch[i];
+                                                            if (!pc || (pc > 0) !== (this.mySign > 0)) continue;
+                                                            mark(i);
+                                                            const f = i & 7, r = i >> 3, tp = Math.abs(pc);
+                                                            if (tp === 1) {
+                                                                const r1 = r + pDr;
+                                                                if (r1 >= 0 && r1 < 8) {
+                                                                    if (f > 0) mark(r1 * 8 + f - 1);
+                                                                    if (f < 7) mark(r1 * 8 + f + 1);
+                                                                    const one = r1 * 8 + f;
+                                                                    if (!ch[one]) {
+                                                                        mark(one);
+                                                                        if (r === pStart) {
+                                                                            const two = (r + 2 * pDr) * 8 + f;
+                                                                            if (!ch[two]) mark(two);
+                                                                        }
+                                                                    }
+                                                                }
+                                                            } else if (tp === 2 || tp === 6) {
+                                                                for (const [df, dr] of (tp === 2 ? ND : KD)) {
+                                                                    const nf = f + df, nr = r + dr;
+                                                                    if (nf >= 0 && nf < 8 && nr >= 0 && nr < 8) mark(nr * 8 + nf);
+                                                                }
+                                                            } else {
+                                                                const dirs = tp === 4 ? RD : (tp === 3 ? BD : RD.concat(BD));
+                                                                for (const [df, dr] of dirs) {
+                                                                    let nf = f + df, nr = r + dr;
+                                                                    while (nf >= 0 && nf < 8 && nr >= 0 && nr < 8) {
+                                                                        const sq = nr * 8 + nf;
+                                                                        mark(sq);
+                                                                        if (ch[sq]) break;
+                                                                        nf += df; nr += dr;
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                        for (let i = 0; i < 64; i++) {
+                                                            if (vis[i] && !myVis[i]) ex.push(sqName(i));
+                                                            if (!vis[i] && myVis[i]) ms.push(sqName(i));
+                                                        }
+                                                        extraVisSample = ex;
+                                                        missVisSample = ms;
+                                                    }
+                                                }
+                                            }
+                                        }
                                         console.warn("[Obscuro advZero] " + JSON.stringify({
                                             turn: this._lastTurnKey,
                                             aiColor: this.aiColor,
@@ -5892,6 +5969,9 @@
                                             minBad,
                                             bestIdx,
                                             bestBadList,
+                                            movesToBad,
+                                            extraVisSample,
+                                            missVisSample,
                                             visDiffs,
                                             myDiffs,
                                             topBadSqs,
@@ -5906,6 +5986,26 @@
                             };
                             diagAdv.__fowDiag = true;
                             ebProto2._advanceOpponent = diagAdv;
+                        }
+                        // Cap _rebuild() so a lost sampled P never blocks the worker for 20+ seconds
+                        // and triggers [Obscuro watchdog] double-sends (observed on live M15: 18.9s-22s).
+                        if (ebProto2 && typeof ebProto2._rebuild === "function" && !ebProto2._rebuild.__fowBounded) {
+                            const origRebuild = ebProto2._rebuild;
+                            const boundedRebuild = function() {
+                                if (!Array.isArray(this._history) || !this._history.length) return false;
+                                const tStart = Date.now();
+                                this.rebuilds++;
+                                this.sampled = false;
+                                for (let i = 0; i < this._history.length; i++) {
+                                    if (Date.now() - tStart > 6000) return false;
+                                    this._apply(this._history[i], Date.now());
+                                    if (!this.P || this.P.n === 0) return false;
+                                }
+                                return Boolean(this.P && this.P.n > 0);
+                            };
+                            boundedRebuild.__fowBounded = true;
+                            boundedRebuild.__orig = origRebuild;
+                            ebProto2._rebuild = boundedRebuild;
                         }
                     } catch (_) {}
                     _agent = new ChessObscuroAgent();
