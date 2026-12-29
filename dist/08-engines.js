@@ -4749,7 +4749,7 @@
             'go depth ' + safeD
           );
           let stopped = false;
-          const lines = await _runBatch(cmds, depth * 400 + 5000, {
+          const lines = await _runBatch(cmds, safeD * 1500 + 8000, {
             isCancelled,
             onStopped: () => { stopped = true; if (onStopped) onStopped(); }
           });
@@ -5344,8 +5344,8 @@
             const turnNumber = opts.turnNumber ?? (activePly <= 1 ? 1 : (Math.floor(activePly / 2) + 1));
             const timeMs = Number(opts.fowTimeMs) || 0;
             const diff = Math.min(100, Math.max(0, Number(opts.fowDifficulty ?? 100)));
-            const worlds = Math.min(64, Math.max(4, parseInt(opts.fowWorlds, 10) || 8));
-            const maxRounds = Math.min(100, Math.max(5, parseInt(opts.fowMaxRounds, 10) || 12));
+            const worlds = Math.min(64, Math.max(4, parseInt(opts.fowWorlds, 10) || 16));
+            const maxRounds = Math.min(100, Math.max(5, parseInt(opts.fowMaxRounds, 10) || 30));
 
             return {
                 gameName: "Chess",
@@ -5460,6 +5460,7 @@
             }
             parts.push(`
         let FogChess = null, ChessObscuroAgent = null, getExactBelief = null, _agent = null;
+        let _getLeafEvalStats = null, _resetLeafEvalStats = null;
         let _fogModKeys = [], _fogKeys = [], _ebModKeys = [];
         let _playersByGame = new Map();
         let _lastActionByGame = new Map();
@@ -5574,6 +5575,8 @@
                     FogChess = fogMod.FogChess || fogMod.default;
                     ChessObscuroAgent = agentMod.ChessObscuroAgent;
                     getExactBelief = ebMod.getExactBelief;
+                    _getLeafEvalStats = typeof agentMod.getLeafEvalStats === "function" ? agentMod.getLeafEvalStats : null;
+                    _resetLeafEvalStats = typeof agentMod.resetLeafEvalStats === "function" ? agentMod.resetLeafEvalStats : null;
                     _fogModKeys = Object.keys(fogMod || {});
                     _fogKeys = Object.keys(FogChess || {});
                     _ebModKeys = Object.keys(ebMod || {});
@@ -5705,7 +5708,7 @@
                     });
                     const me = obs.activePlayers[0];
                     if (d.sfDepth != null && !(obs.gameSpecific && obs.gameSpecific.aiTimeMs > 0)) {
-                        _agent.opts.sfDepth = Math.max(1, Math.min(8, Number(d.sfDepth) || 2));
+                        _agent.opts.sfDepth = Math.max(1, Math.min(8, Number(d.sfDepth) || 4));
                     } else {
                         delete _agent.opts.sfDepth;
                     }
@@ -5763,7 +5766,9 @@
                         self.postMessage({ type: "fow_result", reqId: d.reqId, result: { bestMove: null, beliefSize: 0, beliefExact: false, committed } });
                         return;
                     }
+                    if (_resetLeafEvalStats) try { _resetLeafEvalStats(); } catch (_) {}
                     const chosen = await _agent.chooseAction(obs, legal);
+                    const leafStats = _getLeafEvalStats ? (() => { try { return _getLeafEvalStats(); } catch (_) { return null; } })() : null;
                     _lastObsByGame.set(gameId, obs);
                     _lastActionByGame.set(gameId, chosen || null);
                     const bestMove = _actToUci(chosen);
@@ -5870,7 +5875,8 @@
                             beliefApprox,
                             beliefSampled,
                             candidates: cands,
-                            value: analysis && typeof analysis.value === "number" ? analysis.value : null
+                            value: analysis && typeof analysis.value === "number" ? analysis.value : null,
+                            leafStats
                         }
                     });
                 } catch (err) {

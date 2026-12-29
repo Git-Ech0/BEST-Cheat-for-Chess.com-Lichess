@@ -6506,9 +6506,12 @@
                         : (sfStats.status === "error"
                             ? `SF:ERR`
                             : (sfStats.timeouts > 0 ? `SF:${sfStats.modelId || "ok"} ${sfStats.okCalls}/TO${sfStats.timeouts}${skPart}` : `SF:${sfStats.modelId || sfStats.status}(${sfStats.okCalls})${skPart}`));
+                    const ls = res.leafStats || null;
+                    const fbTotal = ls ? ((ls.engineLeaves || 0) + (ls.fallbackLeaves || 0)) : 0;
+                    const fbTag = (ls && ls.fallbackLeaves > 0) ? `FB:${ls.fallbackLeaves}/${fbTotal}` : "";
                     const beliefSize = Number(res.beliefSize) || 0;
                     const beliefBase = res.beliefExact ? `|P|=${beliefSize}` : (res.beliefApprox ? `~${beliefSize}` : (res.beliefSampled ? `S=${beliefSize}` : `|P|=${beliefSize}`));
-                    const beliefTag = sfTag ? `${beliefBase} · ${sfTag}` : beliefBase;
+                    const beliefTag = [beliefBase, sfTag, fbTag].filter(Boolean).join(" · ");
                     const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
                     state._fowLastMeta = { ...res, sfStats, obsKey: state._fowSentKey, at: performance.now() };
                     if (!bestMove) {
