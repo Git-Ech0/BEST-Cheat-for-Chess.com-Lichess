@@ -5578,26 +5578,100 @@
                     _fogKeys = Object.keys(FogChess || {});
                     _ebModKeys = Object.keys(ebMod || {});
                     try {
-                        const ebProto = ebMod.ExactBelief && ebMod.ExactBelief.prototype;
-                        const ebMethods = {};
-                        if (ebProto) {
-                            for (const k of Object.getOwnPropertyNames(ebProto)) {
-                                if (typeof ebProto[k] === "function") {
-                                    ebMethods[k] = String(ebProto[k]).slice(0, 2600);
+                        const EB = ebMod.ExactBelief;
+                        const ebProto = EB && EB.prototype;
+                        const flipRankSq = (sq) => {
+                            if (!sq || sq.length < 2) return sq;
+                            const r = parseInt(sq[1], 10);
+                            return (r >= 1 && r <= 8) ? (sq[0] + String(9 - r)) : sq;
+                        };
+                        const makeTest = () => {
+                            const t = new EB("white");
+                            t.exact = true;
+                            t._input({ kind: "start" });
+                            return t;
+                        };
+                        if (EB && ebProto && typeof ebProto.commitOurMove === "function") {
+                            const tRaw = makeTest();
+                            const par0 = new Int8Array(64);
+                            if (tRaw.P && tRaw.P.n > 0) tRaw.P.read(0, par0);
+                            let seenM = null;
+                            const origApply = ebProto._applyOurMove;
+                            tRaw._applyOurMove = function(m) {
+                                seenM = Object.assign({}, m);
+                                return origApply.call(this, m);
+                            };
+                            let rawErr = "";
+                            try {
+                                tRaw.commitOurMove({ type: "move", from: "d2", to: "d4", isDoublePush: true });
+                            } catch (e) {
+                                rawErr = e && e.message ? e.message : String(e);
+                            }
+                            const rawSize = tRaw.P ? tRaw.P.n : 0;
+                            if (rawSize > 0) {
+                                console.log("[Obscuro selfTest] OK rawSize=" + rawSize);
+                            } else {
+                                // Check if sqToIdx uses inverted rank indexing (a8=0 vs a1=0) and auto-fix ONLY if verified.
+                                let autoFixed = false;
+                                const tFlip = makeTest();
+                                let flipM = null;
+                                tFlip._applyOurMove = function(m) {
+                                    flipM = Object.assign({}, m);
+                                    return origApply.call(this, m);
+                                };
+                                try {
+                                    tFlip.commitOurMove({ type: "move", from: flipRankSq("d2"), to: flipRankSq("d4"), isDoublePush: true });
+                                } catch (_) {}
+                                const flipSize = tFlip.P ? tFlip.P.n : 0;
+                                let flipCheckOk = false;
+                                if (flipSize === 1 && flipM) {
+                                    const parAfter = new Int8Array(64);
+                                    tFlip.P.read(0, parAfter);
+                                    flipCheckOk = (par0[flipM.f] === 1 && parAfter[flipM.f] === 0 && parAfter[flipM.t] === 1);
                                 }
+                                if (flipCheckOk) {
+                                    const origCommit = ebProto.commitOurMove;
+                                    ebProto.commitOurMove = function(action) {
+                                        if (!action || !action.from) return origCommit.call(this, action);
+                                        const patched = Object.assign({}, action, {
+                                            from: flipRankSq(action.from),
+                                            to: flipRankSq(action.to),
+                                            capturedSquare: action.capturedSquare ? flipRankSq(action.capturedSquare) : action.capturedSquare
+                                        });
+                                        return origCommit.call(this, patched);
+                                    };
+                                    autoFixed = true;
+                                }
+                                const modSrc = String(__modFactories[${JSON.stringify(bundle.exactBeliefUrl)}] || "");
+                                const grab = (needle, span = 420) => {
+                                    const idx = modSrc.indexOf(needle);
+                                    return idx >= 0 ? modSrc.slice(Math.max(0, idx - 40), idx + span) : "";
+                                };
+                                console.warn("[Obscuro selfTest] " + JSON.stringify({
+                                    autoFixed,
+                                    rawErr,
+                                    rawSize,
+                                    rawExact: tRaw.exact,
+                                    flipSize,
+                                    flipCheckOk,
+                                    mySign: tRaw.mySign,
+                                    seenM,
+                                    moverAtSeenF: seenM ? par0[seenM.f] : null,
+                                    par11_d2: par0[11],
+                                    par27_d4: par0[27],
+                                    par35_d5: par0[35],
+                                    par51_d7: par0[51],
+                                    sqToIdxSrc: grab("function sqToIdx", 260),
+                                    hashIdxSrc: grab("class HashIndex", 460),
+                                    applyMoveSrc: grab("function applyMoveInto", 600),
+                                    trimSrc: grab("trim(", 360),
+                                    normSrc: grab("normalize(", 300)
+                                }));
                             }
                         }
-                        console.log("[Obscuro API] " + JSON.stringify({
-                            commitOurMove: ebMethods.commitOurMove || "",
-                            _applyOurMove: ebMethods._applyOurMove || "",
-                            observeAfterOurMove: ebMethods.observeAfterOurMove || "",
-                            _input: ebMethods._input || "",
-                            _apply: ebMethods._apply || "",
-                            _giveUp: ebMethods._giveUp || "",
-                            _filter: ebMethods._filter || "",
-                            _advanceOpponent: ebMethods._advanceOpponent || ""
-                        }));
-                    } catch (_) {}
+                    } catch (stEx) {
+                        console.warn("[Obscuro selfTest throw] " + (stEx && stEx.stack ? stEx.stack : stEx));
+                    }
                     _agent = new ChessObscuroAgent();
                     self.postMessage({ type: "ready" });
                 } catch (err) {
