@@ -1005,17 +1005,19 @@ self.onmessage = async (ev) => {
                 if (ebProto) {
                     for (const k of Object.getOwnPropertyNames(ebProto)) {
                         if (typeof ebProto[k] === "function") {
-                            ebMethods[k] = String(ebProto[k]).slice(0, 1400);
+                            ebMethods[k] = String(ebProto[k]).slice(0, 2600);
                         }
                     }
                 }
                 console.log("[Obscuro API] " + JSON.stringify({
-                    onActionCommitted: String(FogChess.onActionCommitted || ""),
-                    onActionObserved: String(FogChess.onActionObserved || ""),
-                    chooseAction: String((ChessObscuroAgent && ChessObscuroAgent.prototype && ChessObscuroAgent.prototype.chooseAction) || "").slice(0, 1200),
-                    ebMethodNames: Object.keys(ebMethods),
-                    ebCommitSrc: ebMethods.onActionCommitted || ebMethods.commit || ebMethods.recordOwnMove || ebMethods.ownMove || ebMethods.afterOwnMove || ebMethods.applyOwnMove || ebMethods.stepOwn || "",
-                    ebBeginTurnSrc: ebMethods.beginTurn || ""
+                    commitOurMove: ebMethods.commitOurMove || "",
+                    _applyOurMove: ebMethods._applyOurMove || "",
+                    observeAfterOurMove: ebMethods.observeAfterOurMove || "",
+                    _input: ebMethods._input || "",
+                    _apply: ebMethods._apply || "",
+                    _giveUp: ebMethods._giveUp || "",
+                    _filter: ebMethods._filter || "",
+                    _advanceOpponent: ebMethods._advanceOpponent || ""
                 }));
             } catch (_) {}
             _agent = new ChessObscuroAgent();
