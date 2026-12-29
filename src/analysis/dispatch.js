@@ -1,6 +1,6 @@
 const { LOCAL_ENGINES, getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
-const { sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, getActiveDepth, isAutoMoveOn, shouldLeadSimMouse, isHumanModeActive, isBughouseContext, isBughouseSmartTimingOn, isSilentOn, isEvalBarOn, isPvArrowsOn, getActiveDelayWindow, isVisibleDomEl, getActiveGame, isBoardFlipped, detectActiveVariant, resolveUciVariantName, isFairyVariantContext, isWasmThreadsSupported, isWasmSimdSupported } = require("../core/config.js");
+const { sfDbg, sfDbgThrottle, isCgSite, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, getActiveDepth, isAutoMoveOn, shouldLeadSimMouse, isHumanModeActive, isBughouseContext, isBughouseSmartTimingOn, isSilentOn, isEvalBarOn, isPvArrowsOn, getActiveDelayWindow, isVisibleDomEl, getActiveGame, isBoardFlipped, detectActiveVariant, resolveUciVariantName, isFogOfWarContext, isFairyVariantContext, isWasmThreadsSupported, isWasmSimdSupported } = require("../core/config.js");
 const { _lichessSolStore } = require("../hooks/lichess-puzzles.js");
 const { getRawBoardFEN, sanitizeFEN } = require("../chess/board-fen.js");
 const { getClockTimesMs } = require("./clocks.js");
@@ -17,7 +17,7 @@ const { getEffectiveLocalModelId } = require("../engines/engine-core.js");
 const { computeGap12WinPct, initGraderEngine, pumpGraderQueue, enqueueGraderFen, recordGradeSnapshot, simulateUciFen } = require("../engines/grader.js");
 const { getHumanTimeScale, computeWhiteFirstMoveDelayMs, computeOpeningMoveDelayMs } = require("./human-gradient.js");
 const { analyzeCloud } = require("./cloud-apis.js");
-const { analyzeLocal } = require("./local-analyze.js");
+const { analyzeFogOfWar, analyzeLocal } = require("./local-analyze.js");
 const getPuzzleSolutionObj = (...args) => require("../puzzles/solution-reader.js").getPuzzleSolutionObj(...args);
 const getTempSolCache = () => require("../puzzles/solution-reader.js")._tempSolCache;
 const computePuzzleMoveDelayMs = (...args) => require("../puzzles/puzzle-pace.js").computePuzzleMoveDelayMs(...args);
@@ -49,7 +49,13 @@ function analyze(depth = getActiveDepth(), fenOverride = null, isRetry = false) 
         state.currentCloudRequest = null;
     }
     const isPz = isPuzzlePage();
-    const isVarCtx = !isPz && isFairyVariantContext(getActiveGame());
+    const activeGameNow = getActiveGame();
+    if (!isPz && isFogOfWarContext(activeGameNow)) {
+        const fogObs = state._fogObs || require("../chess/cc-fog-observer.js").readCcFogObservation(activeGameNow?.getBoardEl?.() || state.board);
+        if (fogObs) analyzeFogOfWar(fogObs);
+        return;
+    }
+    const isVarCtx = !isPz && isFairyVariantContext(activeGameNow);
     if (isPz || isVarCtx) depth = getActiveDepth();
     let finalFEN = fenOverride || sanitizeFEN(getRawBoardFEN());
     if (!finalFEN) return;
@@ -439,14 +445,19 @@ function getCloudSourceLabel() {
 }
 
 function getActiveModelTitle() {
-    const isFairyCtx = isFairyVariantContext(getActiveGame());
+    const gameNow = getActiveGame();
+    if (isFogOfWarContext(gameNow)) {
+        const fow = LOCAL_ENGINES.find(e => e.id === "obscuro_fow");
+        return fow ? fow.label.replace(/\s*\(.*\)/, "").trim() : "Obscuro CFR + Stockfish";
+    }
+    const isFairyCtx = isFairyVariantContext(gameNow);
     if (settings.engineMode === "local" || isFairyCtx) {
         const loaded = state._loadedModelId ? LOCAL_ENGINES.find(e => e.id === state._loadedModelId) : null;
-        if (loaded && (!isFairyCtx || loaded.isFairy)) {
+        if (loaded && (!isFairyCtx || (loaded.isFairy && !loaded.fogOnly))) {
             return loaded.label.replace(/\s*\(.*\)/, "").trim();
         }
         const prefVarM = isFairyCtx && settings.varModelId ? LOCAL_ENGINES.find(e => e.id === settings.varModelId) : null;
-        const prefVarOk = Boolean(prefVarM && prefVarM.isFairy && (!prefVarM.bughouseOnly || isBughouseContext(getActiveGame())) && (!prefVarM.requiresIsolation || (isWasmThreadsSupported() && isWasmSimdSupported())));
+        const prefVarOk = Boolean(prefVarM && prefVarM.isFairy && !prefVarM.fogOnly && (!prefVarM.bughouseOnly || isBughouseContext(gameNow)) && (!prefVarM.requiresIsolation || (isWasmThreadsSupported() && isWasmSimdSupported())));
         const m = isFairyCtx
             ? (prefVarOk ? prefVarM : LOCAL_ENGINES.find(e => e.id === ((isWasmThreadsSupported() && isWasmSimdSupported()) ? "fairy_mt" : "fairy_st")))
             : LOCAL_ENGINES.find(e => e.id === getEffectiveLocalModelId());

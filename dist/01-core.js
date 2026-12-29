@@ -436,6 +436,28 @@
                 hasMaiaElo:      false,
                 defaults: { hmTemp: 0.0, hmSitThresh: 0.50, hmTacticalGuard: true },
             },
+            {
+                id:              "obscuro_fow",
+                label:           "Obscuro CFR + Stockfish (Fog of War Only)",
+                cdn:             "jsdelivr",
+                format:          "obscuro",
+                isObscuro:       true,
+                isFairy:         true,
+                fogOnly:         true,
+                cacheKey:        "obscuro_fow",
+                approxBytes:     2000000,
+                maxDepth:        1,
+                hasHash:         false,
+                hasMoveOverhead: false,
+                hasSlowMover:    false,
+                hasSkillLevel:   false,
+                hasNNUE:         false,
+                hasWDL:          true,
+                hasContempt:     false,
+                hasMinThink:     false,
+                hasMaiaElo:      false,
+                defaults: { fowDifficulty: 100, fowTimeMs: 0, fowWorlds: 16, fowMaxRounds: 30, fowSfDepth: 4 },
+            },
         ];
 
         const getEngineById = (id) => LOCAL_ENGINES.find(e => e.id === id) || LOCAL_ENGINES[0];
@@ -854,6 +876,11 @@
             localHmTemp: 0.0,
             localHmSitThresh: 0.50,
             localHmTacticalGuard: true,
+            localFowDifficulty: 100,
+            localFowTimeMs: 0,
+            localFowWorlds: 16,
+            localFowMaxRounds: 30,
+            localFowSfDepth: 4,
             localServerUrl: "",
             localServerDirect: true,
             musicTab: "youtube",
@@ -1325,7 +1352,8 @@
             seirawan:      { key: "seirawan",      label: "Seirawan",         uciVariant: "seirawan",      isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
             schess:        { key: "seirawan",      label: "Seirawan",         uciVariant: "seirawan",      isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
             extinction:    { key: "extinction",    label: "Extinction",       uciVariant: "extinction",    isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
-            losers:        { key: "losers",        label: "Losers",           uciVariant: "losers",        isChess960: false, isStandard: false, requiresFairy: true,  supported: true }
+            losers:        { key: "losers",        label: "Losers",           uciVariant: "losers",        isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
+            fogofwar:      { key: "fog-of-war",    label: "Fog of War",       uciVariant: "fog-of-war",    isChess960: false, isStandard: false, requiresFairy: true,  isFogOfWar: true, supported: true }
         };
 
         const _CC_VAR_NON_VARIANT_SLUGS = new Set([
@@ -1353,6 +1381,7 @@
 
         function resolveUciVariantName(variant, availVars = null) {
             const v = variant || _VARIANT_INFO_MAP.chess;
+            if (v.isFogOfWar) return { uciVariant: "fog-of-war", supported: true };
             if (v.supported === false) return { uciVariant: v.uciVariant || v.key || "unknown", supported: false };
             let target = String(v.uciVariant || v.key || "chess").toLowerCase();
             if (availVars && availVars.size > 0) {
@@ -1384,6 +1413,7 @@
             if (clean.includes("seirawan") || clean.includes("schess")) return { ..._VARIANT_INFO_MAP.seirawan };
             if (clean.includes("extinction")) return { ..._VARIANT_INFO_MAP.extinction };
             if (clean.includes("losers")) return { ..._VARIANT_INFO_MAP.losers };
+            if (clean.includes("fogofwar")) return { ..._VARIANT_INFO_MAP.fogofwar };
             return { ..._VARIANT_INFO_MAP.chess };
         }
 
@@ -1392,7 +1422,7 @@
             const clean = raw.toLowerCase().replace(/[^a-z0-9]/g, "");
             if (!clean) return false;
             if (_VARIANT_INFO_MAP[clean]) return true;
-            return /^(960|fischer|fischerrandom|chess960|crazyhouse|bughouse|doublesbughouse|antichess|giveaway|atomic|horde|kingofthehill|koth|racingkings|threecheck|3check|fivecheck|5check|seirawan|schess|extinction|losers)(chess)?$/.test(clean);
+            return /^(960|fischer|fischerrandom|chess960|crazyhouse|bughouse|doublesbughouse|antichess|giveaway|atomic|horde|kingofthehill|koth|racingkings|threecheck|3check|fivecheck|5check|seirawan|schess|extinction|losers|fogofwar)(chess)?$/.test(clean);
         }
 
         function isCcBughousePage() {
@@ -1417,6 +1447,12 @@
             if (typeof location === "undefined" || !String(location.hostname || "").includes("chess.com")) return false;
             const p = getNormalizedPath();
             return /^\/variants(\/|$)/.test(p) || isCcBughousePage() || Boolean(getCcVarBoardEl());
+        }
+
+        function isFogOfWarContext(game = null) {
+            if (isPuzzlePage()) return false;
+            const v = detectActiveVariant(game ?? getActiveGame());
+            return Boolean(v?.isFogOfWar);
         }
 
         function isFairyVariantContext(game = null) {
@@ -1456,6 +1492,9 @@
                 if (isCcBughousePage()) {
                     return { ..._VARIANT_INFO_MAP.bughouse };
                 }
+                if (g?._isCcFogProxy) {
+                    return { ..._VARIANT_INFO_MAP.fogofwar };
+                }
                 // Skip rawCandidates for ccVarGameProxy so a fallback "chess" never masks /variants lobby,
                 // .TheBoard-fogPreview, or URL/DOM variant detection (e.g. Giveaway on /variants/game/*).
                 if (!g?._isCcVarProxy) {
@@ -1478,8 +1517,8 @@
                 const path = getNormalizedPath();
                 const ccVarBoard = getCcVarBoardEl();
                 const ccVarVisible = Boolean(ccVarBoard && isVisibleDomEl(ccVarBoard));
-                if (ccVarBoard?.querySelector?.(".TheBoard-fogPreview")) {
-                    return makeUnsupportedVariant("fog-of-war");
+                if (ccVarBoard?.querySelector?.(".TheBoard-fogPreview") || ccVarBoard?.querySelector?.(".TheBoard-squares[data-fog-animation]") || ccVarBoard?.querySelector?.(".TheBoard-squares .square[data-fogged]")) {
+                    return { ..._VARIANT_INFO_MAP.fogofwar };
                 }
                 const vm = path.match(/^\/variants\/([^/]+)/);
                 if (vm && vm[1]) {
@@ -1614,6 +1653,7 @@
             resolveUciVariantName,
             isCcBughousePage,
             isCcVariantsPage,
+            isFogOfWarContext,
             isFairyVariantContext,
             detectActiveVariant,
             getVariantDisplayInfo,
@@ -1774,7 +1814,12 @@
             localMaiaTemp: ["maiaTemp", 0.0, 0.0, 1.5],
             localMaiaTopP: ["maiaTopP", 0.95, 0.1, 1.0],
             localHmTemp: ["hmTemp", 0.0, 0.0, 1.0],
-            localHmSitThresh: ["hmSitThresh", 0.50, 0.15, 0.90]
+            localHmSitThresh: ["hmSitThresh", 0.50, 0.15, 0.90],
+            localFowDifficulty: ["fowDifficulty", 100, 0, 100],
+            localFowTimeMs: ["fowTimeMs", 0, 0, 15000],
+            localFowWorlds: ["fowWorlds", 16, 4, 64],
+            localFowMaxRounds: ["fowMaxRounds", 30, 5, 100],
+            localFowSfDepth: ["fowSfDepth", 4, 1, 8]
         };
         function saveModelSetting(key, val, modelId) {
             const rawMid = modelId || settings.localModelId || DEFAULT_SETTINGS.localModelId;
@@ -1816,6 +1861,11 @@
             settings.localHmTemp = clampNum(g("localHmTemp", d.hmTemp ?? 0.0), d.hmTemp ?? 0.0, 0.0, 1.0);
             settings.localHmSitThresh = clampNum(g("localHmSitThresh", d.hmSitThresh ?? 0.50), d.hmSitThresh ?? 0.50, 0.15, 0.90);
             settings.localHmTacticalGuard = Boolean(g("localHmTacticalGuard", d.hmTacticalGuard ?? true));
+            settings.localFowDifficulty = clampNum(g("localFowDifficulty", d.fowDifficulty ?? 100), d.fowDifficulty ?? 100, 0, 100);
+            settings.localFowTimeMs = clampNum(g("localFowTimeMs", d.fowTimeMs ?? 0), d.fowTimeMs ?? 0, 0, 15000);
+            settings.localFowWorlds = clampNum(g("localFowWorlds", d.fowWorlds ?? 16), d.fowWorlds ?? 16, 4, 64);
+            settings.localFowMaxRounds = clampNum(g("localFowMaxRounds", d.fowMaxRounds ?? 30), d.fowMaxRounds ?? 30, 5, 100);
+            settings.localFowSfDepth = clampNum(g("localFowSfDepth", d.fowSfDepth ?? 4), d.fowSfDepth ?? 4, 1, 8);
         }
 
         // Keys managed exclusively by loadModelSettings — do not load via bot_ prefix
@@ -1823,7 +1873,8 @@
             "localHashMB","localMoveOverhead","localSkillLevel","localLimitStrength",
             "localElo","localShowWDL","localMinThinkTime","localSlowMover","localContempt",
             "localMaiaElo","localMaiaTemp","localMaiaTopP",
-            "localHmTemp","localHmSitThresh","localHmTacticalGuard"
+            "localHmTemp","localHmSitThresh","localHmTacticalGuard",
+            "localFowDifficulty","localFowTimeMs","localFowWorlds","localFowMaxRounds","localFowSfDepth"
         ]);
 
         function loadSettings() {

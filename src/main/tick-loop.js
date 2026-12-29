@@ -1,6 +1,6 @@
 const { RT } = require("../core/runtime.js");
 const { state, settings } = require("../core/state.js");
-const { CONFIG, sfDbg, sfDbgThrottle, isCgSite, isIosDevice, isMobileDevice, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, isMultiplayerPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, isEvalBarOn, unwrapBoardEl, isVisibleDomEl, isCcPartnerBoardEl, getCcPrimaryBoardEl, getActiveGame, isBoardFlipped, detectActiveVariant, resolveUciVariantName, isFairyVariantContext } = require("../core/config.js");
+const { CONFIG, sfDbg, sfDbgThrottle, isCgSite, isIosDevice, isMobileDevice, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, isMultiplayerPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, isEvalBarOn, unwrapBoardEl, isVisibleDomEl, isCcPartnerBoardEl, getCcPrimaryBoardEl, getActiveGame, isBoardFlipped, detectActiveVariant, resolveUciVariantName, isFogOfWarContext, isFairyVariantContext } = require("../core/config.js");
 const { _wsState } = require("../hooks/ws-capture.js");
 const { stripFenPocket, getRawBoardFEN, sanitizeFEN, fenToBoard64, detectMoveBetweenFens } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
@@ -194,6 +194,14 @@ function mainLoop() {
         state._hmLastMeta = null;
         state._hmTeamMoveMs = 0;
         state._hmOppMoveMs = 0;
+        state._fowReqId = null;
+        state._fowSentKey = "";
+        state._lastFogSentKey = "";
+        state._lastFogBestKey = "";
+        state._lastFogCommittedUci = "";
+        state._lastFogPrevPlayed = false;
+        state._fowLastMeta = null;
+        state._pendingFogObs = null;
         cancelOppTurnPrecompute();
         cancelHoverMove();
         state._moveExecSeq = (state._moveExecSeq || 0) + 1;
@@ -408,7 +416,48 @@ function mainLoop() {
     }
 
     if (game) {
-        const raw = getRawBoardFEN();
+        const isFogNow = !isPz && isFogOfWarContext(game);
+        if (isFogNow) {
+            const { readCcFogObservation } = require("../chess/cc-fog-observer.js");
+            const fogObs = readCcFogObservation(game.getBoardEl?.() || state.board);
+            if (fogObs) {
+                const nowMs = performance.now();
+                state.isBrowsingHistory = false;
+                state.playingAs = fogObs.playingAs;
+                state._fogObs = fogObs;
+                if (state._lastFogGameId !== fogObs.gameId) {
+                    resetForNewGameState(fogObs.partialFen, nowMs);
+                    state._lastFogGameId = fogObs.gameId;
+                    try { state.localEngine?.postMessage?.({ type: "fow_reset" }); } catch (_) {}
+                }
+                state.lastSeenFEN = fogObs.partialFen;
+                const isTurnFog = isUserTurn(game);
+                const fogEngReady = Boolean(state.localEngine && state.engineStatus === "ready" && state._loadedModelId === "obscuro_fow");
+                if (!fogEngReady && isAutoRunOn() && !state.engineLoadingInProgress && state.engineStatus !== "loading" && state.engineStatus !== "error" && !isIosDevice()) {
+                    loadLocalEngine();
+                }
+                const boardOkFog = Boolean(state.board && state.board.getBoundingClientRect?.().width > 0);
+                if (isTurnFog && isAutoRunOn() && boardOkFog && !state.isThinking && fogObs.obsKey !== state._lastFogSentKey && state.engineStatus !== "error") {
+                    if (fogEngReady) {
+                        require("../analysis/local-analyze.js").analyzeFogOfWar(fogObs);
+                    } else {
+                        state._pendingFogObs = fogObs;
+                    }
+                }
+                if (
+                    isAutoMoveOn() && isTurnFog && boardOkFog && !state.isThinking && !state._playMoveInFlight &&
+                    state.currentBestMove && state._lastFogBestKey === fogObs.obsKey &&
+                    (!Number.isFinite(state.moveTargetTime) || nowMs >= state.moveTargetTime)
+                ) {
+                    if (state._autoMoveTimerId) { clearTimeout(state._autoMoveTimerId); state._autoMoveTimerId = null; }
+                    const mvPlay = state.currentBestMove;
+                    state._lastFogCommittedUci = mvPlay;
+                    state._lastFogPrevPlayed = true;
+                    playMove(mvPlay);
+                }
+            }
+        }
+        const raw = isFogNow ? null : getRawBoardFEN();
         if (raw) {
             const clean = sanitizeFEN(raw);
             const nowMs = performance.now();

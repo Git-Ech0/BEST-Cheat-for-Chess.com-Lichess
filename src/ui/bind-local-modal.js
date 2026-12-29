@@ -170,7 +170,7 @@ function bindLocalModal(shadow) {
         if (!state.localEngine) return;
         const activeSelId = state._loadedModelId || shadow.getElementById("localModelSel")?.value || settings.localModelId || "sf19_lite";
         const m = getEngineById(activeSelId);
-        if (m.format === "onnx") return;
+        if (m.format === "onnx" || m.format === "obscuro") return;
         try { state.localEngine.postMessage(`setoption name ${name} value ${val}`); } catch (_) {}
     };
     const getActiveModalModelId = () => shadow.getElementById("localModelSel")?.value || state._loadedModelId || settings.localModelId || "sf19_lite";
@@ -266,6 +266,11 @@ function bindLocalModal(shadow) {
         state._hmLastMeta = null;
         state._hmTeamMoveMs = 0;
         state._hmOppMoveMs = 0;
+        state._fowReqId = null;
+        state._fowSentKey = "";
+        state._lastFogSentKey = "";
+        state._lastFogBestKey = "";
+        state._fowLastMeta = null;
         state.engineLoadingInProgress = false;
         state._wasmBlockedByCsp = false;
         state._cspSwitchAttempted = false;
@@ -274,10 +279,10 @@ function bindLocalModal(shadow) {
         state._cacheSaveWarning = "";
         state._rtCacheSaveWarning = "";
         const m = getEngineById(newId);
-        if (m.isFairy) saveSetting("varModelId", newId);
-        else saveSetting("localModelId", newId);
+        if (m.isFairy && !m.fogOnly) saveSetting("varModelId", newId);
+        else if (!m.isFairy) saveSetting("localModelId", newId);
         loadModelSettings(newId);
-        if (m.format !== "onnx") {
+        if (m.format !== "onnx" && m.format !== "obscuro") {
             const preset = settings.localPerfPreset || "standard";
             const autoD = preset === "low" ? Math.min(15, m.maxDepth) : (preset === "high" ? m.maxDepth : Math.min(18, m.maxDepth));
             saveSetting("depth", autoD);
@@ -402,6 +407,52 @@ function bindLocalModal(shadow) {
             const v = Math.min(1.0, Math.max(0.0, parseFloat(e.target.value) || 0));
             if (hmTempLbl) hmTempLbl.textContent = v.toFixed(2);
             ms("localHmTemp", v);
+        };
+    }
+    const fowDiffNum = shadow.getElementById("localFowDifficulty");
+    const fowDiffRange = shadow.getElementById("localFowDifficultyRange");
+    if (fowDiffNum && fowDiffRange) {
+        fowDiffNum.oninput = (e) => {
+            const v = Math.min(100, Math.max(0, parseInt(e.target.value, 10) || 0));
+            fowDiffRange.value = v;
+            ms("localFowDifficulty", v);
+        };
+        fowDiffRange.oninput = (e) => {
+            const v = Math.min(100, Math.max(0, parseInt(e.target.value, 10) || 0));
+            fowDiffNum.value = v;
+            ms("localFowDifficulty", v);
+        };
+    }
+    const fowTimeEl = shadow.getElementById("localFowTimeMs");
+    if (fowTimeEl) {
+        fowTimeEl.onchange = (e) => {
+            const v = Math.min(15000, Math.max(0, parseInt(e.target.value, 10) || 0));
+            e.target.value = v;
+            ms("localFowTimeMs", v);
+        };
+    }
+    const fowWorldsEl = shadow.getElementById("localFowWorlds");
+    if (fowWorldsEl) {
+        fowWorldsEl.onchange = (e) => {
+            const v = Math.min(64, Math.max(4, parseInt(e.target.value, 10) || 16));
+            e.target.value = v;
+            ms("localFowWorlds", v);
+        };
+    }
+    const fowRoundsEl = shadow.getElementById("localFowMaxRounds");
+    if (fowRoundsEl) {
+        fowRoundsEl.onchange = (e) => {
+            const v = Math.min(100, Math.max(5, parseInt(e.target.value, 10) || 30));
+            e.target.value = v;
+            ms("localFowMaxRounds", v);
+        };
+    }
+    const fowSfDepthEl = shadow.getElementById("localFowSfDepth");
+    if (fowSfDepthEl) {
+        fowSfDepthEl.onchange = (e) => {
+            const v = Math.min(8, Math.max(1, parseInt(e.target.value, 10) || 4));
+            e.target.value = v;
+            ms("localFowSfDepth", v);
         };
     }
 

@@ -2927,7 +2927,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     __BC.define("ui/templates/panel-html.js", function (module, exports, require) {
         const { LOCAL_ENGINES } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
-        const { getScriptVersion, isMobileDevice, isPuzzlePage, isMultiplayerPuzzlePage, isLichessTrainingPage, isFairyVariantContext, isBughouseContext, getVariantDisplayInfo, isWasmThreadsSupported, isWasmSimdSupported } = require("core/config.js");
+        const { getScriptVersion, isMobileDevice, isPuzzlePage, isMultiplayerPuzzlePage, isLichessTrainingPage, isFogOfWarContext, isFairyVariantContext, isBughouseContext, getVariantDisplayInfo, isWasmThreadsSupported, isWasmSimdSupported } = require("core/config.js");
         const { resolveAutoSkillTcSelection } = require("analysis/human-gradient.js");
         const { STREAMER_COUNTRIES } = require("features/cosmetics-streamer.js");
         const { MUSIC_ICONS } = require("features/music-player.js");
@@ -2972,11 +2972,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const tcPresetOptsInit = tcSelInit.presets.map((p) => `<option value="${escapeHtml(p.id)}"${tcSelInit.presetId === p.id ? " selected" : ""}>${escapeHtml(p.label)}</option>`).join("");
             const initVarDisp = isFairyInit ? getVariantDisplayInfo() : { text: "Standard", state: "ok" };
             const allowThreadsInit = isWasmThreadsSupported() && isWasmSimdSupported();
-            const isBugInit = isFairyInit && isBughouseContext();
-            const initModels = isFairyInit
-                ? LOCAL_ENGINES.filter(e => e.isFairy && (!e.bughouseOnly || isBugInit) && (!e.requiresIsolation || allowThreadsInit))
-                : LOCAL_ENGINES.filter(e => !e.isFairy);
-            const initPrefModel = isFairyInit ? (settings.varModelId || (allowThreadsInit ? "fairy_mt" : "fairy_st")) : (settings.localModelId || "sf19_lite");
+            const isFogInit = isFairyInit && isFogOfWarContext();
+            const isBugInit = isFairyInit && !isFogInit && isBughouseContext();
+            const initModels = isFogInit
+                ? LOCAL_ENGINES.filter(e => e.fogOnly)
+                : (isFairyInit
+                    ? LOCAL_ENGINES.filter(e => e.isFairy && !e.fogOnly && (!e.bughouseOnly || isBugInit) && (!e.requiresIsolation || allowThreadsInit))
+                    : LOCAL_ENGINES.filter(e => !e.isFairy));
+            const initPrefModel = isFogInit ? "obscuro_fow" : (isFairyInit ? (settings.varModelId || (allowThreadsInit ? "fairy_mt" : "fairy_st")) : (settings.localModelId || "sf19_lite"));
             const initSelModel = initModels.some(e => e.id === initPrefModel)
                 ? initPrefModel
                 : (initModels[0]?.id || initPrefModel);
@@ -4863,7 +4866,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         <select id="localModelSel" style="width:100%; height:34px; font-size:12px; font-weight:600; padding:4px 8px; border-radius:6px;">
                             ${initModels.map(e => `<option value="${e.id}"${initSelModel===e.id?" selected":""}>${e.label}</option>`).join("")}
                         </select>
-                        <div class="row" data-i18n-title="perfPreset" style="margin-top:6px;">
+                        <div class="row" id="rowLocalPerfPreset" data-i18n-title="perfPreset" style="margin-top:6px;">
                             <label data-i18n="perfPreset">Performance Preset</label>
                             <select id="selLocalPerfPreset" style="width:185px; font-size:12px; font-weight:600;">
                                 <option value="low" data-i18n="perfLow" ${(settings.localPerfPreset||"standard")==="low"?"selected":""}>Low (Max Depth 15)</option>
@@ -4907,7 +4910,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <button id="btnLocalReinstall" class="btn-action-secondary" data-i18n="redownload" style="flex:1 1 92px; height:32px;">Re-download</button>
                             <button id="btnLocalUninstall" class="btn-action-secondary" data-i18n="clearCache" style="flex:1 1 92px; height:32px; color:#f85149 !important; border-color:rgba(248,81,73,0.3) !important;">Clear Cache</button>
                         </div>
-                        <div style="border-top:1px solid var(--bot-b); margin-top:4px; padding-top:8px; display:flex; flex-direction:column; gap:6px;">
+                        <div id="rowSharedFolderSection" style="border-top:1px solid var(--bot-b); margin-top:4px; padding-top:8px; display:flex; flex-direction:column; gap:6px;">
                             <div class="sect-title" data-i18n="sharedFolderTitle">Shared Folder (Firefox Containers)</div>
                             <div class="row" data-i18n-title="localServerUrl">
                                 <label style="font-size:11.5px;" data-i18n="localServerLbl">Local Folder URL</label>
@@ -5011,6 +5014,32 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         <div id="rowHmNote" style="display:none; font-size:10.5px; color:#d29922; line-height:1.3; padding:4px 6px; border-radius:6px; background:rgba(210,153,34,0.1); border:1px solid rgba(210,153,34,0.28);">
                             Raw 1-node ONNX policy (no tree search) — weaker tactically than Fairy-Stockfish. Best used for clock/wait advice or with Tactical Guard enabled.
                         </div>
+                        <div id="rowFowDifficulty" style="display:none; flex-direction:column; gap:4px;" title="Obscuro strength/difficulty (0–100). Active when Time Budget is 0 ms.">
+                            <div class="row">
+                                <label>Difficulty (0–100)</label>
+                                <input type="number" id="localFowDifficulty" min="0" max="100" value="${settings.localFowDifficulty ?? 100}">
+                            </div>
+                            <input type="range" id="localFowDifficultyRange" min="0" max="100" step="1" value="${settings.localFowDifficulty ?? 100}">
+                        </div>
+                        <div class="row" id="rowFowTimeMs" style="display:none;" title="Optional per-move time cap in ms (0 = full Obscuro power mode using Difficulty &amp; SF Depth).">
+                            <label>Time Budget (ms, 0=Power)</label>
+                            <input type="number" id="localFowTimeMs" min="0" max="15000" step="100" value="${settings.localFowTimeMs ?? 0}">
+                        </div>
+                        <div class="row" id="rowFowWorlds" style="display:none;" title="Belief-state particle/world count (4–64). Higher is stronger but slower on single-threaded WASM.">
+                            <label>Belief Worlds (4–64)</label>
+                            <input type="number" id="localFowWorlds" min="4" max="64" value="${settings.localFowWorlds ?? 16}">
+                        </div>
+                        <div class="row" id="rowFowMaxRounds" style="display:none;" title="Max Obscuro equilibrium refinement rounds (5–100).">
+                            <label>Max Rounds (5–100)</label>
+                            <input type="number" id="localFowMaxRounds" min="5" max="100" value="${settings.localFowMaxRounds ?? 30}">
+                        </div>
+                        <div class="row" id="rowFowSfDepth" style="display:none;" title="Stockfish MultiPV leaf evaluation depth (1–8). Used when Time Budget is 0 ms.">
+                            <label>Stockfish Leaf Depth (1–8)</label>
+                            <input type="number" id="localFowSfDepth" min="1" max="8" value="${settings.localFowSfDepth ?? 4}">
+                        </div>
+                        <div id="rowFowNote" style="display:none; font-size:10.5px; color:#58a6ff; line-height:1.3; padding:4px 6px; border-radius:6px; background:rgba(88,166,255,0.1); border:1px solid rgba(88,166,255,0.28);">
+                            Fetches opowell/obscuro-chess + obscuro-ai directly in browser IndexedDB (zero local install) and uses cached single-threaded Stockfish as a sibling worker.
+                        </div>
                         <label class="switch-row" id="rowWDLHidden" style="display:none;">
                             <span>WDL Output (Win/Draw/Loss)</span>
                             <input type="checkbox" id="localShowWDL" ${settings.localShowWDL ? "checked" : ""}>
@@ -5031,7 +5060,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         const { LOCAL_ENGINES, getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
         const { hexToRgb, rgbToHex, hslToRgb } = require("core/colors.js");
-        const { isIosDevice, isPuzzlePage, isSupportedScriptPage, isHumanModeActive, getActiveGame, isFairyVariantContext, isBughouseContext, isWasmThreadsSupported, isWasmSimdSupported } = require("core/config.js");
+        const { isIosDevice, isPuzzlePage, isSupportedScriptPage, isHumanModeActive, getActiveGame, isFogOfWarContext, isFairyVariantContext, isBughouseContext, isWasmThreadsSupported, isWasmSimdSupported } = require("core/config.js");
         const { lsGet, readGmOrLs, getSiteKey, SITE_UI_DEFAULTS, saveSetting } = require("core/storage.js");
         const { Visuals } = require("visuals/visual-manager.js");
         const { getEffectiveLocalModelId } = require("engines/engine-core.js");
@@ -5426,6 +5455,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setVal("localHmTemp",          settings.localHmTemp ?? 0.0);
             const hmTempLbl = g("localHmTempLbl");
             if (hmTempLbl) hmTempLbl.textContent = Number(settings.localHmTemp || 0).toFixed(2);
+            setVal("localFowDifficulty",      settings.localFowDifficulty ?? 100);
+            setVal("localFowDifficultyRange", settings.localFowDifficulty ?? 100);
+            setVal("localFowTimeMs",          settings.localFowTimeMs ?? 0);
+            setVal("localFowWorlds",          settings.localFowWorlds ?? 16);
+            setVal("localFowMaxRounds",       settings.localFowMaxRounds ?? 30);
+            setVal("localFowSfDepth",         settings.localFowSfDepth ?? 4);
 
             const eloRow = g("localEloRow");
             if (eloRow) eloRow.style.display = settings.localLimitStrength ? "flex" : "none";
@@ -5434,16 +5469,21 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         function updateLocalSettingsUI(opts = {}) {
             if (!state.shadow) return;
             const isFairyVar = !isPuzzlePage() && isFairyVariantContext(getActiveGame());
-            const isBugVar = isFairyVar && isBughouseContext(getActiveGame());
+            const isFogVar = isFairyVar && isFogOfWarContext(getActiveGame());
+            const isBugVar = isFairyVar && !isFogVar && isBughouseContext(getActiveGame());
             const allowThreads = isWasmThreadsSupported() && isWasmSimdSupported();
-            const allowedModels = isFairyVar
-                ? LOCAL_ENGINES.filter(e => e.isFairy && (!e.bughouseOnly || isBugVar) && (!e.requiresIsolation || allowThreads))
-                : LOCAL_ENGINES.filter(e => !e.isFairy);
+            const allowedModels = isFogVar
+                ? LOCAL_ENGINES.filter(e => e.fogOnly)
+                : (isFairyVar
+                    ? LOCAL_ENGINES.filter(e => e.isFairy && !e.fogOnly && (!e.bughouseOnly || isBugVar) && (!e.requiresIsolation || allowThreads))
+                    : LOCAL_ENGINES.filter(e => !e.isFairy));
             const selEl = state.shadow.getElementById("localModelSel");
-            const filterKey = isFairyVar ? (isBugVar ? (allowThreads ? "bug_iso" : "bug_st") : (allowThreads ? "fairy_iso" : "fairy_st")) : "standard";
-            const rawEffId = isFairyVar
-                ? (state._loadedModelId || settings.varModelId || (allowThreads ? "fairy_mt" : "fairy_st"))
-                : getEffectiveLocalModelId();
+            const filterKey = isFogVar ? "fog" : (isFairyVar ? (isBugVar ? (allowThreads ? "bug_iso" : "bug_st") : (allowThreads ? "fairy_iso" : "fairy_st")) : "standard");
+            const rawEffId = isFogVar
+                ? "obscuro_fow"
+                : (isFairyVar
+                    ? (state._loadedModelId || settings.varModelId || (allowThreads ? "fairy_mt" : "fairy_st"))
+                    : getEffectiveLocalModelId());
             const uiModelId = allowedModels.some(e => e.id === rawEffId)
                 ? rawEffId
                 : (allowedModels.some(e => e.id === "fairy_mt") ? "fairy_mt" : (allowedModels[0]?.id || rawEffId));
@@ -5583,8 +5623,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 const el = state.shadow.getElementById(id);
                 if (el) el.style.display = visible ? "" : "none";
             };
+            const isFow = Boolean(m.isObscuro || m.format === "obscuro");
             const isMaia = m.format === "onnx" && !m.isHivemind;
             const isHm = Boolean(m.isHivemind);
+            show("rowLocalPerfPreset",   !isFow);
+            show("lblPerfPresetDesc",    !isFow);
+            show("rowSharedFolderSection", !isFow);
             show("rowHash",              m.hasHash);
             show("rowMoveOverhead",      m.hasMoveOverhead);
             show("rowSlowMover",         m.hasSlowMover);
@@ -5599,13 +5643,21 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             show("rowHmSitThresh",       isHm);
             show("rowHmTemp",            isHm);
             show("rowHmNote",            isHm);
+            show("rowFowDifficulty",     isFow);
+            show("rowFowTimeMs",         isFow);
+            show("rowFowWorlds",         isFow);
+            show("rowFowMaxRounds",      isFow);
+            show("rowFowSfDepth",        isFow);
+            show("rowFowNote",           isFow);
             const lblParams = state.shadow.getElementById("lblLocalParamsTitle");
-            if (lblParams) lblParams.textContent = isHm ? "Hivemind 2-Board ONNX Settings" : (isMaia ? t("maiaParams") : t("uciParams"));
+            if (lblParams) lblParams.textContent = isFow ? "Obscuro Fog of War Settings" : (isHm ? "Hivemind 2-Board ONNX Settings" : (isMaia ? t("maiaParams") : t("uciParams")));
 
             const isPzNow = isPuzzlePage();
-            const strengthManagedBy = (!isPzNow && settings.autoSkill)
-                ? "autoskill"
-                : ((isHumanModeActive() && !isMaia) ? "human" : "");
+            const strengthManagedBy = (isFow || isHm)
+                ? ""
+                : ((!isPzNow && settings.autoSkill)
+                    ? "autoskill"
+                    : ((isHumanModeActive() && !isMaia) ? "human" : ""));
             const strengthBanner = state.shadow.getElementById("localStrengthBanner");
             if (strengthBanner) {
                 if (strengthManagedBy === "autoskill") {
@@ -7541,7 +7593,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (!state.localEngine) return;
                 const activeSelId = state._loadedModelId || shadow.getElementById("localModelSel")?.value || settings.localModelId || "sf19_lite";
                 const m = getEngineById(activeSelId);
-                if (m.format === "onnx") return;
+                if (m.format === "onnx" || m.format === "obscuro") return;
                 try { state.localEngine.postMessage(`setoption name ${name} value ${val}`); } catch (_) {}
             };
             const getActiveModalModelId = () => shadow.getElementById("localModelSel")?.value || state._loadedModelId || settings.localModelId || "sf19_lite";
@@ -7637,6 +7689,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state._hmLastMeta = null;
                 state._hmTeamMoveMs = 0;
                 state._hmOppMoveMs = 0;
+                state._fowReqId = null;
+                state._fowSentKey = "";
+                state._lastFogSentKey = "";
+                state._lastFogBestKey = "";
+                state._fowLastMeta = null;
                 state.engineLoadingInProgress = false;
                 state._wasmBlockedByCsp = false;
                 state._cspSwitchAttempted = false;
@@ -7645,10 +7702,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state._cacheSaveWarning = "";
                 state._rtCacheSaveWarning = "";
                 const m = getEngineById(newId);
-                if (m.isFairy) saveSetting("varModelId", newId);
-                else saveSetting("localModelId", newId);
+                if (m.isFairy && !m.fogOnly) saveSetting("varModelId", newId);
+                else if (!m.isFairy) saveSetting("localModelId", newId);
                 loadModelSettings(newId);
-                if (m.format !== "onnx") {
+                if (m.format !== "onnx" && m.format !== "obscuro") {
                     const preset = settings.localPerfPreset || "standard";
                     const autoD = preset === "low" ? Math.min(15, m.maxDepth) : (preset === "high" ? m.maxDepth : Math.min(18, m.maxDepth));
                     saveSetting("depth", autoD);
@@ -7773,6 +7830,52 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     const v = Math.min(1.0, Math.max(0.0, parseFloat(e.target.value) || 0));
                     if (hmTempLbl) hmTempLbl.textContent = v.toFixed(2);
                     ms("localHmTemp", v);
+                };
+            }
+            const fowDiffNum = shadow.getElementById("localFowDifficulty");
+            const fowDiffRange = shadow.getElementById("localFowDifficultyRange");
+            if (fowDiffNum && fowDiffRange) {
+                fowDiffNum.oninput = (e) => {
+                    const v = Math.min(100, Math.max(0, parseInt(e.target.value, 10) || 0));
+                    fowDiffRange.value = v;
+                    ms("localFowDifficulty", v);
+                };
+                fowDiffRange.oninput = (e) => {
+                    const v = Math.min(100, Math.max(0, parseInt(e.target.value, 10) || 0));
+                    fowDiffNum.value = v;
+                    ms("localFowDifficulty", v);
+                };
+            }
+            const fowTimeEl = shadow.getElementById("localFowTimeMs");
+            if (fowTimeEl) {
+                fowTimeEl.onchange = (e) => {
+                    const v = Math.min(15000, Math.max(0, parseInt(e.target.value, 10) || 0));
+                    e.target.value = v;
+                    ms("localFowTimeMs", v);
+                };
+            }
+            const fowWorldsEl = shadow.getElementById("localFowWorlds");
+            if (fowWorldsEl) {
+                fowWorldsEl.onchange = (e) => {
+                    const v = Math.min(64, Math.max(4, parseInt(e.target.value, 10) || 16));
+                    e.target.value = v;
+                    ms("localFowWorlds", v);
+                };
+            }
+            const fowRoundsEl = shadow.getElementById("localFowMaxRounds");
+            if (fowRoundsEl) {
+                fowRoundsEl.onchange = (e) => {
+                    const v = Math.min(100, Math.max(5, parseInt(e.target.value, 10) || 30));
+                    e.target.value = v;
+                    ms("localFowMaxRounds", v);
+                };
+            }
+            const fowSfDepthEl = shadow.getElementById("localFowSfDepth");
+            if (fowSfDepthEl) {
+                fowSfDepthEl.onchange = (e) => {
+                    const v = Math.min(8, Math.max(1, parseInt(e.target.value, 10) || 4));
+                    e.target.value = v;
+                    ms("localFowSfDepth", v);
                 };
             }
 
@@ -13341,10 +13444,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setDisp(state.ui.lblQueueHumanStatus, (mpMode && settings.autoQueue && hQueue) ? "block" : "none");
             } else if (isFairyVar) {
                 const vDisp = getVariantDisplayInfo(getActiveGame());
+                const isFogVarUi = Boolean(vDisp.variant?.isFogOfWar);
                 const isBugVarUi = vDisp.variant?.key === "bughouse";
                 const isHivemindUi = isBugVarUi && (state._loadedModelId === "hivemind_bughouse" || settings.varModelId === "hivemind_bughouse");
                 const bugSmartOn = isBugVarUi && Boolean(settings.varAutoMove);
-                setDisp(state.ui.rowVarDepth, isHivemindUi ? "none" : "flex");
+                setDisp(state.ui.rowVarDepth, (isHivemindUi || isFogVarUi) ? "none" : "flex");
                 if (state.ui.varActiveBadge) {
                     if (state.ui.varActiveBadge.textContent !== vDisp.text) state.ui.varActiveBadge.textContent = vDisp.text;
                     if (state.ui.varActiveBadge.dataset.state !== vDisp.state) state.ui.varActiveBadge.dataset.state = vDisp.state;
@@ -13356,8 +13460,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 setDisp(state.ui.rowVarMoveKeybind, settings.varAutoMove ? "none" : "flex");
                 setDisp(state.ui.rowVarSimulateMouse, settings.varAutoMove ? "flex" : "none");
                 if (state.ui.chkPV) state.ui.chkPV.checked = Boolean(settings.varShowPVArrows);
-                setDisp(state.ui.rowVarHumanMode, isBugVarUi ? "none" : "flex");
-                setDisp(state.ui.rowVarScrambleMode, "flex");
+                setDisp(state.ui.rowVarHumanMode, (isBugVarUi || isFogVarUi) ? "none" : "flex");
+                setDisp(state.ui.rowVarScrambleMode, isFogVarUi ? "none" : "flex");
                 setDisp(state.ui.varBugHint, isBugVarUi ? "block" : "none");
                 if (state.ui.varBugHint && isBugVarUi) {
                     const wantHint = isHivemindUi
@@ -13365,13 +13469,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         : `${t("varBugHint")} · Default (Recommended) — open Local Engines to switch/tune.`;
                     if (state.ui.varBugHint.textContent !== wantHint) state.ui.varBugHint.textContent = wantHint;
                 }
-                syncFoldBtn("varHuman", Boolean(!isBugVarUi && settings.varHumanMode));
+                syncFoldBtn("varHuman", Boolean(!isBugVarUi && !isFogVarUi && settings.varHumanMode));
                 // Always expose Pace Profile, Time Scale, and 4-clock readout on bughouse (even when Auto-Move is OFF).
-                const showVarHumanOpts = isBugVarUi ? true : Boolean(settings.varHumanMode && !isFolded("varHuman"));
+                const showVarHumanOpts = isFogVarUi ? false : (isBugVarUi ? true : Boolean(settings.varHumanMode && !isFolded("varHuman")));
                 setDisp(state.ui.rowVarHumanOpts, showVarHumanOpts ? "flex" : "none");
-                syncFoldBtn("varScramble", Boolean(settings.varScrambleMode));
-                setDisp(state.ui.rowVarScrambleOpts, (settings.varScrambleMode && !isFolded("varScramble")) ? "flex" : "none");
-                setDisp(state.ui.rowVarDelayWindow, (isBugVarUi || settings.varHumanMode) ? "none" : "flex");
+                syncFoldBtn("varScramble", Boolean(!isFogVarUi && settings.varScrambleMode));
+                setDisp(state.ui.rowVarScrambleOpts, (!isFogVarUi && settings.varScrambleMode && !isFolded("varScramble")) ? "flex" : "none");
+                setDisp(state.ui.rowVarDelayWindow, (isBugVarUi || (!isFogVarUi && settings.varHumanMode)) ? "none" : "flex");
                 if (state.ui.varClockDisplay && showVarHumanOpts) {
                     const rawV = readRawClocks(getActiveGame());
                     const incSecV = rawV ? Math.round((rawV.metaIncMs !== null ? rawV.metaIncMs : (state._detectedIncMs || 0)) / 1000) : 0;

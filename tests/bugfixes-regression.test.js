@@ -3266,8 +3266,7 @@ test("Fairy variant pages restrict models to Fairy-Stockfish (ST only when non-i
     "/variants/",
     "/variants/game/123456",
     "/variants/chess960",
-    "/variants/4-player-chess",
-    "/es/variants/fog-of-war"
+    "/variants/4-player-chess"
   ]) {
     const sb = createTestSandbox({ hostname: "www.chess.com", pathname: vPath });
     const cfg = sb.reg.require("core/config.js");
@@ -3287,6 +3286,54 @@ test("Fairy variant pages restrict models to Fairy-Stockfish (ST only when non-i
     sb.reg.require("ui/theme.js").updateLocalSettingsUI();
     assert.equal(sel.value, "fairy_st", `${vPath} updateLocalSettingsUI must select fairy_st`);
     assert.ok(sel.innerHTML.includes('value="fairy_st"') && !sel.innerHTML.includes('value="sf19_lite"'));
+  }
+
+  // 5b) Fog of War routes (/variants/fog-of-war, /es/variants/fog-of-war) MUST isolate exclusively to obscuro_fow
+  //     and show ONLY Obscuro FoW settings.
+  for (const fogPath of ["/variants/fog-of-war", "/es/variants/fog-of-war"]) {
+    const sb = createTestSandbox({ hostname: "www.chess.com", pathname: fogPath });
+    const cfg = sb.reg.require("core/config.js");
+    assert.equal(cfg.isCcVariantsPage(), true, `${fogPath} must match isCcVariantsPage()`);
+    assert.equal(cfg.isFairyVariantContext(), true, `${fogPath} must match isFairyVariantContext()`);
+    assert.equal(cfg.isFogOfWarContext(), true, `${fogPath} must match isFogOfWarContext()`);
+    assert.equal(cfg.detectActiveVariant().supported, true, `${fogPath} must be supported via obscuro_fow`);
+    assert.equal(cfg.getVariantDisplayInfo().state, "ok");
+    const html = renderHtml(sb);
+    const opts = extractModelOpts(html);
+    assert.ok(html.includes('data-mode="variant"'), `${fogPath} must render data-mode="variant"`);
+    assert.deepEqual(opts, ["obscuro_fow"], `${fogPath} must restrict models exclusively to obscuro_fow`);
+
+    const { state, settings } = sb.reg.require("core/state.js");
+    settings.localModelId = "sf19_lite";
+    settings.varModelId = "fairy_st";
+    const sel = sb.makeEl("SELECT");
+    sel.dataset = {};
+    const ids = [
+      "localModelSel", "rowLocalPerfPreset", "lblPerfPresetDesc", "rowSharedFolderSection",
+      "rowHash", "rowMoveOverhead", "rowSlowMover", "rowContempt", "rowSkillLevel", "rowLimitStrength", "rowMinThink",
+      "rowMaiaElo", "rowMaiaTemp", "rowMaiaTopP", "rowHmTacticalGuard", "rowHmSitThresh", "rowHmTemp", "rowHmNote",
+      "rowFowDifficulty", "rowFowTimeMs", "rowFowWorlds", "rowFowMaxRounds", "rowFowSfDepth", "rowFowNote",
+      "lblLocalParamsTitle", "localStrengthBanner"
+    ];
+    const els = {};
+    for (const id of ids) els[id] = id === "localModelSel" ? sel : sb.makeEl("DIV");
+    state.shadow = { getElementById: (id) => els[id] || null };
+    sb.reg.require("ui/theme.js").updateLocalSettingsUI();
+    assert.equal(sel.value, "obscuro_fow", `${fogPath} updateLocalSettingsUI must select obscuro_fow`);
+    assert.ok(sel.innerHTML.includes('value="obscuro_fow"') && !sel.innerHTML.includes('value="fairy_st"') && !sel.innerHTML.includes('value="sf19_lite"'));
+    assert.equal(els.rowFowDifficulty.style.display, "");
+    assert.equal(els.rowFowTimeMs.style.display, "");
+    assert.equal(els.rowFowWorlds.style.display, "");
+    assert.equal(els.rowFowMaxRounds.style.display, "");
+    assert.equal(els.rowFowSfDepth.style.display, "");
+    assert.equal(els.rowFowNote.style.display, "");
+    assert.equal(els.rowHash.style.display, "none");
+    assert.equal(els.rowSkillLevel.style.display, "none");
+    assert.equal(els.rowMaiaElo.style.display, "none");
+    assert.equal(els.rowHmNote.style.display, "none");
+    assert.equal(els.rowLocalPerfPreset.style.display, "none");
+    assert.equal(els.rowSharedFolderSection.style.display, "none");
+    assert.equal(els.lblLocalParamsTitle.textContent, "Obscuro Fog of War Settings");
   }
 
   // 6) Variant settings are completely isolated from standard game settings, and engineStatus==="error" never clears lastSanitizedBoardFEN
@@ -3394,7 +3441,7 @@ test("Fairy variant pages restrict models to Fairy-Stockfish (ST only when non-i
     assert.equal(dispLobby.state, "idle");
 
     // Unsupported variants return supported:false and MUST NOT run analyze() or analyzeLocal()
-    for (const uPath of ["/variants/4-player-chess", "/es/variants/fog-of-war", "/variants/duck-chess/game/99", "/variants/spell-chess", "/variants/crazyhouse-960", "/variants/team-crazyhouse", "/variants/atomic-960"]) {
+    for (const uPath of ["/variants/4-player-chess", "/variants/duck-chess/game/99", "/variants/spell-chess", "/variants/crazyhouse-960", "/variants/team-crazyhouse", "/variants/atomic-960"]) {
       const sbU = createTestSandbox({ hostname: "www.chess.com", pathname: uPath });
       const cfgU = sbU.reg.require("core/config.js");
       const vU = cfgU.detectActiveVariant();

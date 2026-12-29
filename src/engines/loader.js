@@ -1,12 +1,13 @@
 const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("./registry.js");
 const { state, settings } = require("../core/state.js");
-const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth, getActiveGame, isFairyVariantContext, isBughouseContext, isWasmSupported, isWasmSimdSupported, isWasmThreadsSupported } = require("../core/config.js");
+const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth, getActiveGame, isFogOfWarContext, isFairyVariantContext, isBughouseContext, isWasmSupported, isWasmSimdSupported, isWasmThreadsSupported } = require("../core/config.js");
 const { saveSetting, loadModelSettings } = require("../core/storage.js");
 const { setEngineStatus, revokeEngineBlobUrls, buildWasmPatchedEngine, buildFairyEngine, buildAsmJsEngine, finalizeEngine, getEffectiveLocalModelId, onEngineWorkerError } = require("./engine-core.js");
 const { openCache, readCache, writeCache, deleteCache, deletePartialChunks, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, cancelActiveLocalDownloads, registerLocalDlHandle, xhrText, xhrBinary, getBundledSfJs, updateProgressUI, inspectModelStorage } = require("./cache-download.js");
 const { buildMaia3RuntimeBundle, spawnMaia3Worker } = require("./maia3.js");
 const { spawnHivemindWorker } = require("./hivemind.js");
+const { OBSCURO_RUNTIME_KEY, buildObscuroRuntimeBundle, spawnObscuroWorker } = require("./obscuro-fow.js");
 const { destroyGraderEngine, isLichessLobby, precacheGraderAssets } = require("./grader.js");
 const { isMaiaLocalActive } = require("../visuals/grade-promo-visuals.js");
 const analyzeLocal = (...args) => require("../analysis/local-analyze.js").analyzeLocal(...args);
@@ -21,10 +22,11 @@ const { t } = require("../i18n/index.js");
 // --- LOCAL ENGINE LOADER ---
 function resolveContextModelId(rawId = null) {
     if (isFairyVariantContext(getActiveGame())) {
+        if (isFogOfWarContext(getActiveGame())) return "obscuro_fow";
         const isBugCtx = isBughouseContext(getActiveGame());
         const prefVarId = rawId || settings.varModelId || "fairy_st";
         const vm = getEngineById(prefVarId);
-        if (!vm.isFairy || (vm.bughouseOnly && !isBugCtx) || (vm.requiresIsolation && !(isWasmThreadsSupported() && isWasmSimdSupported()))) {
+        if (!vm.isFairy || vm.fogOnly || (vm.bughouseOnly && !isBugCtx) || (vm.requiresIsolation && !(isWasmThreadsSupported() && isWasmSimdSupported()))) {
             return (isWasmThreadsSupported() && isWasmSimdSupported()) ? "fairy_mt" : "fairy_st";
         }
         return vm.id;
@@ -111,11 +113,11 @@ function loadLocalEngine(forceLoad = false) {
         failLoad("This site's Content Security Policy blocks WebAssembly in Workers.");
         return;
     }
-    if (state._wasmBlockedByCsp && m.isFairy && !m.asmFallbackUrl) {
+    if (state._wasmBlockedByCsp && m.isFairy && !m.asmFallbackUrl && m.format !== "obscuro") {
         failLoad("This site's Content Security Policy blocks WebAssembly in Workers. Standard Stockfish asm.js cannot play Fairy variants.");
         return;
     }
-    if (m.isFairy) {
+    if (m.isFairy && m.format !== "obscuro") {
         if (m.requiresIsolation && !isWasmThreadsSupported()) {
             modelId = "fairy_st";
             m = getEngineById(modelId);
@@ -268,6 +270,52 @@ function loadLocalEngine(forceLoad = false) {
 
     openCache((dbErr, db) => {
         if (isStale()) return;
+        if (m.format === "obscuro") {
+            const targetModel = m;
+            buildObscuroRuntimeBundle(db, isStale, {
+                progCb: (pct, phase, detail) => {
+                    if (!isStale()) updateProgressUI(Math.min(82, pct), phase, detail);
+                }
+            }).then((bundle) => {
+                if (isStale()) return;
+                if (resolveContextModelId() !== targetModel.id) {
+                    state.engineLoadingInProgress = false;
+                    setEngineStatus("not_installed", "");
+                    return;
+                }
+                updateProgressUI(88, "Loading Obscuro Fog Engine", "Spawning Web Worker...");
+                sfDbg("LOCAL_WORKER_SPAWN", { modelId: targetModel.id, format: "obscuro" });
+                const w = spawnObscuroWorker(bundle, targetModel, db);
+                state.localEngine = w;
+                state._loadedModelId = targetModel.id;
+                state._fowReqId = null;
+                state._fowSentKey = "";
+                w.onerror = onEngineWorkerError;
+                w.onmessage = handleLocalMessage;
+                loadModelSettings(targetModel.id);
+                if (RT.engineInitTimer) clearTimeout(RT.engineInitTimer);
+                RT.engineInitTimer = setTimeout(() => {
+                    RT.engineInitTimer = null;
+                    if (isStale() || state.engineStatus !== "loading") return;
+                    if (state.localEngine === w) {
+                        try { w.terminate(); } catch (_) {}
+                        state.localEngine = null;
+                    }
+                    state._loadedModelId = "";
+                    state.engineLoadingInProgress = false;
+                    revokeEngineBlobUrls();
+                    setEngineStatus("error", "Obscuro Fog Engine init timed out (60s). Click Re-download.");
+                    updateUI();
+                    updateLocalSettingsUI();
+                }, 60000);
+                w.postMessage({ type: "fow_init" });
+                updateUI();
+                updateLocalSettingsUI();
+            }).catch((e) => {
+                if (!isStale()) failLoad("Obscuro FoW load failed: " + (e?.message || e));
+            });
+            return;
+        }
         if (m.format === "onnx") {
             const targetModel = m;
             if (isMobileDevice() && !state._replayGradingActive && (targetModel.id === "maia3_79m" || targetModel.id === "maia3_23m")) {
@@ -593,6 +641,11 @@ function resetLocalLoaderRuntime() {
     state._maiaInitStage = "";
     state._hmReqId = null;
     state._hmTimeoutCount = 0;
+    state._fowReqId = null;
+    state._fowSentKey = "";
+    state._lastFogSentKey = "";
+    state._lastFogBestKey = "";
+    state._pendingFogObs = null;
 }
 
 function cancelLocalDownload() {
@@ -627,6 +680,7 @@ function reinstallEngine() {
                                     deleteCache(db, m.cacheKey + "_onnx", () => {
                                         const finishReinstall = () => deleteCache(db, m.cacheKey, () => loadLocalEngine(force));
                                         if (m.format === "onnx") deleteCache(db, "ort_wasm_1220_bin", () => deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishReinstall));
+                                        else if (m.format === "obscuro") deleteCache(db, OBSCURO_RUNTIME_KEY, finishReinstall);
                                         else finishReinstall();
                                     })
                                 )
@@ -661,6 +715,8 @@ function uninstallEngine() {
                             deleteCache(db, m.cacheKey, () => {
                             if (m.format === "onnx") {
                                     deleteCache(db, "ort_wasm_1220_bin", () => deleteCache(db, "ort_mjs_1220", () => deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishUninstall)));
+                                } else if (m.format === "obscuro") {
+                                    deleteCache(db, OBSCURO_RUNTIME_KEY, finishUninstall);
                                 } else finishUninstall();
                             })
                         )

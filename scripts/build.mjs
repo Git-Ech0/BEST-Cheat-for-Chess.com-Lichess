@@ -62,6 +62,7 @@ export const CHUNKS = [
       "chess/chess-mini.js",
       "chess/chessground-adapter.js",
       "chess/cc-variants-adapter.js",
+      "chess/cc-fog-observer.js",
       "analysis/clocks.js"
     ]
   },
@@ -106,6 +107,7 @@ export const CHUNKS = [
       "engines/cache-download.js",
       "engines/maia3.js",
       "engines/hivemind.js",
+      "engines/obscuro-fow.js",
       "engines/grader.js",
       "engines/loader.js"
     ]

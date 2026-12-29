@@ -955,6 +955,7 @@ if (d.type === "predict") {
 
 Object.assign(exports, {
     buildMaia3RuntimeBundle,
+    _makeOrtTranspiler,
     ensureOrtCjsBundle,
     spawnMaia3Worker
 });

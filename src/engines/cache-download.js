@@ -8,6 +8,7 @@ const updateUI = (...args) => require("../ui/update-ui.js").updateUI(...args);
 // --- CACHE HELPERS ---
 const CACHE_META_PREFIX = "meta_v1_";
 const MAIA3_RUNTIME_KEY = "maia3_js_bundle_v020_ort1220_r5";
+const OBSCURO_RUNTIME_KEY = "obscuro_fow_bundle_v1";
 let _cachedDb = null;
 let _openInFlight = false;
 let _openWaiters = [];
@@ -1975,6 +1976,21 @@ function inspectModelStorage(model, cb, opts = {}) {
                 } else {
                     verifyWithOrtFlag(rtMeta.hasOrtWasmSep, baseRtOk);
                 }
+            });
+        } else if (model.format === "obscuro") {
+            inspectEntryMeta(db, OBSCURO_RUNTIME_KEY, (rtMeta) => {
+                inspectEntryMeta(db, "sf19_lite_wasm", (sfMeta) => {
+                    const hasRt = Boolean(rtMeta.exists && rtMeta.bytes > 100);
+                    const hasSf = Boolean(sfMeta.exists && (sfMeta.bytes || 0) > 10000);
+                    const rtMB = rtMeta.bytes > 0 ? (rtMeta.bytes / 1048576).toFixed(2) : 0;
+                    const sfMB = sfMeta.bytes > 0 ? (sfMeta.bytes / 1048576).toFixed(2) : 0;
+                    finish({
+                        isCached: hasRt,
+                        jsStatus: hasRt ? `💾 Saved Obscuro Bundle (${rtMB} MB)` : "○ Not Downloaded",
+                        wasmStatus: hasSf ? `💾 Stockfish Ready (${sfMB} MB)` : "○ Auto-fetch on launch",
+                        totalMB: hasRt ? rtMB : 0
+                    });
+                });
             });
         } else if (model.format === "asmjs") {
             inspectEntryMeta(db, model.cacheKey, (jsMeta) => {

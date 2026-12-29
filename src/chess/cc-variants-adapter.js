@@ -199,6 +199,9 @@ function detectCcVarDomVariant(boardEl = null) {
         if (!parsed.isStandard) return parsed;
     }
     if (b) {
+        if (b.querySelector?.(".TheBoard-fogPreview") || b.querySelector?.(".TheBoard-squares[data-fog-animation]") || b.querySelector?.(".TheBoard-squares .square[data-fogged]")) {
+            return normalizeVariantKey("fog-of-war");
+        }
         if (b.querySelector?.(".TheBoard-bankSquares, .TheBoard-pieces .piece[data-bank]")) {
             return normalizeVariantKey("crazyhouse");
         }
@@ -207,6 +210,13 @@ function detectCcVarDomVariant(boardEl = null) {
         }
     }
     if (typeof document !== "undefined") {
+        if (document.querySelector?.('img[src*="/variants/fog.svg"]')) {
+            return normalizeVariantKey("fog-of-war");
+        }
+        const fogTitleEl = document.querySelector?.(".board-panel-header-title");
+        if (fogTitleEl && /\bfog\s+of\s+war\b/i.test(String(fogTitleEl.textContent || ""))) {
+            return normalizeVariantKey("fog-of-war");
+        }
         const titleEls = document.querySelectorAll?.('[data-variant], .variant-name, .game-header-title, .game-overview-variant, h1') || [];
         const candidates = [];
         for (const el of titleEls) {
@@ -231,6 +241,7 @@ function detectCcVarDomVariant(boardEl = null) {
             if (/\bseirawan\b|\bs-chess\b/.test(low)) return normalizeVariantKey("seirawan");
             if (/\bextinction\b/.test(low)) return normalizeVariantKey("extinction");
             if (/\blosers\b/.test(low)) return normalizeVariantKey("losers");
+            if (/\bfog\s+of\s+war\b/.test(low)) return normalizeVariantKey("fog-of-war");
             if (/\bchess\s*960\b|\bfischer\s*random\b/.test(low)) return normalizeVariantKey("chess960");
         }
     }
@@ -425,7 +436,7 @@ function isCcVarGameOver(boardEl = null) {
 function readCcVarBoardState(variantOverride = null) {
     const boardEl = getCcVarBoardEl();
     if (!boardEl) return null;
-    if (boardEl.querySelector?.(".TheBoard-fogPreview")) return null;
+    if (boardEl.querySelector?.(".TheBoard-fogPreview") || boardEl.querySelector?.(".TheBoard-squares[data-fog-animation]") || boardEl.querySelector?.(".TheBoard-squares .square[data-fogged]")) return null;
     const variant = variantOverride || detectCcVarDomVariant(boardEl);
     const flipped = isCcVarBoardFlipped(boardEl);
     const pieceEls = Array.from(boardEl.querySelectorAll?.(".TheBoard-pieces .piece[data-piece][data-color]") || []);
@@ -567,6 +578,23 @@ function readCcVarBoardState(variantOverride = null) {
 function getCcVarGameProxy() {
     const boardEl = getCcVarBoardEl();
     if (!boardEl) return null;
+    const { isCcFogBoard, readCcFogObservation } = require("./cc-fog-observer.js");
+    if (isCcFogBoard(boardEl)) {
+        const fObs = readCcFogObservation(boardEl);
+        return {
+            _isCcVarProxy: true,
+            _isCcFogProxy: true,
+            getVariant: () => "fog-of-war",
+            getFEN: () => fObs?.partialFen || null,
+            getTurn: () => fObs ? fObs.activeTurn : null,
+            getPlayingAs: () => fObs?.playingAs ?? (isCcVarBoardFlipped(boardEl) ? 2 : 1),
+            isPlaying: () => Boolean(fObs && !fObs.gameOver && fObs.clockState !== "inactive" && fObs.activeTurn !== null),
+            isViewingLive: () => true,
+            isGameOver: () => Boolean(fObs ? fObs.gameOver : isCcVarGameOver(boardEl)),
+            getBoardEl: () => boardEl,
+            getFogObservation: () => fObs
+        };
+    }
     const snap = readCcVarBoardState();
     return {
         _isCcVarProxy: true,

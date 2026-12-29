@@ -642,10 +642,11 @@ function updateUI() {
         setDisp(state.ui.lblQueueHumanStatus, (mpMode && settings.autoQueue && hQueue) ? "block" : "none");
     } else if (isFairyVar) {
         const vDisp = getVariantDisplayInfo(getActiveGame());
+        const isFogVarUi = Boolean(vDisp.variant?.isFogOfWar);
         const isBugVarUi = vDisp.variant?.key === "bughouse";
         const isHivemindUi = isBugVarUi && (state._loadedModelId === "hivemind_bughouse" || settings.varModelId === "hivemind_bughouse");
         const bugSmartOn = isBugVarUi && Boolean(settings.varAutoMove);
-        setDisp(state.ui.rowVarDepth, isHivemindUi ? "none" : "flex");
+        setDisp(state.ui.rowVarDepth, (isHivemindUi || isFogVarUi) ? "none" : "flex");
         if (state.ui.varActiveBadge) {
             if (state.ui.varActiveBadge.textContent !== vDisp.text) state.ui.varActiveBadge.textContent = vDisp.text;
             if (state.ui.varActiveBadge.dataset.state !== vDisp.state) state.ui.varActiveBadge.dataset.state = vDisp.state;
@@ -657,8 +658,8 @@ function updateUI() {
         setDisp(state.ui.rowVarMoveKeybind, settings.varAutoMove ? "none" : "flex");
         setDisp(state.ui.rowVarSimulateMouse, settings.varAutoMove ? "flex" : "none");
         if (state.ui.chkPV) state.ui.chkPV.checked = Boolean(settings.varShowPVArrows);
-        setDisp(state.ui.rowVarHumanMode, isBugVarUi ? "none" : "flex");
-        setDisp(state.ui.rowVarScrambleMode, "flex");
+        setDisp(state.ui.rowVarHumanMode, (isBugVarUi || isFogVarUi) ? "none" : "flex");
+        setDisp(state.ui.rowVarScrambleMode, isFogVarUi ? "none" : "flex");
         setDisp(state.ui.varBugHint, isBugVarUi ? "block" : "none");
         if (state.ui.varBugHint && isBugVarUi) {
             const wantHint = isHivemindUi
@@ -666,13 +667,13 @@ function updateUI() {
                 : `${t("varBugHint")} · Default (Recommended) — open Local Engines to switch/tune.`;
             if (state.ui.varBugHint.textContent !== wantHint) state.ui.varBugHint.textContent = wantHint;
         }
-        syncFoldBtn("varHuman", Boolean(!isBugVarUi && settings.varHumanMode));
+        syncFoldBtn("varHuman", Boolean(!isBugVarUi && !isFogVarUi && settings.varHumanMode));
         // Always expose Pace Profile, Time Scale, and 4-clock readout on bughouse (even when Auto-Move is OFF).
-        const showVarHumanOpts = isBugVarUi ? true : Boolean(settings.varHumanMode && !isFolded("varHuman"));
+        const showVarHumanOpts = isFogVarUi ? false : (isBugVarUi ? true : Boolean(settings.varHumanMode && !isFolded("varHuman")));
         setDisp(state.ui.rowVarHumanOpts, showVarHumanOpts ? "flex" : "none");
-        syncFoldBtn("varScramble", Boolean(settings.varScrambleMode));
-        setDisp(state.ui.rowVarScrambleOpts, (settings.varScrambleMode && !isFolded("varScramble")) ? "flex" : "none");
-        setDisp(state.ui.rowVarDelayWindow, (isBugVarUi || settings.varHumanMode) ? "none" : "flex");
+        syncFoldBtn("varScramble", Boolean(!isFogVarUi && settings.varScrambleMode));
+        setDisp(state.ui.rowVarScrambleOpts, (!isFogVarUi && settings.varScrambleMode && !isFolded("varScramble")) ? "flex" : "none");
+        setDisp(state.ui.rowVarDelayWindow, (isBugVarUi || (!isFogVarUi && settings.varHumanMode)) ? "none" : "flex");
         if (state.ui.varClockDisplay && showVarHumanOpts) {
             const rawV = readRawClocks(getActiveGame());
             const incSecV = rawV ? Math.round((rawV.metaIncMs !== null ? rawV.metaIncMs : (state._detectedIncMs || 0)) / 1000) : 0;

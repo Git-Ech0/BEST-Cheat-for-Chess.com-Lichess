@@ -1,6 +1,6 @@
 const { LOCAL_ENGINES } = require("../../engines/registry");
 const { state, settings } = require("../../core/state");
-const { getScriptVersion, isMobileDevice, isPuzzlePage, isMultiplayerPuzzlePage, isLichessTrainingPage, isFairyVariantContext, isBughouseContext, getVariantDisplayInfo, isWasmThreadsSupported, isWasmSimdSupported } = require("../../core/config");
+const { getScriptVersion, isMobileDevice, isPuzzlePage, isMultiplayerPuzzlePage, isLichessTrainingPage, isFogOfWarContext, isFairyVariantContext, isBughouseContext, getVariantDisplayInfo, isWasmThreadsSupported, isWasmSimdSupported } = require("../../core/config");
 const { resolveAutoSkillTcSelection } = require("../../analysis/human-gradient");
 const { STREAMER_COUNTRIES } = require("../../features/cosmetics-streamer");
 const { MUSIC_ICONS } = require("../../features/music-player");
@@ -45,11 +45,14 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
     const tcPresetOptsInit = tcSelInit.presets.map((p) => `<option value="${escapeHtml(p.id)}"${tcSelInit.presetId === p.id ? " selected" : ""}>${escapeHtml(p.label)}</option>`).join("");
     const initVarDisp = isFairyInit ? getVariantDisplayInfo() : { text: "Standard", state: "ok" };
     const allowThreadsInit = isWasmThreadsSupported() && isWasmSimdSupported();
-    const isBugInit = isFairyInit && isBughouseContext();
-    const initModels = isFairyInit
-        ? LOCAL_ENGINES.filter(e => e.isFairy && (!e.bughouseOnly || isBugInit) && (!e.requiresIsolation || allowThreadsInit))
-        : LOCAL_ENGINES.filter(e => !e.isFairy);
-    const initPrefModel = isFairyInit ? (settings.varModelId || (allowThreadsInit ? "fairy_mt" : "fairy_st")) : (settings.localModelId || "sf19_lite");
+    const isFogInit = isFairyInit && isFogOfWarContext();
+    const isBugInit = isFairyInit && !isFogInit && isBughouseContext();
+    const initModels = isFogInit
+        ? LOCAL_ENGINES.filter(e => e.fogOnly)
+        : (isFairyInit
+            ? LOCAL_ENGINES.filter(e => e.isFairy && !e.fogOnly && (!e.bughouseOnly || isBugInit) && (!e.requiresIsolation || allowThreadsInit))
+            : LOCAL_ENGINES.filter(e => !e.isFairy));
+    const initPrefModel = isFogInit ? "obscuro_fow" : (isFairyInit ? (settings.varModelId || (allowThreadsInit ? "fairy_mt" : "fairy_st")) : (settings.localModelId || "sf19_lite"));
     const initSelModel = initModels.some(e => e.id === initPrefModel)
         ? initPrefModel
         : (initModels[0]?.id || initPrefModel);
@@ -1936,7 +1939,7 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 <select id="localModelSel" style="width:100%; height:34px; font-size:12px; font-weight:600; padding:4px 8px; border-radius:6px;">
                     ${initModels.map(e => `<option value="${e.id}"${initSelModel===e.id?" selected":""}>${e.label}</option>`).join("")}
                 </select>
-                <div class="row" data-i18n-title="perfPreset" style="margin-top:6px;">
+                <div class="row" id="rowLocalPerfPreset" data-i18n-title="perfPreset" style="margin-top:6px;">
                     <label data-i18n="perfPreset">Performance Preset</label>
                     <select id="selLocalPerfPreset" style="width:185px; font-size:12px; font-weight:600;">
                         <option value="low" data-i18n="perfLow" ${(settings.localPerfPreset||"standard")==="low"?"selected":""}>Low (Max Depth 15)</option>
@@ -1980,7 +1983,7 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     <button id="btnLocalReinstall" class="btn-action-secondary" data-i18n="redownload" style="flex:1 1 92px; height:32px;">Re-download</button>
                     <button id="btnLocalUninstall" class="btn-action-secondary" data-i18n="clearCache" style="flex:1 1 92px; height:32px; color:#f85149 !important; border-color:rgba(248,81,73,0.3) !important;">Clear Cache</button>
                 </div>
-                <div style="border-top:1px solid var(--bot-b); margin-top:4px; padding-top:8px; display:flex; flex-direction:column; gap:6px;">
+                <div id="rowSharedFolderSection" style="border-top:1px solid var(--bot-b); margin-top:4px; padding-top:8px; display:flex; flex-direction:column; gap:6px;">
                     <div class="sect-title" data-i18n="sharedFolderTitle">Shared Folder (Firefox Containers)</div>
                     <div class="row" data-i18n-title="localServerUrl">
                         <label style="font-size:11.5px;" data-i18n="localServerLbl">Local Folder URL</label>
@@ -2083,6 +2086,32 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 </div>
                 <div id="rowHmNote" style="display:none; font-size:10.5px; color:#d29922; line-height:1.3; padding:4px 6px; border-radius:6px; background:rgba(210,153,34,0.1); border:1px solid rgba(210,153,34,0.28);">
                     Raw 1-node ONNX policy (no tree search) — weaker tactically than Fairy-Stockfish. Best used for clock/wait advice or with Tactical Guard enabled.
+                </div>
+                <div id="rowFowDifficulty" style="display:none; flex-direction:column; gap:4px;" title="Obscuro strength/difficulty (0–100). Active when Time Budget is 0 ms.">
+                    <div class="row">
+                        <label>Difficulty (0–100)</label>
+                        <input type="number" id="localFowDifficulty" min="0" max="100" value="${settings.localFowDifficulty ?? 100}">
+                    </div>
+                    <input type="range" id="localFowDifficultyRange" min="0" max="100" step="1" value="${settings.localFowDifficulty ?? 100}">
+                </div>
+                <div class="row" id="rowFowTimeMs" style="display:none;" title="Optional per-move time cap in ms (0 = full Obscuro power mode using Difficulty &amp; SF Depth).">
+                    <label>Time Budget (ms, 0=Power)</label>
+                    <input type="number" id="localFowTimeMs" min="0" max="15000" step="100" value="${settings.localFowTimeMs ?? 0}">
+                </div>
+                <div class="row" id="rowFowWorlds" style="display:none;" title="Belief-state particle/world count (4–64). Higher is stronger but slower on single-threaded WASM.">
+                    <label>Belief Worlds (4–64)</label>
+                    <input type="number" id="localFowWorlds" min="4" max="64" value="${settings.localFowWorlds ?? 16}">
+                </div>
+                <div class="row" id="rowFowMaxRounds" style="display:none;" title="Max Obscuro equilibrium refinement rounds (5–100).">
+                    <label>Max Rounds (5–100)</label>
+                    <input type="number" id="localFowMaxRounds" min="5" max="100" value="${settings.localFowMaxRounds ?? 30}">
+                </div>
+                <div class="row" id="rowFowSfDepth" style="display:none;" title="Stockfish MultiPV leaf evaluation depth (1–8). Used when Time Budget is 0 ms.">
+                    <label>Stockfish Leaf Depth (1–8)</label>
+                    <input type="number" id="localFowSfDepth" min="1" max="8" value="${settings.localFowSfDepth ?? 4}">
+                </div>
+                <div id="rowFowNote" style="display:none; font-size:10.5px; color:#58a6ff; line-height:1.3; padding:4px 6px; border-radius:6px; background:rgba(88,166,255,0.1); border:1px solid rgba(88,166,255,0.28);">
+                    Fetches opowell/obscuro-chess + obscuro-ai directly in browser IndexedDB (zero local install) and uses cached single-threaded Stockfish as a sibling worker.
                 </div>
                 <label class="switch-row" id="rowWDLHidden" style="display:none;">
                     <span>WDL Output (Win/Draw/Loss)</span>

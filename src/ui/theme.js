@@ -1,7 +1,7 @@
 const { LOCAL_ENGINES, getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
 const { hexToRgb, rgbToHex, hslToRgb } = require("../core/colors.js");
-const { isIosDevice, isPuzzlePage, isSupportedScriptPage, isHumanModeActive, getActiveGame, isFairyVariantContext, isBughouseContext, isWasmThreadsSupported, isWasmSimdSupported } = require("../core/config.js");
+const { isIosDevice, isPuzzlePage, isSupportedScriptPage, isHumanModeActive, getActiveGame, isFogOfWarContext, isFairyVariantContext, isBughouseContext, isWasmThreadsSupported, isWasmSimdSupported } = require("../core/config.js");
 const { lsGet, readGmOrLs, getSiteKey, SITE_UI_DEFAULTS, saveSetting } = require("../core/storage.js");
 const { Visuals } = require("../visuals/visual-manager.js");
 const { getEffectiveLocalModelId } = require("../engines/engine-core.js");
@@ -396,6 +396,12 @@ function syncLocalSettingsInputs() {
     setVal("localHmTemp",          settings.localHmTemp ?? 0.0);
     const hmTempLbl = g("localHmTempLbl");
     if (hmTempLbl) hmTempLbl.textContent = Number(settings.localHmTemp || 0).toFixed(2);
+    setVal("localFowDifficulty",      settings.localFowDifficulty ?? 100);
+    setVal("localFowDifficultyRange", settings.localFowDifficulty ?? 100);
+    setVal("localFowTimeMs",          settings.localFowTimeMs ?? 0);
+    setVal("localFowWorlds",          settings.localFowWorlds ?? 16);
+    setVal("localFowMaxRounds",       settings.localFowMaxRounds ?? 30);
+    setVal("localFowSfDepth",         settings.localFowSfDepth ?? 4);
 
     const eloRow = g("localEloRow");
     if (eloRow) eloRow.style.display = settings.localLimitStrength ? "flex" : "none";
@@ -404,16 +410,21 @@ function syncLocalSettingsInputs() {
 function updateLocalSettingsUI(opts = {}) {
     if (!state.shadow) return;
     const isFairyVar = !isPuzzlePage() && isFairyVariantContext(getActiveGame());
-    const isBugVar = isFairyVar && isBughouseContext(getActiveGame());
+    const isFogVar = isFairyVar && isFogOfWarContext(getActiveGame());
+    const isBugVar = isFairyVar && !isFogVar && isBughouseContext(getActiveGame());
     const allowThreads = isWasmThreadsSupported() && isWasmSimdSupported();
-    const allowedModels = isFairyVar
-        ? LOCAL_ENGINES.filter(e => e.isFairy && (!e.bughouseOnly || isBugVar) && (!e.requiresIsolation || allowThreads))
-        : LOCAL_ENGINES.filter(e => !e.isFairy);
+    const allowedModels = isFogVar
+        ? LOCAL_ENGINES.filter(e => e.fogOnly)
+        : (isFairyVar
+            ? LOCAL_ENGINES.filter(e => e.isFairy && !e.fogOnly && (!e.bughouseOnly || isBugVar) && (!e.requiresIsolation || allowThreads))
+            : LOCAL_ENGINES.filter(e => !e.isFairy));
     const selEl = state.shadow.getElementById("localModelSel");
-    const filterKey = isFairyVar ? (isBugVar ? (allowThreads ? "bug_iso" : "bug_st") : (allowThreads ? "fairy_iso" : "fairy_st")) : "standard";
-    const rawEffId = isFairyVar
-        ? (state._loadedModelId || settings.varModelId || (allowThreads ? "fairy_mt" : "fairy_st"))
-        : getEffectiveLocalModelId();
+    const filterKey = isFogVar ? "fog" : (isFairyVar ? (isBugVar ? (allowThreads ? "bug_iso" : "bug_st") : (allowThreads ? "fairy_iso" : "fairy_st")) : "standard");
+    const rawEffId = isFogVar
+        ? "obscuro_fow"
+        : (isFairyVar
+            ? (state._loadedModelId || settings.varModelId || (allowThreads ? "fairy_mt" : "fairy_st"))
+            : getEffectiveLocalModelId());
     const uiModelId = allowedModels.some(e => e.id === rawEffId)
         ? rawEffId
         : (allowedModels.some(e => e.id === "fairy_mt") ? "fairy_mt" : (allowedModels[0]?.id || rawEffId));
@@ -553,8 +564,12 @@ function updateLocalSettingsUI(opts = {}) {
         const el = state.shadow.getElementById(id);
         if (el) el.style.display = visible ? "" : "none";
     };
+    const isFow = Boolean(m.isObscuro || m.format === "obscuro");
     const isMaia = m.format === "onnx" && !m.isHivemind;
     const isHm = Boolean(m.isHivemind);
+    show("rowLocalPerfPreset",   !isFow);
+    show("lblPerfPresetDesc",    !isFow);
+    show("rowSharedFolderSection", !isFow);
     show("rowHash",              m.hasHash);
     show("rowMoveOverhead",      m.hasMoveOverhead);
     show("rowSlowMover",         m.hasSlowMover);
@@ -569,13 +584,21 @@ function updateLocalSettingsUI(opts = {}) {
     show("rowHmSitThresh",       isHm);
     show("rowHmTemp",            isHm);
     show("rowHmNote",            isHm);
+    show("rowFowDifficulty",     isFow);
+    show("rowFowTimeMs",         isFow);
+    show("rowFowWorlds",         isFow);
+    show("rowFowMaxRounds",      isFow);
+    show("rowFowSfDepth",        isFow);
+    show("rowFowNote",           isFow);
     const lblParams = state.shadow.getElementById("lblLocalParamsTitle");
-    if (lblParams) lblParams.textContent = isHm ? "Hivemind 2-Board ONNX Settings" : (isMaia ? t("maiaParams") : t("uciParams"));
+    if (lblParams) lblParams.textContent = isFow ? "Obscuro Fog of War Settings" : (isHm ? "Hivemind 2-Board ONNX Settings" : (isMaia ? t("maiaParams") : t("uciParams")));
 
     const isPzNow = isPuzzlePage();
-    const strengthManagedBy = (!isPzNow && settings.autoSkill)
-        ? "autoskill"
-        : ((isHumanModeActive() && !isMaia) ? "human" : "");
+    const strengthManagedBy = (isFow || isHm)
+        ? ""
+        : ((!isPzNow && settings.autoSkill)
+            ? "autoskill"
+            : ((isHumanModeActive() && !isMaia) ? "human" : ""));
     const strengthBanner = state.shadow.getElementById("localStrengthBanner");
     if (strengthBanner) {
         if (strengthManagedBy === "autoskill") {

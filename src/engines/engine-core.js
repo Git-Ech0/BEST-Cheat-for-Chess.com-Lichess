@@ -51,7 +51,7 @@ function setEngineStatus(status, detail = "") {
 function sendEngineInitCommands(eng) {
     if (!state.localEngine) return;
     const m = getEngineById(eng || state._loadedModelId || settings.localModelId);
-    if (m.format === "onnx") return;
+    if (m.format === "onnx" || m.format === "obscuro") return;
     const activeVar = detectActiveVariant(getActiveGame());
     const opts = state._availableEngineOptions;
     const hasOpt = (name) => !opts || opts.size === 0 || opts.has(name.toLowerCase());
@@ -475,6 +475,10 @@ function recoverLocalEngineCrash(errDetail) {
     state._hmReqId = null;
     state._hmSentFen = null;
     state._hmTimeoutCount = 0;
+    state._fowReqId = null;
+    state._fowSentKey = "";
+    state._lastFogSentKey = "";
+    state._lastFogBestKey = "";
     state.searchTrace = null;
     state.isLocalSearching = false;
     state.isThinking = false;

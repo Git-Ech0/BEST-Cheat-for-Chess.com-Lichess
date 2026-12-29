@@ -1,0 +1,195 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+const { isCcFogBoard, readCcFogGameId, readCcFogMoveList, readCcFogObservation } = require("../src/chess/cc-fog-observer.js");
+
+function mkEl({ attrs = {}, style = {}, classes = [], textContent = "", qMap = {}, qaMap = {}, rect = null } = {}) {
+    const classSet = new Set(classes);
+    return {
+        style,
+        textContent,
+        classList: { contains: (c) => classSet.has(c) },
+        hasAttribute: (k) => Object.prototype.hasOwnProperty.call(attrs, k),
+        getAttribute: (k) => (k === "style" && attrs.style === undefined ? (style.transform || "") : (attrs[k] ?? null)),
+        getBoundingClientRect: () => rect || { width: 0, height: 0 },
+        querySelector: (sel) => qMap[sel] ?? null,
+        querySelectorAll: (sel) => qaMap[sel] ?? []
+    };
+}
+
+function makeBoardMock({ flipped, fogCoords, pieces, topClock, botClock, topActive, botActive, title = "Fog of War", chatText = "Game #154004594 started.", movesRows = [] }) {
+    const fogSet = new Set(fogCoords.map(([c, r]) => `${c};${r}`));
+    const colEls = [];
+    for (let c = 0; c < 8; c++) {
+        const sqEls = [];
+        for (let r = 0; r < 8; r++) {
+            const key = `${c};${r}`;
+            const attrs = fogSet.has(key) ? { "data-fogged": key } : {};
+            sqEls.push(mkEl({ classes: ["square"], attrs }));
+        }
+        colEls.push(mkEl({ qaMap: { ".square": sqEls } }));
+    }
+    const pieceEls = pieces.map(([piece, color, x, y]) => mkEl({
+        classes: ["piece", "BasePiece-component"],
+        attrs: { "data-piece": piece, "data-color": String(color), style: `transform: translate(${x}px, ${y}px);` }
+    }));
+    const topPlayer = mkEl({ attrs: { "data-player": flipped ? "0" : "2" } });
+    const botPlayer = mkEl({ attrs: { "data-player": flipped ? "2" : "0" } });
+    const topClkFace = mkEl({
+        classes: ["clock-face"],
+        style: { backgroundColor: flipped ? "rgb(202, 202, 202)" : "rgb(91, 88, 87)", filter: `brightness(${topActive ? 100 : 70}%)` },
+        textContent: topClock
+    });
+    const botClkFace = mkEl({
+        classes: ["clock-face"],
+        style: { backgroundColor: flipped ? "rgb(91, 88, 87)" : "rgb(202, 202, 202)", filter: `brightness(${botActive ? 100 : 70}%)` },
+        textContent: botClock
+    });
+    const topBox = mkEl({ classes: ["playerbox-component", "playerbox-top"], qMap: { ".player-identity-player[data-player]": topPlayer, ".clock-face": topClkFace } });
+    const botBox = mkEl({ classes: ["playerbox-component", "playerbox-bottom"], qMap: { ".player-identity-player[data-player]": botPlayer, ".clock-face": botClkFace } });
+    const fogAnimEl = mkEl({});
+    const anyFogSq = fogCoords.length ? mkEl({}) : null;
+    const boardEl = mkEl({
+        classes: ["TheBoard-layers"],
+        rect: { width: 1136, height: 1136 },
+        qMap: {
+            ".playerbox-top": topBox,
+            ".playerbox-bottom": botBox,
+            ".playerbox-top .clock-face": topClkFace,
+            ".playerbox-bottom .clock-face": botClkFace,
+            ".TheBoard-squares[data-fog-animation]": fogAnimEl,
+            ".TheBoard-squares .square[data-fogged]": anyFogSq
+        },
+        qaMap: {
+            ".playerbox-component": [topBox, botBox],
+            ".TheBoard-squares > div": colEls,
+            ".TheBoard-pieces .piece[data-piece][data-color]": pieceEls
+        }
+    });
+    const moveRowEls = movesRows.map(({ nr, cells }) => {
+        const nrEl = mkEl({ textContent: nr });
+        const ptrs = cells.map(({ text, hl = false, title: t = "" }) => mkEl({
+            classes: hl ? ["moves-pointer", "moves-hl-move"] : ["moves-pointer"],
+            attrs: { title: t },
+            textContent: text
+        }));
+        return mkEl({
+            qMap: { ".moves-full-move-nr": nrEl },
+            qaMap: { ".moves-table-cell.moves-move .moves-pointer": ptrs }
+        });
+    });
+    const movesListEl = mkEl({ qaMap: { ".moves-table-row": moveRowEls } });
+    const rootDoc = mkEl({
+        qMap: {
+            ".board-panel-header-title": mkEl({ textContent: title }),
+            "#loadedGameChat": mkEl({ textContent: chatText }),
+            ".moves-moves-list": movesListEl
+        }
+    });
+    return { boardEl, rootDoc };
+}
+
+test("Fog of War observer parses real Black-perspective Chess.com DOM snapshot accurately", () => {
+    // Exact coordinates from live Chess.com Fog of War game #154004594 (sqSize = 142px, flipped Black)
+    const fogCoords = [
+        [0,0],[0,1],[0,2],[0,3],
+        [1,0],[1,1],[1,2],[1,3],
+        [2,0],[2,1],[2,2],[2,3],
+        [3,0],[3,1],[3,2],[3,3],
+        [4,0],[4,1],[4,2],
+        [5,0],[5,1],[5,3], // [5,3] is c4 (blocked forward square of c5 pawn!)
+        [6,0],[6,1],[6,2],
+        [7,0] // [7,0] is a1
+    ];
+    const pieces = [
+        // Own Black pieces (data-color="6")
+        ["P", 6, 994, 852], ["P", 6, 852, 852], ["R", 6, 994, 994], ["N", 6, 852, 994],
+        ["P", 6, 710, 568], ["P", 6, 568, 852], ["P", 6, 426, 710], ["P", 6, 284, 852],
+        ["P", 6, 142, 852], ["P", 6, 0, 852],   ["B", 6, 710, 994], ["Q", 6, 994, 568],
+        ["K", 6, 426, 994], ["B", 6, 284, 994], ["N", 6, 142, 994], ["R", 6, 0, 994],
+        // Visible enemy White pieces (data-color="5")
+        ["P", 5, 994, 142], ["N", 5, 710, 284], ["P", 5, 568, 426]
+    ];
+    const { boardEl, rootDoc } = makeBoardMock({
+        flipped: true,
+        fogCoords,
+        pieces,
+        topClock: "2:58",
+        botClock: "2:45",
+        topActive: false,
+        botActive: true,
+        movesRows: [
+            { nr: "1.", cells: [{ text: "?" }, { text: "c5", title: "c5 • 01:06:59" }] },
+            { nr: "2.", cells: [{ text: "?" }, { text: "Qa5", title: "Qa5 • 01:07:12" }] },
+            { nr: "3.", cells: [{ text: "?" }, { text: "e6", title: "e6 • 01:07:17" }] },
+            { nr: "4.", cells: [{ text: "?", hl: true }] }
+        ]
+    });
+
+    assert.equal(isCcFogBoard(boardEl), true);
+    assert.equal(readCcFogGameId(rootDoc), "154004594");
+    const mv = readCcFogMoveList(rootDoc);
+    assert.equal(mv.activePly, 7);
+    assert.equal(mv.hiddenOpponentPlies, 4);
+    assert.deepEqual(mv.myMoves.map((m) => m.san), ["c5", "Qa5", "e6"]);
+
+    const obs = readCcFogObservation(boardEl, { root: rootDoc });
+    assert.ok(obs);
+    assert.equal(obs.gameId, "154004594");
+    assert.equal(obs.flipped, true);
+    assert.equal(obs.playingAs, 2);
+    assert.equal(obs.myColor, "b");
+    assert.equal(obs.turn, "b");
+    assert.equal(obs.activeTurn, "b");
+    assert.equal(obs.gameOver, false);
+    assert.deepEqual(obs.clocks, { wMs: 178000, bMs: 165000 });
+    assert.equal(obs.ownPieces.length, 16);
+    assert.equal(obs.enemyPieces.length, 3);
+    assert.deepEqual(
+        obs.enemyPieces.map((p) => `${p.piece}@${p.square}`),
+        ["P@a2", "N@c3", "P@d4"]
+    );
+    assert.ok(obs.ownPieces.some((p) => p.piece === "K" && p.square === "e8"));
+    assert.ok(obs.ownPieces.some((p) => p.piece === "Q" && p.square === "a5"));
+    assert.ok(obs.ownPieces.some((p) => p.piece === "P" && p.square === "c5"));
+    assert.ok(obs.ownPieces.some((p) => p.piece === "P" && p.square === "e6"));
+    assert.equal(obs.fogged.length, 26);
+    assert.ok(obs.fogged.includes("c4"));
+    assert.ok(obs.fogged.includes("a1"));
+    assert.ok(!obs.fogged.includes("a2"));
+    assert.ok(!obs.fogged.includes("c3"));
+    assert.ok(!obs.fogged.includes("d4"));
+    assert.equal(obs.partialFen.endsWith(" b"), true);
+    assert.equal(obs.obsKey, readCcFogObservation(boardEl, { root: rootDoc }).obsKey);
+});
+
+test("Fog of War observer handles unflipped White perspective and rejects non-fog boards", () => {
+    const { boardEl, rootDoc } = makeBoardMock({
+        flipped: false,
+        fogCoords: [[4, 0], [4, 1]], // e8, e7
+        pieces: [
+            ["K", 5, 4 * 142, 7 * 142], // e1
+            ["P", 5, 4 * 142, 4 * 142], // e4
+            ["P", 6, 4 * 142, 3 * 142]  // e5
+        ],
+        topClock: "3:00",
+        botClock: "2:55",
+        topActive: false,
+        botActive: true,
+        chatText: "Game #999 started."
+    });
+    const obs = readCcFogObservation(boardEl, { root: rootDoc });
+    assert.ok(obs);
+    assert.equal(obs.flipped, false);
+    assert.equal(obs.playingAs, 1);
+    assert.equal(obs.turn, "w");
+    assert.deepEqual(obs.clocks, { wMs: 175000, bMs: 180000 });
+    assert.ok(obs.ownPieces.some((p) => p.piece === "K" && p.square === "e1"));
+    assert.ok(obs.ownPieces.some((p) => p.piece === "P" && p.square === "e4"));
+    assert.deepEqual(obs.enemyPieces.map((p) => `${p.piece}@${p.square}`), ["P@e5"]);
+    assert.deepEqual(obs.fogged, ["e7", "e8"]);
+
+    const plainBoard = mkEl({ classes: ["TheBoard-layers"] });
+    assert.equal(isCcFogBoard(plainBoard), false);
+    assert.equal(readCcFogObservation(plainBoard, { root: rootDoc }), null);
+});

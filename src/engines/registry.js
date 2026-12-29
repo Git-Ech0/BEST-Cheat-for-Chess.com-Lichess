@@ -358,6 +358,28 @@ const LOCAL_ENGINES = [
         hasMaiaElo:      false,
         defaults: { hmTemp: 0.0, hmSitThresh: 0.50, hmTacticalGuard: true },
     },
+    {
+        id:              "obscuro_fow",
+        label:           "Obscuro CFR + Stockfish (Fog of War Only)",
+        cdn:             "jsdelivr",
+        format:          "obscuro",
+        isObscuro:       true,
+        isFairy:         true,
+        fogOnly:         true,
+        cacheKey:        "obscuro_fow",
+        approxBytes:     2000000,
+        maxDepth:        1,
+        hasHash:         false,
+        hasMoveOverhead: false,
+        hasSlowMover:    false,
+        hasSkillLevel:   false,
+        hasNNUE:         false,
+        hasWDL:          true,
+        hasContempt:     false,
+        hasMinThink:     false,
+        hasMaiaElo:      false,
+        defaults: { fowDifficulty: 100, fowTimeMs: 0, fowWorlds: 16, fowMaxRounds: 30, fowSfDepth: 4 },
+    },
 ];
 
 const getEngineById = (id) => LOCAL_ENGINES.find(e => e.id === id) || LOCAL_ENGINES[0];

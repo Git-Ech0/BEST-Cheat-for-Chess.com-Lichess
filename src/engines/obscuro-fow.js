@@ -1,0 +1,720 @@
+const { state, settings } = require("../core/state.js");
+const { getEngineById } = require("./registry.js");
+const { revokeEngineBlobUrls, buildWasmPatchedEngine, buildAsmJsEngine } = require("./engine-core.js");
+const { readCache, writeCache, xhrText, xhrBinary, getBundledSfJs, updateProgressUI, gmFetchTextPromise, isValidBinaryPayload } = require("./cache-download.js");
+const { _makeOrtTranspiler } = require("./maia3.js");
+
+const OBSCURO_RUNTIME_KEY = "obscuro_fow_bundle_v1";
+const OBSCURO_CHESS_CDN = "https://cdn.jsdelivr.net/gh/opowell/obscuro-chess@main/";
+const OBSCURO_CHESS_RAW = "https://raw.githubusercontent.com/opowell/obscuro-chess/main/";
+const OBSCURO_AI_CDN = "https://cdn.jsdelivr.net/gh/opowell/obscuro-ai@main/";
+const OBSCURO_AI_RAW = "https://raw.githubusercontent.com/opowell/obscuro-ai/main/";
+const OBSCURO_STOCKFISH_VIRTUAL = "__obscuro_sf_bridge__";
+
+const PIECE_TYPE_MAP = {
+    P: "pawn",
+    N: "knight",
+    B: "bishop",
+    R: "rook",
+    Q: "queen",
+    K: "king"
+};
+
+function _toRawFallback(url) {
+    if (url.startsWith(OBSCURO_CHESS_CDN)) return OBSCURO_CHESS_RAW + url.slice(OBSCURO_CHESS_CDN.length);
+    if (url.startsWith(OBSCURO_AI_CDN)) return OBSCURO_AI_RAW + url.slice(OBSCURO_AI_CDN.length);
+    return "";
+}
+
+async function _fetchModuleText(url) {
+    try {
+        return await gmFetchTextPromise(url);
+    } catch (firstErr) {
+        const fb = _toRawFallback(url);
+        if (!fb) throw firstErr;
+        return await gmFetchTextPromise(fb);
+    }
+}
+
+function _normalizeObscuroUrl(spec, baseUrl) {
+    if (!spec) return null;
+    if (spec === OBSCURO_STOCKFISH_VIRTUAL) return OBSCURO_STOCKFISH_VIRTUAL;
+    const abs = new URL(spec, baseUrl).href;
+    // Redirect local stockfish.js import to our sibling-worker UCI bridge (no nested Workers).
+    if (/\/obscuro-chess@main\/src\/stockfish\.js(?:[?#].*)?$/.test(abs) || /\/src\/stockfish\.js(?:[?#].*)?$/.test(abs)) {
+        return OBSCURO_STOCKFISH_VIRTUAL;
+    }
+    // Redirect git submodule vendor/obscuro/* to opowell/obscuro-ai on CDN.
+    const subMatch = abs.match(/\/vendor\/obscuro\/([^?#]+)/);
+    if (subMatch && subMatch[1]) {
+        return OBSCURO_AI_CDN + subMatch[1];
+    }
+    return abs;
+}
+
+function makeStockfishBridgeSource() {
+    return `
+export const DEFAULT_DIFFICULTY = 25;
+export const LEGACY_DIFFICULTY = { easy: 10, medium: 35, hard: 65, expert: 90 };
+export const SF_DIFFICULTY_RAMP = {
+  movetimeMs: { min: 50, max: 1000, curve: 'linear' },
+  skill: { min: 0, max: 20, curve: 'linear' },
+};
+export const RECYCLE_AFTER = 400;
+export const CACHE_MAX = 20000;
+export const STOP_POLL_MS = 100;
+export const FRESH_HASH = false;
+export const SF_CACHE_DIR = '';
+
+const ENGINE_TAG = 'fow-bridge-v1';
+const _cache = new Map();
+let _seq = 0;
+let _queue = Promise.resolve();
+let _autoRecycle = true;
+let _freshHash = false;
+
+export function setAutoRecycle(on) { _autoRecycle = !!on; }
+export function setFreshHash(on) { _freshHash = on == null ? null : !!on; }
+export function setCacheDir() {}
+export function quit() {}
+export function recycleEngine() { return Promise.resolve(); }
+export async function available() { return typeof self.__fowUciRequest === 'function'; }
+
+export function difficultyToNumber(difficulty) {
+  const n = typeof difficulty === 'number' ? difficulty : (LEGACY_DIFFICULTY[difficulty] ?? DEFAULT_DIFFICULTY);
+  return n < 0 ? 0 : n > 100 ? 100 : n;
+}
+
+export function sfOptsForDifficulty(difficulty) {
+  const t = difficultyToNumber(difficulty) / 100;
+  return {
+    movetime: Math.round(50 + (1000 - 50) * t),
+    skill: Math.round(20 * t),
+  };
+}
+
+function _cacheGet(rawKey) {
+  const key = ENGINE_TAG + '|' + rawKey;
+  if (!_cache.has(key)) return undefined;
+  const v = _cache.get(key);
+  _cache.delete(key);
+  _cache.set(key, v);
+  return v;
+}
+
+function _cacheSet(rawKey, value) {
+  const key = ENGINE_TAG + '|' + rawKey;
+  if (_cache.size >= CACHE_MAX && !_cache.has(key)) _cache.delete(_cache.keys().next().value);
+  _cache.delete(key);
+  _cache.set(key, value);
+}
+
+function _runBatch(cmds, timeoutMs, opts) {
+  const p = _queue.then(async () => {
+    if (typeof self.__fowUciRequest !== 'function') return null;
+    return await self.__fowUciRequest(cmds, timeoutMs, opts);
+  });
+  _queue = p.catch(() => {});
+  return p;
+}
+
+export async function bestMove(fen, { movetime = 300, skill = null } = {}) {
+  if (!(await available())) return null;
+  const cmds = [];
+  if (_freshHash) cmds.push('ucinewgame');
+  cmds.push('setoption name MultiPV value 1');
+  if (skill != null) cmds.push('setoption name Skill Level value ' + skill);
+  cmds.push('position fen ' + fen, 'go movetime ' + movetime);
+  const lines = await _runBatch(cmds, movetime + 5000);
+  if (!Array.isArray(lines)) return null;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const ln = lines[i];
+    if (typeof ln === 'string' && ln.startsWith('bestmove')) {
+      const mv = ln.split(/\\s+/)[1] || null;
+      return mv && mv !== '(none)' ? mv : null;
+    }
+  }
+  return null;
+}
+
+export async function evaluate(fen, { movetime = 100 } = {}) {
+  if (!(await available())) return null;
+  const cmds = [];
+  if (_freshHash) cmds.push('ucinewgame');
+  cmds.push('setoption name MultiPV value 1', 'position fen ' + fen, 'go movetime ' + movetime);
+  const lines = await _runBatch(cmds, movetime + 5000);
+  if (!Array.isArray(lines)) return null;
+  let last = null;
+  for (const ln of lines) {
+    if (typeof ln !== 'string') continue;
+    const m = ln.match(/score (cp|mate) (-?\\d+)/);
+    if (m) last = m[1] === 'cp' ? Number(m[2]) : (Number(m[2]) > 0 ? 100000 - Number(m[2]) : -100000 - Number(m[2]));
+  }
+  return last;
+}
+
+export async function multiPV(fen, { multipv = 10, depth = 2, isCancelled, onStopped } = {}) {
+  if (!(await available())) return null;
+  const key = fen + '|' + multipv + '|' + depth;
+  const cached = _cacheGet(key);
+  if (cached !== undefined) return cached;
+  const cmds = [];
+  if (_freshHash) cmds.push('ucinewgame');
+  cmds.push(
+    'setoption name UCI_ShowWDL value true',
+    'setoption name MultiPV value ' + multipv,
+    'position fen ' + fen,
+    'go depth ' + depth
+  );
+  let stopped = false;
+  const lines = await _runBatch(cmds, depth * 400 + 5000, {
+    isCancelled,
+    onStopped: () => { stopped = true; if (onStopped) onStopped(); }
+  });
+  if (!Array.isArray(lines)) return null;
+  let curDepth = 0;
+  let cur = new Map();
+  let prev = new Map();
+  for (const ln of lines) {
+    if (typeof ln !== 'string') continue;
+    const dm = ln.match(/^info depth (\\d+)/);
+    const mpv = ln.match(/ multipv (\\d+) /);
+    const sc = ln.match(/ score (cp|mate) (-?\\d+)/);
+    const pv = ln.match(/ pv (\\S+)/);
+    const wdl = ln.match(/ wdl (\\d+) (\\d+) (\\d+)/);
+    if (mpv && sc && pv) {
+      const d = dm ? Number(dm[1]) : curDepth;
+      if (d > curDepth) {
+        if (cur.size) prev = cur;
+        cur = new Map();
+        curDepth = d;
+      }
+      const cp = sc[1] === 'cp'
+        ? Number(sc[2])
+        : (Number(sc[2]) > 0 ? 100000 - Number(sc[2]) : -100000 - Number(sc[2]));
+      cur.set(pv[1], { cp, wdl: wdl ? [Number(wdl[1]), Number(wdl[2]), Number(wdl[3])] : null });
+    }
+  }
+  const out = new Map(prev);
+  for (const [m, info] of cur) out.set(m, info);
+  const res = [...out].map(([move, info]) => ({ move, cp: info.cp, wdl: info.wdl }));
+  if (!stopped) _cacheSet(key, res);
+  return res;
+}
+
+export async function stockfishBestAction(state, legalActions, opts = {}) {
+  return null;
+}
+`;
+}
+
+async function buildObscuroRuntimeBundle(db, isCancelled = () => false, opts = {}) {
+    const progScale = opts.progCb || ((pct, phase, detail) => updateProgressUI(pct, phase, detail));
+    if (db) {
+        const cached = await new Promise((res) => readCache(db, OBSCURO_RUNTIME_KEY, (_, v) => res(v)));
+        if (cached && cached.agentUrl && cached.fogChessUrl && cached.exactBeliefUrl && cached.cjsModules && Object.keys(cached.cjsModules).length >= 5) {
+            return cached;
+        }
+    }
+
+    const AGENT_URL = OBSCURO_CHESS_CDN + "src/ObscuroAgent.js";
+    const FOG_URL = OBSCURO_CHESS_CDN + "src/FogChess.js";
+    const EXACT_BELIEF_URL = OBSCURO_CHESS_CDN + "src/exactBelief.js";
+    const modules = Object.create(null);
+    const inflight = new Map();
+    const importRe = /(?:(?:^|[\s;{}(),])(?:import|export)\b(?:[\s*{][^"';]*?\bfrom)?\s*|\bimport\s*\(\s*)["']([^"']+)["']/gm;
+
+    modules[OBSCURO_STOCKFISH_VIRTUAL] = makeStockfishBridgeSource();
+
+    const crawl = (url) => {
+        if (!url || modules[url]) return Promise.resolve();
+        if (inflight.has(url)) return inflight.get(url);
+        const p = (async () => {
+            if (isCancelled()) throw new Error("Cancelled");
+            const shortName = url.split("/").filter(Boolean).slice(-2).join("/");
+            progScale(Math.min(72, 10 + Object.keys(modules).length * 3), "Downloading Obscuro Fog Engine", shortName);
+            const code = await _fetchModuleText(url);
+            if (isCancelled()) throw new Error("Cancelled");
+            const deps = [];
+            importRe.lastIndex = 0;
+            let m;
+            while ((m = importRe.exec(code)) !== null) {
+                const spec = m[1];
+                if (!spec || (!spec.startsWith(".") && !spec.startsWith("/") && !spec.startsWith("http"))) continue;
+                const depUrl = _normalizeObscuroUrl(spec, url);
+                if (depUrl && depUrl !== OBSCURO_STOCKFISH_VIRTUAL && !deps.includes(depUrl)) {
+                    deps.push(depUrl);
+                }
+            }
+            modules[url] = code;
+            if (deps.length) await Promise.all(deps.map(crawl));
+        })();
+        inflight.set(url, p);
+        return p;
+    };
+
+    progScale(8, "Downloading Obscuro Fog Engine", "Connecting to GitHub/jsDelivr...");
+    await Promise.all([crawl(AGENT_URL), crawl(FOG_URL), crawl(EXACT_BELIEF_URL)]);
+    if (isCancelled()) throw new Error("Cancelled");
+
+    // Reuse maia3.js transpiler with custom spec normalization (rewrites vendor/obscuro/* & stockfish.js).
+    const dummyBundle = { ortEntryUrl: "__unused_ort__", chessEsmUrl: "__unused_chess__" };
+    const baseTranspile = _makeOrtTranspiler(dummyBundle);
+    const cjsModules = {};
+    for (const url of Object.keys(modules)) {
+        const raw = modules[url];
+        // Pre-rewrite relative/submodule/stockfish specs inside import/export statements so baseTranspile emits exact module IDs.
+        const rewritten = raw.replace(
+            /((?:import|export)\b[^;"']*?\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+)(["'])([^"']+)\2/gm,
+            (full, prefix, q, spec) => {
+                if (!spec || (!spec.startsWith(".") && !spec.startsWith("/") && !spec.startsWith("http"))) return full;
+                const norm = _normalizeObscuroUrl(spec, url);
+                return norm ? `${prefix}${q}${norm}${q}` : full;
+            }
+        );
+        cjsModules[url] = baseTranspile(rewritten, url, "__dyn");
+    }
+
+    const bundle = {
+        agentUrl: AGENT_URL,
+        fogChessUrl: FOG_URL,
+        exactBeliefUrl: EXACT_BELIEF_URL,
+        stockfishUrl: OBSCURO_STOCKFISH_VIRTUAL,
+        cjsModules
+    };
+    if (db) {
+        writeCache(db, OBSCURO_RUNTIME_KEY, bundle);
+    }
+    return bundle;
+}
+
+function createFowSfBridge(db, isCancelled = () => false) {
+    let sfWorker = null;
+    let sfReady = null;
+    let sfQueue = Promise.resolve();
+    let activeLines = null;
+    let activeResolve = null;
+    let activeWaitFor = "bestmove";
+    let activeTimer = null;
+    let dead = false;
+
+    const cleanupActive = (res) => {
+        if (activeTimer) { clearTimeout(activeTimer); activeTimer = null; }
+        const fn = activeResolve;
+        activeResolve = null;
+        activeLines = null;
+        if (fn) fn(res);
+    };
+
+    const spawn = () => {
+        if (sfReady) return sfReady;
+        sfReady = new Promise((resolve) => {
+            const tryOrder = ["sf19_lite", "sf18_lite", "sf19_asm"];
+            const tryNext = (idx) => {
+                if (dead || isCancelled()) { resolve(false); return; }
+                if (idx >= tryOrder.length) { resolve(false); return; }
+                const m = getEngineById(tryOrder[idx]);
+                const initWorker = (w) => {
+                    sfWorker = w;
+                    let settled = false;
+                    const finish = (ok) => {
+                        if (settled) return;
+                        settled = true;
+                        if (!ok && sfWorker === w) {
+                            try { w.terminate(); } catch (_) {}
+                            sfWorker = null;
+                        }
+                        resolve(ok);
+                    };
+                    w.onerror = () => { finish(false); cleanupActive(null); sfReady = null; };
+                    w.onmessage = (ev) => {
+                        const ln = typeof ev.data === "string" ? ev.data.trim() : "";
+                        if (!ln) return;
+                        if (!settled && (ln === "readyok" || ln.startsWith("readyok"))) {
+                            finish(true);
+                            return;
+                        }
+                        if (activeLines) {
+                            activeLines.push(ln);
+                            if (ln.startsWith(activeWaitFor)) {
+                                cleanupActive(activeLines);
+                            }
+                        }
+                    };
+                    try {
+                        w.postMessage("uci");
+                        w.postMessage("isready");
+                    } catch (_) {
+                        finish(false);
+                        return;
+                    }
+                    setTimeout(() => finish(false), 8000);
+                };
+
+                if (m.format === "asmjs") {
+                    const handleAsm = (js) => {
+                        try { initWorker(buildAsmJsEngine(js)); } catch (_) { tryNext(idx + 1); }
+                    };
+                    if (db) {
+                        readCache(db, m.cacheKey, (_, cached) => {
+                            if (cached) handleAsm(cached);
+                            else if (idx === tryOrder.length - 1) xhrText(m.jsUrl, (js) => { writeCache(db, m.cacheKey, js); handleAsm(js); }, () => tryNext(idx + 1), null, [m.cacheKey + ".js"]);
+                            else tryNext(idx + 1);
+                        });
+                    } else tryNext(idx + 1);
+                } else {
+                    const jsKey = m.cacheKey + "_js";
+                    const wasmKey = m.cacheKey + "_wasm";
+                    const handleWasm = (js, wasm) => {
+                        try { initWorker(buildWasmPatchedEngine(js, wasm)); } catch (_) { tryNext(idx + 1); }
+                    };
+                    const loadWasm = (js) => {
+                        if (!db) { tryNext(idx + 1); return; }
+                        readCache(db, wasmKey, (_, cw) => {
+                            const bytes = cw ? (cw instanceof Uint8Array ? cw : new Uint8Array(cw)) : null;
+                            if (bytes && isValidBinaryPayload(bytes, m.wasmUrl)) {
+                                handleWasm(js, bytes);
+                            } else if (m.id === "sf19_lite") {
+                                xhrBinary(m.wasmUrl, (b) => { writeCache(db, wasmKey, b); handleWasm(js, b); }, () => tryNext(idx + 1), null, [m.cacheKey + ".wasm"], { db, cacheKey: m.cacheKey + "_wasm_dl", approxBytes: m.approxBytes || 0 });
+                            } else {
+                                tryNext(idx + 1);
+                            }
+                        });
+                    };
+                    if (m.id === "sf19_lite" && getBundledSfJs()) {
+                        loadWasm(getBundledSfJs());
+                    } else if (db) {
+                        readCache(db, jsKey, (_, cj) => {
+                            if (cj) loadWasm(cj);
+                            else if (m.id === "sf19_lite") xhrText(m.jsUrl, (js) => { writeCache(db, jsKey, js); loadWasm(js); }, () => tryNext(idx + 1), null, [m.cacheKey + ".js"]);
+                            else tryNext(idx + 1);
+                        });
+                    } else tryNext(idx + 1);
+                }
+            };
+            tryNext(0);
+        });
+        return sfReady;
+    };
+
+    return {
+        warmup: () => spawn(),
+        run(cmds, timeoutMs = 6000) {
+            const p = sfQueue.then(async () => {
+                if (dead) return null;
+                const ok = await spawn();
+                if (!ok || !sfWorker || dead) return null;
+                return new Promise((resolve) => {
+                    activeLines = [];
+                    activeResolve = resolve;
+                    activeWaitFor = "bestmove";
+                    activeTimer = setTimeout(() => cleanupActive(null), Math.max(500, timeoutMs));
+                    try {
+                        for (const c of cmds) sfWorker.postMessage(c);
+                    } catch (_) {
+                        cleanupActive(null);
+                    }
+                });
+            });
+            sfQueue = p.catch(() => {});
+            return p;
+        },
+        stop() {
+            try { sfWorker?.postMessage("stop"); } catch (_) {}
+        },
+        terminate() {
+            dead = true;
+            cleanupActive(null);
+            if (sfWorker) {
+                try { sfWorker.terminate(); } catch (_) {}
+                sfWorker = null;
+            }
+            sfReady = null;
+        }
+    };
+}
+
+function actionToUci(action) {
+    if (!action || !action.from || !action.to) return "";
+    const promo = action.payload?.promote ? String(action.payload.promote)[0].toLowerCase() : "";
+    return `${action.from}${action.to}${promo}`;
+}
+
+function toObscuroObservation(domObs, opts = {}) {
+    if (!domObs || !domObs.ownPieces) return null;
+    const myColorFull = domObs.myColor === "b" ? "black" : "white";
+    const board = {};
+    const idCounters = {};
+    const addPiece = (rec) => {
+        const ownerId = rec.color === "b" ? "black" : "white";
+        const type = PIECE_TYPE_MAP[rec.piece];
+        if (!type) return;
+        const prefix = ownerId === "white" ? "w" : "b";
+        const k = `${prefix}${rec.piece}`;
+        const n = (idCounters[k] = (idCounters[k] || 0) + 1);
+        board[rec.square] = {
+            id: `${prefix}${rec.piece}${n === 1 ? "" : n}`,
+            ownerId,
+            type,
+            position: rec.square,
+            alive: true
+        };
+    };
+    for (const p of domObs.ownPieces) addPiece(p);
+    for (const p of domObs.enemyPieces || []) addPiece(p);
+
+    const fogSet = new Set(domObs.fogged || []);
+    const visibleSquares = [];
+    for (let rank = 1; rank <= 8; rank++) {
+        for (let f = 0; f < 8; f++) {
+            const sq = String.fromCharCode(97 + f) + rank;
+            if (!fogSet.has(sq)) visibleSquares.push(sq);
+        }
+    }
+
+    const activePly = domObs.activePly || 0;
+    const turnNumber = opts.turnNumber ?? (activePly <= 1 ? 1 : (Math.floor(activePly / 2) + 1));
+    const timeMs = Number(opts.fowTimeMs) || 0;
+    const diff = Math.min(100, Math.max(0, Number(opts.fowDifficulty ?? 100)));
+    const worlds = Math.min(64, Math.max(4, parseInt(opts.fowWorlds, 10) || 16));
+    const maxRounds = Math.min(100, Math.max(5, parseInt(opts.fowMaxRounds, 10) || 30));
+
+    return {
+        gameName: "Chess",
+        turnNumber,
+        activePlayers: [myColorFull],
+        currentPhase: "action",
+        players: opts.players || [{ id: "white" }, { id: "black" }],
+        board,
+        units: Object.values(board).filter(Boolean),
+        lastActions: null,
+        visibleSquares,
+        viewerId: myColorFull,
+        gameSpecific: {
+            enPassantTarget: opts.enPassantTarget || null,
+            castlingRights: opts.castlingRights || {
+                white: { kingSide: true, queenSide: true },
+                black: { kingSide: true, queenSide: true }
+            },
+            halfMoveClock: opts.halfMoveClock || 0,
+            inCheck: false,
+            fogOfWar: true,
+            // Power mode must pass aiTimeMs: null (0 triggers random play in ObscuroAgent.js).
+            aiTimeMs: timeMs > 0 ? timeMs : null,
+            difficulty: timeMs > 0 ? null : diff,
+            obscuro: {
+                worlds,
+                particles: worlds,
+                maxRounds
+            }
+        }
+    };
+}
+
+function spawnObscuroWorker(bundle, model, db) {
+    revokeEngineBlobUrls();
+    const blobUrls = [];
+    const parts = [];
+    parts.push(`
+function _fmtFowErr(e) {
+    if (!e) return "Unknown Obscuro worker error";
+    var inner = e.error || e.reason || null;
+    if (inner) return inner.message || String(inner);
+    return e.message || String(e);
+}
+self.addEventListener("error", function(err) { self.postMessage({ type: "error", message: _fmtFowErr(err) }); });
+self.addEventListener("unhandledrejection", function(ev) { self.postMessage({ type: "error", message: "Unhandled Rejection: " + _fmtFowErr(ev) }); });
+
+const _uciPending = new Map();
+let _uciSeq = 0;
+self.__fowUciRequest = function(cmds, timeoutMs, opts) {
+    return new Promise((resolve) => {
+        const id = ++_uciSeq;
+        let poll = null;
+        const finish = (lines) => {
+            if (poll) { clearInterval(poll); poll = null; }
+            _uciPending.delete(id);
+            resolve(lines);
+        };
+        _uciPending.set(id, finish);
+        self.postMessage({ type: "fow_uci", id, cmds, timeoutMs });
+        if (opts && typeof opts.isCancelled === "function") {
+            poll = setInterval(() => {
+                if (opts.isCancelled()) {
+                    if (poll) { clearInterval(poll); poll = null; }
+                    if (typeof opts.onStopped === "function") opts.onStopped();
+                    self.postMessage({ type: "fow_uci_stop", id });
+                }
+            }, 100);
+        }
+    });
+};
+
+const __mods = Object.create(null);
+const __modPromises = Object.create(null);
+const __modFactories = Object.create(null);
+async function __req(id, stack) {
+    if (__mods[id]) {
+        if (__modPromises[id] && (!stack || !stack.has(id))) await __modPromises[id];
+        return __mods[id];
+    }
+    const fn = __modFactories[id];
+    if (!fn) throw new Error("Missing bundled Obscuro module: " + id);
+    const exp = { __esModule: true };
+    __mods[id] = exp;
+    const nextStack = new Set(stack);
+    nextStack.add(id);
+    const reqScoped = (dep) => __req(dep, nextStack);
+    const reqDefScoped = async (dep) => { const m = await __req(dep, nextStack); return (m && "default" in m) ? m.default : m; };
+    const dynScoped = (dep) => __req(dep, nextStack);
+    const p = (async () => { await fn(reqScoped, reqDefScoped, exp, dynScoped); })();
+    __modPromises[id] = p;
+    await p;
+    return exp;
+}
+`);
+    for (const url of Object.keys(bundle.cjsModules || {})) {
+        parts.push(`__modFactories[${JSON.stringify(url)}] = async function(__req, __reqDef, __exp, __dyn) {\n"use strict";\n`, bundle.cjsModules[url], "\n};\n");
+    }
+    parts.push(`
+let FogChess = null, ChessObscuroAgent = null, getExactBelief = null, _agent = null;
+let _playersByGame = new Map();
+let _lastActionByGame = new Map();
+let _lastObsByGame = new Map();
+
+function _getPlayers(gameId) {
+    const k = String(gameId || "default");
+    if (!_playersByGame.has(k)) {
+        _playersByGame.set(k, [{ id: "white" }, { id: "black" }]);
+    }
+    return _playersByGame.get(k);
+}
+
+function _actToUci(a) {
+    if (!a || !a.from || !a.to) return "";
+    const p = a.payload && a.payload.promote ? String(a.payload.promote)[0].toLowerCase() : "";
+    return a.from + a.to + p;
+}
+
+self.onmessage = async (ev) => {
+    const d = ev.data;
+    if (!d || typeof d !== "object") return;
+    if (d.type === "fow_uci_res") {
+        const fn = _uciPending.get(d.id);
+        if (fn) fn(d.lines || null);
+        return;
+    }
+    if (d.type === "fow_init") {
+        try {
+            const fogMod = await __req(${JSON.stringify(bundle.fogChessUrl)});
+            const agentMod = await __req(${JSON.stringify(bundle.agentUrl)});
+            const ebMod = await __req(${JSON.stringify(bundle.exactBeliefUrl)});
+            FogChess = fogMod.FogChess || fogMod.default;
+            ChessObscuroAgent = agentMod.ChessObscuroAgent;
+            getExactBelief = ebMod.getExactBelief;
+            _agent = new ChessObscuroAgent();
+            self.postMessage({ type: "ready" });
+        } catch (err) {
+            self.postMessage({ type: "error", message: _fmtFowErr(err) });
+        }
+        return;
+    }
+    if (d.type === "fow_reset") {
+        _playersByGame.clear();
+        _lastActionByGame.clear();
+        _lastObsByGame.clear();
+        return;
+    }
+    if (d.type === "fow_step") {
+        try {
+            if (!FogChess || !_agent) throw new Error("Obscuro FoW not initialized");
+            const gameId = String(d.gameId || "default");
+            const players = _getPlayers(gameId);
+            const obs = Object.assign({}, d.observation, { players });
+            const me = obs.activePlayers[0];
+            if (d.sfDepth != null && !(obs.gameSpecific && obs.gameSpecific.aiTimeMs > 0)) {
+                _agent.opts.sfDepth = Math.max(1, Math.min(8, Number(d.sfDepth) || 4));
+            } else {
+                delete _agent.opts.sfDepth;
+            }
+            const legal = FogChess.getLegalActions(obs, me);
+            if (!legal || !legal.length) {
+                self.postMessage({ type: "fow_result", reqId: d.reqId, result: { bestMove: null, beliefSize: 0, beliefExact: false } });
+                return;
+            }
+            // If we played a move since the previous turn, commit the matching action to keep ExactBelief synced.
+            const prevAction = _lastActionByGame.get(gameId);
+            const prevObs = _lastObsByGame.get(gameId);
+            if (d.committedUci && prevObs) {
+                const prevLegal = FogChess.getLegalActions(prevObs, me);
+                const matchAct = prevLegal.find((a) => _actToUci(a) === d.committedUci);
+                if (matchAct) {
+                    try { FogChess.onActionCommitted(prevObs, me, matchAct); } catch (_) {}
+                }
+            } else if (prevAction && prevObs && d.autoCommitPrev) {
+                try { FogChess.onActionCommitted(prevObs, me, prevAction); } catch (_) {}
+            }
+            const chosen = await _agent.chooseAction(obs, legal);
+            _lastObsByGame.set(gameId, obs);
+            _lastActionByGame.set(gameId, chosen || null);
+            const bestMove = _actToUci(chosen);
+            let beliefSize = 0, beliefExact = false, beliefApprox = false, beliefSampled = false;
+            try {
+                const eb = getExactBelief(obs, me);
+                beliefSize = eb ? (eb.size || 0) : 0;
+                beliefExact = Boolean(eb && eb.exact);
+                beliefApprox = Boolean(eb && eb.approx);
+                beliefSampled = Boolean(eb && eb.sampled);
+            } catch (_) {}
+            const analysis = _agent.lastAnalysis || null;
+            const cands = (analysis && Array.isArray(analysis.candidates))
+                ? analysis.candidates.slice(0, 5).map((c) => ({
+                    uci: _actToUci(c.move || c),
+                    probability: typeof c.prob === "number" ? c.prob : 0,
+                    score: typeof c.cp === "number" ? c.cp : (typeof c.score === "number" ? c.score : null)
+                })).filter((c) => c.uci)
+                : [];
+            self.postMessage({
+                type: "fow_result",
+                reqId: d.reqId,
+                result: {
+                    bestMove,
+                    beliefSize,
+                    beliefExact,
+                    beliefApprox,
+                    beliefSampled,
+                    candidates: cands,
+                    value: analysis && typeof analysis.value === "number" ? analysis.value : null
+                }
+            });
+        } catch (err) {
+            self.postMessage({ type: "error", reqId: d.reqId, message: _fmtFowErr(err) });
+        }
+    }
+};
+`);
+
+    const workerBlobUrl = URL.createObjectURL(new Blob(parts, { type: "application/javascript" }));
+    blobUrls.push(workerBlobUrl);
+    state._engineBlobUrls = blobUrls;
+    const w = new Worker(workerBlobUrl);
+    const sfBridge = createFowSfBridge(db);
+    w._obscuroModel = model;
+    w._obscuroDb = db;
+    w._fowSfBridge = sfBridge;
+    const origTerm = w.terminate.bind(w);
+    w.terminate = () => {
+        try { sfBridge.terminate(); } catch (_) {}
+        return origTerm();
+    };
+    return w;
+}
+
+Object.assign(exports, {
+    OBSCURO_RUNTIME_KEY,
+    buildObscuroRuntimeBundle,
+    createFowSfBridge,
+    actionToUci,
+    toObscuroObservation,
+    spawnObscuroWorker
+});

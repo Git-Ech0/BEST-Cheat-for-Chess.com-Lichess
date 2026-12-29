@@ -1,7 +1,7 @@
 const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("../engines/registry.js");
 const { state, HUMAN_PRESETS, settings } = require("../core/state.js");
-const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isAutoRunOn, shouldLeadSimMouse, isHumanModeActive, isBughouseContext, isBughouseSmartTimingOn, isSilentOn, getActiveGame, detectActiveVariant, resolveUciVariantName, isFairyVariantContext } = require("../core/config.js");
+const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isAutoRunOn, shouldLeadSimMouse, isHumanModeActive, isBughouseContext, isBughouseSmartTimingOn, isSilentOn, getActiveGame, detectActiveVariant, resolveUciVariantName, isFogOfWarContext, isFairyVariantContext } = require("../core/config.js");
 const { isAttackedBy, fenToBoard64, detectMoveBetweenFens } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { getClockTimesMs, readBughousePartnerState, isValidStandardFen, isValidVariantFen } = require("./clocks.js");
@@ -14,6 +14,7 @@ const { readCache, writeCache, deleteCache, recordCacheMeta, invalidateStorageCa
 const { initGraderEngine, pumpGraderQueue } = require("../engines/grader.js");
 const { loadLocalEngine } = require("../engines/loader.js");
 const { encodeHivemindPlanes, generateBughouseLegalMoves, decodeHivemindResult, applyHivemindTacticalGuard } = require("../engines/hivemind.js");
+const { toObscuroObservation } = require("../engines/obscuro-fow.js");
 const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, computeOpponentFingerprint, computePositionLandscape, computeNarrativeAffect, getLatestEvalForYou, getEvalForYouFromPV, computeAutoSkillElo, smoothAutoSkillElo, getSkillReductionProfile, eloToHumanPreset, pickAutoSkillMove, computeHumanTiming, computeHumanGradientDecision, computeVariantMaterialPhase, computeVariantHumanTiming, pickBughouseMove, avoidUnnecessaryRepetition, pickMaiaCandidate, isCheckmateMove } = require("./human-gradient.js");
 const { prepareCloudHumanContext } = require("./cloud-apis.js");
 const getScrambleConfig = (...args) => require("./dispatch.js").getScrambleConfig(...args);
@@ -130,7 +131,72 @@ function getContiguousPriorFens(fen, history, maxCount = 7) {
     return out.reverse();
 }
 
+function analyzeFogOfWar(fogObs) {
+    if (!fogObs || !fogObs.ownPieces || !fogObs.obsKey) {
+        state.isThinking = false;
+        return;
+    }
+    if (!state.localEngine || state.engineStatus !== "ready" || state._loadedModelId !== "obscuro_fow") {
+        state._pendingFogObs = fogObs;
+        state.isThinking = false;
+        if (state.engineStatus !== "error" && !isIosDevice() && !state.engineLoadingInProgress && state.engineStatus !== "loading") {
+            loadLocalEngine();
+        }
+        updateUI();
+        return;
+    }
+    if (fogObs.gameId && state._lastFogGameId && state._lastFogGameId !== fogObs.gameId) {
+        try { state.localEngine.postMessage({ type: "fow_reset" }); } catch (_) {}
+        state._lastFogCommittedUci = "";
+        state._lastFogPrevPlayed = false;
+    }
+    state._lastFogGameId = fogObs.gameId;
+    const obs = toObscuroObservation(fogObs, {
+        fowDifficulty: settings.localFowDifficulty,
+        fowTimeMs: settings.localFowTimeMs,
+        fowWorlds: settings.localFowWorlds,
+        fowMaxRounds: settings.localFowMaxRounds
+    });
+    if (!obs) {
+        state.isThinking = false;
+        return;
+    }
+    const reqId = (state._fowRequestSeq = (state._fowRequestSeq || 0) + 1);
+    state._fowReqId = reqId;
+    state._fowSentKey = fogObs.obsKey;
+    state._lastFogSentKey = fogObs.obsKey;
+    state.isThinking = true;
+    state.analysisStartTime = performance.now();
+    state.lastSentFEN = fogObs.partialFen;
+    state.lastSanitizedBoardFEN = fogObs.obsKey;
+    const committedUci = state._lastFogCommittedUci || "";
+    const autoCommitPrev = Boolean(state._lastFogPrevPlayed);
+    state._lastFogCommittedUci = "";
+    state._lastFogPrevPlayed = false;
+    state.lastLiveResult = formatLiveResult("...", { text: "Obscuro Thinking...", color: "#58a6ff" }, "", "Maintaining belief set...");
+    updateUI();
+    try {
+        state.localEngine.postMessage({
+            type: "fow_step",
+            reqId,
+            gameId: fogObs.gameId || "default",
+            observation: obs,
+            sfDepth: settings.localFowSfDepth,
+            committedUci,
+            autoCommitPrev
+        });
+    } catch (_) {
+        state._fowReqId = null;
+        state.isThinking = false;
+        state._lastFogSentKey = "";
+    }
+}
+
 function analyzeLocal(fen, depth) {
+    if (isFogOfWarContext(getActiveGame()) && state._fogObs) {
+        analyzeFogOfWar(state._fogObs);
+        return;
+    }
     const activeVar = detectActiveVariant(getActiveGame());
     if (activeVar.isLobby || activeVar.supported === false) {
         state.isThinking = false;
@@ -1119,6 +1185,63 @@ function handleLocalMessage(e) {
             }
             return;
         }
+        if (d.type === "fow_uci") {
+            const worker = state.localEngine;
+            const bridge = worker?._fowSfBridge;
+            if (!bridge) {
+                try { worker?.postMessage({ type: "fow_uci_res", id: d.id, lines: null }); } catch (_) {}
+                return;
+            }
+            bridge.run(d.cmds, d.timeoutMs).then((lines) => {
+                if (state.localEngine !== worker) return;
+                try { worker.postMessage({ type: "fow_uci_res", id: d.id, lines }); } catch (_) {}
+            }).catch(() => {
+                if (state.localEngine !== worker) return;
+                try { worker.postMessage({ type: "fow_uci_res", id: d.id, lines: null }); } catch (_) {}
+            });
+            return;
+        }
+        if (d.type === "fow_uci_stop") {
+            try { state.localEngine?._fowSfBridge?.stop(); } catch (_) {}
+            return;
+        }
+        if (d.type === "fow_result") {
+            if (d.reqId == null || d.reqId !== state._fowReqId) return;
+            state._fowReqId = null;
+            state.isThinking = false;
+            const res = d.result || {};
+            const bestMove = res.bestMove || null;
+            const beliefSize = Number(res.beliefSize) || 0;
+            const beliefTag = res.beliefExact ? `|P|=${beliefSize}` : (res.beliefApprox ? `~${beliefSize}` : (res.beliefSampled ? `S=${beliefSize}` : `|P|=${beliefSize}`));
+            const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
+            state._fowLastMeta = { ...res, obsKey: state._fowSentKey, at: performance.now() };
+            if (!bestMove) {
+                state.lastMoveResult = formatMoveResult(getActiveModelTitle(), beliefTag, "None");
+                state.lastLiveResult = formatLiveResult("0.0", { text: "No Legal Move", color: "#8b949e" }, `(${duration}s)`, beliefTag);
+                updateUI();
+                return;
+            }
+            state._lastFogBestKey = state._fowSentKey;
+            const cands = Array.isArray(res.candidates) ? res.candidates : [];
+            const cSummary = cands.slice(0, 3).map((c) => `${c.uci} ${Math.round((c.probability || 0) * 100)}%`).join(" · ");
+            const rawVal = (typeof res.value === "number" && Number.isFinite(res.value)) ? res.value : null;
+            const evalStr = rawVal !== null ? rawVal.toFixed(2) : null;
+            state.lastCandidates = cands.slice(0, 5).map((c, idx) => ({
+                move: c.uci,
+                evalWhite: rawVal ?? 0,
+                mate: null,
+                cpMover: rawVal !== null ? Math.round(rawVal * 100) : 0,
+                rank: idx,
+                side: state._fogObs?.myColor || "w"
+            }));
+            processBestMove(bestMove, evalStr, null, [bestMove], null, duration, beliefTag, true);
+            state.lastMoveResult = formatMoveResult(getActiveModelTitle(), `${beliefTag} · ${duration}s`, bestMove);
+            const scoreTxt = evalStr !== null ? ((rawVal > 0 ? "+" : "") + evalStr) : "FoW";
+            const statusData = evalStr !== null ? getEvalStatusData(rawVal, false) : { text: beliefTag, color: "#58a6ff" };
+            state.lastLiveResult = formatLiveResult(scoreTxt, statusData, `(${duration}s)`, cSummary ? `${beliefTag} · ${cSummary}` : `${beliefTag} · ${bestMove}`);
+            updateUI();
+            return;
+        }
         if (d.type === "ready") {
             if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
             state._maiaInitStage = "";
@@ -1127,10 +1250,20 @@ function handleLocalMessage(e) {
             revokeEngineBlobUrls();
             setEngineStatus("ready", "");
             const readyM = getEngineById(state._loadedModelId || getEffectiveLocalModelId());
-            const readySub = readyM.isHivemind ? "2-Board ONNX" : `Elo ${settings.localMaiaElo}`;
+            const readySub = readyM.isObscuro ? "FoW Ready" : (readyM.isHivemind ? "2-Board ONNX" : `Elo ${settings.localMaiaElo}`);
             state.lastMoveResult = formatMoveResult(getActiveModelTitle(), readySub, "Ready");
             state.lastLiveResult = formatLiveResult("0.0", { text: "Ready", color: "#8b949e" }, "", "Waiting for turn...");
             updateUI();
+            if (readyM.isObscuro) {
+                try { state.localEngine?._fowSfBridge?.warmup?.(); } catch (_) {}
+                const pendFog = state._pendingFogObs;
+                state._pendingFogObs = null;
+                state.isThinking = false;
+                if (pendFog && isUserTurn(getActiveGame()) && isAutoRunOn()) {
+                    analyzeFogOfWar(pendFog);
+                }
+                return;
+            }
             if (!isFairyVariantContext() && (settings.moveGrading || settings.autoSkill || (settings.showMultiBest && isMaiaLocalActive()))) {
                 initGraderEngine();
             }
@@ -1158,8 +1291,10 @@ function handleLocalMessage(e) {
         }
         if (d.type === "error") {
             const isHmErr = Boolean(d.reqId != null && d.reqId === state._hmReqId);
+            const isFowErr = Boolean(d.reqId != null && d.reqId === state._fowReqId);
             const curOnnxIsHm = Boolean(getEngineById(state._loadedModelId || settings.varModelId || settings.localModelId).isHivemind);
-            if (d.reqId != null && !isHmErr) state._maiaInFlight = Math.max(0, (state._maiaInFlight || 0) - 1);
+            const curIsFow = Boolean(getEngineById(state._loadedModelId || settings.localModelId).isObscuro);
+            if (d.reqId != null && !isHmErr && !isFowErr) state._maiaInFlight = Math.max(0, (state._maiaInFlight || 0) - 1);
             if (state._maiaPrecomputeReq && d.reqId === state._maiaPrecomputeReq.reqId) {
                 const pReq = state._maiaPrecomputeReq;
                 state._maiaPrecomputeReq = null;
@@ -1167,12 +1302,12 @@ function handleLocalMessage(e) {
                 return;
             }
             // Ignore late errors from cancelled/superseded requests.
-            if (d.reqId != null && !isHmErr && d.reqId !== state._maiaReqId) return;
+            if (d.reqId != null && !isHmErr && !isFowErr && d.reqId !== state._maiaReqId) return;
             if (state._maiaTimeoutId) { clearTimeout(state._maiaTimeoutId); state._maiaTimeoutId = null; }
             if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
             state.isThinking = false;
             state.pendingManualMove = false;
-            const errTitle = (isHmErr || curOnnxIsHm) ? "Hivemind Error" : "Maia-3 Error";
+            const errTitle = (isFowErr || curIsFow) ? "Obscuro FoW Error" : ((isHmErr || curOnnxIsHm) ? "Hivemind Error" : "Maia-3 Error");
             const maiaErrMsg = isWasmCspError(d.message)
                 ? ((state._wasmBlockedByCsp = true), "This site's Content Security Policy blocks WebAssembly/ONNX in Workers. Use Stockfish 19 asm.js (Zero WASM) or Cloud mode.")
                 : (d.message || "Worker error");
@@ -1181,6 +1316,7 @@ function handleLocalMessage(e) {
                 state._maiaInitStage = "";
                 state._maiaInFlight = 0;
                 state._hmReqId = null;
+                state._fowReqId = null;
                 if (state.localEngine) {
                     try { state.localEngine.terminate(); } catch (_) {}
                 }
@@ -1189,6 +1325,14 @@ function handleLocalMessage(e) {
                 setEngineStatus("error", maiaErrMsg);
                 state.engineLoadingInProgress = false;
                 state.lastSanitizedBoardFEN = "";
+            } else if (isFowErr) {
+                state._fowReqId = null;
+                const failedKey = state._fowSentKey;
+                setTimeout(() => {
+                    if (!state.isThinking && !state.currentBestMove && failedKey && state._lastFogSentKey === failedKey) {
+                        state._lastFogSentKey = "";
+                    }
+                }, 1500);
             } else if (isHmErr) {
                 state._hmReqId = null;
                 const failedFen = state._hmSentFen;
@@ -2252,6 +2396,7 @@ Object.assign(exports, {
     computeSfCalElo,
     applyAutoSkillUciCmds,
     getContiguousPriorFens,
+    analyzeFogOfWar,
     analyzeLocal,
     handleLocalMessage
 });

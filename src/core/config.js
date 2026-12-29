@@ -381,7 +381,8 @@ const _VARIANT_INFO_MAP = {
     seirawan:      { key: "seirawan",      label: "Seirawan",         uciVariant: "seirawan",      isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
     schess:        { key: "seirawan",      label: "Seirawan",         uciVariant: "seirawan",      isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
     extinction:    { key: "extinction",    label: "Extinction",       uciVariant: "extinction",    isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
-    losers:        { key: "losers",        label: "Losers",           uciVariant: "losers",        isChess960: false, isStandard: false, requiresFairy: true,  supported: true }
+    losers:        { key: "losers",        label: "Losers",           uciVariant: "losers",        isChess960: false, isStandard: false, requiresFairy: true,  supported: true },
+    fogofwar:      { key: "fog-of-war",    label: "Fog of War",       uciVariant: "fog-of-war",    isChess960: false, isStandard: false, requiresFairy: true,  isFogOfWar: true, supported: true }
 };
 
 const _CC_VAR_NON_VARIANT_SLUGS = new Set([
@@ -409,6 +410,7 @@ function makeUnsupportedVariant(raw) {
 
 function resolveUciVariantName(variant, availVars = null) {
     const v = variant || _VARIANT_INFO_MAP.chess;
+    if (v.isFogOfWar) return { uciVariant: "fog-of-war", supported: true };
     if (v.supported === false) return { uciVariant: v.uciVariant || v.key || "unknown", supported: false };
     let target = String(v.uciVariant || v.key || "chess").toLowerCase();
     if (availVars && availVars.size > 0) {
@@ -440,6 +442,7 @@ function normalizeVariantKey(raw) {
     if (clean.includes("seirawan") || clean.includes("schess")) return { ..._VARIANT_INFO_MAP.seirawan };
     if (clean.includes("extinction")) return { ..._VARIANT_INFO_MAP.extinction };
     if (clean.includes("losers")) return { ..._VARIANT_INFO_MAP.losers };
+    if (clean.includes("fogofwar")) return { ..._VARIANT_INFO_MAP.fogofwar };
     return { ..._VARIANT_INFO_MAP.chess };
 }
 
@@ -448,7 +451,7 @@ function isKnownVariantString(raw) {
     const clean = raw.toLowerCase().replace(/[^a-z0-9]/g, "");
     if (!clean) return false;
     if (_VARIANT_INFO_MAP[clean]) return true;
-    return /^(960|fischer|fischerrandom|chess960|crazyhouse|bughouse|doublesbughouse|antichess|giveaway|atomic|horde|kingofthehill|koth|racingkings|threecheck|3check|fivecheck|5check|seirawan|schess|extinction|losers)(chess)?$/.test(clean);
+    return /^(960|fischer|fischerrandom|chess960|crazyhouse|bughouse|doublesbughouse|antichess|giveaway|atomic|horde|kingofthehill|koth|racingkings|threecheck|3check|fivecheck|5check|seirawan|schess|extinction|losers|fogofwar)(chess)?$/.test(clean);
 }
 
 function isCcBughousePage() {
@@ -473,6 +476,12 @@ function isCcVariantsPage() {
     if (typeof location === "undefined" || !String(location.hostname || "").includes("chess.com")) return false;
     const p = getNormalizedPath();
     return /^\/variants(\/|$)/.test(p) || isCcBughousePage() || Boolean(getCcVarBoardEl());
+}
+
+function isFogOfWarContext(game = null) {
+    if (isPuzzlePage()) return false;
+    const v = detectActiveVariant(game ?? getActiveGame());
+    return Boolean(v?.isFogOfWar);
 }
 
 function isFairyVariantContext(game = null) {
@@ -512,6 +521,9 @@ function detectActiveVariant(game = null) {
         if (isCcBughousePage()) {
             return { ..._VARIANT_INFO_MAP.bughouse };
         }
+        if (g?._isCcFogProxy) {
+            return { ..._VARIANT_INFO_MAP.fogofwar };
+        }
         // Skip rawCandidates for ccVarGameProxy so a fallback "chess" never masks /variants lobby,
         // .TheBoard-fogPreview, or URL/DOM variant detection (e.g. Giveaway on /variants/game/*).
         if (!g?._isCcVarProxy) {
@@ -534,8 +546,8 @@ function detectActiveVariant(game = null) {
         const path = getNormalizedPath();
         const ccVarBoard = getCcVarBoardEl();
         const ccVarVisible = Boolean(ccVarBoard && isVisibleDomEl(ccVarBoard));
-        if (ccVarBoard?.querySelector?.(".TheBoard-fogPreview")) {
-            return makeUnsupportedVariant("fog-of-war");
+        if (ccVarBoard?.querySelector?.(".TheBoard-fogPreview") || ccVarBoard?.querySelector?.(".TheBoard-squares[data-fog-animation]") || ccVarBoard?.querySelector?.(".TheBoard-squares .square[data-fogged]")) {
+            return { ..._VARIANT_INFO_MAP.fogofwar };
         }
         const vm = path.match(/^\/variants\/([^/]+)/);
         if (vm && vm[1]) {
@@ -670,6 +682,7 @@ Object.assign(exports, {
     resolveUciVariantName,
     isCcBughousePage,
     isCcVariantsPage,
+    isFogOfWarContext,
     isFairyVariantContext,
     detectActiveVariant,
     getVariantDisplayInfo,
