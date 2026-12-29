@@ -279,3 +279,48 @@ test("spawnObscuroWorker emits syntactically valid worker JS without template-li
         URL.revokeObjectURL = prevRevoke;
     }
 });
+
+test("toObscuroObservation adds empty own-pawn diagonals to match exactBelief visibility", () => {
+    const { toObscuroObservation } = require("../src/engines/obscuro-fow.js");
+    // Simulate Chess.com after 1. d4 d5: c5, d5, e5 are all fogged on Chess.com; g5, h6 are visible.
+    const fogged = [];
+    for (let r = 5; r <= 8; r++) {
+        for (const f of ["a", "b", "c", "d", "e", "f", "g", "h"]) {
+            const sq = f + r;
+            if (sq !== "g5" && sq !== "h6") fogged.push(sq);
+        }
+    }
+    const obs = toObscuroObservation({
+        myColor: "w",
+        activePly: 2,
+        fogged,
+        ownPieces: [
+            { square: "d4", piece: "P", color: "w" },
+            { square: "e1", piece: "K", color: "w" }
+        ],
+        enemyPieces: []
+    });
+    assert.ok(obs.visibleSquares.includes("c5"), "must add empty left diagonal of d4 pawn");
+    assert.ok(obs.visibleSquares.includes("e5"), "must add empty right diagonal of d4 pawn");
+    assert.ok(!obs.visibleSquares.includes("d5"), "must NOT reveal blocked forward square d5");
+    assert.ok(obs.visibleSquares.includes("g5") && obs.visibleSquares.includes("h6"));
+
+    // Black pawn on d5 must add empty diagonals c4, e4 while keeping blocked d4 fogged.
+    const bFogged = [];
+    for (let r = 1; r <= 4; r++) {
+        for (const f of ["a", "b", "c", "d", "e", "f", "g", "h"]) bFogged.push(f + r);
+    }
+    const bObs = toObscuroObservation({
+        myColor: "b",
+        activePly: 3,
+        fogged: bFogged,
+        ownPieces: [
+            { square: "d5", piece: "P", color: "b" },
+            { square: "e8", piece: "K", color: "b" }
+        ],
+        enemyPieces: []
+    });
+    assert.ok(bObs.visibleSquares.includes("c4"));
+    assert.ok(bObs.visibleSquares.includes("e4"));
+    assert.ok(!bObs.visibleSquares.includes("d4"));
+});

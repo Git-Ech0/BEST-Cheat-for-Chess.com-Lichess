@@ -754,13 +754,28 @@ function toObscuroObservation(domObs, opts = {}) {
     for (const p of domObs.enemyPieces || []) addPiece(p);
 
     const fogSet = new Set(domObs.fogged || []);
-    const visibleSquares = [];
+    const visibleSet = new Set();
     for (let rank = 1; rank <= 8; rank++) {
         for (let f = 0; f < 8; f++) {
             const sq = String.fromCharCode(97 + f) + rank;
-            if (!fogSet.has(sq)) visibleSquares.push(sq);
+            if (!fogSet.has(sq)) visibleSet.add(sq);
         }
     }
+    // Chess.com keeps empty pawn diagonal-attack squares fogged, while exactBelief.js's
+    // obsContext() always marks them visible (pawn diagonals unconditionally). Since Chess.com
+    // always reveals an enemy piece on a pawn capture diagonal, any fogged diagonal is
+    // mathematically guaranteed empty — adding it keeps exactBelief 100% synced with zero loss.
+    const pawnDr = domObs.myColor === "b" ? -1 : 1;
+    for (const p of domObs.ownPieces) {
+        if (p.piece !== "P" || !p.square || p.square.length < 2) continue;
+        const pf = p.square.charCodeAt(0) - 97;
+        const pr = p.square.charCodeAt(1) - 48;
+        const nr = pr + pawnDr;
+        if (nr < 1 || nr > 8) continue;
+        if (pf > 0) visibleSet.add(String.fromCharCode(97 + pf - 1) + nr);
+        if (pf < 7) visibleSet.add(String.fromCharCode(97 + pf + 1) + nr);
+    }
+    const visibleSquares = Array.from(visibleSet).sort();
 
     const activePly = domObs.activePly || 0;
     const turnNumber = opts.turnNumber ?? (activePly <= 1 ? 1 : (Math.floor(activePly / 2) + 1));
@@ -1211,7 +1226,25 @@ self.onmessage = async (ev) => {
                         ebChk._fowAutoCommit = null;
                     }
                 } catch (_) {}
-                if (autoCommit && (!matchAct || _actToUci(matchAct) === autoCommit.uci)) {
+                const isSameTurnReentry = Boolean(prevObs.turnNumber === obs.turnNumber);
+                if (autoCommit && isSameTurnReentry && autoCommit.snap) {
+                    // Same-turn re-analysis (e.g. M21): restore pre-commit belief before chooseAction re-runs and re-commits.
+                    try {
+                        const ebFix = getExactBelief(prevObs, me);
+                        const sn = autoCommit.snap;
+                        const restored = new sn.StoreCtor(Math.max(1, sn.n));
+                        restored.buf.set(sn.buf);
+                        restored.w.set(sn.w);
+                        restored.h.set(sn.h);
+                        restored.n = sn.n;
+                        ebFix.P = restored;
+                        ebFix.exact = sn.exact;
+                        ebFix.sampled = sn.sampled;
+                        if (sn.histLen != null && Array.isArray(ebFix._history)) ebFix._history.length = sn.histLen;
+                        committed = autoCommit.uci + "(rollback)";
+                        ebAfterCommit = { size: ebFix.size, exact: ebFix.exact, firstTurnDone: ebFix.firstTurnDone, lastKey: ebFix._lastTurnKey };
+                    } catch (_) {}
+                } else if (autoCommit && (!matchAct || _actToUci(matchAct) === autoCommit.uci)) {
                     // Already committed inside chooseAction() — do NOT double-commit!
                     committed = autoCommit.uci + "(auto)";
                     ebAfterCommit = ebBeforeCommit;
