@@ -424,13 +424,33 @@ function createFowSfBridge(db, isCancelled = () => false) {
         const b64 = fenToBoard64(fen);
         if (!b64 || b64.length !== 64) return false;
         let wk = -1, bk = -1, wkCount = 0, bkCount = 0;
+        let wTotal = 0, bTotal = 0;
+        let wP = 0, wN = 0, wB = 0, wR = 0, wQ = 0;
+        let bP = 0, bN = 0, bB = 0, bR = 0, bQ = 0;
         for (let i = 0; i < 64; i++) {
             const ch = b64[i];
+            if (!ch || ch === ".") continue;
+            if (ch >= "A" && ch <= "Z") wTotal++;
+            else bTotal++;
             if (ch === "K") { wk = i; wkCount++; }
             else if (ch === "k") { bk = i; bkCount++; }
-            else if ((ch === "P" || ch === "p") && (i < 8 || i >= 56)) return false;
+            else if (ch === "P") { if (i < 8 || i >= 56) return false; wP++; }
+            else if (ch === "p") { if (i < 8 || i >= 56) return false; bP++; }
+            else if (ch === "N") wN++;
+            else if (ch === "B") wB++;
+            else if (ch === "R") wR++;
+            else if (ch === "Q") wQ++;
+            else if (ch === "n") bN++;
+            else if (ch === "b") bB++;
+            else if (ch === "r") bR++;
+            else if (ch === "q") bQ++;
         }
         if (wkCount !== 1 || bkCount !== 1) return false;
+        // Stockfish 19 calls exit(1) on impossible piece/pawn counts (e.g. 9 pawns / 17 pieces from broken FoW samples).
+        if (wTotal > 16 || bTotal > 16 || wP > 8 || bP > 8) return false;
+        const wPromo = Math.max(0, wQ - 1) + Math.max(0, wR - 2) + Math.max(0, wB - 2) + Math.max(0, wN - 2);
+        const bPromo = Math.max(0, bQ - 1) + Math.max(0, bR - 2) + Math.max(0, bB - 2) + Math.max(0, bN - 2);
+        if (wP + wPromo > 8 || bP + bPromo > 8) return false;
         // Stockfish aborts if the side NOT to move is already in check (common in FoW sampled boards).
         const moverIsWhite = parts[1] === "w";
         const oppKingIdx = moverIsWhite ? bk : wk;
@@ -1036,14 +1056,36 @@ self.onmessage = async (ev) => {
             _lastObsByGame.set(gameId, obs);
             _lastActionByGame.set(gameId, chosen || null);
             const bestMove = _actToUci(chosen);
-            let beliefSize = 0, beliefExact = false, beliefApprox = false, beliefSampled = false;
+            let beliefSize = 0, beliefExact = false, beliefApprox = false, beliefSampled = false, beliefErr = "";
             try {
                 const eb = getExactBelief(obs, me);
                 beliefSize = eb ? (eb.size || 0) : 0;
                 beliefExact = Boolean(eb && eb.exact);
                 beliefApprox = Boolean(eb && eb.approx);
                 beliefSampled = Boolean(eb && eb.sampled);
-            } catch (_) {}
+                if (beliefSize === 0 && !self.__loggedEmptyBelief) {
+                    self.__loggedEmptyBelief = true;
+                    try {
+                        console.warn("[Obscuro belief=0] " + JSON.stringify({
+                            turnNumber: obs.turnNumber,
+                            me,
+                            committed,
+                            legalCount: legal.length,
+                            visCount: Array.isArray(obs.visibleSquares) ? obs.visibleSquares.length : 0,
+                            pieces: Object.keys(obs.board || {}).length,
+                            ebKeys: eb ? Object.keys(eb) : null,
+                            eb: eb ? { size: eb.size, exact: eb.exact, approx: eb.approx, sampled: eb.sampled } : null,
+                            castling: obs.gameSpecific && obs.gameSpecific.castlingRights
+                        }));
+                    } catch (_) {}
+                }
+            } catch (ebEx) {
+                beliefErr = ebEx && ebEx.message ? ebEx.message : String(ebEx);
+                if (!self.__loggedEmptyBelief) {
+                    self.__loggedEmptyBelief = true;
+                    try { console.warn("[Obscuro belief throw] " + beliefErr); } catch (_) {}
+                }
+            }
             const analysis = _agent.lastAnalysis || null;
             const cands = (analysis && Array.isArray(analysis.candidates))
                 ? analysis.candidates.slice(0, 5).map((c) => ({
