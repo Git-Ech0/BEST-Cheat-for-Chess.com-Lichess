@@ -450,7 +450,7 @@
                             loadLocalEngine();
                         }
                         const boardOkFog = Boolean(state.board && state.board.getBoundingClientRect?.().width > 0);
-                        if (isTurnFog && isAutoRunOn() && boardOkFog && !state.isThinking && fogObs.obsKey !== state._lastFogSentKey && state.engineStatus !== "error") {
+                        if (isTurnFog && isAutoRunOn() && boardOkFog && !state.isThinking && state._fowReqId == null && fogObs.obsKey !== state._lastFogSentKey && state.engineStatus !== "error") {
                             if (fogEngReady) {
                                 require("analysis/local-analyze.js").analyzeFogOfWar(fogObs);
                             } else {

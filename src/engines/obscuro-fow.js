@@ -195,11 +195,15 @@ export async function multiPV(fen, { multipv = 10, depth = 2, isCancelled, onSto
       cur.set(pv[1], { cp, wdl: wdl ? [Number(wdl[1]), Number(wdl[2]), Number(wdl[3])] : null });
     }
   }
-  const out = new Map(prev);
-  for (const [m, info] of cur) out.set(m, info);
-  const res = [...out].map(([move, info]) => ({ move, cp: info.cp, wdl: info.wdl }));
-  if (!stopped) _cacheSet(key, res);
-  return res;
+const out = new Map(cur);
+if (out.size < multipv) {
+  for (const [m, info] of prev) {
+    if (!out.has(m)) out.set(m, info);
+  }
+}
+const res = [...out].map(([move, info]) => ({ move, cp: info.cp, wdl: info.wdl }));
+if (!stopped && res.length > 0) _cacheSet(key, res);
+return res;
 }
 
 export async function stockfishBestAction(state, legalActions, opts = {}) {
@@ -393,13 +397,38 @@ async function buildObscuroRuntimeBundle(db, isCancelled = () => false, opts = {
 
 function createFowSfBridge(db, isCancelled = () => false) {
     let sfWorker = null;
+    let sfBlobUrls = [];
     let sfReady = null;
     let sfQueue = Promise.resolve();
     let activeLines = null;
     let activeResolve = null;
     let activeWaitFor = "bestmove";
     let activeTimer = null;
+    let needsSync = false;
     let dead = false;
+    const stats = { status: "idle", modelId: "", okCalls: 0, nullCalls: 0, timeouts: 0, lastError: "" };
+
+    const revokeSfBlobUrls = () => {
+        for (const u of sfBlobUrls) {
+            try { URL.revokeObjectURL(u); } catch (_) {}
+        }
+        sfBlobUrls = [];
+    };
+
+    // Build sibling SF workers without clobbering/revoking the Obscuro worker's blob URLs.
+    const buildIsolatedSfWorker = (fn) => {
+        const saved = Array.isArray(state._engineBlobUrls) ? state._engineBlobUrls.slice() : [];
+        state._engineBlobUrls = [];
+        let w = null;
+        try {
+            w = fn();
+            revokeSfBlobUrls();
+            sfBlobUrls = Array.isArray(state._engineBlobUrls) ? state._engineBlobUrls.slice() : [];
+        } finally {
+            state._engineBlobUrls = saved;
+        }
+        return w;
+    };
 
     const cleanupActive = (res) => {
         if (activeTimer) { clearTimeout(activeTimer); activeTimer = null; }
@@ -409,30 +438,73 @@ function createFowSfBridge(db, isCancelled = () => false) {
         if (fn) fn(res);
     };
 
+    const syncFence = () => new Promise((resolve) => {
+        if (!sfWorker || dead) { needsSync = false; resolve(false); return; }
+        activeLines = [];
+        activeWaitFor = "readyok";
+        activeResolve = () => { needsSync = false; resolve(true); };
+        activeTimer = setTimeout(() => { cleanupActive(null); resolve(false); }, 4000);
+        try {
+            sfWorker.postMessage("stop");
+            sfWorker.postMessage("isready");
+        } catch (_) {
+            cleanupActive(null);
+            resolve(false);
+        }
+    });
+
     const spawn = () => {
         if (sfReady) return sfReady;
+        stats.status = "loading";
         sfReady = new Promise((resolve) => {
             const tryOrder = ["sf19_lite", "sf18_lite", "sf19_asm"];
             const tryNext = (idx) => {
-                if (dead || isCancelled()) { resolve(false); return; }
-                if (idx >= tryOrder.length) { resolve(false); return; }
+                if (dead || isCancelled()) { stats.status = "error"; stats.lastError = "cancelled"; resolve(false); return; }
+                if (idx >= tryOrder.length) {
+                    stats.status = "error";
+                    if (!stats.lastError) stats.lastError = "No Stockfish engine available";
+                    resolve(false);
+                    return;
+                }
                 const m = getEngineById(tryOrder[idx]);
                 const initWorker = (w) => {
                     sfWorker = w;
                     let settled = false;
-                    const finish = (ok) => {
+                    const finish = (ok, errTxt = "") => {
                         if (settled) return;
                         settled = true;
-                        if (!ok && sfWorker === w) {
-                            try { w.terminate(); } catch (_) {}
-                            sfWorker = null;
+                        if (ok) {
+                            stats.status = "ok";
+                            stats.modelId = m.id;
+                            stats.lastError = "";
+                        } else {
+                            if (errTxt) stats.lastError = errTxt;
+                            if (sfWorker === w) {
+                                try { w.terminate(); } catch (_) {}
+                                sfWorker = null;
+                            }
+                            revokeSfBlobUrls();
                         }
-                        resolve(ok);
+                        if (ok) resolve(true);
+                        else tryNext(idx + 1);
                     };
-                    w.onerror = () => { finish(false); cleanupActive(null); sfReady = null; };
+                    w.onerror = (e) => {
+                        const msg = e?.message || "SF worker error";
+                        if (!settled) finish(false, msg);
+                        else {
+                            stats.status = "error";
+                            stats.lastError = msg;
+                            cleanupActive(null);
+                            sfReady = null;
+                        }
+                    };
                     w.onmessage = (ev) => {
                         const ln = typeof ev.data === "string" ? ev.data.trim() : "";
                         if (!ln) return;
+                        if (!settled && ln.startsWith("worker_err:")) {
+                            finish(false, ln.slice(11));
+                            return;
+                        }
                         if (!settled && (ln === "readyok" || ln.startsWith("readyok"))) {
                             finish(true);
                             return;
@@ -447,21 +519,21 @@ function createFowSfBridge(db, isCancelled = () => false) {
                     try {
                         w.postMessage("uci");
                         w.postMessage("isready");
-                    } catch (_) {
-                        finish(false);
+                    } catch (err) {
+                        finish(false, err?.message || "postMessage failed");
                         return;
                     }
-                    setTimeout(() => finish(false), 8000);
+                    setTimeout(() => finish(false, `${m.id} init timeout`), 10000);
                 };
 
                 if (m.format === "asmjs") {
                     const handleAsm = (js) => {
-                        try { initWorker(buildAsmJsEngine(js)); } catch (_) { tryNext(idx + 1); }
+                        try { initWorker(buildIsolatedSfWorker(() => buildAsmJsEngine(js))); } catch (err) { stats.lastError = err?.message || "asm build failed"; tryNext(idx + 1); }
                     };
                     if (db) {
                         readCache(db, m.cacheKey, (_, cached) => {
                             if (cached) handleAsm(cached);
-                            else if (idx === tryOrder.length - 1) xhrText(m.jsUrl, (js) => { writeCache(db, m.cacheKey, js); handleAsm(js); }, () => tryNext(idx + 1), null, [m.cacheKey + ".js"]);
+                            else if (idx === tryOrder.length - 1) xhrText(m.jsUrl, (js) => { writeCache(db, m.cacheKey, js); handleAsm(js); }, (err) => { stats.lastError = err?.message || "asm download failed"; tryNext(idx + 1); }, null, [m.cacheKey + ".js"]);
                             else tryNext(idx + 1);
                         });
                     } else tryNext(idx + 1);
@@ -469,7 +541,7 @@ function createFowSfBridge(db, isCancelled = () => false) {
                     const jsKey = m.cacheKey + "_js";
                     const wasmKey = m.cacheKey + "_wasm";
                     const handleWasm = (js, wasm) => {
-                        try { initWorker(buildWasmPatchedEngine(js, wasm)); } catch (_) { tryNext(idx + 1); }
+                        try { initWorker(buildIsolatedSfWorker(() => buildWasmPatchedEngine(js, wasm))); } catch (err) { stats.lastError = err?.message || "wasm build failed"; tryNext(idx + 1); }
                     };
                     const loadWasm = (js) => {
                         if (!db) { tryNext(idx + 1); return; }
@@ -478,7 +550,7 @@ function createFowSfBridge(db, isCancelled = () => false) {
                             if (bytes && isValidBinaryPayload(bytes, m.wasmUrl)) {
                                 handleWasm(js, bytes);
                             } else if (m.id === "sf19_lite") {
-                                xhrBinary(m.wasmUrl, (b) => { writeCache(db, wasmKey, b); handleWasm(js, b); }, () => tryNext(idx + 1), null, [m.cacheKey + ".wasm"], { db, cacheKey: m.cacheKey + "_wasm_dl", approxBytes: m.approxBytes || 0 });
+                                xhrBinary(m.wasmUrl, (b) => { writeCache(db, wasmKey, b); handleWasm(js, b); }, (err) => { stats.lastError = err?.message || "wasm download failed"; tryNext(idx + 1); }, null, [m.cacheKey + ".wasm"], { db, cacheKey: m.cacheKey + "_wasm_dl", approxBytes: m.approxBytes || 0 });
                             } else {
                                 tryNext(idx + 1);
                             }
@@ -489,7 +561,7 @@ function createFowSfBridge(db, isCancelled = () => false) {
                     } else if (db) {
                         readCache(db, jsKey, (_, cj) => {
                             if (cj) loadWasm(cj);
-                            else if (m.id === "sf19_lite") xhrText(m.jsUrl, (js) => { writeCache(db, jsKey, js); loadWasm(js); }, () => tryNext(idx + 1), null, [m.cacheKey + ".js"]);
+                            else if (m.id === "sf19_lite") xhrText(m.jsUrl, (js) => { writeCache(db, jsKey, js); loadWasm(js); }, (err) => { stats.lastError = err?.message || "js download failed"; tryNext(idx + 1); }, null, [m.cacheKey + ".js"]);
                             else tryNext(idx + 1);
                         });
                     } else tryNext(idx + 1);
@@ -502,27 +574,41 @@ function createFowSfBridge(db, isCancelled = () => false) {
 
     return {
         warmup: () => spawn(),
-        run(cmds, timeoutMs = 6000) {
+        getStats: () => ({ ...stats }),
+        run(cmds, timeoutMs = 8000) {
             const p = sfQueue.then(async () => {
                 if (dead) return null;
                 const ok = await spawn();
-                if (!ok || !sfWorker || dead) return null;
-                return new Promise((resolve) => {
+                if (!ok || !sfWorker || dead) { stats.nullCalls++; return null; }
+                // Drain any stale bestmove/info lines after a prior timeout or stop so evaluations never shift off by 1 query.
+                if (needsSync) await syncFence();
+                if (!sfWorker || dead) { stats.nullCalls++; return null; }
+                const res = await new Promise((resolve) => {
                     activeLines = [];
                     activeResolve = resolve;
                     activeWaitFor = "bestmove";
-                    activeTimer = setTimeout(() => cleanupActive(null), Math.max(500, timeoutMs));
+                    activeTimer = setTimeout(() => {
+                        stats.timeouts++;
+                        needsSync = true;
+                        try { sfWorker?.postMessage("stop"); } catch (_) {}
+                        cleanupActive(null);
+                    }, Math.max(1500, timeoutMs));
                     try {
                         for (const c of cmds) sfWorker.postMessage(c);
                     } catch (_) {
+                        needsSync = true;
                         cleanupActive(null);
                     }
                 });
+                if (Array.isArray(res)) stats.okCalls++;
+                else stats.nullCalls++;
+                return res;
             });
             sfQueue = p.catch(() => {});
             return p;
         },
         stop() {
+            needsSync = true;
             try { sfWorker?.postMessage("stop"); } catch (_) {}
         },
         terminate() {
@@ -532,6 +618,7 @@ function createFowSfBridge(db, isCancelled = () => false) {
                 try { sfWorker.terminate(); } catch (_) {}
                 sfWorker = null;
             }
+            revokeSfBlobUrls();
             sfReady = null;
         }
     };
@@ -579,8 +666,8 @@ function toObscuroObservation(domObs, opts = {}) {
     const turnNumber = opts.turnNumber ?? (activePly <= 1 ? 1 : (Math.floor(activePly / 2) + 1));
     const timeMs = Number(opts.fowTimeMs) || 0;
     const diff = Math.min(100, Math.max(0, Number(opts.fowDifficulty ?? 100)));
-    const worlds = Math.min(64, Math.max(4, parseInt(opts.fowWorlds, 10) || 16));
-    const maxRounds = Math.min(100, Math.max(5, parseInt(opts.fowMaxRounds, 10) || 30));
+    const worlds = Math.min(64, Math.max(4, parseInt(opts.fowWorlds, 10) || 8));
+    const maxRounds = Math.min(100, Math.max(5, parseInt(opts.fowMaxRounds, 10) || 12));
 
     return {
         gameName: "Chess",
@@ -698,6 +785,7 @@ let FogChess = null, ChessObscuroAgent = null, getExactBelief = null, _agent = n
 let _playersByGame = new Map();
 let _lastActionByGame = new Map();
 let _lastObsByGame = new Map();
+let _castlingByGame = new Map();
 
 function _getPlayers(gameId) {
     const k = String(gameId || "default");
@@ -705,6 +793,84 @@ function _getPlayers(gameId) {
         _playersByGame.set(k, [{ id: "white" }, { id: "black" }]);
     }
     return _playersByGame.get(k);
+}
+
+function _updateCastling(gameId, obs) {
+    if (!_castlingByGame.has(gameId)) {
+        _castlingByGame.set(gameId, {
+            white: { kingSide: true, queenSide: true },
+            black: { kingSide: true, queenSide: true }
+        });
+    }
+    const cr = _castlingByGame.get(gameId);
+    const vis = new Set(Array.isArray(obs.visibleSquares) ? obs.visibleSquares : []);
+    const b = obs.board || {};
+    const chk = (sq, owner, type) => {
+        if (!vis.has(sq)) return true;
+        const p = b[sq];
+        return Boolean(p && p.ownerId === owner && p.type === type);
+    };
+    if (!chk("e1", "white", "king")) { cr.white.kingSide = false; cr.white.queenSide = false; }
+    else {
+        if (!chk("h1", "white", "rook")) cr.white.kingSide = false;
+        if (!chk("a1", "white", "rook")) cr.white.queenSide = false;
+    }
+    if (!chk("e8", "black", "king")) { cr.black.kingSide = false; cr.black.queenSide = false; }
+    else {
+        if (!chk("h8", "black", "rook")) cr.black.kingSide = false;
+        if (!chk("a8", "black", "rook")) cr.black.queenSide = false;
+    }
+    return {
+        white: { kingSide: cr.white.kingSide, queenSide: cr.white.queenSide },
+        black: { kingSide: cr.black.kingSide, queenSide: cr.black.queenSide }
+    };
+}
+
+function _inferOwnMove(prevObs, currObs, me, prevLegal) {
+    if (!prevObs || !currObs || !Array.isArray(prevLegal) || !prevLegal.length) return null;
+    const mapOwn = (o) => {
+        const m = new Map();
+        const b = o.board || {};
+        for (const sq of Object.keys(b)) {
+            const p = b[sq];
+            if (p && p.ownerId === me) m.set(sq, p.type);
+        }
+        return m;
+    };
+    const pMap = mapOwn(prevObs);
+    const cMap = mapOwn(currObs);
+    const arrived = [];
+    const vacated = [];
+    for (const [sq, type] of cMap) {
+        if (pMap.get(sq) !== type) arrived.push({ sq, type });
+    }
+    for (const [sq, type] of pMap) {
+        if (cMap.get(sq) !== type) vacated.push({ sq, type });
+    }
+    if (!arrived.length || !vacated.length) return null;
+    // Handle castling explicitly when king and rook both move.
+    const kFrom = me === "white" ? "e1" : "e8";
+    const kToKS = me === "white" ? "g1" : "g8";
+    const kToQS = me === "white" ? "c1" : "c8";
+    if (vacated.some((v) => v.sq === kFrom && v.type === "king")) {
+        if (arrived.some((a) => a.sq === kToKS && a.type === "king")) {
+            const ks = prevLegal.find((a) => a.from === kFrom && a.to === kToKS);
+            if (ks) return ks;
+        }
+        if (arrived.some((a) => a.sq === kToQS && a.type === "king")) {
+            const qs = prevLegal.find((a) => a.from === kFrom && a.to === kToQS);
+            if (qs) return qs;
+        }
+    }
+    const candidates = prevLegal.filter((act) => {
+        if (!vacated.some((v) => v.sq === act.from)) return false;
+        const arr = arrived.find((a) => a.sq === act.to);
+        if (!arr) return false;
+        const fromType = pMap.get(act.from);
+        if (act.payload && act.payload.promote) return String(act.payload.promote).toLowerCase() === arr.type;
+        return fromType === arr.type;
+    });
+    return candidates.length === 1 ? candidates[0] : (candidates[0] || null);
 }
 
 function _actToUci(a) {
@@ -740,6 +906,7 @@ self.onmessage = async (ev) => {
         _playersByGame.clear();
         _lastActionByGame.clear();
         _lastObsByGame.clear();
+        _castlingByGame.clear();
         return;
     }
     if (d.type === "fow_step") {
@@ -747,29 +914,43 @@ self.onmessage = async (ev) => {
             if (!FogChess || !_agent) throw new Error("Obscuro FoW not initialized");
             const gameId = String(d.gameId || "default");
             const players = _getPlayers(gameId);
-            const obs = Object.assign({}, d.observation, { players });
+            const rawGs = (d.observation && d.observation.gameSpecific) || {};
+            const obsBase = Object.assign({}, d.observation, { players });
+            const castlingRights = _updateCastling(gameId, obsBase);
+            const obs = Object.assign({}, obsBase, {
+                gameSpecific: Object.assign({}, rawGs, { castlingRights })
+            });
             const me = obs.activePlayers[0];
             if (d.sfDepth != null && !(obs.gameSpecific && obs.gameSpecific.aiTimeMs > 0)) {
-                _agent.opts.sfDepth = Math.max(1, Math.min(8, Number(d.sfDepth) || 4));
+                _agent.opts.sfDepth = Math.max(1, Math.min(8, Number(d.sfDepth) || 2));
             } else {
                 delete _agent.opts.sfDepth;
             }
-            const legal = FogChess.getLegalActions(obs, me);
-            if (!legal || !legal.length) {
-                self.postMessage({ type: "fow_result", reqId: d.reqId, result: { bestMove: null, beliefSize: 0, beliefExact: false } });
-                return;
-            }
-            // If we played a move since the previous turn, commit the matching action to keep ExactBelief synced.
+            // Commit our actual prior move (auto or manual) so ExactBelief stays synced every turn.
             const prevAction = _lastActionByGame.get(gameId);
             const prevObs = _lastObsByGame.get(gameId);
-            if (d.committedUci && prevObs) {
-                const prevLegal = FogChess.getLegalActions(prevObs, me);
-                const matchAct = prevLegal.find((a) => _actToUci(a) === d.committedUci);
+            let committed = "";
+            if (prevObs) {
+                const prevLegal = FogChess.getLegalActions(prevObs, me) || [];
+                let matchAct = null;
+                if (d.committedUci) {
+                    matchAct = prevLegal.find((a) => _actToUci(a) === d.committedUci) || null;
+                }
+                if (!matchAct && obs.turnNumber > prevObs.turnNumber) {
+                    matchAct = _inferOwnMove(prevObs, obs, me, prevLegal);
+                }
+                if (!matchAct && prevAction && d.autoCommitPrev) {
+                    matchAct = prevAction;
+                }
                 if (matchAct) {
+                    committed = _actToUci(matchAct);
                     try { FogChess.onActionCommitted(prevObs, me, matchAct); } catch (_) {}
                 }
-            } else if (prevAction && prevObs && d.autoCommitPrev) {
-                try { FogChess.onActionCommitted(prevObs, me, prevAction); } catch (_) {}
+            }
+            const legal = FogChess.getLegalActions(obs, me);
+            if (!legal || !legal.length) {
+                self.postMessage({ type: "fow_result", reqId: d.reqId, result: { bestMove: null, beliefSize: 0, beliefExact: false, committed } });
+                return;
             }
             const chosen = await _agent.chooseAction(obs, legal);
             _lastObsByGame.set(gameId, obs);
@@ -796,6 +977,7 @@ self.onmessage = async (ev) => {
                 reqId: d.reqId,
                 result: {
                     bestMove,
+                    committed,
                     beliefSize,
                     beliefExact,
                     beliefApprox,

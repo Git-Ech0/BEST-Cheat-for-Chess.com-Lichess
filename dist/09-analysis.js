@@ -6495,13 +6495,19 @@
                     state.isThinking = false;
                     const res = d.result || {};
                     const bestMove = res.bestMove || null;
+                    const sfStats = state.localEngine?._fowSfBridge?.getStats?.() || null;
+                    const sfTag = !sfStats ? ""
+                        : (sfStats.status === "error"
+                            ? `SF:ERR`
+                            : (sfStats.timeouts > 0 ? `SF:${sfStats.okCalls}/TO${sfStats.timeouts}` : `SF:${sfStats.okCalls}`));
                     const beliefSize = Number(res.beliefSize) || 0;
-                    const beliefTag = res.beliefExact ? `|P|=${beliefSize}` : (res.beliefApprox ? `~${beliefSize}` : (res.beliefSampled ? `S=${beliefSize}` : `|P|=${beliefSize}`));
+                    const beliefBase = res.beliefExact ? `|P|=${beliefSize}` : (res.beliefApprox ? `~${beliefSize}` : (res.beliefSampled ? `S=${beliefSize}` : `|P|=${beliefSize}`));
+                    const beliefTag = sfTag ? `${beliefBase} · ${sfTag}` : beliefBase;
                     const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
-                    state._fowLastMeta = { ...res, obsKey: state._fowSentKey, at: performance.now() };
+                    state._fowLastMeta = { ...res, sfStats, obsKey: state._fowSentKey, at: performance.now() };
                     if (!bestMove) {
                         state.lastMoveResult = formatMoveResult(getActiveModelTitle(), beliefTag, "None");
-                        state.lastLiveResult = formatLiveResult("0.0", { text: "No Legal Move", color: "#8b949e" }, `(${duration}s)`, beliefTag);
+                        state.lastLiveResult = formatLiveResult("0.0", { text: "No Legal Move", color: "#8b949e" }, `(${duration}s)`, sfStats?.lastError ? `${beliefTag} · ${sfStats.lastError}` : beliefTag);
                         updateUI();
                         return;
                     }
@@ -6521,8 +6527,11 @@
                     processBestMove(bestMove, evalStr, null, [bestMove], null, duration, beliefTag, true);
                     state.lastMoveResult = formatMoveResult(getActiveModelTitle(), `${beliefTag} · ${duration}s`, bestMove);
                     const scoreTxt = evalStr !== null ? ((rawVal > 0 ? "+" : "") + evalStr) : "FoW";
-                    const statusData = evalStr !== null ? getEvalStatusData(rawVal, false) : { text: beliefTag, color: "#58a6ff" };
-                    state.lastLiveResult = formatLiveResult(scoreTxt, statusData, `(${duration}s)`, cSummary ? `${beliefTag} · ${cSummary}` : `${beliefTag} · ${bestMove}`);
+                    const statusData = sfStats?.status === "error"
+                        ? { text: "SF Offline!", color: "#f85149" }
+                        : (evalStr !== null ? getEvalStatusData(rawVal, false) : { text: beliefBase, color: "#58a6ff" });
+                    const sfWarn = sfStats?.status === "error" && sfStats.lastError ? ` · ${sfStats.lastError}` : "";
+                    state.lastLiveResult = formatLiveResult(scoreTxt, statusData, `(${duration}s)`, (cSummary ? `${beliefTag} · ${cSummary}` : `${beliefTag} · ${bestMove}`) + sfWarn);
                     updateUI();
                     return;
                 }

@@ -150,9 +150,9 @@ const MODEL_SETTING_LIMITS = {
     localHmSitThresh: ["hmSitThresh", 0.50, 0.15, 0.90],
     localFowDifficulty: ["fowDifficulty", 100, 0, 100],
     localFowTimeMs: ["fowTimeMs", 0, 0, 15000],
-    localFowWorlds: ["fowWorlds", 16, 4, 64],
-    localFowMaxRounds: ["fowMaxRounds", 30, 5, 100],
-    localFowSfDepth: ["fowSfDepth", 4, 1, 8]
+    localFowWorlds: ["fowWorlds", 8, 4, 64],
+    localFowMaxRounds: ["fowMaxRounds", 12, 5, 100],
+    localFowSfDepth: ["fowSfDepth", 2, 1, 8]
 };
 function saveModelSetting(key, val, modelId) {
     const rawMid = modelId || settings.localModelId || DEFAULT_SETTINGS.localModelId;
@@ -196,9 +196,9 @@ function loadModelSettings(modelId) {
     settings.localHmTacticalGuard = Boolean(g("localHmTacticalGuard", d.hmTacticalGuard ?? true));
     settings.localFowDifficulty = clampNum(g("localFowDifficulty", d.fowDifficulty ?? 100), d.fowDifficulty ?? 100, 0, 100);
     settings.localFowTimeMs = clampNum(g("localFowTimeMs", d.fowTimeMs ?? 0), d.fowTimeMs ?? 0, 0, 15000);
-    settings.localFowWorlds = clampNum(g("localFowWorlds", d.fowWorlds ?? 16), d.fowWorlds ?? 16, 4, 64);
-    settings.localFowMaxRounds = clampNum(g("localFowMaxRounds", d.fowMaxRounds ?? 30), d.fowMaxRounds ?? 30, 5, 100);
-    settings.localFowSfDepth = clampNum(g("localFowSfDepth", d.fowSfDepth ?? 4), d.fowSfDepth ?? 4, 1, 8);
+    settings.localFowWorlds = clampNum(g("localFowWorlds", d.fowWorlds ?? 8), d.fowWorlds ?? 8, 4, 64);
+    settings.localFowMaxRounds = clampNum(g("localFowMaxRounds", d.fowMaxRounds ?? 12), d.fowMaxRounds ?? 12, 5, 100);
+    settings.localFowSfDepth = clampNum(g("localFowSfDepth", d.fowSfDepth ?? 2), d.fowSfDepth ?? 2, 1, 8);
 }
 
 // Keys managed exclusively by loadModelSettings — do not load via bot_ prefix
