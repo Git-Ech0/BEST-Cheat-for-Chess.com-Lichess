@@ -213,6 +213,8 @@
                 state._lastFogBestKey = "";
                 state._lastFogCommittedUci = "";
                 state._lastFogPrevPlayed = false;
+                state._fogStableKey = "";
+                state._fogStableSince = 0;
                 state._fowLastMeta = null;
                 state._pendingFogObs = null;
                 cancelOppTurnPrecompute();
@@ -444,6 +446,8 @@
                             state._lastFogPlayedPly = null;
                             state._lastFogPlayedAt = 0;
                             state._lastFogMoveRetry = null;
+                            state._fogStableKey = "";
+                            state._fogStableSince = 0;
                             try { state.localEngine?.postMessage?.({ type: "fow_reset" }); } catch (_) {}
                         }
                         state.lastSeenFEN = fogObs.partialFen;
@@ -495,7 +499,15 @@
                             state.lastSentFEN = fogObs.partialFen;
                             playMove(retryMv);
                         }
-                        if (isTurnFog && isAutoRunOn() && boardOkFog && !fogPostMoveStale && !state.isThinking && state._fowReqId == null && fogObs.obsKey !== state._lastFogSentKey && state.engineStatus !== "error") {
+                        // Require obsKey to hold steady for 220ms before sending so Chess.com's transient
+                        // pre-settle turn frames (e.g. M14 pcs:13->12 leaving stale g5:wb in ExactBelief and
+                        // killing P 180->0 on M15) never poison ExactBelief.
+                        if (state._fogStableKey !== fogObs.obsKey) {
+                            state._fogStableKey = fogObs.obsKey;
+                            state._fogStableSince = nowMs;
+                        }
+                        const fogObsSettled = (nowMs - (state._fogStableSince || 0)) >= 220;
+                        if (isTurnFog && isAutoRunOn() && boardOkFog && !fogPostMoveStale && fogObsSettled && !state.isThinking && state._fowReqId == null && fogObs.obsKey !== state._lastFogSentKey && state.engineStatus !== "error") {
                             if (fogEngReady) {
                                 require("analysis/local-analyze.js").analyzeFogOfWar(fogObs);
                             } else {

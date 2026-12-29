@@ -5316,7 +5316,8 @@
 
         function actionToUci(action) {
             if (!action || !action.from || !action.to) return "";
-            const promo = action.payload?.promote ? String(action.payload.promote)[0].toLowerCase() : "";
+            const rawPromo = action.payload?.promote || action.promote || action.promotion || "";
+            const promo = rawPromo ? String(rawPromo)[0].toLowerCase() : "";
             return `${action.from}${action.to}${promo}`;
         }
 
@@ -5572,6 +5573,89 @@
         let _lastActionByGame = new Map();
         let _lastObsByGame = new Map();
         let _castlingByGame = new Map();
+        let _preTurnSnapByGame = new Map();
+
+        function _cloneCr(cr) {
+            if (!cr || !cr.white || !cr.black) return null;
+            return {
+                white: { kingSide: Boolean(cr.white.kingSide), queenSide: Boolean(cr.white.queenSide) },
+                black: { kingSide: Boolean(cr.black.kingSide), queenSide: Boolean(cr.black.queenSide) }
+            };
+        }
+
+        function _ownSig(o, me) {
+            const b = (o && o.board) || {};
+            return Object.keys(b)
+                .filter((sq) => b[sq] && b[sq].ownerId === me)
+                .sort()
+                .map((sq) => sq + (b[sq].type === "knight" ? "n" : b[sq].type[0]))
+                .join(",");
+        }
+
+        function _obsContentKey(o) {
+            const b = (o && o.board) || {};
+            const pcs = Object.keys(b)
+                .sort()
+                .map((sq) => sq + ":" + b[sq].ownerId[0] + (b[sq].type === "knight" ? "n" : b[sq].type[0]))
+                .join(",");
+            const vis = Array.isArray(o && o.visibleSquares) ? o.visibleSquares.slice().sort().join(",") : "";
+            return pcs + "|" + vis;
+        }
+
+        function _snapshotEb(eb) {
+            if (!eb) return null;
+            const P = eb.P;
+            const stride = (eb._par && eb._par.length) ? eb._par.length : 66;
+            let pSnap = null;
+            if (P && P.n === 0) {
+                pSnap = { empty: true, StoreCtor: P.constructor || null };
+            } else if (P && P.n > 0 && P.n <= 200000 && P.buf && P.w && P.h) {
+                pSnap = {
+                    empty: false,
+                    StoreCtor: P.constructor,
+                    n: P.n,
+                    buf: P.buf.slice(0, P.n * stride),
+                    w: P.w.slice(0, P.n),
+                    h: P.h.slice(0, P.n)
+                };
+            } else if (P) {
+                return null;
+            }
+            const scalars = {};
+            for (const k of Object.keys(eb)) {
+                if (k === "P" || k === "_history" || k === "_fowAutoCommit") continue;
+                const v = eb[k];
+                const t = typeof v;
+                if (t === "boolean" || t === "number" || t === "string" || v === null || v === undefined) {
+                    scalars[k] = v;
+                }
+            }
+            const histCopy = Array.isArray(eb._history) ? eb._history.slice() : null;
+            return { pSnap, scalars, histCopy };
+        }
+
+        function _restoreEb(eb, snap) {
+            if (!eb || !snap) return false;
+            if (snap.pSnap) {
+                if (snap.pSnap.empty) {
+                    if (snap.pSnap.StoreCtor) eb.P = new snap.pSnap.StoreCtor(1);
+                    else if (eb.P) eb.P.n = 0;
+                } else {
+                    const restored = new snap.pSnap.StoreCtor(Math.max(1, snap.pSnap.n));
+                    restored.buf.set(snap.pSnap.buf);
+                    restored.w.set(snap.pSnap.w);
+                    restored.h.set(snap.pSnap.h);
+                    restored.n = snap.pSnap.n;
+                    eb.P = restored;
+                }
+            }
+            for (const k of Object.keys(snap.scalars || {})) {
+                try { eb[k] = snap.scalars[k]; } catch (_) {}
+            }
+            if (Array.isArray(snap.histCopy)) eb._history = snap.histCopy.slice();
+            eb._fowAutoCommit = null;
+            return true;
+        }
 
         function _getPlayers(gameId) {
             const k = String(gameId || "default");
@@ -5661,7 +5745,8 @@
 
         function _actToUci(a) {
             if (!a || !a.from || !a.to) return "";
-            const p = a.payload && a.payload.promote ? String(a.payload.promote)[0].toLowerCase() : "";
+            const rawP = (a.payload && a.payload.promote) || a.promote || a.promotion || "";
+            const p = rawP ? String(rawP)[0].toLowerCase() : "";
             return a.from + a.to + p;
         }
 
@@ -6020,6 +6105,11 @@
                 _lastActionByGame.clear();
                 _lastObsByGame.clear();
                 _castlingByGame.clear();
+                _preTurnSnapByGame.clear();
+                self.__loggedAdvZero = false;
+                self.__loggedEmptyBelief = false;
+                self.__loggedTurn1 = false;
+                self.__loggedFirstCommit = false;
                 return;
             }
             if (d.type === "fow_step") {
@@ -6029,8 +6119,9 @@
                     const players = _getPlayers(gameId);
                     const rawGs = (d.observation && d.observation.gameSpecific) || {};
                     const obsBase = Object.assign({}, d.observation, { players });
-                    const castlingRights = _updateCastling(gameId, obsBase);
-                    const obs = Object.assign({}, obsBase, {
+                    const crBefore = _castlingByGame.has(gameId) ? _cloneCr(_castlingByGame.get(gameId)) : null;
+                    let castlingRights = _updateCastling(gameId, obsBase);
+                    let obs = Object.assign({}, obsBase, {
                         gameSpecific: Object.assign({}, rawGs, { castlingRights })
                     });
                     const me = obs.activePlayers[0];
@@ -6042,6 +6133,7 @@
                     // Commit our actual prior move (auto or manual) so ExactBelief stays synced every turn.
                     const prevAction = _lastActionByGame.get(gameId);
                     const prevObs = _lastObsByGame.get(gameId);
+                    let settledRetry = false;
                     let committed = "";
                     let commitErr = "";
                     let commitHasFn = typeof FogChess.onActionCommitted === "function";
@@ -6082,33 +6174,65 @@
                                     if (ebKeep) ebKeep._fowAutoCommit = autoCommit;
                                 } catch (_) {}
                             }
-                            // If our own pieces have NOT moved yet (e.g. M7 vis:39->40 flicker on the same turn:7
-                            // while/after chooseAction ran), replay autoCommit.uci instead of deadlocking with bestMove:null.
-                            const ownSig = (o) => Object.keys(o.board || {})
-                                .filter((sq) => o.board[sq]?.ownerId === me)
-                                .sort()
-                                .map((sq) => sq + o.board[sq].type[0])
-                                .join(",");
-                            const unplayedSameTurn = Boolean(autoCommit && autoCommit.uci && ownSig(prevObs) === ownSig(obs));
-                            try {
-                                console.warn("[Obscuro ignore] " + JSON.stringify({
-                                    reason: unplayedSameTurn ? "same_turn_replay" : "same_turn_reentry",
-                                    turn: obs.turnNumber,
-                                    prevTurn: prevObs.turnNumber,
-                                    autoCommitUci: autoCommit ? autoCommit.uci : "",
-                                    vis: Array.isArray(obs.visibleSquares) ? obs.visibleSquares.length : 0,
-                                    pcs: Object.keys(obs.board || {}).length
-                                }));
-                            } catch (_) {}
-                            self.postMessage({
-                                type: "fow_result",
-                                reqId: d.reqId,
-                                result: unplayedSameTurn
-                                    ? { bestMove: autoCommit.uci, beliefSize: 0, beliefExact: false, ignoreStale: true, replayAuto: true }
-                                    : { bestMove: null, beliefSize: 0, beliefExact: false, ignoreStale: true }
-                            });
-                            return;
+                            // If our own pieces have NOT moved yet AND enemy/fog state changed (e.g. live M14
+                            // pcs:13->12 where Chess.com emitted the turn before finishing White's move off g5),
+                            // roll ExactBelief back to the pre-turn snapshot and re-evaluate cleanly instead of
+                            // locking in the stale frame and killing P on the next turn.
+                            const unplayedSameTurn = Boolean(autoCommit && autoCommit.uci && _ownSig(prevObs, me) === _ownSig(obs, me));
+                            const contentChanged = unplayedSameTurn && (_obsContentKey(prevObs) !== _obsContentKey(obs));
+                            const preTurn = _preTurnSnapByGame.get(gameId);
+                            if (unplayedSameTurn && contentChanged && preTurn && preTurn.turn === obs.turnNumber && preTurn.retries < 2 && preTurn.ebSnap) {
+                                let restoredOk = false;
+                                try {
+                                    const ebRoll = getExactBelief(obs, me);
+                                    restoredOk = _restoreEb(ebRoll, preTurn.ebSnap);
+                                } catch (_) {}
+                                if (restoredOk) {
+                                    preTurn.retries++;
+                                    if (preTurn.crBefore) _castlingByGame.set(gameId, _cloneCr(preTurn.crBefore));
+                                    else _castlingByGame.delete(gameId);
+                                    castlingRights = _updateCastling(gameId, obsBase);
+                                    obs = Object.assign({}, obsBase, {
+                                        gameSpecific: Object.assign({}, rawGs, { castlingRights })
+                                    });
+                                    settledRetry = true;
+                                    committed = "(retry-settle)";
+                                    try {
+                                        console.warn("[Obscuro retry-settle] " + JSON.stringify({
+                                            turn: obs.turnNumber,
+                                            retry: preTurn.retries,
+                                            prevVis: Array.isArray(prevObs.visibleSquares) ? prevObs.visibleSquares.length : 0,
+                                            prevPcs: Object.keys(prevObs.board || {}).length,
+                                            vis: Array.isArray(obs.visibleSquares) ? obs.visibleSquares.length : 0,
+                                            pcs: Object.keys(obs.board || {}).length
+                                        }));
+                                    } catch (_) {}
+                                }
+                            }
+                            if (!settledRetry) {
+                                try {
+                                    console.warn("[Obscuro ignore] " + JSON.stringify({
+                                        reason: unplayedSameTurn ? "same_turn_replay" : "same_turn_reentry",
+                                        turn: obs.turnNumber,
+                                        prevTurn: prevObs.turnNumber,
+                                        autoCommitUci: autoCommit ? autoCommit.uci : "",
+                                        vis: Array.isArray(obs.visibleSquares) ? obs.visibleSquares.length : 0,
+                                        pcs: Object.keys(obs.board || {}).length
+                                    }));
+                                } catch (_) {}
+                                self.postMessage({
+                                    type: "fow_result",
+                                    reqId: d.reqId,
+                                    result: unplayedSameTurn
+                                        ? { bestMove: autoCommit.uci, beliefSize: 0, beliefExact: false, ignoreStale: true, replayAuto: true }
+                                        : { bestMove: null, beliefSize: 0, beliefExact: false, ignoreStale: true }
+                                });
+                                return;
+                            }
                         }
+                        if (settledRetry) {
+                            // Already rolled back to end of prevTurn; skip commit logic for the discarded stale frame.
+                        } else
                         if (autoCommit && (!matchAct || _actToUci(matchAct) === autoCommit.uci)) {
                             // Already committed inside chooseAction() — do NOT double-commit!
                             committed = autoCommit.uci + "(auto)";
@@ -6160,6 +6284,19 @@
                     if (!legal || !legal.length) {
                         self.postMessage({ type: "fow_result", reqId: d.reqId, result: { bestMove: null, beliefSize: 0, beliefExact: false, committed } });
                         return;
+                    }
+                    if (!settledRetry) {
+                        try {
+                            const ebPreTurn = getExactBelief(obs, me);
+                            const ebSnap = _snapshotEb(ebPreTurn);
+                            if (ebSnap) {
+                                _preTurnSnapByGame.set(gameId, { turn: obs.turnNumber, ebSnap, crBefore, retries: 0 });
+                            } else {
+                                _preTurnSnapByGame.delete(gameId);
+                            }
+                        } catch (_) {
+                            _preTurnSnapByGame.delete(gameId);
+                        }
                     }
                     if (_resetLeafEvalStats) try { _resetLeafEvalStats(); } catch (_) {}
                     _inChooseTurn = obs.turnNumber;
@@ -6230,7 +6367,7 @@
                                     extraInDom: fcVisArr ? visArr.filter((s) => !fcVisArr.includes(s)) : null,
                                     missingInDom: fcVisArr ? fcVisArr.filter((s) => !visArr.includes(s)) : null,
                                     pieces: Object.keys(obs.board || {}).length,
-                                    boardSqs: Object.keys(obs.board || {}).sort().map((s) => s + ":" + obs.board[s].ownerId[0] + obs.board[s].type[0]),
+                                    boardSqs: Object.keys(obs.board || {}).sort().map((s) => s + ":" + obs.board[s].ownerId[0] + (obs.board[s].type === "knight" ? "n" : obs.board[s].type[0])),
                                     ebState: eb ? {
                                         size: eb.size,
                                         exact: eb.exact,
