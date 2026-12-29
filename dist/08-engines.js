@@ -5577,6 +5577,25 @@
                     _fogModKeys = Object.keys(fogMod || {});
                     _fogKeys = Object.keys(FogChess || {});
                     _ebModKeys = Object.keys(ebMod || {});
+                    try {
+                        const ebProto = ebMod.ExactBelief && ebMod.ExactBelief.prototype;
+                        const ebMethods = {};
+                        if (ebProto) {
+                            for (const k of Object.getOwnPropertyNames(ebProto)) {
+                                if (typeof ebProto[k] === "function") {
+                                    ebMethods[k] = String(ebProto[k]).slice(0, 1400);
+                                }
+                            }
+                        }
+                        console.log("[Obscuro API] " + JSON.stringify({
+                            onActionCommitted: String(FogChess.onActionCommitted || ""),
+                            onActionObserved: String(FogChess.onActionObserved || ""),
+                            chooseAction: String((ChessObscuroAgent && ChessObscuroAgent.prototype && ChessObscuroAgent.prototype.chooseAction) || "").slice(0, 1200),
+                            ebMethodNames: Object.keys(ebMethods),
+                            ebCommitSrc: ebMethods.onActionCommitted || ebMethods.commit || ebMethods.recordOwnMove || ebMethods.ownMove || ebMethods.afterOwnMove || ebMethods.applyOwnMove || ebMethods.stepOwn || "",
+                            ebBeginTurnSrc: ebMethods.beginTurn || ""
+                        }));
+                    } catch (_) {}
                     _agent = new ChessObscuroAgent();
                     self.postMessage({ type: "ready" });
                 } catch (err) {
@@ -5634,6 +5653,10 @@
                         }
                         if (matchAct) {
                             committed = _actToUci(matchAct);
+                            if (!self.__loggedFirstCommit) {
+                                self.__loggedFirstCommit = true;
+                                try { console.log("[Obscuro commit] " + JSON.stringify({ me, prevTurn: prevObs.turnNumber, nextTurn: obs.turnNumber, matchAct, ebBeforeCommit })); } catch (_) {}
+                            }
                             if (commitHasFn) {
                                 try {
                                     FogChess.onActionCommitted(prevObs, me, matchAct);
