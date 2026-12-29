@@ -5625,6 +5625,11 @@
                             try { FogChess.onActionCommitted(prevObs, me, matchAct); } catch (_) {}
                         }
                     }
+                    // Never poison ExactBelief.beginTurn() with an unfogged board on turn 1.
+                    if (obs.turnNumber === 1 && Array.isArray(obs.visibleSquares) && obs.visibleSquares.length >= 60 && Object.keys(obs.board || {}).length >= 30) {
+                        self.postMessage({ type: "fow_result", reqId: d.reqId, result: { bestMove: null, beliefSize: 0, beliefExact: false, waitingForFog: true } });
+                        return;
+                    }
                     const legal = FogChess.getLegalActions(obs, me);
                     if (!legal || !legal.length) {
                         self.postMessage({ type: "fow_result", reqId: d.reqId, result: { bestMove: null, beliefSize: 0, beliefExact: false, committed } });

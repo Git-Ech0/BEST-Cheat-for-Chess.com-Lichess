@@ -192,6 +192,27 @@ test("Fog of War observer handles unflipped White perspective and rejects non-fo
     const plainBoard = mkEl({ classes: ["TheBoard-layers"] });
     assert.equal(isCcFogBoard(plainBoard), false);
     assert.equal(readCcFogObservation(plainBoard, { root: rootDoc }), null);
+
+    // Unfogged 32-piece start position (before Chess.com applies data-fogged) must return null so ExactBelief isn't killed on ply 1.
+    const startPieces = [];
+    const back = ["R", "N", "B", "Q", "K", "B", "N", "R"];
+    for (let f = 0; f < 8; f++) {
+        startPieces.push([back[f], 6, f * 142, 0 * 142]);
+        startPieces.push(["P", 6, f * 142, 1 * 142]);
+        startPieces.push(["P", 5, f * 142, 6 * 142]);
+        startPieces.push([back[f], 5, f * 142, 7 * 142]);
+    }
+    const unfogged = makeBoardMock({
+        flipped: false,
+        fogCoords: [],
+        pieces: startPieces,
+        topClock: "3:00",
+        botClock: "3:00",
+        topActive: false,
+        botActive: true,
+        chatText: "Game #123 started."
+    });
+    assert.equal(readCcFogObservation(unfogged.boardEl, { root: unfogged.rootDoc }), null);
 });
 
 test("spawnObscuroWorker emits syntactically valid worker JS without template-literal regex bugs", () => {

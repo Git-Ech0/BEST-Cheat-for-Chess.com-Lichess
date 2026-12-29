@@ -1932,16 +1932,29 @@
 
             const fogMask = new Array(64).fill(false);
             const colEls = Array.from(b.querySelectorAll?.(".TheBoard-squares > div") || []);
+            let sawFogAttr = false;
             for (let colIdx = 0; colIdx < Math.min(8, colEls.length); colIdx++) {
                 const sqEls = Array.from(colEls[colIdx].querySelectorAll?.(".square") || []);
                 for (let rowIdx = 0; rowIdx < Math.min(8, sqEls.length); rowIdx++) {
                     const sqEl = sqEls[rowIdx];
                     if (!sqEl.hasAttribute?.("data-fogged")) continue;
+                    sawFogAttr = true;
                     const parsed = _parseFoggedAttr(sqEl.getAttribute("data-fogged"));
                     const col = parsed ? parsed.col : colIdx;
                     const row = parsed ? parsed.row : rowIdx;
                     const gridRow = flipped ? (7 - row) : row;
                     const gridCol = flipped ? (7 - col) : col;
+                    fogMask[gridRow * 8 + gridCol] = true;
+                }
+            }
+            if (!sawFogAttr) {
+                const directFogEls = Array.from(b.querySelectorAll?.(".TheBoard-squares .square[data-fogged]") || []);
+                for (const sqEl of directFogEls) {
+                    const parsed = _parseFoggedAttr(sqEl.getAttribute?.("data-fogged"));
+                    if (!parsed) continue;
+                    sawFogAttr = true;
+                    const gridRow = flipped ? (7 - parsed.row) : parsed.row;
+                    const gridCol = flipped ? (7 - parsed.col) : parsed.col;
                     fogMask[gridRow * 8 + gridCol] = true;
                 }
             }
@@ -1978,6 +1991,12 @@
             fogged.sort();
             ownPieces.sort((a, b) => a.square.localeCompare(b.square));
             enemyPieces.sort((a, b) => a.square.localeCompare(b.square));
+
+            // Never emit an unfogged pre-mask frame (all 64 squares visible / 32 pieces) —
+            // passing it to ExactBelief permanently kills exact tracking on turn 1.
+            if (fogged.length === 0 && (ownPieces.length + enemyPieces.length >= 30 || b.querySelector?.(".TheBoard-fogPreview"))) {
+                return null;
+            }
 
             const moveInfo = readCcFogMoveList(doc);
             const clkState = getCcVarClockState(b);

@@ -6494,12 +6494,18 @@
                     state._fowReqId = null;
                     state.isThinking = false;
                     const res = d.result || {};
+                    if (res.waitingForFog) {
+                        state._lastFogSentKey = "";
+                        updateUI();
+                        return;
+                    }
                     const bestMove = res.bestMove || null;
                     const sfStats = state.localEngine?._fowSfBridge?.getStats?.() || null;
+                    const skPart = sfStats?.skippedIllegal > 0 ? `/sk${sfStats.skippedIllegal}` : "";
                     const sfTag = !sfStats ? ""
                         : (sfStats.status === "error"
                             ? `SF:ERR`
-                            : (sfStats.timeouts > 0 ? `SF:${sfStats.modelId || "ok"} ${sfStats.okCalls}/TO${sfStats.timeouts}` : `SF:${sfStats.modelId || sfStats.status}(${sfStats.okCalls})`));
+                            : (sfStats.timeouts > 0 ? `SF:${sfStats.modelId || "ok"} ${sfStats.okCalls}/TO${sfStats.timeouts}${skPart}` : `SF:${sfStats.modelId || sfStats.status}(${sfStats.okCalls})${skPart}`));
                     const beliefSize = Number(res.beliefSize) || 0;
                     const beliefBase = res.beliefExact ? `|P|=${beliefSize}` : (res.beliefApprox ? `~${beliefSize}` : (res.beliefSampled ? `S=${beliefSize}` : `|P|=${beliefSize}`));
                     const beliefTag = sfTag ? `${beliefBase} · ${sfTag}` : beliefBase;
