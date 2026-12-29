@@ -5236,9 +5236,11 @@
         const __modFactories = Object.create(null);
         function __normFowId(id) {
             if (!id || id === ${JSON.stringify(OBSCURO_STOCKFISH_VIRTUAL)}) return id;
-            if (/\/src\/stockfish\.js(?:[?#].*)?$/.test(id)) return ${JSON.stringify(OBSCURO_STOCKFISH_VIRTUAL)};
-            var m = String(id).match(/\/vendor\/obscuro\/([^?#]+)/);
-            if (m && m[1]) return ${JSON.stringify(OBSCURO_AI_CDN)} + m[1];
+            var s = String(id).split("?")[0].split("#")[0];
+            if (s.endsWith("/src/stockfish.js")) return ${JSON.stringify(OBSCURO_STOCKFISH_VIRTUAL)};
+            var marker = "/vendor/obscuro/";
+            var vi = s.indexOf(marker);
+            if (vi !== -1 && vi + marker.length < s.length) return ${JSON.stringify(OBSCURO_AI_CDN)} + s.slice(vi + marker.length);
             return id;
         }
         async function __req(id, stack) {

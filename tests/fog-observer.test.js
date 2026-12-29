@@ -193,3 +193,48 @@ test("Fog of War observer handles unflipped White perspective and rejects non-fo
     assert.equal(isCcFogBoard(plainBoard), false);
     assert.equal(readCcFogObservation(plainBoard, { root: rootDoc }), null);
 });
+
+test("spawnObscuroWorker emits syntactically valid worker JS without template-literal regex bugs", () => {
+    const prevWorker = globalThis.Worker;
+    const prevBlob = globalThis.Blob;
+    const prevCreate = URL.createObjectURL;
+    const prevRevoke = URL.revokeObjectURL;
+    let capturedSource = "";
+    globalThis.Blob = class MockBlob {
+        constructor(parts) {
+            this.textContent = parts.map((p) => String(p)).join("");
+        }
+    };
+    URL.createObjectURL = (blob) => {
+        capturedSource = blob.textContent || "";
+        return "blob:mock-obscuro-worker";
+    };
+    URL.revokeObjectURL = () => {};
+    globalThis.Worker = class MockWorker {
+        constructor() {}
+        terminate() {}
+    };
+    try {
+        const { spawnObscuroWorker } = require("../src/engines/obscuro-fow.js");
+        const w = spawnObscuroWorker({
+            agentUrl: "https://cdn.jsdelivr.net/gh/opowell/obscuro-chess@main/src/ObscuroAgent.js",
+            fogChessUrl: "https://cdn.jsdelivr.net/gh/opowell/obscuro-chess@main/src/FogChess.js",
+            exactBeliefUrl: "https://cdn.jsdelivr.net/gh/opowell/obscuro-chess@main/src/exactBelief.js",
+            stockfishUrl: "__obscuro_sf_bridge__",
+            cjsModules: {
+                "https://cdn.jsdelivr.net/gh/opowell/obscuro-chess@main/src/ObscuroAgent.js": "/* stub */"
+            }
+        }, { id: "obscuro_fow" }, null);
+        assert.ok(capturedSource.length > 500);
+        // Must compile cleanly with zero SyntaxErrors.
+        assert.doesNotThrow(() => new Function(capturedSource));
+        assert.ok(capturedSource.includes('"/vendor/obscuro/"'));
+        assert.ok(capturedSource.includes('"/src/stockfish.js"'));
+        w.terminate();
+    } finally {
+        globalThis.Worker = prevWorker;
+        globalThis.Blob = prevBlob;
+        URL.createObjectURL = prevCreate;
+        URL.revokeObjectURL = prevRevoke;
+    }
+});
