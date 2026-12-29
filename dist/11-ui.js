@@ -5027,11 +5027,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         </div>
                         <div class="row" id="rowFowWorlds" style="display:none;" title="Belief-state particle/world count (4–64). Higher is stronger but slower on single-threaded WASM.">
                             <label>Belief Worlds (4–64)</label>
-                            <input type="number" id="localFowWorlds" min="4" max="64" value="${settings.localFowWorlds ?? 16}">
+                            <input type="number" id="localFowWorlds" min="4" max="64" value="${settings.localFowWorlds ?? 48}">
                         </div>
                         <div class="row" id="rowFowMaxRounds" style="display:none;" title="Max Obscuro equilibrium refinement rounds (5–100).">
                             <label>Max Rounds (5–100)</label>
-                            <input type="number" id="localFowMaxRounds" min="5" max="100" value="${settings.localFowMaxRounds ?? 30}">
+                            <input type="number" id="localFowMaxRounds" min="5" max="100" value="${settings.localFowMaxRounds ?? 100}">
                         </div>
                         <div class="row" id="rowFowSfDepth" style="display:none;" title="Stockfish MultiPV leaf evaluation depth (1–8). Used when Time Budget is 0 ms.">
                             <label>Stockfish Leaf Depth (1–8)</label>
@@ -7857,7 +7857,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const fowWorldsEl = shadow.getElementById("localFowWorlds");
             if (fowWorldsEl) {
                 fowWorldsEl.onchange = (e) => {
-                    const v = Math.min(64, Math.max(4, parseInt(e.target.value, 10) || 16));
+                    const v = Math.min(64, Math.max(4, parseInt(e.target.value, 10) || 48));
                     e.target.value = v;
                     ms("localFowWorlds", v);
                 };
@@ -7865,7 +7865,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const fowRoundsEl = shadow.getElementById("localFowMaxRounds");
             if (fowRoundsEl) {
                 fowRoundsEl.onchange = (e) => {
-                    const v = Math.min(100, Math.max(5, parseInt(e.target.value, 10) || 30));
+                    const v = Math.min(100, Math.max(5, parseInt(e.target.value, 10) || 100));
                     e.target.value = v;
                     ms("localFowMaxRounds", v);
                 };

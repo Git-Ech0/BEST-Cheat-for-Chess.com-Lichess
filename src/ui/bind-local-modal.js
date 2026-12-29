@@ -434,7 +434,7 @@ function bindLocalModal(shadow) {
     const fowWorldsEl = shadow.getElementById("localFowWorlds");
     if (fowWorldsEl) {
         fowWorldsEl.onchange = (e) => {
-            const v = Math.min(64, Math.max(4, parseInt(e.target.value, 10) || 16));
+            const v = Math.min(64, Math.max(4, parseInt(e.target.value, 10) || 48));
             e.target.value = v;
             ms("localFowWorlds", v);
         };
@@ -442,7 +442,7 @@ function bindLocalModal(shadow) {
     const fowRoundsEl = shadow.getElementById("localFowMaxRounds");
     if (fowRoundsEl) {
         fowRoundsEl.onchange = (e) => {
-            const v = Math.min(100, Math.max(5, parseInt(e.target.value, 10) || 30));
+            const v = Math.min(100, Math.max(5, parseInt(e.target.value, 10) || 100));
             e.target.value = v;
             ms("localFowMaxRounds", v);
         };

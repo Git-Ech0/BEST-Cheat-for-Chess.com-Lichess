@@ -5,7 +5,7 @@ const { readCache, writeCache, xhrText, xhrBinary, getBundledSfJs, updateProgres
 const { _makeOrtTranspiler } = require("./maia3.js");
 const { fenToBoard64, isAttackedBy } = require("../chess/board-fen.js");
 
-const OBSCURO_RUNTIME_KEY = "obscuro_fow_bundle_v2";
+const OBSCURO_RUNTIME_KEY = "obscuro_fow_bundle_v3";
 const OBSCURO_CHESS_CDN = "https://cdn.jsdelivr.net/gh/opowell/obscuro-chess@main/";
 const OBSCURO_CHESS_RAW = "https://raw.githubusercontent.com/opowell/obscuro-chess/main/";
 const OBSCURO_AI_CDN = "https://cdn.jsdelivr.net/gh/opowell/obscuro-ai@main/";
@@ -857,8 +857,8 @@ function toObscuroObservation(domObs, opts = {}) {
     const turnNumber = opts.turnNumber ?? (activePly <= 1 ? 1 : (Math.floor(activePly / 2) + 1));
     const timeMs = Number(opts.fowTimeMs) || 0;
     const diff = Math.min(100, Math.max(0, Number(opts.fowDifficulty ?? 100)));
-    const worlds = Math.min(64, Math.max(4, parseInt(opts.fowWorlds, 10) || 16));
-    const maxRounds = Math.min(100, Math.max(5, parseInt(opts.fowMaxRounds, 10) || 30));
+    const worlds = Math.min(64, Math.max(4, parseInt(opts.fowWorlds, 10) || 48));
+    const maxRounds = Math.min(100, Math.max(5, parseInt(opts.fowMaxRounds, 10) || 100));
 
     return {
         gameName: "Chess",

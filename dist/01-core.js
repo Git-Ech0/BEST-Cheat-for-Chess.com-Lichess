@@ -456,7 +456,7 @@
                 hasContempt:     false,
                 hasMinThink:     false,
                 hasMaiaElo:      false,
-                defaults: { fowDifficulty: 100, fowTimeMs: 0, fowWorlds: 16, fowMaxRounds: 30, fowSfDepth: 4 },
+                defaults: { fowDifficulty: 100, fowTimeMs: 0, fowWorlds: 48, fowMaxRounds: 100, fowSfDepth: 4 },
             },
         ];
 
@@ -878,8 +878,8 @@
             localHmTacticalGuard: true,
             localFowDifficulty: 100,
             localFowTimeMs: 0,
-            localFowWorlds: 16,
-            localFowMaxRounds: 30,
+            localFowWorlds: 48,
+            localFowMaxRounds: 100,
             localFowSfDepth: 4,
             localServerUrl: "",
             localServerDirect: true,
@@ -1817,8 +1817,8 @@
             localHmSitThresh: ["hmSitThresh", 0.50, 0.15, 0.90],
             localFowDifficulty: ["fowDifficulty", 100, 0, 100],
             localFowTimeMs: ["fowTimeMs", 0, 0, 15000],
-            localFowWorlds: ["fowWorlds", 16, 4, 64],
-            localFowMaxRounds: ["fowMaxRounds", 30, 5, 100],
+            localFowWorlds: ["fowWorlds", 48, 4, 64],
+            localFowMaxRounds: ["fowMaxRounds", 100, 5, 100],
             localFowSfDepth: ["fowSfDepth", 4, 1, 8]
         };
         function saveModelSetting(key, val, modelId) {
@@ -1863,8 +1863,8 @@
             settings.localHmTacticalGuard = Boolean(g("localHmTacticalGuard", d.hmTacticalGuard ?? true));
             settings.localFowDifficulty = clampNum(g("localFowDifficulty", d.fowDifficulty ?? 100), d.fowDifficulty ?? 100, 0, 100);
             settings.localFowTimeMs = clampNum(g("localFowTimeMs", d.fowTimeMs ?? 0), d.fowTimeMs ?? 0, 0, 15000);
-            settings.localFowWorlds = clampNum(g("localFowWorlds", d.fowWorlds ?? 16), d.fowWorlds ?? 16, 4, 64);
-            settings.localFowMaxRounds = clampNum(g("localFowMaxRounds", d.fowMaxRounds ?? 30), d.fowMaxRounds ?? 30, 5, 100);
+            settings.localFowWorlds = clampNum(g("localFowWorlds", d.fowWorlds ?? 48), d.fowWorlds ?? 48, 4, 64);
+            settings.localFowMaxRounds = clampNum(g("localFowMaxRounds", d.fowMaxRounds ?? 100), d.fowMaxRounds ?? 100, 5, 100);
             settings.localFowSfDepth = clampNum(g("localFowSfDepth", d.fowSfDepth ?? 4), d.fowSfDepth ?? 4, 1, 8);
         }
 

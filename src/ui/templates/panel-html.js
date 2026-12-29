@@ -2100,11 +2100,11 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                 </div>
                 <div class="row" id="rowFowWorlds" style="display:none;" title="Belief-state particle/world count (4–64). Higher is stronger but slower on single-threaded WASM.">
                     <label>Belief Worlds (4–64)</label>
-                    <input type="number" id="localFowWorlds" min="4" max="64" value="${settings.localFowWorlds ?? 16}">
+                    <input type="number" id="localFowWorlds" min="4" max="64" value="${settings.localFowWorlds ?? 48}">
                 </div>
                 <div class="row" id="rowFowMaxRounds" style="display:none;" title="Max Obscuro equilibrium refinement rounds (5–100).">
                     <label>Max Rounds (5–100)</label>
-                    <input type="number" id="localFowMaxRounds" min="5" max="100" value="${settings.localFowMaxRounds ?? 30}">
+                    <input type="number" id="localFowMaxRounds" min="5" max="100" value="${settings.localFowMaxRounds ?? 100}">
                 </div>
                 <div class="row" id="rowFowSfDepth" style="display:none;" title="Stockfish MultiPV leaf evaluation depth (1–8). Used when Time Budget is 0 ms.">
                     <label>Stockfish Leaf Depth (1–8)</label>
