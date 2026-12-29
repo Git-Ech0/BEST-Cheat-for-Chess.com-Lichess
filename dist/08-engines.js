@@ -4581,6 +4581,7 @@
         const { revokeEngineBlobUrls, buildWasmPatchedEngine, buildAsmJsEngine } = require("engines/engine-core.js");
         const { readCache, writeCache, xhrText, xhrBinary, getBundledSfJs, updateProgressUI, gmFetchTextPromise, isValidBinaryPayload } = require("engines/cache-download.js");
         const { _makeOrtTranspiler } = require("engines/maia3.js");
+        const { fenToBoard64, isAttackedBy } = require("chess/board-fen.js");
 
         const OBSCURO_RUNTIME_KEY = "obscuro_fow_bundle_v2";
         const OBSCURO_CHESS_CDN = "https://cdn.jsdelivr.net/gh/opowell/obscuro-chess@main/";
@@ -4984,7 +4985,33 @@
             let activeTimer = null;
             let needsSync = false;
             let dead = false;
-            const stats = { status: "idle", modelId: "", okCalls: 0, nullCalls: 0, timeouts: 0, lastError: "" };
+            let crashRestarts = 0;
+            let lastCmds = [];
+            let lastMultiPV = null;
+            let sentWdl = false;
+            const MAX_CRASH_RESTARTS = 2;
+            const stats = { status: "idle", modelId: "", okCalls: 0, nullCalls: 0, skippedIllegal: 0, timeouts: 0, lastError: "" };
+
+            const isLegalSfFen = (fen) => {
+                if (!fen || typeof fen !== "string") return false;
+                const parts = fen.trim().split(/\s+/);
+                if (parts.length < 2 || (parts[1] !== "w" && parts[1] !== "b")) return false;
+                const b64 = fenToBoard64(fen);
+                if (!b64 || b64.length !== 64) return false;
+                let wk = -1, bk = -1, wkCount = 0, bkCount = 0;
+                for (let i = 0; i < 64; i++) {
+                    const ch = b64[i];
+                    if (ch === "K") { wk = i; wkCount++; }
+                    else if (ch === "k") { bk = i; bkCount++; }
+                    else if ((ch === "P" || ch === "p") && (i < 8 || i >= 56)) return false;
+                }
+                if (wkCount !== 1 || bkCount !== 1) return false;
+                // Stockfish aborts if the side NOT to move is already in check (common in FoW sampled boards).
+                const moverIsWhite = parts[1] === "w";
+                const oppKingIdx = moverIsWhite ? bk : wk;
+                if (isAttackedBy(b64, oppKingIdx, moverIsWhite)) return false;
+                return true;
+            };
 
             const revokeSfBlobUrls = () => {
                 for (const u of sfBlobUrls) {
@@ -5050,12 +5077,32 @@
                         resolve(false);
                     };
                     if (dead || isCancelled()) { failSpawn("cancelled"); return; }
+                    if (crashRestarts > MAX_CRASH_RESTARTS) {
+                        stats.status = "error";
+                        resolve(false);
+                        return;
+                    }
 
                     const initWorker = (w) => {
                         sfWorker = w;
                         let settled = false;
                         let sentReady = false;
                         let initTimer = null;
+                        lastMultiPV = null;
+                        sentWdl = false;
+                        const handlePostInitCrash = (msg, extra = null) => {
+                            if (sfWorker !== w) return;
+                            crashRestarts++;
+                            stats.status = "error";
+                            stats.lastError = msg;
+                            try { console.error("[Obscuro SF19 crash]", { msg, extra, crashRestarts, lastCmds }); } catch (_) {}
+                            try { w.terminate(); } catch (_) {}
+                            sfWorker = null;
+                            revokeSfBlobUrls();
+                            needsSync = false;
+                            cleanupActive(null);
+                            sfReady = crashRestarts > MAX_CRASH_RESTARTS ? Promise.resolve(false) : null;
+                        };
                         const done = (ok, errTxt = "") => {
                             if (settled) return;
                             settled = true;
@@ -5070,21 +5117,17 @@
                             }
                         };
                         w.onerror = (e) => {
-                            const msg = e?.message || "SF19 worker error";
+                            const msg = e?.error?.message || e?.message || "SF19 worker error";
                             if (!settled) done(false, msg);
-                            else {
-                                stats.status = "error";
-                                stats.lastError = msg;
-                                try { console.error("[Obscuro SF19]", msg); } catch (_) {}
-                                cleanupActive(null);
-                                sfReady = null;
-                            }
+                            else handlePostInitCrash(msg, e?.error || null);
                         };
                         w.onmessage = (ev) => {
                             const ln = typeof ev.data === "string" ? ev.data.trim() : "";
                             if (!ln) return;
-                            if (!settled && ln.startsWith("worker_err:")) {
-                                done(false, ln.slice(11));
+                            if (ln.startsWith("worker_err:")) {
+                                const errMsg = ln.slice(11);
+                                if (!settled) done(false, errMsg);
+                                else handlePostInitCrash(errMsg);
                                 return;
                             }
                             if (!settled && !sentReady && (ln === "uciok" || ln.startsWith("uciok"))) {
@@ -5174,6 +5217,25 @@
                         // Drain any stale bestmove/info lines after a prior timeout or stop so evaluations never shift off by 1 query.
                         if (needsSync) await syncFence();
                         if (!sfWorker || dead) { stats.nullCalls++; return null; }
+                        // Skip illegal FoW sampled FENs instead of letting Stockfish 19 abort.
+                        const posCmd = Array.isArray(cmds) ? cmds.find((c) => typeof c === "string" && c.startsWith("position fen ")) : null;
+                        if (posCmd && !isLegalSfFen(posCmd.slice(13))) {
+                            stats.skippedIllegal++;
+                            return null;
+                        }
+                        const outCmds = [];
+                        for (const c of (cmds || [])) {
+                            if (c === "setoption name UCI_ShowWDL value true") {
+                                if (sentWdl) continue;
+                                sentWdl = true;
+                            } else if (typeof c === "string" && c.startsWith("setoption name MultiPV value ")) {
+                                const val = c.slice(29).trim();
+                                if (lastMultiPV === val) continue;
+                                lastMultiPV = val;
+                            }
+                            outCmds.push(c);
+                        }
+                        lastCmds = outCmds.slice();
                         const res = await new Promise((resolve) => {
                             activeLines = [];
                             activeResolve = resolve;
@@ -5185,7 +5247,7 @@
                                 cleanupActive(null);
                             }, Math.max(1500, timeoutMs));
                             try {
-                                for (const c of cmds) sfWorker.postMessage(c);
+                                for (const c of outCmds) sfWorker.postMessage(c);
                             } catch (_) {
                                 needsSync = true;
                                 cleanupActive(null);
