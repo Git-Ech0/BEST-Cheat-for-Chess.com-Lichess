@@ -358,4 +358,38 @@ test("toObscuroObservation adds empty own-pawn diagonals to match exactBelief vi
     assert.ok(m12Obs.visibleSquares.includes("c7"), "must keep queen-ray enemy square c7");
     assert.ok(m12Obs.visibleSquares.includes("f5"), "must add empty diagonal f5 of e4 pawn");
     assert.ok(m12Obs.visibleSquares.includes("a6") && m12Obs.visibleSquares.includes("b5"));
+
+    // Simulate live M10 mid-capture frame: ghost d4:bp overlapping d4:wb must be rejected cleanly
+    // instead of overwriting board["d4"] with wb while injecting phantom "e3" visibility into exactBelief.
+    const overlapObs = toObscuroObservation({
+        myColor: "b",
+        activePly: 19,
+        fogged: ["e1", "d1", "c1"],
+        ownPieces: [
+            { square: "d4", piece: "P", color: "b" },
+            { square: "e8", piece: "K", color: "b" }
+        ],
+        enemyPieces: [
+            { square: "d4", piece: "B", color: "w" }
+        ]
+    });
+    assert.equal(overlapObs, null, "toObscuroObservation must reject overlapping own+enemy capture frame");
+});
+
+test("readCcFogObservation rejects transient duplicate-square mid-capture frames", () => {
+    const { boardEl, rootDoc } = makeBoardMock({
+        flipped: true,
+        fogCoords: [[0, 0]],
+        pieces: [
+            ["K", 6, 426, 994], // e8
+            ["P", 6, 426, 426], // d4 (ghost captured Black pawn)
+            ["B", 5, 426, 426]  // d4 (capturing White bishop at identical x,y)
+        ],
+        topClock: "2:50",
+        botClock: "2:40",
+        topActive: false,
+        botActive: true,
+        chatText: "Game #154004595 started."
+    });
+    assert.equal(readCcFogObservation(boardEl, { root: rootDoc }), null);
 });

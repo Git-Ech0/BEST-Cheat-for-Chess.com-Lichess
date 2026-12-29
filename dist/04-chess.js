@@ -1964,6 +1964,7 @@
             );
             const ownPieces = [];
             const enemyPieces = [];
+            const seenSquares = new Set();
 
             for (const item of rawPieces) {
                 const col = Math.round(item.x / sqSize);
@@ -1973,6 +1974,10 @@
                 const gridRow = flipped ? (7 - row) : row;
                 const gridCol = flipped ? (7 - col) : col;
                 const sq = _gridToAlg(gridRow, gridCol);
+                // Reject transient mid-capture frames where Chess.com briefly renders both the captured
+                // piece and capturing piece on the same square (before marking the captured one data-dead).
+                if (seenSquares.has(sq)) return null;
+                seenSquares.add(sq);
                 const ch = item.color === "w" ? item.rawPiece : item.rawPiece.toLowerCase();
                 // A rendered piece is always visible; clear fog flag defensively if ever out of sync.
                 fogMask[gridRow * 8 + gridCol] = false;

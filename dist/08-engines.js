@@ -5340,8 +5340,21 @@
                     alive: true
                 };
             };
-            for (const p of domObs.ownPieces) addPiece(p);
-            for (const p of domObs.enemyPieces || []) addPiece(p);
+            const occupied = new Set();
+            for (const p of domObs.ownPieces) {
+                if (!p || !p.square) continue;
+                if (occupied.has(p.square)) return null;
+                occupied.add(p.square);
+                addPiece(p);
+            }
+            for (const p of domObs.enemyPieces || []) {
+                if (!p || !p.square) continue;
+                // Reject overlapping own+enemy capture frames (e.g. live M10 where ghost d4:bp overlapped d4:wb
+                // and injected phantom "e3" visibility into exactBelief, killing P 34090->0).
+                if (occupied.has(p.square)) return null;
+                occupied.add(p.square);
+                addPiece(p);
+            }
 
             const fogSet = new Set(domObs.fogged || []);
             const visibleSet = new Set();
@@ -5366,12 +5379,15 @@
             const R_DIRS = [[0,1],[0,-1],[1,0],[-1,0]];
             const B_DIRS = [[1,1],[1,-1],[-1,1],[-1,-1]];
             const Q_DIRS = R_DIRS.concat(B_DIRS);
-            for (const p of domObs.ownPieces) {
-                if (!p.square || p.square.length < 2) continue;
-                const pf = p.square.charCodeAt(0) - 97;
-                const pr = p.square.charCodeAt(1) - 48;
+            // Derive visibility strictly from the final deduplicated `board` object so visibleSquares
+            // can never disagree with obs.board.
+            for (const sqKey of Object.keys(board)) {
+                const pc = board[sqKey];
+                if (!pc || pc.ownerId !== myColorFull || sqKey.length < 2) continue;
+                const pf = sqKey.charCodeAt(0) - 97;
+                const pr = sqKey.charCodeAt(1) - 48;
                 addSq(pf, pr);
-                if (p.piece === "P") {
+                if (pc.type === "pawn") {
                     const nr = pr + pawnDr;
                     if (nr >= 1 && nr <= 8) {
                         if (pf > 0) {
@@ -5390,12 +5406,12 @@
                             addSq(pf, pr + 2 * pawnDr);
                         }
                     }
-                } else if (p.piece === "N") {
+                } else if (pc.type === "knight") {
                     for (const [df, dr] of N_DIRS) addSq(pf + df, pr + dr);
-                } else if (p.piece === "K") {
+                } else if (pc.type === "king") {
                     for (const [df, dr] of K_DIRS) addSq(pf + df, pr + dr);
                 } else {
-                    const dirs = p.piece === "R" ? R_DIRS : (p.piece === "B" ? B_DIRS : Q_DIRS);
+                    const dirs = pc.type === "rook" ? R_DIRS : (pc.type === "bishop" ? B_DIRS : Q_DIRS);
                     for (const [df, dr] of dirs) {
                         let nf = pf + df, nr = pr + dr;
                         while (nf >= 0 && nf < 8 && nr >= 1 && nr <= 8) {
