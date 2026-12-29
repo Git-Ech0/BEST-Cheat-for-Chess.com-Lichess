@@ -5618,6 +5618,7 @@
         let _lastObsByGame = new Map();
         let _castlingByGame = new Map();
         let _preTurnSnapByGame = new Map();
+        let _lastEbOverheadByGame = new Map();
 
         function _cloneCr(cr) {
             if (!cr || !cr.white || !cr.black) return null;
@@ -6155,6 +6156,7 @@
                 _lastObsByGame.clear();
                 _castlingByGame.clear();
                 _preTurnSnapByGame.clear();
+                _lastEbOverheadByGame.clear();
                 self.__loggedAdvZero = false;
                 self.__loggedEmptyBelief = false;
                 self.__loggedTurn1 = false;
@@ -6349,8 +6351,10 @@
                         }
                     }
                     // Smart Adaptive timeBudgetMs when UI Time Budget is 0 (Auto): fast on known/forced turns,
-                    // deeper on wide uncertain middlegames (avoids both 6s drags and upstream's flat 2s cap).
-                    if (obs.gameSpecific && obs.gameSpecific.obscuro && obs.gameSpecific.obscuro.timeBudgetMs === 0) {
+                    // deeper on wide uncertain middlegames, and subtract prior-turn ExactBelief CPU overhead
+                    // so M15-M30 (|P|=500k-983k, ~4.4s belief time) never double-stack to 8.7s/move.
+                    let usedBudgetMs = obs.gameSpecific?.obscuro?.timeBudgetMs ?? 0;
+                    if (obs.gameSpecific && obs.gameSpecific.obscuro && usedBudgetMs === 0) {
                         const preSize = ebPreTurn ? (ebPreTurn.size || 0) : 0;
                         const preExact = Boolean(ebPreTurn && ebPreTurn.exact);
                         let autoMs = 4200;
@@ -6359,16 +6363,26 @@
                         else if (preExact && preSize >= 1 && preSize <= 2) autoMs = 1800;
                         else if (preExact && preSize <= 25) autoMs = 2400;
                         else if (preExact && preSize <= 200) autoMs = 3200;
+                        const prevOver = _lastEbOverheadByGame.get(gameId) || 0;
+                        if (autoMs > 1500 && prevOver > 400) {
+                            autoMs = Math.max(1500, autoMs - Math.min(2700, prevOver));
+                        }
+                        usedBudgetMs = autoMs;
                         obs.gameSpecific.obscuro.timeBudgetMs = autoMs;
                     }
                     if (_resetLeafEvalStats) try { _resetLeafEvalStats(); } catch (_) {}
                     if (_resetBridgeStats) try { _resetBridgeStats(); } catch (_) {}
+                    const _tChoose0 = Date.now();
                     _inChooseTurn = obs.turnNumber;
                     let chosen = null;
                     try {
                         chosen = await _agent.chooseAction(obs, legal);
                     } finally {
                         _inChooseTurn = null;
+                    }
+                    const _chooseMs = Date.now() - _tChoose0;
+                    if (usedBudgetMs > 0) {
+                        _lastEbOverheadByGame.set(gameId, Math.max(0, _chooseMs - usedBudgetMs));
                     }
                     const leafStats = _getLeafEvalStats ? (() => { try { return _getLeafEvalStats(); } catch (_) { return null; } })() : null;
                     const bridgeStats = _getBridgeStats ? (() => { try { return _getBridgeStats(); } catch (_) { return null; } })() : null;
