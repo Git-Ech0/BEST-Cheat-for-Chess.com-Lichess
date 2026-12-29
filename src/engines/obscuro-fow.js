@@ -1015,7 +1015,8 @@ self.onmessage = async (ev) => {
                 };
                 if (EB && ebProto && typeof ebProto.commitOurMove === "function") {
                     const tRaw = makeTest();
-                    const par0 = new Int8Array(64);
+                    const parLen = (tRaw._par && tRaw._par.length) ? tRaw._par.length : 128;
+                    const par0 = new Int8Array(parLen);
                     if (tRaw.P && tRaw.P.n > 0) tRaw.P.read(0, par0);
                     let seenM = null;
                     const origApply = ebProto._applyOurMove;
@@ -1041,13 +1042,16 @@ self.onmessage = async (ev) => {
                             flipM = Object.assign({}, m);
                             return origApply.call(this, m);
                         };
+                        let flipErr = "";
                         try {
                             tFlip.commitOurMove({ type: "move", from: flipRankSq("d2"), to: flipRankSq("d4"), isDoublePush: true });
-                        } catch (_) {}
+                        } catch (fe) {
+                            flipErr = fe && fe.message ? fe.message : String(fe);
+                        }
                         const flipSize = tFlip.P ? tFlip.P.n : 0;
                         let flipCheckOk = false;
                         if (flipSize === 1 && flipM) {
-                            const parAfter = new Int8Array(64);
+                            const parAfter = new Int8Array((tFlip._par && tFlip._par.length) ? tFlip._par.length : parLen);
                             tFlip.P.read(0, parAfter);
                             flipCheckOk = (par0[flipM.f] === 1 && parAfter[flipM.f] === 0 && parAfter[flipM.t] === 1);
                         }
@@ -1071,7 +1075,9 @@ self.onmessage = async (ev) => {
                         };
                         console.warn("[Obscuro selfTest] " + JSON.stringify({
                             autoFixed,
+                            parLen,
                             rawErr,
+                            flipErr,
                             rawSize,
                             rawExact: tRaw.exact,
                             flipSize,
