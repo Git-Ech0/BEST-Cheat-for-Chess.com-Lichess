@@ -224,30 +224,130 @@ async function buildObscuroRuntimeBundle(db, isCancelled = () => false, opts = {
     const inflight = new Map();
     const importRe = /(?:(?:^|[\s;{}(),])(?:import|export)\b(?:[\s*{][^"';]*?\bfrom)?\s*|\bimport\s*\(\s*)["']([^"']+)["']/gm;
 
+    const stripComments = (src) => {
+        const len = src.length;
+        let out = "";
+        let i = 0;
+        while (i < len) {
+            const c = src[i];
+            const n = src[i + 1];
+            if (c === "/" && n === "/") {
+                while (i < len && src[i] !== "\n") i++;
+                continue;
+            }
+            if (c === "/" && n === "*") {
+                i += 2;
+                while (i < len && !(src[i] === "*" && src[i + 1] === "/")) i++;
+                i += 2;
+                out += " ";
+                continue;
+            }
+            if (c === "'" || c === '"' || c === "`") {
+                const q = c;
+                out += q;
+                i++;
+                while (i < len) {
+                    const ch = src[i];
+                    out += ch;
+                    i++;
+                    if (ch === "\\" && i < len) {
+                        out += src[i];
+                        i++;
+                        continue;
+                    }
+                    if (ch === q) break;
+                }
+                continue;
+            }
+            out += c;
+            i++;
+        }
+        return out;
+    };
+
+    const rewriteCodeImports = (src, baseUrl) => {
+        const rewriteSeg = (seg) => seg.replace(
+            /((?:import|export)\b[^;"']*?\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+)(["'])([^"']+)\2/gm,
+            (full, prefix, q, spec) => {
+                if (!spec || (!spec.startsWith(".") && !spec.startsWith("/") && !spec.startsWith("http"))) return full;
+                try {
+                    const norm = _normalizeObscuroUrl(spec, baseUrl);
+                    return norm ? `${prefix}${q}${norm}${q}` : full;
+                } catch (_) {
+                    return full;
+                }
+            }
+        );
+        const len = src.length;
+        let out = "";
+        let codeStart = 0;
+        let i = 0;
+        while (i < len) {
+            const c = src[i];
+            const n = src[i + 1];
+            if ((c === "/" && n === "/") || (c === "/" && n === "*") || c === "'" || c === '"' || c === "`") {
+                if (i > codeStart) out += rewriteSeg(src.slice(codeStart, i));
+                if (c === "/" && n === "/") {
+                    const s = i;
+                    while (i < len && src[i] !== "\n") i++;
+                    out += src.slice(s, i);
+                } else if (c === "/" && n === "*") {
+                    const s = i;
+                    i += 2;
+                    while (i < len && !(src[i] === "*" && src[i + 1] === "/")) i++;
+                    i += 2;
+                    out += src.slice(s, i);
+                } else {
+                    const q = c;
+                    const s = i;
+                    i++;
+                    while (i < len) {
+                        if (src[i] === "\\") { i += 2; continue; }
+                        if (src[i] === q) { i++; break; }
+                        i++;
+                    }
+                    out += src.slice(s, i);
+                }
+                codeStart = i;
+                continue;
+            }
+            i++;
+        }
+        if (codeStart < len) out += rewriteSeg(src.slice(codeStart));
+        return out;
+    };
+
     modules[OBSCURO_STOCKFISH_VIRTUAL] = makeStockfishBridgeSource();
 
-    const crawl = (url) => {
+    const crawl = (url, fromUrl = "entry") => {
         if (!url || modules[url]) return Promise.resolve();
         if (inflight.has(url)) return inflight.get(url);
         const p = (async () => {
             if (isCancelled()) throw new Error("Cancelled");
             const shortName = url.split("/").filter(Boolean).slice(-2).join("/");
             progScale(Math.min(72, 10 + Object.keys(modules).length * 3), "Downloading Obscuro Fog Engine", shortName);
-            const code = await _fetchModuleText(url);
+            let code;
+            try {
+                code = await _fetchModuleText(url);
+            } catch (err) {
+                throw new Error(`${err?.message || err} [url=${url} from=${fromUrl}]`);
+            }
             if (isCancelled()) throw new Error("Cancelled");
+            const scanCode = stripComments(code);
             const deps = [];
             importRe.lastIndex = 0;
             let m;
-            while ((m = importRe.exec(code)) !== null) {
+            while ((m = importRe.exec(scanCode)) !== null) {
                 const spec = m[1];
                 if (!spec || (!spec.startsWith(".") && !spec.startsWith("/") && !spec.startsWith("http"))) continue;
-                const depUrl = _normalizeObscuroUrl(spec, url);
-                if (depUrl && depUrl !== OBSCURO_STOCKFISH_VIRTUAL && !deps.includes(depUrl)) {
+                let depUrl = null;
+                try { depUrl = _normalizeObscuroUrl(spec, url); } catch (_) { continue; }
+                if (depUrl && depUrl !== OBSCURO_STOCKFISH_VIRTUAL && !/\.d\.ts(?:[?#].*)?$/i.test(depUrl) && !deps.includes(depUrl)) {
                     deps.push(depUrl);
                 }
             }
             modules[url] = code;
-            if (deps.length) await Promise.all(deps.map(crawl));
+            if (deps.length) await Promise.all(deps.map((d) => crawl(d, url)));
         })();
         inflight.set(url, p);
         return p;
@@ -262,16 +362,7 @@ async function buildObscuroRuntimeBundle(db, isCancelled = () => false, opts = {
     const baseTranspile = _makeOrtTranspiler(dummyBundle);
     const cjsModules = {};
     for (const url of Object.keys(modules)) {
-        const raw = modules[url];
-        // Pre-rewrite relative/submodule/stockfish specs inside import/export statements so baseTranspile emits exact module IDs.
-        const rewritten = raw.replace(
-            /((?:import|export)\b[^;"']*?\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+)(["'])([^"']+)\2/gm,
-            (full, prefix, q, spec) => {
-                if (!spec || (!spec.startsWith(".") && !spec.startsWith("/") && !spec.startsWith("http"))) return full;
-                const norm = _normalizeObscuroUrl(spec, url);
-                return norm ? `${prefix}${q}${norm}${q}` : full;
-            }
-        );
+        const rewritten = rewriteCodeImports(modules[url], url);
         cjsModules[url] = baseTranspile(rewritten, url, "__dyn");
     }
 
