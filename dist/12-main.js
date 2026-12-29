@@ -558,8 +558,8 @@
                                 }));
                             } catch (_) {}
                         }
-                    } else if (isAutoRunOn() && (!state._lastFogNullLogAt || (nowMs - state._lastFogNullLogAt) >= 4000)) {
-                        state._lastFogNullLogAt = nowMs;
+                    } else if (isAutoRunOn() && (!state._lastFogNullLogAt || (nowTick - state._lastFogNullLogAt) >= 4000)) {
+                        state._lastFogNullLogAt = nowTick;
                         try { console.warn("[Obscuro skip] " + JSON.stringify({ reason: "fog_obs_null", hasBoard: Boolean(game.getBoardEl?.() || state.board) })); } catch (_) {}
                     }
                 }
