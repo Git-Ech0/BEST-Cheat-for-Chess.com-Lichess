@@ -193,7 +193,7 @@ test("Fog of War observer handles unflipped White perspective and rejects non-fo
     assert.equal(isCcFogBoard(plainBoard), false);
     assert.equal(readCcFogObservation(plainBoard, { root: rootDoc }), null);
 
-    // Unfogged 32-piece start position (before Chess.com applies data-fogged) must return null so ExactBelief isn't killed on ply 1.
+    // Unfogged White move 1 (before Chess.com applies data-fogged) must synthesize the exact initial fog mask (ranks 5-8 fogged, 0 enemies visible).
     const startPieces = [];
     const back = ["R", "N", "B", "Q", "K", "B", "N", "R"];
     for (let f = 0; f < 8; f++) {
@@ -202,7 +202,7 @@ test("Fog of War observer handles unflipped White perspective and rejects non-fo
         startPieces.push(["P", 5, f * 142, 6 * 142]);
         startPieces.push([back[f], 5, f * 142, 7 * 142]);
     }
-    const unfogged = makeBoardMock({
+    const unfoggedStart = makeBoardMock({
         flipped: false,
         fogCoords: [],
         pieces: startPieces,
@@ -212,7 +212,27 @@ test("Fog of War observer handles unflipped White perspective and rejects non-fo
         botActive: true,
         chatText: "Game #123 started."
     });
-    assert.equal(readCcFogObservation(unfogged.boardEl, { root: unfogged.rootDoc }), null);
+    const startObs = readCcFogObservation(unfoggedStart.boardEl, { root: unfoggedStart.rootDoc });
+    assert.ok(startObs);
+    assert.equal(startObs.ownPieces.length, 16);
+    assert.equal(startObs.enemyPieces.length, 0);
+    assert.equal(startObs.fogged.length, 32);
+    assert.ok(startObs.fogged.includes("a5") && startObs.fogged.includes("h8"));
+    assert.ok(!startObs.fogged.includes("a4") && !startObs.fogged.includes("h4"));
+
+    // Unfogged mid-game board (after move 1) must still return null so ExactBelief isn't poisoned.
+    const unfoggedMid = makeBoardMock({
+        flipped: false,
+        fogCoords: [],
+        pieces: startPieces,
+        topClock: "2:58",
+        botClock: "2:58",
+        topActive: false,
+        botActive: true,
+        chatText: "Game #124 started.",
+        movesRows: [{ nr: "1.", cells: [{ text: "e4" }, { text: "?" }] }]
+    });
+    assert.equal(readCcFogObservation(unfoggedMid.boardEl, { root: unfoggedMid.rootDoc }), null);
 });
 
 test("spawnObscuroWorker emits syntactically valid worker JS without template-literal regex bugs", () => {

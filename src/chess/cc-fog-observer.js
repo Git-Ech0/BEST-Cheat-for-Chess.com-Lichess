@@ -214,13 +214,41 @@ function readCcFogObservation(boardEl = null, opts = {}) {
     ownPieces.sort((a, b) => a.square.localeCompare(b.square));
     enemyPieces.sort((a, b) => a.square.localeCompare(b.square));
 
-    // Never emit an unfogged pre-mask frame (all 64 squares visible / 32 pieces) —
-    // passing it to ExactBelief permanently kills exact tracking on turn 1.
-    if (fogged.length === 0 && (ownPieces.length + enemyPieces.length >= 30 || b.querySelector?.(".TheBoard-fogPreview"))) {
+    const moveInfo = readCcFogMoveList(doc);
+
+    // On White's move 1 Chess.com may render all 32 pieces before applying data-fogged;
+    // synthesize the exact initial Fog of War mask (ranks 5-8 fogged, 0 enemy visible)
+    // instead of skipping move 1 (which would force ExactBelief to start at turn 2 and die).
+    const isWhiteStartUnfogged = (
+        fogged.length === 0 &&
+        myColor === "w" &&
+        moveInfo.activePly === 0 &&
+        ownPieces.length === 16 &&
+        ownPieces.every((p) => p.square[1] === "1" || p.square[1] === "2")
+    );
+    if (isWhiteStartUnfogged) {
+        enemyPieces.length = 0;
+        fogged.length = 0;
+        for (let r = 0; r < 8; r++) {
+            for (let f = 0; f < 8; f++) {
+                const idx = r * 8 + f;
+                if (r < 4) {
+                    fogMask[idx] = true;
+                    visibleMask[idx] = false;
+                    grid[r][f] = "?";
+                    fogged.push(_gridToAlg(r, f));
+                } else {
+                    fogMask[idx] = false;
+                    visibleMask[idx] = true;
+                    if (r < 6) grid[r][f] = ".";
+                }
+            }
+        }
+        fogged.sort();
+    } else if (fogged.length === 0 && (ownPieces.length + enemyPieces.length >= 30 || b.querySelector?.(".TheBoard-fogPreview"))) {
+        // Never emit an unfogged mid-game pre-mask frame — ExactBelief cannot recover if poisoned.
         return null;
     }
-
-    const moveInfo = readCcFogMoveList(doc);
     const clkState = getCcVarClockState(b);
     let activeTurn = clkState.state === "active" ? clkState.activeColor : null;
     if (!activeTurn && clkState.state !== "inactive" && moveInfo.activePly > 0) {

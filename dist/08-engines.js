@@ -5646,6 +5646,20 @@
                         beliefExact = Boolean(eb && eb.exact);
                         beliefApprox = Boolean(eb && eb.approx);
                         beliefSampled = Boolean(eb && eb.sampled);
+                        if (!self.__loggedTurn1 && obs.turnNumber === 1) {
+                            self.__loggedTurn1 = true;
+                            try {
+                                console.log("[Obscuro turn1] " + JSON.stringify({
+                                    me,
+                                    visCount: Array.isArray(obs.visibleSquares) ? obs.visibleSquares.length : 0,
+                                    pieces: Object.keys(obs.board || {}).length,
+                                    beliefSize,
+                                    beliefExact,
+                                    beliefApprox,
+                                    beliefSampled
+                                }));
+                            } catch (_) {}
+                        }
                         if (beliefSize === 0 && !self.__loggedEmptyBelief) {
                             self.__loggedEmptyBelief = true;
                             try {
