@@ -5612,6 +5612,111 @@
                                 rawErr = e && e.message ? e.message : String(e);
                             }
                             const rawSize = tRaw.P ? tRaw.P.n : 0;
+                            // Guard ExactBelief.prototype._applyOurMove: if upstream drops P from >0 to 0
+                            // on a valid own-piece move (observed in live games after M1 even though selfTest passes),
+                            // log the exact diagnostic snapshot AND apply the bit-identical transition before _input() calls _giveUp().
+                            if (typeof ebProto._applyOurMove === "function" && !ebProto._applyOurMove.__fowGuarded) {
+                                const rawApplyOurMove = ebProto._applyOurMove;
+                                const guardedApplyOurMove = function(m) {
+                                    const preP = this.P;
+                                    const preN = preP ? (preP.n || 0) : 0;
+                                    const stride = (this._par && this._par.length) ? this._par.length : 66;
+                                    let savedBuf = null, savedW = null, StoreCtor = null;
+                                    if (preP && preN > 0 && preP.buf && preP.w) {
+                                        savedBuf = preP.buf.slice(0, preN * stride);
+                                        savedW = preP.w.slice(0, preN);
+                                        StoreCtor = preP.constructor;
+                                    }
+                                    const res = rawApplyOurMove.call(this, m);
+                                    const postN = this.P ? (this.P.n || 0) : 0;
+                                    if (preN > 0 && postN === 0 && savedBuf && savedW && m && typeof m.f === "number" && typeof m.t === "number") {
+                                        const par0 = savedBuf.subarray(0, stride);
+                                        const mover0 = par0[m.f];
+                                        const sign = this.mySign;
+                                        try {
+                                            if (!self.__loggedZeroApply) {
+                                                self.__loggedZeroApply = true;
+                                                console.warn("[Obscuro applyOurMove ZEROED] " + JSON.stringify({
+                                                    aiColor: this.aiColor,
+                                                    mySign: sign,
+                                                    preN,
+                                                    postN,
+                                                    stride,
+                                                    m,
+                                                    mover0,
+                                                    dest0: par0[m.t],
+                                                    w0: savedW[0],
+                                                    rank1: Array.from(par0.subarray(0, 8)),
+                                                    rank2: Array.from(par0.subarray(8, 16)),
+                                                    rank7: Array.from(par0.subarray(48, 56)),
+                                                    rank8: Array.from(par0.subarray(56, 64)),
+                                                    cr0: par0[64],
+                                                    ep0: par0[65]
+                                                }));
+                                            }
+                                        } catch (_) {}
+                                        // Exact bit-identical transition matching exactBelief.js (STRIDE=66, WK=1, WQ=2, BK=4, BQ=8).
+                                        const WK = 1, WQ = 2, BK = 4, BQ = 8;
+                                        const dedup = new Map();
+                                        const items = [];
+                                        const child = new Int8Array(stride);
+                                        let wSum = 0;
+                                        for (let i = 0; i < preN; i++) {
+                                            const off = i * stride;
+                                            const par = savedBuf.subarray(off, off + stride);
+                                            const mv = par[m.f];
+                                            if (!mv || (mv > 0) !== (sign > 0)) continue;
+                                            child.set(par);
+                                            let cr = child[64];
+                                            if (m.castle) {
+                                                const base = sign > 0 ? 0 : 56;
+                                                child[m.t] = child[m.f];
+                                                child[m.f] = 0;
+                                                if (m.castle === 1) { child[base + 5] = child[base + 7]; child[base + 7] = 0; }
+                                                else { child[base + 3] = child[base]; child[base] = 0; }
+                                                cr &= sign > 0 ? ~(WK | WQ) : ~(BK | BQ);
+                                            } else {
+                                                const tCode = mv > 0 ? mv : -mv;
+                                                child[m.t] = m.promo ? m.promo * sign : mv;
+                                                child[m.f] = 0;
+                                                if (m.ep >= 0) child[m.ep] = 0;
+                                                if (tCode === 6) cr &= sign > 0 ? ~(WK | WQ) : ~(BK | BQ);
+                                                if (m.f === 0 || m.t === 0) cr &= ~WQ;
+                                                if (m.f === 7 || m.t === 7) cr &= ~WK;
+                                                if (m.f === 56 || m.t === 56) cr &= ~BQ;
+                                                if (m.f === 63 || m.t === 63) cr &= ~BK;
+                                            }
+                                            child[64] = cr;
+                                            child[65] = m.dbl ? (((m.f + m.t) >> 1) + 1) : 0;
+                                            const w = savedW[i];
+                                            wSum += w;
+                                            let key = "";
+                                            for (let s = 0; s < stride; s++) key += String.fromCharCode(child[s] + 16);
+                                            const idx = dedup.get(key);
+                                            if (idx !== undefined) {
+                                                items[idx].w += w;
+                                            } else {
+                                                dedup.set(key, items.length);
+                                                items.push({ pos: child.slice(), w });
+                                            }
+                                        }
+                                        if (items.length > 0 && StoreCtor) {
+                                            const next = new StoreCtor(Math.max(1, items.length));
+                                            const inv = wSum > 0 ? (1 / wSum) : 0;
+                                            for (let j = 0; j < items.length; j++) {
+                                                const p = items[j].pos;
+                                                const normW = inv > 0 ? (items[j].w * inv) : (1 / items.length);
+                                                // Use existing hash via next.h[j]=j fallback only if needed; _advanceOpponent re-hashes on next ply.
+                                                next.push(p, normW, j);
+                                            }
+                                            this.P = next;
+                                        }
+                                    }
+                                    return res;
+                                };
+                                guardedApplyOurMove.__fowGuarded = true;
+                                ebProto._applyOurMove = guardedApplyOurMove;
+                            }
                             if (rawSize > 0) {
                                 console.log("[Obscuro selfTest] " + JSON.stringify({
                                     ok: true,
