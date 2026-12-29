@@ -478,14 +478,16 @@
                             fogObs.activePly === state._lastFogPlayedPly &&
                             (nowMs - (state._lastFogPlayedAt || 0)) < 2500
                         );
-                        // Clear dropped-move retry tracker once activePly or turn advances (ignore fog-only obsKey flickers on the same ply).
-                        if (state._lastFogMoveRetry && (state._lastFogMoveRetry.ply !== fogObs.activePly || !isTurnFog)) {
+                        // Clear dropped-move retry tracker whenever activePly, turn, or visible board pieces (partialFen) change
+                        // so a stale capture like M6 a6b5 (pcs:17->16) is never re-clicked (still tolerates fog-only flickers).
+                        if (state._lastFogMoveRetry && (state._lastFogMoveRetry.ply !== fogObs.activePly || state._lastFogMoveRetry.partialFen !== fogObs.partialFen || !isTurnFog)) {
                             state._lastFogMoveRetry = null;
                         }
-                        // Retry dropped DOM click-moves up to 2 times on the same activePly (without re-running CFR or double-committing).
+                        // Retry dropped DOM click-moves up to 2 times on the exact same ply & partialFen (without re-running CFR or double-committing).
                         if (
                             isAutoMoveOn() && isTurnFog && boardOkFog && !fogPostMoveStale && !state.isThinking && !state._playMoveInFlight &&
                             state._fowReqId == null && state._lastFogMoveRetry && state._lastFogMoveRetry.ply === fogObs.activePly &&
+                            state._lastFogMoveRetry.partialFen === fogObs.partialFen &&
                             state._lastFogMoveRetry.tries < 2 && (nowMs - state._lastFogMoveRetry.at) >= 1200
                         ) {
                             const retryMv = state._lastFogMoveRetry.mv;
@@ -526,7 +528,7 @@
                             state._lastFogBestKey = "";
                             state._lastFogPlayedPly = fogObs.activePly;
                             state._lastFogPlayedAt = nowMs;
-                            state._lastFogMoveRetry = { obsKey: fogObs.obsKey, ply: fogObs.activePly, mv: mvPlay, at: nowMs, tries: 0 };
+                            state._lastFogMoveRetry = { obsKey: fogObs.obsKey, ply: fogObs.activePly, partialFen: fogObs.partialFen, mv: mvPlay, at: nowMs, tries: 0 };
                             playMove(mvPlay);
                         }
                         const fowStuckFlight = Boolean(state._playMoveInFlight && (nowMs - state._playMoveInFlight) >= 1000);

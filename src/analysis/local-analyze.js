@@ -1257,6 +1257,7 @@ function handleLocalMessage(e) {
                 return;
             }
             state._lastFogBestKey = state._fowSentKey;
+            state._lastFogMoveRetry = null;
             const cands = Array.isArray(res.candidates) ? res.candidates : [];
             const cSummary = cands.slice(0, 3).map((c) => `${c.uci} ${Math.round((c.probability || 0) * 100)}%`).join(" · ");
             const rawVal = (typeof res.value === "number" && Number.isFinite(res.value)) ? res.value : null;
