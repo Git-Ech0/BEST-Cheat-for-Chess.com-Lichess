@@ -186,6 +186,7 @@ export async function multiPV(fen, { multipv = 10, depth = 2, isCancelled, onSto
     const sc = ln.match(/ score (cp|mate) (-?\\d+)/);
     const pv = ln.match(/ pv (\\S+)/);
     const wdl = ln.match(/ wdl (\\d+) (\\d+) (\\d+)/);
+    if (/ (?:upperbound|lowerbound)\\b/.test(ln)) continue;
     if (mpv && sc && pv) {
       const d = dm ? Number(dm[1]) : curDepth;
       if (d > curDepth) {
@@ -221,6 +222,11 @@ async function buildObscuroRuntimeBundle(db, isCancelled = () => false, opts = {
     if (db) {
         const cached = await new Promise((res) => readCache(db, OBSCURO_RUNTIME_KEY, (_, v) => res(v)));
         if (cached && cached.agentUrl && cached.fogChessUrl && cached.exactBeliefUrl && cached.cjsModules && Object.keys(cached.cjsModules).length >= 5) {
+            // Always refresh the virtual Stockfish bridge from current code so bridge fixes
+            // take effect immediately without requiring a full IndexedDB wipe.
+            const dummyBundle = { ortEntryUrl: "__unused_ort__", chessEsmUrl: "__unused_chess__" };
+            const baseTranspile = _makeOrtTranspiler(dummyBundle);
+            cached.cjsModules[OBSCURO_STOCKFISH_VIRTUAL] = baseTranspile(makeStockfishBridgeSource(), OBSCURO_STOCKFISH_VIRTUAL, "__dyn");
             return cached;
         }
     }
@@ -1199,7 +1205,7 @@ self.onmessage = async (ev) => {
                                         h: P.h.slice(0, P.n),
                                         exact: this.exact,
                                         sampled: this.sampled,
-                                        histLen: Array.isArray(this._history) ? this._history.length : null
+                                        histCopy: Array.isArray(this._history) ? this._history.slice() : null
                                     };
                                 }
                             } catch (_) {}
@@ -1306,7 +1312,7 @@ self.onmessage = async (ev) => {
                             ebFix.P = restored;
                             ebFix.exact = sn.exact;
                             ebFix.sampled = sn.sampled;
-                            if (sn.histLen != null && Array.isArray(ebFix._history)) ebFix._history.length = sn.histLen;
+                            if (Array.isArray(sn.histCopy)) ebFix._history = sn.histCopy.slice();
                         } catch (_) {}
                     }
                     if (matchAct) {

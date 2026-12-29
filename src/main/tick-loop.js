@@ -463,6 +463,7 @@ function mainLoop() {
                     const mvPlay = state.currentBestMove;
                     state._lastFogCommittedUci = mvPlay;
                     state._lastFogPrevPlayed = true;
+                    state._lastFogBestKey = "";
                     state._lastFogPlayedPly = fogObs.activePly;
                     state._lastFogPlayedAt = nowMs;
                     playMove(mvPlay);
