@@ -5234,30 +5234,34 @@
         const __mods = Object.create(null);
         const __modPromises = Object.create(null);
         const __modFactories = Object.create(null);
-        function __normFowId(id) {
+        function __normFowId(id, baseUrl) {
             if (!id || id === ${JSON.stringify(OBSCURO_STOCKFISH_VIRTUAL)}) return id;
-            var s = String(id).split("?")[0].split("#")[0];
-            if (s.endsWith("/src/stockfish.js")) return ${JSON.stringify(OBSCURO_STOCKFISH_VIRTUAL)};
+            var s = String(id);
+            if (baseUrl && (s.charAt(0) === "." || s.charAt(0) === "/")) {
+                try { s = new URL(s, baseUrl).href; } catch (_) {}
+            }
+            var clean = s.split("?")[0].split("#")[0];
+            if (clean.endsWith("/src/stockfish.js")) return ${JSON.stringify(OBSCURO_STOCKFISH_VIRTUAL)};
             var marker = "/vendor/obscuro/";
-            var vi = s.indexOf(marker);
-            if (vi !== -1 && vi + marker.length < s.length) return ${JSON.stringify(OBSCURO_AI_CDN)} + s.slice(vi + marker.length);
-            return id;
+            var vi = clean.indexOf(marker);
+            if (vi !== -1 && vi + marker.length < clean.length) return ${JSON.stringify(OBSCURO_AI_CDN)} + clean.slice(vi + marker.length);
+            return s;
         }
-        async function __req(id, stack) {
-            id = __normFowId(id);
+        async function __req(id, stack, baseUrl) {
+            id = __normFowId(id, baseUrl);
             if (__mods[id]) {
                 if (__modPromises[id] && (!stack || !stack.has(id))) await __modPromises[id];
                 return __mods[id];
             }
             const fn = __modFactories[id];
-            if (!fn) throw new Error("Missing bundled Obscuro module: " + id);
+            if (!fn) throw new Error("Missing bundled Obscuro module: " + id + (baseUrl ? " (from " + baseUrl + ")" : ""));
             const exp = { __esModule: true };
             __mods[id] = exp;
             const nextStack = new Set(stack);
             nextStack.add(id);
-            const reqScoped = (dep) => __req(dep, nextStack);
-            const reqDefScoped = async (dep) => { const m = await __req(dep, nextStack); return (m && "default" in m) ? m.default : m; };
-            const dynScoped = (dep) => __req(dep, nextStack);
+            const reqScoped = (dep) => __req(dep, nextStack, id);
+            const reqDefScoped = async (dep) => { const m = await __req(dep, nextStack, id); return (m && "default" in m) ? m.default : m; };
+            const dynScoped = (dep) => __req(dep, nextStack, id);
             const p = (async () => { await fn(reqScoped, reqDefScoped, exp, dynScoped); })();
             __modPromises[id] = p;
             await p;
