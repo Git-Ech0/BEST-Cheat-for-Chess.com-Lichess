@@ -374,6 +374,50 @@ test("toObscuroObservation adds empty own-pawn diagonals to match exactBelief vi
         ]
     });
     assert.equal(overlapObs, null, "toObscuroObservation must reject overlapping own+enemy capture frame");
+
+    // Simulate live M18: e1:wk remained rendered strictly behind blocking e2:wb on Black's e8:bq file.
+    // Must strip unreachable ghost enemy e1:wk from both visibleSquares and board while keeping e2:wb.
+    const m18Own = [
+        ["a7", "P"], ["a8", "R"], ["b6", "P"], ["c6", "P"], ["d5", "N"],
+        ["d7", "N"], ["e8", "Q"], ["f7", "P"], ["g7", "B"], ["g8", "K"]
+    ].map(([square, piece]) => ({ square, piece, color: "b" }));
+    const m18Enemy = [
+        ["d4", "P"], ["e1", "K"], ["e2", "B"]
+    ].map(([square, piece]) => ({ square, piece, color: "w" }));
+    const m18Vis = new Set([
+        "a7","a8","b6","b8","c6","c7","c8","d7","d8","e6","e7","e8","f6","f7","f8","g6","g7","g8","h6","h7","h8",
+        "b5","c5","d5","e5","b4","c3","d4","e1","e2","e3","e4","f4"
+    ]);
+    const m18Fogged = [];
+    for (let r = 1; r <= 8; r++) {
+        for (const f of ["a","b","c","d","e","f","g","h"]) {
+            const sq = f + r;
+            if (!m18Vis.has(sq)) m18Fogged.push(sq);
+        }
+    }
+    const m18Obs = toObscuroObservation({
+        myColor: "b",
+        activePly: 35,
+        fogged: m18Fogged,
+        ownPieces: m18Own,
+        enemyPieces: m18Enemy
+    });
+    assert.ok(!m18Obs.visibleSquares.includes("e1"), "must strip unreachable e1 behind e2:wb");
+    assert.equal(m18Obs.board.e1, undefined, "must remove unreachable enemy e1:wk from obs.board");
+    assert.ok(m18Obs.visibleSquares.includes("e2"), "must keep blocking square e2");
+    assert.equal(m18Obs.board.e2?.type, "bishop", "must keep blocking enemy e2:wb");
+    assert.ok(m18Obs.units.every((u) => u.position !== "e1"), "must omit stripped e1:wk from obs.units");
+
+    // Pawn push squares occupied by an enemy piece must also be stripped to match exactBelief.js.
+    const blkPawnObs = toObscuroObservation({
+        myColor: "w",
+        activePly: 4,
+        fogged: ["a8", "b8", "c8", "d8", "e8", "f8", "g8", "h8"],
+        ownPieces: [{ square: "e2", piece: "P", color: "w" }, { square: "e1", piece: "K", color: "w" }],
+        enemyPieces: [{ square: "e3", piece: "P", color: "b" }]
+    });
+    assert.ok(!blkPawnObs.visibleSquares.includes("e3"), "blocked pawn push square e3 must not be visible");
+    assert.equal(blkPawnObs.board.e3, undefined, "blocked pawn push enemy e3 must be stripped from obs.board");
 });
 
 test("readCcFogObservation rejects transient duplicate-square mid-capture frames", () => {

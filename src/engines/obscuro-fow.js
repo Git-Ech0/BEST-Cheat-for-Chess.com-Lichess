@@ -823,9 +823,17 @@ function toObscuroObservation(domObs, opts = {}) {
                     reachVis.add(dR);
                 }
                 const s1 = String.fromCharCode(97 + pf) + nr;
-                reachVis.add(s1);
-                if (pr === pawnStartRank && !board[s1]) {
-                    addSq(pf, pr + 2 * pawnDr);
+                // Match exactBelief.js visibilityMatches() bit-for-bit: pawn push squares are
+                // visible ONLY when empty (s2 only when both s1 and s2 are empty).
+                if (!board[s1]) {
+                    reachVis.add(s1);
+                    if (pr === pawnStartRank) {
+                        const r2 = pr + 2 * pawnDr;
+                        if (r2 >= 1 && r2 <= 8) {
+                            const s2 = String.fromCharCode(97 + pf) + r2;
+                            if (!board[s2]) reachVis.add(s2);
+                        }
+                    }
                 }
             }
         } else if (pc.type === "knight") {
@@ -846,10 +854,16 @@ function toObscuroObservation(domObs, opts = {}) {
             }
         }
     }
-    // Strip transient Chess.com ghost squares (e.g. e6 briefly left unfogged after ...exd5
-    // behind a blocking d5:bp where no own piece can reach it) so visibilityMatches() never kills P.
+    // Strip transient Chess.com ghost squares AND unreachable ghost enemy pieces
+    // (e.g. live M18 where e1:wk remained rendered behind blocking e2:wb on the e8:bq file,
+    // killing ExactBelief 1770->0). Derive strictly from reachVis to match exactBelief.js.
     for (const sq of Array.from(visibleSet)) {
-        if (!board[sq] && !reachVis.has(sq)) visibleSet.delete(sq);
+        if (!reachVis.has(sq)) visibleSet.delete(sq);
+    }
+    for (const sq of Object.keys(board)) {
+        if (board[sq] && board[sq].ownerId !== myColorFull && !reachVis.has(sq)) {
+            delete board[sq];
+        }
     }
     const visibleSquares = Array.from(visibleSet).sort();
 
