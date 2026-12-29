@@ -6495,6 +6495,11 @@
                     state.isThinking = false;
                     const res = d.result || {};
                     if (res.ignoreStale) {
+                        if (res.replayAuto && res.bestMove) {
+                            state.currentBestMove = res.bestMove;
+                            state._lastFogBestKey = state._fowSentKey;
+                            state.moveTargetTime = performance.now();
+                        }
                         updateUI();
                         return;
                     }

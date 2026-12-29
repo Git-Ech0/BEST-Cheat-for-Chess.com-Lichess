@@ -474,14 +474,14 @@
                             fogObs.activePly === state._lastFogPlayedPly &&
                             (nowMs - (state._lastFogPlayedAt || 0)) < 2500
                         );
-                        // Clear dropped-move retry tracker once the board advances past the attempted observation.
-                        if (state._lastFogMoveRetry && (state._lastFogMoveRetry.obsKey !== fogObs.obsKey || !isTurnFog)) {
+                        // Clear dropped-move retry tracker once activePly or turn advances (ignore fog-only obsKey flickers on the same ply).
+                        if (state._lastFogMoveRetry && (state._lastFogMoveRetry.ply !== fogObs.activePly || !isTurnFog)) {
                             state._lastFogMoveRetry = null;
                         }
-                        // Retry dropped DOM click-moves up to 2 times on the exact same obsKey (without re-running CFR or double-committing).
+                        // Retry dropped DOM click-moves up to 2 times on the same activePly (without re-running CFR or double-committing).
                         if (
                             isAutoMoveOn() && isTurnFog && boardOkFog && !fogPostMoveStale && !state.isThinking && !state._playMoveInFlight &&
-                            state._fowReqId == null && state._lastFogMoveRetry && state._lastFogMoveRetry.obsKey === fogObs.obsKey &&
+                            state._fowReqId == null && state._lastFogMoveRetry && state._lastFogMoveRetry.ply === fogObs.activePly &&
                             state._lastFogMoveRetry.tries < 2 && (nowMs - state._lastFogMoveRetry.at) >= 1200
                         ) {
                             const retryMv = state._lastFogMoveRetry.mv;
@@ -514,13 +514,14 @@
                             state._lastFogBestKey = "";
                             state._lastFogPlayedPly = fogObs.activePly;
                             state._lastFogPlayedAt = nowMs;
-                            state._lastFogMoveRetry = { obsKey: fogObs.obsKey, mv: mvPlay, at: nowMs, tries: 0 };
+                            state._lastFogMoveRetry = { obsKey: fogObs.obsKey, ply: fogObs.activePly, mv: mvPlay, at: nowMs, tries: 0 };
                             playMove(mvPlay);
                         }
+                        const fowStuckFlight = Boolean(state._playMoveInFlight && (nowMs - state._playMoveInFlight) >= 1000);
                         if (
                             isAutoRunOn() && !fogObs.gameOver && fogObs.clockState !== "inactive" &&
                             (!state._lastFogSkipLogAt || (nowMs - state._lastFogSkipLogAt) >= 4000) &&
-                            (isTurnFog && !state.isThinking && state._fowReqId == null && (fogObs.obsKey === state._lastFogSentKey || !boardOkFog || fogPostMoveStale || state._playMoveInFlight || state.engineStatus === "error") && !state.currentBestMove)
+                            (isTurnFog && !state.isThinking && state._fowReqId == null && (fogObs.obsKey === state._lastFogSentKey || !boardOkFog || fogPostMoveStale || fowStuckFlight || state.engineStatus === "error") && !state.currentBestMove)
                         ) {
                             state._lastFogSkipLogAt = nowMs;
                             try {

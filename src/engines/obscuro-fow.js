@@ -1327,9 +1327,17 @@ self.onmessage = async (ev) => {
                             if (ebKeep) ebKeep._fowAutoCommit = autoCommit;
                         } catch (_) {}
                     }
+                    // If our own pieces have NOT moved yet (e.g. M7 vis:39->40 flicker on the same turn:7
+                    // while/after chooseAction ran), replay autoCommit.uci instead of deadlocking with bestMove:null.
+                    const ownSig = (o) => Object.keys(o.board || {})
+                        .filter((sq) => o.board[sq]?.ownerId === me)
+                        .sort()
+                        .map((sq) => sq + o.board[sq].type[0])
+                        .join(",");
+                    const unplayedSameTurn = Boolean(autoCommit && autoCommit.uci && ownSig(prevObs) === ownSig(obs));
                     try {
                         console.warn("[Obscuro ignore] " + JSON.stringify({
-                            reason: "same_turn_reentry",
+                            reason: unplayedSameTurn ? "same_turn_replay" : "same_turn_reentry",
                             turn: obs.turnNumber,
                             prevTurn: prevObs.turnNumber,
                             autoCommitUci: autoCommit ? autoCommit.uci : "",
@@ -1337,7 +1345,13 @@ self.onmessage = async (ev) => {
                             pcs: Object.keys(obs.board || {}).length
                         }));
                     } catch (_) {}
-                    self.postMessage({ type: "fow_result", reqId: d.reqId, result: { bestMove: null, beliefSize: 0, beliefExact: false, ignoreStale: true } });
+                    self.postMessage({
+                        type: "fow_result",
+                        reqId: d.reqId,
+                        result: unplayedSameTurn
+                            ? { bestMove: autoCommit.uci, beliefSize: 0, beliefExact: false, ignoreStale: true, replayAuto: true }
+                            : { bestMove: null, beliefSize: 0, beliefExact: false, ignoreStale: true }
+                    });
                     return;
                 }
                 if (autoCommit && (!matchAct || _actToUci(matchAct) === autoCommit.uci)) {
