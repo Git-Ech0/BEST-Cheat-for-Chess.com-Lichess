@@ -1,7 +1,8 @@
 const { RT } = require("../core/runtime");
-const { CONFIG } = require("../core/config");
+const { CONFIG, isSupportedScriptPage, isPuzzlePage, isLichessTrainingNoEnginePage, isFairyVariantContext, getActiveGame } = require("../core/config");
 const { state, settings } = require("../core/state");
 const { loadSettings, hydrateSettingsFromGmAsync, readGmOrLs, getSiteKey } = require("../core/storage");
+const { loadLocalEngine } = require("../engines/loader");
 const { applyStreamerMode, applyCosmetics, initAdRemover } = require("../features/cosmetics-streamer");
 const { installChessComPuzzleHooks } = require("../puzzles/solution-reader");
 const { toggleAutoQueue } = require("../automation/auto-queue");
@@ -49,8 +50,27 @@ function boot() {
     });
 
     loadSettings();
+    const _preHydrateMode = settings.engineMode;
+    const _preHydrateLocalId = settings.localModelId;
+    const _preHydrateVarId = settings.varModelId;
     hydrateSettingsFromGmAsync(() => {
         try {
+            const isFairyHydrate = !isPuzzlePage() && isFairyVariantContext(getActiveGame());
+            const targetModelChanged = isFairyHydrate
+                ? (settings.varModelId !== _preHydrateVarId)
+                : (settings.localModelId !== _preHydrateLocalId);
+            const engineCfgChanged = settings.engineMode !== _preHydrateMode || targetModelChanged;
+            if (engineCfgChanged) {
+                if (!state.isThinking && !state.currentBestMove) state.lastSanitizedBoardFEN = "";
+                const targetModelId = isFairyHydrate ? settings.varModelId : settings.localModelId;
+                const wrongLoadedModel = Boolean(state.localEngine && state._loadedModelId && state._loadedModelId !== targetModelId);
+                if (settings.engineMode === "local" && isSupportedScriptPage() && !isPuzzlePage() && !isLichessTrainingNoEnginePage()) {
+                    if (targetModelChanged) state._iosLocalPaused = false;
+                    if ((!state.localEngine && !state.engineLoadingInProgress) || wrongLoadedModel) {
+                        loadLocalEngine(false);
+                    }
+                }
+            }
             applyStreamerMode();
             applyCosmetics();
             if (state.shadow && state.ui?.panel) {

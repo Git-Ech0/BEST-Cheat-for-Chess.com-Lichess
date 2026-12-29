@@ -462,6 +462,15 @@ function updateLocalSettingsUI(opts = {}) {
         }
         const isCached = Boolean(storage?.isCached);
 
+        if (btnInstall) {
+            btnInstall.disabled = Boolean(nowReady && !state._lobbyStandby && !nowLoading);
+            btnInstall.textContent = nowLoading
+                ? "Cancel"
+                : ((isCached && !nowReady && !nowError)
+                    ? (isIosDevice() ? "Launch Cached (iOS)" : "Launch Cached")
+                    : (t("installLaunch") || "Install / Launch"));
+        }
+
         const saveWarn = state._cacheSaveWarning || state._rtCacheSaveWarning || "";
         if (badgeEl) {
             if (nowLoading) {

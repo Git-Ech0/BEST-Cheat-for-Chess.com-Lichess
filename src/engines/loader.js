@@ -283,6 +283,7 @@ function loadLocalEngine(forceLoad = false) {
                 const curCtxId = resolveContextModelId();
                 if (curCtxId !== targetModel.id && curCtxId !== modelId) {
                     state.engineLoadingInProgress = false;
+                    setEngineStatus("not_installed", "");
                     return;
                 }
                 const onnxLabel = targetModel.isHivemind ? "Hivemind" : "Maia-3";
@@ -367,7 +368,11 @@ function loadLocalEngine(forceLoad = false) {
             const asmUrl = useFairyAsmFallback ? m.asmFallbackUrl : m.jsUrl;
             const launch = (jsCode) => {
                 if (isStale()) return;
-                if (resolveContextModelId() !== modelId) { state.engineLoadingInProgress = false; return; }
+                if (resolveContextModelId() !== modelId) {
+                    state.engineLoadingInProgress = false;
+                    setEngineStatus("not_installed", "");
+                    return;
+                }
                 try {
                     updateProgressUI(95, "Initializing Worker", "Spawning thread...");
                     state.localEngine = buildAsmJsEngine(jsCode);
@@ -421,7 +426,11 @@ function loadLocalEngine(forceLoad = false) {
 
             const launch = (jsCode, wasmBytes, workerJsCode = null) => {
                 if (isStale()) return;
-                if (resolveContextModelId() !== modelId) { state.engineLoadingInProgress = false; return; }
+                if (resolveContextModelId() !== modelId) {
+                    state.engineLoadingInProgress = false;
+                    setEngineStatus("not_installed", "");
+                    return;
+                }
                 try {
                     updateProgressUI(95, "Compiling WebAssembly", "Instantiating Worker...");
                     const looksLikeFactory = Boolean(
@@ -546,7 +555,11 @@ function loadLocalEngine(forceLoad = false) {
             };
 
             getJs((jsCode) => {
-                if (!jsCode || isStale()) return;
+                if (isStale()) return;
+                if (!jsCode) {
+                    failLoad("Runner script missing or empty.");
+                    return;
+                }
                 getWasm(jsCode, (jc, wb) => getWorkerJs(jc, wb, launch));
             });
         }
@@ -685,34 +698,48 @@ function triggerFallback() {
         }
         return;
     }
-    if (settings.engineMode === 'local') return;
+    const allowCloudRetryInLocal = Boolean(
+        !isFairyVariantContext(getActiveGame()) &&
+        settings.engineMode === "local" &&
+        (!state.localEngine || state.engineStatus !== "ready") &&
+        (isIosDevice() || state.engineStatus === "error")
+    );
+    if (settings.engineMode === 'local' && !allowCloudRetryInLocal) return;
     const allowSwitch = Boolean(settings.autoFallback) &&
         settings.autoFallback !== "false" &&
         (!state.ui?.chkAutoFallback || state.ui.chkAutoFallback.checked);
-    if (!allowSwitch) {
+    if (!allowSwitch && !allowCloudRetryInLocal) {
         state.pendingManualMove = false;
         state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "API Error", "--");
         state.lastLiveResult = formatLiveResult("!", { text: t("allCloudFailed"), color: "#f85149" }, "", t("clickAnalyzeRetry"));
         const errFen = state.lastSanitizedBoardFEN;
+        state._cloudRetryAt = performance.now() + 3000;
         setTimeout(() => {
             if (!state.isThinking && !state.currentBestMove && errFen && state.lastSanitizedBoardFEN === errFen) {
+                state._cloudRetryAt = 0;
                 state.lastSanitizedBoardFEN = "";
             }
         }, 3000);
         updateUI();
         return;
     }
-    // On iOS Safari/WebKit, auto-switching to local deadlocks because automatic local worker spawns are paused.
-    // Stay in Cloud mode and retry cleanly after a short cooldown instead.
-    if (isIosDevice()) {
+    // On iOS Safari/WebKit (or when Local errored), avoid deadlocking
+    // into a paused/broken Local engine — retry Cloud cleanly after a short cooldown instead.
+    if (isIosDevice() || allowCloudRetryInLocal) {
         const retryFen = state.lastSanitizedBoardFEN;
         state.pendingManualMove = false;
+        state._cloudRetryAt = performance.now() + 2000;
+        const subMsg = isIosDevice()
+            ? (settings.engineMode === "local" ? "Local paused on iOS — retrying Cloud" : "Staying in Cloud mode (iOS safe)")
+            : "Local engine offline — retrying Cloud";
         state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Retrying", "--");
-        state.lastLiveResult = formatLiveResult("!", { text: "Cloud busy — retrying...", color: "#d29922" }, "", "Staying in Cloud mode (iOS safe)");
+        state.lastLiveResult = formatLiveResult("!", { text: "Cloud busy — retrying...", color: "#d29922" }, "", subMsg);
         updateUI();
         setTimeout(() => {
-            if (settings.engineMode !== "local" && !state.isThinking && !state.currentBestMove && retryFen && state.lastSanitizedBoardFEN === retryFen) {
+            const stillFallback = settings.engineMode !== "local" || !state.localEngine || state.engineStatus !== "ready";
+            if (stillFallback && !state.isThinking && !state.currentBestMove && retryFen && state.lastSanitizedBoardFEN === retryFen) {
                 state.cloudCooldowns = { chessapi: 0, chessvox: 0, sfonline: 0, tablebase: 0 };
+                state._cloudRetryAt = 0;
                 state.lastSanitizedBoardFEN = "";
             }
         }, 2000);

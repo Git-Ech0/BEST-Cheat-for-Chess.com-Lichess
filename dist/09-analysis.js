@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.5.2 — 09-analysis.js
+// BEST Cheat for Chess.com & Lichess v19.5.3 — 09-analysis.js
 // Humanization Gradient, Cloud APIs, Local Analysis, Move Explainer & Best-Move Dispatch
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -4151,7 +4151,7 @@
     // --- module: analysis/cloud-apis.js ---
     __BC.define("analysis/cloud-apis.js", function (module, exports, require) {
         const { state, HUMAN_PRESETS, settings } = require("core/state.js");
-        const { isPuzzlePage, shouldLeadSimMouse, isHumanModeActive, isSilentOn, getActiveGame } = require("core/config.js");
+        const { isIosDevice, isPuzzlePage, shouldLeadSimMouse, isHumanModeActive, isSilentOn, getActiveGame, isFairyVariantContext } = require("core/config.js");
         const { isAttackedBy, fenToBoard64 } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
         const { getClockTimesMs } = require("analysis/clocks.js");
@@ -4584,7 +4584,21 @@
             return candidates.sort((a, b) => (state.cloudCooldowns?.[a] || 0) - (state.cloudCooldowns?.[b] || 0))[0];
         }
 
+        function canCloudFallbackInLocal() {
+            if (isPuzzlePage()) return true;
+            if (settings.engineMode !== "local") return true;
+            if (isFairyVariantContext(getActiveGame())) return false;
+            if (state.localEngine && state.engineStatus === "ready") return false;
+            return Boolean(
+                !state.engineLoadingInProgress &&
+                state.engineStatus !== "loading" &&
+                (state._localCloudFallbackActive || isIosDevice() || state.engineStatus === "error")
+            );
+        }
+
         function analyzeCloud(finalFEN, depth, isRetry) {
+            if (!canCloudFallbackInLocal()) return;
+            if (!isPuzzlePage() && settings.engineMode === "local") state._localCloudFallbackActive = true;
             const ctx = prepareCloudHumanContext(finalFEN, depth, 18);
             const tried = new Set();
             const now = performance.now();
@@ -4597,7 +4611,7 @@
             );
             if (canTablebase) {
                 analyzeTablebase(finalFEN, ctx, () => {
-                    if (finalFEN !== state.lastSentFEN || (!isPuzzlePage() && settings.engineMode === "local")) return;
+                    if (finalFEN !== state.lastSentFEN || !canCloudFallbackInLocal()) return;
                     dispatchCloudApi(finalFEN, depth, isRetry, tried, ctx);
                 });
                 return;
@@ -4606,7 +4620,7 @@
         }
 
         function dispatchCloudApi(finalFEN, depth, isRetry, tried, ctx) {
-            if (finalFEN !== state.lastSentFEN || (!isPuzzlePage() && settings.engineMode === "local")) return;
+            if (finalFEN !== state.lastSentFEN || !canCloudFallbackInLocal()) return;
             const api = pickNextCloudApi(tried);
             if (!api) {
                 triggerFallback();
@@ -4618,7 +4632,7 @@
             updateUI();
 
             const onFail = (reason, cooldownMs = 45000) => {
-                if (finalFEN !== state.lastSentFEN || (!isPuzzlePage() && settings.engineMode === "local")) return;
+                if (finalFEN !== state.lastSentFEN || !canCloudFallbackInLocal()) return;
                 tried.add(api);
                 if (!state.cloudCooldowns) state.cloudCooldowns = {};
                 state.cloudCooldowns[api] = performance.now() + cooldownMs;
@@ -4649,7 +4663,7 @@
                 headers: { "Accept": "application/json" },
                 timeout: 1400,
                 onload: (res) => {
-                    if (aborted || finalFEN !== state.lastSentFEN || (!isPuzzlePage() && settings.engineMode === "local")) return;
+                    if (aborted || finalFEN !== state.lastSentFEN || !canCloudFallbackInLocal()) return;
                     if (res.status === 429) {
                         if (!state.cloudCooldowns) state.cloudCooldowns = {};
                         state.cloudCooldowns.tablebase = performance.now() + parseRetryAfterMs(res, 60000);
@@ -4751,7 +4765,7 @@
             const wsReady = performance.now() >= (state._cloudWsCooldownUntil || 0);
             if (wantMultiPV > 1 && wsReady && typeof WebSocket !== "undefined") {
                 analyzeCloudWS(finalFEN, actualDepth, wantMultiPV, isRetry, ctx, () => {
-                    if (finalFEN !== state.lastSentFEN || (!isPuzzlePage() && settings.engineMode === "local")) return;
+                    if (finalFEN !== state.lastSentFEN || !canCloudFallbackInLocal()) return;
                     state._cloudWsCooldownUntil = performance.now() + 90000;
                     analyzeCloudPost(finalFEN, actualDepth, wantMultiPV, isRetry, ctx, onFail);
                 }, onFail);
@@ -4854,7 +4868,7 @@
             };
 
             ws.onmessage = (ev) => {
-                if (settled || finalFEN !== state.lastSentFEN || (!isPuzzlePage() && settings.engineMode === "local")) return;
+                if (settled || finalFEN !== state.lastSentFEN || !canCloudFallbackInLocal()) return;
                 let data;
                 try { data = JSON.parse(ev.data); } catch (_) { return; }
                 if (!data || data.error || data.status === "error") {
@@ -4980,7 +4994,7 @@
             const req = gmRequest({
                 method: "GET", url, timeout: reqTimeout,
                 onload: (res) => {
-                    if (aborted || finalFEN !== state.lastSentFEN || (!isPuzzlePage() && settings.engineMode === "local")) return;
+                    if (aborted || finalFEN !== state.lastSentFEN || !canCloudFallbackInLocal()) return;
                     if (res.status === 429) { onFail("stockfish.online 429", parseRetryAfterMs(res, 60000)); return; }
                     if (res.status !== 200) { onFail(`stockfish.online HTTP ${res.status}`, 45000); return; }
                     try {
@@ -5043,7 +5057,7 @@
                 headers: { "Accept": "application/json" },
                 timeout: reqTimeout,
                 onload: (res) => {
-                    if (aborted || finalFEN !== state.lastSentFEN || (!isPuzzlePage() && settings.engineMode === "local")) return;
+                    if (aborted || finalFEN !== state.lastSentFEN || !canCloudFallbackInLocal()) return;
                     if (res.status === 429) { onFail("chessvox.com 429", parseRetryAfterMs(res, 35000)); return; }
                     if (res.status !== 200) { onFail(`chessvox.com HTTP ${res.status}`, 45000); return; }
                     try {
@@ -5127,7 +5141,7 @@
         }
 
         function handleCloudResponse(response, sentFEN, depth, isRetry, wantMultiPV = 1, ctx = null, isAborted = () => false, setActiveReq = () => {}, onFail = () => triggerFallback()) {
-            if (isAborted() || (sentFEN && sentFEN !== state.lastSentFEN) || (!isPuzzlePage() && settings.engineMode === "local")) return;
+            if (isAborted() || (sentFEN && sentFEN !== state.lastSentFEN) || !canCloudFallbackInLocal()) return;
             const respText = typeof response?.responseText === "string" ? response.responseText : "";
             if (respText.includes("HIGH_USAGE") || response?.status === 429) {
                 onFail("chess-api rate limited", parseRetryAfterMs(response, 65000));
@@ -5192,7 +5206,7 @@
                 }
 
                 const finishPost = () => {
-                    if (isAborted() || sentFEN !== state.lastSentFEN || (!isPuzzlePage() && settings.engineMode === "local")) return;
+                    if (isAborted() || sentFEN !== state.lastSentFEN || !canCloudFallbackInLocal()) return;
                     const dur = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
                     finalizeCloudHumanMove(state.localMultiPV[1] || pvEntries[0], sentFEN, depth, dur);
                 };
@@ -5204,7 +5218,7 @@
                         ? [...new Set(game.getLegalMoves().map(m => m.from + m.to + (m.promotion || "")))]
                         : [];
                     const fetchNextAlt = (rankIdx) => {
-                        if (isAborted() || sentFEN !== state.lastSentFEN || (!isPuzzlePage() && settings.engineMode === "local")) return;
+                        if (isAborted() || sentFEN !== state.lastSentFEN || !canCloudFallbackInLocal()) return;
                         const taken = new Set(Object.values(state.localMultiPV).map(p => p.move));
                         const remaining = legalUci.filter(u => !taken.has(u));
                         if (!remaining.length || rankIdx > Math.min(6, wantMultiPV)) { finishPost(); return; }
@@ -5242,6 +5256,7 @@
         }
 
         Object.assign(exports, {
+            canCloudFallbackInLocal,
             prepareCloudHumanContext,
             parseCloudResultToPVEntry,
             finalizeCloudHumanMove,
@@ -5387,7 +5402,12 @@
             }
             if (!state.localEngine || state.engineStatus !== "ready") {
                 sfDbg("LOCAL_NOT_READY", { hasEngine: Boolean(state.localEngine), status: state.engineStatus, loading: state.engineLoadingInProgress, standby: Boolean(state._lobbyStandby) });
-                if (isIosDevice() && !state.engineLoadingInProgress && state.engineStatus !== "loading") {
+                const localErrCloudFallback = Boolean(
+                    !isFairyVariantContext(getActiveGame()) &&
+                    state.engineStatus === "error" &&
+                    !state.engineLoadingInProgress
+                );
+                if ((isIosDevice() || localErrCloudFallback) && !state.engineLoadingInProgress && state.engineStatus !== "loading") {
                     // Standard Cloud APIs do not understand Fairy variants — prompt to launch Fairy-Stockfish instead.
                     if (isFairyVariantContext(getActiveGame())) {
                         state.isThinking = false;
@@ -5399,7 +5419,9 @@
                         }
                         return;
                     }
-                    // Avoid stalling forever on iOS when Local mode is paused or unloaded — fall back to Cloud automatically.
+                    // Keep games alive after opening book ends when Local mode is paused on iOS or errored — fall back to Cloud without overwriting settings.engineMode.
+                    state._localCloudFallbackActive = true;
+                    state._cloudRetryAt = 0;
                     require("analysis/cloud-apis.js").analyzeCloud(fen, Math.min(18, depth), false);
                     return;
                 }
@@ -5416,6 +5438,7 @@
                 }
                 return;
             }
+            state._localCloudFallbackActive = false;
             const gTarget = settings.moveGrading ? getTargetGradeDepth() : 10;
             const gNeeded = state.graderActiveFen === state.lastSeenFEN || state.pendingGrades.some(pg => pg.prevFen === state.graderActiveFen || pg.currFen === state.graderActiveFen);
             const gNearDone = (state.graderLiveDepth || 0) >= Math.max(8, gTarget - 2) && gNeeded && !state.graderActiveIsCand;

@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.5.2 — 08-engines.js
+// BEST Cheat for Chess.com & Lichess v19.5.3 — 08-engines.js
 // WASM/ASM Engine Core, IndexedDB Downloader, Maia-3 ONNX Runtime & SF19 Grader
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -42,6 +42,9 @@
             }
             if ((status === "error" || status === "not_installed") && !state.localEngine) {
                 state._loadedModelId = "";
+            }
+            if (status === "ready" || status === "loading" || status === "not_installed") {
+                state._localCloudFallbackActive = false;
             }
             if (status === "error") {
                 console.error("[Engine Status Error]", state.engineErrorDetail);
@@ -854,7 +857,7 @@
                 const hasRaw = Boolean(data?.modules && data?.ortMjs && data.ortMjs.length > 1000);
                 const hasCjs = Boolean(data?.cjsModules && data?.cjsOrtMjs && data.cjsOrtMjs.length > 1000);
                 const hasBundle = Boolean(data && data.entryUrl && data.ortEntryUrl && (hasRaw || hasCjs) && wasmBytes > 100000);
-                return { exists: true, bytes: wasmBytes, hasBundle };
+                return { exists: true, bytes: wasmBytes, hasBundle, hasOrtWasmSep: Boolean(data?.hasOrtWasmSep) };
             }
             if (data && typeof data === "object" && (data.__sfStore === "opfs" || data.__sfChunked)) {
                 return { exists: true, bytes: Number(data.totalBytes ?? data.bytes) || 0 };
@@ -1056,6 +1059,10 @@
                             const prevCount = (prevRec && typeof prevRec === "object" && prevRec.__sfChunked && prevRec.count > 0) ? prevRec.count : 0;
                             const ptr = { __sfStore: "opfs", bytes: byteLen };
                             const pRes = await _idbPutSingle(db, key, ptr);
+                            if (!pRes.ok) {
+                                finish(pRes);
+                                return;
+                            }
                             const useDb = pRes.db || db;
                             if (prevCount > 0) await _idbCleanupOrphanChunks(useDb, key, prevCount, 0);
                             if (isMetaTrackedKey(key)) {
@@ -1197,7 +1204,7 @@
                 if (meta && typeof meta === "object" && meta.exists === true && typeof meta.bytes === "number") {
                     hasCacheKey(db, key, (exists, errored) => {
                         if (exists) {
-                            cb({ exists: true, bytes: meta.bytes, hasBundle: meta.hasBundle });
+                            cb({ exists: true, bytes: meta.bytes, hasBundle: meta.hasBundle, hasOrtWasmSep: meta.hasOrtWasmSep });
                         } else if (errored) {
                             // Never purge metadata when IDB errored (e.g. iOS Safari suspended connection).
                             cb({ exists: false, bytes: 0, hasBundle: false });
@@ -2538,18 +2545,43 @@
                 if (model.format === "onnx") {
                     const onnxKey = model.cacheKey + "_onnx";
                     inspectEntryMeta(db, MAIA3_RUNTIME_KEY, (rtMeta) => {
-                        inspectEntryMeta(db, onnxKey, (onnxMeta) => {
-                            const hasRt = Boolean(rtMeta.exists && rtMeta.hasBundle !== false);
-                            const onnxBytes = onnxMeta.bytes || 0;
-                            const hasOnnx = Boolean(onnxMeta.exists && onnxBytes > 100000);
-                            const onnxMB = onnxBytes > 0 ? (onnxBytes / 1048576).toFixed(2) : 0;
-                            finish({
-                                isCached: hasRt && hasOnnx,
-                                jsStatus: hasRt ? (model.isHivemind ? "💾 Saved ONNX + Hivemind Runtime" : "💾 Saved ONNX + Maia-3 Runtime") : "○ Not Downloaded",
-                                wasmStatus: hasOnnx ? `💾 Saved in IndexedDB (${onnxMB} MB)` : "○ Not Downloaded",
-                                totalMB: onnxMB
+                        const verifyOrtAndFinish = (hasRt) => {
+                            inspectEntryMeta(db, onnxKey, (onnxMeta) => {
+                                const onnxBytes = onnxMeta.bytes || 0;
+                                const hasOnnx = Boolean(onnxMeta.exists && onnxBytes > 100000);
+                                const onnxMB = onnxBytes > 0 ? (onnxBytes / 1048576).toFixed(2) : 0;
+                                finish({
+                                    isCached: hasRt && hasOnnx,
+                                    jsStatus: hasRt ? (model.isHivemind ? "💾 Saved ONNX + Hivemind Runtime" : "💾 Saved ONNX + Maia-3 Runtime") : "○ Not Downloaded",
+                                    wasmStatus: hasOnnx ? `💾 Saved in IndexedDB (${onnxMB} MB)` : "○ Not Downloaded",
+                                    totalMB: onnxMB
+                                });
                             });
-                        });
+                        };
+                        const baseRtOk = Boolean(rtMeta.exists && rtMeta.hasBundle !== false);
+                        const verifyWithOrtFlag = (hasSep, bundleOk = baseRtOk) => {
+                            if (!bundleOk) {
+                                verifyOrtAndFinish(false);
+                                return;
+                            }
+                            if (hasSep === true) {
+                                inspectEntryMeta(db, ORT_WASM_BIN_KEY, (wasmMeta) => {
+                                    verifyOrtAndFinish(Boolean(wasmMeta.exists && (wasmMeta.bytes || 0) > 100000));
+                                });
+                            } else {
+                                verifyOrtAndFinish(true);
+                            }
+                        };
+                        if (baseRtOk && rtMeta.hasOrtWasmSep === undefined) {
+                            readCache(db, MAIA3_RUNTIME_KEY, (__, rawRt) => {
+                                if (!rawRt) { verifyOrtAndFinish(false); return; }
+                                const rebuilt = buildCacheMeta(MAIA3_RUNTIME_KEY, rawRt);
+                                recordCacheMeta(db, MAIA3_RUNTIME_KEY, rawRt);
+                                verifyWithOrtFlag(rebuilt.hasOrtWasmSep, rebuilt.hasBundle !== false);
+                            });
+                        } else {
+                            verifyWithOrtFlag(rtMeta.hasOrtWasmSep, baseRtOk);
+                        }
                     });
                 } else if (model.format === "asmjs") {
                     inspectEntryMeta(db, model.cacheKey, (jsMeta) => {
@@ -6565,6 +6597,7 @@
                         const curCtxId = resolveContextModelId();
                         if (curCtxId !== targetModel.id && curCtxId !== modelId) {
                             state.engineLoadingInProgress = false;
+                            setEngineStatus("not_installed", "");
                             return;
                         }
                         const onnxLabel = targetModel.isHivemind ? "Hivemind" : "Maia-3";
@@ -6649,7 +6682,11 @@
                     const asmUrl = useFairyAsmFallback ? m.asmFallbackUrl : m.jsUrl;
                     const launch = (jsCode) => {
                         if (isStale()) return;
-                        if (resolveContextModelId() !== modelId) { state.engineLoadingInProgress = false; return; }
+                        if (resolveContextModelId() !== modelId) {
+                            state.engineLoadingInProgress = false;
+                            setEngineStatus("not_installed", "");
+                            return;
+                        }
                         try {
                             updateProgressUI(95, "Initializing Worker", "Spawning thread...");
                             state.localEngine = buildAsmJsEngine(jsCode);
@@ -6703,7 +6740,11 @@
 
                     const launch = (jsCode, wasmBytes, workerJsCode = null) => {
                         if (isStale()) return;
-                        if (resolveContextModelId() !== modelId) { state.engineLoadingInProgress = false; return; }
+                        if (resolveContextModelId() !== modelId) {
+                            state.engineLoadingInProgress = false;
+                            setEngineStatus("not_installed", "");
+                            return;
+                        }
                         try {
                             updateProgressUI(95, "Compiling WebAssembly", "Instantiating Worker...");
                             const looksLikeFactory = Boolean(
@@ -6828,7 +6869,11 @@
                     };
 
                     getJs((jsCode) => {
-                        if (!jsCode || isStale()) return;
+                        if (isStale()) return;
+                        if (!jsCode) {
+                            failLoad("Runner script missing or empty.");
+                            return;
+                        }
                         getWasm(jsCode, (jc, wb) => getWorkerJs(jc, wb, launch));
                     });
                 }
@@ -6967,34 +7012,48 @@
                 }
                 return;
             }
-            if (settings.engineMode === 'local') return;
+            const allowCloudRetryInLocal = Boolean(
+                !isFairyVariantContext(getActiveGame()) &&
+                settings.engineMode === "local" &&
+                (!state.localEngine || state.engineStatus !== "ready") &&
+                (isIosDevice() || state.engineStatus === "error")
+            );
+            if (settings.engineMode === 'local' && !allowCloudRetryInLocal) return;
             const allowSwitch = Boolean(settings.autoFallback) &&
                 settings.autoFallback !== "false" &&
                 (!state.ui?.chkAutoFallback || state.ui.chkAutoFallback.checked);
-            if (!allowSwitch) {
+            if (!allowSwitch && !allowCloudRetryInLocal) {
                 state.pendingManualMove = false;
                 state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "API Error", "--");
                 state.lastLiveResult = formatLiveResult("!", { text: t("allCloudFailed"), color: "#f85149" }, "", t("clickAnalyzeRetry"));
                 const errFen = state.lastSanitizedBoardFEN;
+                state._cloudRetryAt = performance.now() + 3000;
                 setTimeout(() => {
                     if (!state.isThinking && !state.currentBestMove && errFen && state.lastSanitizedBoardFEN === errFen) {
+                        state._cloudRetryAt = 0;
                         state.lastSanitizedBoardFEN = "";
                     }
                 }, 3000);
                 updateUI();
                 return;
             }
-            // On iOS Safari/WebKit, auto-switching to local deadlocks because automatic local worker spawns are paused.
-            // Stay in Cloud mode and retry cleanly after a short cooldown instead.
-            if (isIosDevice()) {
+            // On iOS Safari/WebKit (or when Local errored), avoid deadlocking
+            // into a paused/broken Local engine — retry Cloud cleanly after a short cooldown instead.
+            if (isIosDevice() || allowCloudRetryInLocal) {
                 const retryFen = state.lastSanitizedBoardFEN;
                 state.pendingManualMove = false;
+                state._cloudRetryAt = performance.now() + 2000;
+                const subMsg = isIosDevice()
+                    ? (settings.engineMode === "local" ? "Local paused on iOS — retrying Cloud" : "Staying in Cloud mode (iOS safe)")
+                    : "Local engine offline — retrying Cloud";
                 state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Retrying", "--");
-                state.lastLiveResult = formatLiveResult("!", { text: "Cloud busy — retrying...", color: "#d29922" }, "", "Staying in Cloud mode (iOS safe)");
+                state.lastLiveResult = formatLiveResult("!", { text: "Cloud busy — retrying...", color: "#d29922" }, "", subMsg);
                 updateUI();
                 setTimeout(() => {
-                    if (settings.engineMode !== "local" && !state.isThinking && !state.currentBestMove && retryFen && state.lastSanitizedBoardFEN === retryFen) {
+                    const stillFallback = settings.engineMode !== "local" || !state.localEngine || state.engineStatus !== "ready";
+                    if (stillFallback && !state.isThinking && !state.currentBestMove && retryFen && state.lastSanitizedBoardFEN === retryFen) {
                         state.cloudCooldowns = { chessapi: 0, chessvox: 0, sfonline: 0, tablebase: 0 };
+                        state._cloudRetryAt = 0;
                         state.lastSanitizedBoardFEN = "";
                     }
                 }, 2000);

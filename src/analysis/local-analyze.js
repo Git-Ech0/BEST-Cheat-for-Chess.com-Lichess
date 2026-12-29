@@ -120,7 +120,12 @@ function analyzeLocal(fen, depth) {
     }
     if (!state.localEngine || state.engineStatus !== "ready") {
         sfDbg("LOCAL_NOT_READY", { hasEngine: Boolean(state.localEngine), status: state.engineStatus, loading: state.engineLoadingInProgress, standby: Boolean(state._lobbyStandby) });
-        if (isIosDevice() && !state.engineLoadingInProgress && state.engineStatus !== "loading") {
+        const localErrCloudFallback = Boolean(
+            !isFairyVariantContext(getActiveGame()) &&
+            state.engineStatus === "error" &&
+            !state.engineLoadingInProgress
+        );
+        if ((isIosDevice() || localErrCloudFallback) && !state.engineLoadingInProgress && state.engineStatus !== "loading") {
             // Standard Cloud APIs do not understand Fairy variants — prompt to launch Fairy-Stockfish instead.
             if (isFairyVariantContext(getActiveGame())) {
                 state.isThinking = false;
@@ -132,7 +137,9 @@ function analyzeLocal(fen, depth) {
                 }
                 return;
             }
-            // Avoid stalling forever on iOS when Local mode is paused or unloaded — fall back to Cloud automatically.
+            // Keep games alive after opening book ends when Local mode is paused on iOS or errored — fall back to Cloud without overwriting settings.engineMode.
+            state._localCloudFallbackActive = true;
+            state._cloudRetryAt = 0;
             require("./cloud-apis.js").analyzeCloud(fen, Math.min(18, depth), false);
             return;
         }
@@ -149,6 +156,7 @@ function analyzeLocal(fen, depth) {
         }
         return;
     }
+    state._localCloudFallbackActive = false;
     const gTarget = settings.moveGrading ? getTargetGradeDepth() : 10;
     const gNeeded = state.graderActiveFen === state.lastSeenFEN || state.pendingGrades.some(pg => pg.prevFen === state.graderActiveFen || pg.currFen === state.graderActiveFen);
     const gNearDone = (state.graderLiveDepth || 0) >= Math.max(8, gTarget - 2) && gNeeded && !state.graderActiveIsCand;

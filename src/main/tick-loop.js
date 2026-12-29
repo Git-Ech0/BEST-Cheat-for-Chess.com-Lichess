@@ -1,6 +1,6 @@
 const { RT } = require("../core/runtime.js");
 const { state, settings } = require("../core/state.js");
-const { CONFIG, sfDbg, sfDbgThrottle, isCgSite, isMobileDevice, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, isMultiplayerPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, isEvalBarOn, unwrapBoardEl, isVisibleDomEl, isCcPartnerBoardEl, getCcPrimaryBoardEl, getActiveGame, isBoardFlipped, detectActiveVariant, resolveUciVariantName, isFairyVariantContext } = require("../core/config.js");
+const { CONFIG, sfDbg, sfDbgThrottle, isCgSite, isIosDevice, isMobileDevice, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, isMultiplayerPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, isEvalBarOn, unwrapBoardEl, isVisibleDomEl, isCcPartnerBoardEl, getCcPrimaryBoardEl, getActiveGame, isBoardFlipped, detectActiveVariant, resolveUciVariantName, isFairyVariantContext } = require("../core/config.js");
 const { _wsState } = require("../hooks/ws-capture.js");
 const { stripFenPocket, getRawBoardFEN, sanitizeFEN, fenToBoard64, detectMoveBetweenFens } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
@@ -892,7 +892,19 @@ function mainLoop() {
                     state.isThinking = false;
                     state.lastSanitizedBoardFEN = "";
                 }
-                let maxThinkWatchdogMs = settings.engineMode === "local"
+                const localErrCloudFallbackLoop = Boolean(
+                    !isFairyVarNow &&
+                    settings.engineMode === "local" &&
+                    state.engineStatus === "error" &&
+                    !state.engineLoadingInProgress
+                );
+                const localCloudFallbackLoop = Boolean(
+                    !isFairyVarNow &&
+                    settings.engineMode === "local" &&
+                    (!state.localEngine || state.engineStatus !== "ready") &&
+                    (isIosDevice() || localErrCloudFallbackLoop)
+                );
+                let maxThinkWatchdogMs = (settings.engineMode === "local" && !localCloudFallbackLoop)
                     ? (state.searchTrace?.isTank ? 32000 : 18000)
                     : 6500;
                 const wdClocks = state.localStartClocks || state._lastValidClocks;
@@ -1109,9 +1121,10 @@ function mainLoop() {
                 if (
                     isTurn && !state.isBrowsingHistory && isAutoRunOn() && !bgPausedHere && !state._varUnsupportedClearedKey && !pmGraceActive && !activePmOnBoard && !startPosLocked && !state._hoverState &&
                     !state._playMoveInFlight && !state.isThinking && !state.currentBestMove &&
+                    nowMs >= (state._cloudRetryAt || 0) &&
                     (nowMs - (state._lastPlayMoveAt || 0)) >= (state.searchTrace?.isScramble ? 90 : (document.hidden ? 900 : 1500)) &&
                     clean === state.lastSanitizedBoardFEN &&
-                    !((settings.engineMode === "local" || isFairyVarNow) && (state.engineLoadingInProgress || state.engineStatus === "loading" || state.engineStatus === "error"))
+                    !((settings.engineMode === "local" || isFairyVarNow) && (state.engineLoadingInProgress || state.engineStatus === "loading" || (state.engineStatus === "error" && !localErrCloudFallbackLoop)))
                 ) {
                     if (!state._turnIdleSince) state._turnIdleSince = nowMs;
                     const idleLim = state.searchTrace?.isScramble ? 70 : (document.hidden ? 200 : 950);
@@ -1226,7 +1239,7 @@ function mainLoop() {
                 } else if (state._varUnsupportedClearedKey) {
                     state._varUnsupportedClearedKey = "";
                 }
-                const engBlockedNow = Boolean(varUnsupportedNow || ((settings.engineMode === "local" || isFairyVarNow) && (state.engineLoadingInProgress || state.engineStatus === "loading" || state.engineStatus === "error")));
+                const engBlockedNow = Boolean(varUnsupportedNow || ((settings.engineMode === "local" || isFairyVarNow) && (state.engineLoadingInProgress || state.engineStatus === "loading" || (state.engineStatus === "error" && !localErrCloudFallbackLoop))));
                 if (
                     isFairyVarNow && activeVarLoop?.key === "bughouse" && !document.hidden && !state.isBrowsingHistory &&
                     !state.isThinking && !state.isLocalSearching && !state._precomputeLocalJob && !state._pendingFenceToken &&

@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.5.2 — 11-ui.js
+// BEST Cheat for Chess.com & Lichess v19.5.3 — 11-ui.js
 // Shadow DOM Stylesheet, Templates, Theme Manager, Modal Binders & UI Sync
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -5491,6 +5491,15 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     if (assetWasm) assetWasm.textContent = storage.wasmStatus;
                 }
                 const isCached = Boolean(storage?.isCached);
+
+                if (btnInstall) {
+                    btnInstall.disabled = Boolean(nowReady && !state._lobbyStandby && !nowLoading);
+                    btnInstall.textContent = nowLoading
+                        ? "Cancel"
+                        : ((isCached && !nowReady && !nowError)
+                            ? (isIosDevice() ? "Launch Cached (iOS)" : "Launch Cached")
+                            : (t("installLaunch") || "Install / Launch"));
+                }
 
                 const saveWarn = state._cacheSaveWarning || state._rtCacheSaveWarning || "";
                 if (badgeEl) {

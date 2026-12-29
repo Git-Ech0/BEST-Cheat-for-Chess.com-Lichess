@@ -5177,3 +5177,132 @@ test("Auto-Move & Timing overhaul: shared drag timing, strict premove red, exec 
   sb.reg.require("analysis/local-analyze.js").handleLocalMessage({ data: "readyok" });
   assert.equal(state._lastVarContempt, 24, "Cancelled fence must not commit pending Contempt");
 });
+
+test("Local mode post-refresh / error fallback reaches Cloud APIs without deadlocking, keeps engineMode=local, and clears on ready", () => {
+  const fen = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3";
+
+  // 1) iOS Local paused (not_installed) dispatches real Cloud request instead of silently aborting on settings.engineMode === "local"
+  {
+    const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/game/live/771122" });
+    sb.ctx.navigator = { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1", maxTouchPoints: 5 };
+    const { state, settings } = sb.reg.require("core/state.js");
+    const { analyzeLocal } = sb.reg.require("analysis/local-analyze.js");
+    const { canCloudFallbackInLocal, handleCloudResponse } = sb.reg.require("analysis/cloud-apis.js");
+    const { setEngineStatus } = sb.reg.require("engines/engine-core.js");
+    settings.engineMode = "local";
+    settings.autoFallback = false;
+    state.localEngine = null;
+    state.engineStatus = "not_installed";
+    state.engineLoadingInProgress = false;
+    state.lastSentFEN = fen;
+    state.lastSeenFEN = fen;
+    analyzeLocal(fen, 14);
+    assert.equal(settings.engineMode, "local", "Fallback must not overwrite saved engineMode");
+    assert.equal(state._localCloudFallbackActive, true);
+    assert.equal(canCloudFallbackInLocal(), true);
+    assert.ok(sb.gmRequests.length > 0, "Cloud request must actually be dispatched when Local is paused on iOS");
+
+    handleCloudResponse({ status: 200, responseText: JSON.stringify({ move: "f1b5", eval: 0.3, depth: 12, continuationArr: ["f1b5"] }) }, fen, 12, false, 1);
+    assert.equal(state.currentBestMove, "f1b5", "Cloud response must not be discarded while Local is paused on iOS");
+
+    // Once local worker becomes ready, fallback disengages and rejects stale Cloud replies
+    state.localEngine = { postMessage() {}, terminate() {} };
+    setEngineStatus("ready", "");
+    assert.equal(state._localCloudFallbackActive, false);
+    assert.equal(canCloudFallbackInLocal(), false);
+  }
+
+  // 2) Non-iOS Local error falls back to Cloud even with hidden autoFallback=false, and triggers safely in loader.triggerFallback
+  {
+    const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/game/live/771133" });
+    const { state, settings } = sb.reg.require("core/state.js");
+    const { analyzeLocal } = sb.reg.require("analysis/local-analyze.js");
+    const { canCloudFallbackInLocal } = sb.reg.require("analysis/cloud-apis.js");
+    const { triggerFallback } = sb.reg.require("engines/loader.js");
+    settings.engineMode = "local";
+    settings.autoFallback = false;
+    state.localEngine = null;
+    state.engineStatus = "error";
+    state.engineLoadingInProgress = false;
+    state.lastSentFEN = fen;
+    state.lastSeenFEN = fen;
+    state.lastSanitizedBoardFEN = fen;
+    analyzeLocal(fen, 14);
+    assert.equal(canCloudFallbackInLocal(), true);
+    assert.ok(sb.gmRequests.length > 0, "Cloud request must be dispatched on Desktop when Local is in error state");
+
+    triggerFallback();
+    assert.equal(settings.engineMode, "local");
+    assert.ok((state._cloudRetryAt || 0) > 0, "triggerFallback must schedule Cloud retry cooldown when Local errored");
+  }
+
+  // 3) Fairy variants never allow standard Cloud fallback
+  {
+    const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/variants/crazyhouse/game/123" });
+    const { state, settings } = sb.reg.require("core/state.js");
+    const { canCloudFallbackInLocal } = sb.reg.require("analysis/cloud-apis.js");
+    settings.engineMode = "local";
+    state.localEngine = null;
+    state.engineStatus = "error";
+    state._localCloudFallbackActive = true;
+    assert.equal(canCloudFallbackInLocal(), false, "Fairy variants must never hit standard Cloud APIs");
+  }
+});
+
+test("inspectModelStorage rebuilds legacy Maia-3 runtime metadata missing hasOrtWasmSep and detects missing ort_wasm_1220_bin", async () => {
+  const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/game/live/771144" });
+  const { getEngineById } = sb.reg.require("engines/registry.js");
+  const { inspectModelStorage, ORT_WASM_BIN_KEY, invalidateStorageCache } = sb.reg.require("engines/cache-download.js");
+  const kv = new Map([
+    ["maia3_js_bundle_v020_ort1220_r5", { entryUrl: "a", ortEntryUrl: "b", cjsModules: { a: "1" }, cjsOrtMjs: "x".repeat(1200), hasOrtWasmSep: true, ortWasmBytes: 200000 }],
+    ["meta_v1_maia3_js_bundle_v020_ort1220_r5", { exists: true, bytes: 200000, hasBundle: true }],
+    ["maia3_5m_onnx", new Uint8Array(150000).buffer],
+    ["meta_v1_maia3_5m_onnx", { exists: true, bytes: 150000 }]
+  ]);
+  const fakeDb = {
+    transaction() {
+      const tx = {
+        error: null, oncomplete: null, onerror: null, onabort: null,
+        objectStore() {
+          return {
+            get(k) {
+              const req = { result: kv.get(k), error: null, onsuccess: null, onerror: null };
+              queueMicrotask(() => req.onsuccess?.({ target: req }));
+              return req;
+            },
+            getKey(k) {
+              const req = { result: kv.has(k) ? k : undefined, error: null, onsuccess: null, onerror: null };
+              queueMicrotask(() => req.onsuccess?.({ target: req }));
+              return req;
+            },
+            put(v, k) {
+              kv.set(k, v);
+              const req = { error: null, onerror: null };
+              queueMicrotask(() => tx.oncomplete?.());
+              return req;
+            }
+          };
+        }
+      };
+      return tx;
+    }
+  };
+  sb.ctx.indexedDB = {
+    open() {
+      const req = { result: fakeDb, onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null };
+      queueMicrotask(() => req.onsuccess?.({ target: req }));
+      return req;
+    }
+  };
+  const m = getEngineById("maia3_5m");
+  invalidateStorageCache();
+  const missingRes = await new Promise((resolve) => inspectModelStorage(m, resolve, { force: true }));
+  assert.equal(missingRes.isCached, false, "Must report uncached when ort_wasm_1220_bin is missing");
+  assert.equal(kv.get("meta_v1_maia3_js_bundle_v020_ort1220_r5")?.hasOrtWasmSep, true, "Legacy metadata must be backfilled with hasOrtWasmSep");
+
+  kv.set(ORT_WASM_BIN_KEY, new Uint8Array(200000).buffer);
+  kv.set("meta_v1_" + ORT_WASM_BIN_KEY, { exists: true, bytes: 200000 });
+  invalidateStorageCache();
+  const okRes = await new Promise((resolve) => inspectModelStorage(m, resolve, { force: true }));
+  assert.equal(okRes.isCached, true, "Must report cached once ort_wasm_1220_bin is present");
+});

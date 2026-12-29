@@ -30,6 +30,9 @@ function setEngineStatus(status, detail = "") {
     if ((status === "error" || status === "not_installed") && !state.localEngine) {
         state._loadedModelId = "";
     }
+    if (status === "ready" || status === "loading" || status === "not_installed") {
+        state._localCloudFallbackActive = false;
+    }
     if (status === "error") {
         console.error("[Engine Status Error]", state.engineErrorDetail);
         if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }

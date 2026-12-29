@@ -1,5 +1,5 @@
 const { state, HUMAN_PRESETS, settings } = require("../core/state.js");
-const { isPuzzlePage, shouldLeadSimMouse, isHumanModeActive, isSilentOn, getActiveGame } = require("../core/config.js");
+const { isIosDevice, isPuzzlePage, shouldLeadSimMouse, isHumanModeActive, isSilentOn, getActiveGame, isFairyVariantContext } = require("../core/config.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { getClockTimesMs } = require("./clocks.js");
@@ -432,7 +432,21 @@ function pickNextCloudApi(tried) {
     return candidates.sort((a, b) => (state.cloudCooldowns?.[a] || 0) - (state.cloudCooldowns?.[b] || 0))[0];
 }
 
+function canCloudFallbackInLocal() {
+    if (isPuzzlePage()) return true;
+    if (settings.engineMode !== "local") return true;
+    if (isFairyVariantContext(getActiveGame())) return false;
+    if (state.localEngine && state.engineStatus === "ready") return false;
+    return Boolean(
+        !state.engineLoadingInProgress &&
+        state.engineStatus !== "loading" &&
+        (state._localCloudFallbackActive || isIosDevice() || state.engineStatus === "error")
+    );
+}
+
 function analyzeCloud(finalFEN, depth, isRetry) {
+    if (!canCloudFallbackInLocal()) return;
+    if (!isPuzzlePage() && settings.engineMode === "local") state._localCloudFallbackActive = true;
     const ctx = prepareCloudHumanContext(finalFEN, depth, 18);
     const tried = new Set();
     const now = performance.now();
@@ -445,7 +459,7 @@ function analyzeCloud(finalFEN, depth, isRetry) {
     );
     if (canTablebase) {
         analyzeTablebase(finalFEN, ctx, () => {
-            if (finalFEN !== state.lastSentFEN || (!isPuzzlePage() && settings.engineMode === "local")) return;
+            if (finalFEN !== state.lastSentFEN || !canCloudFallbackInLocal()) return;
             dispatchCloudApi(finalFEN, depth, isRetry, tried, ctx);
         });
         return;
@@ -454,7 +468,7 @@ function analyzeCloud(finalFEN, depth, isRetry) {
 }
 
 function dispatchCloudApi(finalFEN, depth, isRetry, tried, ctx) {
-    if (finalFEN !== state.lastSentFEN || (!isPuzzlePage() && settings.engineMode === "local")) return;
+    if (finalFEN !== state.lastSentFEN || !canCloudFallbackInLocal()) return;
     const api = pickNextCloudApi(tried);
     if (!api) {
         triggerFallback();
@@ -466,7 +480,7 @@ function dispatchCloudApi(finalFEN, depth, isRetry, tried, ctx) {
     updateUI();
 
     const onFail = (reason, cooldownMs = 45000) => {
-        if (finalFEN !== state.lastSentFEN || (!isPuzzlePage() && settings.engineMode === "local")) return;
+        if (finalFEN !== state.lastSentFEN || !canCloudFallbackInLocal()) return;
         tried.add(api);
         if (!state.cloudCooldowns) state.cloudCooldowns = {};
         state.cloudCooldowns[api] = performance.now() + cooldownMs;
@@ -497,7 +511,7 @@ function analyzeTablebase(finalFEN, ctx, onMiss) {
         headers: { "Accept": "application/json" },
         timeout: 1400,
         onload: (res) => {
-            if (aborted || finalFEN !== state.lastSentFEN || (!isPuzzlePage() && settings.engineMode === "local")) return;
+            if (aborted || finalFEN !== state.lastSentFEN || !canCloudFallbackInLocal()) return;
             if (res.status === 429) {
                 if (!state.cloudCooldowns) state.cloudCooldowns = {};
                 state.cloudCooldowns.tablebase = performance.now() + parseRetryAfterMs(res, 60000);
@@ -599,7 +613,7 @@ function analyzeChessApi(finalFEN, ctx, isRetry, onFail) {
     const wsReady = performance.now() >= (state._cloudWsCooldownUntil || 0);
     if (wantMultiPV > 1 && wsReady && typeof WebSocket !== "undefined") {
         analyzeCloudWS(finalFEN, actualDepth, wantMultiPV, isRetry, ctx, () => {
-            if (finalFEN !== state.lastSentFEN || (!isPuzzlePage() && settings.engineMode === "local")) return;
+            if (finalFEN !== state.lastSentFEN || !canCloudFallbackInLocal()) return;
             state._cloudWsCooldownUntil = performance.now() + 90000;
             analyzeCloudPost(finalFEN, actualDepth, wantMultiPV, isRetry, ctx, onFail);
         }, onFail);
@@ -702,7 +716,7 @@ function analyzeCloudWS(finalFEN, actualDepth, wantMultiPV, isRetry, ctx, fallba
     };
 
     ws.onmessage = (ev) => {
-        if (settled || finalFEN !== state.lastSentFEN || (!isPuzzlePage() && settings.engineMode === "local")) return;
+        if (settled || finalFEN !== state.lastSentFEN || !canCloudFallbackInLocal()) return;
         let data;
         try { data = JSON.parse(ev.data); } catch (_) { return; }
         if (!data || data.error || data.status === "error") {
@@ -828,7 +842,7 @@ function analyzeSFOnlineFast(finalFEN, ctx, onFail) {
     const req = gmRequest({
         method: "GET", url, timeout: reqTimeout,
         onload: (res) => {
-            if (aborted || finalFEN !== state.lastSentFEN || (!isPuzzlePage() && settings.engineMode === "local")) return;
+            if (aborted || finalFEN !== state.lastSentFEN || !canCloudFallbackInLocal()) return;
             if (res.status === 429) { onFail("stockfish.online 429", parseRetryAfterMs(res, 60000)); return; }
             if (res.status !== 200) { onFail(`stockfish.online HTTP ${res.status}`, 45000); return; }
             try {
@@ -891,7 +905,7 @@ function analyzeChessVox(finalFEN, ctx, onFail) {
         headers: { "Accept": "application/json" },
         timeout: reqTimeout,
         onload: (res) => {
-            if (aborted || finalFEN !== state.lastSentFEN || (!isPuzzlePage() && settings.engineMode === "local")) return;
+            if (aborted || finalFEN !== state.lastSentFEN || !canCloudFallbackInLocal()) return;
             if (res.status === 429) { onFail("chessvox.com 429", parseRetryAfterMs(res, 35000)); return; }
             if (res.status !== 200) { onFail(`chessvox.com HTTP ${res.status}`, 45000); return; }
             try {
@@ -975,7 +989,7 @@ function analyzeChessVox(finalFEN, ctx, onFail) {
 }
 
 function handleCloudResponse(response, sentFEN, depth, isRetry, wantMultiPV = 1, ctx = null, isAborted = () => false, setActiveReq = () => {}, onFail = () => triggerFallback()) {
-    if (isAborted() || (sentFEN && sentFEN !== state.lastSentFEN) || (!isPuzzlePage() && settings.engineMode === "local")) return;
+    if (isAborted() || (sentFEN && sentFEN !== state.lastSentFEN) || !canCloudFallbackInLocal()) return;
     const respText = typeof response?.responseText === "string" ? response.responseText : "";
     if (respText.includes("HIGH_USAGE") || response?.status === 429) {
         onFail("chess-api rate limited", parseRetryAfterMs(response, 65000));
@@ -1040,7 +1054,7 @@ function handleCloudResponse(response, sentFEN, depth, isRetry, wantMultiPV = 1,
         }
 
         const finishPost = () => {
-            if (isAborted() || sentFEN !== state.lastSentFEN || (!isPuzzlePage() && settings.engineMode === "local")) return;
+            if (isAborted() || sentFEN !== state.lastSentFEN || !canCloudFallbackInLocal()) return;
             const dur = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
             finalizeCloudHumanMove(state.localMultiPV[1] || pvEntries[0], sentFEN, depth, dur);
         };
@@ -1052,7 +1066,7 @@ function handleCloudResponse(response, sentFEN, depth, isRetry, wantMultiPV = 1,
                 ? [...new Set(game.getLegalMoves().map(m => m.from + m.to + (m.promotion || "")))]
                 : [];
             const fetchNextAlt = (rankIdx) => {
-                if (isAborted() || sentFEN !== state.lastSentFEN || (!isPuzzlePage() && settings.engineMode === "local")) return;
+                if (isAborted() || sentFEN !== state.lastSentFEN || !canCloudFallbackInLocal()) return;
                 const taken = new Set(Object.values(state.localMultiPV).map(p => p.move));
                 const remaining = legalUci.filter(u => !taken.has(u));
                 if (!remaining.length || rankIdx > Math.min(6, wantMultiPV)) { finishPost(); return; }
@@ -1090,6 +1104,7 @@ function handleCloudResponse(response, sentFEN, depth, isRetry, wantMultiPV = 1,
 }
 
 Object.assign(exports, {
+    canCloudFallbackInLocal,
     prepareCloudHumanContext,
     parseCloudResultToPVEntry,
     finalizeCloudHumanMove,

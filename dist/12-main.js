@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.5.2 — 12-main.js
+// BEST Cheat for Chess.com & Lichess v19.5.3 — 12-main.js
 // Main Tick Loop, Input Capture, Live Presence & Bootstrap Entrypoint
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -13,7 +13,7 @@
     __BC.define("main/tick-loop.js", function (module, exports, require) {
         const { RT } = require("core/runtime.js");
         const { state, settings } = require("core/state.js");
-        const { CONFIG, sfDbg, sfDbgThrottle, isCgSite, isMobileDevice, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, isMultiplayerPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, isEvalBarOn, unwrapBoardEl, isVisibleDomEl, isCcPartnerBoardEl, getCcPrimaryBoardEl, getActiveGame, isBoardFlipped, detectActiveVariant, resolveUciVariantName, isFairyVariantContext } = require("core/config.js");
+        const { CONFIG, sfDbg, sfDbgThrottle, isCgSite, isIosDevice, isMobileDevice, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, isMultiplayerPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, isEvalBarOn, unwrapBoardEl, isVisibleDomEl, isCcPartnerBoardEl, getCcPrimaryBoardEl, getActiveGame, isBoardFlipped, detectActiveVariant, resolveUciVariantName, isFairyVariantContext } = require("core/config.js");
         const { _wsState } = require("hooks/ws-capture.js");
         const { stripFenPocket, getRawBoardFEN, sanitizeFEN, fenToBoard64, detectMoveBetweenFens } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
@@ -905,7 +905,19 @@
                             state.isThinking = false;
                             state.lastSanitizedBoardFEN = "";
                         }
-                        let maxThinkWatchdogMs = settings.engineMode === "local"
+                        const localErrCloudFallbackLoop = Boolean(
+                            !isFairyVarNow &&
+                            settings.engineMode === "local" &&
+                            state.engineStatus === "error" &&
+                            !state.engineLoadingInProgress
+                        );
+                        const localCloudFallbackLoop = Boolean(
+                            !isFairyVarNow &&
+                            settings.engineMode === "local" &&
+                            (!state.localEngine || state.engineStatus !== "ready") &&
+                            (isIosDevice() || localErrCloudFallbackLoop)
+                        );
+                        let maxThinkWatchdogMs = (settings.engineMode === "local" && !localCloudFallbackLoop)
                             ? (state.searchTrace?.isTank ? 32000 : 18000)
                             : 6500;
                         const wdClocks = state.localStartClocks || state._lastValidClocks;
@@ -1122,9 +1134,10 @@
                         if (
                             isTurn && !state.isBrowsingHistory && isAutoRunOn() && !bgPausedHere && !state._varUnsupportedClearedKey && !pmGraceActive && !activePmOnBoard && !startPosLocked && !state._hoverState &&
                             !state._playMoveInFlight && !state.isThinking && !state.currentBestMove &&
+                            nowMs >= (state._cloudRetryAt || 0) &&
                             (nowMs - (state._lastPlayMoveAt || 0)) >= (state.searchTrace?.isScramble ? 90 : (document.hidden ? 900 : 1500)) &&
                             clean === state.lastSanitizedBoardFEN &&
-                            !((settings.engineMode === "local" || isFairyVarNow) && (state.engineLoadingInProgress || state.engineStatus === "loading" || state.engineStatus === "error"))
+                            !((settings.engineMode === "local" || isFairyVarNow) && (state.engineLoadingInProgress || state.engineStatus === "loading" || (state.engineStatus === "error" && !localErrCloudFallbackLoop)))
                         ) {
                             if (!state._turnIdleSince) state._turnIdleSince = nowMs;
                             const idleLim = state.searchTrace?.isScramble ? 70 : (document.hidden ? 200 : 950);
@@ -1239,7 +1252,7 @@
                         } else if (state._varUnsupportedClearedKey) {
                             state._varUnsupportedClearedKey = "";
                         }
-                        const engBlockedNow = Boolean(varUnsupportedNow || ((settings.engineMode === "local" || isFairyVarNow) && (state.engineLoadingInProgress || state.engineStatus === "loading" || state.engineStatus === "error")));
+                        const engBlockedNow = Boolean(varUnsupportedNow || ((settings.engineMode === "local" || isFairyVarNow) && (state.engineLoadingInProgress || state.engineStatus === "loading" || (state.engineStatus === "error" && !localErrCloudFallbackLoop))));
                         if (
                             isFairyVarNow && activeVarLoop?.key === "bughouse" && !document.hidden && !state.isBrowsingHistory &&
                             !state.isThinking && !state.isLocalSearching && !state._precomputeLocalJob && !state._pendingFenceToken &&
@@ -1963,9 +1976,10 @@
     // --- module: main/bootstrap.js ---
     __BC.define("main/bootstrap.js", function (module, exports, require) {
         const { RT } = require("core/runtime.js");
-        const { CONFIG } = require("core/config.js");
+        const { CONFIG, isSupportedScriptPage, isPuzzlePage, isLichessTrainingNoEnginePage, isFairyVariantContext, getActiveGame } = require("core/config.js");
         const { state, settings } = require("core/state.js");
         const { loadSettings, hydrateSettingsFromGmAsync, readGmOrLs, getSiteKey } = require("core/storage.js");
+        const { loadLocalEngine } = require("engines/loader.js");
         const { applyStreamerMode, applyCosmetics, initAdRemover } = require("features/cosmetics-streamer.js");
         const { installChessComPuzzleHooks } = require("puzzles/solution-reader.js");
         const { toggleAutoQueue } = require("automation/auto-queue.js");
@@ -2013,8 +2027,27 @@
             });
 
             loadSettings();
+            const _preHydrateMode = settings.engineMode;
+            const _preHydrateLocalId = settings.localModelId;
+            const _preHydrateVarId = settings.varModelId;
             hydrateSettingsFromGmAsync(() => {
                 try {
+                    const isFairyHydrate = !isPuzzlePage() && isFairyVariantContext(getActiveGame());
+                    const targetModelChanged = isFairyHydrate
+                        ? (settings.varModelId !== _preHydrateVarId)
+                        : (settings.localModelId !== _preHydrateLocalId);
+                    const engineCfgChanged = settings.engineMode !== _preHydrateMode || targetModelChanged;
+                    if (engineCfgChanged) {
+                        if (!state.isThinking && !state.currentBestMove) state.lastSanitizedBoardFEN = "";
+                        const targetModelId = isFairyHydrate ? settings.varModelId : settings.localModelId;
+                        const wrongLoadedModel = Boolean(state.localEngine && state._loadedModelId && state._loadedModelId !== targetModelId);
+                        if (settings.engineMode === "local" && isSupportedScriptPage() && !isPuzzlePage() && !isLichessTrainingNoEnginePage()) {
+                            if (targetModelChanged) state._iosLocalPaused = false;
+                            if ((!state.localEngine && !state.engineLoadingInProgress) || wrongLoadedModel) {
+                                loadLocalEngine(false);
+                            }
+                        }
+                    }
                     applyStreamerMode();
                     applyCosmetics();
                     if (state.shadow && state.ui?.panel) {

@@ -250,7 +250,7 @@ function buildCacheMeta(key, data) {
         const hasRaw = Boolean(data?.modules && data?.ortMjs && data.ortMjs.length > 1000);
         const hasCjs = Boolean(data?.cjsModules && data?.cjsOrtMjs && data.cjsOrtMjs.length > 1000);
         const hasBundle = Boolean(data && data.entryUrl && data.ortEntryUrl && (hasRaw || hasCjs) && wasmBytes > 100000);
-        return { exists: true, bytes: wasmBytes, hasBundle };
+        return { exists: true, bytes: wasmBytes, hasBundle, hasOrtWasmSep: Boolean(data?.hasOrtWasmSep) };
     }
     if (data && typeof data === "object" && (data.__sfStore === "opfs" || data.__sfChunked)) {
         return { exists: true, bytes: Number(data.totalBytes ?? data.bytes) || 0 };
@@ -452,6 +452,10 @@ function writeCache(db, key, data, cb = null, _retried = false) {
                     const prevCount = (prevRec && typeof prevRec === "object" && prevRec.__sfChunked && prevRec.count > 0) ? prevRec.count : 0;
                     const ptr = { __sfStore: "opfs", bytes: byteLen };
                     const pRes = await _idbPutSingle(db, key, ptr);
+                    if (!pRes.ok) {
+                        finish(pRes);
+                        return;
+                    }
                     const useDb = pRes.db || db;
                     if (prevCount > 0) await _idbCleanupOrphanChunks(useDb, key, prevCount, 0);
                     if (isMetaTrackedKey(key)) {
@@ -593,7 +597,7 @@ function inspectEntryMeta(db, key, cb) {
         if (meta && typeof meta === "object" && meta.exists === true && typeof meta.bytes === "number") {
             hasCacheKey(db, key, (exists, errored) => {
                 if (exists) {
-                    cb({ exists: true, bytes: meta.bytes, hasBundle: meta.hasBundle });
+                    cb({ exists: true, bytes: meta.bytes, hasBundle: meta.hasBundle, hasOrtWasmSep: meta.hasOrtWasmSep });
                 } else if (errored) {
                     // Never purge metadata when IDB errored (e.g. iOS Safari suspended connection).
                     cb({ exists: false, bytes: 0, hasBundle: false });
@@ -1934,18 +1938,43 @@ function inspectModelStorage(model, cb, opts = {}) {
         if (model.format === "onnx") {
             const onnxKey = model.cacheKey + "_onnx";
             inspectEntryMeta(db, MAIA3_RUNTIME_KEY, (rtMeta) => {
-                inspectEntryMeta(db, onnxKey, (onnxMeta) => {
-                    const hasRt = Boolean(rtMeta.exists && rtMeta.hasBundle !== false);
-                    const onnxBytes = onnxMeta.bytes || 0;
-                    const hasOnnx = Boolean(onnxMeta.exists && onnxBytes > 100000);
-                    const onnxMB = onnxBytes > 0 ? (onnxBytes / 1048576).toFixed(2) : 0;
-                    finish({
-                        isCached: hasRt && hasOnnx,
-                        jsStatus: hasRt ? (model.isHivemind ? "💾 Saved ONNX + Hivemind Runtime" : "💾 Saved ONNX + Maia-3 Runtime") : "○ Not Downloaded",
-                        wasmStatus: hasOnnx ? `💾 Saved in IndexedDB (${onnxMB} MB)` : "○ Not Downloaded",
-                        totalMB: onnxMB
+                const verifyOrtAndFinish = (hasRt) => {
+                    inspectEntryMeta(db, onnxKey, (onnxMeta) => {
+                        const onnxBytes = onnxMeta.bytes || 0;
+                        const hasOnnx = Boolean(onnxMeta.exists && onnxBytes > 100000);
+                        const onnxMB = onnxBytes > 0 ? (onnxBytes / 1048576).toFixed(2) : 0;
+                        finish({
+                            isCached: hasRt && hasOnnx,
+                            jsStatus: hasRt ? (model.isHivemind ? "💾 Saved ONNX + Hivemind Runtime" : "💾 Saved ONNX + Maia-3 Runtime") : "○ Not Downloaded",
+                            wasmStatus: hasOnnx ? `💾 Saved in IndexedDB (${onnxMB} MB)` : "○ Not Downloaded",
+                            totalMB: onnxMB
+                        });
                     });
-                });
+                };
+                const baseRtOk = Boolean(rtMeta.exists && rtMeta.hasBundle !== false);
+                const verifyWithOrtFlag = (hasSep, bundleOk = baseRtOk) => {
+                    if (!bundleOk) {
+                        verifyOrtAndFinish(false);
+                        return;
+                    }
+                    if (hasSep === true) {
+                        inspectEntryMeta(db, ORT_WASM_BIN_KEY, (wasmMeta) => {
+                            verifyOrtAndFinish(Boolean(wasmMeta.exists && (wasmMeta.bytes || 0) > 100000));
+                        });
+                    } else {
+                        verifyOrtAndFinish(true);
+                    }
+                };
+                if (baseRtOk && rtMeta.hasOrtWasmSep === undefined) {
+                    readCache(db, MAIA3_RUNTIME_KEY, (__, rawRt) => {
+                        if (!rawRt) { verifyOrtAndFinish(false); return; }
+                        const rebuilt = buildCacheMeta(MAIA3_RUNTIME_KEY, rawRt);
+                        recordCacheMeta(db, MAIA3_RUNTIME_KEY, rawRt);
+                        verifyWithOrtFlag(rebuilt.hasOrtWasmSep, rebuilt.hasBundle !== false);
+                    });
+                } else {
+                    verifyWithOrtFlag(rtMeta.hasOrtWasmSep, baseRtOk);
+                }
             });
         } else if (model.format === "asmjs") {
             inspectEntryMeta(db, model.cacheKey, (jsMeta) => {
