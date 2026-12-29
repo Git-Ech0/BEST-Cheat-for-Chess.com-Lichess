@@ -882,6 +882,7 @@ async function __req(id, stack, baseUrl) {
     }
     parts.push(`
 let FogChess = null, ChessObscuroAgent = null, getExactBelief = null, _agent = null;
+let _fogModKeys = [], _fogKeys = [], _ebModKeys = [];
 let _playersByGame = new Map();
 let _lastActionByGame = new Map();
 let _lastObsByGame = new Map();
@@ -995,6 +996,9 @@ self.onmessage = async (ev) => {
             FogChess = fogMod.FogChess || fogMod.default;
             ChessObscuroAgent = agentMod.ChessObscuroAgent;
             getExactBelief = ebMod.getExactBelief;
+            _fogModKeys = Object.keys(fogMod || {});
+            _fogKeys = Object.keys(FogChess || {});
+            _ebModKeys = Object.keys(ebMod || {});
             _agent = new ChessObscuroAgent();
             self.postMessage({ type: "ready" });
         } catch (err) {
@@ -1030,7 +1034,15 @@ self.onmessage = async (ev) => {
             const prevAction = _lastActionByGame.get(gameId);
             const prevObs = _lastObsByGame.get(gameId);
             let committed = "";
+            let commitErr = "";
+            let commitHasFn = typeof FogChess.onActionCommitted === "function";
+            let ebBeforeCommit = null;
+            let ebAfterCommit = null;
             if (prevObs) {
+                try {
+                    const ebPre = getExactBelief(prevObs, me);
+                    ebBeforeCommit = ebPre ? { size: ebPre.size, exact: ebPre.exact, firstTurnDone: ebPre.firstTurnDone, lastKey: ebPre._lastTurnKey } : null;
+                } catch (_) {}
                 const prevLegal = FogChess.getLegalActions(prevObs, me) || [];
                 let matchAct = null;
                 if (d.committedUci) {
@@ -1044,7 +1056,18 @@ self.onmessage = async (ev) => {
                 }
                 if (matchAct) {
                     committed = _actToUci(matchAct);
-                    try { FogChess.onActionCommitted(prevObs, me, matchAct); } catch (_) {}
+                    if (commitHasFn) {
+                        try {
+                            FogChess.onActionCommitted(prevObs, me, matchAct);
+                        } catch (cmEx) {
+                            commitErr = cmEx && cmEx.stack ? String(cmEx.stack).slice(0, 260) : (cmEx && cmEx.message ? cmEx.message : String(cmEx));
+                            try { console.error("[Obscuro onActionCommitted throw] " + commitErr); } catch (_) {}
+                        }
+                    }
+                    try {
+                        const ebPost = getExactBelief(prevObs, me);
+                        ebAfterCommit = ebPost ? { size: ebPost.size, exact: ebPost.exact, firstTurnDone: ebPost.firstTurnDone, lastKey: ebPost._lastTurnKey } : null;
+                    } catch (_) {}
                 }
             }
             // Never poison ExactBelief.beginTurn() with an unfogged board on turn 1.
@@ -1085,15 +1108,55 @@ self.onmessage = async (ev) => {
                 if (beliefSize === 0 && !self.__loggedEmptyBelief) {
                     self.__loggedEmptyBelief = true;
                     try {
+                        const visArr = Array.isArray(obs.visibleSquares) ? obs.visibleSquares.slice().sort() : [];
+                        const fcVis = (typeof FogChess.getVisibleSquares === "function")
+                            ? FogChess.getVisibleSquares(obs, me)
+                            : ((typeof FogChess.visibleSquares === "function") ? FogChess.visibleSquares(obs, me) : null);
+                        const fcVisArr = Array.isArray(fcVis) ? fcVis.slice().sort() : (fcVis instanceof Set ? Array.from(fcVis).sort() : null);
+                        const hist = eb && Array.isArray(eb._history) ? eb._history : null;
+                        const lastHist = hist && hist.length ? hist[hist.length - 1] : null;
                         console.warn("[Obscuro belief=0] " + JSON.stringify({
                             turnNumber: obs.turnNumber,
+                            prevTurnNumber: prevObs ? prevObs.turnNumber : null,
                             me,
                             committed,
+                            commitHasFn,
+                            commitErr,
+                            ebBeforeCommit,
+                            ebAfterCommit,
                             legalCount: legal.length,
-                            visCount: Array.isArray(obs.visibleSquares) ? obs.visibleSquares.length : 0,
+                            visCount: visArr.length,
+                            nonHomeVis: visArr.filter((sq) => me === "white" ? Number(sq[1]) >= 5 : Number(sq[1]) <= 4),
+                            missingHomeVis: (function() {
+                                const set = new Set(visArr);
+                                const miss = [];
+                                const ranks = me === "white" ? [1,2,3,4] : [5,6,7,8];
+                                for (const r of ranks) for (const f of ["a","b","c","d","e","f","g","h"]) {
+                                    const s = f + r;
+                                    if (!set.has(s)) miss.push(s);
+                                }
+                                return miss;
+                            })(),
+                            fcVisCount: fcVisArr ? fcVisArr.length : null,
+                            extraInDom: fcVisArr ? visArr.filter((s) => !fcVisArr.includes(s)) : null,
+                            missingInDom: fcVisArr ? fcVisArr.filter((s) => !visArr.includes(s)) : null,
                             pieces: Object.keys(obs.board || {}).length,
-                            ebKeys: eb ? Object.keys(eb) : null,
-                            eb: eb ? { size: eb.size, exact: eb.exact, approx: eb.approx, sampled: eb.sampled } : null,
+                            boardSqs: Object.keys(obs.board || {}).sort().map((s) => s + ":" + obs.board[s].ownerId[0] + obs.board[s].type[0]),
+                            ebState: eb ? {
+                                size: eb.size,
+                                exact: eb.exact,
+                                approx: eb.approx,
+                                sampled: eb.sampled,
+                                firstTurnDone: eb.firstTurnDone,
+                                lastTurnKey: eb._lastTurnKey,
+                                rebuilds: eb.rebuilds,
+                                lastReacqKey: eb._lastReacqKey,
+                                histLen: hist ? hist.length : null,
+                                lastHist: lastHist
+                            } : null,
+                            fogModKeys: _fogModKeys,
+                            fogKeys: _fogKeys,
+                            ebModKeys: _ebModKeys,
                             castling: obs.gameSpecific && obs.gameSpecific.castlingRights
                         }));
                     } catch (_) {}
