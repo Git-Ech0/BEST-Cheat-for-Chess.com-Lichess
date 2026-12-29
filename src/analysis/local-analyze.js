@@ -1230,6 +1230,17 @@ function handleLocalMessage(e) {
             const beliefTag = [beliefBase, sfTag, fbTag].filter(Boolean).join(" · ");
             const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
             state._fowLastMeta = { ...res, sfStats, obsKey: state._fowSentKey, at: performance.now() };
+            try {
+                const dbg = res.debug || {};
+                console.log(`[Obscuro M${dbg.turn ?? "?"}] ` + JSON.stringify({
+                    ...dbg,
+                    ms: Math.round(Number(duration) * 1000),
+                    move: bestMove,
+                    val: typeof res.value === "number" ? Number(res.value.toFixed(4)) : null,
+                    cands: Array.isArray(res.candidates) ? res.candidates : [],
+                    sf: sfStats
+                }));
+            } catch (_) {}
             if (!bestMove) {
                 state.lastMoveResult = formatMoveResult(getActiveModelTitle(), beliefTag, "None");
                 state.lastLiveResult = formatLiveResult("0.0", { text: "No Legal Move", color: "#8b949e" }, `(${duration}s)`, sfStats?.lastError ? `${beliefTag} · ${sfStats.lastError}` : beliefTag);

@@ -1035,7 +1035,17 @@ self.onmessage = async (ev) => {
                     }
                     const rawSize = tRaw.P ? tRaw.P.n : 0;
                     if (rawSize > 0) {
-                        console.log("[Obscuro selfTest] OK rawSize=" + rawSize);
+                        console.log("[Obscuro selfTest] " + JSON.stringify({
+                            ok: true,
+                            parLen,
+                            rawSize,
+                            rawExact: tRaw.exact,
+                            mySign: tRaw.mySign,
+                            seenM,
+                            moverAtSeenF: seenM ? par0[seenM.f] : null,
+                            chessDial: agentMod.CHESS_DIAL || null,
+                            analysisDefaults: agentMod.ANALYSIS_DEFAULTS?.strategy || null
+                        }));
                     } else {
                         // Check if sqToIdx uses inverted rank indexing (a8=0 vs a1=0) and auto-fix ONLY if verified.
                         let autoFixed = false;
@@ -1286,6 +1296,48 @@ self.onmessage = async (ev) => {
                     score: typeof c.cp === "number" ? c.cp : (typeof c.score === "number" ? c.score : null)
                 })).filter((c) => c.uci)
                 : [];
+            let ebDbg = null;
+            try {
+                const ebNow = getExactBelief(obs, me);
+                ebDbg = ebNow ? {
+                    size: ebNow.size,
+                    exact: ebNow.exact,
+                    approx: ebNow.approx,
+                    sampled: ebNow.sampled,
+                    firstTurnDone: ebNow.firstTurnDone,
+                    lastKey: ebNow._lastTurnKey,
+                    rebuilds: ebNow.rebuilds,
+                    lastReacqKey: ebNow._lastReacqKey
+                } : null;
+            } catch (_) {}
+            const debug = {
+                turn: obs.turnNumber,
+                prevTurn: prevObs ? prevObs.turnNumber : null,
+                me,
+                cfg: {
+                    diff: obs.gameSpecific?.difficulty ?? null,
+                    timeMs: obs.gameSpecific?.aiTimeMs ?? null,
+                    sfDepth: _agent.opts?.sfDepth ?? null,
+                    worlds: obs.gameSpecific?.obscuro?.worlds ?? null,
+                    maxRounds: obs.gameSpecific?.obscuro?.maxRounds ?? null,
+                    overrides: analysis?.overrides || null
+                },
+                commit: { uci: committed, err: commitErr, pre: ebBeforeCommit, post: ebAfterCommit },
+                obs: {
+                    vis: Array.isArray(obs.visibleSquares) ? obs.visibleSquares.length : 0,
+                    pcs: Object.keys(obs.board || {}).length,
+                    legal: legal.length,
+                    cr: obs.gameSpecific?.castlingRights || null,
+                    ep: obs.gameSpecific?.enPassantTarget || null
+                },
+                belief: ebDbg,
+                beliefErr,
+                analysisMode: analysis?.mode || null,
+                chosenRank: analysis?.chosenRank ?? null,
+                totalCands: analysis?.totalCandidates ?? null,
+                depth: analysis?.depth ?? null,
+                leaf: leafStats
+            };
             self.postMessage({
                 type: "fow_result",
                 reqId: d.reqId,
@@ -1298,7 +1350,8 @@ self.onmessage = async (ev) => {
                     beliefSampled,
                     candidates: cands,
                     value: analysis && typeof analysis.value === "number" ? analysis.value : null,
-                    leafStats
+                    leafStats,
+                    debug
                 }
             });
         } catch (err) {
