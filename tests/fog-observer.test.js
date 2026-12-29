@@ -296,6 +296,7 @@ test("toObscuroObservation adds empty own-pawn diagonals to match exactBelief vi
         fogged,
         ownPieces: [
             { square: "d4", piece: "P", color: "w" },
+            { square: "f4", piece: "B", color: "w" },
             { square: "e1", piece: "K", color: "w" }
         ],
         enemyPieces: []
