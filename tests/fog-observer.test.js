@@ -323,4 +323,39 @@ test("toObscuroObservation adds empty own-pawn diagonals to match exactBelief vi
     assert.ok(bObs.visibleSquares.includes("c4"));
     assert.ok(bObs.visibleSquares.includes("e4"));
     assert.ok(!bObs.visibleSquares.includes("d4"));
+
+    // Simulate live M12: stale ghost square e6 behind blocking d5:bp must be stripped while real rays stay intact.
+    const m12Own = [
+        ["a1", "R"], ["a2", "P"], ["b2", "P"], ["c1", "B"], ["c2", "P"], ["c3", "N"], ["c4", "Q"],
+        ["e1", "R"], ["e4", "P"], ["f2", "P"], ["f3", "N"], ["g1", "K"], ["g2", "P"], ["h4", "P"]
+    ].map(([square, piece]) => ({ square, piece, color: "w" }));
+    const m12Enemy = [
+        ["c7", "P"], ["d5", "P"], ["g5", "P"]
+    ].map(([square, piece]) => ({ square, piece, color: "b" }));
+    const m12Vis = new Set([
+        "a1","b1","c1","d1","e1","f1","g1","h1",
+        "a2","b2","c2","d2","e2","f2","g2","h2",
+        "a3","b3","c3","d3","e3","f3","g3","h3",
+        "a4","b4","c4","d4","e4","f4","g4","h4",
+        "a6","b5","c5","c6","c7","d5","e5","e6","g5","h5"
+    ]);
+    const m12Fogged = [];
+    for (let r = 1; r <= 8; r++) {
+        for (const f of ["a","b","c","d","e","f","g","h"]) {
+            const sq = f + r;
+            if (!m12Vis.has(sq)) m12Fogged.push(sq);
+        }
+    }
+    const m12Obs = toObscuroObservation({
+        myColor: "w",
+        activePly: 22,
+        fogged: m12Fogged,
+        ownPieces: m12Own,
+        enemyPieces: m12Enemy
+    });
+    assert.ok(!m12Obs.visibleSquares.includes("e6"), "must strip unreachable stale ghost square e6 behind d5:bp");
+    assert.ok(m12Obs.visibleSquares.includes("d5"), "must keep blocking enemy square d5");
+    assert.ok(m12Obs.visibleSquares.includes("c7"), "must keep queen-ray enemy square c7");
+    assert.ok(m12Obs.visibleSquares.includes("f5"), "must add empty diagonal f5 of e4 pawn");
+    assert.ok(m12Obs.visibleSquares.includes("a6") && m12Obs.visibleSquares.includes("b5"));
 });

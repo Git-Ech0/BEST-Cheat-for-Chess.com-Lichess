@@ -766,14 +766,62 @@ function toObscuroObservation(domObs, opts = {}) {
     // always reveals an enemy piece on a pawn capture diagonal, any fogged diagonal is
     // mathematically guaranteed empty — adding it keeps exactBelief 100% synced with zero loss.
     const pawnDr = domObs.myColor === "b" ? -1 : 1;
+    const pawnStartRank = domObs.myColor === "b" ? 7 : 2;
+    const reachVis = new Set();
+    const addSq = (f, r) => {
+        if (f >= 0 && f < 8 && r >= 1 && r <= 8) reachVis.add(String.fromCharCode(97 + f) + r);
+    };
+    const N_DIRS = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+    const K_DIRS = [[0,1],[0,-1],[1,0],[-1,0],[1,1],[1,-1],[-1,1],[-1,-1]];
+    const R_DIRS = [[0,1],[0,-1],[1,0],[-1,0]];
+    const B_DIRS = [[1,1],[1,-1],[-1,1],[-1,-1]];
+    const Q_DIRS = R_DIRS.concat(B_DIRS);
     for (const p of domObs.ownPieces) {
-        if (p.piece !== "P" || !p.square || p.square.length < 2) continue;
+        if (!p.square || p.square.length < 2) continue;
         const pf = p.square.charCodeAt(0) - 97;
         const pr = p.square.charCodeAt(1) - 48;
-        const nr = pr + pawnDr;
-        if (nr < 1 || nr > 8) continue;
-        if (pf > 0) visibleSet.add(String.fromCharCode(97 + pf - 1) + nr);
-        if (pf < 7) visibleSet.add(String.fromCharCode(97 + pf + 1) + nr);
+        addSq(pf, pr);
+        if (p.piece === "P") {
+            const nr = pr + pawnDr;
+            if (nr >= 1 && nr <= 8) {
+                if (pf > 0) {
+                    const dL = String.fromCharCode(97 + pf - 1) + nr;
+                    visibleSet.add(dL);
+                    reachVis.add(dL);
+                }
+                if (pf < 7) {
+                    const dR = String.fromCharCode(97 + pf + 1) + nr;
+                    visibleSet.add(dR);
+                    reachVis.add(dR);
+                }
+                const s1 = String.fromCharCode(97 + pf) + nr;
+                reachVis.add(s1);
+                if (pr === pawnStartRank && !board[s1]) {
+                    addSq(pf, pr + 2 * pawnDr);
+                }
+            }
+        } else if (p.piece === "N") {
+            for (const [df, dr] of N_DIRS) addSq(pf + df, pr + dr);
+        } else if (p.piece === "K") {
+            for (const [df, dr] of K_DIRS) addSq(pf + df, pr + dr);
+        } else {
+            const dirs = p.piece === "R" ? R_DIRS : (p.piece === "B" ? B_DIRS : Q_DIRS);
+            for (const [df, dr] of dirs) {
+                let nf = pf + df, nr = pr + dr;
+                while (nf >= 0 && nf < 8 && nr >= 1 && nr <= 8) {
+                    const sq = String.fromCharCode(97 + nf) + nr;
+                    reachVis.add(sq);
+                    if (board[sq]) break;
+                    nf += df;
+                    nr += dr;
+                }
+            }
+        }
+    }
+    // Strip transient Chess.com ghost squares (e.g. e6 briefly left unfogged after ...exd5
+    // behind a blocking d5:bp where no own piece can reach it) so visibilityMatches() never kills P.
+    for (const sq of Array.from(visibleSet)) {
+        if (!board[sq] && !reachVis.has(sq)) visibleSet.delete(sq);
     }
     const visibleSquares = Array.from(visibleSet).sort();
 
