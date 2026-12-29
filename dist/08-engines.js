@@ -4701,9 +4701,10 @@
           if (!(await available())) return null;
           const cmds = [];
           if (_freshHash) cmds.push('ucinewgame');
+          const safeMt = Math.max(1, Math.min(30000, Math.round(Number(movetime) || 300)));
           cmds.push('setoption name MultiPV value 1');
-          if (skill != null) cmds.push('setoption name Skill Level value ' + skill);
-          cmds.push('position fen ' + fen, 'go movetime ' + movetime);
+          if (skill != null && Number.isFinite(Number(skill))) cmds.push('setoption name Skill Level value ' + Math.max(0, Math.min(20, Math.round(Number(skill)))));
+          cmds.push('position fen ' + fen, 'go movetime ' + safeMt);
           const lines = await _runBatch(cmds, movetime + 5000);
           if (!Array.isArray(lines)) return null;
           for (let i = lines.length - 1; i >= 0; i--) {
@@ -4739,11 +4740,13 @@
           if (cached !== undefined) return cached;
           const cmds = [];
           if (_freshHash) cmds.push('ucinewgame');
+          const safeMpv = Math.max(1, Math.min(64, Math.round(Number(multipv) || 1)));
+          const safeD = Math.max(1, Math.min(20, Math.round(Number(depth) || 2)));
           cmds.push(
             'setoption name UCI_ShowWDL value true',
-            'setoption name MultiPV value ' + multipv,
+            'setoption name MultiPV value ' + safeMpv,
             'position fen ' + fen,
-            'go depth ' + depth
+            'go depth ' + safeD
           );
           let stopped = false;
           const lines = await _runBatch(cmds, depth * 400 + 5000, {
@@ -5093,9 +5096,11 @@
                         const handlePostInitCrash = (msg, extra = null) => {
                             if (sfWorker !== w) return;
                             crashRestarts++;
+                            const cmdStr = Array.isArray(lastCmds) ? lastCmds.join(" ; ") : "";
+                            const extraStr = extra ? (extra.stack || extra.message || (() => { try { return JSON.stringify(extra); } catch (_) { return String(extra); } })()) : "";
                             stats.status = "error";
-                            stats.lastError = msg;
-                            try { console.error("[Obscuro SF19 crash]", { msg, extra, crashRestarts, lastCmds }); } catch (_) {}
+                            stats.lastError = `${msg}${cmdStr ? " | " + cmdStr : ""}`;
+                            try { console.error("[Obscuro SF19 crash] " + JSON.stringify({ msg, extra: extraStr, crashRestarts, lastCmds })); } catch (_) {}
                             try { w.terminate(); } catch (_) {}
                             sfWorker = null;
                             revokeSfBlobUrls();
