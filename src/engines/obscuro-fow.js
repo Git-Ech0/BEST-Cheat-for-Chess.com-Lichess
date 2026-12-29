@@ -4,7 +4,7 @@ const { revokeEngineBlobUrls, buildWasmPatchedEngine, buildAsmJsEngine } = requi
 const { readCache, writeCache, xhrText, xhrBinary, getBundledSfJs, updateProgressUI, gmFetchTextPromise, isValidBinaryPayload } = require("./cache-download.js");
 const { _makeOrtTranspiler } = require("./maia3.js");
 
-const OBSCURO_RUNTIME_KEY = "obscuro_fow_bundle_v1";
+const OBSCURO_RUNTIME_KEY = "obscuro_fow_bundle_v2";
 const OBSCURO_CHESS_CDN = "https://cdn.jsdelivr.net/gh/opowell/obscuro-chess@main/";
 const OBSCURO_CHESS_RAW = "https://raw.githubusercontent.com/opowell/obscuro-chess/main/";
 const OBSCURO_AI_CDN = "https://cdn.jsdelivr.net/gh/opowell/obscuro-ai@main/";
@@ -363,7 +363,19 @@ async function buildObscuroRuntimeBundle(db, isCancelled = () => false, opts = {
     const cjsModules = {};
     for (const url of Object.keys(modules)) {
         const rewritten = rewriteCodeImports(modules[url], url);
-        cjsModules[url] = baseTranspile(rewritten, url, "__dyn");
+        const transpiled = baseTranspile(rewritten, url, "__dyn");
+        cjsModules[url] = transpiled.replace(
+            /(__req(?:Def)?|__dyn)\(("[^"]+")\)/g,
+            (full, fn, jsonSpec) => {
+                try {
+                    const spec = JSON.parse(jsonSpec);
+                    const norm = _normalizeObscuroUrl(spec, url);
+                    return norm ? `${fn}(${JSON.stringify(norm)})` : full;
+                } catch (_) {
+                    return full;
+                }
+            }
+        );
     }
 
     const bundle = {
@@ -644,7 +656,15 @@ self.__fowUciRequest = function(cmds, timeoutMs, opts) {
 const __mods = Object.create(null);
 const __modPromises = Object.create(null);
 const __modFactories = Object.create(null);
+function __normFowId(id) {
+    if (!id || id === ${JSON.stringify(OBSCURO_STOCKFISH_VIRTUAL)}) return id;
+    if (/\/src\/stockfish\.js(?:[?#].*)?$/.test(id)) return ${JSON.stringify(OBSCURO_STOCKFISH_VIRTUAL)};
+    var m = String(id).match(/\/vendor\/obscuro\/([^?#]+)/);
+    if (m && m[1]) return ${JSON.stringify(OBSCURO_AI_CDN)} + m[1];
+    return id;
+}
 async function __req(id, stack) {
+    id = __normFowId(id);
     if (__mods[id]) {
         if (__modPromises[id] && (!stack || !stack.has(id))) await __modPromises[id];
         return __mods[id];

@@ -8,7 +8,7 @@ const updateUI = (...args) => require("../ui/update-ui.js").updateUI(...args);
 // --- CACHE HELPERS ---
 const CACHE_META_PREFIX = "meta_v1_";
 const MAIA3_RUNTIME_KEY = "maia3_js_bundle_v020_ort1220_r5";
-const OBSCURO_RUNTIME_KEY = "obscuro_fow_bundle_v1";
+const OBSCURO_RUNTIME_KEY = "obscuro_fow_bundle_v2";
 let _cachedDb = null;
 let _openInFlight = false;
 let _openWaiters = [];
