@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.5.3 — 08-engines.js
+// BEST Cheat for Chess.com & Lichess v19.5.4 — 08-engines.js
 // WASM/ASM Engine Core, IndexedDB Downloader, Maia-3 ONNX Runtime & SF19 Grader
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -3531,16 +3531,18 @@
                     }
                     return rawFen;
                 };
+                // Keep only the contiguous trailing suffix so an invalid entry never splices a gap into Maia-3 history planes.
                 const validFensOnly = (arr) => {
                     if (!Array.isArray(arr) || !arr.length) return [];
                     if (!ChessCtor) return arr.filter(Boolean);
                     const out = [];
-                    for (const pf of arr) {
-                        if (!pf) continue;
+                    for (let i = arr.length - 1; i >= 0; i--) {
+                        const pf = arr[i];
+                        if (!pf) break;
                         const fixed = cleanFenForChessJs(pf);
-                        try { new ChessCtor(fixed); out.push(fixed); } catch (_) {}
+                        try { new ChessCtor(fixed); out.push(fixed); } catch (_) { break; }
                     }
-                    return out;
+                    return out.reverse();
                 };
                 const baseOpts = {
                     fen: cleanFenForChessJs(d.fen),
@@ -3550,7 +3552,8 @@
                 };
                 const opts = { ...baseOpts };
                 if (Array.isArray(d.priorMoves) && d.priorMoves.length > 0) {
-                    opts.priorMoves = d.priorMoves.filter(u => typeof u === "string" && /^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(u));
+                    const allValidMoves = d.priorMoves.every(u => typeof u === "string" && /^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(u));
+                    if (allValidMoves) opts.priorMoves = d.priorMoves;
                 }
                 if (!opts.priorMoves || opts.priorMoves.length === 0) {
                     delete opts.priorMoves;
@@ -5233,7 +5236,8 @@
             if (!state.graderEngine && !state.graderLoading) { initGraderEngine(); return; }
             if (!state.graderReady || state.graderSearching || state._precomputeGraderJob || state._replayGraderJob || state._maiaFocusJob) return;
             if (isGraderInScramble()) return;
-            const primaryBusy = state.isThinking || (state.isLocalSearching && isUserTurn(getActiveGame()));
+            const bgWaitNow = Boolean(state._bgWaitKey && state._bgWaitKey.startsWith(`${state.lastSeenFEN || ""}|`) && !state.isThinking);
+            const primaryBusy = !bgWaitNow && (state.isThinking || (state.isLocalSearching && isUserTurn(getActiveGame())));
             if (settings.gradeOrder === "afterEval" && primaryBusy) return;
             if (settings.gradeOrder !== "priority" && settings.engineMode === "local" && primaryBusy) return;
 
@@ -5501,11 +5505,12 @@
             const pv1 = samePos ? state.localMultiPV?.[1] : null;
             const effModel = getEngineById(state._loadedModelId || getEffectiveLocalModelId());
             const isVarCtx = isFairyVariantContext(getActiveGame());
+            const usingCloudNow = settings.engineMode !== "local" || Boolean(state._localCloudFallbackActive);
             const hasTraceWeak = Boolean(samePos && state.searchTrace && typeof state.searchTrace.wasWeakened === "boolean");
             const autoSkillWeak = hasTraceWeak ? state.searchTrace.wasWeakened : Boolean(settings.autoSkill && !isHumanModeActive());
             const isPrimaryWeakened = Boolean(
                 (samePos && state.searchTrace?.wasWeakened) ||
-                (!isVarCtx && settings.engineMode === "local" && (
+                (!isVarCtx && !usingCloudNow && (
                     effModel.format === "onnx" ||
                     settings.localLimitStrength ||
                     (settings.localSkillLevel ?? 20) < 20 ||
@@ -5625,20 +5630,20 @@
                 };
             }
 
-            if (before && before.bestMove && !eqMove(before.bestMove, move) && (before.gap12Win || 0) >= 10.0) {
-                const gap = before.gap12Win;
-                const estAfter = Math.max(0, before.winMover - gap);
-                let meta = GRADE_META.mistake;
-                if (before.wasOppBlunder && estAfter >= 38) {
-                    meta = (isCustomGradeOn("missPlus") && before.winMover >= 86 && gap >= 18.0) ? GRADE_META.missPlus : GRADE_META.miss;
-                } else if (gap >= 55.0 && isCustomGradeOn("megaBlunder")) {
-                    meta = GRADE_META.megaBlunder;
-                } else if (gap >= 35.0 && isCustomGradeOn("superBlunder")) {
-                    meta = GRADE_META.superBlunder;
-                } else if (gap > 20.0) {
-                    meta = GRADE_META.blunder;
-                }
-                return { meta, winLoss: gap, verified: false, hangLoss: 0, afterFen };
+            // Immediate Mate-in-1 and concrete SEE material-hang checks must run BEFORE unverified gap12Win
+            // estimates so a rank #3/#4 Queen hang or Mate-in-1 blunder is never masked as a "mistake".
+            if (!isDrop && afterFen && allowsMateIn1(afterFen)) {
+                const mateMeta = (isCustomGradeOn("megaBlunder") && (before?.winMover ?? 50) >= 55)
+                    ? GRADE_META.megaBlunder
+                    : (isCustomGradeOn("superBlunder") ? GRADE_META.superBlunder : GRADE_META.blunder);
+                return {
+                    meta: mateMeta,
+                    winLoss: 99,
+                    verified: true,
+                    hangLoss: 100,
+                    allowsMate1: true,
+                    afterFen
+                };
             }
 
             if (!isDrop) {
@@ -5693,6 +5698,22 @@
                 } catch (_) {}
             }
 
+            if (before && before.bestMove && !eqMove(before.bestMove, move) && (before.gap12Win || 0) >= 10.0) {
+                const gap = before.gap12Win;
+                const estAfter = Math.max(0, before.winMover - gap);
+                let meta = GRADE_META.mistake;
+                if (before.wasOppBlunder && estAfter >= 38) {
+                    meta = (isCustomGradeOn("missPlus") && before.winMover >= 86 && gap >= 18.0) ? GRADE_META.missPlus : GRADE_META.miss;
+                } else if (gap >= 55.0 && isCustomGradeOn("megaBlunder")) {
+                    meta = GRADE_META.megaBlunder;
+                } else if (gap >= 35.0 && isCustomGradeOn("superBlunder")) {
+                    meta = GRADE_META.superBlunder;
+                } else if (gap > 20.0) {
+                    meta = GRADE_META.blunder;
+                }
+                return { meta, winLoss: gap, verified: false, hangLoss: 0, afterFen };
+            }
+
             if (afterFen) {
                 const currParts = String(afterFen).split(" ");
                 const currPly = ((parseInt(currParts[5], 10) || 1) - 1) * 2 + (currParts[1] === "b" ? 1 : 0);
@@ -5709,6 +5730,26 @@
             }
 
             return null;
+        }
+
+        function allowsMateIn1(afterFen) {
+            if (!afterFen) return false;
+            try {
+                const cmOpp = new ChessMini(afterFen);
+                const oppMoves = cmOpp.genLegalMoves();
+                if (!oppMoves.length) return false;
+                const oppSide = cmOpp.turn;
+                const victimK = oppSide === "w" ? "k" : "K";
+                const attackerIsW = oppSide === "w";
+                for (const m of oppMoves) {
+                    const sim = new ChessMini(afterFen);
+                    sim.commitMove(m);
+                    const kIdx = sim.b.indexOf(victimK);
+                    if (kIdx < 0 || !isAttackedBy(sim.b, kIdx, attackerIsW)) continue;
+                    if (sim.genLegalMoves().length === 0) return true;
+                }
+            } catch (_) {}
+            return false;
         }
 
         function simulateUciFen(fen, uci) {
@@ -6298,6 +6339,7 @@
             findLeastValuableAttacker,
             seeCapture,
             recordGradeSnapshot,
+            allowsMateIn1,
             simulateUciFen,
             classifyMoveGrade,
             predictMoveGrade,

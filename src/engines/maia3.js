@@ -861,16 +861,18 @@ if (d.type === "predict") {
             }
             return rawFen;
         };
+        // Keep only the contiguous trailing suffix so an invalid entry never splices a gap into Maia-3 history planes.
         const validFensOnly = (arr) => {
             if (!Array.isArray(arr) || !arr.length) return [];
             if (!ChessCtor) return arr.filter(Boolean);
             const out = [];
-            for (const pf of arr) {
-                if (!pf) continue;
+            for (let i = arr.length - 1; i >= 0; i--) {
+                const pf = arr[i];
+                if (!pf) break;
                 const fixed = cleanFenForChessJs(pf);
-                try { new ChessCtor(fixed); out.push(fixed); } catch (_) {}
+                try { new ChessCtor(fixed); out.push(fixed); } catch (_) { break; }
             }
-            return out;
+            return out.reverse();
         };
         const baseOpts = {
             fen: cleanFenForChessJs(d.fen),
@@ -880,7 +882,8 @@ if (d.type === "predict") {
         };
         const opts = { ...baseOpts };
         if (Array.isArray(d.priorMoves) && d.priorMoves.length > 0) {
-            opts.priorMoves = d.priorMoves.filter(u => typeof u === "string" && /^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(u));
+            const allValidMoves = d.priorMoves.every(u => typeof u === "string" && /^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(u));
+            if (allValidMoves) opts.priorMoves = d.priorMoves;
         }
         if (!opts.priorMoves || opts.priorMoves.length === 0) {
             delete opts.priorMoves;

@@ -167,7 +167,9 @@ function prepareCloudHumanContext(fen, requestedDepth, maxApiDepth) {
                 : ((!useHuman && !needFocusMulti) || isFastBookOrForced
                     ? 1
                     : (!useHuman ? nonHumanPV : Math.max(effMbWant, !settings.humanMode ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV)))))));
-    const wantMultiPV = midCrunch ? Math.min(rawWantPV, Math.max(mbWant, isScramble ? 1 : 2)) : rawWantPV;
+    const wantMultiPV = midCrunch
+        ? Math.min(rawWantPV, Math.max(mbWant, isScramble ? 1 : (bgNeedMultiCloud ? Math.min(4, effMbWant) : 2)))
+        : rawWantPV;
 
     const finalMultiPV = Math.min(wantMultiPV, Math.max(1, legalLen));
     const boardGeom = analyzeBoardGeometry(b64Now, sideToMove);

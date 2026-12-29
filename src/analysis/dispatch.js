@@ -743,14 +743,23 @@ function shouldWaitForBlunderGuardGrader(fen, move, nowMs = performance.now(), g
     const bgWaitKey = `${fen}|${move}`;
     const afterBg = !String(move).includes("@") ? simulateUciFen(fen, move) : null;
     const missingSnap = !state.gradeSnapshots?.[fen] || (afterBg?.fen && !afterBg.isCheckmate && !state.gradeSnapshots?.[afterBg.fen]);
-    if (!missingSnap) return false;
+    if (!missingSnap) {
+        if (state._bgWaitKey === bgWaitKey) state._bgWaitKey = "";
+        return false;
+    }
+    const clkBg = getClockTimesMs(game || getActiveGame(), fen);
+    const sideBg = (String(fen).split(" ")[1] || "w");
+    const myMsBg = clkBg ? (sideBg === "w" ? clkBg.wMs : clkBg.bMs) : null;
+    const maxWaitMs = (myMsBg !== null && myMsBg <= 20000) ? 650 : 2200;
     if (state._bgWaitKey !== bgWaitKey) {
         state._bgWaitKey = bgWaitKey;
         state._bgWaitAt = nowMs;
         if (!state.gradeSnapshots?.[fen]) enqueueGraderFen(fen, true);
         if (afterBg?.fen && !afterBg.isCheckmate && !state.gradeSnapshots?.[afterBg.fen]) enqueueGraderFen(afterBg.fen, true);
     }
-    return (nowMs - (state._bgWaitAt || nowMs)) < 650;
+    const keepWaiting = (nowMs - (state._bgWaitAt || nowMs)) < maxWaitMs;
+    if (!keepWaiting && state._bgWaitKey === bgWaitKey) state._bgWaitKey = "";
+    return keepWaiting;
 }
 
 function triggerAutoMove() {

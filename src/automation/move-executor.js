@@ -100,32 +100,52 @@ function findSafeUnguardedMove(fen, blockedMove = "", poolOverride = null) {
     }
     const snaps = state.gradeSnapshots || {};
     const snap = snaps[fen] || Object.values(snaps).find((s) => s && s.fen && s.fen.split(" ").slice(0, 2).join(" ") === boardTurnKey) || null;
+    const ordered = [];
+    const orderedSeen = new Set();
+    const pushOrdered = (c) => {
+        const mv = c?.move;
+        if (!mv || typeof mv !== "string" || mv.length < 4) return;
+        const key = mv.toLowerCase();
+        if (orderedSeen.has(key)) return;
+        orderedSeen.add(key);
+        ordered.push(c);
+    };
+    // Always prioritize the full-strength grader's bestMove over weakened/pending candidates.
     if (snap?.bestMove) {
-        pushCand({
+        const snapCand = {
             move: snap.bestMove,
             evalWhite: snap.evalWhite != null ? parseFloat(snap.evalWhite) : null,
             mate: snap.mate ?? null,
             side,
             evalPending: false
-        });
+        };
+        pushCand(snapCand);
+        pushOrdered(snapCand);
     }
-    if (!pool.length) return null;
+    for (const c of pool) pushOrdered(c);
+    if (!ordered.length) return null;
     const { ChessMini } = require("../chess/chess-mini.js");
-    for (const cand of pool) {
+    const { predictMoveGrade } = require("../engines/grader.js");
+    let unverifiedFallback = null;
+    for (const cand of ordered) {
         if (blocked && cand.move.toLowerCase() === blocked) continue;
         try {
             if (!String(cand.move).includes("@") && !new ChessMini(fen).moveUCI(cand.move)) continue;
         } catch (_) {}
-        if (!checkBlunderGuard(cand.move, fen, { cand, allCands: pool }).triggered) {
-            return {
-                move: cand.move,
-                cand,
-                allCands: pool,
-                pvObj: pvMap.get(cand.move.toLowerCase()) || null
-            };
+        const pred = predictMoveGrade(cand.move, fen, { cand, allCands: pool });
+        if (pred?.meta && isGradeGuarded(pred.meta.code)) continue;
+        const pick = {
+            move: cand.move,
+            cand,
+            allCands: pool,
+            pvObj: pvMap.get(cand.move.toLowerCase()) || null
+        };
+        if (pred?.verified || (snap?.bestMove && cand.move.toLowerCase() === snap.bestMove.toLowerCase()) || !cand.evalPending) {
+            return pick;
         }
+        if (!unverifiedFallback) unverifiedFallback = pick;
     }
-    return null;
+    return unverifiedFallback;
 }
 
 function triggerBlunderGuardPause(move, reason) {

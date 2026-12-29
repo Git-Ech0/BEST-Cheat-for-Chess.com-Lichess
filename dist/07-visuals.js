@@ -1,5 +1,5 @@
 // ============================================================================
-// BEST Cheat for Chess.com & Lichess v19.5.3 — 07-visuals.js
+// BEST Cheat for Chess.com & Lichess v19.5.4 — 07-visuals.js
 // Visual Overlays, Simulated Cursor, Tactical Pins, Ghost Board, PV & Eval Bar
 // Generated from src/ by scripts/build.mjs (unminified, readable source).
 // ============================================================================
@@ -3340,6 +3340,7 @@
         const enqueueGraderFen = (...args) => require("engines/grader.js").enqueueGraderFen(...args);
         const seeCapture = (...args) => require("engines/grader.js").seeCapture(...args);
         const recordGradeSnapshot = (...args) => require("engines/grader.js").recordGradeSnapshot(...args);
+        const allowsMateIn1 = (...args) => require("engines/grader.js").allowsMateIn1(...args);
         const simulateUciFen = (...args) => require("engines/grader.js").simulateUciFen(...args);
         const classifyMoveGrade = (...args) => require("engines/grader.js").classifyMoveGrade(...args);
         const predictMoveGrade = (...args) => require("engines/grader.js").predictMoveGrade(...args);
@@ -4440,10 +4441,15 @@
                         if (baseWinPct >= 55 && cWinPct < 51.5) continue;
                     }
                 } else if (!isTop) {
-                    // No engine verification available: strictly block ALL unverified hanging pieces across EVERY mode!
+                    // No engine verification available: block hanging pieces, immediate Mate-in-1 hangs,
+                    // and low-probability heuristic overrides (since topK: 0 yields no per-candidate WDL).
                     if (sc.destLoss >= 1 || sc.indirectSacVal >= 2) continue;
-                    if ((c.probability || 0) < 0.06) continue;
-                    if (typeof c.wdl?.win === "number" && baseWinPct !== null) {
+                    const simAfter = simulateUciFen(fen, c.uci);
+                    if (simAfter?.fen && !simAfter.isCheckmate && allowsMateIn1(simAfter.fen)) continue;
+                    const hasCandWdl = typeof c.wdl?.win === "number" && baseWinPct !== null;
+                    const minProb = hasCandWdl ? 0.06 : Math.max(0.15, (sorted[0].probability || 0) * 0.45);
+                    if ((c.probability || 0) < minProb) continue;
+                    if (hasCandWdl) {
                         const cWinPct = (c.wdl.win + 0.5 * (c.wdl.draw || 0)) * 100;
                         winLoss = Math.max(0, baseWinPct - cWinPct);
                         if (winLoss > Math.max(2.5, budgets.baseMaxWinLoss)) continue;

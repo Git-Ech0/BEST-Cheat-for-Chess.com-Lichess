@@ -5306,3 +5306,119 @@ test("inspectModelStorage rebuilds legacy Maia-3 runtime metadata missing hasOrt
   const okRes = await new Promise((resolve) => inspectModelStorage(m, resolve, { force: true }));
   assert.equal(okRes.isCached, true, "Must report cached once ort_wasm_1220_bin is present");
 });
+
+test("Blunder Guard catches Mate-in-1 hangs, prevents gap12Win from masking Queen hangs, prefers verified snap.bestMove, honors Cloud fallback, and waits cleanly for grader", () => {
+  const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/game/live/889900" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { allowsMateIn1, recordGradeSnapshot, predictMoveGrade, simulateUciFen } = sb.reg.require("engines/grader.js");
+  const { checkBlunderGuard, findSafeUnguardedMove } = sb.reg.require("automation/move-executor.js");
+  const { shouldWaitForBlunderGuardGrader } = sb.reg.require("analysis/dispatch.js");
+
+  settings.moveGrading = true;
+  settings.blunderGuard = true;
+  settings.blunderGuardGrades = { blunder: true, botez: true, superBlunder: true, megaBlunder: true };
+  settings.customGrades = {};
+
+  // 1) Immediate Mate-in-1 hang caught even with empty MultiPV & gradeSnapshots (e.g. Maia-3 / iOS)
+  const foolPreFen = "rnbqkbnr/pppp1ppp/8/4p3/8/5P2/PPPPP1PP/RNBQKBNR w KQkq - 0 2";
+  state.lastSentFEN = foolPreFen;
+  state.localMultiPV = {};
+  state.gradeSnapshots = {};
+  assert.equal(allowsMateIn1(simulateUciFen(foolPreFen, "g2g4").fen), true);
+  assert.equal(allowsMateIn1(simulateUciFen(foolPreFen, "e2e4").fen), false);
+  const mateGuard = checkBlunderGuard("g2g4", foolPreFen);
+  assert.equal(mateGuard.triggered, true, "Blunder Guard must block moves that hang Mate-in-1");
+  assert.equal(checkBlunderGuard("e2e4", foolPreFen).triggered, false);
+
+  // 2) gap12Win=12% (mistake) must NOT mask a rank #3+ hanging Queen blunder when only blunders are guarded
+  const qHangFen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5Q2/PPPP1PPP/RNBQKBNR w KQkq - 0 3";
+  state.lastSentFEN = qHangFen;
+  state.localMultiPV = {};
+  state.gradeSnapshots = {};
+  recordGradeSnapshot(qHangFen, { bestMove: "f1c4", evalWhite: "0.35", mate: null, gap12Win: 12.0, depth: 15 });
+  const qBg = checkBlunderGuard("f3f7", qHangFen);
+  assert.equal(qBg.triggered, true, "Concrete Queen hang must not be masked by gap12Win mistake estimate");
+  assert.equal(qBg.grade.code, "blunder");
+
+  // 3) findSafeUnguardedMove prefers verified snap.bestMove over unverified/pending weakened candidates
+  const safeFen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3";
+  state.lastSentFEN = safeFen;
+  state.lastCandidates = [
+    { move: "f3e5", evalWhite: null, mate: null, cpMover: 0, rank: 0, side: "w", evalPending: true },
+    { move: "h2h3", evalWhite: null, mate: null, cpMover: 0, rank: 1, side: "w", evalPending: true }
+  ];
+  state.localMultiPV = {};
+  state.gradeSnapshots = {};
+  recordGradeSnapshot(safeFen, { bestMove: "f1b5", evalWhite: "0.40", mate: null, gap12Win: 4.0, depth: 15 });
+  const chosenSafe = findSafeUnguardedMove(safeFen, "f3e5");
+  assert.equal(chosenSafe?.move, "f1b5", "findSafeUnguardedMove must prefer grader-verified snap.bestMove over pending candidates");
+
+  // 4) Cloud fallback evals are NOT falsely treated as weakened when Maia-3 is selected in Local mode
+  settings.engineMode = "local";
+  settings.localModelId = "maia3_5m";
+  state._loadedModelId = "maia3_5m";
+  state._localCloudFallbackActive = true;
+  state.gradeSnapshots = {};
+  state.localMultiPV = {
+    1: { move: "f1b5", type: "cp", whiteVal: 40, cpMover: 40, depth: 16 },
+    2: { move: "f3e5", type: "cp", whiteVal: -260, cpMover: -260, depth: 16 }
+  };
+  const cfPred = predictMoveGrade("f3e5", safeFen);
+  assert.equal(cfPred?.verified, true, "Cloud fallback full-strength MultiPV must be trusted even when Maia-3 is selected");
+  assert.equal(cfPred?.meta?.code, "blunder");
+  state._localCloudFallbackActive = false;
+
+  // 5) shouldWaitForBlunderGuardGrader waits past 650ms (up to 2200ms) when grader is ready, and clears key when done
+  state.graderReady = true;
+  state.graderEngine = { postMessage: () => {} };
+  state.searchTrace = { isScramble: false, isFlagOpp: false };
+  state.gradeSnapshots = {};
+  assert.equal(shouldWaitForBlunderGuardGrader(safeFen, "f3e5", 1000, null), true);
+  assert.equal(shouldWaitForBlunderGuardGrader(safeFen, "f3e5", 2000, null), true, "Must keep waiting at 1000ms elapsed when clock allows");
+  assert.equal(shouldWaitForBlunderGuardGrader(safeFen, "f3e5", 3300, null), false, "Must time out cleanly after 2200ms");
+  assert.equal(state._bgWaitKey, "", "Timeout must clear _bgWaitKey");
+});
+
+test("Maia-3 drops non-contiguous priorFens and unverified maiaFocus blocks Mate-in-1 / low-prob blunders", () => {
+  const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/game/live/991100" });
+  const { getContiguousPriorFens } = sb.reg.require("analysis/local-analyze.js");
+  const { pickMaiaFocusMove } = sb.reg.require("visuals/pv-multibest.js");
+
+  const f0 = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+  const f1 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1";
+  const f2 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2";
+  const f3 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2";
+  const fJump = "rnbqkbnr/ppp2ppp/3p4/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3";
+
+  // Clean contiguous history is preserved oldest-first (excluding trailing duplicate of current position)
+  assert.deepEqual(Array.from(getContiguousPriorFens(f3, [f0, f1, f2, f3], 7)), [f0, f1, f2]);
+  // Gap before f2 drops f0/f1 so Maia-3 never sees disjoint history planes
+  assert.deepEqual(Array.from(getContiguousPriorFens(f3, [f0, f2, f3], 7)), [f2]);
+  // Out-of-order / skipped move immediately before current position returns []
+  assert.deepEqual(Array.from(getContiguousPriorFens(fJump, [f0, f1, f2], 7)), []);
+
+  // Without evalMap or WDL (topK: 0), maiaFocus must NOT pick a 12% blunder or a move that hangs Mate-in-1
+  const foolPreFen = "rnbqkbnr/pppp1ppp/8/4p3/8/5P2/PPPPP1PP/RNBQKBNR w KQkq - 0 2";
+  const matePick = pickMaiaFocusMove(
+    [
+      { uci: "e2e4", probability: 0.72 },
+      { uci: "g2g4", probability: 0.25 }
+    ],
+    foolPreFen,
+    "aggressive",
+    null
+  );
+  assert.equal(matePick?.uci, "e2e4", "Unverified maiaFocus must never choose a move that hangs Mate-in-1");
+
+  const probFen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3";
+  const lowProbPick = pickMaiaFocusMove(
+    [
+      { uci: "f1b5", probability: 0.70 },
+      { uci: "f3g5", probability: 0.12 }
+    ],
+    probFen,
+    "aggressive",
+    null
+  );
+  assert.equal(lowProbPick?.uci, "f1b5", "Unverified maiaFocus must not override a 70% top move with a 12% heuristic pick");
+});

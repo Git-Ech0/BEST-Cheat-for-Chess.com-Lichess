@@ -2,7 +2,7 @@ const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("../engines/registry.js");
 const { state, HUMAN_PRESETS, settings } = require("../core/state.js");
 const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isAutoRunOn, shouldLeadSimMouse, isHumanModeActive, isBughouseContext, isBughouseSmartTimingOn, isSilentOn, getActiveGame, detectActiveVariant, resolveUciVariantName, isFairyVariantContext } = require("../core/config.js");
-const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
+const { isAttackedBy, fenToBoard64, detectMoveBetweenFens } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { getClockTimesMs, readBughousePartnerState, isValidStandardFen, isValidVariantFen } = require("./clocks.js");
 const { Visuals } = require("../visuals/visual-manager.js");
@@ -92,6 +92,42 @@ function hasMatchingUciHistory(fen) {
     } catch (_) {
         return false;
     }
+}
+
+// Keep only the contiguous trailing FEN chain immediately preceding `fen` so missed
+// poll frames, snapbacks, or DOM glitches never feed scrambled history planes to Maia-3.
+function getContiguousPriorFens(fen, history, maxCount = 7) {
+    if (!fen || !Array.isArray(history) || !history.length || !isValidStandardFen(fen)) return [];
+    const boardOnly = (f) => String(f || "").split(" ")[0];
+    const sideOf = (f) => String(f || "").split(" ")[1] || "";
+    const fullmoveOf = (f) => {
+        const n = parseInt(String(f || "").split(" ")[5], 10);
+        return Number.isFinite(n) && n > 0 ? n : null;
+    };
+    const out = [];
+    let nextFen = fen;
+    let idx = history.length - 1;
+    while (idx >= 0 && history[idx] && boardOnly(history[idx]) === boardOnly(fen) && sideOf(history[idx]) === sideOf(fen)) {
+        idx--;
+    }
+    while (idx >= 0 && out.length < maxCount) {
+        const prevFen = history[idx];
+        idx--;
+        if (!prevFen || !isValidStandardFen(prevFen)) break;
+        const pSide = sideOf(prevFen);
+        const nSide = sideOf(nextFen);
+        if (!pSide || !nSide || pSide === nSide) break;
+        const pFull = fullmoveOf(prevFen);
+        const nFull = fullmoveOf(nextFen);
+        if (pFull !== null && nFull !== null) {
+            const expFull = pSide === "b" ? pFull + 1 : pFull;
+            if (nFull !== expFull) break;
+        }
+        if (!detectMoveBetweenFens(prevFen, nextFen).singleHalfMove) break;
+        out.push(prevFen);
+        nextFen = prevFen;
+    }
+    return out.reverse();
 }
 
 function analyzeLocal(fen, depth) {
@@ -260,9 +296,7 @@ function analyzeLocal(fen, depth) {
         const maiaMyMs = ctx.clocks ? (maiaSide === "w" ? ctx.clocks.wMs : ctx.clocks.bMs) : 180000;
         const maiaAvgMs = Number(state._maiaAvgLatencyMs) || 0;
         const maiaLowClock = Boolean(ctx.clocks && (ctx.isScramble || maiaMyMs <= 20000 || (maiaAvgMs > 0 && maiaAvgMs > maiaMyMs * 0.14)));
-        const priorFens = (!maiaLowClock && Array.isArray(state.fenHistory))
-            ? state.fenHistory.filter(f => f && f !== fen && isValidStandardFen(f)).slice(-7)
-            : [];
+        const priorFens = !maiaLowClock ? getContiguousPriorFens(fen, state.fenHistory, 7) : [];
         const canUsePriorMoves = !maiaLowClock && hasMatchingUciHistory(fen);
         let elo = Math.min(2600, Math.max(600, Number(settings.localMaiaElo) || 1500));
         const curGameSeq = state._gameSessionSeq || 0;
@@ -697,7 +731,9 @@ function analyzeLocal(fen, depth) {
             : ((!useHuman && !needFocusMulti) || isFastBookOrForced
                 ? 1
                 : (!useHuman ? nonHumanPV : Math.max(effMbWant, !settings.humanMode ? Math.min(3, maxPVForPreset) : (myMs > scr.threshMs ? maxPVForPreset : (myMs > 9000 ? Math.min(3, maxPVForPreset) : humanScrPV)))))));
-    const wantMultiPV = midCrunch ? Math.min(rawWantPV, Math.max(mbWant, isScramble ? 1 : 2)) : rawWantPV;
+    const wantMultiPV = midCrunch
+        ? Math.min(rawWantPV, Math.max(mbWant, isScramble ? 1 : (bgNeedMulti ? Math.min(4, effMbWant) : 2)))
+        : rawWantPV;
 
     const varPresetPvMap = {
         beginner: 5, novice: 5, casual: 5, intermediate: 4, club: 4,
@@ -2215,6 +2251,7 @@ function handleLocalMessage(e) {
 Object.assign(exports, {
     computeSfCalElo,
     applyAutoSkillUciCmds,
+    getContiguousPriorFens,
     analyzeLocal,
     handleLocalMessage
 });

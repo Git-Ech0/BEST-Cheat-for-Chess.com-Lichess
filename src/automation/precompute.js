@@ -156,9 +156,8 @@ function probeMaiaPrecompute(fenStr, gen, timeoutMs = 1800) {
         if (settings.autoSkill) {
             elo = Math.min(2600, Math.max(600, computeAutoSkillElo(getLatestEvalForYou(fenStr))));
         }
-        const priorFens = Array.isArray(state.fenHistory)
-            ? state.fenHistory.filter(f => f && f !== fenStr && isValidStandardFen(f)).slice(-6)
-            : [];
+        const { getContiguousPriorFens } = require("../analysis/local-analyze.js");
+        const priorFens = getContiguousPriorFens(fenStr, state.fenHistory, 6);
         state._maiaInFlight = (state._maiaInFlight || 0) + 1;
         try {
             state.localEngine.postMessage({ type: "predict", reqId, fen: fenStr, priorFens, selfElo: elo, oppoElo: elo });
