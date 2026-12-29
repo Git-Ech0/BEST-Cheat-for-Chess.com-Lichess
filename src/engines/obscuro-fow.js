@@ -1252,6 +1252,83 @@ self.onmessage = async (ev) => {
                     wrappedCommitOurMove.__fowDedup = true;
                     ebProto2.commitOurMove = wrappedCommitOurMove;
                 }
+                // Log the exact failure cause if ExactBelief._advanceOpponent drops P from >0 to 0
+                // (does NOT alter behavior — strictly diagnostic so we never guess).
+                if (ebProto2 && typeof ebProto2._advanceOpponent === "function" && !ebProto2._advanceOpponent.__fowDiag) {
+                    const origAdv = ebProto2._advanceOpponent;
+                    const diagAdv = function(ctx, t0) {
+                        const preP = this.P;
+                        const preN = preP ? (preP.n || 0) : 0;
+                        const stride = (this._par && this._par.length) ? this._par.length : 66;
+                        const sampleCnt = Math.min(preN, 400);
+                        let snapSample = null;
+                        if (preP && sampleCnt > 0 && preP.buf) {
+                            snapSample = preP.buf.slice(0, sampleCnt * stride);
+                        }
+                        const ret = origAdv.call(this, ctx, t0);
+                        const postN = this.P ? (this.P.n || 0) : 0;
+                        if (preN > 0 && postN === 0 && snapSample && !self.__loggedAdvZero) {
+                            self.__loggedAdvZero = true;
+                            try {
+                                const sqName = (i) => String.fromCharCode(97 + (i & 7)) + String((i >> 3) + 1);
+                                const obsArr = ctx.obsArr;
+                                const vis = ctx.vis;
+                                let minBad = 99, bestBadList = [], bestIdx = -1;
+                                let badSqHist = {};
+                                let myDiffs = 0, visDiffs = 0;
+                                const visCountBy = {};
+                                for (let k = 0; k < sampleCnt; k++) {
+                                    const off = k * stride;
+                                    const bads = [];
+                                    for (let i = 0; i < 64; i++) {
+                                        const c = snapSample[off + i];
+                                        const o = obsArr[i];
+                                        let ok = true;
+                                        if (vis[i]) ok = (c === o);
+                                        else if (c !== 0 && (c > 0) === (this.mySign > 0)) ok = (c === o);
+                                        else ok = (o === 0 || (o > 0) !== (this.mySign > 0));
+                                        if (!ok) {
+                                            bads.push(sqName(i) + ":" + c + "->" + o + (vis[i] ? "V" : "H"));
+                                            const bk = sqName(i) + ":" + c + "->" + o;
+                                            badSqHist[bk] = (badSqHist[bk] || 0) + 1;
+                                            if (vis[i]) visDiffs++; else myDiffs++;
+                                        }
+                                    }
+                                    if (bads.length < minBad) {
+                                        minBad = bads.length;
+                                        bestBadList = bads.slice(0, 10);
+                                        bestIdx = k;
+                                    }
+                                }
+                                const topBadSqs = Object.entries(badSqHist)
+                                    .sort((a, b) => b[1] - a[1])
+                                    .slice(0, 10);
+                                console.warn("[Obscuro advZero] " + JSON.stringify({
+                                    turn: this._lastTurnKey,
+                                    aiColor: this.aiColor,
+                                    preN,
+                                    sampled: this.sampled,
+                                    approx: this.approx,
+                                    sweeps: this._sweeps,
+                                    rebuilds: this.rebuilds,
+                                    minBad,
+                                    bestIdx,
+                                    bestBadList,
+                                    visDiffs,
+                                    myDiffs,
+                                    topBadSqs,
+                                    sampleChecked: sampleCnt,
+                                    obsVis: Array.from(vis).reduce((a, b) => a + b, 0)
+                                }));
+                            } catch (dx) {
+                                console.warn("[Obscuro advZero err] " + String(dx));
+                            }
+                        }
+                        return ret;
+                    };
+                    diagAdv.__fowDiag = true;
+                    ebProto2._advanceOpponent = diagAdv;
+                }
             } catch (_) {}
             _agent = new ChessObscuroAgent();
             self.postMessage({ type: "ready" });

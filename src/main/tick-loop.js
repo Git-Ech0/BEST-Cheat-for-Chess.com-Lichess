@@ -505,10 +505,11 @@ function mainLoop() {
                     playMove(mvPlay);
                 }
                 const fowStuckFlight = Boolean(state._playMoveInFlight && (nowMs - state._playMoveInFlight) >= 1000);
+                const fowNormalFlight = Boolean(state._playMoveInFlight && !fowStuckFlight);
                 if (
                     isAutoRunOn() && !fogObs.gameOver && fogObs.clockState !== "inactive" &&
                     (!state._lastFogSkipLogAt || (nowMs - state._lastFogSkipLogAt) >= 4000) &&
-                    (isTurnFog && !state.isThinking && state._fowReqId == null && (fogObs.obsKey === state._lastFogSentKey || !boardOkFog || fogPostMoveStale || fowStuckFlight || state.engineStatus === "error") && !state.currentBestMove)
+                    (isTurnFog && !state.isThinking && state._fowReqId == null && !fowNormalFlight && (fogObs.obsKey === state._lastFogSentKey || !boardOkFog || fogPostMoveStale || fowStuckFlight || state.engineStatus === "error") && !state.currentBestMove)
                 ) {
                     state._lastFogSkipLogAt = nowMs;
                     try {
