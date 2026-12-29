@@ -430,9 +430,23 @@ function mainLoop() {
                     state._lastFogGameId = fogObs.gameId;
                     state._lastFogPlayedPly = null;
                     state._lastFogPlayedAt = 0;
+                    state._lastFogMoveRetry = null;
                     try { state.localEngine?.postMessage?.({ type: "fow_reset" }); } catch (_) {}
                 }
                 state.lastSeenFEN = fogObs.partialFen;
+                // Fog of War skips the `if (raw)` block below, so enforce FoW-specific watchdogs here
+                // to prevent permanent late-game freezes if a drag/worker reply stalls.
+                const fowFlightLimit = document.hidden ? 600 : 2500;
+                if (state._playMoveInFlight && (nowMs - state._playMoveInFlight) > fowFlightLimit) {
+                    try { console.warn("[Obscuro watchdog] cleared stuck _playMoveInFlight (" + Math.round(nowMs - state._playMoveInFlight) + "ms)"); } catch (_) {}
+                    state._playMoveInFlight = 0;
+                }
+                if ((state.isThinking || state._fowReqId != null) && !state.engineLoadingInProgress && state.engineStatus === "ready" && (nowMs - (state.analysisStartTime || nowMs)) > 22000) {
+                    try { console.warn("[Obscuro watchdog] cleared stuck fow_step reqId=" + state._fowReqId + " (" + Math.round(nowMs - (state.analysisStartTime || nowMs)) + "ms)"); } catch (_) {}
+                    state._fowReqId = null;
+                    state.isThinking = false;
+                    state._lastFogSentKey = "";
+                }
                 const isTurnFog = isUserTurn(game);
                 const fogEngReady = Boolean(state.localEngine && state.engineStatus === "ready" && state._loadedModelId === "obscuro_fow");
                 if (!fogEngReady && isAutoRunOn() && !state.engineLoadingInProgress && state.engineStatus !== "loading" && state.engineStatus !== "error" && !isIosDevice()) {
@@ -447,6 +461,27 @@ function mainLoop() {
                     fogObs.activePly === state._lastFogPlayedPly &&
                     (nowMs - (state._lastFogPlayedAt || 0)) < 2500
                 );
+                // Clear dropped-move retry tracker once the board advances past the attempted observation.
+                if (state._lastFogMoveRetry && (state._lastFogMoveRetry.obsKey !== fogObs.obsKey || !isTurnFog)) {
+                    state._lastFogMoveRetry = null;
+                }
+                // Retry dropped DOM click-moves up to 2 times on the exact same obsKey (without re-running CFR or double-committing).
+                if (
+                    isAutoMoveOn() && isTurnFog && boardOkFog && !fogPostMoveStale && !state.isThinking && !state._playMoveInFlight &&
+                    state._fowReqId == null && state._lastFogMoveRetry && state._lastFogMoveRetry.obsKey === fogObs.obsKey &&
+                    state._lastFogMoveRetry.tries < 2 && (nowMs - state._lastFogMoveRetry.at) >= 1200
+                ) {
+                    const retryMv = state._lastFogMoveRetry.mv;
+                    state._lastFogMoveRetry.tries++;
+                    state._lastFogMoveRetry.at = nowMs;
+                    state._lastFogCommittedUci = retryMv;
+                    state._lastFogPrevPlayed = true;
+                    state._lastFogPlayedPly = fogObs.activePly;
+                    state._lastFogPlayedAt = nowMs;
+                    try { console.warn("[Obscuro retry] re-clicking dropped move " + retryMv + " (try " + state._lastFogMoveRetry.tries + ")"); } catch (_) {}
+                    state.lastSentFEN = fogObs.partialFen;
+                    playMove(retryMv);
+                }
                 if (isTurnFog && isAutoRunOn() && boardOkFog && !fogPostMoveStale && !state.isThinking && state._fowReqId == null && fogObs.obsKey !== state._lastFogSentKey && state.engineStatus !== "error") {
                     if (fogEngReady) {
                         require("../analysis/local-analyze.js").analyzeFogOfWar(fogObs);
@@ -466,6 +501,7 @@ function mainLoop() {
                     state._lastFogBestKey = "";
                     state._lastFogPlayedPly = fogObs.activePly;
                     state._lastFogPlayedAt = nowMs;
+                    state._lastFogMoveRetry = { obsKey: fogObs.obsKey, mv: mvPlay, at: nowMs, tries: 0 };
                     playMove(mvPlay);
                 }
             }

@@ -609,6 +609,11 @@ function playMove(move, isManual = false, _bgDepth = 0) {
         if (state._hoverState) cancelHoverMove({ smooth: false });
         state.currentBestMove = null;
         state.lastSanitizedBoardFEN = "";
+        if (game._isCcFogProxy) {
+            state._lastFogSentKey = "";
+            state._lastFogBestKey = "";
+            state._lastFogMoveRetry = null;
+        }
         return;
     }
     const isPz = isPuzzlePage();
@@ -795,7 +800,13 @@ function playMove(move, isManual = false, _bgDepth = 0) {
         const rawTarget = game.getBoardEl?.() || state.board;
         const targetBoard = (rawTarget && !isCcPartnerBoardEl(rawTarget)) ? rawTarget : getMainBoardEl();
         const ok = playCcVarDomClickMove(move, targetBoard, preFen, false);
-        if (!ok) state.lastSanitizedBoardFEN = "";
+        if (!ok) {
+            state.lastSanitizedBoardFEN = "";
+            if (game._isCcFogProxy) {
+                state._lastFogBestKey = "";
+                state._lastFogSentKey = "";
+            }
+        }
         return;
     }
     if (typeof game.getLegalMoves === "function") {
