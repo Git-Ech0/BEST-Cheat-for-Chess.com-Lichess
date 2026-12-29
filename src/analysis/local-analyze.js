@@ -1215,7 +1215,7 @@ function handleLocalMessage(e) {
             const sfTag = !sfStats ? ""
                 : (sfStats.status === "error"
                     ? `SF:ERR`
-                    : (sfStats.timeouts > 0 ? `SF:${sfStats.okCalls}/TO${sfStats.timeouts}` : `SF:${sfStats.okCalls}`));
+                    : (sfStats.timeouts > 0 ? `SF:${sfStats.modelId || "ok"} ${sfStats.okCalls}/TO${sfStats.timeouts}` : `SF:${sfStats.modelId || sfStats.status}(${sfStats.okCalls})`));
             const beliefSize = Number(res.beliefSize) || 0;
             const beliefBase = res.beliefExact ? `|P|=${beliefSize}` : (res.beliefApprox ? `~${beliefSize}` : (res.beliefSampled ? `S=${beliefSize}` : `|P|=${beliefSize}`));
             const beliefTag = sfTag ? `${beliefBase} · ${sfTag}` : beliefBase;
@@ -1246,8 +1246,8 @@ function handleLocalMessage(e) {
             const statusData = sfStats?.status === "error"
                 ? { text: "SF Offline!", color: "#f85149" }
                 : (evalStr !== null ? getEvalStatusData(rawVal, false) : { text: beliefBase, color: "#58a6ff" });
-            const sfWarn = sfStats?.status === "error" && sfStats.lastError ? ` · ${sfStats.lastError}` : "";
-            state.lastLiveResult = formatLiveResult(scoreTxt, statusData, `(${duration}s)`, (cSummary ? `${beliefTag} · ${cSummary}` : `${beliefTag} · ${bestMove}`) + sfWarn);
+            const sfWarn = sfStats?.status === "error" && sfStats.lastError ? sfStats.lastError : "";
+            state.lastLiveResult = formatLiveResult(scoreTxt, statusData, `(${duration}s)`, sfWarn || (cSummary ? `${beliefTag} · ${cSummary}` : `${beliefTag} · ${bestMove}`));
             updateUI();
             return;
         }

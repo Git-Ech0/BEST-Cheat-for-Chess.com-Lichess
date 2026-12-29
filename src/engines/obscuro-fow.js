@@ -456,29 +456,46 @@ function createFowSfBridge(db, isCancelled = () => false) {
     const spawn = () => {
         if (sfReady) return sfReady;
         stats.status = "loading";
+        const attemptErrors = [];
         sfReady = new Promise((resolve) => {
-            const tryOrder = ["sf19_lite", "sf18_lite", "sf19_asm"];
+            const tryOrder = ["sf19_lite", "sf18_lite", "sf16_00", "sf19_asm", "sf10_02"];
             const tryNext = (idx) => {
-                if (dead || isCancelled()) { stats.status = "error"; stats.lastError = "cancelled"; resolve(false); return; }
+                if (dead || isCancelled()) {
+                    stats.status = "error";
+                    stats.lastError = "cancelled";
+                    sfReady = null;
+                    resolve(false);
+                    return;
+                }
                 if (idx >= tryOrder.length) {
                     stats.status = "error";
-                    if (!stats.lastError) stats.lastError = "No Stockfish engine available";
+                    stats.lastError = attemptErrors.slice(-2).join(" | ") || "No Stockfish engine available";
+                    // Allow retry on a subsequent move instead of permanently locking to a dead promise.
+                    sfReady = null;
                     resolve(false);
                     return;
                 }
                 const m = getEngineById(tryOrder[idx]);
+                const noteErr = (txt) => {
+                    const clean = String(txt || "failed").slice(0, 80);
+                    attemptErrors.push(`${m.id}: ${clean}`);
+                    stats.lastError = attemptErrors.slice(-2).join(" | ");
+                };
                 const initWorker = (w) => {
                     sfWorker = w;
                     let settled = false;
+                    let sentReady = false;
+                    let initTimer = null;
                     const finish = (ok, errTxt = "") => {
                         if (settled) return;
                         settled = true;
+                        if (initTimer) { clearTimeout(initTimer); initTimer = null; }
                         if (ok) {
                             stats.status = "ok";
                             stats.modelId = m.id;
                             stats.lastError = "";
                         } else {
-                            if (errTxt) stats.lastError = errTxt;
+                            noteErr(errTxt || "init failed");
                             if (sfWorker === w) {
                                 try { w.terminate(); } catch (_) {}
                                 sfWorker = null;
@@ -493,7 +510,7 @@ function createFowSfBridge(db, isCancelled = () => false) {
                         if (!settled) finish(false, msg);
                         else {
                             stats.status = "error";
-                            stats.lastError = msg;
+                            stats.lastError = `${m.id}: ${String(msg).slice(0, 80)}`;
                             cleanupActive(null);
                             sfReady = null;
                         }
@@ -503,6 +520,11 @@ function createFowSfBridge(db, isCancelled = () => false) {
                         if (!ln) return;
                         if (!settled && ln.startsWith("worker_err:")) {
                             finish(false, ln.slice(11));
+                            return;
+                        }
+                        if (!settled && !sentReady && (ln === "uciok" || ln.startsWith("uciok"))) {
+                            sentReady = true;
+                            try { w.postMessage("isready"); } catch (err) { finish(false, err?.message || "isready failed"); }
                             return;
                         }
                         if (!settled && (ln === "readyok" || ln.startsWith("readyok"))) {
@@ -518,53 +540,70 @@ function createFowSfBridge(db, isCancelled = () => false) {
                     };
                     try {
                         w.postMessage("uci");
-                        w.postMessage("isready");
                     } catch (err) {
                         finish(false, err?.message || "postMessage failed");
                         return;
                     }
-                    setTimeout(() => finish(false, `${m.id} init timeout`), 10000);
+                    initTimer = setTimeout(() => finish(false, sentReady ? "readyok timeout" : "uciok timeout"), 25000);
                 };
 
                 if (m.format === "asmjs") {
+                    const fetchAsm = () => xhrText(
+                        m.jsUrl,
+                        (js) => { if (db) writeCache(db, m.cacheKey, js); handleAsm(js); },
+                        (err) => { noteErr(err?.message || "asm dl failed"); tryNext(idx + 1); },
+                        null,
+                        [m.cacheKey + ".js"]
+                    );
                     const handleAsm = (js) => {
-                        try { initWorker(buildIsolatedSfWorker(() => buildAsmJsEngine(js))); } catch (err) { stats.lastError = err?.message || "asm build failed"; tryNext(idx + 1); }
+                        try { initWorker(buildIsolatedSfWorker(() => buildAsmJsEngine(js))); } catch (err) { noteErr(err?.message || "asm build failed"); tryNext(idx + 1); }
                     };
                     if (db) {
                         readCache(db, m.cacheKey, (_, cached) => {
                             if (cached) handleAsm(cached);
-                            else if (idx === tryOrder.length - 1) xhrText(m.jsUrl, (js) => { writeCache(db, m.cacheKey, js); handleAsm(js); }, (err) => { stats.lastError = err?.message || "asm download failed"; tryNext(idx + 1); }, null, [m.cacheKey + ".js"]);
-                            else tryNext(idx + 1);
+                            else fetchAsm();
                         });
-                    } else tryNext(idx + 1);
+                    } else fetchAsm();
                 } else {
                     const jsKey = m.cacheKey + "_js";
                     const wasmKey = m.cacheKey + "_wasm";
                     const handleWasm = (js, wasm) => {
-                        try { initWorker(buildIsolatedSfWorker(() => buildWasmPatchedEngine(js, wasm))); } catch (err) { stats.lastError = err?.message || "wasm build failed"; tryNext(idx + 1); }
+                        try { initWorker(buildIsolatedSfWorker(() => buildWasmPatchedEngine(js, wasm))); } catch (err) { noteErr(err?.message || "wasm build failed"); tryNext(idx + 1); }
                     };
+                    const fetchWasm = (js) => xhrBinary(
+                        m.wasmUrl,
+                        (b) => { if (db) writeCache(db, wasmKey, b); handleWasm(js, b); },
+                        (err) => { noteErr(err?.message || "wasm dl failed"); tryNext(idx + 1); },
+                        null,
+                        [m.cacheKey + ".wasm"],
+                        { db, cacheKey: m.cacheKey + "_wasm_dl", approxBytes: m.approxBytes || 0 }
+                    );
                     const loadWasm = (js) => {
-                        if (!db) { tryNext(idx + 1); return; }
+                        if (!db) { fetchWasm(js); return; }
                         readCache(db, wasmKey, (_, cw) => {
                             const bytes = cw ? (cw instanceof Uint8Array ? cw : new Uint8Array(cw)) : null;
                             if (bytes && isValidBinaryPayload(bytes, m.wasmUrl)) {
                                 handleWasm(js, bytes);
-                            } else if (m.id === "sf19_lite") {
-                                xhrBinary(m.wasmUrl, (b) => { writeCache(db, wasmKey, b); handleWasm(js, b); }, (err) => { stats.lastError = err?.message || "wasm download failed"; tryNext(idx + 1); }, null, [m.cacheKey + ".wasm"], { db, cacheKey: m.cacheKey + "_wasm_dl", approxBytes: m.approxBytes || 0 });
                             } else {
-                                tryNext(idx + 1);
+                                fetchWasm(js);
                             }
                         });
                     };
+                    const fetchJs = () => xhrText(
+                        m.jsUrl,
+                        (js) => { if (db) writeCache(db, jsKey, js); loadWasm(js); },
+                        (err) => { noteErr(err?.message || "js dl failed"); tryNext(idx + 1); },
+                        null,
+                        [m.cacheKey + ".js"]
+                    );
                     if (m.id === "sf19_lite" && getBundledSfJs()) {
                         loadWasm(getBundledSfJs());
                     } else if (db) {
                         readCache(db, jsKey, (_, cj) => {
                             if (cj) loadWasm(cj);
-                            else if (m.id === "sf19_lite") xhrText(m.jsUrl, (js) => { writeCache(db, jsKey, js); loadWasm(js); }, (err) => { stats.lastError = err?.message || "js download failed"; tryNext(idx + 1); }, null, [m.cacheKey + ".js"]);
-                            else tryNext(idx + 1);
+                            else fetchJs();
                         });
-                    } else tryNext(idx + 1);
+                    } else fetchJs();
                 }
             };
             tryNext(0);
