@@ -378,7 +378,7 @@ const LOCAL_ENGINES = [
         hasContempt:     false,
         hasMinThink:     false,
         hasMaiaElo:      false,
-        defaults: { fowDifficulty: 100, fowTimeMs: 6000, fowWorlds: 48, fowMaxRounds: 100, fowSfDepth: 4 },
+        defaults: { fowDifficulty: 100, fowTimeMs: 0, fowWorlds: 48, fowMaxRounds: 100, fowSfDepth: 4 },
     },
 ];
 

@@ -2094,9 +2094,9 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                     </div>
                     <input type="range" id="localFowDifficultyRange" min="0" max="100" step="1" value="${settings.localFowDifficulty ?? 100}">
                 </div>
-                <div class="row" id="rowFowTimeMs" style="display:none;" title="Per-move Obscuro CFR/SF time budget in ms (0 defaults to 6000ms power mode; upstream hardcoded 2000ms). Raise to 10000–20000ms for stronger play.">
-                    <label>Time Budget (ms)</label>
-                    <input type="number" id="localFowTimeMs" min="0" max="30000" step="500" value="${settings.localFowTimeMs ?? 6000}">
+                <div class="row" id="rowFowTimeMs" style="display:none;" title="Per-move Obscuro CFR/SF time budget in ms (0 = Smart Adaptive 0.5s–4.2s scaled by belief size |P|).">
+                    <label>Time Budget (ms, 0=Auto)</label>
+                    <input type="number" id="localFowTimeMs" min="0" max="30000" step="500" value="${settings.localFowTimeMs ?? 0}">
                 </div>
                 <div class="row" id="rowFowWorlds" style="display:none;" title="Belief-state particle/world count (4–64). Higher is stronger but slower on single-threaded WASM.">
                     <label>Belief Worlds (4–64)</label>

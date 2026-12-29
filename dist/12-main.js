@@ -458,7 +458,7 @@
                             try { console.warn("[Obscuro watchdog] cleared stuck _playMoveInFlight (" + Math.round(nowMs - state._playMoveInFlight) + "ms)"); } catch (_) {}
                             state._playMoveInFlight = 0;
                         }
-                        const fowBudgetMs = Number(settings.localFowTimeMs) > 0 ? Number(settings.localFowTimeMs) : 6000;
+                        const fowBudgetMs = Number(settings.localFowTimeMs) > 0 ? Number(settings.localFowTimeMs) : 4200;
                         const fowWatchdogMs = Math.max(22000, fowBudgetMs + 14000);
                         if ((state.isThinking || state._fowReqId != null) && !state.engineLoadingInProgress && state.engineStatus === "ready" && (nowMs - (state.analysisStartTime || nowMs)) > fowWatchdogMs) {
                             try { console.warn("[Obscuro watchdog] cleared stuck fow_step reqId=" + state._fowReqId + " (" + Math.round(nowMs - (state.analysisStartTime || nowMs)) + "ms)"); } catch (_) {}

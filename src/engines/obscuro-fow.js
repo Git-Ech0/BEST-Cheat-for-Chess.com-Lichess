@@ -62,17 +62,30 @@ export const SF_DIFFICULTY_RAMP = {
   skill: { min: 0, max: 20, curve: 'linear' },
 };
 export const RECYCLE_AFTER = 400;
-export const CACHE_MAX = 20000;
+export const CACHE_MAX = 50000;
 export const STOP_POLL_MS = 100;
 export const FRESH_HASH = false;
 export const SF_CACHE_DIR = '';
 
-const ENGINE_TAG = 'fow-bridge-v1';
+const ENGINE_TAG = 'fow-bridge-v2';
 const _cache = new Map();
-let _seq = 0;
-let _queue = Promise.resolve();
+const _inflight = new Map();
 let _autoRecycle = true;
 let _freshHash = false;
+let _bStats = { calls: 0, cacheHits: 0, inflightHits: 0, totalMs: 0, inFlight: 0, maxInFlight: 0 };
+
+export function resetBridgeStats() {
+  _bStats = { calls: 0, cacheHits: 0, inflightHits: 0, totalMs: 0, inFlight: 0, maxInFlight: 0 };
+}
+export function getBridgeStats() {
+  return {
+    calls: _bStats.calls,
+    cacheHits: _bStats.cacheHits,
+    inflightHits: _bStats.inflightHits,
+    avgMs: _bStats.calls > 0 ? Math.round((_bStats.totalMs / _bStats.calls) * 10) / 10 : 0,
+    maxInFlight: _bStats.maxInFlight
+  };
+}
 
 export function setAutoRecycle(on) { _autoRecycle = !!on; }
 export function setFreshHash(on) { _freshHash = on == null ? null : !!on; }
@@ -111,12 +124,14 @@ function _cacheSet(rawKey, value) {
 }
 
 function _runBatch(cmds, timeoutMs, opts) {
-  const p = _queue.then(async () => {
-    if (typeof self.__fowUciRequest !== 'function') return null;
-    return await self.__fowUciRequest(cmds, timeoutMs, opts);
-  });
-  _queue = p.catch(() => {});
-  return p;
+  if (typeof self.__fowUciRequest !== 'function') return Promise.resolve(null);
+  _bStats.inFlight++;
+  if (_bStats.inFlight > _bStats.maxInFlight) _bStats.maxInFlight = _bStats.inFlight;
+  const t0 = Date.now();
+  return self.__fowUciRequest(cmds, timeoutMs, opts).then(
+    (res) => { _bStats.inFlight--; _bStats.calls++; _bStats.totalMs += (Date.now() - t0); return res; },
+    (err) => { _bStats.inFlight--; _bStats.calls++; _bStats.totalMs += (Date.now() - t0); throw err; }
+  );
 }
 
 export async function bestMove(fen, { movetime = 300, skill = null } = {}) {
@@ -157,13 +172,23 @@ export async function evaluate(fen, { movetime = 100 } = {}) {
 
 export async function multiPV(fen, { multipv = 10, depth = 2, isCancelled, onStopped } = {}) {
   if (!(await available())) return null;
-  const key = fen + '|' + multipv + '|' + depth;
-  const cached = _cacheGet(key);
-  if (cached !== undefined) return cached;
-  const cmds = [];
-  if (_freshHash) cmds.push('ucinewgame');
   const safeMpv = Math.max(1, Math.min(64, Math.round(Number(multipv) || 1)));
   const safeD = Math.max(1, Math.min(20, Math.round(Number(depth) || 2)));
+  const key = fen + '|' + safeD;
+  const cached = _cacheGet(key);
+  if (cached && cached.mpv >= safeMpv) {
+    _bStats.cacheHits++;
+    return cached.res.length > safeMpv ? cached.res.slice(0, safeMpv) : cached.res;
+  }
+  const inf = _inflight.get(key);
+  if (inf && inf.mpv >= safeMpv) {
+    _bStats.inflightHits++;
+    const r = await inf.p;
+    if (!Array.isArray(r)) return r;
+    return r.length > safeMpv ? r.slice(0, safeMpv) : r;
+  }
+  const cmds = [];
+  if (_freshHash) cmds.push('ucinewgame');
   cmds.push(
     'setoption name UCI_ShowWDL value true',
     'setoption name MultiPV value ' + safeMpv,
@@ -171,44 +196,55 @@ export async function multiPV(fen, { multipv = 10, depth = 2, isCancelled, onSto
     'go depth ' + safeD
   );
   let stopped = false;
-  const lines = await _runBatch(cmds, safeD * 1500 + 8000, {
-    isCancelled,
-    onStopped: () => { stopped = true; if (onStopped) onStopped(); }
-  });
-  if (!Array.isArray(lines)) return null;
-  let curDepth = 0;
-  let cur = new Map();
-  let prev = new Map();
-  for (const ln of lines) {
-    if (typeof ln !== 'string') continue;
-    const dm = ln.match(/^info depth (\\d+)/);
-    const mpv = ln.match(/ multipv (\\d+) /);
-    const sc = ln.match(/ score (cp|mate) (-?\\d+)/);
-    const pv = ln.match(/ pv (\\S+)/);
-    const wdl = ln.match(/ wdl (\\d+) (\\d+) (\\d+)/);
-    if (/ (?:upperbound|lowerbound)\\b/.test(ln)) continue;
-    if (mpv && sc && pv) {
-      const d = dm ? Number(dm[1]) : curDepth;
-      if (d > curDepth) {
-        if (cur.size) prev = cur;
-        cur = new Map();
-        curDepth = d;
+  const work = (async () => {
+    const lines = await _runBatch(cmds, safeD * 1500 + 8000, {
+      isCancelled,
+      onStopped: () => { stopped = true; if (onStopped) onStopped(); }
+    });
+    if (!Array.isArray(lines)) return null;
+    let curDepth = 0;
+    let cur = new Map();
+    let prev = new Map();
+    for (const ln of lines) {
+      if (typeof ln !== 'string') continue;
+      const dm = ln.match(/^info depth (\\d+)/);
+      const mpv = ln.match(/ multipv (\\d+) /);
+      const sc = ln.match(/ score (cp|mate) (-?\\d+)/);
+      const pv = ln.match(/ pv (\\S+)/);
+      const wdl = ln.match(/ wdl (\\d+) (\\d+) (\\d+)/);
+      if (/ (?:upperbound|lowerbound)\\b/.test(ln)) continue;
+      if (mpv && sc && pv) {
+        const d = dm ? Number(dm[1]) : curDepth;
+        if (d > curDepth) {
+          if (cur.size) prev = cur;
+          cur = new Map();
+          curDepth = d;
+        }
+        const cp = sc[1] === 'cp'
+          ? Number(sc[2])
+          : (Number(sc[2]) > 0 ? 100000 - Number(sc[2]) : -100000 - Number(sc[2]));
+        cur.set(pv[1], { cp, wdl: wdl ? [Number(wdl[1]), Number(wdl[2]), Number(wdl[3])] : null });
       }
-      const cp = sc[1] === 'cp'
-        ? Number(sc[2])
-        : (Number(sc[2]) > 0 ? 100000 - Number(sc[2]) : -100000 - Number(sc[2]));
-      cur.set(pv[1], { cp, wdl: wdl ? [Number(wdl[1]), Number(wdl[2]), Number(wdl[3])] : null });
     }
+    const out = new Map(cur);
+    if (out.size < safeMpv) {
+      for (const [m, info] of prev) {
+        if (!out.has(m)) out.set(m, info);
+      }
+    }
+    const res = [...out].map(([move, info]) => ({ move, cp: info.cp, wdl: info.wdl }));
+    if (!stopped && res.length > 0 && (!cached || safeMpv >= cached.mpv)) {
+      _cacheSet(key, { mpv: safeMpv, res });
+    }
+    return res;
+  })();
+  const entry = { mpv: safeMpv, p: work };
+  if (!_inflight.has(key) || safeMpv > _inflight.get(key).mpv) _inflight.set(key, entry);
+  try {
+    return await work;
+  } finally {
+    if (_inflight.get(key) === entry) _inflight.delete(key);
   }
-const out = new Map(cur);
-if (out.size < multipv) {
-  for (const [m, info] of prev) {
-    if (!out.has(m)) out.set(m, info);
-  }
-}
-const res = [...out].map(([move, info]) => ({ move, cp: info.cp, wdl: info.wdl }));
-if (!stopped && res.length > 0) _cacheSet(key, res);
-return res;
 }
 
 export async function stockfishBestAction(state, legalActions, opts = {}) {
@@ -900,15 +936,15 @@ function toObscuroObservation(domObs, opts = {}) {
             halfMoveClock: opts.halfMoveClock || 0,
             inCheck: false,
             fogOfWar: true,
-            // Keep Obscuro in full power mode (aiTimeMs: null, difficulty: diff) and pass
-            // timeBudgetMs explicitly in gameSpecific.obscuro to lift upstream's silent 2000ms cap.
+            // Keep Obscuro in full power mode (aiTimeMs: null, difficulty: diff);
+            // timeBudgetMs: 0 tells fow_step to apply adaptive belief-size timing (0.5s-4.2s).
             aiTimeMs: null,
             difficulty: diff,
             obscuro: {
                 worlds,
                 particles: worlds,
                 maxRounds,
-                timeBudgetMs: timeMs > 0 ? timeMs : 6000
+                timeBudgetMs: timeMs > 0 ? timeMs : 0
             }
         }
     };
@@ -996,6 +1032,7 @@ async function __req(id, stack, baseUrl) {
     parts.push(`
 let FogChess = null, ChessObscuroAgent = null, getExactBelief = null, _agent = null;
 let _getLeafEvalStats = null, _resetLeafEvalStats = null;
+let _getBridgeStats = null, _resetBridgeStats = null;
 let _inChooseTurn = null;
 let _fogModKeys = [], _fogKeys = [], _ebModKeys = [];
 let _playersByGame = new Map();
@@ -1197,6 +1234,11 @@ self.onmessage = async (ev) => {
             getExactBelief = ebMod.getExactBelief;
             _getLeafEvalStats = typeof agentMod.getLeafEvalStats === "function" ? agentMod.getLeafEvalStats : null;
             _resetLeafEvalStats = typeof agentMod.resetLeafEvalStats === "function" ? agentMod.resetLeafEvalStats : null;
+            try {
+                const sfBridgeMod = await __req(${JSON.stringify(OBSCURO_STOCKFISH_VIRTUAL)});
+                _getBridgeStats = typeof sfBridgeMod.getBridgeStats === "function" ? sfBridgeMod.getBridgeStats : null;
+                _resetBridgeStats = typeof sfBridgeMod.resetBridgeStats === "function" ? sfBridgeMod.resetBridgeStats : null;
+            } catch (_) {}
             _fogModKeys = Object.keys(fogMod || {});
             _fogKeys = Object.keys(FogChess || {});
             _ebModKeys = Object.keys(ebMod || {});
@@ -1714,9 +1756,10 @@ self.onmessage = async (ev) => {
                 self.postMessage({ type: "fow_result", reqId: d.reqId, result: { bestMove: null, beliefSize: 0, beliefExact: false, committed } });
                 return;
             }
+            let ebPreTurn = null;
+            try { ebPreTurn = getExactBelief(obs, me); } catch (_) {}
             if (!settledRetry) {
                 try {
-                    const ebPreTurn = getExactBelief(obs, me);
                     const ebSnap = _snapshotEb(ebPreTurn);
                     if (ebSnap) {
                         _preTurnSnapByGame.set(gameId, { turn: obs.turnNumber, ebSnap, crBefore, retries: 0 });
@@ -1727,7 +1770,21 @@ self.onmessage = async (ev) => {
                     _preTurnSnapByGame.delete(gameId);
                 }
             }
+            // Smart Adaptive timeBudgetMs when UI Time Budget is 0 (Auto): fast on known/forced turns,
+            // deeper on wide uncertain middlegames (avoids both 6s drags and upstream's flat 2s cap).
+            if (obs.gameSpecific && obs.gameSpecific.obscuro && obs.gameSpecific.obscuro.timeBudgetMs === 0) {
+                const preSize = ebPreTurn ? (ebPreTurn.size || 0) : 0;
+                const preExact = Boolean(ebPreTurn && ebPreTurn.exact);
+                let autoMs = 4200;
+                if (legal.length <= 2) autoMs = 500;
+                else if (obs.turnNumber === 1) autoMs = me === "white" ? 1800 : 2400;
+                else if (preExact && preSize >= 1 && preSize <= 2) autoMs = 1800;
+                else if (preExact && preSize <= 25) autoMs = 2400;
+                else if (preExact && preSize <= 200) autoMs = 3200;
+                obs.gameSpecific.obscuro.timeBudgetMs = autoMs;
+            }
             if (_resetLeafEvalStats) try { _resetLeafEvalStats(); } catch (_) {}
+            if (_resetBridgeStats) try { _resetBridgeStats(); } catch (_) {}
             _inChooseTurn = obs.turnNumber;
             let chosen = null;
             try {
@@ -1736,6 +1793,7 @@ self.onmessage = async (ev) => {
                 _inChooseTurn = null;
             }
             const leafStats = _getLeafEvalStats ? (() => { try { return _getLeafEvalStats(); } catch (_) { return null; } })() : null;
+            const bridgeStats = _getBridgeStats ? (() => { try { return _getBridgeStats(); } catch (_) { return null; } })() : null;
             _lastObsByGame.set(gameId, obs);
             _lastActionByGame.set(gameId, chosen || null);
             const bestMove = _actToUci(chosen);
@@ -1876,7 +1934,8 @@ self.onmessage = async (ev) => {
                 chosenRank: analysis?.chosenRank ?? null,
                 totalCands: analysis?.totalCandidates ?? null,
                 depth: analysis?.depth ?? null,
-                leaf: leafStats
+                leaf: leafStats,
+                bridge: bridgeStats
             };
             self.postMessage({
                 type: "fow_result",
