@@ -428,6 +428,8 @@ function mainLoop() {
                 if (state._lastFogGameId !== fogObs.gameId) {
                     resetForNewGameState(fogObs.partialFen, nowMs);
                     state._lastFogGameId = fogObs.gameId;
+                    state._lastFogPlayedPly = null;
+                    state._lastFogPlayedAt = 0;
                     try { state.localEngine?.postMessage?.({ type: "fow_reset" }); } catch (_) {}
                 }
                 state.lastSeenFEN = fogObs.partialFen;
@@ -437,7 +439,15 @@ function mainLoop() {
                     loadLocalEngine();
                 }
                 const boardOkFog = Boolean(state.board && state.board.getBoundingClientRect?.().width > 0);
-                if (isTurnFog && isAutoRunOn() && boardOkFog && !state.isThinking && state._fowReqId == null && fogObs.obsKey !== state._lastFogSentKey && state.engineStatus !== "error") {
+                // Ignore Chess.com's brief post-move frame where our piece already moved on the board
+                // while the clock and moves-list activePly are still stale (prevents bogus same-turn rollback).
+                const fogPostMoveStale = Boolean(
+                    state._lastFogPlayedPly !== null &&
+                    state._lastFogPlayedPly !== undefined &&
+                    fogObs.activePly === state._lastFogPlayedPly &&
+                    (nowMs - (state._lastFogPlayedAt || 0)) < 2500
+                );
+                if (isTurnFog && isAutoRunOn() && boardOkFog && !fogPostMoveStale && !state.isThinking && state._fowReqId == null && fogObs.obsKey !== state._lastFogSentKey && state.engineStatus !== "error") {
                     if (fogEngReady) {
                         require("../analysis/local-analyze.js").analyzeFogOfWar(fogObs);
                     } else {
@@ -445,7 +455,7 @@ function mainLoop() {
                     }
                 }
                 if (
-                    isAutoMoveOn() && isTurnFog && boardOkFog && !state.isThinking && !state._playMoveInFlight &&
+                    isAutoMoveOn() && isTurnFog && boardOkFog && !fogPostMoveStale && !state.isThinking && !state._playMoveInFlight &&
                     state.currentBestMove && state._lastFogBestKey === fogObs.obsKey &&
                     (!Number.isFinite(state.moveTargetTime) || nowMs >= state.moveTargetTime)
                 ) {
@@ -453,6 +463,8 @@ function mainLoop() {
                     const mvPlay = state.currentBestMove;
                     state._lastFogCommittedUci = mvPlay;
                     state._lastFogPrevPlayed = true;
+                    state._lastFogPlayedPly = fogObs.activePly;
+                    state._lastFogPlayedAt = nowMs;
                     playMove(mvPlay);
                 }
             }

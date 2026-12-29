@@ -5805,23 +5805,36 @@
                             }
                         } catch (_) {}
                         const isSameTurnReentry = Boolean(prevObs.turnNumber === obs.turnNumber);
-                        if (autoCommit && isSameTurnReentry && autoCommit.snap) {
-                            // Same-turn re-analysis (e.g. M21): restore pre-commit belief before chooseAction re-runs and re-commits.
-                            try {
-                                const ebFix = getExactBelief(prevObs, me);
-                                const sn = autoCommit.snap;
-                                const restored = new sn.StoreCtor(Math.max(1, sn.n));
-                                restored.buf.set(sn.buf);
-                                restored.w.set(sn.w);
-                                restored.h.set(sn.h);
-                                restored.n = sn.n;
-                                ebFix.P = restored;
-                                ebFix.exact = sn.exact;
-                                ebFix.sampled = sn.sampled;
-                                if (sn.histLen != null && Array.isArray(ebFix._history)) ebFix._history.length = sn.histLen;
-                                committed = autoCommit.uci + "(rollback)";
-                                ebAfterCommit = { size: ebFix.size, exact: ebFix.exact, firstTurnDone: ebFix.firstTurnDone, lastKey: ebFix._lastTurnKey };
-                            } catch (_) {}
+                        if (isSameTurnReentry && autoCommit) {
+                            // Check if our own pieces already moved while turnNumber stayed stale (e.g. manual or animated move before moves-list updated).
+                            // Never roll back ExactBelief on a post-move frame — keep autoCommit in place and wait for the real next turn.
+                            const prevOwnKey = Object.keys(prevObs.board || {}).filter((sq) => prevObs.board[sq]?.ownerId === me).sort().map((sq) => sq + prevObs.board[sq].type[0]).join(",");
+                            const currOwnKey = Object.keys(obs.board || {}).filter((sq) => obs.board[sq]?.ownerId === me).sort().map((sq) => sq + obs.board[sq].type[0]).join(",");
+                            if (prevOwnKey !== currOwnKey) {
+                                try {
+                                    const ebKeep = getExactBelief(prevObs, me);
+                                    if (ebKeep) ebKeep._fowAutoCommit = autoCommit;
+                                } catch (_) {}
+                                self.postMessage({ type: "fow_result", reqId: d.reqId, result: { bestMove: null, beliefSize: 0, beliefExact: false, ignoreStale: true } });
+                                return;
+                            }
+                            if (autoCommit.snap) {
+                                try {
+                                    const ebFix = getExactBelief(prevObs, me);
+                                    const sn = autoCommit.snap;
+                                    const restored = new sn.StoreCtor(Math.max(1, sn.n));
+                                    restored.buf.set(sn.buf);
+                                    restored.w.set(sn.w);
+                                    restored.h.set(sn.h);
+                                    restored.n = sn.n;
+                                    ebFix.P = restored;
+                                    ebFix.exact = sn.exact;
+                                    ebFix.sampled = sn.sampled;
+                                    if (sn.histLen != null && Array.isArray(ebFix._history)) ebFix._history.length = sn.histLen;
+                                    committed = autoCommit.uci + "(rollback)";
+                                    ebAfterCommit = { size: ebFix.size, exact: ebFix.exact, firstTurnDone: ebFix.firstTurnDone, lastKey: ebFix._lastTurnKey };
+                                } catch (_) {}
+                            }
                         } else if (autoCommit && (!matchAct || _actToUci(matchAct) === autoCommit.uci)) {
                             // Already committed inside chooseAction() — do NOT double-commit!
                             committed = autoCommit.uci + "(auto)";

@@ -1210,6 +1210,10 @@ function handleLocalMessage(e) {
             state._fowReqId = null;
             state.isThinking = false;
             const res = d.result || {};
+            if (res.ignoreStale) {
+                updateUI();
+                return;
+            }
             if (res.waitingForFog) {
                 state._lastFogSentKey = "";
                 updateUI();
