@@ -504,6 +504,32 @@ function mainLoop() {
                     state._lastFogMoveRetry = { obsKey: fogObs.obsKey, mv: mvPlay, at: nowMs, tries: 0 };
                     playMove(mvPlay);
                 }
+                if (
+                    isAutoRunOn() && !fogObs.gameOver && fogObs.clockState !== "inactive" &&
+                    (!state._lastFogSkipLogAt || (nowMs - state._lastFogSkipLogAt) >= 4000) &&
+                    (isTurnFog && !state.isThinking && state._fowReqId == null && (fogObs.obsKey === state._lastFogSentKey || !boardOkFog || fogPostMoveStale || state._playMoveInFlight || state.engineStatus === "error") && !state.currentBestMove)
+                ) {
+                    state._lastFogSkipLogAt = nowMs;
+                    try {
+                        console.warn("[Obscuro skip] " + JSON.stringify({
+                            reason: "turn_blocked",
+                            ply: fogObs.activePly,
+                            clk: fogObs.clockState,
+                            activeTurn: fogObs.activeTurn,
+                            myColor: fogObs.myColor,
+                            boardOk: boardOkFog,
+                            stale: fogPostMoveStale,
+                            inFlight: state._playMoveInFlight ? Math.round(nowMs - state._playMoveInFlight) : 0,
+                            engStatus: state.engineStatus,
+                            sameSentKey: fogObs.obsKey === state._lastFogSentKey,
+                            retryTries: state._lastFogMoveRetry ? state._lastFogMoveRetry.tries : null,
+                            retryMv: state._lastFogMoveRetry ? state._lastFogMoveRetry.mv : ""
+                        }));
+                    } catch (_) {}
+                }
+            } else if (isAutoRunOn() && (!state._lastFogNullLogAt || (nowMs - state._lastFogNullLogAt) >= 4000)) {
+                state._lastFogNullLogAt = nowMs;
+                try { console.warn("[Obscuro skip] " + JSON.stringify({ reason: "fog_obs_null", hasBoard: Boolean(game.getBoardEl?.() || state.board) })); } catch (_) {}
             }
         }
         const raw = isFogNow ? null : getRawBoardFEN();

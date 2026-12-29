@@ -1327,6 +1327,16 @@ self.onmessage = async (ev) => {
                             if (ebKeep) ebKeep._fowAutoCommit = autoCommit;
                         } catch (_) {}
                     }
+                    try {
+                        console.warn("[Obscuro ignore] " + JSON.stringify({
+                            reason: "same_turn_reentry",
+                            turn: obs.turnNumber,
+                            prevTurn: prevObs.turnNumber,
+                            autoCommitUci: autoCommit ? autoCommit.uci : "",
+                            vis: Array.isArray(obs.visibleSquares) ? obs.visibleSquares.length : 0,
+                            pcs: Object.keys(obs.board || {}).length
+                        }));
+                    } catch (_) {}
                     self.postMessage({ type: "fow_result", reqId: d.reqId, result: { bestMove: null, beliefSize: 0, beliefExact: false, ignoreStale: true } });
                     return;
                 }
@@ -1483,7 +1493,7 @@ self.onmessage = async (ev) => {
                 ? analysis.candidates.slice(0, 5).map((c) => ({
                     uci: _actToUci(c.move || c),
                     probability: typeof c.prob === "number" ? c.prob : 0,
-                    score: typeof c.cp === "number" ? c.cp : (typeof c.score === "number" ? c.score : null)
+                    score: typeof c.cp === "number" ? c.cp : (typeof c.score === "number" ? c.score : (typeof c.value === "number" ? Number(c.value.toFixed(3)) : null))
                 })).filter((c) => c.uci)
                 : [];
             let ebDbg = null;
@@ -1523,6 +1533,11 @@ self.onmessage = async (ev) => {
                 belief: ebDbg,
                 beliefErr,
                 analysisMode: analysis?.mode || null,
+                timeBudgetMs: analysis?.timeBudgetMs ?? null,
+                carried: analysis?.carried ?? null,
+                pmax: analysis?.pmax ?? null,
+                safe: analysis?.safe ?? null,
+                margin: analysis?.margin ?? null,
                 chosenRank: analysis?.chosenRank ?? null,
                 totalCands: analysis?.totalCandidates ?? null,
                 depth: analysis?.depth ?? null,
