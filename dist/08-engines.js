@@ -4999,14 +4999,14 @@
             let lastMultiPV = null;
             let sentWdl = false;
             const MAX_CRASH_RESTARTS = 2;
-            const stats = { status: "idle", modelId: "", okCalls: 0, nullCalls: 0, skippedIllegal: 0, timeouts: 0, lastError: "" };
+            const stats = { status: "idle", modelId: "", okCalls: 0, nullCalls: 0, skippedIllegal: 0, skipReasons: {}, sampleSkipFen: "", timeouts: 0, lastError: "" };
 
-            const isLegalSfFen = (fen) => {
-                if (!fen || typeof fen !== "string") return false;
+            const checkLegalSfFen = (fen) => {
+                if (!fen || typeof fen !== "string") return "empty";
                 const parts = fen.trim().split(/\s+/);
-                if (parts.length < 2 || (parts[1] !== "w" && parts[1] !== "b")) return false;
+                if (parts.length < 2 || (parts[1] !== "w" && parts[1] !== "b")) return "side";
                 const b64 = fenToBoard64(fen);
-                if (!b64 || b64.length !== 64) return false;
+                if (!b64 || b64.length !== 64) return "b64";
                 let wk = -1, bk = -1, wkCount = 0, bkCount = 0;
                 let wTotal = 0, bTotal = 0;
                 let wP = 0, wN = 0, wB = 0, wR = 0, wQ = 0;
@@ -5018,8 +5018,8 @@
                     else bTotal++;
                     if (ch === "K") { wk = i; wkCount++; }
                     else if (ch === "k") { bk = i; bkCount++; }
-                    else if (ch === "P") { if (i < 8 || i >= 56) return false; wP++; }
-                    else if (ch === "p") { if (i < 8 || i >= 56) return false; bP++; }
+                    else if (ch === "P") { if (i < 8 || i >= 56) return "wp_rank"; wP++; }
+                    else if (ch === "p") { if (i < 8 || i >= 56) return "bp_rank"; bP++; }
                     else if (ch === "N") wN++;
                     else if (ch === "B") wB++;
                     else if (ch === "R") wR++;
@@ -5029,17 +5029,17 @@
                     else if (ch === "r") bR++;
                     else if (ch === "q") bQ++;
                 }
-                if (wkCount !== 1 || bkCount !== 1) return false;
+                if (wkCount !== 1 || bkCount !== 1) return "kings";
                 // Stockfish 19 calls exit(1) on impossible piece/pawn counts (e.g. 9 pawns / 17 pieces from broken FoW samples).
-                if (wTotal > 16 || bTotal > 16 || wP > 8 || bP > 8) return false;
+                if (wTotal > 16 || bTotal > 16 || wP > 8 || bP > 8) return "counts";
                 const wPromo = Math.max(0, wQ - 1) + Math.max(0, wR - 2) + Math.max(0, wB - 2) + Math.max(0, wN - 2);
                 const bPromo = Math.max(0, bQ - 1) + Math.max(0, bR - 2) + Math.max(0, bB - 2) + Math.max(0, bN - 2);
-                if (wP + wPromo > 8 || bP + bPromo > 8) return false;
+                if (wP + wPromo > 8 || bP + bPromo > 8) return "promo";
                 // Stockfish aborts if the side NOT to move is already in check (common in FoW sampled boards).
                 const moverIsWhite = parts[1] === "w";
                 const oppKingIdx = moverIsWhite ? bk : wk;
-                if (isAttackedBy(b64, oppKingIdx, moverIsWhite)) return false;
-                return true;
+                if (isAttackedBy(b64, oppKingIdx, moverIsWhite)) return "opp_check";
+                return "";
             };
 
             const revokeSfBlobUrls = () => {
@@ -5239,7 +5239,7 @@
 
             return {
                 warmup: () => spawn(),
-                getStats: () => ({ ...stats }),
+                getStats: () => ({ ...stats, skipReasons: { ...stats.skipReasons } }),
                 run(cmds, timeoutMs = 8000) {
                     const p = sfQueue.then(async () => {
                         if (dead) return null;
@@ -5250,9 +5250,15 @@
                         if (!sfWorker || dead) { stats.nullCalls++; return null; }
                         // Skip illegal FoW sampled FENs instead of letting Stockfish 19 abort.
                         const posCmd = Array.isArray(cmds) ? cmds.find((c) => typeof c === "string" && c.startsWith("position fen ")) : null;
-                        if (posCmd && !isLegalSfFen(posCmd.slice(13))) {
-                            stats.skippedIllegal++;
-                            return null;
+                        if (posCmd) {
+                            const fenStr = posCmd.slice(13);
+                            const skipReason = checkLegalSfFen(fenStr);
+                            if (skipReason) {
+                                stats.skippedIllegal++;
+                                stats.skipReasons[skipReason] = (stats.skipReasons[skipReason] || 0) + 1;
+                                if (!stats.sampleSkipFen) stats.sampleSkipFen = fenStr;
+                                return null;
+                            }
                         }
                         const outCmds = [];
                         for (const c of (cmds || [])) {
