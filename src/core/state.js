@@ -229,6 +229,9 @@ const DEFAULT_SETTINGS = {
     autoAbortMinGames: 150,
     autoDrawEnabled: false,
     playInsufficientDraw: false,
+    checkmateTypeEnabled: false,
+    checkmateAutoDisable: true,
+    checkmateTypes: {},
     showEvalBar: true,
     showPVArrows: false,
     showMultiBest: false,
@@ -426,6 +429,7 @@ const settings = {
     customOpeningChains: [],
     customGrades: { ...DEFAULT_SETTINGS.customGrades },
     blunderGuardGrades: { ...DEFAULT_SETTINGS.blunderGuardGrades },
+    checkmateTypes: { ...DEFAULT_SETTINGS.checkmateTypes },
     hiddenPanelItems: { ...DEFAULT_SETTINGS.hiddenPanelItems },
     collapsedSubpanels: { ...DEFAULT_SETTINGS.collapsedSubpanels },
     streamerHideTargets: { ...DEFAULT_SETTINGS.streamerHideTargets }

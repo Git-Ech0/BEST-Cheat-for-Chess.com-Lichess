@@ -425,6 +425,117 @@ function bindVisualsModal(shadow) {
     if (shadow.getElementById("btnBgClear")) shadow.getElementById("btnBgClear").onclick = () => setBlunderGuardPreset([]);
     updateBlunderGuardBtn();
 
+    // --- Checkmate Type Modal (searchable, grouped, ordered general -> specific) ---
+    const cmMod = require("../chess/checkmate-types.js");
+    let cmFilterCat = "all";
+    let cmSearchQuery = "";
+    const updateCheckmateTypeBtn = () => {
+        if (!state.ui.btnCheckmateTypes) return;
+        const cnt = cmMod.countEnabledCheckmates();
+        state.ui.btnCheckmateTypes.textContent = cnt === 0
+            ? (t("cmOff") || "Off")
+            : `${cnt} ${t("cmActive") || "active"}`;
+    };
+    const renderCheckmateTypeModal = () => {
+        const list = shadow.getElementById("checkmateTypeList");
+        if (!list) return;
+        const map = settings.checkmateTypes || {};
+        const q = cmSearchQuery.trim().toLowerCase();
+        const sections = [];
+        for (const grp of cmMod.CM_GROUPS) {
+            if (cmFilterCat !== "all" && grp.id !== cmFilterCat) continue;
+            const grpCatKey = `cmCat${grp.id.charAt(0).toUpperCase()}${grp.id.slice(1)}`;
+            const grpTitle = (t(grpCatKey) !== grpCatKey) ? t(grpCatKey) : grp.label;
+            const items = cmMod.CHECKMATE_CATALOG
+                .filter(e => e.group === grp.id)
+                .filter(e => !q || e.name.toLowerCase().includes(q) || e.desc.toLowerCase().includes(q) || grp.label.toLowerCase().includes(q) || e.id.toLowerCase().includes(q))
+                .sort((a, b) => a.specificity - b.specificity);
+            if (!items.length) continue;
+            sections.push(`
+                <div style="display:flex; flex-direction:column; gap:4px;">
+                    <div class="sect-title" style="margin:2px 0 0 2px;">${escapeHtml(grpTitle)} (${items.length})</div>
+                    <div class="gv-grid">
+                        ${items.map(item => {
+                            const on = Boolean(map[item.id]);
+                            return `
+                                <label class="gv-card ${on ? "active" : ""}" data-cm="${item.id}">
+                                    <span class="gv-badge" style="background:rgba(88,166,255,0.2); border:1px solid rgba(88,166,255,0.45); color:#58a6ff; font-size:9.5px; font-family:monospace;">S${item.specificity}</span>
+                                    <span class="gv-info">
+                                        <span class="gv-name">${escapeHtml(item.name)}</span>
+                                        <span class="gv-desc">${escapeHtml(item.desc)}</span>
+                                    </span>
+                                    <input type="checkbox" data-cmchk="${item.id}" ${on ? "checked" : ""}>
+                                    <span class="switch-pill"></span>
+                                </label>
+                            `;
+                        }).join("")}
+                    </div>
+                </div>
+            `);
+        }
+        list.innerHTML = sections.length
+            ? sections.join("")
+            : `<div style="font-size:11.5px; color:var(--bot-t-sec); text-align:center; padding:16px 8px;">${escapeHtml(t("cmNoMatch") || "No checkmate types match your search.")}</div>`;
+        list.querySelectorAll("[data-cmchk]").forEach(inp => {
+            inp.onchange = (e) => {
+                const id = e.target.dataset.cmchk;
+                const next = { ...(settings.checkmateTypes || {}), [id]: e.target.checked };
+                saveSetting("checkmateTypes", next);
+                e.target.closest(".gv-card")?.classList.toggle("active", e.target.checked);
+                updateCheckmateTypeBtn();
+            };
+        });
+    };
+    state._updateCheckmateTypeBtn = updateCheckmateTypeBtn;
+    state._renderCheckmateTypeModal = renderCheckmateTypeModal;
+    if (state.ui.chkCheckmateType) {
+        state.ui.chkCheckmateType.onchange = (e) => {
+            saveSetting("checkmateTypeEnabled", e.target.checked);
+            if (state.ui.rowCheckmateTypeOpts) state.ui.rowCheckmateTypeOpts.style.display = (e.target.checked && !settings.collapsedSubpanels?.checkmateType) ? "flex" : "none";
+            if (!e.target.checked) state._resetMateSeqIdx = 0;
+            updateCheckmateTypeBtn();
+            updateUI();
+        };
+    }
+    if (state.ui.chkCmAutoDisable) {
+        state.ui.chkCmAutoDisable.onchange = (e) => {
+            saveSetting("checkmateAutoDisable", e.target.checked);
+        };
+    }
+    if (state.ui.inpCmSearch) {
+        state.ui.inpCmSearch.oninput = (e) => {
+            cmSearchQuery = String(e.target.value || "");
+            renderCheckmateTypeModal();
+        };
+    }
+    shadow.querySelectorAll("#cmCats [data-cmcat]").forEach(btn => {
+        btn.onclick = () => {
+            cmFilterCat = btn.dataset.cmcat || "all";
+            shadow.querySelectorAll("#cmCats [data-cmcat]").forEach(b => b.classList.toggle("active", b.dataset.cmcat === cmFilterCat));
+            renderCheckmateTypeModal();
+        };
+    });
+    const setCmPreset = (ids) => {
+        const next = {};
+        for (const id of ids) next[id] = true;
+        saveSetting("checkmateTypes", next);
+        renderCheckmateTypeModal();
+        updateCheckmateTypeBtn();
+    };
+    if (shadow.getElementById("btnCmClassic")) shadow.getElementById("btnCmClassic").onclick = () => setCmPreset(cmMod.CHECKMATE_PRESETS.classic);
+    if (shadow.getElementById("btnCmEndgame")) shadow.getElementById("btnCmEndgame").onclick = () => setCmPreset(cmMod.CHECKMATE_PRESETS.endgame);
+    if (shadow.getElementById("btnCmRare")) shadow.getElementById("btnCmRare").onclick = () => setCmPreset(cmMod.CHECKMATE_PRESETS.rare);
+    if (shadow.getElementById("btnCmAll")) shadow.getElementById("btnCmAll").onclick = () => setCmPreset(cmMod.CHECKMATE_CATALOG.map(e => e.id));
+    if (shadow.getElementById("btnCmClear")) shadow.getElementById("btnCmClear").onclick = () => setCmPreset([]);
+    if (state.ui.btnCheckmateTypes) {
+        state.ui.btnCheckmateTypes.onclick = () => {
+            openModalOv(state.ui.checkmateTypeModalOv, () => renderCheckmateTypeModal());
+        };
+    }
+    if (state.ui.checkmateTypeModalClose) state.ui.checkmateTypeModalClose.onclick = () => closeModalOv(state.ui.checkmateTypeModalOv);
+    if (state.ui.checkmateTypeModalOv) state.ui.checkmateTypeModalOv.onclick = (e) => { if (e.target === state.ui.checkmateTypeModalOv) closeModalOv(state.ui.checkmateTypeModalOv); };
+    updateCheckmateTypeBtn();
+
     if (state.ui.chkPV) {
         state.ui.chkPV.addEventListener("change", (e) => {
             const on = Boolean(e.target.checked);
@@ -817,6 +928,7 @@ function bindVisualsModal(shadow) {
         if (typeof state._syncStudioInputs === "function") state._syncStudioInputs();
         if (typeof state._updateGradeVariantsBtn === "function") state._updateGradeVariantsBtn();
         if (typeof state._updateBlunderGuardBtn === "function") state._updateBlunderGuardBtn();
+        if (typeof state._updateCheckmateTypeBtn === "function") state._updateCheckmateTypeBtn();
         syncAllUI();
         applyTheme();
         applyMenuPosition();

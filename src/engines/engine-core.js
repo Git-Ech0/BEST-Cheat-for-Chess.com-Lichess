@@ -77,7 +77,7 @@ function sendEngineInitCommands(eng) {
     }
     state._loadedVariantKey = activeVar.key;
     cmds.push("ucinewgame");
-    if (m.isFairy && m.requiresIsolation && hasOpt("Threads")) {
+    if (m.requiresIsolation && hasOpt("Threads")) {
         const hw = (typeof navigator !== "undefined" && Number.isFinite(navigator.hardwareConcurrency)) ? navigator.hardwareConcurrency : 2;
         const maxT = isMobileDevice() ? 2 : 4;
         const safeThreads = Math.max(1, Math.min(maxT, hw > 2 ? hw - 1 : hw));
@@ -428,6 +428,121 @@ self.addEventListener("message", function _fairyBridge(ev) {
     return worker;
 }
 
+function buildStockfishWebEngine(jsCode, wasmBytes, nnueBytes) {
+    revokeEngineBlobUrls();
+    if (!wasmBytes || !(wasmBytes.byteLength || wasmBytes.length)) {
+        throw new Error("Missing Stockfish Web WASM binary payload");
+    }
+    if (!nnueBytes || !(nnueBytes.byteLength || nnueBytes.length)) {
+        throw new Error("Missing Stockfish Web NNUE payload");
+    }
+    const wasmView = ArrayBuffer.isView(wasmBytes)
+        ? new Uint8Array(wasmBytes.buffer, wasmBytes.byteOffset, wasmBytes.byteLength)
+        : new Uint8Array(wasmBytes);
+    const nnueView = ArrayBuffer.isView(nnueBytes)
+        ? new Uint8Array(nnueBytes.buffer, nnueBytes.byteOffset, nnueBytes.byteLength)
+        : new Uint8Array(nnueBytes);
+    const wasmCopyBuf = wasmView.slice().buffer;
+    // Reuse full owned ArrayBuffer for the 131 MB NNUE to avoid doubling peak main-thread RAM.
+    const nnueCopyBuf = (nnueView.byteOffset === 0 && nnueView.byteLength === nnueView.buffer.byteLength)
+        ? nnueView.buffer
+        : nnueView.slice().buffer;
+    const wasmBlobUrl = URL.createObjectURL(new Blob([wasmView], { type: "application/wasm" }));
+    const rawSelfJsBlobUrl = URL.createObjectURL(new Blob([jsCode], { type: "application/javascript" }));
+    const wrapperCode = `
+import createSfWeb from ${JSON.stringify(rawSelfJsBlobUrl)};
+let _sf = null;
+let _queue = [];
+let _wasmBuf = null;
+let _nnueBuf = null;
+let _booting = false;
+let _booted = false;
+const _origWorkerCtor = typeof self.Worker === "function" ? self.Worker : null;
+if (_origWorkerCtor) {
+    self.Worker = function(url, opts) {
+        const u = (typeof url === "string") ? url : (url && typeof url.href === "string" ? url.href : String(url || ""));
+        if (u.includes("sf_dev") || /\.m?js(?:\?|$)/i.test(u)) {
+            return new _origWorkerCtor(${JSON.stringify(rawSelfJsBlobUrl)}, opts);
+        }
+        return new _origWorkerCtor(url, opts);
+    };
+    self.Worker.prototype = _origWorkerCtor.prototype;
+}
+function _fmtErr(e) {
+    if (!e) return "Unknown Stockfish Web error";
+    const inner = e.error || e.reason || null;
+    if (inner) return inner.stack || inner.message || String(inner);
+    return e.stack || e.message || String(e);
+}
+function _sendErr(e) { self.postMessage("worker_err:" + _fmtErr(e)); }
+self.addEventListener("error", (e) => _sendErr(e));
+self.addEventListener("unhandledrejection", (e) => _sendErr(e));
+async function _boot() {
+    if (_booting || _booted) return;
+    _booting = true;
+    try {
+        const opts = {
+            wasmBinary: _wasmBuf ? new Uint8Array(_wasmBuf) : undefined,
+            locateFile: (file) => {
+                const f = String(file || "");
+                if (f.includes(".wasm")) return ${JSON.stringify(wasmBlobUrl)};
+                if (f.includes("sf_dev") && f.endsWith(".js")) return ${JSON.stringify(rawSelfJsBlobUrl)};
+                return f;
+            },
+            mainScriptUrlOrBlob: ${JSON.stringify(rawSelfJsBlobUrl)},
+            listen: (line) => self.postMessage(String(line)),
+            onError: (msg) => _sendErr(msg)
+        };
+        const mod = await createSfWeb(opts);
+        if (!mod) throw new Error("Stockfish Web module failed to initialize");
+        if (!mod.listen) mod.listen = opts.listen;
+        if (!mod.onError) mod.onError = opts.onError;
+        if (_nnueBuf) {
+            if (typeof mod.setNnueBuffer !== "function") {
+                throw new Error("Stockfish Web module missing setNnueBuffer()");
+            }
+            mod.setNnueBuffer(new Uint8Array(_nnueBuf), 0);
+            _nnueBuf = null;
+        }
+        _wasmBuf = null;
+        _sf = mod;
+        _booted = true;
+        while (_queue.length > 0) {
+            const cmd = _queue.shift();
+            if (typeof _sf.uci === "function") _sf.uci(cmd);
+        }
+    } catch (err) {
+        _sendErr(err);
+    }
+}
+self.addEventListener("message", (ev) => {
+    const d = ev && ev.data;
+    if (d && d.__sfWebInit__ === true) {
+        _wasmBuf = d.wasm || null;
+        _nnueBuf = d.nnue || null;
+        _boot();
+        return;
+    }
+    if (typeof d === "string") {
+        if (_sf && _booted && typeof _sf.uci === "function") _sf.uci(d);
+        else _queue.push(d);
+    }
+});
+`;
+    const workerBlobUrl = URL.createObjectURL(new Blob([wrapperCode], { type: "application/javascript" }));
+    state._engineBlobUrls = [wasmBlobUrl, rawSelfJsBlobUrl, workerBlobUrl];
+    sfDbg("LOCAL_WORKER_SPAWN", { format: "sfweb", wasmBytes: wasmView.byteLength || 0, nnueBytes: nnueView.byteLength || 0 });
+    const worker = new Worker(workerBlobUrl, { type: "module" });
+    try {
+        worker.postMessage({ __sfWebInit__: true, wasm: wasmCopyBuf, nnue: nnueCopyBuf }, [wasmCopyBuf, nnueCopyBuf]);
+    } catch (_) {
+        if (wasmCopyBuf.byteLength > 0 && nnueCopyBuf.byteLength > 0) {
+            try { worker.postMessage({ __sfWebInit__: true, wasm: wasmCopyBuf, nnue: nnueCopyBuf }); } catch (__) {}
+        }
+    }
+    return worker;
+}
+
 function finalizeEngine(modelId) {
     if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
     state.engineLoadingInProgress = false;
@@ -458,9 +573,11 @@ function finalizeEngine(modelId) {
 
 function getEffectiveLocalModelId() {
     const selId = settings.localModelId || "sf19_lite";
-    if (state._wasmBlockedByCsp) {
-        const m = getEngineById(selId);
-        if (m.format === "wasm" && !m.isFairy) return "sf19_asm";
+    const m = getEngineById(selId);
+    if (state._wasmBlockedByCsp && (m.format === "wasm" || m.format === "sfweb") && !m.isFairy) return "sf19_asm";
+    if (m.requiresIsolation && !m.isFairy) {
+        const { isWasmThreadsSupported, isWasmSimdSupported } = require("../core/config.js");
+        if (!isWasmThreadsSupported() || !isWasmSimdSupported()) return "sf19_lite";
     }
     return selId;
 }
@@ -503,7 +620,7 @@ function recoverLocalEngineCrash(errDetail) {
     if (isWasmCspError(errDetail) || mobileWasmFail) {
         state._wasmBlockedByCsp = true;
         const curM = getEngineById(settings.localModelId || "sf19_lite");
-        if (!state._cspSwitchAttempted && curM.format === "wasm" && !curM.isFairy && settings.engineMode === "local") {
+        if (!state._cspSwitchAttempted && (curM.format === "wasm" || curM.format === "sfweb") && !curM.isFairy && settings.engineMode === "local") {
             state._cspSwitchAttempted = true;
             const retryFenCsp = state.pendingFen || state.lastSentFEN || sanitizeFEN(getRawBoardFEN());
             if (retryFenCsp) {
@@ -534,6 +651,8 @@ function recoverLocalEngineCrash(errDetail) {
             else {
                 deleteCache(db, badM.cacheKey + "_wasm");
                 deleteCache(db, badM.cacheKey + "_js");
+                if (badM.format === "sfweb") deleteCache(db, badM.nnueCacheKey || (badM.cacheKey + "_nnue"));
+                if (badM.workerUrl) deleteCache(db, badM.cacheKey + "_worker_js");
             }
         });
     }
@@ -585,6 +704,7 @@ Object.assign(exports, {
     revokeEngineBlobUrls,
     buildWasmPatchedEngine,
     buildFairyEngine,
+    buildStockfishWebEngine,
     isWasmCspError,
     buildAsmJsEngine,
     finalizeEngine,

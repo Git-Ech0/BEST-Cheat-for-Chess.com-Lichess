@@ -318,7 +318,7 @@ function openCache(cb, opts = {}) {
 
 function readCache(db, key, cb, _retried = false) {
     const t0 = state._sfDebug ? performance.now() : 0;
-    const isBinaryEngineKey = typeof key === "string" && (key.endsWith("_onnx") || key.endsWith("_wasm") || key === ORT_WASM_BIN_KEY);
+    const isBinaryEngineKey = typeof key === "string" && (key.endsWith("_onnx") || key.endsWith("_wasm") || key.endsWith("_nnue") || key === ORT_WASM_BIN_KEY);
     const finishRead = (res) => {
         if (state._sfDebug) {
             sfDbg("IDB_READ", {
@@ -586,7 +586,7 @@ function deleteCache(db, key, cb, _retried = false) {
 
 function inspectEntryMeta(db, key, cb) {
     const checkOpfsFallback = () => {
-        if (typeof key === "string" && (key.endsWith("_onnx") || key.endsWith("_wasm") || key === ORT_WASM_BIN_KEY)) {
+        if (typeof key === "string" && (key.endsWith("_onnx") || key.endsWith("_wasm") || key.endsWith("_nnue") || key === ORT_WASM_BIN_KEY)) {
             _opfsHasFile(key).then((sz) => {
                 cb(sz > 0 ? { exists: true, bytes: sz, hasBundle: false } : { exists: false, bytes: 0, hasBundle: false });
             }).catch(() => cb({ exists: false, bytes: 0, hasBundle: false }));
@@ -1023,6 +1023,10 @@ function isValidBinaryPayload(bytes, url) {
     }
     if (url.includes(".onnx")) {
         if (bytes.byteLength < 100000) return false;
+        if (bytes[0] === 0x1f && bytes[1] === 0x8b) return false;
+    }
+    if (url.includes(".nnue")) {
+        if (bytes.byteLength < 1000000) return false;
         if (bytes[0] === 0x1f && bytes[1] === 0x8b) return false;
     }
     const sampleLen = Math.min(256, bytes.byteLength);
@@ -1634,7 +1638,7 @@ function xhrBinary(url, cb, errCb, progCb, aliasNames = [], opts = {}) {
 
     const mirrors = getCdnMirrorUrls(url);
     const approxBytes = opts.approxBytes || 0;
-    const isLargeAsset = approxBytes >= 3500000 || url.includes("huggingface.co") || url.includes("-single.wasm") || url.includes("maia3");
+    const isLargeAsset = approxBytes >= 3500000 || url.includes("huggingface.co") || url.includes("-single.wasm") || url.includes("maia3") || url.includes(".nnue");
     const canGm = typeof GM_xmlhttpRequest === "function" || (typeof GM !== "undefined" && typeof GM.xmlHttpRequest === "function");
     const permanentErrUrls = new Set();
     let aborted = false;
@@ -1989,6 +1993,27 @@ function inspectModelStorage(model, cb, opts = {}) {
                         jsStatus: hasRt ? `💾 Saved Obscuro Bundle (${rtMB} MB)` : "○ Not Downloaded",
                         wasmStatus: hasSf ? `💾 Stockfish Ready (${sfMB} MB)` : "○ Auto-fetch on launch",
                         totalMB: hasRt ? rtMB : 0
+                    });
+                });
+            });
+        } else if (model.format === "sfweb") {
+            const jsKey = model.cacheKey + "_js";
+            const wasmKey = model.cacheKey + "_wasm";
+            const nnueKey = model.nnueCacheKey || (model.cacheKey + "_nnue");
+            inspectEntryMeta(db, jsKey, (jsMeta) => {
+                inspectEntryMeta(db, wasmKey, (wasmMeta) => {
+                    inspectEntryMeta(db, nnueKey, (nnueMeta) => {
+                        const hasJs = Boolean(jsMeta.exists && jsMeta.bytes > 0);
+                        const hasWasm = Boolean(wasmMeta.exists && (wasmMeta.bytes || 0) > 10000);
+                        const hasNnue = Boolean(nnueMeta.exists && (nnueMeta.bytes || 0) > 1000000);
+                        const wasmMB = wasmMeta.bytes > 0 ? (wasmMeta.bytes / 1048576).toFixed(2) : 0;
+                        const nnueMB = nnueMeta.bytes > 0 ? (nnueMeta.bytes / 1048576).toFixed(1) : 0;
+                        finish({
+                            isCached: hasJs && hasWasm && hasNnue,
+                            jsStatus: hasJs && hasWasm ? `💾 Saved sf_dev JS + WASM (${wasmMB} MB)` : "○ Not Downloaded",
+                            wasmStatus: hasNnue ? `💾 Saved NNUE (${nnueMB} MB)` : "○ Not Downloaded",
+                            totalMB: hasNnue ? nnueMB : wasmMB
+                        });
                     });
                 });
             });

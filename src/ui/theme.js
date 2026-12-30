@@ -105,7 +105,7 @@ function applyTheme() {
         Object.keys(themeVars).forEach(k => host.style.setProperty(k, themeVars[k]));
     }
 
-    const modals = [state.ui.panel, state.ui.modal, state.ui.localModal, state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.blunderGuardModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal, state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.hideUiConfirmModal, state.ui.configSectionsModal, state.ui.openingsModal, state.ui.configPreviewModal];
+    const modals = [state.ui.panel, state.ui.modal, state.ui.localModal, state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.blunderGuardModal, state.ui.checkmateTypeModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal, state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.hideUiConfirmModal, state.ui.configSectionsModal, state.ui.openingsModal, state.ui.configPreviewModal];
 
 
     modals.forEach(m => {
@@ -138,7 +138,7 @@ function applyAdvancedUI() {
     const host = state.shadow.host;
     const targets = [
         state.ui.panel, state.ui.modal, state.ui.localModal,
-        state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.blunderGuardModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal,
+        state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.blunderGuardModal, state.ui.checkmateTypeModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal,
         state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.hideUiConfirmModal, state.ui.configSectionsModal, state.ui.openingsModal,
         state.ui.configPreviewModal, state.ui.discordToast
 
@@ -216,6 +216,7 @@ function applyMenuAnimations() {
         state.ui.tallyPanel,
         state.ui.gradeVariantsModal, state.ui.gradeVariantsModalOv,
         state.ui.blunderGuardModal, state.ui.blunderGuardModalOv,
+        state.ui.checkmateTypeModal, state.ui.checkmateTypeModalOv,
         state.ui.langModal, state.ui.langModalOv,
         state.ui.advUiModal, state.ui.advUiModalOv,
         state.ui.musicModal, state.ui.musicModalOv,
@@ -399,8 +400,8 @@ function syncLocalSettingsInputs() {
     setVal("localFowDifficulty",      settings.localFowDifficulty ?? 100);
     setVal("localFowDifficultyRange", settings.localFowDifficulty ?? 100);
     setVal("localFowTimeMs",          settings.localFowTimeMs ?? 0);
-    setVal("localFowWorlds",          settings.localFowWorlds ?? 16);
-    setVal("localFowMaxRounds",       settings.localFowMaxRounds ?? 30);
+    setVal("localFowWorlds",          settings.localFowWorlds ?? 48);
+    setVal("localFowMaxRounds",       settings.localFowMaxRounds ?? 100);
     setVal("localFowSfDepth",         settings.localFowSfDepth ?? 4);
 
     const eloRow = g("localEloRow");
@@ -417,9 +418,9 @@ function updateLocalSettingsUI(opts = {}) {
         ? LOCAL_ENGINES.filter(e => e.fogOnly)
         : (isFairyVar
             ? LOCAL_ENGINES.filter(e => e.isFairy && !e.fogOnly && (!e.bughouseOnly || isBugVar) && (!e.requiresIsolation || allowThreads))
-            : LOCAL_ENGINES.filter(e => !e.isFairy));
+            : LOCAL_ENGINES.filter(e => !e.isFairy && (!e.requiresIsolation || allowThreads)));
     const selEl = state.shadow.getElementById("localModelSel");
-    const filterKey = isFogVar ? "fog" : (isFairyVar ? (isBugVar ? (allowThreads ? "bug_iso" : "bug_st") : (allowThreads ? "fairy_iso" : "fairy_st")) : "standard");
+    const filterKey = isFogVar ? "fog" : (isFairyVar ? (isBugVar ? (allowThreads ? "bug_iso" : "bug_st") : (allowThreads ? "fairy_iso" : "fairy_st")) : (allowThreads ? "standard_iso" : "standard"));
     const rawEffId = isFogVar
         ? "obscuro_fow"
         : (isFairyVar

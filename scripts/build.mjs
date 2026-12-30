@@ -60,6 +60,7 @@ export const CHUNKS = [
     modules: [
       "chess/board-fen.js",
       "chess/chess-mini.js",
+      "chess/checkmate-types.js",
       "chess/chessground-adapter.js",
       "chess/cc-variants-adapter.js",
       "chess/cc-fog-observer.js",

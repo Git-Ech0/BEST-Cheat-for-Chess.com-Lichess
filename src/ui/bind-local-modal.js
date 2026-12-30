@@ -108,8 +108,9 @@ function bindLocalModal(shadow) {
             const activeSelId = shadow.getElementById("localModelSel")?.value || settings.localModelId || "sf19_lite";
             const m = getEngineById(activeSelId);
             const isOnnx = m.format === "onnx";
-            const key = isOnnx ? (m.cacheKey + "_onnx") : (m.format === "wasm" ? (m.cacheKey + "_wasm") : m.cacheKey);
-            const fname = isOnnx ? `${m.cacheKey}.onnx` : (m.format === "wasm" ? `${m.cacheKey}.wasm` : `${m.cacheKey}.js`);
+            const isSfWeb = m.format === "sfweb";
+            const key = isOnnx ? (m.cacheKey + "_onnx") : (isSfWeb ? (m.nnueCacheKey || (m.cacheKey + "_nnue")) : (m.format === "wasm" ? (m.cacheKey + "_wasm") : m.cacheKey));
+            const fname = isOnnx ? `${m.cacheKey}.onnx` : (isSfWeb ? (m.fileAliasesNnue?.[0] || `${m.cacheKey}.nnue`) : (m.format === "wasm" ? `${m.cacheKey}.wasm` : `${m.cacheKey}.js`));
             openCache((_, db) => {
                 if (!db) return;
                 readCache(db, key, (__, data) => {
@@ -139,13 +140,16 @@ function bindLocalModal(shadow) {
             const fname = String(file.name || "").toLowerCase();
             const isWorkerJs = /\.worker\.js$/.test(fname);
             const isJsFile = /\.m?js$/.test(fname);
+            const isNnueFile = /\.nnue$/.test(fname);
             const key = isWorkerJs
                 ? (m.cacheKey + "_worker_js")
                 : (m.format === "onnx"
                     ? (m.cacheKey + "_onnx")
-                    : (m.format === "wasm"
-                        ? (isJsFile ? (m.cacheKey + "_js") : (m.cacheKey + "_wasm"))
-                        : m.cacheKey));
+                    : (m.format === "sfweb"
+                        ? (isNnueFile ? (m.nnueCacheKey || (m.cacheKey + "_nnue")) : (isJsFile ? (m.cacheKey + "_js") : (m.cacheKey + "_wasm")))
+                        : (m.format === "wasm"
+                            ? (isJsFile ? (m.cacheKey + "_js") : (m.cacheKey + "_wasm"))
+                            : m.cacheKey)));
             openCache((_, db) => {
                 if (!db) return;
                 invalidateStorageCache();

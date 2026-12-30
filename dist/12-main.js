@@ -283,6 +283,8 @@
                 state._pendingManualAnalyze = false;
                 state._bgWaitKey = "";
                 state._bgWaitAt = 0;
+                state._resetMateSeqIdx = 0;
+                state._lastCmTargetTag = "";
                 if (!isPz && settings.moveGrading && initFen) enqueueGraderFen(initFen);
                 state.currentBestMove = null;
                 state.currentPV = [];
@@ -453,7 +455,7 @@
                         state.lastSeenFEN = fogObs.partialFen;
                         // Fog of War skips the `if (raw)` block below, so enforce FoW-specific watchdogs here
                         // to prevent permanent late-game freezes if a drag/worker reply stalls.
-                        const fowFlightLimit = document.hidden ? 600 : 2500;
+                        const fowFlightLimit = document.hidden ? 1500 : 2500;
                         if (state._playMoveInFlight && (nowMs - state._playMoveInFlight) > fowFlightLimit) {
                             try { console.warn("[Obscuro watchdog] cleared stuck _playMoveInFlight (" + Math.round(nowMs - state._playMoveInFlight) + "ms)"); } catch (_) {}
                             state._playMoveInFlight = 0;
@@ -1035,7 +1037,7 @@
                             SimCursor.active = false;
                             SimCursor.setDragging(false);
                         }
-                        if (state._playMoveInFlight && (nowMs - state._playMoveInFlight) > (document.hidden ? 450 : (state.searchTrace?.isScramble ? 600 : 2200))) {
+                        if (state._playMoveInFlight && (nowMs - state._playMoveInFlight) > (document.hidden ? 1500 : (state.searchTrace?.isScramble ? 600 : 2200))) {
                             state._playMoveInFlight = 0;
                             state.lastSanitizedBoardFEN = "";
                         }
@@ -1275,9 +1277,9 @@
                         }
                         if (
                             isTurn && !state.isBrowsingHistory && isAutoRunOn() && !bgPausedHere && !state._varUnsupportedClearedKey && !pmGraceActive && !activePmOnBoard && !startPosLocked && !state._hoverState &&
-                            !state._playMoveInFlight && !state.isThinking && !state.currentBestMove &&
+                            !state._playMoveInFlight && !state._wsMovePending && !state._ccMovePending && !state.isThinking && !state.currentBestMove &&
                             nowMs >= (state._cloudRetryAt || 0) &&
-                            (nowMs - (state._lastPlayMoveAt || 0)) >= (state.searchTrace?.isScramble ? 90 : (document.hidden ? 900 : 1500)) &&
+                            (nowMs - (state._lastPlayMoveAt || 0)) >= (state.searchTrace?.isScramble ? 90 : 1500) &&
                             clean === state.lastSanitizedBoardFEN &&
                             !((settings.engineMode === "local" || isFairyVarNow) && (state.engineLoadingInProgress || state.engineStatus === "loading" || (state.engineStatus === "error" && !localErrCloudFallbackLoop)))
                         ) {
@@ -1698,6 +1700,7 @@
                 hideModalOvImmediate(state.ui?.advUiModalOv);
                 hideModalOvImmediate(state.ui?.gradeVariantsModalOv);
                 hideModalOvImmediate(state.ui?.blunderGuardModalOv);
+                hideModalOvImmediate(state.ui?.checkmateTypeModalOv);
                 hideModalOvImmediate(state.ui?.langModalOv);
                 hideModalOvImmediate(state.ui?.musicModalOv);
                 hideModalOvImmediate(state.ui?.historyModalOv);
@@ -1752,6 +1755,7 @@
 
                         if (state.ui.studioModalOv?.style.display === "flex") { closeModalOv(state.ui.studioModalOv); e.stopImmediatePropagation(); return; }
                         if (state.ui.advUiModalOv?.style.display === "flex") { closeModalOv(state.ui.advUiModalOv); e.stopImmediatePropagation(); return; }
+                        if (state.ui.checkmateTypeModalOv?.style.display === "flex") { closeModalOv(state.ui.checkmateTypeModalOv); e.stopImmediatePropagation(); return; }
                         if (state.ui.blunderGuardModalOv?.style.display === "flex") { closeModalOv(state.ui.blunderGuardModalOv); e.stopImmediatePropagation(); return; }
                         if (state.ui.gradeVariantsModalOv?.style.display === "flex") { closeModalOv(state.ui.gradeVariantsModalOv); e.stopImmediatePropagation(); return; }
                         if (state.ui.langModalOv?.style.display === "flex") { closeModalOv(state.ui.langModalOv); e.stopImmediatePropagation(); return; }
@@ -1775,6 +1779,7 @@
                     if (state.ui.hideItemsModalOv?.style.display === "flex") { closeModalOv(state.ui.hideItemsModalOv); return; }
                     if (state.ui.studioModalOv?.style.display === "flex") { closeModalOv(state.ui.studioModalOv); return; }
                     if (state.ui.advUiModalOv?.style.display === "flex") { closeModalOv(state.ui.advUiModalOv); return; }
+                    if (state.ui.checkmateTypeModalOv?.style.display === "flex") { closeModalOv(state.ui.checkmateTypeModalOv); return; }
                     if (state.ui.blunderGuardModalOv?.style.display === "flex") { closeModalOv(state.ui.blunderGuardModalOv); return; }
                     if (state.ui.gradeVariantsModalOv?.style.display === "flex") { closeModalOv(state.ui.gradeVariantsModalOv); return; }
                     if (state.ui.langModalOv?.style.display === "flex") { closeModalOv(state.ui.langModalOv); return; }
@@ -2240,7 +2245,7 @@
                 };
                 const syncTickWorker = () => {
                     const nowVis = performance.now();
-                    if (state._playMoveInFlight && (nowVis - state._playMoveInFlight) > (document.hidden ? 450 : 600)) {
+                    if (state._playMoveInFlight && (nowVis - state._playMoveInFlight) > (document.hidden ? 1500 : 600)) {
                         state._playMoveInFlight = 0;
                     }
                     if (state._premovePending && (nowVis - (state._premovePending.at || 0)) > 1200) {

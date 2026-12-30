@@ -8,7 +8,7 @@ const VALID_MOVE_AUDIO_MODES = new Set(["best", "played", "both"]);
 const VALID_MOVE_AUDIO_STYLES = new Set(["standard", "semantic"]);
 const VALID_STREAMER_STYLES = new Set(["off", "blur", "hide"]);
 const VALID_STREAMER_MOUSE_PRESETS = new Set(["custom", "win11", "win_dark", "macos", "macos_light", "linux_adwaita", "chromeos", "stealth_sys"]);
-const RECORD_SETTING_KEYS = new Set(["openingToggles", "customGrades", "blunderGuardGrades", "hiddenPanelItems", "collapsedSubpanels", "streamerHideTargets"]);
+const RECORD_SETTING_KEYS = new Set(["openingToggles", "customGrades", "blunderGuardGrades", "checkmateTypes", "hiddenPanelItems", "collapsedSubpanels", "streamerHideTargets"]);
 const isPlainRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const clampNum = (raw, fallback, min, max) => {
     const n = Number(raw);
@@ -232,7 +232,7 @@ function loadSettings() {
         }
     });
     if (settings.engineMode === "sfonline") settings.engineMode = "cloud";
-    for (const k of ["localModelId", "varModelId", "language", "panelLayout", "uiDesign", "highlightColor", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume", "streamerStyle", "streamerMousePreset", "streamerFakeName", "streamerFakeCountry", "streamerFakeAvatar", "openingToggles", "customOpeningChains", "customGrades", "blunderGuardGrades", "hiddenPanelItems", "collapsedSubpanels", "streamerHideTargets"]) {
+    for (const k of ["localModelId", "varModelId", "language", "panelLayout", "uiDesign", "highlightColor", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume", "streamerStyle", "streamerMousePreset", "streamerFakeName", "streamerFakeCountry", "streamerFakeAvatar", "openingToggles", "customOpeningChains", "customGrades", "blunderGuardGrades", "checkmateTypes", "hiddenPanelItems", "collapsedSubpanels", "streamerHideTargets"]) {
         const prev = settings[k];
         const safe = normalizeSettingValue(k, prev);
         settings[k] = safe;
@@ -635,7 +635,7 @@ const CONFIG_SECTIONS = [
         id: "engine",
         label: "Engine & Analysis",
         children: [
-            { id: "engine_mode", label: "Mode, Depth & Focus", keys: ["engineMode", "depth", "autoFallback", "autoRun", "maxThinkingTime", "searchMoves", "engineFocus", "maiaFocus", "focusAttack", "focusSafety", "focusSimplify", "focusTolerance", "playInsufficientDraw"] },
+            { id: "engine_mode", label: "Mode, Depth & Focus", keys: ["engineMode", "depth", "autoFallback", "autoRun", "maxThinkingTime", "searchMoves", "engineFocus", "maiaFocus", "focusAttack", "focusSafety", "focusSimplify", "focusTolerance", "playInsufficientDraw", "checkmateTypeEnabled", "checkmateAutoDisable", "checkmateTypes"] },
             { id: "engine_autoskill", label: "Auto-Skill, Fatigue & Skill Reduction", keys: ["autoSkill", "autoSkillFatigue", "autoSkillEndurance", "autoSkillGoalElo", "autoSkillTcMin", "autoSkillTcSec", "autoSkillTcIncMin", "autoSkillTcIncSec", "autoSkillMin", "autoSkillAvg", "autoSkillMax", "skillReduction"] },
             { id: "engine_grading", label: "Move Grading, Explainer & Variants", keys: ["moveGrading", "showMoveExplainer", "gradeDepth", "gradeOrder", "gradeDisplay", "gradeEngine", "customGrades", "blunderGuard", "blunderGuardGrades"] }
         ]

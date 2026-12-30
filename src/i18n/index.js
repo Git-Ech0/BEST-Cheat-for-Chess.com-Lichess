@@ -66,9 +66,21 @@ function applyLanguage() {
     if (btnUK && btnUK.textContent !== t("pressKey")) {
         btnUK.textContent = (!settings.uiKeybind || settings.uiKeybind === "None") ? t("none") : settings.uiKeybind;
     }
+    const btnAMK = sh.getElementById("btnAutoMoveKeybind");
+    if (btnAMK && btnAMK.textContent !== t("pressKey")) {
+        btnAMK.textContent = (!settings.autoMoveKeybind || settings.autoMoveKeybind === "None") ? t("none") : settings.autoMoveKeybind;
+    }
+    const btnVMK = sh.getElementById("btnVarMoveKeybind");
+    if (btnVMK && btnVMK.textContent !== t("pressKey")) {
+        btnVMK.textContent = (!settings.varMoveKeybind || settings.varMoveKeybind === "None") ? t("none") : settings.varMoveKeybind;
+    }
     if (state.ui?.langModalOv?.style.display === "flex") renderLangList();
     if (state.ui?.gradeVariantsModalOv?.style.display === "flex" && typeof state._renderGradeVariantsModal === "function") state._renderGradeVariantsModal();
     if (typeof state._updateGradeVariantsBtn === "function") state._updateGradeVariantsBtn();
+    if (state.ui?.blunderGuardModalOv?.style.display === "flex" && typeof state._renderBlunderGuardModal === "function") state._renderBlunderGuardModal();
+    if (typeof state._updateBlunderGuardBtn === "function") state._updateBlunderGuardBtn();
+    if (state.ui?.checkmateTypeModalOv?.style.display === "flex" && typeof state._renderCheckmateTypeModal === "function") state._renderCheckmateTypeModal();
+    if (typeof state._updateCheckmateTypeBtn === "function") state._updateCheckmateTypeBtn();
     require("../features/music-player").MusicPlayer.renderUI();
     require("../features/game-history").GameHistory.refreshSessionUI();
     const opRep = require("../chess/openings-repertoire").OpeningRepertoire;

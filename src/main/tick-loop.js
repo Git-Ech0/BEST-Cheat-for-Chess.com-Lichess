@@ -270,6 +270,8 @@ function mainLoop() {
         state._pendingManualAnalyze = false;
         state._bgWaitKey = "";
         state._bgWaitAt = 0;
+        state._resetMateSeqIdx = 0;
+        state._lastCmTargetTag = "";
         if (!isPz && settings.moveGrading && initFen) enqueueGraderFen(initFen);
         state.currentBestMove = null;
         state.currentPV = [];
@@ -440,7 +442,7 @@ function mainLoop() {
                 state.lastSeenFEN = fogObs.partialFen;
                 // Fog of War skips the `if (raw)` block below, so enforce FoW-specific watchdogs here
                 // to prevent permanent late-game freezes if a drag/worker reply stalls.
-                const fowFlightLimit = document.hidden ? 600 : 2500;
+                const fowFlightLimit = document.hidden ? 1500 : 2500;
                 if (state._playMoveInFlight && (nowMs - state._playMoveInFlight) > fowFlightLimit) {
                     try { console.warn("[Obscuro watchdog] cleared stuck _playMoveInFlight (" + Math.round(nowMs - state._playMoveInFlight) + "ms)"); } catch (_) {}
                     state._playMoveInFlight = 0;
@@ -1022,7 +1024,7 @@ function mainLoop() {
                     SimCursor.active = false;
                     SimCursor.setDragging(false);
                 }
-                if (state._playMoveInFlight && (nowMs - state._playMoveInFlight) > (document.hidden ? 450 : (state.searchTrace?.isScramble ? 600 : 2200))) {
+                if (state._playMoveInFlight && (nowMs - state._playMoveInFlight) > (document.hidden ? 1500 : (state.searchTrace?.isScramble ? 600 : 2200))) {
                     state._playMoveInFlight = 0;
                     state.lastSanitizedBoardFEN = "";
                 }
@@ -1262,9 +1264,9 @@ function mainLoop() {
                 }
                 if (
                     isTurn && !state.isBrowsingHistory && isAutoRunOn() && !bgPausedHere && !state._varUnsupportedClearedKey && !pmGraceActive && !activePmOnBoard && !startPosLocked && !state._hoverState &&
-                    !state._playMoveInFlight && !state.isThinking && !state.currentBestMove &&
+                    !state._playMoveInFlight && !state._wsMovePending && !state._ccMovePending && !state.isThinking && !state.currentBestMove &&
                     nowMs >= (state._cloudRetryAt || 0) &&
-                    (nowMs - (state._lastPlayMoveAt || 0)) >= (state.searchTrace?.isScramble ? 90 : (document.hidden ? 900 : 1500)) &&
+                    (nowMs - (state._lastPlayMoveAt || 0)) >= (state.searchTrace?.isScramble ? 90 : 1500) &&
                     clean === state.lastSanitizedBoardFEN &&
                     !((settings.engineMode === "local" || isFairyVarNow) && (state.engineLoadingInProgress || state.engineStatus === "loading" || (state.engineStatus === "error" && !localErrCloudFallbackLoop)))
                 ) {

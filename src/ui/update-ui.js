@@ -177,6 +177,10 @@ function syncAllUI() {
     if (g("rowPremoveScrOnly")) g("rowPremoveScrOnly").style.display = settings.autoPremove ? "flex" : "none";
     setChk("chkPremoveScrambleOnly", settings.premoveScrambleOnly);
     setChk("chkPlayInsufDraw", settings.playInsufficientDraw);
+    setChk("chkCheckmateType", settings.checkmateTypeEnabled);
+    setChk("chkCmAutoDisable", settings.checkmateAutoDisable !== false);
+    if (g("rowCheckmateTypeOpts")) g("rowCheckmateTypeOpts").style.display = (settings.checkmateTypeEnabled && !isFolded("checkmateType")) ? "flex" : "none";
+    if (typeof state._updateCheckmateTypeBtn === "function") state._updateCheckmateTypeBtn();
     setChk("chkAutoAbort",     settings.autoAbortLowGames);
     if (g("rowAutoAbortGames")) g("rowAutoAbortGames").style.display = settings.autoAbortLowGames ? "flex" : "none";
     setVal("inpAutoAbortMinGames", settings.autoAbortMinGames ?? 150);
@@ -616,6 +620,8 @@ function updateUI() {
                 if (state.ui.lblAutoSkillLive.textContent !== nextTxt) state.ui.lblAutoSkillLive.textContent = nextTxt;
             }
         }
+        syncFoldBtn("checkmateType", Boolean(settings.checkmateTypeEnabled));
+        setDisp(state.ui.rowCheckmateTypeOpts, (settings.checkmateTypeEnabled && !isFolded("checkmateType")) ? "flex" : "none");
         syncFoldBtn("grading", Boolean(settings.moveGrading));
         setDisp(state.ui.rowGradeOpts, (settings.moveGrading && !isFolded("grading")) ? "flex" : "none");
         setDisp(state.ui.rowGradeDepth, settings.moveGrading ? "flex" : "none");

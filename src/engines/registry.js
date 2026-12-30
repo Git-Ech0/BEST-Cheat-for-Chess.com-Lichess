@@ -3,6 +3,35 @@ const STOCKFISH_ICON = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden
 // --- LOCAL ENGINE REGISTRY ---
 const LOCAL_ENGINES = [
     {
+        id:              "sf20_dev",
+        label:           "Stockfish 20 Dev (Lichess sf_dev · Isolated · 131 MB NNUE)",
+        cdn:             "jsdelivr",
+        format:          "sfweb",
+        cacheKey:        "sf20_dev",
+        requiresIsolation: true,
+        requiresSimd:    true,
+        jsUrl:           "https://cdn.jsdelivr.net/npm/@lichess-org/stockfish-web@0.6.1/sf_dev.js",
+        wasmUrl:         "https://cdn.jsdelivr.net/npm/@lichess-org/stockfish-web@0.6.1/sf_dev.wasm",
+        nnueUrl:         "https://tests.stockfishchess.org/api/nn/nn-bddd9d57eb87.nnue",
+        nnueCacheKey:    "sf20_dev_nnue",
+        nnueApproxBytes: 137363456,
+        fileAliasesJs:   ["sf_dev.js", "sf20_dev.js"],
+        fileAliasesWasm: ["sf_dev.wasm", "sf20_dev.wasm"],
+        fileAliasesNnue: ["nn-bddd9d57eb87.nnue", "sf20_dev.nnue"],
+        approxBytes:     138000000,
+        maxDepth:        25,
+        hasHash:         true,
+        hasMoveOverhead: true,
+        hasSlowMover:    false,
+        hasSkillLevel:   true,
+        hasNNUE:         true,
+        hasWDL:          true,
+        hasContempt:     false,
+        hasMinThink:     true,
+        defaults: { hashMB: 128, moveOverhead: 100, skillLevel: 20,
+                    limitStrength: false, elo: 3190, showWDL: false, minThinkTime: 0 },
+    },
+    {
         id:              "sf19_lite",
         label:           "Stockfish 19 Lite (Latest NNUE · 1.8 MB)",
         cdn:             "github",
@@ -382,7 +411,7 @@ const LOCAL_ENGINES = [
     },
 ];
 
-const getEngineById = (id) => LOCAL_ENGINES.find(e => e.id === id) || LOCAL_ENGINES[0];
+const getEngineById = (id) => LOCAL_ENGINES.find(e => e.id === id) || LOCAL_ENGINES.find(e => e.id === "sf19_lite") || LOCAL_ENGINES[0];
 
 Object.assign(exports, {
     STOCKFISH_ICON,

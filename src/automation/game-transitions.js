@@ -220,6 +220,11 @@ function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, tim
         else SoundMods.play("move");
     }
     syncGradingToViewedState(clean, timelineEntry);
+    if (trackMove && !isPuzzlePage() && !isFairyVariantContext(game) && mvInfo?.uci && (prevFen.split(" ")[1] || "w") === ((state.playingAs === 2) ? "b" : "w")) {
+        try {
+            require("../chess/checkmate-types.js").handleAchievedCheckmate(prevFen, mvInfo.uci, { game });
+        } catch (_) {}
+    }
     if (trackMove && !isPuzzlePage() && !isFairyVariantContext(game) && isLiveGameActive() && !isUserTurn(game) && isAutoMoveOn()) {
         scheduleOppTurnPrecompute(clean);
     }

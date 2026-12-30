@@ -817,7 +817,10 @@ function analyzeLocal(fen, depth) {
                 useVarHuman ? (varPresetPvMap[settings.varHumanPreset || "master"] || 3) : 1
             ))
         : wantMultiPV;
-    const finalMultiPV = Math.min(varWantPV, Math.max(1, legalLen));
+    const cmTargetMPV = (!isPz && !isVarMode && !isFastSpam)
+        ? require("../chess/checkmate-types.js").getMultiPvTargetForCheckmate(varWantPV, game)
+        : varWantPV;
+    const finalMultiPV = Math.min(cmTargetMPV, Math.max(1, legalLen));
     const scrCapMs = isFullSendMode
         ? 22
         : (scr.maxMs <= 0 ? 18 : Math.max(20, Math.min(55, Math.round(scr.minMs * 0.16 + 20))));
@@ -2346,6 +2349,14 @@ function handleLocalMessage(e) {
                     chosenEval = decision.pvObj.type === "mate" ? null : (decision.pvObj.whiteVal / 100).toFixed(2);
                     if (decision.pvObj.pv) chosenPV = decision.pvObj.pv.split(" ");
                 }
+                const cmPickHuman = require("../chess/checkmate-types.js").pickCheckmateTargetMove(chosenMove, state.localMultiPV, state.lastSentFEN, { game: getActiveGame() });
+                if (cmPickHuman && cmPickHuman.move) {
+                    chosenMove = cmPickHuman.move;
+                    chosenMate = cmPickHuman.type === "mate" ? cmPickHuman.whiteVal : null;
+                    chosenEval = cmPickHuman.type === "mate" ? null : (cmPickHuman.whiteVal / 100).toFixed(2);
+                    if (cmPickHuman.pv) chosenPV = cmPickHuman.pv.split(" ");
+                    if (state._lastCmTargetTag) state.lastTelemetryTag = state._lastCmTargetTag;
+                }
                 if (useHumanTiming) applyHumanTiming(decision.targetTotalMs, chosenMove);
             } else if (!isPuzzlePage()) {
                 const srCur = getSkillReductionProfile();
@@ -2370,6 +2381,11 @@ function handleLocalMessage(e) {
                     picked = pickFocusMove(bestMove, state.localMultiPV, state.lastSentFEN);
                 } else {
                     picked = avoidUnnecessaryRepetition(bestMove, state.localMultiPV, state.lastSentFEN);
+                }
+                const cmPickLocal = require("../chess/checkmate-types.js").pickCheckmateTargetMove(chosenMove, state.localMultiPV, state.lastSentFEN, { game: getActiveGame() });
+                if (cmPickLocal && cmPickLocal.move) {
+                    picked = cmPickLocal;
+                    if (state._lastCmTargetTag) state.lastTelemetryTag = state._lastCmTargetTag;
                 }
                 if (picked && picked.move) {
                     chosenMove = picked.move;

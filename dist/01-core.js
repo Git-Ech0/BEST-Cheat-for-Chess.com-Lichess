@@ -81,6 +81,35 @@
         // --- LOCAL ENGINE REGISTRY ---
         const LOCAL_ENGINES = [
             {
+                id:              "sf20_dev",
+                label:           "Stockfish 20 Dev (Lichess sf_dev · Isolated · 131 MB NNUE)",
+                cdn:             "jsdelivr",
+                format:          "sfweb",
+                cacheKey:        "sf20_dev",
+                requiresIsolation: true,
+                requiresSimd:    true,
+                jsUrl:           "https://cdn.jsdelivr.net/npm/@lichess-org/stockfish-web@0.6.1/sf_dev.js",
+                wasmUrl:         "https://cdn.jsdelivr.net/npm/@lichess-org/stockfish-web@0.6.1/sf_dev.wasm",
+                nnueUrl:         "https://tests.stockfishchess.org/api/nn/nn-bddd9d57eb87.nnue",
+                nnueCacheKey:    "sf20_dev_nnue",
+                nnueApproxBytes: 137363456,
+                fileAliasesJs:   ["sf_dev.js", "sf20_dev.js"],
+                fileAliasesWasm: ["sf_dev.wasm", "sf20_dev.wasm"],
+                fileAliasesNnue: ["nn-bddd9d57eb87.nnue", "sf20_dev.nnue"],
+                approxBytes:     138000000,
+                maxDepth:        25,
+                hasHash:         true,
+                hasMoveOverhead: true,
+                hasSlowMover:    false,
+                hasSkillLevel:   true,
+                hasNNUE:         true,
+                hasWDL:          true,
+                hasContempt:     false,
+                hasMinThink:     true,
+                defaults: { hashMB: 128, moveOverhead: 100, skillLevel: 20,
+                            limitStrength: false, elo: 3190, showWDL: false, minThinkTime: 0 },
+            },
+            {
                 id:              "sf19_lite",
                 label:           "Stockfish 19 Lite (Latest NNUE · 1.8 MB)",
                 cdn:             "github",
@@ -460,7 +489,7 @@
             },
         ];
 
-        const getEngineById = (id) => LOCAL_ENGINES.find(e => e.id === id) || LOCAL_ENGINES[0];
+        const getEngineById = (id) => LOCAL_ENGINES.find(e => e.id === id) || LOCAL_ENGINES.find(e => e.id === "sf19_lite") || LOCAL_ENGINES[0];
 
         Object.assign(exports, {
             STOCKFISH_ICON,
@@ -702,6 +731,9 @@
             autoAbortMinGames: 150,
             autoDrawEnabled: false,
             playInsufficientDraw: false,
+            checkmateTypeEnabled: false,
+            checkmateAutoDisable: true,
+            checkmateTypes: {},
             showEvalBar: true,
             showPVArrows: false,
             showMultiBest: false,
@@ -899,6 +931,7 @@
             customOpeningChains: [],
             customGrades: { ...DEFAULT_SETTINGS.customGrades },
             blunderGuardGrades: { ...DEFAULT_SETTINGS.blunderGuardGrades },
+            checkmateTypes: { ...DEFAULT_SETTINGS.checkmateTypes },
             hiddenPanelItems: { ...DEFAULT_SETTINGS.hiddenPanelItems },
             collapsedSubpanels: { ...DEFAULT_SETTINGS.collapsedSubpanels },
             streamerHideTargets: { ...DEFAULT_SETTINGS.streamerHideTargets }
@@ -1675,7 +1708,7 @@
         const VALID_MOVE_AUDIO_STYLES = new Set(["standard", "semantic"]);
         const VALID_STREAMER_STYLES = new Set(["off", "blur", "hide"]);
         const VALID_STREAMER_MOUSE_PRESETS = new Set(["custom", "win11", "win_dark", "macos", "macos_light", "linux_adwaita", "chromeos", "stealth_sys"]);
-        const RECORD_SETTING_KEYS = new Set(["openingToggles", "customGrades", "blunderGuardGrades", "hiddenPanelItems", "collapsedSubpanels", "streamerHideTargets"]);
+        const RECORD_SETTING_KEYS = new Set(["openingToggles", "customGrades", "blunderGuardGrades", "checkmateTypes", "hiddenPanelItems", "collapsedSubpanels", "streamerHideTargets"]);
         const isPlainRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
         const clampNum = (raw, fallback, min, max) => {
             const n = Number(raw);
@@ -1899,7 +1932,7 @@
                 }
             });
             if (settings.engineMode === "sfonline") settings.engineMode = "cloud";
-            for (const k of ["localModelId", "varModelId", "language", "panelLayout", "uiDesign", "highlightColor", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume", "streamerStyle", "streamerMousePreset", "streamerFakeName", "streamerFakeCountry", "streamerFakeAvatar", "openingToggles", "customOpeningChains", "customGrades", "blunderGuardGrades", "hiddenPanelItems", "collapsedSubpanels", "streamerHideTargets"]) {
+            for (const k of ["localModelId", "varModelId", "language", "panelLayout", "uiDesign", "highlightColor", "moveAudioMode", "moveAudioStyle", "moveAudioRate", "moveAudioVolume", "streamerStyle", "streamerMousePreset", "streamerFakeName", "streamerFakeCountry", "streamerFakeAvatar", "openingToggles", "customOpeningChains", "customGrades", "blunderGuardGrades", "checkmateTypes", "hiddenPanelItems", "collapsedSubpanels", "streamerHideTargets"]) {
                 const prev = settings[k];
                 const safe = normalizeSettingValue(k, prev);
                 settings[k] = safe;
@@ -2302,7 +2335,7 @@
                 id: "engine",
                 label: "Engine & Analysis",
                 children: [
-                    { id: "engine_mode", label: "Mode, Depth & Focus", keys: ["engineMode", "depth", "autoFallback", "autoRun", "maxThinkingTime", "searchMoves", "engineFocus", "maiaFocus", "focusAttack", "focusSafety", "focusSimplify", "focusTolerance", "playInsufficientDraw"] },
+                    { id: "engine_mode", label: "Mode, Depth & Focus", keys: ["engineMode", "depth", "autoFallback", "autoRun", "maxThinkingTime", "searchMoves", "engineFocus", "maiaFocus", "focusAttack", "focusSafety", "focusSimplify", "focusTolerance", "playInsufficientDraw", "checkmateTypeEnabled", "checkmateAutoDisable", "checkmateTypes"] },
                     { id: "engine_autoskill", label: "Auto-Skill, Fatigue & Skill Reduction", keys: ["autoSkill", "autoSkillFatigue", "autoSkillEndurance", "autoSkillGoalElo", "autoSkillTcMin", "autoSkillTcSec", "autoSkillTcIncMin", "autoSkillTcIncSec", "autoSkillMin", "autoSkillAvg", "autoSkillMax", "skillReduction"] },
                     { id: "engine_grading", label: "Move Grading, Explainer & Variants", keys: ["moveGrading", "showMoveExplainer", "gradeDepth", "gradeOrder", "gradeDisplay", "gradeEngine", "customGrades", "blunderGuard", "blunderGuardGrades"] }
                 ]

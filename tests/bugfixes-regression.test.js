@@ -5469,3 +5469,113 @@ test("Maia-3 drops non-contiguous priorFens and unverified maiaFocus blocks Mate
   );
   assert.equal(lowProbPick?.uci, "f1b5", "Unverified maiaFocus must not override a 70% top move with a 12% heuristic pick");
 });
+
+test("Checkmate Type classifier avoids false positives, auto-disables only highest specificity, steers safely, and wires modal cleanly", () => {
+  const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/game/live/992200" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const cm = sb.reg.require("chess/checkmate-types.js");
+  const { createUI } = sb.reg.require("ui/create-ui.js");
+
+  // 1) Scholar's Mate must NOT false-match Reset Checkmate (opponent still has 15 pieces!)
+  const scholar = cm.classifyCheckmate("r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4", "h5f7");
+  assert.equal(scholar.isMate, true);
+  assert.ok(scholar.matched.includes("open_scholars"));
+  assert.ok(!scholar.matched.includes("spec_reset_white_like"), "Scholar's Mate must never false-match Reset Checkmate");
+  assert.ok(!scholar.matched.includes("spec_reset_double"));
+
+  // 2) Smothered Mate detection & single highest-specificity auto-disable
+  const smothered = cm.classifyCheckmate("6rk/5Npp/8/8/8/8/8/4K3 w - - 0 20", "f7h6");
+  assert.equal(smothered.isMate, false);
+  const smothered2 = cm.classifyCheckmate("r5rk/5Npp/8/8/8/8/8/4K3 w - - 0 20", "f7h6");
+  assert.equal(smothered2.isMate, false);
+  // Exact smothered mate: Black king g8 blocked by f8/h8/f7/g7/h7? Classic Qg8+ Rxg8 Nf7#:
+  const smothFen = "6rk/6pp/8/6N1/8/8/8/4K3 w - - 0 20";
+  const smothHit = cm.classifyCheckmate(smothFen, "g5f7");
+  assert.equal(smothHit.isMate, true);
+  assert.ok(smothHit.matched.includes("pat_smothered"));
+  assert.ok(smothHit.matched.includes("piece_knight"));
+
+  // Auto-disable MUST disable ONLY pat_smothered (S76), NOT piece_knight (S15) or deliv_quiet (S16)
+  settings.checkmateTypeEnabled = true;
+  settings.checkmateAutoDisable = true;
+  settings.checkmateTypes = { piece_knight: true, deliv_quiet: true, pat_smothered: true };
+  state.playingAs = 1;
+  const disRes = cm.handleAchievedCheckmate(smothFen, "g5f7");
+  assert.equal(disRes.disabledId, "pat_smothered");
+  assert.equal(settings.checkmateTypes.pat_smothered, false);
+  assert.equal(settings.checkmateTypes.piece_knight, true, "lower-specificity toggle must remain enabled");
+  assert.equal(settings.checkmateTypes.deliv_quiet, true, "lower-specificity toggle must remain enabled");
+
+  // 3) Reset Checkmate recognition requires bare enemy King + restored home rank + Qd1#/Qd8#
+  const resetHit = cm.classifyCheckmate("8/8/3Q4/8/8/8/2k5/RNB1KBNR w - - 0 40", "d6d1");
+  assert.equal(resetHit.isMate, true);
+  assert.ok(resetHit.matched.includes("spec_reset_white_like"));
+  assert.ok(resetHit.matched.includes("spec_reset_double"));
+
+  // 4) Arabian Mate verified exact geometry (Kh8, Rg8, Nf6)
+  const arabian = cm.classifyCheckmate("7k/8/5N2/8/8/8/8/6RK w - - 0 20", "g1g8");
+  assert.equal(arabian.isMate, true);
+  assert.ok(arabian.matched.includes("pat_arabian"));
+
+  // 5) stepResetCheckmate Phase 1 cleanup prefers safe capture without hanging/stalemate
+  const cleanupStep = cm.stepResetCheckmate("8/8/5p2/8/3k4/8/8/RNBQKBNR w - - 0 30", "w", { type: "cp", cpMover: 2000 }, [
+    { fromIdx: 59, toIdx: 41, from: "d1", to: "f3", piece: "q", promotion: "" }
+  ]);
+  assert.equal(cleanupStep, null, "non-capture legals in Phase 1 should defer to engine");
+
+  // 6) Modal UI creation, search filtering, and preset buttons
+  createUI();
+  assert.ok(state.ui.checkmateTypeModal && state.ui.checkmateTypeModalOv);
+  state._renderCheckmateTypeModal();
+  const listEl = state.shadow.getElementById("checkmateTypeList");
+  assert.ok(listEl.innerHTML.includes('data-cm="spec_reset_white_like"'));
+  assert.ok(listEl.innerHTML.includes('data-cm="pat_smothered"'));
+  assert.equal(state.ui.checkmateTypeModal.getAttribute("data-ui"), "basic");
+});
+
+test("Stockfish 20 Dev (sf_dev) registers as isolated-only optional engine while keeping sf19_lite default", () => {
+  const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/game/live/993300" });
+  const { DEFAULT_SETTINGS, state, settings } = sb.reg.require("core/state.js");
+  const { LOCAL_ENGINES, getEngineById } = sb.reg.require("engines/registry.js");
+  const { getEffectiveLocalModelId } = sb.reg.require("engines/engine-core.js");
+  const { isValidBinaryPayload } = sb.reg.require("engines/cache-download.js");
+  const { buildPanelHtml } = sb.reg.require("ui/templates/panel-html.js");
+
+  assert.equal(DEFAULT_SETTINGS.localModelId, "sf19_lite", "Default must remain sf19_lite (no lite SF20 dev exists)");
+  const sf20 = getEngineById("sf20_dev");
+  assert.equal(sf20.id, "sf20_dev");
+  assert.equal(sf20.format, "sfweb");
+  assert.equal(sf20.requiresIsolation, true);
+  assert.ok(LOCAL_ENGINES.some(e => e.id === "sf20_dev"));
+  assert.ok(sf20.jsUrl.includes("@lichess-org/stockfish-web@0.6.1/sf_dev.js"));
+  assert.ok(sf20.wasmUrl.includes("@lichess-org/stockfish-web@0.6.1/sf_dev.wasm"));
+  assert.ok(sf20.nnueUrl.includes("nn-bddd9d57eb87.nnue"));
+
+  // Non-isolated Chess.com hides sf20_dev and falls back to sf19_lite if selected
+  settings.localModelId = "sf20_dev";
+  assert.equal(getEffectiveLocalModelId(), "sf19_lite");
+  const nonIsoHtml = buildPanelHtml({
+    STOCKFISH_ICON: "<svg></svg>", initLayout: "double", savedW: "560px", savedH: "auto",
+    initSize: { w: "560px", h: "auto", minW: 500 },
+    reportGeom: { x: "auto", y: 64, w: "276px", h: "auto", minW: 240, minH: 180, right: 340 }, isMini: false
+  });
+  assert.ok(!nonIsoHtml.includes('value="sf20_dev"'), "sf20_dev must be hidden on non-isolated pages");
+
+  // Isolated page exposes sf20_dev
+  sb.ctx.crossOriginIsolated = true;
+  sb.ctx.SharedArrayBuffer = function SharedArrayBuffer() {};
+  sb.ctx.Atomics = {};
+  sb.ctx.WebAssembly = { validate: () => true };
+  assert.equal(getEffectiveLocalModelId(), "sf20_dev");
+  const isoHtml = buildPanelHtml({
+    STOCKFISH_ICON: "<svg></svg>", initLayout: "double", savedW: "560px", savedH: "auto",
+    initSize: { w: "560px", h: "auto", minW: 500 },
+    reportGeom: { x: "auto", y: 64, w: "276px", h: "auto", minW: 240, minH: 180, right: 340 }, isMini: false
+  });
+  assert.ok(isoHtml.includes('value="sf20_dev"'), "sf20_dev must be visible on isolated pages");
+  assert.ok(isoHtml.includes('id="inpLocalImportFile" accept=".onnx,.wasm,.js,.nnue"'), "File importer must accept .nnue files");
+  assert.equal(isValidBinaryPayload(new Uint8Array(100), sf20.nnueUrl), false);
+  assert.equal(isValidBinaryPayload(new Uint8Array(1100000), sf20.nnueUrl), true);
+  state._wasmBlockedByCsp = true;
+  assert.equal(getEffectiveLocalModelId(), "sf19_asm");
+});

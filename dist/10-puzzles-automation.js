@@ -3584,7 +3584,7 @@
                     if (afterUp) afterUp();
                 };
                 fireDown();
-                if (holdMs > 0) setTimeout(fireUp, holdMs);
+                if (holdMs > 0 && !document.hidden) setTimeout(fireUp, holdMs);
                 else fireUp();
             };
             let srcTarget = null;
@@ -3624,6 +3624,7 @@
                     SimCursor.active = false;
                 };
                 const emitVarHover = (x, y) => SimCursor.move(x, y, true);
+                const runVarGap = (fn, ms) => (document.hidden ? fn() : setTimeout(fn, ms));
                 SimCursor.setDragging(false);
                 dispatchCurvedMouseSteps(curStart, srcPt, vt.preMs,
                     emitVarHover,
@@ -3632,13 +3633,13 @@
                         const liveSrc = isDrop ? srcTarget : hitSqTarget(srcPt);
                         clickAt(liveSrc, srcPt, vt.dwellMs, () => {
                             if (!boardEl.isConnected || !isExecActive(execTok, { checkSim: true })) { clearFlight(); return; }
-                            setTimeout(() => {
+                            runVarGap(() => {
                                 if (!boardEl.isConnected || !isExecActive(execTok, { checkSim: true })) { clearFlight(); return; }
                                 dispatchCurvedMouseSteps(srcPt, toPt, vt.dragMs,
                                     emitVarHover,
                                     () => {
                                         if (!boardEl.isConnected || !isExecActive(execTok)) { clearFlight(); return; }
-                                        setTimeout(() => {
+                                        runVarGap(() => {
                                             if (!boardEl.isConnected || !isExecActive(execTok)) { clearFlight(); return; }
                                             clickAt(hitSqTarget(toPt), toPt, vt.relMs, () => {
                                                 if (!isDrop && uci.length > 4) watchCcPromoChoice(uci);
@@ -3662,15 +3663,17 @@
             const fastFlight = performance.now();
             state._playMoveInFlight = fastFlight;
             const clearFastFlight = () => { if (state._playMoveInFlight === fastFlight) state._playMoveInFlight = 0; };
+            const finishFastClick = () => {
+                if (isCgSite() || !boardEl.isConnected || !isExecActive(execTok)) { clearFastFlight(); return; }
+                clickAt(hitSqTarget(toPt), toPt, 0, () => {
+                    clearFastFlight();
+                    if (!isDrop && uci.length > 4) watchCcPromoChoice(uci);
+                    if (!forceInstant && preFen) state._ccMovePending = { uci, preFen, at: performance.now(), isVar: true };
+                });
+            };
             clickAt(srcTarget, srcPt, 0, () => {
-                setTimeout(() => {
-                    if (isCgSite() || !boardEl.isConnected || !isExecActive(execTok)) { clearFastFlight(); return; }
-                    clickAt(hitSqTarget(toPt), toPt, 0, () => {
-                        clearFastFlight();
-                        if (!isDrop && uci.length > 4) watchCcPromoChoice(uci);
-                        if (!forceInstant && preFen) state._ccMovePending = { uci, preFen, at: performance.now(), isVar: true };
-                    });
-                }, 32);
+                if (document.hidden) finishFastClick();
+                else setTimeout(finishFastClick, 32);
             });
             return true;
         }
@@ -3688,15 +3691,17 @@
             const execTok = nextExecToken();
             const myFlight = performance.now();
             state._playMoveInFlight = myFlight;
-            dispatchBoardHoverPress(boardEl, fromPt, fromSq, false);
-            dispatchBoardHoverRelease(boardEl, fromPt, null, true, fromSq, false);
-            setTimeout(() => {
+            const completeCcClick = () => {
                 if (state._playMoveInFlight === myFlight) state._playMoveInFlight = 0;
                 if (isCgSite() || !boardEl.isConnected || !isExecActive(execTok)) return;
                 dispatchBoardHoverPress(boardEl, toPt, toSq, false);
                 dispatchBoardHoverRelease(boardEl, toPt, uci, true, toSq, false);
                 if (uci.length > 4) watchCcPromoChoice(uci);
-            }, 20);
+            };
+            dispatchBoardHoverPress(boardEl, fromPt, fromSq, false);
+            dispatchBoardHoverRelease(boardEl, fromPt, null, true, fromSq, false);
+            if (document.hidden) completeCcClick();
+            else setTimeout(completeCcClick, 20);
             return true;
         }
 
@@ -3806,6 +3811,7 @@
                     }
                 }, Math.round(preMs + dragMs + 900));
 
+                const runCgStep = (fn, ms) => (document.hidden ? fn() : setTimeout(fn, ms));
                 SimCursor.setDragging(false);
                 dispatchCurvedMouseSteps(curStart, a, preMs,
                     (x, y) => fireTrusted(boardEl, mkMouse("mousemove", x, y, 0, true)),
@@ -3815,7 +3821,7 @@
                         SimCursor.setDragging(true);
                         fireTrusted(boardEl, mkMouse("mousedown", a.x, a.y, 1, true));
                         const aSlip = pressSlip(a);
-                        setTimeout(() => {
+                        runCgStep(() => {
                             if (!isExecActive(execTok, { checkSim: true })) {
                                 fireCgUp(a.x, a.y);
                                 SimCursor.setDragging(false);
@@ -3827,7 +3833,7 @@
                             dispatchCurvedMouseSteps(aSlip, b, dragMs,
                                 (x, y) => fireCgMove(x, y, 1),
                                 () => {
-                                    setTimeout(() => {
+                                    runCgStep(() => {
                                         if (!isExecActive(execTok, { checkTurn: false })) {
                                             fireCgUp(a.x, a.y);
                                             SimCursor.setDragging(false);
@@ -3919,17 +3925,21 @@
                 if (document.querySelector("#promotion-choice, .promotion-choice")) return;
                 if (state._pzSearchGen !== startGen || stripFenPocket(sanitizeFEN(getRawBoardFEN() || "")) !== stripFenPocket(sanitizeFEN(beforeSnap || ""))) return;
                 firePtrAndMouse(boardEl, "mousedown", "pointerdown", a.x, a.y, 1, true);
-                setTimeout(() => {
+                const finishDrag = () => {
+                    fireCgUp(b.x, b.y);
+                    fireTrusted(pageDoc, mkPtr("pointerup", b.x, b.y, 0, true));
+                };
+                const moveDrag = () => {
                     if (!isExecActive(execTok)) { fireCgUp(a.x, a.y); return; }
                     fireCgMove(mid.x, mid.y);
                     fireTrusted(pageDoc, mkPtr("pointermove", mid.x, mid.y, 1, true));
                     fireCgMove(b.x, b.y);
                     fireTrusted(pageDoc, mkPtr("pointermove", b.x, b.y, 1, true));
-                    setTimeout(() => {
-                        fireCgUp(b.x, b.y);
-                        fireTrusted(pageDoc, mkPtr("pointerup", b.x, b.y, 0, true));
-                    }, 12);
-                }, 12);
+                    if (document.hidden) finishDrag();
+                    else setTimeout(finishDrag, 12);
+                };
+                if (document.hidden) moveDrag();
+                else setTimeout(moveDrag, 12);
             };
 
             runInstantClickMove();
@@ -4116,7 +4126,7 @@
                     const myCgFlightId = performance.now();
                     state._playMoveInFlight = myCgFlightId;
                     const started = playCgDomClickMove(uci, true, () => {
-                        setTimeout(() => {
+                        const afterCgCurved = () => {
                             if (state._playMoveInFlight === myCgFlightId) state._playMoveInFlight = 0;
                             if (document.querySelector("#promotion-choice, .promotion-choice")) {
                                 watchCgPromoChoice(uci);
@@ -4132,14 +4142,18 @@
                             );
                             if (!state.isBrowsingHistory && nowRaw && preFen && stripFenPocket(sanitizeFEN(nowRaw)) === stripFenPocket(preFen) && isUserTurn(getActiveGame())) {
                                 if (!wsAlreadySent) sendViaWs();
-                                setTimeout(() => {
-                                    const r2 = getRawBoardFEN();
-                                    if (r2 && preFen && !isPremoveBlockingTurn() && stripFenPocket(sanitizeFEN(r2)) === stripFenPocket(preFen) && isUserTurn(getActiveGame())) {
-                                        state.lastSanitizedBoardFEN = "";
-                                    }
-                                }, scrCfgCg ? 80 : 260);
+                                if (!document.hidden) {
+                                    setTimeout(() => {
+                                        const r2 = getRawBoardFEN();
+                                        if (r2 && preFen && !isPremoveBlockingTurn() && stripFenPocket(sanitizeFEN(r2)) === stripFenPocket(preFen) && isUserTurn(getActiveGame())) {
+                                            state.lastSanitizedBoardFEN = "";
+                                        }
+                                    }, scrCfgCg ? 80 : 260);
+                                }
                             }
-                        }, scrCfgCg ? 15 : 180);
+                        };
+                        if (document.hidden) afterCgCurved();
+                        else setTimeout(afterCgCurved, scrCfgCg ? 15 : 180);
                     });
                     if (started) return;
                     state._playMoveInFlight = 0;
@@ -4228,7 +4242,7 @@
                                 if (dropPt) SimCursor.coastFrom(dropPt, dropPt.x - a.x, dropPt.y - a.y);
                                 if (!commitFallback) return;
                                 // Give Chess.com's drag handler a short beat to commit before falling back to game.move() (avoids double-submits).
-                                setTimeout(() => {
+                                const commitCcFallback = () => {
                                     if (!isExecActive(execTok)) return;
                                     const liveG = getActiveGame();
                                     const liveRaw = getRawBoardFEN();
@@ -4246,7 +4260,9 @@
                                             state._ccMovePending = { uci: promoUciCc, preFen, at: performance.now(), confirmed: okFb };
                                         }
                                     }
-                                }, isScr ? 25 : 70);
+                                };
+                                if (document.hidden) commitCcFallback();
+                                else setTimeout(commitCcFallback, isScr ? 25 : 70);
                             };
 
                             const lockFen = state.lastSentFEN;
@@ -4258,6 +4274,7 @@
                             ccWatchdog = setTimeout(() => {
                                 if (!ccMoveDone) finishCcMove(b);
                             }, Math.max(1200, Math.round(preMs + dwellMs + dragMs + relMs + 400)));
+                            const runCcStep = (fn, ms) => (document.hidden ? fn() : setTimeout(fn, ms));
                             SimCursor.setDragging(false);
                             dispatchCurvedMouseSteps(curStart, a, preMs,
                                 (x, y) => dispatchBoardHoverMove(state.board, { x, y }, 0),
@@ -4267,13 +4284,13 @@
                                     dispatchBoardHoverPress(state.board, a, from);
                                     ccPressed = true;
                                     const aSlip = { x: a.x + (0.4 + Math.random() * 1.4) * SimCursor._handSide, y: a.y + (0.6 + Math.random() * 1.6) };
-                                    setTimeout(() => {
+                                    runCcStep(() => {
                                         if (!isSimMouseOn() || document.hidden) { finishCcMove(b); return; }
                                         dispatchBoardHoverMove(state.board, aSlip, 1);
                                         dispatchCurvedMouseSteps(aSlip, b, dragMs,
                                             (x, y) => dispatchBoardHoverMove(state.board, { x, y }, 1),
                                             () => {
-                                                setTimeout(() => {
+                                                runCcStep(() => {
                                                     const bSlip = isScr ? b : { x: b.x + SimCursor._gauss() * 0.7, y: b.y + 0.4 + Math.random() * 0.8 };
                                                     finishCcMove(bSlip);
                                                 }, relMs);
@@ -5627,6 +5644,11 @@
                 else SoundMods.play("move");
             }
             syncGradingToViewedState(clean, timelineEntry);
+            if (trackMove && !isPuzzlePage() && !isFairyVariantContext(game) && mvInfo?.uci && (prevFen.split(" ")[1] || "w") === ((state.playingAs === 2) ? "b" : "w")) {
+                try {
+                    require("chess/checkmate-types.js").handleAchievedCheckmate(prevFen, mvInfo.uci, { game });
+                } catch (_) {}
+            }
             if (trackMove && !isPuzzlePage() && !isFairyVariantContext(game) && isLiveGameActive() && !isUserTurn(game) && isAutoMoveOn()) {
                 scheduleOppTurnPrecompute(clean);
             }

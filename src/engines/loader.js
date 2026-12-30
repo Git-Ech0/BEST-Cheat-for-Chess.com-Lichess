@@ -3,7 +3,7 @@ const { getEngineById } = require("./registry.js");
 const { state, settings } = require("../core/state.js");
 const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth, getActiveGame, isFogOfWarContext, isFairyVariantContext, isBughouseContext, isWasmSupported, isWasmSimdSupported, isWasmThreadsSupported } = require("../core/config.js");
 const { saveSetting, loadModelSettings } = require("../core/storage.js");
-const { setEngineStatus, revokeEngineBlobUrls, buildWasmPatchedEngine, buildFairyEngine, buildAsmJsEngine, finalizeEngine, getEffectiveLocalModelId, onEngineWorkerError } = require("./engine-core.js");
+const { setEngineStatus, revokeEngineBlobUrls, buildWasmPatchedEngine, buildFairyEngine, buildStockfishWebEngine, buildAsmJsEngine, finalizeEngine, getEffectiveLocalModelId, onEngineWorkerError } = require("./engine-core.js");
 const { openCache, readCache, writeCache, deleteCache, deletePartialChunks, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, cancelActiveLocalDownloads, registerLocalDlHandle, xhrText, xhrBinary, getBundledSfJs, updateProgressUI, inspectModelStorage } = require("./cache-download.js");
 const { buildMaia3RuntimeBundle, spawnMaia3Worker } = require("./maia3.js");
 const { spawnHivemindWorker } = require("./hivemind.js");
@@ -109,8 +109,12 @@ function loadLocalEngine(forceLoad = false) {
     if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
     let modelId = requestedModelId;
     let m = getEngineById(modelId);
-    if (state._wasmBlockedByCsp && m.format === "onnx") {
+    if (state._wasmBlockedByCsp && (m.format === "onnx" || m.format === "sfweb")) {
         failLoad("This site's Content Security Policy blocks WebAssembly in Workers.");
+        return;
+    }
+    if (m.format === "sfweb" && (!isWasmThreadsSupported() || !isWasmSimdSupported())) {
+        failLoad("Stockfish 20 Dev requires a cross-origin isolated page (Lichess) with WebAssembly Threads + SIMD.");
         return;
     }
     if (state._wasmBlockedByCsp && m.isFairy && !m.asmFallbackUrl && m.format !== "obscuro") {
@@ -206,6 +210,57 @@ function loadLocalEngine(forceLoad = false) {
                         });
                     }).catch((e) => {
                         if (!isStale()) failLoad(`${onnxLbl} cache failed: ` + (e?.message || e));
+                    });
+                    return;
+                }
+                if (m.format === "sfweb") {
+                    if (!db) { finishCacheOnly(); return; }
+                    const jsKey = m.cacheKey + "_js";
+                    const wasmKey = m.cacheKey + "_wasm";
+                    const nnueKey = m.nnueCacheKey || (m.cacheKey + "_nnue");
+                    const cacheNnue = () => {
+                        readCache(db, nnueKey, (__, cn) => {
+                            if (isStale()) return;
+                            const cnBytes = cn ? (cn instanceof Uint8Array ? cn : new Uint8Array(cn)) : null;
+                            if (cnBytes && isValidBinaryPayload(cnBytes, m.nnueUrl || ".nnue")) { finishCacheOnly(); return; }
+                            if (cn) deleteCache(db, nnueKey);
+                            updateProgressUI(22, "Caching Stockfish 20 Dev NNUE", "Connecting...");
+                            registerLocalDlHandle(xhrBinary(
+                                m.nnueUrl,
+                                (bytes) => {
+                                    writeCache(db, nnueKey, bytes, (res) => {
+                                        if (!res?.ok) { failLoad(res?.quota ? "Storage quota full — could not save SF20 Dev NNUE." : "SF20 Dev NNUE save failed."); return; }
+                                        finishCacheOnly();
+                                    });
+                                },
+                                (e) => failLoad(e?.message || "NNUE download failed"),
+                                (pct, txt) => { if (!isStale()) updateProgressUI(22 + Math.round(pct * 0.76), "Caching Stockfish 20 Dev NNUE", txt); },
+                                m.fileAliasesNnue || ["nn-bddd9d57eb87.nnue"],
+                                { db, cacheKey: m.cacheKey + "_nnue_dl", approxBytes: m.nnueApproxBytes || m.approxBytes || 0 }
+                            ));
+                        });
+                    };
+                    const cacheSfWasm = () => {
+                        readCache(db, wasmKey, (__, cw) => {
+                            if (isStale()) return;
+                            const cwBytes = cw ? (cw instanceof Uint8Array ? cw : new Uint8Array(cw)) : null;
+                            if (cwBytes && isValidBinaryPayload(cwBytes, m.wasmUrl || ".wasm")) { cacheNnue(); return; }
+                            if (cw) deleteCache(db, wasmKey);
+                            updateProgressUI(10, "Caching sf_dev WASM", "Connecting...");
+                            registerLocalDlHandle(xhrBinary(
+                                m.wasmUrl,
+                                (bytes) => { writeCache(db, wasmKey, bytes, () => { if (!isStale()) cacheNnue(); }); },
+                                (e) => failLoad(e?.message || "WASM download failed"),
+                                (pct, txt) => { if (!isStale()) updateProgressUI(10 + Math.round(pct * 0.12), "Caching sf_dev WASM", txt); },
+                                m.fileAliasesWasm || ["sf_dev.wasm"]
+                            ));
+                        });
+                    };
+                    readCache(db, jsKey, (__, cj) => {
+                        if (isStale()) return;
+                        if (cj) { cacheSfWasm(); return; }
+                        updateProgressUI(5, "Caching sf_dev JS", "Connecting...");
+                        registerLocalDlHandle(xhrText(m.jsUrl, (js) => { writeCache(db, jsKey, js); cacheSfWasm(); }, (e) => failLoad(e?.message || "JS download failed"), null, m.fileAliasesJs || ["sf_dev.js"]));
                     });
                     return;
                 }
@@ -408,6 +463,115 @@ function loadLocalEngine(forceLoad = false) {
                 if (isStale()) return;
                 failLoad((targetModel.isHivemind ? "Hivemind" : "Maia-3") + " load failed: " + (e?.message || e));
             });
+            return;
+        }
+        if (m.format === "sfweb") {
+            const jsKey = m.cacheKey + "_js";
+            const wasmKey = m.cacheKey + "_wasm";
+            const nnueKey = m.nnueCacheKey || (m.cacheKey + "_nnue");
+            const skipIdbForServer = Boolean(settings.localServerUrl && settings.localServerDirect);
+            const launchSfWeb = (jsCode, wasmBytes, nnueBytes) => {
+                if (isStale()) return;
+                if (resolveContextModelId() !== modelId) {
+                    state.engineLoadingInProgress = false;
+                    setEngineStatus("not_installed", "");
+                    return;
+                }
+                try {
+                    updateProgressUI(95, "Initializing Stockfish 20 Dev", "Spawning module Worker...");
+                    state.localEngine = buildStockfishWebEngine(jsCode, wasmBytes, nnueBytes);
+                    state.localEngine.onerror = onEngineWorkerError;
+                    state.localEngine.onmessage = handleLocalMessage;
+                    loadModelSettings(modelId);
+                    finalizeEngine(modelId);
+                } catch (e) {
+                    failLoad(e.message || "Stockfish 20 Dev build failed");
+                }
+            };
+            const fetchNnue = (jsCode, wasmBytes) => {
+                const dlNnue = () => {
+                    updateProgressUI(22, "Downloading Stockfish 20 Dev NNUE", "Connecting...");
+                    registerLocalDlHandle(xhrBinary(
+                        m.nnueUrl,
+                        (bytes) => {
+                            if (!skipIdbForServer && db) {
+                                writeCache(db, nnueKey, bytes, (res) => {
+                                    if (!res?.ok) {
+                                        state._cacheSaveWarning = res?.quota
+                                            ? "Storage quota full — running SF20 Dev in RAM only (not saved across refresh)."
+                                            : `NNUE cache save failed (${res?.errorName || res?.error || "IDB error"}) — running in RAM only.`;
+                                    } else {
+                                        state._cacheSaveWarning = "";
+                                    }
+                                    if (!isStale()) launchSfWeb(jsCode, wasmBytes, bytes);
+                                });
+                                return;
+                            }
+                            if (!isStale()) launchSfWeb(jsCode, wasmBytes, bytes);
+                        },
+                        (e) => failLoad("SF20 Dev NNUE failed: " + (e?.message || e)),
+                        (pct, txt) => { if (!isStale()) updateProgressUI(22 + Math.round(pct * 0.72), "Downloading Stockfish 20 Dev NNUE", txt); },
+                        m.fileAliasesNnue || ["nn-bddd9d57eb87.nnue"],
+                        { db, cacheKey: m.cacheKey + "_nnue_dl", skipIdbWrite: skipIdbForServer, approxBytes: m.nnueApproxBytes || m.approxBytes || 0 }
+                    ));
+                };
+                if (db) {
+                    readCache(db, nnueKey, (_, cn) => {
+                        if (isStale()) return;
+                        const cnBytes = cn ? (cn instanceof Uint8Array ? cn : new Uint8Array(cn)) : null;
+                        if (cnBytes && isValidBinaryPayload(cnBytes, m.nnueUrl || ".nnue")) {
+                            recordCacheMeta(db, nnueKey, cnBytes);
+                            updateProgressUI(90, "Found NNUE in Local Storage", "Loading cached network...");
+                            launchSfWeb(jsCode, wasmBytes, cnBytes);
+                        } else {
+                            if (cn) deleteCache(db, nnueKey);
+                            dlNnue();
+                        }
+                    });
+                } else dlNnue();
+            };
+            const fetchWasm = (jsCode) => {
+                const dlWasm = () => {
+                    updateProgressUI(10, "Downloading sf_dev WASM", "Connecting...");
+                    registerLocalDlHandle(xhrBinary(
+                        m.wasmUrl,
+                        (bytes) => {
+                            if (!skipIdbForServer && db) {
+                                writeCache(db, wasmKey, bytes, () => { if (!isStale()) fetchNnue(jsCode, bytes); });
+                                return;
+                            }
+                            if (!isStale()) fetchNnue(jsCode, bytes);
+                        },
+                        (e) => failLoad("sf_dev WASM failed: " + (e?.message || e)),
+                        (pct, txt) => { if (!isStale()) updateProgressUI(10 + Math.round(pct * 0.12), "Downloading sf_dev WASM", txt); },
+                        m.fileAliasesWasm || ["sf_dev.wasm"]
+                    ));
+                };
+                if (db) {
+                    readCache(db, wasmKey, (_, cw) => {
+                        if (isStale()) return;
+                        const cwBytes = cw ? (cw instanceof Uint8Array ? cw : new Uint8Array(cw)) : null;
+                        if (cwBytes && isValidBinaryPayload(cwBytes, m.wasmUrl || ".wasm")) {
+                            recordCacheMeta(db, wasmKey, cwBytes);
+                            fetchNnue(jsCode, cwBytes);
+                        } else {
+                            if (cw) deleteCache(db, wasmKey);
+                            dlWasm();
+                        }
+                    });
+                } else dlWasm();
+            };
+            const dlJs = () => {
+                updateProgressUI(5, "Downloading sf_dev JS", "Connecting...");
+                registerLocalDlHandle(xhrText(m.jsUrl, (js) => { if (db) writeCache(db, jsKey, js); if (!isStale()) fetchWasm(js); }, (e) => failLoad("sf_dev JS failed: " + (e?.message || e)), null, m.fileAliasesJs || ["sf_dev.js"]));
+            };
+            if (db) {
+                readCache(db, jsKey, (_, cj) => {
+                    if (isStale()) return;
+                    if (cj) { recordCacheMeta(db, jsKey, cj); fetchWasm(cj); }
+                    else dlJs();
+                });
+            } else dlJs();
             return;
         }
         const useFairyAsmFallback = Boolean(m.isFairy && m.asmFallbackUrl && (state._wasmBlockedByCsp || !isWasmSupported()));
@@ -671,18 +835,22 @@ function reinstallEngine() {
     openCache((dbErr, db) => {
         if (!db) { loadLocalEngine(force); return; }
         deletePartialChunks(db, m.cacheKey + "_wasm_dl", () =>
-            deletePartialChunks(db, m.cacheKey + "_onnx_dl", () =>
-                deletePartialChunks(db, "ort_wasm_1220", () =>
-                    deleteCache(db, "ort_mjs_1220", () =>
-                        deleteCache(db, m.cacheKey + "_js", () =>
-                            deleteCache(db, m.cacheKey + "_worker_js", () =>
-                                deleteCache(db, m.cacheKey + "_wasm", () =>
-                                    deleteCache(db, m.cacheKey + "_onnx", () => {
-                                        const finishReinstall = () => deleteCache(db, m.cacheKey, () => loadLocalEngine(force));
-                                        if (m.format === "onnx") deleteCache(db, "ort_wasm_1220_bin", () => deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishReinstall));
-                                        else if (m.format === "obscuro") deleteCache(db, OBSCURO_RUNTIME_KEY, finishReinstall);
-                                        else finishReinstall();
-                                    })
+            deletePartialChunks(db, m.cacheKey + "_nnue_dl", () =>
+                deletePartialChunks(db, m.cacheKey + "_onnx_dl", () =>
+                    deletePartialChunks(db, "ort_wasm_1220", () =>
+                        deleteCache(db, "ort_mjs_1220", () =>
+                            deleteCache(db, m.cacheKey + "_js", () =>
+                                deleteCache(db, m.cacheKey + "_worker_js", () =>
+                                    deleteCache(db, m.cacheKey + "_wasm", () =>
+                                        deleteCache(db, m.nnueCacheKey || (m.cacheKey + "_nnue"), () =>
+                                            deleteCache(db, m.cacheKey + "_onnx", () => {
+                                                const finishReinstall = () => deleteCache(db, m.cacheKey, () => loadLocalEngine(force));
+                                                if (m.format === "onnx") deleteCache(db, "ort_wasm_1220_bin", () => deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishReinstall));
+                                                else if (m.format === "obscuro") deleteCache(db, OBSCURO_RUNTIME_KEY, finishReinstall);
+                                                else finishReinstall();
+                                            })
+                                        )
+                                    )
                                 )
                             )
                         )
@@ -711,24 +879,28 @@ function uninstallEngine() {
             deleteCache(db, m.cacheKey + "_js", () =>
                 deleteCache(db, m.cacheKey + "_worker_js", () =>
                     deleteCache(db, m.cacheKey + "_wasm", () =>
-                        deleteCache(db, m.cacheKey + "_onnx", () =>
-                            deleteCache(db, m.cacheKey, () => {
-                            if (m.format === "onnx") {
-                                    deleteCache(db, "ort_wasm_1220_bin", () => deleteCache(db, "ort_mjs_1220", () => deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishUninstall)));
-                                } else if (m.format === "obscuro") {
-                                    deleteCache(db, OBSCURO_RUNTIME_KEY, finishUninstall);
-                                } else finishUninstall();
-                            })
+                        deleteCache(db, m.nnueCacheKey || (m.cacheKey + "_nnue"), () =>
+                            deleteCache(db, m.cacheKey + "_onnx", () =>
+                                deleteCache(db, m.cacheKey, () => {
+                                    if (m.format === "onnx") {
+                                        deleteCache(db, "ort_wasm_1220_bin", () => deleteCache(db, "ort_mjs_1220", () => deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishUninstall)));
+                                    } else if (m.format === "obscuro") {
+                                        deleteCache(db, OBSCURO_RUNTIME_KEY, finishUninstall);
+                                    } else finishUninstall();
+                                })
+                            )
                         )
                     )
                 )
             );
         };
         deletePartialChunks(db, m.cacheKey + "_wasm_dl", () =>
-            deletePartialChunks(db, m.cacheKey + "_onnx_dl", () => {
-                if (m.format === "onnx") deletePartialChunks(db, "ort_wasm_1220", clearModelKeys);
-                else clearModelKeys();
-            })
+            deletePartialChunks(db, m.cacheKey + "_nnue_dl", () =>
+                deletePartialChunks(db, m.cacheKey + "_onnx_dl", () => {
+                    if (m.format === "onnx") deletePartialChunks(db, "ort_wasm_1220", clearModelKeys);
+                    else clearModelKeys();
+                })
+            )
         );
     });
     state.lastMoveResult = "Local engine uninstalled and storage cleared.";

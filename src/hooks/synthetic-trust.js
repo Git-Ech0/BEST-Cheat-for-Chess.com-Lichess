@@ -43,14 +43,16 @@ function installSyntheticTrustHook() {
                         scheduleBgRaf(id, cb);
                         return id;
                     }
-                    if (xray) return origRAF(cb);
                     let id = 0;
                     let done = false;
-                    id = origRAF((ts) => {
+                    const onFrame = (ts) => {
                         done = true;
                         fgRafs.delete(id);
                         cb(ts);
-                    });
+                    };
+                    const wrappedOnFrame = xray ? exportPageFn(onFrame, _pageWin) : onFrame;
+                    if (xray && !wrappedOnFrame) return origRAF(cb);
+                    id = origRAF(wrappedOnFrame);
                     if (!done) fgRafs.set(id, cb);
                     return id;
                 } catch (_) {
@@ -76,7 +78,7 @@ function installSyntheticTrustHook() {
                     fgRafs.clear();
                     for (const [fid, cb] of entries) {
                         if (origCAF) try { origCAF(fid); } catch (_) {}
-                        scheduleBgRaf(++seqId, cb);
+                        scheduleBgRaf(fid, cb);
                     }
                 }
             });

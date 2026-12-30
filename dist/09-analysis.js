@@ -4323,7 +4323,10 @@
                 ? Math.min(rawWantPV, Math.max(mbWant, isScramble ? 1 : (bgNeedMultiCloud ? Math.min(4, effMbWant) : 2)))
                 : rawWantPV;
 
-            const finalMultiPV = Math.min(wantMultiPV, Math.max(1, legalLen));
+            const cmTargetCloudMPV = (!isPz && !isFastSpam)
+                ? Math.min(7, require("chess/checkmate-types.js").getMultiPvTargetForCheckmate(wantMultiPV, game))
+                : wantMultiPV;
+            const finalMultiPV = Math.min(cmTargetCloudMPV, Math.max(1, legalLen));
             const boardGeom = analyzeBoardGeometry(b64Now, sideToMove);
 
             state.searchTrace = {
@@ -4470,6 +4473,16 @@
                     else if (decision.pvObj.pv) chosenPV = decision.pvObj.pv.split(" ");
                     chosenDepth = decision.pvObj.depth || chosenDepth;
                 }
+                const cmPickCloudH = require("chess/checkmate-types.js").pickCheckmateTargetMove(chosenMove, mpv, sentFEN, { game: getActiveGame() });
+                if (cmPickCloudH && cmPickCloudH.move) {
+                    chosenMove = cmPickCloudH.move;
+                    chosenMate = cmPickCloudH.type === "mate" ? cmPickCloudH.whiteVal : null;
+                    chosenEval = cmPickCloudH.type === "mate" ? null : (cmPickCloudH.whiteVal / 100).toFixed(2);
+                    chosenWin = cmPickCloudH.winChance ?? chosenWin;
+                    if (cmPickCloudH.continuationArr?.length) chosenPV = cmPickCloudH.continuationArr;
+                    else if (cmPickCloudH.pv) chosenPV = cmPickCloudH.pv.split(" ");
+                    if (state._lastCmTargetTag) state.lastTelemetryTag = state._lastCmTargetTag;
+                }
                 if (useHumanTiming) applyHumanTiming(decision.targetTotalMs);
             } else if (!isPuzzlePage() && !useHuman && chosenMove) {
                 const srCur = getSkillReductionProfile();
@@ -4489,6 +4502,11 @@
                     picked = pickFocusMove(chosenMove, mpv, sentFEN);
                 } else {
                     picked = avoidUnnecessaryRepetition(chosenMove, mpv, sentFEN);
+                }
+                const cmPickCloud = require("chess/checkmate-types.js").pickCheckmateTargetMove(chosenMove, mpv, sentFEN, { game: getActiveGame() });
+                if (cmPickCloud && cmPickCloud.move) {
+                    picked = cmPickCloud;
+                    if (state._lastCmTargetTag) state.lastTelemetryTag = state._lastCmTargetTag;
                 }
                 if (picked && picked.move) {
                     chosenMove = picked.move;
@@ -6101,7 +6119,10 @@
                         useVarHuman ? (varPresetPvMap[settings.varHumanPreset || "master"] || 3) : 1
                     ))
                 : wantMultiPV;
-            const finalMultiPV = Math.min(varWantPV, Math.max(1, legalLen));
+            const cmTargetMPV = (!isPz && !isVarMode && !isFastSpam)
+                ? require("chess/checkmate-types.js").getMultiPvTargetForCheckmate(varWantPV, game)
+                : varWantPV;
+            const finalMultiPV = Math.min(cmTargetMPV, Math.max(1, legalLen));
             const scrCapMs = isFullSendMode
                 ? 22
                 : (scr.maxMs <= 0 ? 18 : Math.max(20, Math.min(55, Math.round(scr.minMs * 0.16 + 20))));
@@ -7630,6 +7651,14 @@
                             chosenEval = decision.pvObj.type === "mate" ? null : (decision.pvObj.whiteVal / 100).toFixed(2);
                             if (decision.pvObj.pv) chosenPV = decision.pvObj.pv.split(" ");
                         }
+                        const cmPickHuman = require("chess/checkmate-types.js").pickCheckmateTargetMove(chosenMove, state.localMultiPV, state.lastSentFEN, { game: getActiveGame() });
+                        if (cmPickHuman && cmPickHuman.move) {
+                            chosenMove = cmPickHuman.move;
+                            chosenMate = cmPickHuman.type === "mate" ? cmPickHuman.whiteVal : null;
+                            chosenEval = cmPickHuman.type === "mate" ? null : (cmPickHuman.whiteVal / 100).toFixed(2);
+                            if (cmPickHuman.pv) chosenPV = cmPickHuman.pv.split(" ");
+                            if (state._lastCmTargetTag) state.lastTelemetryTag = state._lastCmTargetTag;
+                        }
                         if (useHumanTiming) applyHumanTiming(decision.targetTotalMs, chosenMove);
                     } else if (!isPuzzlePage()) {
                         const srCur = getSkillReductionProfile();
@@ -7654,6 +7683,11 @@
                             picked = pickFocusMove(bestMove, state.localMultiPV, state.lastSentFEN);
                         } else {
                             picked = avoidUnnecessaryRepetition(bestMove, state.localMultiPV, state.lastSentFEN);
+                        }
+                        const cmPickLocal = require("chess/checkmate-types.js").pickCheckmateTargetMove(chosenMove, state.localMultiPV, state.lastSentFEN, { game: getActiveGame() });
+                        if (cmPickLocal && cmPickLocal.move) {
+                            picked = cmPickLocal;
+                            if (state._lastCmTargetTag) state.lastTelemetryTag = state._lastCmTargetTag;
                         }
                         if (picked && picked.move) {
                             chosenMove = picked.move;

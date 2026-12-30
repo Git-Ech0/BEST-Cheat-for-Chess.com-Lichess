@@ -50,7 +50,7 @@
     background: transparent;
 }
 
-#enginePanel, #modal, #localModal, #gradeVariantsModal, #blunderGuardModal, #musicModal, #historyModal, #replayModal, #studioModal, #hideItemsModal, #hideUiConfirmModal, #configSectionsModal, #openingsModal, #configPreviewModal, #discordToast {
+#enginePanel, #modal, #localModal, #gradeVariantsModal, #blunderGuardModal, #checkmateTypeModal, #musicModal, #historyModal, #replayModal, #studioModal, #hideItemsModal, #hideUiConfirmModal, #configSectionsModal, #openingsModal, #configPreviewModal, #discordToast {
 
 
     --bot-bg: {{THEME_BG}};
@@ -2027,6 +2027,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
     transform: scale(0.96) !important;
 }
 #gradeVariantsModal, #blunderGuardModal { width: min(560px, 95vw); }
+#checkmateTypeModal { width: min(620px, 95vw); max-height: 90vh; max-height: 90dvh; }
+#checkmateTypeList { -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding-right: 2px; }
 .gv-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 7px; }
 @media (max-width: 520px) { .gv-grid { grid-template-columns: minmax(0, 1fr); } }
 .gv-card {
@@ -2853,7 +2855,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
         height: 100vh;
         height: 100dvh;
     }
-    .modal-window, #modal.modal-two-col, #localModal, #advUiModal, #studioModal, #openingsModal, #hideItemsModal, #hideUiConfirmModal, #configSectionsModal, #gradeVariantsModal, #blunderGuardModal, #historyModal, #musicModal, #configPreviewModal {
+    .modal-window, #modal.modal-two-col, #localModal, #advUiModal, #studioModal, #openingsModal, #hideItemsModal, #hideUiConfirmModal, #configSectionsModal, #gradeVariantsModal, #blunderGuardModal, #checkmateTypeModal, #historyModal, #musicModal, #configPreviewModal {
         width: min(460px, calc(100vw - 16px)) !important;
         max-height: 90dvh !important;
     }
@@ -2978,7 +2980,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 ? LOCAL_ENGINES.filter(e => e.fogOnly)
                 : (isFairyInit
                     ? LOCAL_ENGINES.filter(e => e.isFairy && !e.fogOnly && (!e.bughouseOnly || isBugInit) && (!e.requiresIsolation || allowThreadsInit))
-                    : LOCAL_ENGINES.filter(e => !e.isFairy));
+                    : LOCAL_ENGINES.filter(e => !e.isFairy && (!e.requiresIsolation || allowThreadsInit)));
             const initPrefModel = isFogInit ? "obscuro_fow" : (isFairyInit ? (settings.varModelId || (allowThreadsInit ? "fairy_mt" : "fairy_st")) : (settings.localModelId || "sf19_lite"));
             const initSelModel = initModels.some(e => e.id === initPrefModel)
                 ? initPrefModel
@@ -3141,10 +3143,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     <div id="rowAutoSkillOpts" style="display:${(settings.autoSkill && !folded("autoSkill")) ? "flex" : "none"}; flex-direction:column; gap:5px; padding:6px 8px; border-radius:7px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
                         <div id="lblAutoSkillMode" style="font-size:10px; color:#58a6ff; font-weight:600; line-height:1.25;"></div>
                         <div class="row" style="gap:5px;">
-                            <span style="font-size:11px; color:var(--bot-t-sec); white-space:nowrap;">Goal Elo</span>
+                            <span style="font-size:11px; color:var(--bot-t-sec); white-space:nowrap;" data-i18n="cmGoalElo">Goal Elo</span>
                             <div style="display:flex; align-items:center; gap:4px;">
                                 <input type="number" id="inpAutoSkillGoal" min="600" max="3000" step="25" value="${settings.autoSkillGoalElo ?? 1500}" style="width:56px; height:22px; padding:1px 3px; font-size:11px;">
-                                <button type="button" id="btnAutoSkillPreset" class="btn-action-secondary" style="height:22px; padding:0 8px; font-size:10px; white-space:nowrap;">Auto-Set</button>
+                                <button type="button" id="btnAutoSkillPreset" class="btn-action-secondary" style="height:22px; padding:0 8px; font-size:10px; white-space:nowrap;" data-i18n="cmAutoSet">Auto-Set</button>
                             </div>
                         </div>
                         <div class="row" id="rowAutoSkillTc" style="gap:5px;">
@@ -3160,7 +3162,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         <div id="lblAutoSkillGoalNote" style="display:none; font-size:9.5px; color:var(--bot-t-sec); font-family:monospace; text-align:right; line-height:1.25;"></div>
                         <div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:4px;">
                             <label style="display:flex; flex-direction:column; gap:1px; font-size:9.5px; color:var(--bot-t-sec); min-width:0;">
-                                <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Min (Winning)</span>
+                                <span data-i18n="cmMinWinning" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Min (Winning)</span>
                                 <input type="number" id="inpAutoSkillMin" min="600" max="3190" step="10" value="${settings.autoSkillMin}" style="width:100%; height:22px; padding:1px 3px; font-size:11px; box-sizing:border-box;">
                             </label>
                             <label style="display:flex; flex-direction:column; gap:1px; font-size:9.5px; color:var(--bot-t-sec); min-width:0;">
@@ -3168,7 +3170,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                 <input type="number" id="inpAutoSkillAvg" min="600" max="3190" step="10" value="${settings.autoSkillAvg}" style="width:100%; height:22px; padding:1px 3px; font-size:11px; box-sizing:border-box;">
                             </label>
                             <label style="display:flex; flex-direction:column; gap:1px; font-size:9.5px; color:var(--bot-t-sec); min-width:0;">
-                                <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Max (Losing)</span>
+                                <span data-i18n="cmMaxLosing" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Max (Losing)</span>
                                 <input type="number" id="inpAutoSkillMax" min="600" max="3190" step="10" value="${settings.autoSkillMax}" style="width:100%; height:22px; padding:1px 3px; font-size:11px; box-sizing:border-box;">
                             </label>
                         </div>
@@ -3231,6 +3233,20 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         <input type="checkbox" id="chkPlayInsufDraw" ${settings.playInsufficientDraw ? "checked" : ""}>
                         <span class="switch-pill"></span>
                     </label>
+                    <div class="switch-row switch-row-foldable" id="rowCheckmateType" data-i18n-title="checkmateType">
+                        ${foldBtn("checkmateType", settings.checkmateTypeEnabled)}
+                        <label class="switch-row-lbl" for="chkCheckmateType">
+                            <span data-i18n="checkmateType">Checkmate Type</span>
+                            <input type="checkbox" id="chkCheckmateType" ${settings.checkmateTypeEnabled ? "checked" : ""}>
+                            <span class="switch-pill"></span>
+                        </label>
+                    </div>
+                    <div id="rowCheckmateTypeOpts" class="sub-card-nested" style="display:${(settings.checkmateTypeEnabled && !folded("checkmateType")) ? "flex" : "none"};" data-i18n-title="checkmateTypeConfig">
+                        <div class="row">
+                            <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="checkmateType">Checkmate Type</label>
+                            <button type="button" id="btnCheckmateTypes" class="btn-action-secondary" style="width:136px; height:24px; font-size:11px; padding:0 8px;">Off</button>
+                        </div>
+                    </div>
                     </div>
 
                     <div class="switch-row switch-row-foldable game-only-ctrl standard-only-ctrl" id="rowGrade" data-i18n-title="grade">
@@ -3416,7 +3432,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 </div>
                 <!-- Variant Panel Controls (shown exclusively on Fairy/Variant pages — completely isolated from standard settings) -->
                 <div class="sect variant-only-ctrl" id="sectVariantControls" data-card="varControls" data-collapsed="${folded("varControls") ? "true" : "false"}">
-                    <div class="sect-title sect-title-row is-collapsible" data-cardfold-hdr="varControls"><span style="display:inline-flex; align-items:center; gap:5px; min-width:0;">${cardFoldBtn("varControls")}<span>Variant Controls</span></span><span id="varActiveBadge" class="var-active-badge" data-state="${escapeHtml(initVarDisp.state)}">${escapeHtml(initVarDisp.text)}</span></div>
+                    <div class="sect-title sect-title-row is-collapsible" data-cardfold-hdr="varControls"><span style="display:inline-flex; align-items:center; gap:5px; min-width:0;">${cardFoldBtn("varControls")}<span data-i18n="cmVarControls">Variant Controls</span></span><span id="varActiveBadge" class="var-active-badge" data-state="${escapeHtml(initVarDisp.state)}">${escapeHtml(initVarDisp.text)}</span></div>
                     <div class="toggle-list">
                         <label class="switch-row">
                             <span>Auto-Run</span>
@@ -3517,8 +3533,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                 <span class="switch-pill"></span>
                             </label>
                         </div>
-                        <div class="row desktop-only-ctrl" id="rowAutoMoveKeybind" title="Keyboard shortcut to toggle Auto-Move on or off.">
-                            <label>Auto-Move Key</label>
+                        <div class="row desktop-only-ctrl" id="rowAutoMoveKeybind" data-i18n-title="autoMoveKeybind" title="Keyboard shortcut to toggle Auto-Move on or off.">
+                            <label data-i18n="cmAutoMoveKey">Auto-Move Key</label>
                             <button type="button" id="btnAutoMoveKeybind" style="width:90px; height:24px; background:rgba(255,255,255,0.08); color:var(--bot-t); border:1px solid rgba(255,255,255,0.12); font-size:11px;">${escapeHtml(settings.autoMoveKeybind || "None")}</button>
                         </div>
                         <div class="row desktop-only-ctrl" id="rowMoveKeybind" style="display:${settings.autoMove ? 'none' : 'flex'};" data-i18n-title="moveKey">
@@ -3645,21 +3661,21 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                 </div>
                             </div>
                         </div>
-                        <div class="switch-row switch-row-foldable" id="rowFlagOppMode" title="Automatically switches to ultra-fast low-delay moves when your opponent's clock drops below the threshold while you have more time.">
+                        <div class="switch-row switch-row-foldable" id="rowFlagOppMode" data-i18n-title="flagOppMode" title="Automatically switches to ultra-fast low-delay moves when your opponent's clock drops below the threshold while you have more time.">
                             ${foldBtn("flagOpp", settings.flagOppMode)}
                             <label class="switch-row-lbl" for="chkFlagOppMode">
-                                <span>Flag Opponent</span>
+                                <span data-i18n="cmFlagOpp">Flag Opponent</span>
                                 <input type="checkbox" id="chkFlagOppMode" ${settings.flagOppMode ? "checked" : ""}>
                                 <span class="switch-pill"></span>
                             </label>
                         </div>
                         <div id="rowFlagOppOpts" class="sub-panel-card" style="display:${(settings.flagOppMode && !folded("flagOpp")) ? "flex" : "none"};">
-                            <div class="row" title="Activates Flag Opponent speed when opponent's remaining clock drops to or below this many seconds (1–10s).">
-                                <label style="color:var(--bot-t-sec); font-size:11px;"><span>Flag Below (s)</span> <span style="font-size:10px;">(1–10)</span></label>
+                            <div class="row" data-i18n-title="flagOppSec" title="Activates Flag Opponent speed when opponent's remaining clock drops to or below this many seconds (1–10s).">
+                                <label style="color:var(--bot-t-sec); font-size:11px;"><span data-i18n="cmFlagBelow">Flag Below (s)</span> <span style="font-size:10px;">(1–10)</span></label>
                                 <input type="number" id="inpFlagOppSec" style="width:48px;" min="1" max="10" step="1" value="${settings.flagOppThresholdSec ?? 3}">
                             </div>
-                            <div class="row" title="Delay range in seconds (0.0–3.0s) used when flagging a low-clock opponent.">
-                                <label style="color:var(--bot-t-sec); font-size:11px;">Spam Speed (s)</label>
+                            <div class="row" data-i18n-title="flagOppSpeed" title="Delay range in seconds (0.0–3.0s) used when flagging a low-clock opponent.">
+                                <label style="color:var(--bot-t-sec); font-size:11px;" data-i18n="cmSpamSpeed">Spam Speed (s)</label>
                                 <div style="display:flex; align-items:center; gap:5px;">
                                     <input type="number" id="inpFlagOppMin" style="width:48px;" min="0" max="3" step="0.1" value="${settings.flagOppMinDelay ?? 0.0}">
                                     <span style="color:var(--bot-t-sec); font-size:10.5px;">–</span>
@@ -3888,6 +3904,42 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         <button type="button" id="btnBgClear" class="btn-action-secondary" style="flex:0.8; height:28px; font-size:11px;" data-i18n="bgPresetClear">Clear All</button>
                     </div>
                     <div id="blunderGuardList" class="gv-grid"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Checkmate Type Targets Modal -->
+        <div id="checkmateTypeModalOv" class="modal-overlay">
+            <div id="checkmateTypeModal" class="modal-window">
+                <div class="modal-header">
+                    <h3 data-i18n="checkmateTypeTitle">Checkmate Type Targets</h3>
+                    <button id="checkmateTypeModalClose" class="modal-close-btn">×</button>
+                </div>
+                <div class="modal-body" style="gap:8px;">
+                    <div style="font-size:11.5px; color:var(--bot-t-sec); line-height:1.35;" data-i18n="cmSubDesc">Pick which checkmates to steer toward when decisively winning. Auto-disable turns off only the single most specific matched type when achieved.</div>
+                    <label class="switch-row" style="padding:4px 10px; border-radius:8px; background:var(--bot-card-bg); border:1px solid var(--bot-card-b);">
+                        <span style="font-size:11px; font-weight:600;" data-i18n="cmAutoDisable">Auto-disable on checkmate (highest specificity only)</span>
+                        <input type="checkbox" id="chkCmAutoDisable" ${settings.checkmateAutoDisable !== false ? "checked" : ""}>
+                        <span class="switch-pill"></span>
+                    </label>
+                    <input type="text" id="inpCmSearch" data-i18n-ph="cmSearchPh" placeholder="Search checkmates (e.g. reset, smothered, bishop)..." style="width:100%; height:30px; font-size:11.5px; box-sizing:border-box;">
+                    <div id="cmCats" style="display:flex; gap:4px; flex-wrap:wrap;">
+                        <button type="button" class="help-chip active" data-cmcat="all" data-i18n="cmCatAll">All</button>
+                        <button type="button" class="help-chip" data-cmcat="piece" data-i18n="cmCatPiece">Pieces</button>
+                        <button type="button" class="help-chip" data-cmcat="delivery" data-i18n="cmCatDelivery">Delivery</button>
+                        <button type="button" class="help-chip" data-cmcat="pattern" data-i18n="cmCatPattern">Patterns</button>
+                        <button type="button" class="help-chip" data-cmcat="opening" data-i18n="cmCatOpening">Openings</button>
+                        <button type="button" class="help-chip" data-cmcat="endgame" data-i18n="cmCatEndgame">Endgames</button>
+                        <button type="button" class="help-chip" data-cmcat="special" data-i18n="cmCatSpecial">Special</button>
+                    </div>
+                    <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                        <button type="button" id="btnCmClassic" class="btn-action-secondary" style="flex:1; height:26px; font-size:10.5px;" data-i18n="cmPresetClassic">Classic</button>
+                        <button type="button" id="btnCmEndgame" class="btn-action-secondary" style="flex:1; height:26px; font-size:10.5px;" data-i18n="cmPresetEndgame">Endgame</button>
+                        <button type="button" id="btnCmRare" class="btn-action-secondary" style="flex:1; height:26px; font-size:10.5px;" data-i18n="cmPresetRare">Rare / Reset</button>
+                        <button type="button" id="btnCmAll" class="btn-action-secondary" style="flex:0.85; height:26px; font-size:10.5px;" data-i18n="cmPresetAll">Enable All</button>
+                        <button type="button" id="btnCmClear" class="btn-action-secondary" style="flex:0.8; height:26px; font-size:10.5px;" data-i18n="cmPresetClear">Clear All</button>
+                    </div>
+                    <div id="checkmateTypeList" style="display:flex; flex-direction:column; gap:8px; max-height:48vh; overflow-y:auto;"></div>
                 </div>
             </div>
         </div>
@@ -4473,8 +4525,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                 <span id="lblGhostOpacity" style="width:36px; text-align:right; font-family:monospace;">${Math.round((settings.ghostBoardOpacity ?? 0.65) * 100)}%</span>
                             </div>
                         </div>
-                        <label class="switch-row standard-only-ctrl" id="rowPremoveSuggestion" title="Shows a dashed purple arrow predicting your best premove during the opponent's turn.">
-                            <span>Suggested Premove Arrow</span>
+                        <label class="switch-row standard-only-ctrl" id="rowPremoveSuggestion" data-i18n-title="premoveSuggestion" title="Shows a dashed purple arrow predicting your best premove during the opponent's turn.">
+                            <span data-i18n="cmSuggestedPm">Suggested Premove Arrow</span>
                             <input type="checkbox" id="chkPremoveSuggestion" ${settings.showPremoveSuggestion ? "checked" : ""}>
                             <span class="switch-pill"></span>
                         </label>
@@ -4528,7 +4580,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     </div>
 
                     <div class="vis-card" id="sectConfigIO" data-card="visConfig" data-collapsed="${folded("visConfig") ? "true" : "false"}">
-                        <div class="vis-card-title is-collapsible" data-cardfold-hdr="visConfig"><span style="display:inline-flex; align-items:center; gap:5px;">${cardFoldBtn("visConfig")}<span>Config Backup &amp; Presets</span></span></div>
+                        <div class="vis-card-title is-collapsible" data-cardfold-hdr="visConfig"><span style="display:inline-flex; align-items:center; gap:5px;">${cardFoldBtn("visConfig")}<span data-i18n="cmConfigPresets">Config Backup &amp; Presets</span></span></div>
                         <div style="display:flex; gap:5px; align-items:center;">
                             <select id="selConfigPreset" style="flex:1; min-width:0; height:26px; font-size:11px;"><option value="">Saved Presets (0)</option></select>
                             <button type="button" id="btnConfigPresetLoad" class="btn-action-primary" style="width:auto; height:26px; padding:0 8px; font-size:10.5px;" disabled>Load</button>
@@ -4703,8 +4755,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                 ${STREAMER_COUNTRIES.map(c => `<option value="${escapeHtml(c.code)}" ${(settings.streamerFakeCountry||"off")===c.code?"selected":""}>${escapeHtml(c.label)}</option>`).join("")}
                             </select>
                         </div>
-                        <div class="row" id="rowStreamerAvatar" title="Replaces your displayed Chess.com avatar locally (HTTPS image URL or uploaded image/GIF; visual only).">
-                            <label>Fake Avatar (Visual Only)</label>
+                        <div class="row" id="rowStreamerAvatar" data-i18n-title="fakeAvatar" title="Replaces your displayed Chess.com avatar locally (HTTPS image URL or uploaded image/GIF; visual only).">
+                            <label data-i18n="cmFakeAvatar">Fake Avatar (Visual Only)</label>
                             <div style="display:flex; align-items:center; gap:4px; min-width:0; max-width:56%; flex:0 1 178px;">
                                 <input type="text" id="inpStreamerAvatar" maxlength="360000" placeholder="https://... or upload" value="${escapeHtml(settings.streamerFakeAvatar || "")}" style="min-width:0; flex:1 1 auto; font-size:11px; height:26px;">
                                 <button type="button" id="btnStreamerAvatarUpload" class="btn-action-secondary" style="width:auto; height:26px; padding:0 7px; font-size:10.5px; flex-shrink:0;" title="Upload image or GIF">Up</button>
@@ -4713,7 +4765,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             </div>
                         </div>
                         <div class="row" id="rowUiDesign">
-                            <label>UI Design</label>
+                            <label data-i18n="cmUiDesign">UI Design</label>
                             <div class="seg-control seg-compact" id="segUiDesign" style="width:136px; flex:0 0 auto;">
                                 <button type="button" class="seg-btn ${settings.uiDesign!=="new"?"active":""}" data-uidesign="old" style="font-size:10.5px;">Old</button>
                                 <button type="button" class="seg-btn ${settings.uiDesign==="new"?"active":""}" data-uidesign="new" style="font-size:10.5px;">New</button>
@@ -4924,7 +4976,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                             <div style="display:flex; gap:6px;">
                                 <button type="button" id="btnLocalExportFile" class="btn-action-secondary" style="flex:1; height:26px; font-size:11px;" data-i18n="localExportBtn">Save Model File</button>
                                 <button type="button" id="btnLocalImportFile" class="btn-action-secondary" style="flex:1; height:26px; font-size:11px;" data-i18n="localImportBtn">Load File</button>
-                                <input type="file" id="inpLocalImportFile" accept=".onnx,.wasm,.js" style="position:fixed; left:-9999px; top:-9999px; width:1px; height:1px; opacity:0; pointer-events:none;">
+                                <input type="file" id="inpLocalImportFile" accept=".onnx,.wasm,.js,.nnue" style="position:fixed; left:-9999px; top:-9999px; width:1px; height:1px; opacity:0; pointer-events:none;">
                             </div>
                             <div id="lblSharedServerHint" style="font-size:10px; color:var(--bot-t-sec); line-height:1.3;" data-i18n="sharedFolderHint">Firefox isolates IndexedDB per container &amp; blocks file://. Put your .onnx/.wasm in one folder, run "python -m http.server 8765" there, and enter http://127.0.0.1:8765 above.</div>
                         </div>
@@ -5164,7 +5216,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 Object.keys(themeVars).forEach(k => host.style.setProperty(k, themeVars[k]));
             }
 
-            const modals = [state.ui.panel, state.ui.modal, state.ui.localModal, state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.blunderGuardModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal, state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.hideUiConfirmModal, state.ui.configSectionsModal, state.ui.openingsModal, state.ui.configPreviewModal];
+            const modals = [state.ui.panel, state.ui.modal, state.ui.localModal, state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.blunderGuardModal, state.ui.checkmateTypeModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal, state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.hideUiConfirmModal, state.ui.configSectionsModal, state.ui.openingsModal, state.ui.configPreviewModal];
 
 
             modals.forEach(m => {
@@ -5197,7 +5249,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             const host = state.shadow.host;
             const targets = [
                 state.ui.panel, state.ui.modal, state.ui.localModal,
-                state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.blunderGuardModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal,
+                state.ui.tallyPanel, state.ui.gradeVariantsModal, state.ui.blunderGuardModal, state.ui.checkmateTypeModal, state.ui.langModal, state.ui.advUiModal, state.ui.musicModal,
                 state.ui.historyModal, state.ui.replayModal, state.ui.studioModal, state.ui.hideItemsModal, state.ui.hideUiConfirmModal, state.ui.configSectionsModal, state.ui.openingsModal,
                 state.ui.configPreviewModal, state.ui.discordToast
 
@@ -5275,6 +5327,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 state.ui.tallyPanel,
                 state.ui.gradeVariantsModal, state.ui.gradeVariantsModalOv,
                 state.ui.blunderGuardModal, state.ui.blunderGuardModalOv,
+                state.ui.checkmateTypeModal, state.ui.checkmateTypeModalOv,
                 state.ui.langModal, state.ui.langModalOv,
                 state.ui.advUiModal, state.ui.advUiModalOv,
                 state.ui.musicModal, state.ui.musicModalOv,
@@ -5458,8 +5511,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             setVal("localFowDifficulty",      settings.localFowDifficulty ?? 100);
             setVal("localFowDifficultyRange", settings.localFowDifficulty ?? 100);
             setVal("localFowTimeMs",          settings.localFowTimeMs ?? 0);
-            setVal("localFowWorlds",          settings.localFowWorlds ?? 16);
-            setVal("localFowMaxRounds",       settings.localFowMaxRounds ?? 30);
+            setVal("localFowWorlds",          settings.localFowWorlds ?? 48);
+            setVal("localFowMaxRounds",       settings.localFowMaxRounds ?? 100);
             setVal("localFowSfDepth",         settings.localFowSfDepth ?? 4);
 
             const eloRow = g("localEloRow");
@@ -5476,9 +5529,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 ? LOCAL_ENGINES.filter(e => e.fogOnly)
                 : (isFairyVar
                     ? LOCAL_ENGINES.filter(e => e.isFairy && !e.fogOnly && (!e.bughouseOnly || isBugVar) && (!e.requiresIsolation || allowThreads))
-                    : LOCAL_ENGINES.filter(e => !e.isFairy));
+                    : LOCAL_ENGINES.filter(e => !e.isFairy && (!e.requiresIsolation || allowThreads)));
             const selEl = state.shadow.getElementById("localModelSel");
-            const filterKey = isFogVar ? "fog" : (isFairyVar ? (isBugVar ? (allowThreads ? "bug_iso" : "bug_st") : (allowThreads ? "fairy_iso" : "fairy_st")) : "standard");
+            const filterKey = isFogVar ? "fog" : (isFairyVar ? (isBugVar ? (allowThreads ? "bug_iso" : "bug_st") : (allowThreads ? "fairy_iso" : "fairy_st")) : (allowThreads ? "standard_iso" : "standard"));
             const rawEffId = isFogVar
                 ? "obscuro_fow"
                 : (isFairyVar
@@ -5962,6 +6015,15 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 blunderGuardModalOv: shadow.getElementById("blunderGuardModalOv"),
                 blunderGuardModal: shadow.getElementById("blunderGuardModal"),
                 blunderGuardModalClose: shadow.getElementById("blunderGuardModalClose"),
+                rowCheckmateType: shadow.getElementById("rowCheckmateType"),
+                chkCheckmateType: shadow.getElementById("chkCheckmateType"),
+                rowCheckmateTypeOpts: shadow.getElementById("rowCheckmateTypeOpts"),
+                btnCheckmateTypes: shadow.getElementById("btnCheckmateTypes"),
+                checkmateTypeModalOv: shadow.getElementById("checkmateTypeModalOv"),
+                checkmateTypeModal: shadow.getElementById("checkmateTypeModal"),
+                checkmateTypeModalClose: shadow.getElementById("checkmateTypeModalClose"),
+                chkCmAutoDisable: shadow.getElementById("chkCmAutoDisable"),
+                inpCmSearch: shadow.getElementById("inpCmSearch"),
                 chkMove: shadow.getElementById("chkMove"),
                 rowAutoMoveOpts: shadow.getElementById("rowAutoMoveOpts"),
                 rowSimulateMouse: shadow.getElementById("rowSimulateMouse"),
@@ -7531,8 +7593,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     const activeSelId = shadow.getElementById("localModelSel")?.value || settings.localModelId || "sf19_lite";
                     const m = getEngineById(activeSelId);
                     const isOnnx = m.format === "onnx";
-                    const key = isOnnx ? (m.cacheKey + "_onnx") : (m.format === "wasm" ? (m.cacheKey + "_wasm") : m.cacheKey);
-                    const fname = isOnnx ? `${m.cacheKey}.onnx` : (m.format === "wasm" ? `${m.cacheKey}.wasm` : `${m.cacheKey}.js`);
+                    const isSfWeb = m.format === "sfweb";
+                    const key = isOnnx ? (m.cacheKey + "_onnx") : (isSfWeb ? (m.nnueCacheKey || (m.cacheKey + "_nnue")) : (m.format === "wasm" ? (m.cacheKey + "_wasm") : m.cacheKey));
+                    const fname = isOnnx ? `${m.cacheKey}.onnx` : (isSfWeb ? (m.fileAliasesNnue?.[0] || `${m.cacheKey}.nnue`) : (m.format === "wasm" ? `${m.cacheKey}.wasm` : `${m.cacheKey}.js`));
                     openCache((_, db) => {
                         if (!db) return;
                         readCache(db, key, (__, data) => {
@@ -7562,13 +7625,16 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     const fname = String(file.name || "").toLowerCase();
                     const isWorkerJs = /\.worker\.js$/.test(fname);
                     const isJsFile = /\.m?js$/.test(fname);
+                    const isNnueFile = /\.nnue$/.test(fname);
                     const key = isWorkerJs
                         ? (m.cacheKey + "_worker_js")
                         : (m.format === "onnx"
                             ? (m.cacheKey + "_onnx")
-                            : (m.format === "wasm"
-                                ? (isJsFile ? (m.cacheKey + "_js") : (m.cacheKey + "_wasm"))
-                                : m.cacheKey));
+                            : (m.format === "sfweb"
+                                ? (isNnueFile ? (m.nnueCacheKey || (m.cacheKey + "_nnue")) : (isJsFile ? (m.cacheKey + "_js") : (m.cacheKey + "_wasm")))
+                                : (m.format === "wasm"
+                                    ? (isJsFile ? (m.cacheKey + "_js") : (m.cacheKey + "_wasm"))
+                                    : m.cacheKey)));
                     openCache((_, db) => {
                         if (!db) return;
                         invalidateStorageCache();
@@ -8077,11 +8143,19 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 { id: "openingBook",  k: "openingBook",    sel: "#rowOpeningBook, #rowOpeningBookOpts" },
                 { id: "openingsBtn",  k: "openingsLbl",    sel: "#rowOpeningsBtn" },
 
-                { id: "scrambleMode", k: "scrambleMode",   sel: "#rowScrambleMode, #rowScrambleOpts" },
-                { id: "engineFocus",  k: "engineFocus",    sel: "#rowFocus, #lblFocusNote, #rowFocusCustom" },
-                { id: "autoSkill",    k: "autoSkill",      sel: "#rowAutoSkill, #rowAutoSkillOpts" },
-                { id: "evalBar",      k: "evalBar",        sel: "#chkEvalBarRow" },
-                { id: "moveAudio",    k: "moveAudioLbl",   sel: "#rowMoveAudio, #rowMoveAudioOpts" },
+                { id: "scrambleMode",  k: "scrambleMode",     sel: "#rowScrambleMode, #rowScrambleOpts" },
+                { id: "flagOppMode",   k: "cmFlagOpp",        sel: "#rowFlagOppMode, #rowFlagOppOpts" },
+                { id: "engineFocus",   k: "engineFocus",      sel: "#rowFocus, #lblFocusNote, #rowFocusCustom" },
+                { id: "autoSkill",     k: "autoSkill",        sel: "#rowAutoSkill, #rowAutoSkillOpts" },
+                { id: "checkmateType", k: "checkmateType",    sel: "#rowCheckmateType, #rowCheckmateTypeOpts" },
+                { id: "playInsufDraw", k: "playInsufDrawLbl", sel: "#rowPlayInsufDraw" },
+                { id: "moveExplainer", k: "moveExplainer",    sel: "#rowMoveExplainer, #explainerBar" },
+                { id: "moveGrading",   k: "moveGrading",      sel: "#rowGrade, #rowGradeOpts" },
+                { id: "skillReduction",k: "skillReduction",   sel: "#rowSkillReduction" },
+                { id: "autoAbort",     k: "autoAbortLbl",     sel: "#rowAutoAbort, #rowAutoAbortGames" },
+                { id: "autoDraw",      k: "autoDrawLbl",      sel: "#rowAutoDraw" },
+                { id: "evalBar",       k: "evalBar",          sel: "#chkEvalBarRow" },
+                { id: "moveAudio",     k: "moveAudioLbl",     sel: "#rowMoveAudio, #rowMoveAudioOpts" },
                 { id: "uiKeybind",    k: "toggleUiKey",    sel: "#rowUiKeybind", desktopOnly: true },
                 { id: "streamerMode", k: "streamerMode",   sel: "#chkStreamerRow, #rowStreamerOpts" },
                 { id: "analyzeBtn",   k: "analyzePos",     sel: "#btnAnalyze" },
@@ -10093,6 +10167,117 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (shadow.getElementById("btnBgClear")) shadow.getElementById("btnBgClear").onclick = () => setBlunderGuardPreset([]);
             updateBlunderGuardBtn();
 
+            // --- Checkmate Type Modal (searchable, grouped, ordered general -> specific) ---
+            const cmMod = require("chess/checkmate-types.js");
+            let cmFilterCat = "all";
+            let cmSearchQuery = "";
+            const updateCheckmateTypeBtn = () => {
+                if (!state.ui.btnCheckmateTypes) return;
+                const cnt = cmMod.countEnabledCheckmates();
+                state.ui.btnCheckmateTypes.textContent = cnt === 0
+                    ? (t("cmOff") || "Off")
+                    : `${cnt} ${t("cmActive") || "active"}`;
+            };
+            const renderCheckmateTypeModal = () => {
+                const list = shadow.getElementById("checkmateTypeList");
+                if (!list) return;
+                const map = settings.checkmateTypes || {};
+                const q = cmSearchQuery.trim().toLowerCase();
+                const sections = [];
+                for (const grp of cmMod.CM_GROUPS) {
+                    if (cmFilterCat !== "all" && grp.id !== cmFilterCat) continue;
+                    const grpCatKey = `cmCat${grp.id.charAt(0).toUpperCase()}${grp.id.slice(1)}`;
+                    const grpTitle = (t(grpCatKey) !== grpCatKey) ? t(grpCatKey) : grp.label;
+                    const items = cmMod.CHECKMATE_CATALOG
+                        .filter(e => e.group === grp.id)
+                        .filter(e => !q || e.name.toLowerCase().includes(q) || e.desc.toLowerCase().includes(q) || grp.label.toLowerCase().includes(q) || e.id.toLowerCase().includes(q))
+                        .sort((a, b) => a.specificity - b.specificity);
+                    if (!items.length) continue;
+                    sections.push(`
+                        <div style="display:flex; flex-direction:column; gap:4px;">
+                            <div class="sect-title" style="margin:2px 0 0 2px;">${escapeHtml(grpTitle)} (${items.length})</div>
+                            <div class="gv-grid">
+                                ${items.map(item => {
+                                    const on = Boolean(map[item.id]);
+                                    return `
+                                        <label class="gv-card ${on ? "active" : ""}" data-cm="${item.id}">
+                                            <span class="gv-badge" style="background:rgba(88,166,255,0.2); border:1px solid rgba(88,166,255,0.45); color:#58a6ff; font-size:9.5px; font-family:monospace;">S${item.specificity}</span>
+                                            <span class="gv-info">
+                                                <span class="gv-name">${escapeHtml(item.name)}</span>
+                                                <span class="gv-desc">${escapeHtml(item.desc)}</span>
+                                            </span>
+                                            <input type="checkbox" data-cmchk="${item.id}" ${on ? "checked" : ""}>
+                                            <span class="switch-pill"></span>
+                                        </label>
+                                    `;
+                                }).join("")}
+                            </div>
+                        </div>
+                    `);
+                }
+                list.innerHTML = sections.length
+                    ? sections.join("")
+                    : `<div style="font-size:11.5px; color:var(--bot-t-sec); text-align:center; padding:16px 8px;">${escapeHtml(t("cmNoMatch") || "No checkmate types match your search.")}</div>`;
+                list.querySelectorAll("[data-cmchk]").forEach(inp => {
+                    inp.onchange = (e) => {
+                        const id = e.target.dataset.cmchk;
+                        const next = { ...(settings.checkmateTypes || {}), [id]: e.target.checked };
+                        saveSetting("checkmateTypes", next);
+                        e.target.closest(".gv-card")?.classList.toggle("active", e.target.checked);
+                        updateCheckmateTypeBtn();
+                    };
+                });
+            };
+            state._updateCheckmateTypeBtn = updateCheckmateTypeBtn;
+            state._renderCheckmateTypeModal = renderCheckmateTypeModal;
+            if (state.ui.chkCheckmateType) {
+                state.ui.chkCheckmateType.onchange = (e) => {
+                    saveSetting("checkmateTypeEnabled", e.target.checked);
+                    if (state.ui.rowCheckmateTypeOpts) state.ui.rowCheckmateTypeOpts.style.display = (e.target.checked && !settings.collapsedSubpanels?.checkmateType) ? "flex" : "none";
+                    if (!e.target.checked) state._resetMateSeqIdx = 0;
+                    updateCheckmateTypeBtn();
+                    updateUI();
+                };
+            }
+            if (state.ui.chkCmAutoDisable) {
+                state.ui.chkCmAutoDisable.onchange = (e) => {
+                    saveSetting("checkmateAutoDisable", e.target.checked);
+                };
+            }
+            if (state.ui.inpCmSearch) {
+                state.ui.inpCmSearch.oninput = (e) => {
+                    cmSearchQuery = String(e.target.value || "");
+                    renderCheckmateTypeModal();
+                };
+            }
+            shadow.querySelectorAll("#cmCats [data-cmcat]").forEach(btn => {
+                btn.onclick = () => {
+                    cmFilterCat = btn.dataset.cmcat || "all";
+                    shadow.querySelectorAll("#cmCats [data-cmcat]").forEach(b => b.classList.toggle("active", b.dataset.cmcat === cmFilterCat));
+                    renderCheckmateTypeModal();
+                };
+            });
+            const setCmPreset = (ids) => {
+                const next = {};
+                for (const id of ids) next[id] = true;
+                saveSetting("checkmateTypes", next);
+                renderCheckmateTypeModal();
+                updateCheckmateTypeBtn();
+            };
+            if (shadow.getElementById("btnCmClassic")) shadow.getElementById("btnCmClassic").onclick = () => setCmPreset(cmMod.CHECKMATE_PRESETS.classic);
+            if (shadow.getElementById("btnCmEndgame")) shadow.getElementById("btnCmEndgame").onclick = () => setCmPreset(cmMod.CHECKMATE_PRESETS.endgame);
+            if (shadow.getElementById("btnCmRare")) shadow.getElementById("btnCmRare").onclick = () => setCmPreset(cmMod.CHECKMATE_PRESETS.rare);
+            if (shadow.getElementById("btnCmAll")) shadow.getElementById("btnCmAll").onclick = () => setCmPreset(cmMod.CHECKMATE_CATALOG.map(e => e.id));
+            if (shadow.getElementById("btnCmClear")) shadow.getElementById("btnCmClear").onclick = () => setCmPreset([]);
+            if (state.ui.btnCheckmateTypes) {
+                state.ui.btnCheckmateTypes.onclick = () => {
+                    openModalOv(state.ui.checkmateTypeModalOv, () => renderCheckmateTypeModal());
+                };
+            }
+            if (state.ui.checkmateTypeModalClose) state.ui.checkmateTypeModalClose.onclick = () => closeModalOv(state.ui.checkmateTypeModalOv);
+            if (state.ui.checkmateTypeModalOv) state.ui.checkmateTypeModalOv.onclick = (e) => { if (e.target === state.ui.checkmateTypeModalOv) closeModalOv(state.ui.checkmateTypeModalOv); };
+            updateCheckmateTypeBtn();
+
             if (state.ui.chkPV) {
                 state.ui.chkPV.addEventListener("change", (e) => {
                     const on = Boolean(e.target.checked);
@@ -10485,6 +10670,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (typeof state._syncStudioInputs === "function") state._syncStudioInputs();
                 if (typeof state._updateGradeVariantsBtn === "function") state._updateGradeVariantsBtn();
                 if (typeof state._updateBlunderGuardBtn === "function") state._updateBlunderGuardBtn();
+                if (typeof state._updateCheckmateTypeBtn === "function") state._updateCheckmateTypeBtn();
                 syncAllUI();
                 applyTheme();
                 applyMenuPosition();
@@ -12979,6 +13165,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (g("rowPremoveScrOnly")) g("rowPremoveScrOnly").style.display = settings.autoPremove ? "flex" : "none";
             setChk("chkPremoveScrambleOnly", settings.premoveScrambleOnly);
             setChk("chkPlayInsufDraw", settings.playInsufficientDraw);
+            setChk("chkCheckmateType", settings.checkmateTypeEnabled);
+            setChk("chkCmAutoDisable", settings.checkmateAutoDisable !== false);
+            if (g("rowCheckmateTypeOpts")) g("rowCheckmateTypeOpts").style.display = (settings.checkmateTypeEnabled && !isFolded("checkmateType")) ? "flex" : "none";
+            if (typeof state._updateCheckmateTypeBtn === "function") state._updateCheckmateTypeBtn();
             setChk("chkAutoAbort",     settings.autoAbortLowGames);
             if (g("rowAutoAbortGames")) g("rowAutoAbortGames").style.display = settings.autoAbortLowGames ? "flex" : "none";
             setVal("inpAutoAbortMinGames", settings.autoAbortMinGames ?? 150);
@@ -13418,6 +13608,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         if (state.ui.lblAutoSkillLive.textContent !== nextTxt) state.ui.lblAutoSkillLive.textContent = nextTxt;
                     }
                 }
+                syncFoldBtn("checkmateType", Boolean(settings.checkmateTypeEnabled));
+                setDisp(state.ui.rowCheckmateTypeOpts, (settings.checkmateTypeEnabled && !isFolded("checkmateType")) ? "flex" : "none");
                 syncFoldBtn("grading", Boolean(settings.moveGrading));
                 setDisp(state.ui.rowGradeOpts, (settings.moveGrading && !isFolded("grading")) ? "flex" : "none");
                 setDisp(state.ui.rowGradeDepth, settings.moveGrading ? "flex" : "none");

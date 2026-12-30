@@ -121,7 +121,7 @@ function boot() {
         };
         const syncTickWorker = () => {
             const nowVis = performance.now();
-            if (state._playMoveInFlight && (nowVis - state._playMoveInFlight) > (document.hidden ? 450 : 600)) {
+            if (state._playMoveInFlight && (nowVis - state._playMoveInFlight) > (document.hidden ? 1500 : 600)) {
                 state._playMoveInFlight = 0;
             }
             if (state._premovePending && (nowVis - (state._premovePending.at || 0)) > 1200) {
