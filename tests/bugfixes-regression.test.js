@@ -5723,11 +5723,16 @@ test("Stockfish 20 Dev ST (sf20_dev_single) shows on non-isolated Chess.com and 
       new Uint8Array(16),
       "nn-bddd9d57eb87.nnue"
     );
-    assert.equal(created.length, 2);
+    assert.equal(created.length, 3);
     assert.equal(spawnedOpts, undefined, "classic worker must omit type:module");
-    const src = created[1].blob.text;
+    const [wasmEntry, , wrapperEntry] = created;
+    assert.equal(wasmEntry.blob.type, "application/wasm");
+    const src = wrapperEntry.blob.text;
     assert.doesNotThrow(() => new Function(src));
     assert.ok(src.includes("importScripts("));
+    assert.ok(src.includes("locateFile:"));
+    assert.ok(src.includes("instantiateWasm:"));
+    assert.ok(src.includes("WebAssembly.instantiate("));
     assert.ok(src.includes("mod.FS.writeFile("));
     assert.ok(src.includes("mod.callMain([])"));
     assert.ok(src.includes("_bcStopFlag = true"));

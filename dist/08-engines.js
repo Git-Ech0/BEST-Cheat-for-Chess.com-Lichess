@@ -586,12 +586,14 @@
                 ? nnueView.buffer
                 : nnueView.slice().buffer;
             const safeNnueName = String(nnueName || "nn-bddd9d57eb87.nnue").replace(/[^a-zA-Z0-9._-]/g, "") || "nn-bddd9d57eb87.nnue";
+            const wasmBlobUrl = URL.createObjectURL(new Blob([wasmView], { type: "application/wasm" }));
             const rawSelfJsBlobUrl = URL.createObjectURL(new Blob([jsCode], { type: "application/javascript" }));
             const wrapperCode = `
         var _sf = null;
         var _queue = [];
         var _wasmBuf = null;
         var _nnueBuf = null;
+        var _wasmBlobUrl = ${JSON.stringify(wasmBlobUrl)};
         var _nnueName = ${JSON.stringify(safeNnueName)};
         var _booting = false;
         var _booted = false;
@@ -613,9 +615,30 @@
                 _sendErr(new Error("sf20-dev-single.js missing createSf20Dev() factory"));
                 return;
             }
+            // Emscripten 6.0.2+ omits wasmBinary from default INCOMING_MODULE_JS_API; use instantiateWasm + locateFile.
+            var wasmBuf = _wasmBuf;
             Promise.resolve(factoryFn({
                 noInitialRun: true,
-                wasmBinary: _wasmBuf ? new Uint8Array(_wasmBuf) : undefined,
+                wasmBinary: wasmBuf ? new Uint8Array(wasmBuf) : undefined,
+                locateFile: function(file) {
+                    var f = String(file || "");
+                    if (f.indexOf(".wasm") !== -1) return _wasmBlobUrl;
+                    return f;
+                },
+                instantiateWasm: function(imports, successCallback) {
+                    if (!wasmBuf) {
+                        _sendErr(new Error("Missing Stockfish 20 Dev ST WASM buffer"));
+                        return {};
+                    }
+                    WebAssembly.instantiate(wasmBuf, imports).then(function(result) {
+                        wasmBuf = null;
+                        _wasmBuf = null;
+                        successCallback(result.instance, result.module);
+                    }).catch(function(err) {
+                        _sendErr(err);
+                    });
+                    return {};
+                },
                 print: function(line) { self.postMessage(String(line)); },
                 printErr: function(line) {
                     var s = String(line || "");
@@ -663,7 +686,7 @@
         });
         `;
             const workerBlobUrl = URL.createObjectURL(new Blob([wrapperCode], { type: "application/javascript" }));
-            state._engineBlobUrls = [rawSelfJsBlobUrl, workerBlobUrl];
+            state._engineBlobUrls = [wasmBlobUrl, rawSelfJsBlobUrl, workerBlobUrl];
             state._persistentEngineBlobUrls = [];
             sfDbg("LOCAL_WORKER_SPAWN", { format: "sfweb_st", wasmBytes: wasmView.byteLength || 0, nnueBytes: nnueView.byteLength || 0, nnueName: safeNnueName });
             const worker = new Worker(workerBlobUrl);
