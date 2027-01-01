@@ -64,13 +64,23 @@ function readWorldChessDomGrid(boardEl = null) {
     let bKings = 0;
     for (const el of pieces) {
         if (el.style?.display === "none" || el.style?.visibility === "hidden") continue;
+        let row = -1;
+        let col = -1;
         const sqRaw = el.getAttribute?.("data-square");
-        if (sqRaw === null || sqRaw === undefined || sqRaw === "") continue;
-        const sq = parseInt(sqRaw, 10);
-        // World Chess stores piece positions as 0x88 indices (row = sq >> 4, col = sq & 7).
-        if (!Number.isFinite(sq) || sq < 0 || (sq & 0x88)) continue;
-        const row = sq >> 4;
-        const col = sq & 7;
+        if (sqRaw !== null && sqRaw !== undefined && sqRaw !== "") {
+            const sq = parseInt(sqRaw, 10);
+            // World Chess stores piece positions as 0x88 indices (row = sq >> 4, col = sq & 7).
+            if (!Number.isFinite(sq) || sq < 0 || (sq & 0x88)) continue;
+            row = sq >> 4;
+            col = sq & 7;
+        } else {
+            const tr = String(el.style?.transform || el.getAttribute?.("style") || "");
+            const tm = tr.match(/translate\(\s*([\d.]+)%\s*,\s*([\d.]+)%\s*\)/i);
+            if (!tm) continue;
+            col = Math.round(parseFloat(tm[1]) / 100);
+            row = Math.round(parseFloat(tm[2]) / 100);
+            if (col < 0 || col > 7 || row < 0 || row > 7) continue;
+        }
         const cls = String(el.className || "");
         const pm = cls.match(/\bcg-piece\s+([wb])([pnbrqk])\b/i) || cls.match(/\b([wb])([pnbrqk])\b/i);
         if (!pm) continue;
@@ -133,7 +143,10 @@ function readWorldChessMoves() {
 }
 
 function tryPlayWorldChessMove(cm, entry) {
-    const raw = String(entry?.san || "").trim();
+    const raw = String(entry?.san || "")
+        .trim()
+        .replace(/^0-0-0([+#!?]*)$/, "O-O-O$1")
+        .replace(/^0-0([+#!?]*)$/, "O-O$1");
     if (!raw) return false;
     if ((entry?.isPawnIcon !== false || /^[NBRQKO]/.test(raw)) && cm.moveSAN(raw)) return true;
 
@@ -180,11 +193,10 @@ function tryPlayWorldChessMove(cm, entry) {
 
 function hasLiveWorldChessControls() {
     if (typeof document === "undefined") return false;
-    const btns = document.querySelectorAll?.("#offerDraw, #resign") || [];
+    // Before move 1, World Chess often renders #offerDraw / #resign disabled (or Abort inside GameControlActions).
+    const btns = document.querySelectorAll?.('#offerDraw, #resign, [id*="abort" i], [data-component="GameControlActions"] button') || [];
     for (const b of btns) {
-        if (!b || !isVisibleDomEl(b)) continue;
-        const dis = Boolean(b.disabled || b.hasAttribute?.("disabled") || b.getAttribute?.("aria-disabled") === "true");
-        if (!dis) return true;
+        if (b && isVisibleDomEl(b)) return true;
     }
     return false;
 }

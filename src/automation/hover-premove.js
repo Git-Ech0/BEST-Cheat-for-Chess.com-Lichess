@@ -1,6 +1,6 @@
 const { RT } = require("../core/runtime.js");
 const { state, settings } = require("../core/state.js");
-const { _pageWin, isCgSite, isMobileDevice, isPuzzlePage, isAutoMoveOn, isSimMouseOn, getMainBoardEl, isCcPartnerBoardEl, getActiveGame, isBoardFlipped } = require("../core/config.js");
+const { _pageWin, isWcSite, isCgSite, isMobileDevice, isPuzzlePage, isAutoMoveOn, isSimMouseOn, getMainBoardEl, isCcPartnerBoardEl, getActiveGame, isBoardFlipped } = require("../core/config.js");
 const { _wsState, _cgDocMoves, _cgDocUps } = require("../hooks/ws-capture.js");
 const { stripFenPocket, getRawBoardFEN, sanitizeFEN, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
@@ -541,7 +541,9 @@ function dispatchRightClickEvent(boardEl, phase, pt, mods = {}, sqHint = "") {
                 if (ctxEv) boardEl.dispatchEvent(ctxEv);
             }
         } else {
-            const target = findCcHitTarget(boardEl, pt, sqHint);
+            const target = isWcSite()
+                ? (isDown ? boardEl : (_pageWin.document || document))
+                : findCcHitTarget(boardEl, pt, sqHint);
             const init = SimCursor.makeMouseInit(pt.x, pt.y, btns, true, extra);
             const pName = isDown ? "pointerdown" : (isMove ? "pointermove" : "pointerup");
             const pe = SimCursor.createPointerEvent(pName, { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
@@ -549,6 +551,10 @@ function dispatchRightClickEvent(boardEl, phase, pt, mods = {}, sqHint = "") {
             const mName = isDown ? "mousedown" : (isMove ? "mousemove" : "mouseup");
             const me = SimCursor.createMouseEvent(mName, init);
             if (me) target.dispatchEvent(me);
+            if (isWcSite() && phase === "up") {
+                const ctxEv = SimCursor.createMouseEvent("contextmenu", init);
+                if (ctxEv) boardEl.dispatchEvent(ctxEv);
+            }
         }
     } catch (_) {} finally {
         RT.syntheticActive = false;
@@ -566,7 +572,7 @@ function dispatchBoardHoverPress(boardEl, pt, fromSq = "", ptrOnly = false, drag
         try { boardEl.dispatchEvent(ev); } finally { RT.syntheticActive = false; }
         return;
     }
-    const target = findCcHitTarget(boardEl, pt, fromSq, true);
+    const target = isWcSite() ? boardEl : findCcHitTarget(boardEl, pt, fromSq, true);
     if (target) _ccDragTargets.set(dragKey, target);
     else _ccDragTargets.delete(dragKey);
     RT.syntheticActive = true;
@@ -598,15 +604,27 @@ function dispatchBoardHoverMove(boardEl, pt, btns = 1, ptrOnly = false, dragKey 
     RT.syntheticActive = true;
     try {
         const saved = _ccDragTargets.get(dragKey);
-        const tgt = (btns === 1 && saved && saved.isConnected !== false)
-            ? saved
-            : findCcHitTarget(boardEl, pt, "");
+        const tgt = isWcSite()
+            ? boardEl
+            : ((btns === 1 && saved && saved.isConnected !== false) ? saved : findCcHitTarget(boardEl, pt, ""));
         const init = { ...SimCursor.makeMouseInit(pt.x, pt.y, btns, true), button: 0, buttons: btns };
         const pe = SimCursor.createPointerEvent("pointermove", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
         if (pe) tgt.dispatchEvent(pe);
         if (!ptrOnly || !pe) {
             const me = SimCursor.createMouseEvent("mousemove", init);
             if (me) tgt.dispatchEvent(me);
+        }
+        // World Chess cg-board can track active drags on document/window when pointer exits piece layers.
+        if (isWcSite() && btns === 1) {
+            const pageDoc = _pageWin.document || document;
+            if (pageDoc && pageDoc !== tgt) {
+                const peD = SimCursor.createPointerEvent("pointermove", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 });
+                if (peD) pageDoc.dispatchEvent(peD);
+                if (!ptrOnly || !peD) {
+                    const meD = SimCursor.createMouseEvent("mousemove", init);
+                    if (meD) pageDoc.dispatchEvent(meD);
+                }
+            }
         }
     } catch (_) {} finally { RT.syntheticActive = false; }
 }
@@ -632,7 +650,7 @@ function dispatchBoardHoverRelease(boardEl, pt, uci = null, emitClick = false, s
     _ccDragTargets.delete(dragKey);
     RT.syntheticActive = true;
     try {
-        const tgt = capturedTgt || findCcHitTarget(boardEl, pt, sqHint);
+        const tgt = isWcSite() ? boardEl : (capturedTgt || findCcHitTarget(boardEl, pt, sqHint));
         const init = { ...SimCursor.makeMouseInit(pt.x, pt.y, 0, true), button: 0, buttons: 0 };
         const pe = SimCursor.createPointerEvent("pointerup", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
         if (pe) tgt.dispatchEvent(pe);
@@ -644,8 +662,22 @@ function dispatchBoardHoverRelease(boardEl, pt, uci = null, emitClick = false, s
                 if (ck) tgt.dispatchEvent(ck);
             }
         }
+        if (isWcSite()) {
+            const pageDoc = _pageWin.document || document;
+            if (pageDoc && pageDoc !== tgt) {
+                const peD = SimCursor.createPointerEvent("pointerup", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
+                if (peD) pageDoc.dispatchEvent(peD);
+                if (!ptrOnly || !peD) {
+                    const meD = SimCursor.createMouseEvent("mouseup", init);
+                    if (meD) pageDoc.dispatchEvent(meD);
+                }
+            }
+        }
     } catch (_) {} finally { RT.syntheticActive = false; }
-    if (uci && uci.length > 4) watchCcPromoChoice(uci);
+    if (uci && uci.length > 4) {
+        if (isWcSite()) require("../chess/worldchess-adapter.js").watchWcPromoChoice(uci);
+        else watchCcPromoChoice(uci);
+    }
 }
 
 function getBoardSelectedSq(boardEl) {
@@ -1005,7 +1037,7 @@ function completeHoverDrop(moveOverride = null, opts = {}) {
     SimCursor.coastFrom(dropPt, dropPt.x - hs.fromPt.x, dropPt.y - hs.fromPt.y);
 
     // Zero-snapback Chess.com commit: if pre-turn drag handle was invalidated by opponent's move, commit immediately on the same frame with animate:false.
-    if (!isCgSite() && typeof game.getLegalMoves === "function") {
+    if (!isCgSite() && !isWcSite() && typeof game.getLegalMoves === "function") {
         const afterDropRaw = getRawBoardFEN();
         const afterDropBoard = afterDropRaw ? stripFenPocket(sanitizeFEN(afterDropRaw)) : "";
         const preBoard = preFen ? stripFenPocket(preFen) : "";
@@ -1085,6 +1117,13 @@ function hasActivePremove(boardEl, uci = "") {
     if (!boardEl) return false;
     if (isCgSite()) {
         const pmEls = boardEl.querySelectorAll("square.current-premove, square.premove-dest, square.premove");
+        for (const pmEl of pmEls) {
+            if (pmEl && pmEl.style?.display !== "none" && getComputedStyle(pmEl).display !== "none") return true;
+        }
+        return false;
+    }
+    if (isWcSite()) {
+        const pmEls = boardEl.querySelectorAll?.('.cg-highlight--premove, [data-cg-type="premove"], .cg-premove') || [];
         for (const pmEl of pmEls) {
             if (pmEl && pmEl.style?.display !== "none" && getComputedStyle(pmEl).display !== "none") return true;
         }

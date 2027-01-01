@@ -1233,7 +1233,8 @@ function mainLoop() {
                             if (cp.uci.length > 4) watchCcPromoChoice(cp.uci);
                             else dismissStaleCcPromo();
                         } else if (cp.isVar || cp.isWc || game?._isCcVarProxy || game?._isWcProxy) {
-                            playCcVarDomClickMove(cp.uci, game?.getBoardEl?.() || state.board, "", true, Boolean(cp.isWc || game?._isWcProxy));
+                            const useDragRetry = Boolean((cp.isWc || game?._isWcProxy) && !cp.tryClickFallback);
+                            playCcVarDomClickMove(cp.uci, game?.getBoardEl?.() || state.board, "", true, useDragRetry);
                         } else {
                             playCcDomClickMove(cp.uci, cp.preFen);
                         }

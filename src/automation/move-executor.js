@@ -848,7 +848,83 @@ function playMove(move, isManual = false, _bgDepth = 0) {
         sendViaWs();
         return;
     }
-    if (game._isCcVarProxy || game._isWcProxy || /^[pnbrq]@[a-h][1-8]$/i.test(move)) {
+    if (game._isWcProxy) {
+        Visuals.onMovePlayed();
+        state.currentBestMove = null;
+        state.pendingManualMove = false;
+        const targetBoard = game.getBoardEl?.() || state.board || getMainBoardEl();
+        if (!targetBoard) { state.lastSanitizedBoardFEN = ""; return; }
+        const fromSq = from.toLowerCase();
+        const toSq = to.toLowerCase();
+        const promo = move.length > 4 ? move.slice(4, 5).toLowerCase() : "";
+        const uciWc = fromSq + toSq + promo;
+        const rect = targetBoard.getBoundingClientRect?.();
+        if (rect && rect.width > 0 && rect.height > 0 && isSimMouseOn() && !isMobileDevice() && !document.hidden) {
+            const curStart = SimCursor.getLivePt(targetBoard);
+            const isScrWc = Boolean(state.searchTrace?.isScramble || state.searchTrace?.isFlagOpp);
+            const a = SimCursor.sqToClientPt(fromSq, 0.50, curStart, isScrWc) || getSqClientPt(targetBoard, fromSq, "center");
+            const b = SimCursor.sqToClientPt(toSq, 0.50, a, isScrWc) || getSqClientPt(targetBoard, toSq, "center");
+            if (a && b) {
+                const { preMs, dragMs, dwellMs, relMs } = computeDragTiming(curStart, a, b, rect.width, { isScramble: isScrWc });
+                const execTok = nextExecToken();
+                const wcFlight = performance.now();
+                let wcPressed = false;
+                let wcDone = false;
+                const finishWc = (endPt) => {
+                    if (wcDone) return;
+                    wcDone = true;
+                    if (wcWatchdog) { clearTimeout(wcWatchdog); wcWatchdog = 0; }
+                    if (state._playMoveInFlight === wcFlight) state._playMoveInFlight = 0;
+                    const dropPt = endPt || b;
+                    if (wcPressed) {
+                        wcPressed = false;
+                        dispatchBoardHoverMove(targetBoard, dropPt, 1);
+                        dispatchBoardHoverRelease(targetBoard, dropPt, promo ? uciWc : null, false, toSq);
+                    }
+                    SimCursor.setDragging(false);
+                    SimCursor.active = false;
+                    SimCursor.coastFrom(dropPt, dropPt.x - a.x, dropPt.y - a.y);
+                    if (preFen) state._ccMovePending = { uci: uciWc, preFen, at: performance.now(), isWc: true, tryClickFallback: true };
+                };
+                state._playMoveInFlight = wcFlight;
+                let wcWatchdog = setTimeout(() => { if (!wcDone) finishWc(b); }, Math.max(1200, Math.round(preMs + dwellMs + dragMs + relMs + 450)));
+                SimCursor.setDragging(false);
+                dispatchCurvedMouseSteps(curStart, a, preMs,
+                    (x, y) => dispatchBoardHoverMove(targetBoard, { x, y }, 0),
+                    () => {
+                        if (!targetBoard.isConnected || !isExecActive(execTok, { checkSim: true })) { finishWc(b); return; }
+                        SimCursor.setDragging(true);
+                        dispatchBoardHoverPress(targetBoard, a, fromSq);
+                        wcPressed = true;
+                        const aSlip = { x: a.x + (0.4 + Math.random() * 1.2) * SimCursor._handSide, y: a.y + (0.5 + Math.random() * 1.4) };
+                        setTimeout(() => {
+                            if (!targetBoard.isConnected || !isExecActive(execTok, { checkSim: true })) { finishWc(b); return; }
+                            dispatchBoardHoverMove(targetBoard, aSlip, 1);
+                            dispatchCurvedMouseSteps(aSlip, b, dragMs,
+                                (x, y) => dispatchBoardHoverMove(targetBoard, { x, y }, 1),
+                                () => {
+                                    setTimeout(() => {
+                                        const bSlip = isScrWc ? b : { x: b.x + SimCursor._gauss() * 0.65, y: b.y + 0.4 + Math.random() * 0.7 };
+                                        finishWc(bSlip);
+                                    }, relMs);
+                                },
+                                () => finishWc(b),
+                                { kind: "drag", noSettle: isScrWc }
+                            );
+                        }, dwellMs);
+                    },
+                    () => finishWc(b),
+                    { kind: "move", noSettle: isScrWc }
+                );
+                return;
+            }
+        }
+        const okWc = playCcVarDomClickMove(uciWc, targetBoard, preFen, true, true);
+        if (okWc && preFen) state._ccMovePending = { uci: uciWc, preFen, at: performance.now(), isWc: true, tryClickFallback: true };
+        else if (!okWc) state.lastSanitizedBoardFEN = "";
+        return;
+    }
+    if (game._isCcVarProxy || /^[pnbrq]@[a-h][1-8]$/i.test(move)) {
         Visuals.onMovePlayed();
         state.currentBestMove = null;
         state.pendingManualMove = false;

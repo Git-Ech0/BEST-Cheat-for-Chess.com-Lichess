@@ -354,4 +354,16 @@ test("worldchess-adapter treats live anonymous GameAnalysisPaywall with #offerDr
   // Force-drag retry path emits pointer/mouse drag events for World Chess cg-board
   assert.equal(mvExec.playCcVarDomClickMove("b8c6", boardEl, g.getFEN(), true, true), true);
   assert.ok(dispatched.includes("pointerdown") && dispatched.includes("mousedown"));
+
+  // Move-0 disabled #offerDraw/#resign with GameAnalysisPaywall must still lock onto the live board immediately
+  liveDrawBtn.disabled = true;
+  liveResignBtn.disabled = true;
+  assert.equal(reg.require("chess/worldchess-adapter.js").isWorldChessGameOver(), false, "disabled move-0 controls must not trigger false game-over");
+  assert.equal(reg.require("chess/worldchess-adapter.js").hasLiveWorldChessControls(), true);
+
+  // Castling zeroes normalize cleanly in World Chess SAN replay
+  const { ChessMini } = reg.require("chess/chess-mini.js");
+  const cmCastle = new ChessMini("rnbqk2r/pppp1ppp/5n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4");
+  assert.equal(reg.require("chess/worldchess-adapter.js").tryPlayWorldChessMove(cmCastle, { san: "0-0", isPawnIcon: false }), true);
+  assert.equal(cmCastle.fen().split(" ")[0], "rnbqk2r/pppp1ppp/5n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQ1RK1");
 });

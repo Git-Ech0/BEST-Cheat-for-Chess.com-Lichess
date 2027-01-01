@@ -1,6 +1,6 @@
 const { RT } = require("../core/runtime.js");
 const { state, settings } = require("../core/state.js");
-const { _pageWin, isCgSite, isPuzzlePage, isSimMouseOn, isSilentOn, getActiveGame, isBoardFlipped, isFairyVariantContext } = require("../core/config.js");
+const { _pageWin, isWcSite, isCgSite, isPuzzlePage, isSimMouseOn, isSilentOn, getActiveGame, isBoardFlipped, isFairyVariantContext } = require("../core/config.js");
 const { fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { readRawClocks } = require("../analysis/clocks.js");
@@ -1519,7 +1519,9 @@ const SimCursor = {
         if (state._lastCuriosityAt && (now - state._lastCuriosityAt) < 42000) return;
         const el = isCgSite()
             ? document.querySelector(".round__app .ruser-top .user-link, .game__meta__players .user-link")
-            : document.querySelector('#board-layout-player-top [data-user-block-part="username"], .player-top .cc-user-username-component');
+            : (isWcSite()
+                ? document.querySelector('[data-component="GameLayoutOpponent"] [class*="_component_name_text_"], [data-component="GameLayoutOpponent"] [class*="name_text"]')
+                : document.querySelector('#board-layout-player-top [data-user-block-part="username"], .player-top .cc-user-username-component'));
         if (!el) return;
         const r = el.getBoundingClientRect();
         if (!r.width || !r.height) return;
