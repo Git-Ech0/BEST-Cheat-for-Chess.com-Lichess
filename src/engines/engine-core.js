@@ -80,7 +80,8 @@ function sendEngineInitCommands(eng) {
     if (m.requiresIsolation && hasOpt("Threads")) {
         const hw = (typeof navigator !== "undefined" && Number.isFinite(navigator.hardwareConcurrency)) ? navigator.hardwareConcurrency : 2;
         const maxT = isMobileDevice() ? 2 : 4;
-        const safeThreads = Math.max(1, Math.min(maxT, hw > 2 ? hw - 1 : hw));
+        const minT = m.format === "sfweb" ? 2 : 1;
+        const safeThreads = Math.max(minT, Math.min(maxT, hw > 2 ? hw - 1 : hw));
         cmds.push(`setoption name Threads value ${safeThreads}`);
     }
     if (m.hasHash && hasOpt("Hash")) {

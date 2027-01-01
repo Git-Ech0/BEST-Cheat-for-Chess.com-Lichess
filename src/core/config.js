@@ -620,11 +620,14 @@ function isWasmSimdSupported() {
 
 function isWasmThreadsSupported() {
     try {
-        const isolated = typeof crossOriginIsolated !== "undefined" ? Boolean(crossOriginIsolated) : false;
+        const pageIsolated = typeof _pageWin?.crossOriginIsolated !== "undefined" ? Boolean(_pageWin.crossOriginIsolated) : false;
+        const isolated = (typeof crossOriginIsolated !== "undefined" && Boolean(crossOriginIsolated)) || pageIsolated;
+        const hasSab = typeof SharedArrayBuffer === "function" || typeof _pageWin?.SharedArrayBuffer === "function";
+        const hasAtomics = typeof Atomics === "object" || typeof _pageWin?.Atomics === "object";
         return Boolean(
             isolated &&
-            typeof SharedArrayBuffer === "function" &&
-            typeof Atomics === "object" &&
+            hasSab &&
+            hasAtomics &&
             isWasmSupported()
         );
     } catch (_) {
