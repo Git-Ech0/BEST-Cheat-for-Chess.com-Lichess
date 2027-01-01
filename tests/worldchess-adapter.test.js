@@ -339,7 +339,7 @@ test("worldchess-adapter treats live anonymous GameAnalysisPaywall with #offerDr
   assert.equal(g.getPlayingAs(), 2);
   assert.equal(g.getTurn(), "b");
   assert.equal(disp.isUserTurn(g), true);
-  assert.equal(g.getFEN(), "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2");
+  assert.equal(g.getFEN(), "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 0 2");
   assert.deepEqual({ ...gt.getCcDomMoveInfo() }, { count: 3, domBrowsing: false });
 
   const clk = readRawClocks(g, g.getFEN());
