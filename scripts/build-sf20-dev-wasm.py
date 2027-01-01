@@ -134,37 +134,49 @@ def patch_thread_cpp(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
     # Never spawn OS threads in single-threaded WASM builds.
     patched, n_ctor = re.subn(
-        r"stdThread\s*\(\s*&Thread::idle_loop\s*,\s*this\s*\)",
+        r"stdThread\s*\(\s*(?:create_native_thread\s*\([^;]*?&Thread::idle_loop\s*,\s*this\s*\)|&Thread::idle_loop\s*,\s*this)\s*\)",
         "stdThread()",
         text,
+        flags=re.DOTALL,
     )
     if n_ctor == 0:
-        die("Could not find stdThread(&Thread::idle_loop, this) in src/thread.cpp", path)
+        die("Could not find stdThread(...) initialization in src/thread.cpp", path)
 
-    # Guard stdThread.join() when non-joinable.
+    # Remove the joinable() fatal abort check since single-threaded WASM intentionally leaves stdThread empty.
     patched = re.sub(
-        r"(?<!if \(stdThread\.joinable\(\)\) )stdThread\.join\(\)\s*;",
-        "if (stdThread.joinable()) stdThread.join();",
+        r"if\s*\(\s*!stdThread\.joinable\(\)\s*\)\s*\{[^}]*\}",
+        "// Single-threaded WASM does not spawn an OS thread.",
         patched,
+        flags=re.DOTALL,
     )
 
-    # Initialize worker synchronously instead of relying on idle_loop()/custom job thread wakeup.
-    m_job = re.search(r"void\s+Thread::run_custom_job\s*\([^)]*?\b([A-Za-z_]\w*)\s*\)\s*\{", patched)
-    if m_job:
-        jparam = m_job.group(1)
-        patched = replace_method_body(
-            patched,
-            r"void\s+Thread::run_custom_job\s*\([^)]*\)\s*\{",
-            f"    if ({jparam}) {jparam}();\n    searching = false;",
-            "Thread::run_custom_job",
-            path,
-        )
+    # Avoid invoking start_searching() during ~Thread() teardown.
+    patched = replace_method_body(
+        patched,
+        r"Thread::~Thread\s*\(\s*\)\s*\{",
+        "    assert(!searching);\n    exit = true;\n    if (stdThread.joinable()) stdThread.join();",
+        "Thread::~Thread",
+        path,
+    )
 
-    # Run search synchronously on the Web Worker thread.
+    # Initialize worker and run queued jobs synchronously on the Web Worker thread.
+    m_job = re.search(r"void\s+Thread::run_custom_job\s*\([^)]*?\b([A-Za-z_]\w*)\s*\)\s*\{", patched)
+    if not m_job:
+        die("Could not find Thread::run_custom_job in src/thread.cpp", path)
+    jparam = m_job.group(1)
+    patched = replace_method_body(
+        patched,
+        r"void\s+Thread::run_custom_job\s*\([^)]*\)\s*\{",
+        f"    searching = true;\n    if ({jparam}) {jparam}();\n    searching = false;",
+        "Thread::run_custom_job",
+        path,
+    )
+
+    # Run search synchronously on the Web Worker thread (guarded against exit).
     patched = replace_method_body(
         patched,
         r"void\s+Thread::start_searching\s*\(\s*\)\s*\{",
-        "    assert(worker != nullptr);\n    searching = true;\n    worker->start_searching();\n    searching = false;",
+        "    assert(worker != nullptr);\n    if (exit) return;\n    searching = true;\n    worker->start_searching();\n    searching = false;",
         "Thread::start_searching",
         path,
     )
@@ -178,22 +190,15 @@ def patch_thread_cpp(path: Path) -> None:
         path,
     )
 
-    # Force ThreadPool::set to allocate at most 1 thread.
-    m_set = re.search(r"void\s+ThreadPool::set\s*\([^)]*\)\s*\{", patched)
-    if not m_set:
-        die("Could not find ThreadPool::set in src/thread.cpp", path)
-    brace_open = patched.find("{", m_set.end() - 1)
-    m_req = re.search(r"size_t\s+requested\s*=\s*[^;]+;", patched[brace_open:brace_open + 400])
-    if m_req:
-        start = brace_open + m_req.end()
-        patched = patched[:start] + "\n    requested = std::min<size_t>(requested, 1);" + patched[start:]
-    else:
-        patched = patched[:brace_open + 1] + "\n    if (options.count(\"Threads\")) { /* clamped via ThreadPool::set */ }" + patched[brace_open + 1:]
-
-    # Ensure Thread::Thread constructor constructs worker inline if it used wait_for_search_finished + run_custom_job.
-    # Also replace Thread::clear() only if it uses custom jobs (already synchronous above).
-    if "wait_for_search_finished();" in patched and "worker = " not in patched:
-        print("[build-sf20-dev] Note: Thread::worker assigned via run_custom_job (now synchronous).")
+    # Force ThreadPool::set to allocate at most 1 thread (handles both const usize and size_t).
+    patched, n_req = re.subn(
+        r"(const\s+)?(usize|size_t)\s+requested\s*=\s*([^;]+);",
+        r"\1\2 requested = std::min<\2>(\3, 1);",
+        patched,
+        count=1,
+    )
+    if n_req == 0:
+        die("Could not find requested thread count in ThreadPool::set in src/thread.cpp", path)
 
     path.write_text(patched, encoding="utf-8")
     print("[build-sf20-dev] Patched src/thread.cpp for synchronous single-threaded execution.")
