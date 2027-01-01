@@ -999,15 +999,16 @@ test("Auto-Skill Fatigue gradually lowers effective Min/Avg/Max over games, reco
   const dayStart = new Date(t0);
   dayStart.setHours(0, 0, 0, 0);
   const clampToday = (ts) => Math.max(dayStart.getTime() + 1000, ts);
+  const tMid = new Date(2026, 5, 15, 15, 0, 0).getTime();
   const history = [
-    { userOutcome: "win", startedAt: t0 - 90 * 60000, endedAt: t0 - 80 * 60000 },
-    { userOutcome: "loss", startedAt: t0 - 79 * 60000, endedAt: t0 - 70 * 60000 },
-    { userOutcome: "loss", startedAt: t0 - 69 * 60000, endedAt: t0 - 60 * 60000 },
+    { userOutcome: "win", startedAt: tMid - 90 * 60000, endedAt: tMid - 80 * 60000 },
+    { userOutcome: "loss", startedAt: tMid - 79 * 60000, endedAt: tMid - 70 * 60000 },
+    { userOutcome: "loss", startedAt: tMid - 69 * 60000, endedAt: tMid - 60 * 60000 },
     // 35-minute rest break before latest game
-    { userOutcome: "win", startedAt: t0 - 25 * 60000, endedAt: t0 - 15 * 60000 },
-    { userOutcome: "win", startedAt: t0 - 14 * 60000, endedAt: t0 - 4 * 60000 }
+    { userOutcome: "win", startedAt: tMid - 25 * 60000, endedAt: tMid - 15 * 60000 },
+    { userOutcome: "win", startedAt: tMid - 14 * 60000, endedAt: tMid - 4 * 60000 }
   ];
-  const afterBreak = getAutoSkillFatigueInfo({ history, nowMs: t0 });
+  const afterBreak = getAutoSkillFatigueInfo({ history, nowMs: tMid });
   assert.equal(afterBreak.gamesPlayed, 2, "35-min break should reset session game counter");
   assert.equal(afterBreak.dropElo, 0);
 
