@@ -5621,7 +5621,7 @@ test("buildStockfishWebEngine emits valid module worker JS, forces module pthrea
     const src = wrapperEntry.blob.text;
     assert.ok(!src.includes("/.m?js(?:?|$)/i"), "must not emit unescaped invalid regex");
     assert.ok(src.includes("/\\.m?js(?:\\?|$)/i"), "must double-escape regex inside template literal");
-    const parseable = src.replace(/^import\s+createSfWeb\s+from\s+"[^"]+";/m, "const createSfWeb = async () => ({});");
+    const parseable = src.replace(/^\s*import\s+createSfWeb\s+from\s+"[^"]+";/m, "const createSfWeb = async () => ({});");
     assert.doesNotThrow(() => new Function(parseable));
 
     const shimCalls = [];
