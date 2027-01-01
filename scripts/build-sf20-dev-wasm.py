@@ -160,13 +160,13 @@ def patch_thread_cpp(path: Path) -> None:
     )
 
     # Initialize worker and run queued jobs synchronously on the Web Worker thread.
-    m_job = re.search(r"void\s+Thread::run_custom_job\s*\([^)]*?\b([A-Za-z_]\w*)\s*\)\s*\{", patched)
+    m_job = re.search(r"void\s+Thread::run_custom_job\s*\([^\n{]*?\b([A-Za-z_]\w*)\s*\)\s*\{", patched)
     if not m_job:
         die("Could not find Thread::run_custom_job in src/thread.cpp", path)
     jparam = m_job.group(1)
     patched = replace_method_body(
         patched,
-        r"void\s+Thread::run_custom_job\s*\([^)]*\)\s*\{",
+        r"void\s+Thread::run_custom_job\s*\([^\n{]*?\)\s*\{",
         f"    searching = true;\n    if ({jparam}) {jparam}();\n    searching = false;",
         "Thread::run_custom_job",
         path,

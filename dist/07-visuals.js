@@ -5124,7 +5124,7 @@
     // --- module: visuals/eval-bar.js ---
     __BC.define("visuals/eval-bar.js", function (module, exports, require) {
         const { state } = require("core/state.js");
-        const { isCgSite, isSilentOn, isEvalBarOn, isBoardFlipped, getActiveGame } = require("core/config.js");
+        const { isWcSite, isCgSite, isSilentOn, isEvalBarOn, isBoardFlipped, getActiveGame } = require("core/config.js");
         const getCcVarBoardEl = (...args) => require("chess/cc-variants-adapter.js").getCcVarBoardEl(...args);
         const { isOverlayHidden } = require("features/cosmetics-streamer.js");
         const { t } = require("i18n/index.js");
@@ -5630,15 +5630,16 @@
                 injectEvalStyles();
 
                 const cgBoardWrap = isCgSite() ? document.querySelector('.round__app__board, .puzzle__board, .puz-board, .storm__board, .racer__board') : null;
-                const ccVarBoard = !cgBoardWrap ? getCcVarBoardEl() : null;
-                const boardLayout = cgBoardWrap || ccVarBoard || document.querySelector('#board-layout-main .board-layout-chessboard, .board-layout-chessboard');
+                const wcBoardWrap = (!cgBoardWrap && isWcSite()) ? document.querySelector('[data-component="GameLayoutCenter"] [data-component="GameBoard"]') : null;
+                const ccVarBoard = (!cgBoardWrap && !wcBoardWrap) ? getCcVarBoardEl() : null;
+                const boardLayout = cgBoardWrap || wcBoardWrap || ccVarBoard || document.querySelector('#board-layout-main .board-layout-chessboard, .board-layout-chessboard');
                 if (!boardLayout) return;
                 if (cgBoardWrap) {
                     cgBoardWrap.classList.add('sf-cg-eval-host');
                     const mainEl = document.querySelector('main.round, main.puzzle, .racer-app, .storm-app, main.storm, main.racer');
                     if (mainEl) mainEl.classList.add('with-cg-eval');
-                } else if (ccVarBoard) {
-                    ccVarBoard.classList.add('sf-ccvar-eval-host');
+                } else if (wcBoardWrap || ccVarBoard) {
+                    (wcBoardWrap || ccVarBoard).classList.add('sf-ccvar-eval-host');
                 } else if (boardLayout.querySelector('wc-hand-pieces')) {
                     boardLayout.classList.remove('sf-cc-eval-host');
                     boardLayout.classList.add('sf-cc-bughouse-eval');
@@ -5647,7 +5648,7 @@
                     boardLayout.classList.add('sf-cc-eval-host');
                 }
 
-                const wantClass = cgBoardWrap ? 'sf-eval-wrapper sf-cg-eval' : (ccVarBoard ? 'sf-eval-wrapper sf-ccvar-eval' : 'sf-eval-wrapper');
+                const wantClass = cgBoardWrap ? 'sf-eval-wrapper sf-cg-eval' : ((wcBoardWrap || ccVarBoard) ? 'sf-eval-wrapper sf-ccvar-eval' : 'sf-eval-wrapper');
                 // If already built, re-attach if host changed, re-bind refs and ensure visible
                 const existing = document.getElementById('custom-eval-wrapper');
                 if (existing) {

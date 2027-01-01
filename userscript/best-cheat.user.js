@@ -8,6 +8,8 @@
 // @license       All Rights Reserved
 // @match         https://www.chess.com/*
 // @match         https://lichess.org/*
+// @match         https://worldchess.com/*
+// @match         https://*.worldchess.com/*
 // @match         https://*.pleasedontblockchess.com/*
 // @match         https://*.justdoinghomework.com/*
 // @match         https://*.superhardalgebraproblems.com/*

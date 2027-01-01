@@ -1,8 +1,9 @@
 const { state } = require("../core/state.js");
-const { isCgSite, isBoardFlipped, detectActiveVariant } = require("../core/config.js");
+const { isWcSite, isCgSite, isBoardFlipped, detectActiveVariant } = require("../core/config.js");
 const { _wsState } = require("../hooks/ws-capture.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { _cgCache, getCgInitData } = require("../chess/chessground-adapter.js");
+const readWorldChessClocks = (...args) => require("../chess/worldchess-adapter.js").readWorldChessClocks(...args);
 
 function parseClockStrMs(txt) {
     if (!txt) return null;
@@ -50,6 +51,10 @@ function readRawClocks(game, fen = state.lastSeenFEN) {
             }
         }
         return (wMs !== null && bMs !== null) ? { wMs, bMs, metaIncMs } : null;
+    }
+
+    if (game?._isWcProxy || isWcSite()) {
+        return readWorldChessClocks(game);
     }
 
     if (game?._isCcVarProxy) {

@@ -1,5 +1,5 @@
 const { state } = require("../core/state.js");
-const { isCgSite, unwrapBoardEl, getActiveGame, getCcPrimaryBoardEl, isCcPartnerBoardEl, detectActiveVariant } = require("../core/config.js");
+const { isWcSite, isCgSite, unwrapBoardEl, getActiveGame, getCcPrimaryBoardEl, isCcPartnerBoardEl, detectActiveVariant } = require("../core/config.js");
 const readCcBughousePocket = (...args) => require("./cc-variants-adapter.js").readCcBughousePocket(...args);
 
 function normalizePocketBoardPart(boardPart) {
@@ -21,7 +21,7 @@ function stripFenPocket(fen) {
 }
 
 function readCcDomBoardFEN(game = null) {
-    if (typeof document === "undefined" || isCgSite()) return null;
+    if (typeof document === "undefined" || isCgSite() || isWcSite()) return null;
     const candBoard = (state.board?.isConnected && !isCcPartnerBoardEl(state.board)) ? state.board : getCcPrimaryBoardEl();
     const boardEl = unwrapBoardEl(candBoard) || candBoard;
     if (!boardEl || typeof boardEl.querySelectorAll !== "function") return null;
@@ -97,11 +97,11 @@ function getRawBoardFEN() {
             else if (game.getPosition) fen = game.getPosition();
         } catch (e) {}
     }
-    if ((!fen || typeof fen !== "string") && !game?._isCcVarProxy && !isCgSite()) {
+    if ((!fen || typeof fen !== "string") && !game?._isCcVarProxy && !game?._isWcProxy && !isCgSite() && !isWcSite()) {
         fen = readCcDomBoardFEN(game);
     }
     if (!fen || typeof fen !== "string") return null;
-    if (!game?._isCcVarProxy && !isCgSite()) {
+    if (!game?._isCcVarProxy && !game?._isWcProxy && !isCgSite() && !isWcSite()) {
         const parts = fen.trim().split(/\s+/);
         if (parts[0]) {
             const normalized = normalizePocketBoardPart(parts[0]);

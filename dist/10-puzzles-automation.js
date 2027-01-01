@@ -3642,7 +3642,10 @@
                                         runVarGap(() => {
                                             if (!boardEl.isConnected || !isExecActive(execTok)) { clearFlight(); return; }
                                             clickAt(hitSqTarget(toPt), toPt, vt.relMs, () => {
-                                                if (!isDrop && uci.length > 4) watchCcPromoChoice(uci);
+                                                if (!isDrop && uci.length > 4) {
+                                                    if (require("core/config.js").isWcSite()) require("chess/worldchess-adapter.js").watchWcPromoChoice(uci);
+                                                    else watchCcPromoChoice(uci);
+                                                }
                                                 if (preFen) state._ccMovePending = { uci, preFen, at: performance.now(), isVar: true };
                                                 SimCursor.coastFrom(toPt, toPt.x - srcPt.x, toPt.y - srcPt.y);
                                                 clearFlight();
@@ -3667,7 +3670,10 @@
                 if (isCgSite() || !boardEl.isConnected || !isExecActive(execTok)) { clearFastFlight(); return; }
                 clickAt(hitSqTarget(toPt), toPt, 0, () => {
                     clearFastFlight();
-                    if (!isDrop && uci.length > 4) watchCcPromoChoice(uci);
+                    if (!isDrop && uci.length > 4) {
+                        if (require("core/config.js").isWcSite()) require("chess/worldchess-adapter.js").watchWcPromoChoice(uci);
+                        else watchCcPromoChoice(uci);
+                    }
                     if (!forceInstant && preFen) state._ccMovePending = { uci, preFen, at: performance.now(), isVar: true };
                 });
             };
@@ -4162,7 +4168,7 @@
                 sendViaWs();
                 return;
             }
-            if (game._isCcVarProxy || /^[pnbrq]@[a-h][1-8]$/i.test(move)) {
+            if (game._isCcVarProxy || game._isWcProxy || /^[pnbrq]@[a-h][1-8]$/i.test(move)) {
                 Visuals.onMovePlayed();
                 state.currentBestMove = null;
                 state.pendingManualMove = false;

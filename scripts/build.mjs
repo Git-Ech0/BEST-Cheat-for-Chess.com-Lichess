@@ -64,6 +64,7 @@ export const CHUNKS = [
       "chess/chessground-adapter.js",
       "chess/cc-variants-adapter.js",
       "chess/cc-fog-observer.js",
+      "chess/worldchess-adapter.js",
       "analysis/clocks.js"
     ]
   },

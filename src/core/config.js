@@ -5,10 +5,13 @@ const getCcVarBoardEl = (...args) => require("../chess/cc-variants-adapter.js").
 const getCcVarGameProxy = (...args) => require("../chess/cc-variants-adapter.js").getCcVarGameProxy(...args);
 const isCcVarBoardFlipped = (...args) => require("../chess/cc-variants-adapter.js").isCcVarBoardFlipped(...args);
 const detectCcVarDomVariant = (...args) => require("../chess/cc-variants-adapter.js").detectCcVarDomVariant(...args);
+const getWcBoardEl = (...args) => require("../chess/worldchess-adapter.js").getWcBoardEl(...args);
+const getWcGameProxy = (...args) => require("../chess/worldchess-adapter.js").getWcGameProxy(...args);
+const isWorldChessBoardFlipped = (...args) => require("../chess/worldchess-adapter.js").isWorldChessBoardFlipped(...args);
 
 // --- CONFIGURATION ---
 const CONFIG = {
-    BOARD_SEL: ".round__app__board cg-container, .round__app__board cg-board, .puzzle__board cg-container, .puzzle__board cg-board, .puz-board cg-container, .puz-board cg-board, .storm__board cg-container, .storm__board cg-board, .racer__board cg-container, .racer__board cg-board, cg-board, chess-board, wc-chess-board, [data-board-layers].TheBoard-layers, .TheBoard-layers, #board, .board",
+    BOARD_SEL: '.round__app__board cg-container, .round__app__board cg-board, .puzzle__board cg-container, .puzzle__board cg-board, .puz-board cg-container, .puz-board cg-board, .storm__board cg-container, .storm__board cg-board, .racer__board cg-container, .racer__board cg-board, [data-component="GameLayoutCenter"] [data-cg-type="board"], [data-component="GameLayoutCenter"] .cg-board, cg-board, chess-board, wc-chess-board, [data-board-layers].TheBoard-layers, .TheBoard-layers, #board, .board',
     LOOP_MS: 25,
 
     API: { MAX_DEPTH: 18, MAX_TIME: 2000 }
@@ -46,7 +49,12 @@ function getScriptVersion() {
     return /^v/i.test(raw) ? raw : `v${raw}`;
 }
 
+function isWcSite() {
+    return typeof location !== "undefined" && /(?:^|\.)worldchess\.com$/i.test(String(location.hostname || ""));
+}
+
 function isCgSite() {
+    if (isWcSite()) return false;
     if (location.hostname.includes("lichess.org")) {
         if (getNormalizedPath() === "/") return Boolean(document.querySelector(".round__app__board cg-board, main.round"));
         return Boolean(document.querySelector(".round__app__board cg-board, main.round, .puzzle__board cg-board, .puz-board cg-board, .storm__board cg-board, .racer__board cg-board, cg-board"));
@@ -220,6 +228,7 @@ function isMultiplayerMode() {
 }
 
 function isSupportedScriptPage() {
+    if (isWcSite()) return true;
     const p = getNormalizedPath();
     if (isPuzzlePage()) return true;
     if (location.hostname.includes("lichess.org")) {
@@ -304,6 +313,7 @@ function getCcPrimaryBoardEl() {
 
 function getMainBoardEl() {
     if (typeof document === "undefined") return null;
+    if (isWcSite()) return getWcBoardEl() || null;
     if (isCgSite()) return document.querySelector?.(CONFIG.BOARD_SEL) || null;
     const primary = getCcPrimaryBoardEl();
     if (primary) return primary;
@@ -318,6 +328,7 @@ function getMainBoardEl() {
 }
 
 function getActiveGame() {
+    if (isWcSite()) return getWcGameProxy();
     if (isCgSite()) return getCgGameProxy();
     const cur = unwrapBoardEl(state.board);
     if (state.board?.isConnected && !isCcPartnerBoardEl(state.board) && (cur?.game || state.board.game)) return cur?.game || state.board.game;
@@ -332,6 +343,7 @@ function getActiveGame() {
 function isBoardFlipped(boardEl) {
     const rawB = boardEl || state.board;
     const b = (rawB && !isCcPartnerBoardEl(rawB)) ? rawB : getMainBoardEl();
+    if (isWcSite()) return isWorldChessBoardFlipped(b);
     if (b?.classList?.contains("flipped")) return true;
     const cgWrap = b?.closest?.(".cg-wrap") || (isCgSite() ? document.querySelector(".round__app__board .cg-wrap, .puzzle__board .cg-wrap, .puz-board .cg-wrap, .storm__board .cg-wrap, .racer__board .cg-wrap, .cg-wrap") : null);
     if (cgWrap?.classList?.contains("orientation-black")) return true;
@@ -642,6 +654,7 @@ Object.assign(exports, {
     sfDbg,
     sfDbgThrottle,
     getScriptVersion,
+    isWcSite,
     isCgSite,
     getNormalizedPath,
     isSafariOrWebKit,
