@@ -149,11 +149,13 @@ def patch_thread_cpp(path: Path) -> None:
     )
 
     # Initialize worker synchronously instead of relying on idle_loop()/custom job thread wakeup.
-    if re.search(r"void\s+Thread::run_custom_job\s*\([^)]*\)\s*\{", patched):
+    m_job = re.search(r"void\s+Thread::run_custom_job\s*\([^)]*?\b([A-Za-z_]\w*)\s*\)\s*\{", patched)
+    if m_job:
+        jparam = m_job.group(1)
         patched = replace_method_body(
             patched,
             r"void\s+Thread::run_custom_job\s*\([^)]*\)\s*\{",
-            "    jobFunc();\n    searching = false;",
+            f"    if ({jparam}) {jparam}();\n    searching = false;",
             "Thread::run_custom_job",
             path,
         )
@@ -170,7 +172,7 @@ def patch_thread_cpp(path: Path) -> None:
     # Never wait on a condition variable when start_searching/run_custom_job ran synchronously.
     patched = replace_method_body(
         patched,
-        r"void\s+Thread::wait_for_search_finished\s*\(\s*\)\s*const\s*\{",
+        r"void\s+Thread::wait_for_search_finished\s*\(\s*\)(?:\s*const)?\s*\{",
         "    // Single-threaded WASM runs synchronously.",
         "Thread::wait_for_search_finished",
         path,
@@ -307,6 +309,9 @@ def main() -> None:
         "-DNDEBUG",
         "-std=c++17",
         "-fno-exceptions",
+        "-Wno-c++26-extensions",
+        "-Wno-c23-extensions",
+        "-Wno-unused-command-line-argument",
         "-msimd128",
         "-DIS_64BIT",
         "-DNO_PREFETCH",
