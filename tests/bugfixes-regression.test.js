@@ -5666,6 +5666,14 @@ test("Stockfish 20 Dev ST (sf20_dev_single) shows on non-isolated Chess.com and 
   const { buildStockfishWebSingleEngine, getEffectiveLocalModelId } = sb.reg.require("engines/engine-core.js");
   const { buildPanelHtml } = sb.reg.require("ui/templates/panel-html.js");
 
+  const realWasm = sb.ctx.WebAssembly;
+  sb.ctx.WebAssembly = globalThis.WebAssembly;
+  try {
+    assert.equal(sb.reg.require("core/config.js").isWasmSimdSupported(), true, "isWasmSimdSupported() must validate a well-formed SIMD module");
+  } finally {
+    sb.ctx.WebAssembly = realWasm;
+  }
+
   const st = getEngineById("sf20_dev_single");
   assert.equal(st.id, "sf20_dev_single");
   assert.equal(st.format, "sfweb_st");
