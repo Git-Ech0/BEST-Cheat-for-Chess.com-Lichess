@@ -55,7 +55,7 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
     const initPrefModel = isFogInit ? "obscuro_fow" : (isFairyInit ? (settings.varModelId || (allowThreadsInit ? "fairy_mt" : "fairy_st")) : (settings.localModelId || "sf19_lite"));
     const initSelModel = initModels.some(e => e.id === initPrefModel)
         ? initPrefModel
-        : (initModels[0]?.id || initPrefModel);
+        : (initModels.some(e => e.id === "sf19_lite") ? "sf19_lite" : (initModels[0]?.id || initPrefModel));
     return `
 <style>${style}</style>
 <div id="enginePanel" data-design="${settings.uiDesign === "new" ? "new" : "old"}" data-layout="${initLayout}" data-compact="${settings.compactMode ? "true" : "false"}" data-tab="${state.activeMainTab || "engine"}" data-mode="${initMode}" data-mobile="${isMobileInit ? "true" : "false"}" class="${isMini ? "minified" : ""}${(!state.uiVisible && settings.streamerHideTargets?.panel !== false) ? " ui-hidden" : ""}">
