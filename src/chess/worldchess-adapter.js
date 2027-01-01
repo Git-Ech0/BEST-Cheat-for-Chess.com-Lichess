@@ -135,7 +135,7 @@ function readWorldChessMoves() {
 function tryPlayWorldChessMove(cm, entry) {
     const raw = String(entry?.san || "").trim();
     if (!raw) return false;
-    if (cm.moveSAN(raw)) return true;
+    if ((entry?.isPawnIcon !== false || /^[NBRQKO]/.test(raw)) && cm.moveSAN(raw)) return true;
 
     // World Chess renders piece icons as sibling SVGs, so MoveNotation can omit the leading N/B/R/Q/K.
     const clean = raw.replace(/[+#!?]+$/g, "");

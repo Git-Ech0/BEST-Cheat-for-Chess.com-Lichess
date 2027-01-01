@@ -153,7 +153,7 @@ test("worldchess-adapter parses 0x88 Black-perspective snapshot, excludes mini-b
   assert.equal(g.getTurn(), "b");
   assert.equal(g.isGameOver(), true);
   assert.equal(g.isPlaying(), false);
-  assert.equal(getRawBoardFEN(), "rnbqkbnr/ppp2ppp/8/3pp3/6P1/5P1P/PPPPP3/RNBQKBNR b KQkq - 0 3");
+  assert.equal(getRawBoardFEN(), "rnbqkbnr/ppp2ppp/8/3pp3/6P1/5P1P/PPPPP3/RNBQKBNR b KQkq g3 0 3");
 
   const clk = readRawClocks(g, getRawBoardFEN());
   assert.equal(clk.wMs, 590000);
