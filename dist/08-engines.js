@@ -567,6 +567,116 @@
             return worker;
         }
 
+        function buildStockfishWebSingleEngine(jsCode, wasmBytes, nnueBytes, nnueName = "nn-bddd9d57eb87.nnue") {
+            revokeEngineBlobUrls();
+            if (!wasmBytes || !(wasmBytes.byteLength || wasmBytes.length)) {
+                throw new Error("Missing Stockfish 20 Dev ST WASM binary payload");
+            }
+            if (!nnueBytes || !(nnueBytes.byteLength || nnueBytes.length)) {
+                throw new Error("Missing Stockfish 20 Dev ST NNUE payload");
+            }
+            const wasmView = ArrayBuffer.isView(wasmBytes)
+                ? new Uint8Array(wasmBytes.buffer, wasmBytes.byteOffset, wasmBytes.byteLength)
+                : new Uint8Array(wasmBytes);
+            const nnueView = ArrayBuffer.isView(nnueBytes)
+                ? new Uint8Array(nnueBytes.buffer, nnueBytes.byteOffset, nnueBytes.byteLength)
+                : new Uint8Array(nnueBytes);
+            const wasmCopyBuf = wasmView.slice().buffer;
+            const nnueCopyBuf = (nnueView.byteOffset === 0 && nnueView.byteLength === nnueView.buffer.byteLength)
+                ? nnueView.buffer
+                : nnueView.slice().buffer;
+            const safeNnueName = String(nnueName || "nn-bddd9d57eb87.nnue").replace(/[^a-zA-Z0-9._-]/g, "") || "nn-bddd9d57eb87.nnue";
+            const rawSelfJsBlobUrl = URL.createObjectURL(new Blob([jsCode], { type: "application/javascript" }));
+            const wrapperCode = `
+        var _sf = null;
+        var _queue = [];
+        var _wasmBuf = null;
+        var _nnueBuf = null;
+        var _nnueName = ${JSON.stringify(safeNnueName)};
+        var _booting = false;
+        var _booted = false;
+        function _fmtErr(e) {
+            if (!e) return "Unknown Stockfish 20 Dev ST error";
+            var inner = e.error || e.reason || null;
+            if (inner) return inner.stack || inner.message || String(inner);
+            return e.stack || e.message || String(e);
+        }
+        function _sendErr(e) { self.postMessage("worker_err:" + _fmtErr(e)); }
+        self.addEventListener("error", function(e) { _sendErr(e); });
+        self.addEventListener("unhandledrejection", function(e) { _sendErr(e); });
+        importScripts(${JSON.stringify(rawSelfJsBlobUrl)});
+        function _boot() {
+            if (_booting || _booted) return;
+            _booting = true;
+            var factoryFn = (typeof createSf20Dev === "function") ? createSf20Dev : (typeof self.createSf20Dev === "function" ? self.createSf20Dev : null);
+            if (!factoryFn) {
+                _sendErr(new Error("sf20-dev-single.js missing createSf20Dev() factory"));
+                return;
+            }
+            Promise.resolve(factoryFn({
+                noInitialRun: true,
+                wasmBinary: _wasmBuf ? new Uint8Array(_wasmBuf) : undefined,
+                print: function(line) { self.postMessage(String(line)); },
+                printErr: function(line) {
+                    var s = String(line || "");
+                    if (s) self.postMessage("worker_err:" + s);
+                }
+            })).then(function(mod) {
+                if (!mod || !mod.FS || typeof mod.callMain !== "function") {
+                    throw new Error("Stockfish 20 Dev ST module failed to initialize");
+                }
+                if (_nnueBuf) {
+                    var fname = String(_nnueName || "nn.nnue").replace(/[^a-zA-Z0-9._-]/g, "") || "nn.nnue";
+                    mod.FS.writeFile("/" + fname, new Uint8Array(_nnueBuf));
+                    _nnueBuf = null;
+                }
+                _wasmBuf = null;
+                mod._bcQueue = _queue;
+                _queue = [];
+                _sf = mod;
+                _booted = true;
+                mod.callMain([]);
+            }).catch(function(err) {
+                _sendErr(err);
+            });
+        }
+        self.addEventListener("message", function(ev) {
+            var d = ev && ev.data;
+            if (d && d.__sfWebStInit__ === true) {
+                _wasmBuf = d.wasm || null;
+                _nnueBuf = d.nnue || null;
+                if (d.nnueName) _nnueName = String(d.nnueName);
+                _boot();
+                return;
+            }
+            if (typeof d === "string") {
+                if (_sf && _booted) {
+                    if (!_sf._bcQueue) _sf._bcQueue = [];
+                    _sf._bcQueue.push(d);
+                    var trimmed = d.trim();
+                    if (trimmed === "stop" || trimmed === "quit") _sf._bcStopFlag = true;
+                    if (typeof _sf._bcWaiter === "function") _sf._bcWaiter();
+                } else {
+                    _queue.push(d);
+                }
+            }
+        });
+        `;
+            const workerBlobUrl = URL.createObjectURL(new Blob([wrapperCode], { type: "application/javascript" }));
+            state._engineBlobUrls = [rawSelfJsBlobUrl, workerBlobUrl];
+            state._persistentEngineBlobUrls = [];
+            sfDbg("LOCAL_WORKER_SPAWN", { format: "sfweb_st", wasmBytes: wasmView.byteLength || 0, nnueBytes: nnueView.byteLength || 0, nnueName: safeNnueName });
+            const worker = new Worker(workerBlobUrl);
+            try {
+                worker.postMessage({ __sfWebStInit__: true, wasm: wasmCopyBuf, nnue: nnueCopyBuf, nnueName: safeNnueName }, [wasmCopyBuf, nnueCopyBuf]);
+            } catch (_) {
+                if (wasmCopyBuf.byteLength > 0 && nnueCopyBuf.byteLength > 0) {
+                    try { worker.postMessage({ __sfWebStInit__: true, wasm: wasmCopyBuf, nnue: nnueCopyBuf, nnueName: safeNnueName }); } catch (__) {}
+                }
+            }
+            return worker;
+        }
+
         function finalizeEngine(modelId) {
             if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
             state.engineLoadingInProgress = false;
@@ -576,7 +686,8 @@
             state._loadedVariantKey = "";
             state._availableEngineOptions = new Set();
             state._availableUciVariants = new Set();
-            const initTimeoutMs = getEngineById(modelId).format === "sfweb" ? 60000 : 30000;
+            const initFmt = getEngineById(modelId).format;
+            const initTimeoutMs = (initFmt === "sfweb" || initFmt === "sfweb_st") ? 60000 : 30000;
             setEngineStatus("loading", "Initializing engine...");
             RT.engineInitTimer = setTimeout(() => {
                 RT.engineInitTimer = null;
@@ -599,7 +710,7 @@
         function getEffectiveLocalModelId() {
             const selId = settings.localModelId || "sf19_lite";
             const m = getEngineById(selId);
-            if (state._wasmBlockedByCsp && (m.format === "wasm" || m.format === "sfweb") && !m.isFairy) return "sf19_asm";
+            if (state._wasmBlockedByCsp && (m.format === "wasm" || m.format === "sfweb" || m.format === "sfweb_st") && !m.isFairy) return "sf19_asm";
             if (m.requiresIsolation && !m.isFairy) {
                 const { isWasmThreadsSupported, isWasmSimdSupported } = require("core/config.js");
                 if (!isWasmThreadsSupported() || !isWasmSimdSupported()) return "sf19_lite";
@@ -645,7 +756,7 @@
             if (isWasmCspError(errDetail) || mobileWasmFail) {
                 state._wasmBlockedByCsp = true;
                 const curM = getEngineById(settings.localModelId || "sf19_lite");
-                if (!state._cspSwitchAttempted && (curM.format === "wasm" || curM.format === "sfweb") && !curM.isFairy && settings.engineMode === "local") {
+                if (!state._cspSwitchAttempted && (curM.format === "wasm" || curM.format === "sfweb" || curM.format === "sfweb_st") && !curM.isFairy && settings.engineMode === "local") {
                     state._cspSwitchAttempted = true;
                     const retryFenCsp = state.pendingFen || state.lastSentFEN || sanitizeFEN(getRawBoardFEN());
                     if (retryFenCsp) {
@@ -676,7 +787,7 @@
                     else {
                         deleteCache(db, badM.cacheKey + "_wasm");
                         deleteCache(db, badM.cacheKey + "_js");
-                        if (badM.format === "sfweb") deleteCache(db, badM.nnueCacheKey || (badM.cacheKey + "_nnue"));
+                        if (badM.format === "sfweb" || badM.format === "sfweb_st") deleteCache(db, badM.nnueCacheKey || (badM.cacheKey + "_nnue"));
                         if (badM.workerUrl) deleteCache(db, badM.cacheKey + "_worker_js");
                     }
                 });
@@ -730,6 +841,7 @@
             buildWasmPatchedEngine,
             buildFairyEngine,
             buildStockfishWebEngine,
+            buildStockfishWebSingleEngine,
             isWasmCspError,
             buildAsmJsEngine,
             finalizeEngine,
@@ -2739,10 +2851,11 @@
                             });
                         });
                     });
-                } else if (model.format === "sfweb") {
+                } else if (model.format === "sfweb" || model.format === "sfweb_st") {
                     const jsKey = model.cacheKey + "_js";
                     const wasmKey = model.cacheKey + "_wasm";
                     const nnueKey = model.nnueCacheKey || (model.cacheKey + "_nnue");
+                    const sfLabel = model.format === "sfweb_st" ? "SF20 Dev ST" : "sf_dev";
                     inspectEntryMeta(db, jsKey, (jsMeta) => {
                         inspectEntryMeta(db, wasmKey, (wasmMeta) => {
                             inspectEntryMeta(db, nnueKey, (nnueMeta) => {
@@ -2753,7 +2866,7 @@
                                 const nnueMB = nnueMeta.bytes > 0 ? (nnueMeta.bytes / 1048576).toFixed(1) : 0;
                                 finish({
                                     isCached: hasJs && hasWasm && hasNnue,
-                                    jsStatus: hasJs && hasWasm ? `💾 Saved sf_dev JS + WASM (${wasmMB} MB)` : "○ Not Downloaded",
+                                    jsStatus: hasJs && hasWasm ? `💾 Saved ${sfLabel} JS + WASM (${wasmMB} MB)` : "○ Not Downloaded",
                                     wasmStatus: hasNnue ? `💾 Saved NNUE (${nnueMB} MB)` : "○ Not Downloaded",
                                     totalMB: hasNnue ? nnueMB : wasmMB
                                 });
@@ -8541,7 +8654,7 @@
         const { state, settings } = require("core/state.js");
         const { sfDbg, isIosDevice, isMobileDevice, isPuzzlePage, isSupportedScriptPage, getActiveDepth, getActiveGame, isFogOfWarContext, isFairyVariantContext, isBughouseContext, isWasmSupported, isWasmSimdSupported, isWasmThreadsSupported } = require("core/config.js");
         const { saveSetting, loadModelSettings } = require("core/storage.js");
-        const { setEngineStatus, revokeEngineBlobUrls, buildWasmPatchedEngine, buildFairyEngine, buildStockfishWebEngine, buildAsmJsEngine, finalizeEngine, getEffectiveLocalModelId, onEngineWorkerError } = require("engines/engine-core.js");
+        const { setEngineStatus, revokeEngineBlobUrls, buildWasmPatchedEngine, buildFairyEngine, buildStockfishWebEngine, buildStockfishWebSingleEngine, buildAsmJsEngine, finalizeEngine, getEffectiveLocalModelId, onEngineWorkerError } = require("engines/engine-core.js");
         const { openCache, readCache, writeCache, deleteCache, deletePartialChunks, recordCacheMeta, invalidateStorageCache, isValidBinaryPayload, cancelActiveLocalDownloads, registerLocalDlHandle, xhrText, xhrBinary, getBundledSfJs, updateProgressUI, inspectModelStorage } = require("engines/cache-download.js");
         const { buildMaia3RuntimeBundle, spawnMaia3Worker } = require("engines/maia3.js");
         const { spawnHivemindWorker } = require("engines/hivemind.js");
@@ -8647,12 +8760,16 @@
             if (RT.engineInitTimer) { clearTimeout(RT.engineInitTimer); RT.engineInitTimer = null; }
             let modelId = requestedModelId;
             let m = getEngineById(modelId);
-            if (state._wasmBlockedByCsp && (m.format === "onnx" || m.format === "sfweb")) {
+            if (state._wasmBlockedByCsp && (m.format === "onnx" || m.format === "sfweb" || m.format === "sfweb_st")) {
                 failLoad("This site's Content Security Policy blocks WebAssembly in Workers.");
                 return;
             }
             if (m.format === "sfweb" && (!isWasmThreadsSupported() || !isWasmSimdSupported())) {
-                failLoad("Stockfish 20 Dev requires a cross-origin isolated page (Lichess) with WebAssembly Threads + SIMD.");
+                failLoad("Stockfish 20 Dev (Isolated) requires a cross-origin isolated page (Lichess) with WebAssembly Threads + SIMD.");
+                return;
+            }
+            if (m.format === "sfweb_st" && !isWasmSimdSupported()) {
+                failLoad("Stockfish 20 Dev ST requires WebAssembly SIMD support in this browser.");
                 return;
             }
             if (state._wasmBlockedByCsp && m.isFairy && !m.asmFallbackUrl && m.format !== "obscuro") {
@@ -8751,54 +8868,84 @@
                             });
                             return;
                         }
-                        if (m.format === "sfweb") {
+                        if (m.format === "sfweb" || m.format === "sfweb_st") {
                             if (!db) { finishCacheOnly(); return; }
+                            const isSt = m.format === "sfweb_st";
+                            const sfTag = isSt ? "SF20 Dev ST" : "sf_dev";
                             const jsKey = m.cacheKey + "_js";
                             const wasmKey = m.cacheKey + "_wasm";
                             const nnueKey = m.nnueCacheKey || (m.cacheKey + "_nnue");
-                            const cacheNnue = () => {
+                            const nnueNameKey = m.cacheKey + "_nnue_name";
+                            const cacheNnue = (nnueUrl, nnueFile, nnueApprox) => {
                                 readCache(db, nnueKey, (__, cn) => {
                                     if (isStale()) return;
                                     const cnBytes = cn ? (cn instanceof Uint8Array ? cn : new Uint8Array(cn)) : null;
-                                    if (cnBytes && isValidBinaryPayload(cnBytes, m.nnueUrl || ".nnue")) { finishCacheOnly(); return; }
+                                    if (cnBytes && isValidBinaryPayload(cnBytes, nnueUrl || ".nnue")) { finishCacheOnly(); return; }
                                     if (cn) deleteCache(db, nnueKey);
                                     updateProgressUI(22, "Caching Stockfish 20 Dev NNUE", "Connecting...");
                                     registerLocalDlHandle(xhrBinary(
-                                        m.nnueUrl,
+                                        nnueUrl,
                                         (bytes) => {
                                             writeCache(db, nnueKey, bytes, (res) => {
                                                 if (!res?.ok) { failLoad(res?.quota ? "Storage quota full — could not save SF20 Dev NNUE." : "SF20 Dev NNUE save failed."); return; }
+                                                if (isSt && nnueFile) writeCache(db, nnueNameKey, nnueFile);
                                                 finishCacheOnly();
                                             });
                                         },
                                         (e) => failLoad(e?.message || "NNUE download failed"),
                                         (pct, txt) => { if (!isStale()) updateProgressUI(22 + Math.round(pct * 0.76), "Caching Stockfish 20 Dev NNUE", txt); },
-                                        m.fileAliasesNnue || ["nn-bddd9d57eb87.nnue"],
-                                        { db, cacheKey: m.cacheKey + "_nnue_dl", approxBytes: m.nnueApproxBytes || m.approxBytes || 0 }
+                                        [nnueFile, ...(m.fileAliasesNnue || [])].filter(Boolean),
+                                        { db, cacheKey: m.cacheKey + "_nnue_dl", approxBytes: nnueApprox || m.nnueApproxBytes || m.approxBytes || 0 }
                                     ));
                                 });
+                            };
+                            const resolveAndCacheNnue = () => {
+                                const fallbackFile = m.nnueDefaultName || "nn-bddd9d57eb87.nnue";
+                                if (!isSt || !m.manifestUrl) {
+                                    cacheNnue(m.nnueUrl, fallbackFile, m.nnueApproxBytes);
+                                    return;
+                                }
+                                registerLocalDlHandle(xhrText(
+                                    m.manifestUrl,
+                                    (txt) => {
+                                        if (isStale()) return;
+                                        try {
+                                            const man = JSON.parse(txt);
+                                            const mFile = /^nn-[0-9a-f]+\.nnue$/i.test(man?.nnueFile || "") ? man.nnueFile : fallbackFile;
+                                            const mUrl = (typeof man?.nnueUrl === "string" && /^https:\/\/tests\.stockfishchess\.org\/api\/nn\/nn-[0-9a-f]+\.nnue$/i.test(man.nnueUrl))
+                                                ? man.nnueUrl
+                                                : `https://tests.stockfishchess.org/api/nn/${mFile}`;
+                                            cacheNnue(mUrl, mFile, Number(man?.nnueBytes) || m.nnueApproxBytes);
+                                        } catch (_) {
+                                            cacheNnue(m.nnueUrl, fallbackFile, m.nnueApproxBytes);
+                                        }
+                                    },
+                                    () => { if (!isStale()) cacheNnue(m.nnueUrl, fallbackFile, m.nnueApproxBytes); },
+                                    null,
+                                    ["sf20-dev-manifest.json"]
+                                ));
                             };
                             const cacheSfWasm = () => {
                                 readCache(db, wasmKey, (__, cw) => {
                                     if (isStale()) return;
                                     const cwBytes = cw ? (cw instanceof Uint8Array ? cw : new Uint8Array(cw)) : null;
-                                    if (cwBytes && isValidBinaryPayload(cwBytes, m.wasmUrl || ".wasm")) { cacheNnue(); return; }
+                                    if (cwBytes && isValidBinaryPayload(cwBytes, m.wasmUrl || ".wasm")) { resolveAndCacheNnue(); return; }
                                     if (cw) deleteCache(db, wasmKey);
-                                    updateProgressUI(10, "Caching sf_dev WASM", "Connecting...");
+                                    updateProgressUI(10, `Caching ${sfTag} WASM`, "Connecting...");
                                     registerLocalDlHandle(xhrBinary(
                                         m.wasmUrl,
-                                        (bytes) => { writeCache(db, wasmKey, bytes, () => { if (!isStale()) cacheNnue(); }); },
+                                        (bytes) => { writeCache(db, wasmKey, bytes, () => { if (!isStale()) resolveAndCacheNnue(); }); },
                                         (e) => failLoad(e?.message || "WASM download failed"),
-                                        (pct, txt) => { if (!isStale()) updateProgressUI(10 + Math.round(pct * 0.12), "Caching sf_dev WASM", txt); },
-                                        m.fileAliasesWasm || ["sf_dev.wasm"]
+                                        (pct, txt) => { if (!isStale()) updateProgressUI(10 + Math.round(pct * 0.12), `Caching ${sfTag} WASM`, txt); },
+                                        m.fileAliasesWasm || [isSt ? "sf20-dev-single.wasm" : "sf_dev.wasm"]
                                     ));
                                 });
                             };
                             readCache(db, jsKey, (__, cj) => {
                                 if (isStale()) return;
                                 if (cj) { cacheSfWasm(); return; }
-                                updateProgressUI(5, "Caching sf_dev JS", "Connecting...");
-                                registerLocalDlHandle(xhrText(m.jsUrl, (js) => { writeCache(db, jsKey, js); cacheSfWasm(); }, (e) => failLoad(e?.message || "JS download failed"), null, m.fileAliasesJs || ["sf_dev.js"]));
+                                updateProgressUI(5, `Caching ${sfTag} JS`, "Connecting...");
+                                registerLocalDlHandle(xhrText(m.jsUrl, (js) => { writeCache(db, jsKey, js); cacheSfWasm(); }, (e) => failLoad(e?.message || "JS download failed"), null, m.fileAliasesJs || [isSt ? "sf20-dev-single.js" : "sf_dev.js"]));
                             });
                             return;
                         }
@@ -9003,12 +9150,15 @@
                     });
                     return;
                 }
-                if (m.format === "sfweb") {
+                if (m.format === "sfweb" || m.format === "sfweb_st") {
+                    const isSt = m.format === "sfweb_st";
+                    const sfTag = isSt ? "SF20 Dev ST" : "sf_dev";
                     const jsKey = m.cacheKey + "_js";
                     const wasmKey = m.cacheKey + "_wasm";
                     const nnueKey = m.nnueCacheKey || (m.cacheKey + "_nnue");
+                    const nnueNameKey = m.cacheKey + "_nnue_name";
                     const skipIdbForServer = Boolean(settings.localServerUrl && settings.localServerDirect);
-                    const launchSfWeb = (jsCode, wasmBytes, nnueBytes) => {
+                    const launchSfWeb = (jsCode, wasmBytes, nnueBytes, nnueName = "") => {
                         if (isStale()) return;
                         if (resolveContextModelId() !== modelId) {
                             state.engineLoadingInProgress = false;
@@ -9016,8 +9166,10 @@
                             return;
                         }
                         try {
-                            updateProgressUI(95, "Initializing Stockfish 20 Dev", "Spawning module Worker...");
-                            state.localEngine = buildStockfishWebEngine(jsCode, wasmBytes, nnueBytes);
+                            updateProgressUI(95, isSt ? "Initializing Stockfish 20 Dev ST" : "Initializing Stockfish 20 Dev", isSt ? "Spawning Web Worker..." : "Spawning module Worker...");
+                            state.localEngine = isSt
+                                ? buildStockfishWebSingleEngine(jsCode, wasmBytes, nnueBytes, nnueName || m.nnueDefaultName || "nn-bddd9d57eb87.nnue")
+                                : buildStockfishWebEngine(jsCode, wasmBytes, nnueBytes);
                             state.localEngine.onerror = onEngineWorkerError;
                             state.localEngine.onmessage = handleLocalMessage;
                             loadModelSettings(modelId);
@@ -9027,10 +9179,11 @@
                         }
                     };
                     const fetchNnue = (jsCode, wasmBytes) => {
-                        const dlNnue = () => {
+                        const defaultName = m.nnueDefaultName || "nn-bddd9d57eb87.nnue";
+                        const dlNnue = (nnueUrl, nnueFile, nnueApprox) => {
                             updateProgressUI(22, "Downloading Stockfish 20 Dev NNUE", "Connecting...");
                             registerLocalDlHandle(xhrBinary(
-                                m.nnueUrl,
+                                nnueUrl,
                                 (bytes) => {
                                     if (!skipIdbForServer && db) {
                                         writeCache(db, nnueKey, bytes, (res) => {
@@ -9040,17 +9193,59 @@
                                                     : `NNUE cache save failed (${res?.errorName || res?.error || "IDB error"}) — running in RAM only.`;
                                             } else {
                                                 state._cacheSaveWarning = "";
+                                                if (isSt && nnueFile) writeCache(db, nnueNameKey, nnueFile);
                                             }
-                                            if (!isStale()) launchSfWeb(jsCode, wasmBytes, bytes);
+                                            if (!isStale()) launchSfWeb(jsCode, wasmBytes, bytes, nnueFile);
                                         });
                                         return;
                                     }
-                                    if (!isStale()) launchSfWeb(jsCode, wasmBytes, bytes);
+                                    if (!isStale()) launchSfWeb(jsCode, wasmBytes, bytes, nnueFile);
                                 },
                                 (e) => failLoad("SF20 Dev NNUE failed: " + (e?.message || e)),
                                 (pct, txt) => { if (!isStale()) updateProgressUI(22 + Math.round(pct * 0.72), "Downloading Stockfish 20 Dev NNUE", txt); },
-                                m.fileAliasesNnue || ["nn-bddd9d57eb87.nnue"],
-                                { db, cacheKey: m.cacheKey + "_nnue_dl", skipIdbWrite: skipIdbForServer, approxBytes: m.nnueApproxBytes || m.approxBytes || 0 }
+                                [nnueFile, ...(m.fileAliasesNnue || [])].filter(Boolean),
+                                { db, cacheKey: m.cacheKey + "_nnue_dl", skipIdbWrite: skipIdbForServer, approxBytes: nnueApprox || m.nnueApproxBytes || m.approxBytes || 0 }
+                            ));
+                        };
+                        const resolveManifestAndFetch = (cachedName, cachedBytes) => {
+                            const useCached = (name) => {
+                                recordCacheMeta(db, nnueKey, cachedBytes);
+                                updateProgressUI(90, "Found NNUE in Local Storage", "Loading cached network...");
+                                launchSfWeb(jsCode, wasmBytes, cachedBytes, name || defaultName);
+                            };
+                            if (!isSt || !m.manifestUrl) {
+                                if (cachedBytes) useCached(cachedName || defaultName);
+                                else dlNnue(m.nnueUrl, defaultName, m.nnueApproxBytes);
+                                return;
+                            }
+                            registerLocalDlHandle(xhrText(
+                                m.manifestUrl,
+                                (txt) => {
+                                    if (isStale()) return;
+                                    try {
+                                        const man = JSON.parse(txt);
+                                        const mFile = /^nn-[0-9a-f]+\.nnue$/i.test(man?.nnueFile || "") ? man.nnueFile : defaultName;
+                                        const mUrl = (typeof man?.nnueUrl === "string" && /^https:\/\/tests\.stockfishchess\.org\/api\/nn\/nn-[0-9a-f]+\.nnue$/i.test(man.nnueUrl))
+                                            ? man.nnueUrl
+                                            : `https://tests.stockfishchess.org/api/nn/${mFile}`;
+                                        if (cachedBytes && (!cachedName || cachedName === mFile)) {
+                                            useCached(mFile);
+                                        } else {
+                                            if (cachedBytes && db) deleteCache(db, nnueKey);
+                                            dlNnue(mUrl, mFile, Number(man?.nnueBytes) || m.nnueApproxBytes);
+                                        }
+                                    } catch (_) {
+                                        if (cachedBytes) useCached(cachedName || defaultName);
+                                        else dlNnue(m.nnueUrl, defaultName, m.nnueApproxBytes);
+                                    }
+                                },
+                                () => {
+                                    if (isStale()) return;
+                                    if (cachedBytes) useCached(cachedName || defaultName);
+                                    else dlNnue(m.nnueUrl, defaultName, m.nnueApproxBytes);
+                                },
+                                null,
+                                ["sf20-dev-manifest.json"]
                             ));
                         };
                         if (db) {
@@ -9058,19 +9253,27 @@
                                 if (isStale()) return;
                                 const cnBytes = cn ? (cn instanceof Uint8Array ? cn : new Uint8Array(cn)) : null;
                                 if (cnBytes && isValidBinaryPayload(cnBytes, m.nnueUrl || ".nnue")) {
-                                    recordCacheMeta(db, nnueKey, cnBytes);
-                                    updateProgressUI(90, "Found NNUE in Local Storage", "Loading cached network...");
-                                    launchSfWeb(jsCode, wasmBytes, cnBytes);
+                                    if (isSt) {
+                                        readCache(db, nnueNameKey, (__, cName) => {
+                                            if (!isStale()) resolveManifestAndFetch(typeof cName === "string" ? cName : "", cnBytes);
+                                        });
+                                    } else {
+                                        recordCacheMeta(db, nnueKey, cnBytes);
+                                        updateProgressUI(90, "Found NNUE in Local Storage", "Loading cached network...");
+                                        launchSfWeb(jsCode, wasmBytes, cnBytes, defaultName);
+                                    }
                                 } else {
                                     if (cn) deleteCache(db, nnueKey);
-                                    dlNnue();
+                                    resolveManifestAndFetch("", null);
                                 }
                             });
-                        } else dlNnue();
+                        } else {
+                            resolveManifestAndFetch("", null);
+                        }
                     };
                     const fetchWasm = (jsCode) => {
                         const dlWasm = () => {
-                            updateProgressUI(10, "Downloading sf_dev WASM", "Connecting...");
+                            updateProgressUI(10, `Downloading ${sfTag} WASM`, "Connecting...");
                             registerLocalDlHandle(xhrBinary(
                                 m.wasmUrl,
                                 (bytes) => {
@@ -9080,9 +9283,9 @@
                                     }
                                     if (!isStale()) fetchNnue(jsCode, bytes);
                                 },
-                                (e) => failLoad("sf_dev WASM failed: " + (e?.message || e)),
-                                (pct, txt) => { if (!isStale()) updateProgressUI(10 + Math.round(pct * 0.12), "Downloading sf_dev WASM", txt); },
-                                m.fileAliasesWasm || ["sf_dev.wasm"]
+                                (e) => failLoad(`${sfTag} WASM failed: ` + (e?.message || e)),
+                                (pct, txt) => { if (!isStale()) updateProgressUI(10 + Math.round(pct * 0.12), `Downloading ${sfTag} WASM`, txt); },
+                                m.fileAliasesWasm || [isSt ? "sf20-dev-single.wasm" : "sf_dev.wasm"]
                             ));
                         };
                         if (db) {
@@ -9100,8 +9303,8 @@
                         } else dlWasm();
                     };
                     const dlJs = () => {
-                        updateProgressUI(5, "Downloading sf_dev JS", "Connecting...");
-                        registerLocalDlHandle(xhrText(m.jsUrl, (js) => { if (db) writeCache(db, jsKey, js); if (!isStale()) fetchWasm(js); }, (e) => failLoad("sf_dev JS failed: " + (e?.message || e)), null, m.fileAliasesJs || ["sf_dev.js"]));
+                        updateProgressUI(5, `Downloading ${sfTag} JS`, "Connecting...");
+                        registerLocalDlHandle(xhrText(m.jsUrl, (js) => { if (db) writeCache(db, jsKey, js); if (!isStale()) fetchWasm(js); }, (e) => failLoad(`${sfTag} JS failed: ` + (e?.message || e)), null, m.fileAliasesJs || [isSt ? "sf20-dev-single.js" : "sf_dev.js"]));
                     };
                     if (db) {
                         readCache(db, jsKey, (_, cj) => {
@@ -9381,12 +9584,14 @@
                                         deleteCache(db, m.cacheKey + "_worker_js", () =>
                                             deleteCache(db, m.cacheKey + "_wasm", () =>
                                                 deleteCache(db, m.nnueCacheKey || (m.cacheKey + "_nnue"), () =>
-                                                    deleteCache(db, m.cacheKey + "_onnx", () => {
+                                                    deleteCache(db, m.cacheKey + "_nnue_name", () =>
+                                                        deleteCache(db, m.cacheKey + "_onnx", () => {
                                                         const finishReinstall = () => deleteCache(db, m.cacheKey, () => loadLocalEngine(force));
                                                         if (m.format === "onnx") deleteCache(db, "ort_wasm_1220_bin", () => deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishReinstall));
                                                         else if (m.format === "obscuro") deleteCache(db, OBSCURO_RUNTIME_KEY, finishReinstall);
                                                         else finishReinstall();
-                                                    })
+                                                        })
+                                                    )
                                                 )
                                             )
                                         )
@@ -9418,7 +9623,8 @@
                         deleteCache(db, m.cacheKey + "_worker_js", () =>
                             deleteCache(db, m.cacheKey + "_wasm", () =>
                                 deleteCache(db, m.nnueCacheKey || (m.cacheKey + "_nnue"), () =>
-                                    deleteCache(db, m.cacheKey + "_onnx", () =>
+                                    deleteCache(db, m.cacheKey + "_nnue_name", () =>
+                                        deleteCache(db, m.cacheKey + "_onnx", () =>
                                         deleteCache(db, m.cacheKey, () => {
                                             if (m.format === "onnx") {
                                                 deleteCache(db, "ort_wasm_1220_bin", () => deleteCache(db, "ort_mjs_1220", () => deleteCache(db, "maia3_js_bundle_v020_ort1220_r5", finishUninstall)));
@@ -9426,6 +9632,7 @@
                                                 deleteCache(db, OBSCURO_RUNTIME_KEY, finishUninstall);
                                             } else finishUninstall();
                                         })
+                                    )
                                     )
                                 )
                             )

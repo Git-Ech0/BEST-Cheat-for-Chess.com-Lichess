@@ -1996,10 +1996,11 @@ function inspectModelStorage(model, cb, opts = {}) {
                     });
                 });
             });
-        } else if (model.format === "sfweb") {
+        } else if (model.format === "sfweb" || model.format === "sfweb_st") {
             const jsKey = model.cacheKey + "_js";
             const wasmKey = model.cacheKey + "_wasm";
             const nnueKey = model.nnueCacheKey || (model.cacheKey + "_nnue");
+            const sfLabel = model.format === "sfweb_st" ? "SF20 Dev ST" : "sf_dev";
             inspectEntryMeta(db, jsKey, (jsMeta) => {
                 inspectEntryMeta(db, wasmKey, (wasmMeta) => {
                     inspectEntryMeta(db, nnueKey, (nnueMeta) => {
@@ -2010,7 +2011,7 @@ function inspectModelStorage(model, cb, opts = {}) {
                         const nnueMB = nnueMeta.bytes > 0 ? (nnueMeta.bytes / 1048576).toFixed(1) : 0;
                         finish({
                             isCached: hasJs && hasWasm && hasNnue,
-                            jsStatus: hasJs && hasWasm ? `💾 Saved sf_dev JS + WASM (${wasmMB} MB)` : "○ Not Downloaded",
+                            jsStatus: hasJs && hasWasm ? `💾 Saved ${sfLabel} JS + WASM (${wasmMB} MB)` : "○ Not Downloaded",
                             wasmStatus: hasNnue ? `💾 Saved NNUE (${nnueMB} MB)` : "○ Not Downloaded",
                             totalMB: hasNnue ? nnueMB : wasmMB
                         });

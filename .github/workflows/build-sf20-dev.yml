@@ -1,0 +1,129 @@
+name: Build Stockfish 20 Dev Single-Threaded WASM
+
+on:
+  workflow_dispatch:
+    inputs:
+      stockfish_ref:
+        description: "official-stockfish/Stockfish git ref (branch, tag, or SHA)"
+        required: false
+        default: "master"
+  schedule:
+    - cron: "17 4 * * 1"
+  push:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/build-sf20-dev.yml"
+      - "scripts/build-sf20-dev-wasm.py"
+      - "scripts/sf20-dev-library.js"
+
+permissions:
+  contents: write
+
+jobs:
+  build-sf20-dev-wasm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup Emscripten 6.0.9
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: "6.0.9"
+
+      - name: Clone official-stockfish/Stockfish
+        env:
+          SF_REF: ${{ github.event.inputs.stockfish_ref || 'master' }}
+        run: |
+          git clone --depth 1 --branch "$SF_REF" https://github.com/official-stockfish/Stockfish.git stockfish || {
+            git clone https://github.com/official-stockfish/Stockfish.git stockfish
+            git -C stockfish checkout "$SF_REF"
+          }
+
+      - name: Build single-threaded WASM + verify NNUE
+        run: python3 scripts/build-sf20-dev-wasm.py
+
+      - name: Smoke test built WASM in Node.js
+        run: |
+          node --input-type=module <<'EOF'
+          import fs from "node:fs";
+          import path from "node:path";
+          import { createRequire } from "node:module";
+          const require = createRequire(import.meta.url);
+          const outDir = path.resolve("out");
+          const manifest = JSON.parse(fs.readFileSync(path.join(outDir, "sf20-dev-manifest.json"), "utf8"));
+          const createSf20Dev = require(path.join(outDir, manifest.jsFile));
+          const wasmBinary = fs.readFileSync(path.join(outDir, manifest.wasmFile));
+          const lines = [];
+          let onLine = () => {};
+          const mod = await createSf20Dev({
+            noInitialRun: true,
+            wasmBinary,
+            print: (s) => {
+              const line = String(s);
+              lines.push(line);
+              if (lines.length <= 20 || line.startsWith("bestmove") || line === "uciok" || line === "readyok") {
+                console.log("[sf20-st]", line);
+              }
+              onLine(line);
+            },
+            printErr: (s) => console.error("[sf20-st err]", s)
+          });
+          for (const nf of manifest.nnueFiles) {
+            mod.FS.writeFile("/" + nf.name, fs.readFileSync(path.join(outDir, nf.name)));
+          }
+          mod._bcQueue = [];
+          const push = (cmd) => {
+            mod._bcQueue.push(cmd);
+            if (cmd === "stop" || cmd === "quit") mod._bcStopFlag = true;
+            if (typeof mod._bcWaiter === "function") mod._bcWaiter();
+          };
+          const waitFor = (pred, label, ms = 30000) => new Promise((resolve, reject) => {
+            const hit = lines.find(pred);
+            if (hit) { resolve(hit); return; }
+            const tid = setTimeout(() => reject(new Error(`Timed out waiting for ${label}`)), ms);
+            onLine = (line) => {
+              if (pred(line)) { clearTimeout(tid); onLine = () => {}; resolve(line); }
+            };
+          });
+          mod.callMain([]);
+          push("uci");
+          await waitFor((l) => l === "uciok", "uciok");
+          push("isready");
+          await waitFor((l) => l === "readyok", "readyok");
+          push("position startpos");
+          push("go depth 8");
+          const bm1 = await waitFor((l) => l.startsWith("bestmove "), "bestmove depth 8");
+          console.log("Depth 8 OK:", bm1);
+          lines.length = 0;
+          push("go infinite");
+          await new Promise((r) => setTimeout(r, 350));
+          push("stop");
+          const bm2 = await waitFor((l) => l.startsWith("bestmove "), "bestmove after stop", 10000);
+          console.log("Infinite+stop OK:", bm2);
+          push("quit");
+          EOF
+
+      - name: Publish rolling sf20-dev-wasm GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: sf20-dev-wasm
+          name: "Stockfish 20 Dev (Single-Threaded WASM)"
+          prerelease: true
+          make_latest: "false"
+          body: |
+            Automated single-threaded, SIMD-enabled WebAssembly build of `official-stockfish/Stockfish` `master` for non-isolated browsers (Chess.com, Lichess, Chrome, Firefox, Safari, iOS, Android).
+            Built from `scripts/build-sf20-dev-wasm.py` with `-DNNUE_EMBEDDING_OFF` + Asyncify 16 ms event-loop yield.
+          files: |
+            out/sf20-dev-single.js
+            out/sf20-dev-single.wasm
+            out/sf20-dev-manifest.json
+            out/nn-*.nnue

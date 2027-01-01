@@ -5657,3 +5657,75 @@ test("buildStockfishWebEngine emits valid module worker JS, forces module pthrea
     sb.ctx.Worker = origWorker;
   }
 });
+
+test("Stockfish 20 Dev ST (sf20_dev_single) shows on non-isolated Chess.com and emits valid classic Worker JS", () => {
+  const sb = createTestSandbox({ hostname: "www.chess.com", pathname: "/play/online" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { getEngineById } = sb.reg.require("engines/registry.js");
+  const { buildStockfishWebSingleEngine, getEffectiveLocalModelId } = sb.reg.require("engines/engine-core.js");
+  const { buildPanelHtml } = sb.reg.require("ui/templates/panel-html.js");
+
+  const st = getEngineById("sf20_dev_single");
+  assert.equal(st.id, "sf20_dev_single");
+  assert.equal(st.format, "sfweb_st");
+  assert.equal(st.requiresIsolation, false);
+  assert.equal(st.requiresSimd, true);
+
+  settings.localModelId = "sf20_dev_single";
+  assert.equal(getEffectiveLocalModelId(), "sf20_dev_single");
+  const html = buildPanelHtml({
+    STOCKFISH_ICON: "<svg></svg>", initLayout: "double", savedW: "560px", savedH: "auto",
+    initSize: { w: "560px", h: "auto", minW: 500 },
+    reportGeom: { x: "auto", y: 64, w: "276px", h: "auto", minW: 240, minH: 180, right: 340 }, isMini: false
+  });
+  assert.ok(html.includes('value="sf20_dev_single"'), "sf20_dev_single must be visible on non-isolated Chess.com");
+  state._wasmBlockedByCsp = true;
+  assert.equal(getEffectiveLocalModelId(), "sf19_asm");
+  state._wasmBlockedByCsp = false;
+
+  const origUrl = sb.ctx.URL;
+  const origBlob = sb.ctx.Blob;
+  const origWorker = sb.ctx.Worker;
+  const created = [];
+  let spawnedOpts = null;
+  sb.ctx.Blob = class MockBlob {
+    constructor(parts, opts) {
+      this.type = opts?.type || "";
+      this.text = parts.map((p) => (typeof p === "string" ? p : `[bin:${p.byteLength || p.length || 0}]`)).join("");
+    }
+  };
+  sb.ctx.URL = {
+    createObjectURL: (blob) => {
+      const url = `blob:mock-${created.length}`;
+      created.push({ url, blob });
+      return url;
+    },
+    revokeObjectURL: () => {}
+  };
+  sb.ctx.Worker = class MockWorker {
+    constructor(url, opts) { this.url = url; this.opts = opts; spawnedOpts = opts; }
+    postMessage() {}
+    terminate() {}
+  };
+  try {
+    const w = buildStockfishWebSingleEngine(
+      "function createSf20Dev() { return Promise.resolve({}); }",
+      new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]),
+      new Uint8Array(16),
+      "nn-bddd9d57eb87.nnue"
+    );
+    assert.equal(created.length, 2);
+    assert.equal(spawnedOpts, undefined, "classic worker must omit type:module");
+    const src = created[1].blob.text;
+    assert.doesNotThrow(() => new Function(src));
+    assert.ok(src.includes("importScripts("));
+    assert.ok(src.includes("mod.FS.writeFile("));
+    assert.ok(src.includes("mod.callMain([])"));
+    assert.ok(src.includes("_bcStopFlag = true"));
+    w.terminate();
+  } finally {
+    sb.ctx.URL = origUrl;
+    sb.ctx.Blob = origBlob;
+    sb.ctx.Worker = origWorker;
+  }
+});

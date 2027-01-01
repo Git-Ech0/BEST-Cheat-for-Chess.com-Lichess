@@ -108,7 +108,7 @@ function bindLocalModal(shadow) {
             const activeSelId = shadow.getElementById("localModelSel")?.value || settings.localModelId || "sf19_lite";
             const m = getEngineById(activeSelId);
             const isOnnx = m.format === "onnx";
-            const isSfWeb = m.format === "sfweb";
+            const isSfWeb = m.format === "sfweb" || m.format === "sfweb_st";
             const key = isOnnx ? (m.cacheKey + "_onnx") : (isSfWeb ? (m.nnueCacheKey || (m.cacheKey + "_nnue")) : (m.format === "wasm" ? (m.cacheKey + "_wasm") : m.cacheKey));
             const fname = isOnnx ? `${m.cacheKey}.onnx` : (isSfWeb ? (m.fileAliasesNnue?.[0] || `${m.cacheKey}.nnue`) : (m.format === "wasm" ? `${m.cacheKey}.wasm` : `${m.cacheKey}.js`));
             openCache((_, db) => {
@@ -145,7 +145,7 @@ function bindLocalModal(shadow) {
                 ? (m.cacheKey + "_worker_js")
                 : (m.format === "onnx"
                     ? (m.cacheKey + "_onnx")
-                    : (m.format === "sfweb"
+                    : ((m.format === "sfweb" || m.format === "sfweb_st")
                         ? (isNnueFile ? (m.nnueCacheKey || (m.cacheKey + "_nnue")) : (isJsFile ? (m.cacheKey + "_js") : (m.cacheKey + "_wasm")))
                         : (m.format === "wasm"
                             ? (isJsFile ? (m.cacheKey + "_js") : (m.cacheKey + "_wasm"))
@@ -156,6 +156,9 @@ function bindLocalModal(shadow) {
                 const payload = (m.format === "asmjs" || isJsFile || isWorkerJs) ? new TextDecoder().decode(bytes) : buf;
                 writeCache(db, key, payload, (res) => {
                     if (res?.ok) {
+                        if (m.format === "sfweb_st" && isNnueFile && /^nn-[0-9a-f]+\.nnue$/i.test(file.name || "")) {
+                            writeCache(db, m.cacheKey + "_nnue_name", file.name);
+                        }
                         state._cacheSaveWarning = "";
                         updateLocalSettingsUI({ forceInspect: true });
                         loadLocalEngine(true);
