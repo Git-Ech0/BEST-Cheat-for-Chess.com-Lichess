@@ -1,6 +1,6 @@
 const { RT } = require("../core/runtime.js");
 const { state, settings } = require("../core/state.js");
-const { _pageWin, sfDbg, isCgSite, isMobileDevice, isPuzzlePage, isAutoRunOn, isSimMouseOn, isSilentOn, getMainBoardEl, isCcPartnerBoardEl, getActiveGame, isBoardFlipped } = require("../core/config.js");
+const { _pageWin, sfDbg, isWcSite, isCgSite, isMobileDevice, isPuzzlePage, isAutoRunOn, isSimMouseOn, isSilentOn, getMainBoardEl, isCcPartnerBoardEl, getActiveGame, isBoardFlipped } = require("../core/config.js");
 const { saveSetting } = require("../core/storage.js");
 const { _wsState, _cgDocMoves, _cgDocUps, _cgDocTouchEnds } = require("../hooks/ws-capture.js");
 const { stripFenPocket, getRawBoardFEN, sanitizeFEN } = require("../chess/board-fen.js");
@@ -180,9 +180,10 @@ function triggerBlunderGuardPause(move, reason) {
     updateUI();
 }
 
-function playCcVarDomClickMove(uci, boardElOverride = null, preFen = "", forceInstant = false) {
+function playCcVarDomClickMove(uci, boardElOverride = null, preFen = "", forceInstant = false, forceDrag = false) {
     const boardEl = boardElOverride || getActiveBoardEl();
     if (!boardEl || !uci || uci.length < 4) return false;
+    const isWc = isWcSite();
     SimCursor.abortMarkings();
     SimCursor.abortAttempt();
     SimCursor.cancelCoast();
@@ -254,6 +255,40 @@ function playCcVarDomClickMove(uci, boardElOverride = null, preFen = "", forceIn
         srcTarget = hitSqTarget(srcPt);
     }
     const execTok = nextExecToken();
+    if (forceDrag && !isDrop) {
+        const dragFlight = performance.now();
+        state._playMoveInFlight = dragFlight;
+        const clearDragFlight = () => { if (state._playMoveInFlight === dragFlight) state._playMoveInFlight = 0; };
+        const emitDrag = (type, pType, pt, btns) => {
+            const init = { ...SimCursor.makeMouseInit(pt.x, pt.y, btns, true), button: 0, buttons: btns };
+            RT.syntheticActive = true;
+            try {
+                const pe = SimCursor.createPointerEvent(pType, { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
+                if (pe) srcTarget.dispatchEvent(pe);
+                const me = SimCursor.createMouseEvent(type, init);
+                if (me) srcTarget.dispatchEvent(me);
+            } catch (_) {} finally {
+                RT.syntheticActive = false;
+            }
+        };
+        emitDrag("mousedown", "pointerdown", srcPt, 1);
+        const step = (frac) => ({ x: srcPt.x + (toPt.x - srcPt.x) * frac, y: srcPt.y + (toPt.y - srcPt.y) * frac });
+        const finishDrag = () => {
+            if (!boardEl.isConnected || !isExecActive(execTok)) { emitDrag("mouseup", "pointerup", srcPt, 0); clearDragFlight(); return; }
+            emitDrag("mousemove", "pointermove", step(0.45), 1);
+            emitDrag("mousemove", "pointermove", step(0.85), 1);
+            emitDrag("mousemove", "pointermove", toPt, 1);
+            emitDrag("mouseup", "pointerup", toPt, 0);
+            clearDragFlight();
+            if (uci.length > 4) {
+                if (isWc) require("../chess/worldchess-adapter.js").watchWcPromoChoice(uci);
+                else watchCcPromoChoice(uci);
+            }
+        };
+        if (document.hidden) finishDrag();
+        else setTimeout(finishDrag, 24);
+        return true;
+    }
     const useCurvedVar = Boolean(!forceInstant && isSimMouseOn() && !isMobileDevice() && !document.hidden);
     if (useCurvedVar) {
         const isScrVar = Boolean(state.searchTrace?.isScramble);
@@ -288,10 +323,10 @@ function playCcVarDomClickMove(uci, boardElOverride = null, preFen = "", forceIn
                                     if (!boardEl.isConnected || !isExecActive(execTok)) { clearFlight(); return; }
                                     clickAt(hitSqTarget(toPt), toPt, vt.relMs, () => {
                                         if (!isDrop && uci.length > 4) {
-                                            if (require("../core/config.js").isWcSite()) require("../chess/worldchess-adapter.js").watchWcPromoChoice(uci);
+                                            if (isWc) require("../chess/worldchess-adapter.js").watchWcPromoChoice(uci);
                                             else watchCcPromoChoice(uci);
                                         }
-                                        if (preFen) state._ccMovePending = { uci, preFen, at: performance.now(), isVar: true };
+                                        if (preFen) state._ccMovePending = { uci, preFen, at: performance.now(), isVar: true, isWc };
                                         SimCursor.coastFrom(toPt, toPt.x - srcPt.x, toPt.y - srcPt.y);
                                         clearFlight();
                                     });
@@ -316,10 +351,10 @@ function playCcVarDomClickMove(uci, boardElOverride = null, preFen = "", forceIn
         clickAt(hitSqTarget(toPt), toPt, 0, () => {
             clearFastFlight();
             if (!isDrop && uci.length > 4) {
-                if (require("../core/config.js").isWcSite()) require("../chess/worldchess-adapter.js").watchWcPromoChoice(uci);
+                if (isWc) require("../chess/worldchess-adapter.js").watchWcPromoChoice(uci);
                 else watchCcPromoChoice(uci);
             }
-            if (!forceInstant && preFen) state._ccMovePending = { uci, preFen, at: performance.now(), isVar: true };
+            if (!forceInstant && preFen) state._ccMovePending = { uci, preFen, at: performance.now(), isVar: true, isWc };
         });
     };
     clickAt(srcTarget, srcPt, 0, () => {

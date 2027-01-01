@@ -13,7 +13,7 @@
     __BC.define("main/tick-loop.js", function (module, exports, require) {
         const { RT } = require("core/runtime.js");
         const { state, settings } = require("core/state.js");
-        const { CONFIG, sfDbg, sfDbgThrottle, isCgSite, isIosDevice, isMobileDevice, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, isMultiplayerPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, isEvalBarOn, unwrapBoardEl, isVisibleDomEl, isCcPartnerBoardEl, getCcPrimaryBoardEl, getActiveGame, isBoardFlipped, detectActiveVariant, resolveUciVariantName, isFogOfWarContext, isFairyVariantContext } = require("core/config.js");
+        const { CONFIG, sfDbg, sfDbgThrottle, isWcSite, isCgSite, isIosDevice, isMobileDevice, isPuzzlePage, isLichessTrainingNoEnginePage, isPzStopRatingReached, isMultiplayerPuzzlePage, isSupportedScriptPage, getActiveDepth, isAutoRunOn, isAutoMoveOn, isSimMouseOn, isSilentOn, isEvalBarOn, unwrapBoardEl, isVisibleDomEl, isCcPartnerBoardEl, getCcPrimaryBoardEl, getActiveGame, isBoardFlipped, detectActiveVariant, resolveUciVariantName, isFogOfWarContext, isFairyVariantContext } = require("core/config.js");
         const { _wsState } = require("hooks/ws-capture.js");
         const { stripFenPocket, getRawBoardFEN, sanitizeFEN, fenToBoard64, detectMoveBetweenFens } = require("chess/board-fen.js");
         const { ChessMini } = require("chess/chess-mini.js");
@@ -125,7 +125,11 @@
             } else if (!isFairyVarNow && state._wasFairyVarMode) {
                 state._wasFairyVarMode = false;
             }
-            if (isCgSite()) {
+            if (isWcSite()) {
+                if (!state.board || !state.board.isConnected || state.board.closest?.('[data-component="GameLayoutDesktopRightBoard"]')) {
+                    state.board = require("chess/worldchess-adapter.js").getWcBoardEl() || null;
+                }
+            } else if (isCgSite()) {
                 if (!state.board || !state.board.isConnected) {
                     state.board = document.querySelector(".round__app__board cg-container, .puzzle__board cg-container, .puz-board cg-container, .storm__board cg-container, .racer__board cg-container") ||
                         document.querySelector(".round__app__board cg-board, .puzzle__board cg-board, .puz-board cg-board, .storm__board cg-board, .racer__board cg-board, cg-board");
@@ -1241,8 +1245,8 @@
                                 if (PromoVisual.findContainers().length > 0) {
                                     if (cp.uci.length > 4) watchCcPromoChoice(cp.uci);
                                     else dismissStaleCcPromo();
-                                } else if (cp.isVar || game?._isCcVarProxy) {
-                                    playCcVarDomClickMove(cp.uci, game?.getBoardEl?.() || state.board, "", true);
+                                } else if (cp.isVar || cp.isWc || game?._isCcVarProxy || game?._isWcProxy) {
+                                    playCcVarDomClickMove(cp.uci, game?.getBoardEl?.() || state.board, "", true, Boolean(cp.isWc || game?._isWcProxy));
                                 } else {
                                     playCcDomClickMove(cp.uci, cp.preFen);
                                 }

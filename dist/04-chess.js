@@ -3320,17 +3320,44 @@
             return true;
         }
 
+        function hasLiveWorldChessControls() {
+            if (typeof document === "undefined") return false;
+            const btns = document.querySelectorAll?.("#offerDraw, #resign") || [];
+            for (const b of btns) {
+                if (!b || !isVisibleDomEl(b)) continue;
+                const dis = Boolean(b.disabled || b.hasAttribute?.("disabled") || b.getAttribute?.("aria-disabled") === "true");
+                if (!dis) return true;
+            }
+            return false;
+        }
+
         function isWorldChessGameOver() {
             if (typeof document === "undefined") return false;
-            const paywalls = document.querySelectorAll?.('[data-component="GameAnalysisPaywall"], [data-component="GameEndBanner"], [data-component="GameResultContainer"]') || [];
-            for (const el of paywalls) {
+            const resRe = /\b(checkmate|checkmated|resign|resigned|time\s*out|out\s*of\s*time|stalemate|draw\s+by|game\s+drawn|draw|won|lost|victory|defeat|aborted|wins|agreement|repetition|insufficient)\b/i;
+
+            const hdrs = document.querySelectorAll?.('[data-component="GameResultHeader"]') || [];
+            for (const h of hdrs) {
+                if (!isVisibleDomEl(h)) continue;
+                const hTxt = String(h.textContent || "").trim();
+                if (hTxt && resRe.test(hTxt)) return true;
+            }
+
+            const containers = document.querySelectorAll?.('[data-component="GameEndBanner"], [data-component="GameResultContainer"]') || [];
+            for (const el of containers) {
                 if (!isVisibleDomEl(el)) continue;
-                if (el.getAttribute?.("data-component") === "GameAnalysisPaywall") return true;
-                if (el.querySelector?.('[data-component="GameAnalysisPaywall"], #createAccount')) return true;
-                const txt = String(el.textContent || "").trim();
-                if (/\b(checkmate|resign|time\s*out|stalemate|draw|won|lost|victory|defeat|aborted|sign up to view your full game analytics)\b/i.test(txt)) {
-                    return true;
+                const hasPaywall = Boolean(el.querySelector?.('[data-component="GameAnalysisPaywall"], #createAccount'));
+                if (!hasPaywall) {
+                    const txt = String(el.textContent || "").trim();
+                    if (txt && resRe.test(txt)) return true;
                 }
+            }
+
+            // World Chess mounts GameAnalysisPaywall with an empty GameResultHeader even during live anonymous games.
+            if (hasLiveWorldChessControls()) return false;
+
+            const paywalls = document.querySelectorAll?.('[data-component="GameAnalysisPaywall"], #createAccount') || [];
+            for (const el of paywalls) {
+                if (isVisibleDomEl(el)) return true;
             }
             return false;
         }
@@ -3345,7 +3372,7 @@
             const myMs = parseClockStrMs(myEl.textContent);
             if (oppMs === null || myMs === null) return null;
             let metaIncMs = null;
-            const hdrEl = document.querySelector?.('[data-component="GameInfoHeading"], [data-component="GameInfoHeaderHeading"]');
+            const hdrEl = document.querySelector?.('[class*="GameInfoHeading"], [class*="GameInfoHeaderHeading"], [data-component="GameInfoHeading"], [data-component="GameInfoHeaderHeading"]');
             const hdrTxt = String(hdrEl?.textContent || "");
             const incM = hdrTxt.match(/\d+\s*\+\s*(\d+)/);
             if (incM) metaIncMs = Math.max(0, parseInt(incM[1], 10) * 1000);
@@ -3383,7 +3410,7 @@
             if (!dom) return null;
             const flipped = isWorldChessBoardFlipped(boardEl);
             const { moves, isBrowsing } = readWorldChessMoves();
-            const mvSig = moves.map((m) => `${m.ply}:${m.san}`).join(",");
+            const mvSig = moves.map((m) => `${m.ply}:${m.san}:${m.isPawnIcon === true ? "p" : (m.isPawnIcon === false ? "x" : "?")}`).join(",");
             const domOver = isWorldChessGameOver();
             const sig = `${location.pathname}|${dom.rowsFen}|${flipped ? 1 : 0}|${isBrowsing ? 1 : 0}|${domOver ? 1 : 0}|${mvSig}`;
 
@@ -3463,6 +3490,7 @@
             readWorldChessDomGrid,
             readWorldChessMoves,
             tryPlayWorldChessMove,
+            hasLiveWorldChessControls,
             isWorldChessGameOver,
             readWorldChessClocks,
             watchWcPromoChoice,

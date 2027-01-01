@@ -1,5 +1,5 @@
 const { state, settings } = require("../core/state.js");
-const { isCgSite, isPuzzlePage, isMultiplayerMode, isAutoMoveOn, detectActiveVariant, isFairyVariantContext, isBughouseContext, isBughouseSmartTimingOn } = require("../core/config.js");
+const { isWcSite, isCgSite, isPuzzlePage, isMultiplayerMode, isAutoMoveOn, detectActiveVariant, isFairyVariantContext, isBughouseContext, isBughouseSmartTimingOn } = require("../core/config.js");
 const { _wsState } = require("../hooks/ws-capture.js");
 const { fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
@@ -231,6 +231,10 @@ function finishFenTransition(prevFen, clean, mvInfo, trackMove, game, nowMs, tim
 }
 
 function getCcDomMoveInfo() {
+    if (isWcSite()) {
+        const { moves, isBrowsing } = require("../chess/worldchess-adapter.js").readWorldChessMoves();
+        return { count: moves.length, domBrowsing: isBrowsing };
+    }
     let count = 0;
     let domBrowsing = null;
     const roots = [document];
@@ -464,8 +468,10 @@ function checkAutoDraw(cleanFen) {
             return;
         }
         if (shouldOffer) {
-            const offer = document.querySelector('[data-cy="draw-button"], button[aria-label*="Offer Draw" i]') ||
-                Array.from(document.querySelectorAll(".live-game-buttons-component button")).find(b => /\bdraw\b/i.test(`${b.textContent || ""} ${b.getAttribute("aria-label") || ""}`) && !/decline|accept/i.test(b.textContent || ""));
+            const offer = isWcSite()
+                ? document.querySelector("#offerDraw")
+                : (document.querySelector('[data-cy="draw-button"], button[aria-label*="Offer Draw" i]') ||
+                    Array.from(document.querySelectorAll(".live-game-buttons-component button")).find(b => /\bdraw\b/i.test(`${b.textContent || ""} ${b.getAttribute("aria-label") || ""}`) && !/decline|accept/i.test(b.textContent || "")));
             if (offer && !offer.disabled) {
                 state._drawOfferedGameSeq = drawSeq;
                 clickDrawEl(offer, () => { if (state._drawOfferedGameSeq === drawSeq) state._drawOfferedGameSeq = null; });

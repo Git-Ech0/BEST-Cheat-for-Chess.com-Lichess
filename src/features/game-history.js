@@ -542,8 +542,19 @@ const GameHistory = {
                     title: ""
                 };
             };
-            const topP = readCcPlayer("#board-layout-player-top, .player-top") || readCcVarPlayer(".TheBoard-layers .playerbox-top, .playerbox-top");
-            const botP = readCcPlayer("#board-layout-player-bottom, .player-bottom") || readCcVarPlayer(".TheBoard-layers .playerbox-bottom, .playerbox-bottom");
+            const readWcPlayer = (sel) => {
+                const box = document.querySelector(sel);
+                if (!box) return null;
+                const uEl = box.querySelector('[class*="_component_name_text_"], [class*="name_text"]');
+                const rEl = box.querySelector('[data-component="PlayerInfoLine"] [class*="number"]');
+                return {
+                    name: uEl ? (uEl.getAttribute?.("title") || uEl.textContent || "").replace(/\s+/g, " ").trim() : "",
+                    elo: parseElo(rEl?.textContent || ""),
+                    title: ""
+                };
+            };
+            const topP = readCcPlayer("#board-layout-player-top, .player-top") || readCcVarPlayer(".TheBoard-layers .playerbox-top, .playerbox-top") || readWcPlayer('[data-component="GameLayoutOpponent"]');
+            const botP = readCcPlayer("#board-layout-player-bottom, .player-bottom") || readCcVarPlayer(".TheBoard-layers .playerbox-bottom, .playerbox-bottom") || readWcPlayer('[data-component="GameLayoutPlayer"]');
             const domW = playingAs === "b" ? topP : botP;
             const domB = playingAs === "b" ? botP : topP;
             if (domW?.name) whiteName = domW.name;
@@ -571,7 +582,7 @@ const GameHistory = {
                         if (mins > 0 || incS > 0) timeControl = `${mins}+${incS}`;
                     }
                 } else {
-                    const tcEl = document.querySelector(".time-control-component, .game-info-component");
+                    const tcEl = document.querySelector('.time-control-component, .game-info-component, [class*="GameInfoHeading"], [class*="GameInfoHeaderHeading"]');
                     if (tcEl) {
                         const rawTc = (tcEl.textContent || "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
                         if (rawTc && rawTc.length <= 40) timeControl = rawTc;
@@ -859,7 +870,7 @@ const GameHistory = {
                     else if (s.includes("1/2") || s.includes("draw")) result = "1/2-1/2";
                 }
             } catch (_) {}
-            const titleEl = document.querySelector(".game-over-modal-title-component, .game-over-header-component, .game-result-component, .daily-game-footer-game-over");
+            const titleEl = document.querySelector('.game-over-modal-title-component, .game-over-header-component, .game-result-component, .daily-game-footer-game-over, [data-component="GameResultHeader"]');
             const subEl = document.querySelector(".game-over-modal-subtitle-text, .game-over-modal-subtitle-component");
             if (titleEl) {
                 const txt = titleEl.textContent.replace(/\s+/g, " ").trim();
@@ -1114,7 +1125,7 @@ const GameHistory = {
             const accStr = (g.analytics?.wAcc != null || g.analytics?.bAcc != null)
                 ? `${t("ghAccShort")} W:${g.analytics?.wAcc ?? "--"}% · B:${g.analytics?.bAcc ?? "--"}%`
                 : t("ghUngraded");
-            const siteShort = (g.site || "").includes("lichess") ? "Lichess" : ((g.site || "").includes("chess.com") ? "Chess.com" : (g.site || "Web"));
+            const siteShort = (g.site || "").includes("lichess") ? "Lichess" : ((g.site || "").includes("worldchess") ? "World Chess" : ((g.site || "").includes("chess.com") ? "Chess.com" : (g.site || "Web")));
             const mvCount = Math.ceil((g.moves?.length || 0) / 2);
             const isVarG = Boolean(g.isVariant || (g.startFen && (g.startFen.includes("[") || String(g.startFen).split(" ")[4]?.includes("+"))));
             const varBadge = isVarG ? `<span>·</span><span style="color:#d29922; font-weight:600;">${escapeHtml(g.variantLabel || g.variant || "Variant")}</span>` : "";
@@ -1632,7 +1643,7 @@ const GameHistory = {
         }
         const subEl = q("rpHeaderSub");
         if (subEl) {
-            const siteShort = (g.site || "").includes("lichess") ? "Lichess" : ((g.site || "").includes("chess.com") ? "Chess.com" : g.site);
+            const siteShort = (g.site || "").includes("lichess") ? "Lichess" : ((g.site || "").includes("worldchess") ? "World Chess" : ((g.site || "").includes("chess.com") ? "Chess.com" : g.site));
             subEl.textContent = [siteShort, this.fmtDate(g.startedAt), g.timeControl, g.result].filter(Boolean).join(" · ");
         }
 

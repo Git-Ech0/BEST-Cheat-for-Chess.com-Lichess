@@ -1831,6 +1831,7 @@
         function getSiteKey() {
             const h = (location.hostname || "").toLowerCase();
             if (h.includes("lichess")) return "cg";
+            if (h.includes("worldchess")) return "wc";
             if (h.includes("chess.com")) return "cc";
             return isCgSite() ? "cg" : "cc";
         }
@@ -1848,6 +1849,17 @@
                 tally: { w: "276px", h: "auto", minW: 240, minH: 180, x: "auto", y: 64, right: 340 }
             },
             cg: {
+                menuPosition: "top-right",
+                panel: {
+                    single: { w: "390px", h: "auto", minW: 390 },
+                    double: { w: "560px", h: "auto", minW: 500 },
+                    tabs:   { w: "390px", h: "auto", minW: 390 },
+                    puzzle: { w: "438px", h: "auto", minW: 390 },
+                    new:    { w: "860px", h: "620px", minW: 620 }
+                },
+                tally: { w: "276px", h: "auto", minW: 240, minH: 180, x: "auto", y: 64, right: 340 }
+            },
+            wc: {
                 menuPosition: "top-right",
                 panel: {
                     single: { w: "390px", h: "auto", minW: 390 },

@@ -5520,18 +5520,21 @@
                         }
                     }
                 } else {
-                    const ccVarBoard = getCcVarBoardEl();
-                    if (ccVarBoard) {
+                    const wcBoardWrap = isWcSite() ? document.querySelector('[data-component="GameLayoutCenter"] [data-component="GameBoard"]') : null;
+                    const ccVarBoard = !wcBoardWrap ? getCcVarBoardEl() : null;
+                    const hostEl = wcBoardWrap || ccVarBoard;
+                    if (hostEl) {
                         EvalBar._hasActiveDom = true;
-                        if (!ccVarBoard.classList.contains('sf-ccvar-eval-host')) {
-                            ccVarBoard.classList.add('sf-ccvar-eval-host');
+                        if (!hostEl.classList.contains('sf-ccvar-eval-host')) {
+                            hostEl.classList.add('sf-ccvar-eval-host');
                         }
-                        EvalBar.ensureObserver(ccVarBoard);
-                        const h = ccVarBoard.offsetHeight || Math.round(ccVarBoard.getBoundingClientRect?.().height || 0);
+                        const sizeEl = wcBoardWrap ? (wcBoardWrap.querySelector('[data-cg-type="board"], .cg-board') || wcBoardWrap) : ccVarBoard;
+                        EvalBar.ensureObserver(sizeEl);
+                        const h = sizeEl.offsetHeight || Math.round(sizeEl.getBoundingClientRect?.().height || 0);
                         if (h > 0) {
                             const val = h + 'px';
-                            if (ccVarBoard.style.getPropertyValue('--sf-ccvar-eval-h') !== val) {
-                                ccVarBoard.style.setProperty('--sf-ccvar-eval-h', val);
+                            if (hostEl.style.getPropertyValue('--sf-ccvar-eval-h') !== val) {
+                                hostEl.style.setProperty('--sf-ccvar-eval-h', val);
                             }
                         }
                         return;
