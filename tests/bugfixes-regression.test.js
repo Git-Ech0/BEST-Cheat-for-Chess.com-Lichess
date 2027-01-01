@@ -5642,8 +5642,8 @@ test("buildStockfishWebEngine emits valid module worker JS, forces module pthrea
       { url: "blob:other-worker", opts: { name: "other" } }
     ]);
 
-    assert.deepEqual(state._engineBlobUrls, [wasmEntry.url, wrapperEntry.url]);
-    assert.deepEqual(state._persistentEngineBlobUrls, [selfJsEntry.url]);
+    assert.deepEqual(Array.from(state._engineBlobUrls), [wasmEntry.url, wrapperEntry.url]);
+    assert.deepEqual(Array.from(state._persistentEngineBlobUrls), [selfJsEntry.url]);
     revokeEngineBlobUrls(true);
     assert.ok(revoked.includes(wasmEntry.url));
     assert.ok(revoked.includes(wrapperEntry.url));
