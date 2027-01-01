@@ -110,11 +110,17 @@ function sendEngineInitCommands(eng) {
     cmds.forEach(c => state.localEngine.postMessage(c));
 }
 
-function revokeEngineBlobUrls() {
+function revokeEngineBlobUrls(keepPersistent = false) {
     if (Array.isArray(state._engineBlobUrls)) {
         state._engineBlobUrls.forEach(u => { try { URL.revokeObjectURL(u); } catch (_) {} });
     }
     state._engineBlobUrls = [];
+    if (!keepPersistent) {
+        if (Array.isArray(state._persistentEngineBlobUrls)) {
+            state._persistentEngineBlobUrls.forEach(u => { try { URL.revokeObjectURL(u); } catch (_) {} });
+        }
+        state._persistentEngineBlobUrls = [];
+    }
 }
 
 function buildWasmPatchedEngine(jsCode, wasmBytes) {
@@ -457,12 +463,15 @@ let _wasmBuf = null;
 let _nnueBuf = null;
 let _booting = false;
 let _booted = false;
+const _selfJsUrl = ${JSON.stringify(rawSelfJsBlobUrl)};
 const _origWorkerCtor = typeof self.Worker === "function" ? self.Worker : null;
 if (_origWorkerCtor) {
     self.Worker = function(url, opts) {
         const u = (typeof url === "string") ? url : (url && typeof url.href === "string" ? url.href : String(url || ""));
-        if (u.includes("sf_dev") || /\.m?js(?:\?|$)/i.test(u)) {
-            return new _origWorkerCtor(${JSON.stringify(rawSelfJsBlobUrl)}, opts);
+        const isSelfBlob = u.startsWith(_selfJsUrl);
+        if (isSelfBlob || u.includes("sf_dev") || /\\.m?js(?:\\?|$)/i.test(u)) {
+            const nextOpts = (opts && typeof opts === "object") ? Object.assign({}, opts, { type: "module" }) : { type: "module" };
+            return new _origWorkerCtor(isSelfBlob ? url : _selfJsUrl, nextOpts);
         }
         return new _origWorkerCtor(url, opts);
     };
@@ -530,7 +539,8 @@ self.addEventListener("message", (ev) => {
 });
 `;
     const workerBlobUrl = URL.createObjectURL(new Blob([wrapperCode], { type: "application/javascript" }));
-    state._engineBlobUrls = [wasmBlobUrl, rawSelfJsBlobUrl, workerBlobUrl];
+    state._engineBlobUrls = [wasmBlobUrl, workerBlobUrl];
+    state._persistentEngineBlobUrls = [rawSelfJsBlobUrl];
     sfDbg("LOCAL_WORKER_SPAWN", { format: "sfweb", wasmBytes: wasmView.byteLength || 0, nnueBytes: nnueView.byteLength || 0 });
     const worker = new Worker(workerBlobUrl, { type: "module" });
     try {
@@ -552,6 +562,7 @@ function finalizeEngine(modelId) {
     state._loadedVariantKey = "";
     state._availableEngineOptions = new Set();
     state._availableUciVariants = new Set();
+    const initTimeoutMs = getEngineById(modelId).format === "sfweb" ? 60000 : 30000;
     setEngineStatus("loading", "Initializing engine...");
     RT.engineInitTimer = setTimeout(() => {
         RT.engineInitTimer = null;
@@ -562,10 +573,10 @@ function finalizeEngine(modelId) {
             }
             state._loadedModelId = "";
             revokeEngineBlobUrls();
-            setEngineStatus("error", "Engine initialization timed out (30s). Please click Re-download.");
+            setEngineStatus("error", `Engine initialization timed out (${Math.round(initTimeoutMs / 1000)}s). Please click Re-download.`);
             updateUI();
         }
-    }, 30000);
+    }, initTimeoutMs);
     if (!state.localEngine) return;
     state.localEngine.postMessage("uci");
     updateUI();

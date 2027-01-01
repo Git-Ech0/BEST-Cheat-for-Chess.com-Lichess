@@ -20,6 +20,7 @@
 // @connect       stockfish.online
 // @connect       chessvox.com
 // @connect       tablebase.lichess.ovh
+// @connect       tests.stockfishchess.org
 // @connect       unpkg.com
 // @connect       cdnjs.cloudflare.com
 // @connect       cdn.jsdelivr.net

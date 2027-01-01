@@ -5579,3 +5579,81 @@ test("Stockfish 20 Dev (sf_dev) registers as isolated-only optional engine while
   state._wasmBlockedByCsp = true;
   assert.equal(getEffectiveLocalModelId(), "sf19_asm");
 });
+
+test("buildStockfishWebEngine emits valid module worker JS, forces module pthreads, and preserves JS blob URL across readyok", () => {
+  const sb = createTestSandbox({ hostname: "lichess.org", pathname: "/abc12345" });
+  const { state } = sb.reg.require("core/state.js");
+  const { buildStockfishWebEngine, revokeEngineBlobUrls } = sb.reg.require("engines/engine-core.js");
+  const origUrl = sb.ctx.URL;
+  const origBlob = sb.ctx.Blob;
+  const origWorker = sb.ctx.Worker;
+  const created = [];
+  const revoked = [];
+  let spawnedOpts = null;
+  sb.ctx.Blob = class MockBlob {
+    constructor(parts, opts) {
+      this.type = opts?.type || "";
+      this.text = parts.map((p) => (typeof p === "string" ? p : `[bin:${p.byteLength || p.length || 0}]`)).join("");
+    }
+  };
+  sb.ctx.URL = {
+    createObjectURL: (blob) => {
+      const url = `blob:mock-${created.length}`;
+      created.push({ url, blob });
+      return url;
+    },
+    revokeObjectURL: (url) => { revoked.push(url); }
+  };
+  sb.ctx.Worker = class MockWorker {
+    constructor(url, opts) { this.url = url; this.opts = opts; spawnedOpts = opts; }
+    postMessage() {}
+    terminate() {}
+  };
+  try {
+    const worker = buildStockfishWebEngine(
+      "export default async function createSfWeb() { return {}; }",
+      new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]),
+      new Uint8Array(16)
+    );
+    assert.equal(created.length, 3);
+    assert.equal(spawnedOpts?.type, "module");
+    const [wasmEntry, selfJsEntry, wrapperEntry] = created;
+    const src = wrapperEntry.blob.text;
+    assert.ok(!src.includes("/.m?js(?:?|$)/i"), "must not emit unescaped invalid regex");
+    assert.ok(src.includes("/\\.m?js(?:\\?|$)/i"), "must double-escape regex inside template literal");
+    const parseable = src.replace(/^import\s+createSfWeb\s+from\s+"[^"]+";/m, "const createSfWeb = async () => ({});");
+    assert.doesNotThrow(() => new Function(parseable));
+
+    const shimCalls = [];
+    const mockSelf = {
+      Worker: class InnerWorker {
+        constructor(url, opts) { shimCalls.push({ url, opts }); }
+      },
+      addEventListener() {},
+      postMessage() {}
+    };
+    assert.doesNotThrow(() => new Function("self", parseable)(mockSelf));
+    new mockSelf.Worker("sf_dev.js?v=1");
+    new mockSelf.Worker(`${selfJsEntry.url}#pthread`, { name: "sf-p" });
+    new mockSelf.Worker("blob:other-worker", { name: "other" });
+    assert.deepEqual(shimCalls, [
+      { url: selfJsEntry.url, opts: { type: "module" } },
+      { url: `${selfJsEntry.url}#pthread`, opts: { name: "sf-p", type: "module" } },
+      { url: "blob:other-worker", opts: { name: "other" } }
+    ]);
+
+    assert.deepEqual(state._engineBlobUrls, [wasmEntry.url, wrapperEntry.url]);
+    assert.deepEqual(state._persistentEngineBlobUrls, [selfJsEntry.url]);
+    revokeEngineBlobUrls(true);
+    assert.ok(revoked.includes(wasmEntry.url));
+    assert.ok(revoked.includes(wrapperEntry.url));
+    assert.ok(!revoked.includes(selfJsEntry.url), "self JS blob URL must survive readyok");
+    revokeEngineBlobUrls();
+    assert.ok(revoked.includes(selfJsEntry.url), "full teardown must revoke persistent blob URL");
+    worker.terminate();
+  } finally {
+    sb.ctx.URL = origUrl;
+    sb.ctx.Blob = origBlob;
+    sb.ctx.Worker = origWorker;
+  }
+});

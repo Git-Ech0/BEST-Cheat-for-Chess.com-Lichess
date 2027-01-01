@@ -7170,7 +7170,7 @@
                     state._pendingFenceToken = 0;
                     state._pendingLocalDispatch = null;
                     state._scrForcedFast = false;
-                    revokeEngineBlobUrls();
+                    revokeEngineBlobUrls(true);
                     setEngineStatus("ready", "");
                     state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Ready", "--");
                     state.lastLiveResult = formatLiveResult("0.0", { text: "Ready", color: "#8b949e" }, "", "Waiting for turn...");
