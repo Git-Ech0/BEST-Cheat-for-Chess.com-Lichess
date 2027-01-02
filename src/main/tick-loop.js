@@ -1153,7 +1153,7 @@ function mainLoop() {
                         clean.split(" ")[0] === state.lastSentFEN.split(" ")[0]
                     ) {
                         const remPre = (state.moveTargetTime || 0) - nowMs;
-                        if (settings.simThinkMarkings && remPre > 420 && state._markedThinkFen !== state.lastSentFEN) {
+                        if (settings.simThinkMarkings && remPre >= 900 && state._markedThinkFen !== state.lastSentFEN) {
                             state._markedThinkFen = state.lastSentFEN;
                             SimCursor.drawThinkMarking(state.currentBestMove, state.lastCandidates, remPre);
                         } else if (remPre >= 2200 && !SimCursor._activeMark && SimCursor._attemptFen !== state.lastSentFEN) {

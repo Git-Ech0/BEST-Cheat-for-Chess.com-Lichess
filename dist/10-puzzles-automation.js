@@ -991,6 +991,7 @@
                 return;
             }
 
+            const isMarkStroke = opts.kind === "mark";
             const effM = getEffectiveMouseSettings();
             const perf = SimCursor.getPerfProfile();
             const bio = SimCursor.getBiomechanicalContext();
@@ -998,7 +999,7 @@
             const arcM = Math.min(2.0, Math.max(0.0, parseFloat(effM.mmArcMult) ?? 1.05)) * bio.arcFactor;
             const overProb = Math.min(1.0, Math.max(0.0, (parseFloat(effM.mmOvershootRate) ?? 48) / 100)) * bio.overshootFactor;
             const tremM = Math.min(2.0, Math.max(0.0, parseFloat(effM.mmTremorMult) ?? 1.0)) * bio.tremorFactor * perf.tremorGain;
-            const zigPct = Math.min(100, Math.max(0, parseFloat(effM.mmZigZag) || 0)) / 100;
+            const zigPct = isMarkStroke ? 0 : Math.min(100, Math.max(0, parseFloat(effM.mmZigZag) || 0)) / 100;
             const zigAmp = zigPct > 0 ? Math.min(18, dist * 0.085) * zigPct * (0.7 + Math.random() * 0.6) : 0;
             const zigCycles = 2.5 + Math.random() * 2.5;
 
@@ -1025,12 +1026,14 @@
             const bioSign = crossPivot >= 0 ? -1 : 1;
             const sign = Math.random() < 0.80 ? bioSign : -bioSign;
 
-            // Blend residual velocity for smooth continuous handoff between chained segments
-            const carryX = Math.max(-1.2, Math.min(1.2, (SimCursor._vx || 0) * 14));
-            const carryY = Math.max(-1.2, Math.min(1.2, (SimCursor._vy || 0) * 14));
-            const arcScale = (0.035 + Math.random() * 0.09) * (1 + elbowBlend * 0.18);
-            const arc1 = sign * Math.min(36, dist * arcScale) * arcM;
-            const arc2 = sign * Math.min(20, dist * (0.015 + Math.random() * 0.055)) * arcM;
+            // Blend residual velocity for smooth continuous handoff between chained segments (disabled on arrow marks to avoid loop-backs).
+            const carryX = isMarkStroke ? 0 : Math.max(-1.2, Math.min(1.2, (SimCursor._vx || 0) * 14));
+            const carryY = isMarkStroke ? 0 : Math.max(-1.2, Math.min(1.2, (SimCursor._vy || 0) * 14));
+            const arcScale = isMarkStroke
+                ? (0.01 + Math.random() * 0.015)
+                : (0.035 + Math.random() * 0.09) * (1 + elbowBlend * 0.18);
+            const arc1 = sign * Math.min(isMarkStroke ? 5 : 36, dist * arcScale) * arcM;
+            const arc2 = sign * Math.min(isMarkStroke ? 3 : 20, dist * (isMarkStroke ? 0.01 : (0.015 + Math.random() * 0.055))) * arcM;
             const t1 = 0.24 + Math.random() * 0.10;
             const t2 = 0.64 + Math.random() * 0.12;
 
@@ -1059,7 +1062,7 @@
             const alpha2 = 0.85 + Math.random() * 0.14;
             const minJerk = (w) => w * w * w * (10 + w * (-15 + 6 * w));
 
-            const tremorScale = Math.min(0.65, Math.max(0.18, dist / 280)) * tremM;
+            const tremorScale = Math.min(0.65, Math.max(0.18, dist / 280)) * tremM * (isMarkStroke ? 0.20 : 1.0);
             const respFreqHz = 1.1 + Math.random() * 0.9;
             const respPhase = Math.random() * Math.PI * 2;
             const settlePauseMs = (!opts.noSettle && allowSub1 && dist >= 120 && dur >= 140) ? Math.round(8 + Math.random() * 14) : 0;

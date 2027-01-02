@@ -108,7 +108,7 @@ function installSyntheticTrustHook() {
         const origAdd = proto.addEventListener;
         const origRem = proto.removeEventListener;
         const wrapMap = new WeakMap();
-        const ptrTypes = new Set(["mousedown", "mousemove", "mouseup", "pointerdown", "pointermove", "pointerup", "touchstart", "touchmove", "touchend", "click"]);
+        const ptrTypes = new Set(["mousedown", "mousemove", "mouseup", "pointerdown", "pointermove", "pointerup", "pointercancel", "touchstart", "touchmove", "touchend", "click"]);
         let cgBindUntil = 0;
         const isOwnUiTarget = (target, listener) => Boolean(
             listener?._sfOwn ||

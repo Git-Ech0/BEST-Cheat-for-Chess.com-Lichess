@@ -943,13 +943,33 @@
                 if (wasPressed) {
                     mk.pressed = false;
                     const livePt = SimCursor.getLivePt(mk.boardEl);
-                    // Release aborted arrows strictly off-board so cancelling never commits a partial arrow onto a random square.
-                    const relPt = mk.isArrow
+                    const isCcDirect = !isCgSite() && !isWcSite();
+                    // On Lichess/WC, off-board mouseup cancels cleanly; on Chess.com, cancel at origin and strip any newly added marking so edge clamping never draws a sideways/backwards arrow.
+                    const relPt = (mk.isArrow && !isCcDirect)
                         ? getOffBoardCancelPt(mk.boardEl, mk.fromPt || livePt)
                         : (mk.fromPt || livePt);
                     try {
-                        dispatchRightClickEvent(mk.boardEl, "cancel", relPt, mk.mods || {}, mk.isArrow ? "" : mk.fromSq);
+                        dispatchRightClickEvent(mk.boardEl, "cancel", relPt, mk.mods || {}, isCcDirect ? mk.fromSq : (mk.isArrow ? "" : mk.fromSq));
                     } catch (_) {}
+                    if (isCcDirect && mk.preMarkKeys) {
+                        const stripNewMarks = () => {
+                            try {
+                                const mks = mk.boardEl.game?.markings;
+                                if (typeof mks?.getAll === "function" && typeof mks?.removeOne === "function") {
+                                    for (const m of (mks.getAll() || [])) {
+                                        const key = m?.key ?? m;
+                                        if (!mk.preMarkKeys.has(key) && !m?.tags?.some?.(t => String(t).startsWith("vis-"))) {
+                                            mks.removeOne(key);
+                                        }
+                                    }
+                                }
+                            } catch (_) {}
+                        };
+                        stripNewMarks();
+                        setTimeout(() => {
+                            if (!SimCursor._activeMark && !SimCursor.dragging) stripNewMarks();
+                        }, 0);
+                    }
                 }
                 RT.syntheticRightDrag = false;
                 SimCursor._removeContextMenuBlocker();
@@ -1265,22 +1285,22 @@
                 }
                 const passIdx = SimCursor._lastPlanPassCount++;
 
-                // Tight clock window: always anchor cleanly to bestMove plus 1 follow-up / destination highlight.
+                // Tight clock window: always anchor cleanly to bestMove plus our follow-up / destination highlight (no backwards opponent arrow).
                 if (remMs < 900) {
                     pushUnique(bmFrom, bmTo, false);
-                    if (pvAligned && pv[1] && plan.length < maxSteps) pushUnique(pv[1].slice(0, 2), pv[1].slice(2, 4), true);
+                    if (pvAligned && pv[2] && plan.length < maxSteps) pushUnique(pv[2].slice(0, 2), pv[2].slice(2, 4), true);
                     if (plan.length < maxSteps) pushUnique(bmTo, bmTo, false);
                     return plan.slice(0, maxSteps);
                 }
 
-                // Calm move-focused variations (no random unrelated piece drags or tactical doodle spam).
+                // Our-side forward move variations only (never draw opponent replies backwards before our move).
                 const templates = [];
-                if (pvAligned && pv[1] && pv[2]) templates.push([[bmFrom, bmTo, false], [pv[1].slice(0, 2), pv[1].slice(2, 4), false], [pv[2].slice(0, 2), pv[2].slice(2, 4), false]]);
-                if (pvAligned && pv[1]) templates.push([[bmFrom, bmTo, false], [pv[1].slice(0, 2), pv[1].slice(2, 4), false], [bmTo, bmTo, false]]);
+                if (pvAligned && pv[2]) templates.push([[bmFrom, bmTo, false], [pv[2].slice(0, 2), pv[2].slice(2, 4), false], [bmTo, bmTo, false]]);
+                if (pvAligned && pv[2]) templates.push([[bmFrom, bmTo, false], [pv[2].slice(0, 2), pv[2].slice(2, 4), false]]);
                 if (alts[0]) templates.push([[alts[0].move.slice(0, 2), alts[0].move.slice(2, 4), false], [bmFrom, bmTo, true], [bmTo, bmTo, false]]);
                 if (alts[1]) templates.push([[alts[1].move.slice(0, 2), alts[1].move.slice(2, 4), false], [bmFrom, bmTo, true], [bmTo, bmTo, false]]);
                 templates.push([[bmFrom, bmTo, false], [bmTo, bmTo, false]]);
-                if (pvAligned && pv[1]) templates.push([[pv[1].slice(0, 2), pv[1].slice(2, 4), false], [bmFrom, bmTo, true]]);
+                if (alts[0]) templates.push([[alts[0].move.slice(0, 2), alts[0].move.slice(2, 4), false], [bmFrom, bmTo, true]]);
 
                 const chosen = templates[passIdx % templates.length];
                 for (const [f, t, brk] of chosen) pushUnique(f, t, brk);
@@ -1288,7 +1308,7 @@
                     if (plan.length < maxSteps) pushUnique(bmFrom, bmTo, true);
                     else plan[plan.length - 1] = SimCursor._mkStep(bmFrom, bmTo, fast, true);
                 }
-                if (plan.length < Math.min(maxSteps, 2) && pvAligned && pv[1]) pushUnique(pv[1].slice(0, 2), pv[1].slice(2, 4), false);
+                if (plan.length < Math.min(maxSteps, 2) && pvAligned && pv[2]) pushUnique(pv[2].slice(0, 2), pv[2].slice(2, 4), false);
                 if (plan.length < Math.min(maxSteps, 2)) pushUnique(bmTo, bmTo, false);
                 return plan.slice(0, maxSteps);
             },
@@ -1297,7 +1317,7 @@
                 const perf = SimCursor.getPerfProfile();
                 const cp = SimCursor._getLiveClockProfile();
                 if (perf.maxMarkings <= 0 || !cleanFen || cp.skipOppMarks || cp.maxPlanMarks <= 0) return [];
-                // On opponent turn, only show the expected PV line (no grabbing random unrelated pieces).
+                // On opponent turn, show only the expected opponent move and target square highlight (no jumping backwards to our pieces).
                 const pv = Array.isArray(state.plannedPV) ? state.plannedPV.filter(m => typeof m === "string" && m.length >= 4) : [];
                 if (!pv.length) return [];
                 const capMarks = Math.min(2, perf.maxMarkings, cp.maxPlanMarks);
@@ -1316,11 +1336,6 @@
                 try { cm = new ChessMini(cleanFen); } catch (_) { return []; }
                 if (!cm.moveUCI(pv[0])) return [];
                 pushUnique(pv[0].slice(0, 2), pv[0].slice(2, 4), false);
-                if (pv[1] && plan.length < capMarks) {
-                    try {
-                        if (cm.moveUCI(pv[1])) pushUnique(pv[1].slice(0, 2), pv[1].slice(2, 4), true);
-                    } catch (_) {}
-                }
                 if (plan.length < capMarks) pushUnique(pv[0].slice(2, 4), pv[0].slice(2, 4), false);
                 return plan;
             },
@@ -1373,15 +1388,26 @@
                     const isBranchSwitch = Boolean(item.branchBreak || (prevToSq && item.fromSq !== prevToSq));
                     prevToSq = item.toSq;
                     const curPt = SimCursor.getLivePt(boardEl);
-                    const p1 = SimCursor.sqToClientPt(item.fromSq, 0.34, curPt, cp.isBullet, 0.20);
+                    const p1 = SimCursor.sqToClientPt(item.fromSq, 0.22, curPt, cp.isBullet, 0.14);
                     const isArrow = item.toSq !== item.fromSq;
-                    const p2 = isArrow ? SimCursor.sqToClientPt(item.toSq, 0.34, p1, cp.isBullet, 0.20) : p1;
+                    const p2 = isArrow ? SimCursor.sqToClientPt(item.toSq, 0.22, p1, cp.isBullet, 0.14) : p1;
                     if (!p1 || !p2) { finishAll(); return; }
 
                     const dToStart = Math.hypot(p1.x - curPt.x, p1.y - curPt.y);
                     const moveDur = cp.isHyper
-                        ? SimCursor._clamp(35 + dToStart * 0.22, 42, 115)
-                        : (cp.isBullet ? SimCursor._clamp(56 + dToStart * 0.34, 65, 180) : SimCursor._clamp(140 + dToStart * 0.68, 155, 430));
+                        ? SimCursor._clamp(32 + dToStart * 0.20, 38, 100)
+                        : (cp.isBullet ? SimCursor._clamp(48 + dToStart * 0.28, 56, 155) : SimCursor._clamp(110 + dToStart * 0.48, 125, 310));
+                    const estDragDist = isArrow ? Math.hypot(p2.x - p1.x, p2.y - p1.y) : 0;
+                    const estDragDur = isArrow
+                        ? (cp.isHyper
+                            ? SimCursor._clamp(36 + estDragDist * 0.22, 42, 110)
+                            : (cp.isBullet ? SimCursor._clamp(54 + estDragDist * 0.30, 62, 165) : SimCursor._clamp(105 + estDragDist * 0.45, 120, 290)))
+                        : 0;
+                    const estSettleMs = isArrow ? (cp.isHyper ? 12 : (cp.isBullet ? 16 : 26)) : 0;
+                    if (!allowDuringOpp && stopAtMs && (performance.now() + moveDur + estSettleMs + estDragDur + item.dwellMs + 90) > stopAtMs) {
+                        finishAll();
+                        return;
+                    }
                     const markObj = { boardEl, fromPt: p1, fromSq: item.fromSq, toSq: item.toSq, isArrow, allowDuringOpp, mods: SimCursor._plainMarkMods(), pressed: false, aborted: false };
                     SimCursor._activeMark = markObj;
 
@@ -1389,7 +1415,12 @@
                     const hoverToStart = (x, y) => {
                         if (!mkIsCurrent()) return;
                         try {
-                            const ev = SimCursor.createMouseEvent("mousemove", SimCursor.makeMouseInit(x, y, 0, true));
+                            const init = SimCursor.makeMouseInit(x, y, 0, true);
+                            if (!isCgSite()) {
+                                const pe = SimCursor.createPointerEvent("pointermove", { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
+                                if (pe) boardEl.dispatchEvent(pe);
+                            }
+                            const ev = SimCursor.createMouseEvent("mousemove", init);
                             if (ev) boardEl.dispatchEvent(ev);
                         } catch (_) {}
                     };
@@ -1406,6 +1437,12 @@
                         }
                         const el = state.ui?.simCursor;
                         if (el) el.classList.add("marking");
+                        if (!isCgSite() && !isWcSite()) {
+                            try {
+                                const allMks = boardEl.game?.markings?.getAll?.();
+                                if (Array.isArray(allMks)) markObj.preMarkKeys = new Set(allMks.map(m => m?.key ?? m));
+                            } catch (_) {}
+                        }
                         SimCursor._installContextMenuBlocker();
                         RT.syntheticRightDrag = true;
                         markObj.pressed = true;
@@ -1454,11 +1491,11 @@
 
                         const dragDist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
                         const dragDur = cp.isHyper
-                            ? SimCursor._clamp(40 + dragDist * 0.25, 45, 130)
-                            : (cp.isBullet ? SimCursor._clamp(62 + dragDist * 0.36, 70, 200) : SimCursor._clamp(145 + dragDist * 0.65, 165, 440));
+                            ? SimCursor._clamp(36 + dragDist * 0.22, 42, 110)
+                            : (cp.isBullet ? SimCursor._clamp(54 + dragDist * 0.30, 62, 165) : SimCursor._clamp(105 + dragDist * 0.45, 120, 290));
                         const settleMs = cp.isHyper
-                            ? Math.round(SimCursor._clamp(SimCursor._logNorm(16, 0.20), 10, 26))
-                            : (cp.isBullet ? Math.round(SimCursor._clamp(SimCursor._logNorm(24, 0.22), 14, 40)) : Math.round(SimCursor._clamp(SimCursor._logNorm(48, 0.22), 30, 82)));
+                            ? Math.round(SimCursor._clamp(SimCursor._logNorm(9, 0.18), 6, 14))
+                            : (cp.isBullet ? Math.round(SimCursor._clamp(SimCursor._logNorm(12, 0.18), 8, 20)) : Math.round(SimCursor._clamp(SimCursor._logNorm(20, 0.18), 12, 32)));
                         SimCursor._markTimer = setTimeout(() => {
                             SimCursor._markTimer = 0;
                             if (!mkIsCurrent() || shouldStopNow()) { SimCursor.abortMarkings(); return; }
@@ -1502,7 +1539,7 @@
                 if (state._panelResizeActive || !settings.simThinkMarkings || !isSimMouseOn() || isPuzzlePage() || isFairyVariantContext() || document.hidden) return;
                 if (SimCursor.active || SimCursor.dragging || SimCursor._attempt || SimCursor._activeMark || SimCursor._uiClickState || state._hoverState || state._premoveState || state._playMoveInFlight) return;
                 const cp = SimCursor._getLiveClockProfile();
-                if (cp.myMs <= 6000 || cp.maxPlanMarks <= 0 || remMs < (cp.isBullet ? 450 : 260)) return;
+                if (cp.myMs <= 6000 || cp.maxPlanMarks <= 0 || remMs < (cp.isBullet ? 900 : 1200)) return;
                 const boardEl = getActiveBoardEl();
                 if (!boardEl || !bestMove || bestMove.length < 4 || SimCursor._isPremoveBusy(boardEl)) return;
                 const plan = SimCursor._buildMarkingPlan(bestMove, candidates, remMs);
