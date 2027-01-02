@@ -13158,7 +13158,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 if (!el) return;
                 const isFs = settings.scramblePremoveMode === "fullsend";
                 if (isFs) {
-                    el.textContent = "Full Send: depth 2–3 · 0ms instant moves & premoves";
+                    el.textContent = t("scrDescFullSend");
                     return;
                 }
                 const rawMin = parseFloat(settings.scrambleMinDelay);
@@ -13166,11 +13166,15 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                 const minS = Number.isNaN(rawMin) ? 0.2 : Math.min(3, Math.max(0, rawMin));
                 const maxS = Number.isNaN(rawMax) ? Math.max(minS, 0.7) : Math.min(3, Math.max(minS, rawMax));
                 if (maxS <= 0) {
-                    el.textContent = "Smart: depth 4 · 0ms ultra-fast (set max > 0 for depth)";
+                    el.textContent = t("scrDescZero");
                 } else {
                     const { computeSmartScrambleBudget } = require("analysis/dispatch.js");
                     const b = computeSmartScrambleBudget({ minMs: minS * 1000, maxMs: maxS * 1000 }, 15000, false, false);
-                    el.textContent = `Smart: up to depth ${b.maxDepth} · calculates ~${Math.round(b.searchMs)}ms within ${minS.toFixed(1)}–${maxS.toFixed(1)}s`;
+                    el.textContent = t("scrDescSmart")
+                        .replace("{d}", String(b.maxDepth))
+                        .replace("{ms}", String(Math.round(b.searchMs)))
+                        .replace("{min}", minS.toFixed(1))
+                        .replace("{max}", maxS.toFixed(1));
                 }
             };
             state._syncScrambleModeDesc();
