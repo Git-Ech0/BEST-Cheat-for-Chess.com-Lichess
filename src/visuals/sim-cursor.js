@@ -962,7 +962,7 @@ const SimCursor = {
         templates.push([[bmFrom, bmTo, false], [bmTo, bmTo, false]]);
         if (pvAligned && pv[1]) templates.push([[pv[1].slice(0, 2), pv[1].slice(2, 4), false], [bmFrom, bmTo, true]]);
 
-        const chosen = templates[(passIdx + (SimCursor._markBranchIdx = (SimCursor._markBranchIdx || 0) + 1)) % templates.length];
+        const chosen = templates[passIdx % templates.length];
         for (const [f, t, brk] of chosen) pushUnique(f, t, brk);
         if (!seen.has(`${bmFrom}>${bmTo}`)) {
             if (plan.length < maxSteps) pushUnique(bmFrom, bmTo, true);
