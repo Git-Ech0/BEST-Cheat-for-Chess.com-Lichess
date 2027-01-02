@@ -63,37 +63,49 @@ function computeDragTiming(startPt, fromPt, toPt, boardWidth = 440, opts = {}) {
         relMs = det ? 3 : Math.round(2 + Math.random() * 2);
     } else if (opts.kind === "hover") {
         const hj = det ? 1.0 : SimCursor._clamp(SimCursor._logNorm(1.0, 0.16), 0.78, 1.34);
-        preMs = fitts(preDist, 54, 42) * hj;
-        dragMs = fitts(dragDist, 58, 44) * hj;
-        dwellMs = det ? 28 : Math.round(SimCursor._clamp(SimCursor._logNorm(28, 0.35), 16, 66));
-        relMs = det ? 18 : 18;
+        preMs = fitts(preDist, 50, 38) * hj;
+        dragMs = fitts(dragDist, 54, 40) * hj;
+        dwellMs = det ? 26 : Math.round(SimCursor._clamp(SimCursor._logNorm(26, 0.32), 14, 58));
+        relMs = det ? 16 : 16;
     } else if (opts.kind === "premove") {
         const ultra = Boolean(opts.ultraFast);
         const fast = Boolean(opts.fast);
         const pj = det ? 1.0 : SimCursor._clamp(SimCursor._logNorm(1.0, 0.15), 0.76, 1.34);
         preMs = ultra ? SimCursor._clamp(preDist / 4.2, 18, 48)
-            : (fast ? Math.max(24, preDist / 2.6, fitts(preDist, 18, 22)) : Math.max(44, preDist / 1.9, fitts(preDist, 44, 32)) * pj);
+            : (fast ? Math.max(22, preDist / 2.8, fitts(preDist, 16, 20)) : Math.max(40, preDist / 2.0, fitts(preDist, 40, 28)) * pj);
         dragMs = ultra ? SimCursor._clamp(dragDist / 4.0, 20, 52)
-            : (fast ? Math.max(28, dragDist / 2.5, fitts(dragDist, 22, 24)) : Math.max(52, dragDist / 1.8, fitts(dragDist, 48, 36)) * pj);
-        dwellMs = ultra ? (det ? 6 : Math.round(4 + Math.random() * 5)) : (fast ? (det ? 12 : Math.round(8 + Math.random() * 9)) : (det ? 20 : Math.round(SimCursor._clamp(SimCursor._logNorm(20, 0.35), 12, 48))));
-        relMs = ultra ? (det ? 5 : Math.round(3 + Math.random() * 5)) : (fast ? (det ? 9 : Math.round(6 + Math.random() * 7)) : (det ? 16 : Math.round(SimCursor._clamp(SimCursor._logNorm(16, 0.36), 10, 40))));
+            : (fast ? Math.max(26, dragDist / 2.6, fitts(dragDist, 20, 22)) : Math.max(48, dragDist / 1.9, fitts(dragDist, 44, 32)) * pj);
+        dwellMs = ultra ? (det ? 5 : Math.round(3 + Math.random() * 4)) : (fast ? (det ? 10 : Math.round(7 + Math.random() * 7)) : (det ? 18 : Math.round(SimCursor._clamp(SimCursor._logNorm(18, 0.32), 10, 42))));
+        relMs = ultra ? (det ? 4 : Math.round(3 + Math.random() * 4)) : (fast ? (det ? 8 : Math.round(5 + Math.random() * 6)) : (det ? 14 : Math.round(SimCursor._clamp(SimCursor._logNorm(14, 0.32), 8, 34))));
     } else if (opts.kind === "variant") {
-        preMs = Math.max(105, preDist / 1.35, fitts(preDist, 85, 52));
-        dragMs = Math.max(120, dragDist / 1.25, fitts(dragDist, 95, 56));
-        dwellMs = 34;
-        relMs = 32;
+        preMs = Math.max(90, preDist / 1.45, fitts(preDist, 75, 46));
+        dragMs = Math.max(105, dragDist / 1.35, fitts(dragDist, 85, 50));
+        dwellMs = 28;
+        relMs = 26;
     } else {
-        preMs = Math.max(135, preDist / 1.15, fitts(preDist, 105, 68)) * jit(0.12);
-        dragMs = Math.max(155, dragDist / 1.05, fitts(dragDist, 118, 76)) * jit(0.12);
-        dwellMs = det ? 42 : Math.round(Math.min(78, Math.max(24, SimCursor._logNorm(42, 0.32))) * dwellMult);
-        relMs = det ? 32 : Math.round(Math.min(64, Math.max(18, SimCursor._logNorm(32, 0.32))));
+        preMs = Math.max(110, preDist / 1.25, fitts(preDist, 92, 60)) * jit(0.12);
+        dragMs = Math.max(125, dragDist / 1.15, fitts(dragDist, 102, 66)) * jit(0.12);
+        dwellMs = det ? 34 : Math.round(Math.min(68, Math.max(20, SimCursor._logNorm(34, 0.30))) * dwellMult);
+        relMs = det ? 26 : Math.round(Math.min(54, Math.max(14, SimCursor._logNorm(26, 0.30))));
     }
+    let speedDiv = 1.0;
+    let settleEstMs = 0;
+    if (opts.applySpeed && !isFs && !opts.ultraFast) {
+        try {
+            const effM = getEffectiveMouseSettings();
+            const bio = SimCursor.getBiomechanicalContext();
+            speedDiv = Math.min(2.5, Math.max(0.4, parseFloat(effM.mmSpeedMult) || 1.0)) * (bio?.speedFactor || 1.0);
+        } catch (_) {}
+        if (!isScr && !opts.noSettle && !det) settleEstMs = 12;
+    }
+    const wallPreMs = Math.max(isFs ? 8 : 18, preMs / speedDiv);
+    const wallDragMs = Math.max(isFs ? 8 : 18, dragMs / speedDiv);
     return {
-        preMs,
-        dragMs,
+        preMs: opts.applySpeed ? wallPreMs : preMs,
+        dragMs: opts.applySpeed ? wallDragMs : dragMs,
         dwellMs,
         relMs,
-        totalMs: Math.round(preMs + dwellMs + dragMs + relMs),
+        totalMs: Math.round(wallPreMs + dwellMs + wallDragMs + relMs + settleEstMs),
         preDist,
         dragDist,
         totalDistPx,
@@ -113,6 +125,7 @@ function dispatchCurvedMouseSteps(startPt, endPt, totalMs, onMovePt, onDone, onA
         return;
     }
     const myGen = (SimCursor._moveGen = (SimCursor._moveGen || 0) + 1);
+    const isStillCurrent = () => myGen === SimCursor._moveGen && isSimMouseOn() && (typeof opts.isCurrent !== "function" || opts.isCurrent());
     const liveStart = SimCursor.getLivePt();
     const sx = Number.isFinite(startPt?.x) ? startPt.x : liveStart.x;
     const sy = Number.isFinite(startPt?.y) ? startPt.y : liveStart.y;
@@ -141,7 +154,7 @@ function dispatchCurvedMouseSteps(startPt, endPt, totalMs, onMovePt, onDone, onA
     const ux = dx / len, uy = dy / len;
     const nx = -uy, ny = ux;
     const minDur = opts.ultraFast ? 8 : 18;
-    const dur = (Number.isFinite(totalMs) && totalMs > 0) ? Math.max(minDur, opts.ultraFast ? totalMs : (totalMs / spdM)) : 70;
+    const dur = (Number.isFinite(totalMs) && totalMs > 0) ? Math.max(minDur, (opts.ultraFast || opts.preScaled) ? totalMs : (totalMs / spdM)) : 70;
     const hand = SimCursor._handSide || 1;
 
     // Dual-pivot anatomical arc model:
@@ -199,23 +212,35 @@ function dispatchCurvedMouseSteps(startPt, endPt, totalMs, onMovePt, onDone, onA
     const respPhase = Math.random() * Math.PI * 2;
     const settlePauseMs = (!opts.noSettle && allowSub1 && dist >= 120 && dur >= 140) ? Math.round(8 + Math.random() * 14) : 0;
 
-    let tStart = null, prevTs = null, rafBackupTimer = 0, lastEmitAt = 0;
-    let velX = 0, velY = 0;
+    let tStart = null, prevTs = null, rafId = 0, rafBackupTimer = 0, settleTimer = 0, lastEmitAt = 0;
+    let velX = 0, velY = 0, finished = false;
     SimCursor.active = true;
     SimCursor._activeSince = performance.now();
 
-    const frame = (ts) => {
+    const cleanupTimers = () => {
+        if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
         if (rafBackupTimer) { clearTimeout(rafBackupTimer); rafBackupTimer = 0; }
-        if (myGen !== SimCursor._moveGen || !isSimMouseOn()) {
-            SimCursor.active = false;
+        if (settleTimer) { clearTimeout(settleTimer); settleTimer = 0; }
+    };
+
+    const frame = (ts) => {
+        if (finished) return;
+        rafId = 0;
+        if (rafBackupTimer) { clearTimeout(rafBackupTimer); rafBackupTimer = 0; }
+        if (!isStillCurrent()) {
+            finished = true;
+            cleanupTimers();
+            if (myGen === SimCursor._moveGen) SimCursor.active = false;
             if (onAbort) try { onAbort(); } catch (_) {}
             return;
         }
         if (document.hidden) {
+            finished = true;
+            cleanupTimers();
             const fx = Math.round(endPt.x * 2) / 2;
             const fy = Math.round(endPt.y * 2) / 2;
             state._simMouse = { x: fx, y: fy, at: performance.now() };
-            SimCursor.active = false;
+            if (myGen === SimCursor._moveGen) SimCursor.active = false;
             if (onDone) try { onDone(); } catch (_) {}
             return;
         }
@@ -285,27 +310,35 @@ function dispatchCurvedMouseSteps(startPt, endPt, totalMs, onMovePt, onDone, onA
 
         if (rawT < 1) {
             rafBackupTimer = setTimeout(() => {
-                if (myGen === SimCursor._moveGen) frame(performance.now());
+                if (!finished && myGen === SimCursor._moveGen) frame(performance.now());
             }, Math.max(55, Math.min(200, Math.round(dur + 45))));
-            requestAnimationFrame(frame);
+            rafId = requestAnimationFrame(frame);
         } else {
             const finishAtTarget = () => {
-                if (myGen !== SimCursor._moveGen) return;
+                if (finished) return;
+                finished = true;
+                cleanupTimers();
+                if (!isStillCurrent()) {
+                    if (myGen === SimCursor._moveGen) SimCursor.active = false;
+                    if (onAbort) try { onAbort(); } catch (_) {}
+                    return;
+                }
                 const fx = Math.round(endPt.x * 2) / 2;
                 const fy = Math.round(endPt.y * 2) / 2;
                 state._simMouse = { x: fx, y: fy, at: performance.now() };
                 SimCursor.move(fx, fy, false);
-                SimCursor.active = false;
+                if (myGen === SimCursor._moveGen) SimCursor.active = false;
                 if (onDone) try { onDone(); } catch (_) {}
             };
-            if (settlePauseMs > 0) setTimeout(finishAtTarget, settlePauseMs);
+            if (settlePauseMs > 0) settleTimer = setTimeout(finishAtTarget, settlePauseMs);
             else finishAtTarget();
         }
     };
     rafBackupTimer = setTimeout(() => {
-        if (myGen === SimCursor._moveGen) frame(performance.now());
+        if (!finished && myGen === SimCursor._moveGen) frame(performance.now());
     }, Math.max(70, Math.min(220, Math.round(dur + 55))));
-    requestAnimationFrame(frame);
+    rafId = requestAnimationFrame(frame);
+    return myGen;
 }
 
 function getActiveBoardEl() {
@@ -521,44 +554,58 @@ function findCcHitTarget(boardEl, pt, sq = "", preferPiece = false) {
     return t || boardEl.shadowRoot?.querySelector(".board") || boardEl.querySelector(".board") || boardEl;
 }
 
+let _ccRightDragTarget = null;
+
 function dispatchRightClickEvent(boardEl, phase, pt, mods = {}, sqHint = "") {
     if (!boardEl || !pt) return;
     const isDown = phase === "down";
     const isMove = phase === "move";
+    const isCancel = phase === "cancel";
+    const isEnd = phase === "up" || isCancel;
+    // Never emit stray right-drag moves when no right-drag is actually held down.
+    if (isMove && !RT.syntheticRightDrag) return;
     const btns = (isDown || isMove) ? 2 : 0;
-    const extra = { button: 2, shiftKey: Boolean(mods?.shiftKey), altKey: Boolean(mods?.altKey), ctrlKey: Boolean(mods?.ctrlKey) };
+    const extra = { button: isMove ? 0 : 2, shiftKey: Boolean(mods?.shiftKey), altKey: Boolean(mods?.altKey), ctrlKey: Boolean(mods?.ctrlKey) };
+    const pageDoc = _pageWin.document || document;
     RT.syntheticActive = true;
-    RT.syntheticRightDrag = true;
+    if (isDown) RT.syntheticRightDrag = true;
     try {
         if (isCgSite()) {
-            const target = isDown ? boardEl : (_pageWin.document || document);
+            const target = isDown ? boardEl : pageDoc;
             const evName = isDown ? "mousedown" : (isMove ? "mousemove" : "mouseup");
             const ev = SimCursor.createMouseEvent(evName, SimCursor.makeMouseInit(pt.x, pt.y, btns, true, extra));
             if (ev) target.dispatchEvent(ev);
-            if (phase === "up") {
-                // Suppress any late right-click menu on the board
-                const ctxEv = SimCursor.createMouseEvent("contextmenu", SimCursor.makeMouseInit(pt.x, pt.y, 0, true, extra));
-                if (ctxEv) boardEl.dispatchEvent(ctxEv);
-            }
         } else {
-            const target = isWcSite()
-                ? (isDown ? boardEl : (_pageWin.document || document))
-                : findCcHitTarget(boardEl, pt, sqHint);
+            let target;
+            if (isWcSite()) {
+                target = isDown ? boardEl : pageDoc;
+            } else if (isDown) {
+                target = findCcHitTarget(boardEl, pt, sqHint);
+                _ccRightDragTarget = target || boardEl;
+            } else {
+                target = (_ccRightDragTarget && _ccRightDragTarget.isConnected !== false) ? _ccRightDragTarget : boardEl;
+            }
             const init = SimCursor.makeMouseInit(pt.x, pt.y, btns, true, extra);
-            const pName = isDown ? "pointerdown" : (isMove ? "pointermove" : "pointerup");
+            const pName = isDown ? "pointerdown" : (isMove ? "pointermove" : (isCancel ? "pointercancel" : "pointerup"));
             const pe = SimCursor.createPointerEvent(pName, { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: btns ? 0.5 : 0 });
             if (pe) target.dispatchEvent(pe);
             const mName = isDown ? "mousedown" : (isMove ? "mousemove" : "mouseup");
             const me = SimCursor.createMouseEvent(mName, init);
             if (me) target.dispatchEvent(me);
-            if (isWcSite() && phase === "up") {
-                const ctxEv = SimCursor.createMouseEvent("contextmenu", init);
-                if (ctxEv) boardEl.dispatchEvent(ctxEv);
+            // Guarantee abort/detached release reaches document listeners without double-firing normal bubbling mouseups.
+            if (isEnd && !isWcSite() && pageDoc && pageDoc !== target && (isCancel || target.isConnected === false)) {
+                const peD = SimCursor.createPointerEvent(pName, { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
+                if (peD) pageDoc.dispatchEvent(peD);
+                const meD = SimCursor.createMouseEvent(mName, init);
+                if (meD) pageDoc.dispatchEvent(meD);
             }
         }
     } catch (_) {} finally {
         RT.syntheticActive = false;
-        if (phase === "up") RT.syntheticRightDrag = false;
+        if (isEnd) {
+            _ccRightDragTarget = null;
+            RT.syntheticRightDrag = false;
+        }
     }
 }
 
@@ -829,8 +876,8 @@ function cancelHoverMove(opts = {}) {
             : getOffBoardCancelPt(boardEl, lastPt);
         const dist = Math.hypot(returnPt.x - lastPt.x, returnPt.y - lastPt.y);
         const backMs = SimCursor._clamp(75 + dist * 0.48, 85, 220);
-        dispatchCurvedMouseSteps(lastPt, returnPt, backMs,
-            (x, y) => dispatchBoardHoverMove(boardEl, { x, y }, 1),
+        hs.moveGen = dispatchCurvedMouseSteps(lastPt, returnPt, backMs,
+            (x, y) => { if (state._hoverState === hs && !hs.aborted) dispatchBoardHoverMove(boardEl, { x, y }, 1); },
             () => {
                 if (state._hoverState !== hs) return;
                 hs.aborted = true;
@@ -845,14 +892,14 @@ function cancelHoverMove(opts = {}) {
                     deselectBoardSelection(boardEl, fromSq, hs.fromPt);
                 }
                 SimCursor.setDragging(false);
-                SimCursor.active = false;
+                if (hs.moveGen && SimCursor._moveGen === hs.moveGen) SimCursor.active = false;
                 if (opts.onDone) try { opts.onDone(); } catch (_) {}
                 else SimCursor.coastFrom(returnPt, returnPt.x - lastPt.x, returnPt.y - lastPt.y, 0.7);
             },
             () => {
                 if (state._hoverState === hs) cancelHoverMove({ smooth: false, onDone: opts.onDone });
             },
-            { kind: "return", noSettle: true }
+            { kind: "return", noSettle: true, isCurrent: () => state._hoverState === hs && !hs.aborted }
         );
         return;
     }
@@ -866,7 +913,10 @@ function cancelHoverMove(opts = {}) {
         state.lastSanitizedBoardFEN = "";
         if (state.currentBestMove === hs.move) state.currentBestMove = null;
     }
-    SimCursor._moveGen = (SimCursor._moveGen || 0) + 1;
+    if (hs.moveGen && SimCursor._moveGen === hs.moveGen) {
+        SimCursor._moveGen = (SimCursor._moveGen || 0) + 1;
+        SimCursor.active = false;
+    }
     if (boardEl && hs.pressed) {
         hs.pressed = false;
         // Release strictly off-board (unplayable spot) so an aborted hover NEVER triggers an unintended move or snaps onto another square.
@@ -876,7 +926,6 @@ function cancelHoverMove(opts = {}) {
         deselectBoardSelection(boardEl, fromSq, hs.fromPt);
     }
     SimCursor.setDragging(false);
-    SimCursor.active = false;
     if (opts.onDone) try { opts.onDone(); } catch (_) {}
 }
 
@@ -943,15 +992,16 @@ function acceptHoverMove(hs, cleanFen) {
         const curPt = SimCursor.getLivePt(boardEl);
         const dist = Math.hypot(hs.holdPt.x - curPt.x, hs.holdPt.y - curPt.y);
         const revMs = SimCursor._clamp(60 + dist * 0.44, 65, 195);
-        dispatchCurvedMouseSteps(curPt, hs.holdPt, revMs,
-            (x, y) => dispatchBoardHoverMove(boardEl, { x, y }, 1),
+        const hsIsCurrent = () => state._hoverState === hs && !hs.aborted;
+        hs.moveGen = dispatchCurvedMouseSteps(curPt, hs.holdPt, revMs,
+            (x, y) => { if (hsIsCurrent()) dispatchBoardHoverMove(boardEl, { x, y }, 1); },
             () => {
-                if (state._hoverState !== hs || hs.aborted) return;
+                if (!hsIsCurrent()) return;
                 hs.phase = "holding";
                 scheduleHoverDrop(hs, Math.round(SimCursor._clamp(SimCursor._logNorm(115, 0.22), 60, 185)));
             },
             () => { if (state._hoverState === hs) cancelHoverMove({ smooth: false }); },
-            { kind: "drag", noSettle: true }
+            { kind: "drag", noSettle: true, isCurrent: hsIsCurrent }
         );
     }
 }
@@ -1281,10 +1331,11 @@ function startHoverMove(uci, oppFen, opts = {}) {
     };
 
     SimCursor.setDragging(false);
-    dispatchCurvedMouseSteps(curStart, fromPt, preMs,
-        (x, y) => dispatchBoardHoverMove(boardEl, { x, y }, 0),
+    const hsIsCurrent = () => state._hoverState === hs && !hs.aborted && isLiveGameActive() && isSimMouseOn();
+    hs.moveGen = dispatchCurvedMouseSteps(curStart, fromPt, preMs,
+        (x, y) => { if (hsIsCurrent()) dispatchBoardHoverMove(boardEl, { x, y }, 0); },
         () => {
-            if (state._hoverState !== hs || hs.aborted || !isLiveGameActive() || !isSimMouseOn() || hasActivePremove(boardEl)) {
+            if (!hsIsCurrent() || hasActivePremove(boardEl)) {
                 if (state._hoverState === hs) cancelHoverMove({ smooth: false });
                 return;
             }
@@ -1323,10 +1374,10 @@ function startHoverMove(uci, oppFen, opts = {}) {
                     return;
                 }
                 dispatchBoardHoverMove(boardEl, fromSlip, 1);
-                dispatchCurvedMouseSteps(fromSlip, holdPt, dragMs,
-                    (x, y) => dispatchBoardHoverMove(boardEl, { x, y }, 1),
+                hs.moveGen = dispatchCurvedMouseSteps(fromSlip, holdPt, dragMs,
+                    (x, y) => { if (hsIsCurrent()) dispatchBoardHoverMove(boardEl, { x, y }, 1); },
                     () => {
-                        if (state._hoverState !== hs || hs.aborted || !isLiveGameActive() || !isSimMouseOn()) {
+                        if (!hsIsCurrent()) {
                             if (state._hoverState === hs) cancelHoverMove({ smooth: false });
                             return;
                         }
@@ -1356,12 +1407,12 @@ function startHoverMove(uci, oppFen, opts = {}) {
                         startHoldBreath();
                     },
                     () => { if (state._hoverState === hs) cancelHoverMove({ smooth: false }); },
-                    { kind: "drag" }
+                    { kind: "drag", isCurrent: hsIsCurrent }
                 );
             }, dwellMs);
         },
         () => { if (state._hoverState === hs) cancelHoverMove({ smooth: false }); },
-        { kind: "hover" }
+        { kind: "hover", isCurrent: hsIsCurrent }
     );
 }
 
@@ -1635,6 +1686,10 @@ function tryPremoveMove(uci, oppFen) {
         if (pm.stepTimer) { clearTimeout(pm.stepTimer); pm.stepTimer = 0; }
         if (pm.verifyTimer) { clearTimeout(pm.verifyTimer); pm.verifyTimer = 0; }
         const ownsCursor = (state._premoveState === pm);
+        if (pm.moveGen && SimCursor._moveGen === pm.moveGen) {
+            SimCursor._moveGen = (SimCursor._moveGen || 0) + 1;
+            SimCursor.active = false;
+        }
         if (pm.pressed) {
             pm.pressed = false;
             // Release off-board safely so an aborted premove drag never leaves a wrong premove or stale selection.
@@ -1647,7 +1702,7 @@ function tryPremoveMove(uci, oppFen) {
             state._premoveState = null;
             if (!state._playMoveInFlight && !state._hoverState) {
                 SimCursor.setDragging(false);
-                SimCursor.active = false;
+                if (!SimCursor._moveGen || pm.moveGen === SimCursor._moveGen) SimCursor.active = false;
             }
         }
         if (!pm.released && state._pmAttemptedOppFen === oppFen) {
@@ -1660,12 +1715,13 @@ function tryPremoveMove(uci, oppFen) {
             abortPm();
             return;
         }
+        const pmIsCurrent = () => state._premoveState === pm && !pm.aborted && isLiveGameActive() && !isUserTurn(getActiveGame()) && isSimMouseOn();
         // Always use a curved smooth trajectory when Sim Mouse is ON — even during fast scramble premoves (NO teleporting!).
         SimCursor.setDragging(false);
-        dispatchCurvedMouseSteps(SimCursor.getLivePt(boardEl), fromPt, preMs,
-            (x, y) => dispatchBoardHoverMove(boardEl, { x, y }, 0),
+        pm.moveGen = dispatchCurvedMouseSteps(SimCursor.getLivePt(boardEl), fromPt, preMs,
+            (x, y) => { if (pmIsCurrent()) dispatchBoardHoverMove(boardEl, { x, y }, 0); },
             () => {
-                if (state._premoveState !== pm || pm.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn()) {
+                if (!pmIsCurrent()) {
                     abortPm();
                     return;
                 }
@@ -1681,20 +1737,20 @@ function tryPremoveMove(uci, oppFen) {
                 dispatchBoardHoverPress(boardEl, fromPt, fromSq);
                 pm.pressed = true;
                 pm.stepTimer = setTimeout(() => {
-                    if (state._premoveState !== pm || pm.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn()) {
+                    if (!pmIsCurrent()) {
                         abortPm();
                         return;
                     }
                     dispatchBoardHoverMove(boardEl, pmSlip, 1);
-                    dispatchCurvedMouseSteps(pmSlip, toPt, dragMs,
-                        (x, y) => dispatchBoardHoverMove(boardEl, { x, y }, 1),
+                    pm.moveGen = dispatchCurvedMouseSteps(pmSlip, toPt, dragMs,
+                        (x, y) => { if (pmIsCurrent()) dispatchBoardHoverMove(boardEl, { x, y }, 1); },
                         () => {
-                            if (state._premoveState !== pm || pm.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn()) {
+                            if (!pmIsCurrent()) {
                                 abortPm();
                                 return;
                             }
                             pm.stepTimer = setTimeout(() => {
-                                if (state._premoveState !== pm || pm.aborted || !isLiveGameActive() || isUserTurn(getActiveGame()) || !isSimMouseOn()) {
+                                if (!pmIsCurrent()) {
                                     abortPm();
                                     return;
                                 }
@@ -1713,12 +1769,12 @@ function tryPremoveMove(uci, oppFen) {
                             }, pmRelMs);
                         },
                         abortPm,
-                        { kind: "drag", noSettle: fastPm || isFullSendPm, ultraFast: isFullSendPm }
+                        { kind: "drag", noSettle: fastPm || isFullSendPm, ultraFast: isFullSendPm, isCurrent: pmIsCurrent }
                     );
                 }, pmDwellMs);
             },
             abortPm,
-            { kind: "move", noSettle: fastPm || isFullSendPm, ultraFast: isFullSendPm }
+            { kind: "move", noSettle: fastPm || isFullSendPm, ultraFast: isFullSendPm, isCurrent: pmIsCurrent }
         );
     };
     // Give Chessground/Chess.com one short beat to settle an aborted right-drag before starting the premove drag.

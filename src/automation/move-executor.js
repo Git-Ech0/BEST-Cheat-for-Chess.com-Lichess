@@ -303,18 +303,19 @@ function playCcVarDomClickMove(uci, boardElOverride = null, preFen = "", forceIn
             SimCursor.setDragging(false);
             SimCursor.active = false;
         };
-        const emitVarHover = (x, y) => SimCursor.move(x, y, true);
+        const varIsCurrent = () => boardEl.isConnected && isExecActive(execTok, { checkSim: true });
+        const emitVarHover = (x, y) => { if (varIsCurrent()) SimCursor.move(x, y, true); };
         const runVarGap = (fn, ms) => (document.hidden ? fn() : setTimeout(fn, ms));
         SimCursor.setDragging(false);
         dispatchCurvedMouseSteps(curStart, srcPt, vt.preMs,
             emitVarHover,
             () => {
-                if (!boardEl.isConnected || !isExecActive(execTok, { checkSim: true })) { clearFlight(); return; }
+                if (!varIsCurrent()) { clearFlight(); return; }
                 const liveSrc = isDrop ? srcTarget : hitSqTarget(srcPt);
                 clickAt(liveSrc, srcPt, vt.dwellMs, () => {
-                    if (!boardEl.isConnected || !isExecActive(execTok, { checkSim: true })) { clearFlight(); return; }
+                    if (!varIsCurrent()) { clearFlight(); return; }
                     runVarGap(() => {
-                        if (!boardEl.isConnected || !isExecActive(execTok, { checkSim: true })) { clearFlight(); return; }
+                        if (!varIsCurrent()) { clearFlight(); return; }
                         dispatchCurvedMouseSteps(srcPt, toPt, vt.dragMs,
                             emitVarHover,
                             () => {
@@ -333,13 +334,13 @@ function playCcVarDomClickMove(uci, boardElOverride = null, preFen = "", forceIn
                                 }, isScrVar ? 8 : 24);
                             },
                             clearFlight,
-                            { kind: "move", noSettle: isScrVar }
+                            { kind: "move", noSettle: isScrVar, isCurrent: varIsCurrent }
                         );
                     }, isScrVar ? 8 : 36);
                 });
             },
             clearFlight,
-            { kind: "move", noSettle: isScrVar }
+            { kind: "move", noSettle: isScrVar, isCurrent: varIsCurrent }
         );
         return true;
     }
@@ -499,16 +500,17 @@ function playCgDomClickMove(move, curved = false, onFinished = null) {
 
         const runCgStep = (fn, ms) => (document.hidden ? fn() : setTimeout(fn, ms));
         SimCursor.setDragging(false);
+        const cgIsCurrent = () => !cgDoneSent && isExecActive(execTok, { checkSim: true });
         dispatchCurvedMouseSteps(curStart, a, preMs,
-            (x, y) => fireTrusted(boardEl, mkMouse("mousemove", x, y, 0, true)),
+            (x, y) => { if (cgIsCurrent()) fireTrusted(boardEl, mkMouse("mousemove", x, y, 0, true)); },
             () => {
-                if (!isExecActive(execTok, { checkSim: true })) { finishCgOnce(); return; }
+                if (!cgIsCurrent()) { finishCgOnce(); return; }
                 if (isSelVisible()) deselectBoardSelection(boardEl);
                 SimCursor.setDragging(true);
                 fireTrusted(boardEl, mkMouse("mousedown", a.x, a.y, 1, true));
                 const aSlip = pressSlip(a);
                 runCgStep(() => {
-                    if (!isExecActive(execTok, { checkSim: true })) {
+                    if (!cgIsCurrent()) {
                         fireCgUp(a.x, a.y);
                         SimCursor.setDragging(false);
                         SimCursor.active = false;
@@ -517,7 +519,7 @@ function playCgDomClickMove(move, curved = false, onFinished = null) {
                     }
                     fireCgMove(aSlip.x, aSlip.y, 1);
                     dispatchCurvedMouseSteps(aSlip, b, dragMs,
-                        (x, y) => fireCgMove(x, y, 1),
+                        (x, y) => { if (!cgDoneSent) fireCgMove(x, y, 1); },
                         () => {
                             runCgStep(() => {
                                 if (!isExecActive(execTok, { checkTurn: false })) {
@@ -542,7 +544,7 @@ function playCgDomClickMove(move, curved = false, onFinished = null) {
                             SimCursor.active = false;
                             finishCgOnce();
                         },
-                        { kind: "drag", noSettle: isScr, ultraFast: isFs }
+                        { kind: "drag", noSettle: isScr, ultraFast: isFs, isCurrent: () => !cgDoneSent && isExecActive(execTok, { checkTurn: false }) }
                     );
                 }, dwellMs);
             },
@@ -551,7 +553,7 @@ function playCgDomClickMove(move, curved = false, onFinished = null) {
                 SimCursor.active = false;
                 finishCgOnce();
             },
-            { kind: "move", noSettle: isScr, ultraFast: isFs }
+            { kind: "move", noSettle: isScr, ultraFast: isFs, isCurrent: cgIsCurrent }
         );
         return true;
     }
@@ -889,19 +891,20 @@ function playMove(move, isManual = false, _bgDepth = 0) {
                 state._playMoveInFlight = wcFlight;
                 let wcWatchdog = setTimeout(() => { if (!wcDone) finishWc(b); }, Math.max(1200, Math.round(preMs + dwellMs + dragMs + relMs + 450)));
                 SimCursor.setDragging(false);
+                const wcIsCurrent = () => !wcDone && targetBoard.isConnected && isExecActive(execTok, { checkSim: true });
                 dispatchCurvedMouseSteps(curStart, a, preMs,
-                    (x, y) => dispatchBoardHoverMove(targetBoard, { x, y }, 0),
+                    (x, y) => { if (wcIsCurrent()) dispatchBoardHoverMove(targetBoard, { x, y }, 0); },
                     () => {
-                        if (!targetBoard.isConnected || !isExecActive(execTok, { checkSim: true })) { finishWc(b); return; }
+                        if (!wcIsCurrent()) { finishWc(b); return; }
                         SimCursor.setDragging(true);
                         dispatchBoardHoverPress(targetBoard, a, fromSq);
                         wcPressed = true;
                         const aSlip = { x: a.x + (0.4 + Math.random() * 1.2) * SimCursor._handSide, y: a.y + (0.5 + Math.random() * 1.4) };
                         setTimeout(() => {
-                            if (!targetBoard.isConnected || !isExecActive(execTok, { checkSim: true })) { finishWc(b); return; }
+                            if (!wcIsCurrent()) { finishWc(b); return; }
                             dispatchBoardHoverMove(targetBoard, aSlip, 1);
                             dispatchCurvedMouseSteps(aSlip, b, dragMs,
-                                (x, y) => dispatchBoardHoverMove(targetBoard, { x, y }, 1),
+                                (x, y) => { if (!wcDone) dispatchBoardHoverMove(targetBoard, { x, y }, 1); },
                                 () => {
                                     setTimeout(() => {
                                         const bSlip = isScrWc ? b : { x: b.x + SimCursor._gauss() * 0.65, y: b.y + 0.4 + Math.random() * 0.7 };
@@ -909,12 +912,12 @@ function playMove(move, isManual = false, _bgDepth = 0) {
                                     }, relMs);
                                 },
                                 () => finishWc(b),
-                                { kind: "drag", noSettle: isScrWc }
+                                { kind: "drag", noSettle: isScrWc, isCurrent: () => !wcDone }
                             );
                         }, dwellMs);
                     },
                     () => finishWc(b),
-                    { kind: "move", noSettle: isScrWc }
+                    { kind: "move", noSettle: isScrWc, isCurrent: wcIsCurrent }
                 );
                 return;
             }
@@ -1038,19 +1041,20 @@ function playMove(move, isManual = false, _bgDepth = 0) {
                     }, Math.max(1200, Math.round(preMs + dwellMs + dragMs + relMs + 400)));
                     const runCcStep = (fn, ms) => (document.hidden ? fn() : setTimeout(fn, ms));
                     SimCursor.setDragging(false);
+                    const ccIsCurrent = () => !ccMoveDone && isSimMouseOn() && !document.hidden;
                     dispatchCurvedMouseSteps(curStart, a, preMs,
-                        (x, y) => dispatchBoardHoverMove(state.board, { x, y }, 0),
+                        (x, y) => { if (ccIsCurrent()) dispatchBoardHoverMove(state.board, { x, y }, 0); },
                         () => {
-                            if (!isSimMouseOn() || document.hidden) { finishCcMove(b); return; }
+                            if (!ccIsCurrent()) { finishCcMove(b); return; }
                             SimCursor.setDragging(true);
                             dispatchBoardHoverPress(state.board, a, from);
                             ccPressed = true;
                             const aSlip = { x: a.x + (0.4 + Math.random() * 1.4) * SimCursor._handSide, y: a.y + (0.6 + Math.random() * 1.6) };
                             runCcStep(() => {
-                                if (!isSimMouseOn() || document.hidden) { finishCcMove(b); return; }
+                                if (!ccIsCurrent()) { finishCcMove(b); return; }
                                 dispatchBoardHoverMove(state.board, aSlip, 1);
                                 dispatchCurvedMouseSteps(aSlip, b, dragMs,
-                                    (x, y) => dispatchBoardHoverMove(state.board, { x, y }, 1),
+                                    (x, y) => { if (!ccMoveDone) dispatchBoardHoverMove(state.board, { x, y }, 1); },
                                     () => {
                                         runCcStep(() => {
                                             const bSlip = isScr ? b : { x: b.x + SimCursor._gauss() * 0.7, y: b.y + 0.4 + Math.random() * 0.8 };
@@ -1058,12 +1062,12 @@ function playMove(move, isManual = false, _bgDepth = 0) {
                                         }, relMs);
                                     },
                                     () => finishCcMove(b),
-                                    { kind: "drag", noSettle: isScr, ultraFast: isFullSendCc }
+                                    { kind: "drag", noSettle: isScr, ultraFast: isFullSendCc, isCurrent: () => !ccMoveDone && !document.hidden }
                                 );
                             }, dwellMs);
                         },
                         () => finishCcMove(b),
-                        { kind: "move", noSettle: isScr, ultraFast: isFullSendCc }
+                        { kind: "move", noSettle: isScr, ultraFast: isFullSendCc, isCurrent: ccIsCurrent }
                     );
                     return;
                 }

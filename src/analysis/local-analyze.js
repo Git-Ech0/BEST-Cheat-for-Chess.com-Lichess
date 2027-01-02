@@ -1610,8 +1610,11 @@ function handleLocalMessage(e) {
                 );
                 const safeTargetMs = Number.isFinite(targetTotalMs) ? Math.max(0, targetTotalMs) : 500;
                 state.lastOurTo = chosenMove.slice(2, 4);
-                const simLeadMs = shouldLeadSimMouse() ? (state._lastPlannedTrajMs || (state.searchTrace?.isScramble ? 110 : 180)) : 0;
-                state.moveTargetTime = state.analysisStartTime + Math.max(state.searchTrace?.isScramble ? 0 : 120, safeTargetMs - simLeadMs);
+                const isScrMaia = Boolean(state.searchTrace?.isScramble);
+                const simLeadMs = (shouldLeadSimMouse() && !isScrMaia)
+                    ? (chosenMove ? estimateCursorTrajectoryMs(chosenMove, false).totalMs : (state._lastPlannedTrajMs || 180))
+                    : 0;
+                state.moveTargetTime = state.analysisStartTime + Math.max(isScrMaia ? 0 : 120, safeTargetMs - simLeadMs);
                 state.calculatedDelay = (safeTargetMs / 1000).toFixed(2);
             }
             if (!settings.autoSkill || !state.gradeSnapshots?.[sentFenLocal]) {

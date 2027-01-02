@@ -298,9 +298,12 @@ function finalizeCloudHumanMove(fallbackObj, sentFEN, depth, duration) {
 
     const useHuman = isHumanModeActive();
     const useHumanTiming = !isPuzzlePage() && Boolean(settings.humanMode);
-    const applyHumanTiming = (ms) => {
+    const applyHumanTiming = (ms, mv = "") => {
         const isScrNow = Boolean(state.searchTrace?.isScramble);
-        const simLeadMs = (shouldLeadSimMouse() && !isScrNow) ? (state._lastPlannedTrajMs || 180) : 0;
+        const moveForLead = mv || chosenMove || state.currentBestMove || "";
+        const simLeadMs = (shouldLeadSimMouse() && !isScrNow)
+            ? (moveForLead ? require("./dispatch.js").estimateCursorTrajectoryMs(moveForLead, false).totalMs : (state._lastPlannedTrajMs || 180))
+            : 0;
         const isWhiteStart = state.searchTrace?.ply === 0 && state.searchTrace?.side === "w" && !isScrNow;
         const minPostLead = isWhiteStart ? 450 : (isScrNow ? 0 : 120);
         state.moveTargetTime = state.analysisStartTime + Math.max(minPostLead, ms - simLeadMs);
@@ -331,7 +334,7 @@ function finalizeCloudHumanMove(fallbackObj, sentFEN, depth, duration) {
             else if (cmPickCloudH.pv) chosenPV = cmPickCloudH.pv.split(" ");
             if (state._lastCmTargetTag) state.lastTelemetryTag = state._lastCmTargetTag;
         }
-        if (useHumanTiming) applyHumanTiming(decision.targetTotalMs);
+        if (useHumanTiming) applyHumanTiming(decision.targetTotalMs, chosenMove);
     } else if (!isPuzzlePage() && !useHuman && chosenMove) {
         const srCur = getSkillReductionProfile();
         let picked = null;
@@ -370,7 +373,7 @@ function finalizeCloudHumanMove(fallbackObj, sentFEN, depth, duration) {
                 tr.tier = tr.onPlannedLine ? "settled_early" : (tr.flipCount > 0 ? "volatile" : "deliberate");
             }
             const timingDecision = computeHumanGradientDecision(chosenMove, mpv, sentFEN, state.localStartClocks, { pickMove: false });
-            applyHumanTiming(timingDecision.targetTotalMs);
+            applyHumanTiming(timingDecision.targetTotalMs, chosenMove);
         }
     }
     state.lastCandidates = buildCandidatesFromMultiPV(mpv, sentFEN, chosenMove);

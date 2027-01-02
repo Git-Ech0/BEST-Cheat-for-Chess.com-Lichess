@@ -1144,9 +1144,9 @@
                         const pmBusyNow = Boolean(state._premoveState || state._premovePending || state._premovePlaced || (state._premoveGraceUntil || 0) > nowMs || hasActivePremove(getActiveBoardEl()));
                         if (SimCursor._activeMark) {
                             const mkObj = SimCursor._activeMark;
-                            const readyToPlayNow = Boolean(isTurn && state.currentBestMove && nowMs >= (state.moveTargetTime || 0) - 140);
-                            const ourMarkExpired = Boolean(!mkObj.allowDuringOpp && (!isTurn || readyToPlayNow));
-                            const oppMarkCutByMove = Boolean(mkObj.allowDuringOpp && (state._playMoveInFlight || readyToPlayNow));
+                            const readyToPlayNow = Boolean(isTurn && state.currentBestMove && nowMs >= (state.moveTargetTime || 0) - 220);
+                            const ourMarkExpired = Boolean(!mkObj.allowDuringOpp && (!isTurn || state._playMoveInFlight || readyToPlayNow));
+                            const oppMarkCutByMove = Boolean(mkObj.allowDuringOpp && (isTurn || state._playMoveInFlight || readyToPlayNow));
                             if (document.hidden || !isSimMouseOn() || !settings.simThinkMarkings || state.isBrowsingHistory || state._panelResizeActive || pmBusyNow || ourMarkExpired || oppMarkCutByMove) {
                                 SimCursor.abortMarkings();
                             }
@@ -1160,34 +1160,26 @@
                         if (!isFairyVarNow) {
                             if (
                                 isSimMouseOn() && !document.hidden && !state._uiDragging && !state._panelResizeActive &&
-                                isTurn && !state.isBrowsingHistory && !state.isThinking && !state._hoverState &&
-                                !SimCursor.active && !SimCursor.dragging && !SimCursor._attempt && !SimCursor._activeMark &&
+                                isTurn && !state.isBrowsingHistory && !state.isThinking && !state._hoverState && !state._playMoveInFlight && !pmBusyNow &&
+                                !SimCursor.active && !SimCursor.dragging && !SimCursor._attempt && !SimCursor._activeMark && !SimCursor._uiClickState &&
                                 state.currentBestMove && state.lastSentFEN &&
                                 clean.split(" ")[0] === state.lastSentFEN.split(" ")[0]
                             ) {
                                 const remPre = (state.moveTargetTime || 0) - nowMs;
-                                const wantRepeatMark = settings.simThinkMarkings && remPre > 650 && nowMs >= (SimCursor._nextMarkAt || 0);
-                                if (settings.simThinkMarkings && !pmBusyNow && remPre > 260 && (state._markedThinkFen !== state.lastSentFEN || wantRepeatMark)) {
+                                if (settings.simThinkMarkings && remPre > 420 && state._markedThinkFen !== state.lastSentFEN) {
                                     state._markedThinkFen = state.lastSentFEN;
                                     SimCursor.drawThinkMarking(state.currentBestMove, state.lastCandidates, remPre);
-                                } else if (remPre >= 950 && !SimCursor._activeMark && SimCursor._attemptFen !== state.lastSentFEN) {
+                                } else if (remPre >= 2200 && !SimCursor._activeMark && SimCursor._attemptFen !== state.lastSentFEN) {
                                     SimCursor._attemptFen = state.lastSentFEN;
                                     SimCursor.startAttemptMove(state.currentBestMove, state.lastCandidates, state.currentPV, remPre, state.lastSentFEN);
                                 } else if (remPre > 260 && remPre < 1350 && !SimCursor._attempt && !SimCursor._activeMark && SimCursor._preAimedFen !== state.lastSentFEN) {
                                     SimCursor._preAimedFen = state.lastSentFEN;
                                     SimCursor.preAim(state.currentBestMove, state.lastCandidates, remPre, state.lastSentFEN);
                                 }
-                            } else if (
-                                isTurn && state.isThinking && !state.isBrowsingHistory && isLiveGameActive() && isSimMouseOn() && !document.hidden &&
-                                !state._uiDragging && !state._panelResizeActive && !state._hoverState && !state._premoveState &&
-                                !SimCursor.active && !SimCursor.dragging && !SimCursor._attempt && !SimCursor._activeMark &&
-                                settings.simThinkMarkings && nowMs >= (SimCursor._nextOppMarkAt || 0)
-                            ) {
-                                SimCursor.drawOppThinkMarking(clean);
                             }
                             if (
                                 !isTurn && !state.isBrowsingHistory && isLiveGameActive() && isSimMouseOn() && !document.hidden && !state._uiDragging && !state._panelResizeActive &&
-                                !state._hoverState && !pmBusyNow && !SimCursor.active && !SimCursor.dragging && !SimCursor._attempt && !SimCursor._activeMark
+                                !state._hoverState && !state._playMoveInFlight && !pmBusyNow && !SimCursor.active && !SimCursor.dragging && !SimCursor._attempt && !SimCursor._activeMark && !SimCursor._uiClickState
                             ) {
                                 if (settings.simThinkMarkings && nowMs >= (SimCursor._nextOppMarkAt || 0)) {
                                     SimCursor.drawOppThinkMarking(clean);
@@ -1939,7 +1931,7 @@
                 const isUp = (tp === "pointerup" || tp === "mouseup" || tp === "touchend" || tp === "touchcancel");
                 const isClick = (tp === "click" || tp === "dblclick" || tp === "auxclick" || tp === "contextmenu");
 
-                const lockSiteDuringMove = Boolean(SimCursor.active || SimCursor.dragging || state._playMoveInFlight);
+                const lockSiteDuringMove = Boolean(SimCursor.active || SimCursor.dragging || SimCursor._activeMark || SimCursor._attempt || state._premoveState || state._playMoveInFlight);
                 if (isDown) {
                     if (!lockSiteDuringMove && _isSiteInteractiveTarget(ev)) {
                         state._siteMouseDown = true;

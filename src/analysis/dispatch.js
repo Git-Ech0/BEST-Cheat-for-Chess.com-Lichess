@@ -355,7 +355,7 @@ function estimateCursorTrajectoryMs(move, isScramble = false) {
     };
     const rect = boardEl?.getBoundingClientRect?.();
     if (!rect || !rect.width || !rect.height || !move || move.length < 4) {
-        return computeDragTiming(null, null, null, 512, { isScramble, deterministic: true, kind: isDrop ? "variant" : "move" });
+        return computeDragTiming(null, null, null, 512, { isScramble, deterministic: true, applySpeed: true, noSettle: Boolean(isScramble), kind: isDrop ? "variant" : "move" });
     }
     const flipped = isBoardFlipped(boardEl);
     const center = { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
@@ -368,6 +368,8 @@ function estimateCursorTrajectoryMs(move, isScramble = false) {
         isScramble,
         fullSend: Boolean(isScramble && settings.scramblePremoveMode === "fullsend"),
         deterministic: true,
+        applySpeed: true,
+        noSettle: Boolean(isScramble),
         kind: isDrop ? "variant" : "move"
     });
 }

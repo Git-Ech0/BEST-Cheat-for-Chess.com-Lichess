@@ -1,6 +1,6 @@
 const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
-const { isPuzzlePage, isAutoMoveOn, isSimMouseOn, getActiveGame, detectActiveVariant } = require("../core/config.js");
+const { isPuzzlePage, isAutoMoveOn, isSimMouseOn, getActiveDepth, getActiveGame, detectActiveVariant } = require("../core/config.js");
 const { isAttackedBy, fenToBoard64 } = require("../chess/board-fen.js");
 const { ChessMini } = require("../chess/chess-mini.js");
 const { getClockTimesMs, isValidStandardFen } = require("../analysis/clocks.js");
@@ -235,10 +235,28 @@ async function runOppTurnPrecompute(oppFen, gen) {
     const scrPm = getScrambleConfig();
     const isFlagOppPm = Boolean(isFlagOppActive(pmClocks, pmMyTurn));
     const isScrPm = Boolean((settings.scrambleMode && pmClocks && pmMyMs <= scrPm.threshMs) || isFlagOppPm);
-    const canPremoveRun = Boolean(!document.hidden && settings.autoPremove && autoMvOn && (!settings.premoveScrambleOnly || isScrPm));
+    const hasNonStdGoal = Boolean(
+        settings.autoSkill ||
+        settings.playInsufficientDraw ||
+        settings.checkmateTypeEnabled ||
+        (settings.engineFocus && settings.engineFocus !== "balanced")
+    );
+    const canPremoveRun = Boolean(!document.hidden && settings.autoPremove && autoMvOn && (isScrPm || (!settings.premoveScrambleOnly && !hasNonStdGoal && !isOnnx)));
     const canComputePm = Boolean(canPremoveRun || suggestPm);
     const canHoverRun = Boolean(autoMvOn && !isScrPm && !document.hidden && settings.autoHover && isSimMouseOn() && !state._premovePlaced && pliesSinceHover >= (oppLegals.length <= 2 ? 2 : 4));
     if (!canComputePm && !canHoverRun) return;
+    const isMoveLegalOnFen = (fenStr, uci) => {
+        if (!fenStr || !uci || uci.length < 4) return false;
+        try { return Boolean(new ChessMini(fenStr).moveUCI(uci)); } catch (_) { return false; }
+    };
+    const emitHintOnly = (move, targetFen = null) => {
+        if (!suggestPm || !settings.showPremoveSuggestion) return;
+        if (isBlunderGuardActive() && targetFen) {
+            const pred = predictMoveGrade(move, targetFen);
+            if (pred?.meta && isGradeGuarded(pred.meta.code)) return;
+        }
+        Visuals.showPremoveHint(move);
+    };
     const emitSuggestedPremove = (move, targetFen = null) => {
         if (isBlunderGuardActive() && targetFen) {
             const pred = predictMoveGrade(move, targetFen);
@@ -344,7 +362,7 @@ async function runOppTurnPrecompute(oppFen, gen) {
     };
 
     const isFullSendModePm = Boolean(isScrPm && settings.scramblePremoveMode === "fullsend");
-    const probeTimeoutMs = isFullSendModePm ? 120 : (isScrPm ? 260 : 1800);
+    const probeTimeoutMs = isFullSendModePm ? 120 : (isScrPm ? 260 : 2400);
     const probeBestMove = async (fenStr, depth = 7) => {
         if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame())) return null;
         if (isOnnx && state.localEngine && state.engineStatus === "ready") {
@@ -460,17 +478,18 @@ async function runOppTurnPrecompute(oppFen, gen) {
 
     if (canComputePm && !state._premovePlaced && !state._premovePending && (canPremoveRun ? state._pmAttemptedOppFen !== oppFen : true) && !hasActivePremove(getActiveBoardEl())) {
         const isFullSend = Boolean(isScrPm && settings.scramblePremoveMode === "fullsend");
-        const probeDepth = isScrPm ? (isFullSend ? 2 : 3) : 6;
+        const targetVerifyDepth = hasLocalSf ? Math.min(14, Math.max(10, getActiveDepth())) : 10;
+        const probeDepth = isScrPm ? (isFullSend ? 2 : 3) : targetVerifyDepth;
         const recapReplies = oppReplies.filter(r => r.isRecapToLast);
 
-        // 0) Instant 0ms Self-Cancelling Recapture Fast Path (only triggers if opp actually captures lastOurTo)
-        if (recapReplies.length >= 1 && state.lastOurTo && curOppPly >= 1) {
+        // 0) Instant 0ms Recapture Fast Path — SCRAMBLE ONLY (outside scramble, recaptures MUST be engine-verified across all replies).
+        if (isScrPm && recapReplies.length >= 1 && state.lastOurTo && curOppPly >= 1) {
             const r0 = recapReplies[0];
             let instantRecap = null;
             if (plannedOpp && r0.uci.slice(0, 4) === plannedOpp && plannedReply && plannedReply.slice(2, 4) === state.lastOurTo) {
-                try { if (new ChessMini(r0.nextFen).moveUCI(plannedReply)) instantRecap = plannedReply; } catch (_) {}
+                if (isMoveLegalOnFen(r0.nextFen, plannedReply)) instantRecap = plannedReply;
             }
-            if (!instantRecap && (isFullSend || isScrPm || isEndgamePm)) {
+            if (!instantRecap) {
                 try {
                     const cmR = new ChessMini(r0.nextFen);
                     const pValsR = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
@@ -497,29 +516,25 @@ async function runOppTurnPrecompute(oppFen, gen) {
             }
         }
 
-        // 1) Forced single reply -> instant premove
+        // 1) Forced single reply -> guaranteed engine outcome (safe in both normal and scramble play).
         if (oppReplies.length === 1) {
-            const onlyRes = await probeBestMove(oppReplies[0].nextFen, isScrPm ? 3 : 8);
+            const onlyRes = await probeBestMove(oppReplies[0].nextFen, isScrPm ? 3 : targetVerifyDepth);
             if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || (!canPremoveRun && !suggestPm)) return;
             const onlyMove = onlyRes?.move || (isFullSend ? pickInstantHeuristicPremove(oppReplies[0].nextFen, oppReplies[0].uci.slice(2, 4)) : null);
             if (onlyMove && hasOurPieceAt(onlyMove.slice(0, 2)) && !isDrawRepetition(onlyMove, oppReplies[0].nextFen, oppReplies[0].uci.slice(2, 4), onlyRes?.cp1 ?? 0)) {
-                let okOnly = false;
-                try { okOnly = Boolean(new ChessMini(oppReplies[0].nextFen).moveUCI(onlyMove)); } catch (_) {}
-                if (okOnly) {
+                if (isMoveLegalOnFen(oppReplies[0].nextFen, onlyMove)) {
                     emitSuggestedPremove(onlyMove, oppReplies[0].nextFen);
                     return;
                 }
             }
         }
 
-        // 2) Instant 0ms Planned-PV Fast Path (both Scramble and Smart normal play!)
-        if (plannedOpp && plannedReply && curOppPly >= 1) {
+        // 2) Instant 0ms Planned-PV Fast Path — SCRAMBLE ONLY (outside scramble, speculative PV premoves violate desired-outcome guarantee).
+        if (isScrPm && plannedOpp && plannedReply && curOppPly >= 1) {
             const pOppEntry = oppReplies.find(r => r.isPlanned);
             if (pOppEntry) {
-                let pOk = false;
-                try { pOk = Boolean(new ChessMini(pOppEntry.nextFen).moveUCI(plannedReply)); } catch (_) {}
-                if (pOk && hasOurPieceAt(plannedReply.slice(0, 2)) && !isDrawRepetition(plannedReply, pOppEntry.nextFen, pOppEntry.uci.slice(2, 4), 0)) {
-                    const plausibleSet = [pOppEntry, ...oppReplies.filter(r => r !== pOppEntry && (r.isRecapToLast || r.prio >= 45)).slice(0, isScrPm ? 2 : 3)];
+                if (isMoveLegalOnFen(pOppEntry.nextFen, plannedReply) && hasOurPieceAt(plannedReply.slice(0, 2)) && !isDrawRepetition(plannedReply, pOppEntry.nextFen, pOppEntry.uci.slice(2, 4), 0)) {
+                    const plausibleSet = [pOppEntry, ...oppReplies.filter(r => r !== pOppEntry && (r.isRecapToLast || r.prio >= 45)).slice(0, 2)];
                     if (isFullSend || isPremoveTacticallySafe(plannedReply, pOppEntry.nextFen, plausibleSet, pOppEntry, true)) {
                         emitSuggestedPremove(plannedReply, pOppEntry.nextFen);
                         return;
@@ -559,21 +574,50 @@ async function runOppTurnPrecompute(oppFen, gen) {
             return;
         }
 
-        // 4) Self-cancelling Recapture Premove onto our last moved square (Smart mode verification)
-        if (recapReplies.length >= 1) {
+        // 4) Self-cancelling Recapture Premove onto our last moved square.
+        // Outside scramble: ONLY allow if our piece is still on lastOurTo, strictly illegal on ALL non-recapture replies, AND the exact same engine best move on ALL recapture replies.
+        const maxRecapVerify = isScrPm ? 1 : (hasLocalSf ? 6 : 2);
+        if (recapReplies.length >= 1 && recapReplies.length <= maxRecapVerify && state.lastOurTo && hasOurPieceAt(state.lastOurTo)) {
             const r0 = recapReplies[0];
             const recapCand = await probeBestMove(r0.nextFen, probeDepth);
             if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || (!canPremoveRun && !suggestPm)) return;
-            if (recapCand?.move && recapCand.move.slice(2, 4) === state.lastOurTo &&
-                isPremoveTacticallySafe(recapCand.move, r0.nextFen, recapReplies, r0, true) &&
-                !isDrawRepetition(recapCand.move, r0.nextFen, r0.uci.slice(2, 4), recapCand.cp1)) {
-                emitSuggestedPremove(recapCand.move, r0.nextFen);
-                return;
+            const mvR = recapCand?.move;
+            if (mvR && mvR.slice(2, 4) === state.lastOurTo &&
+                isPremoveTacticallySafe(mvR, r0.nextFen, recapReplies, r0, true) &&
+                !isDrawRepetition(mvR, r0.nextFen, r0.uci.slice(2, 4), recapCand.cp1)) {
+                let allRecapsGuaranteed = true;
+                if (!isScrPm) {
+                    // Must self-cancel if opponent does NOT capture our piece on lastOurTo.
+                    for (const nr of oppReplies) {
+                        if (!nr.isRecapToLast && isMoveLegalOnFen(nr.nextFen, mvR)) {
+                            allRecapsGuaranteed = false;
+                            break;
+                        }
+                    }
+                    // Must produce the exact same engine best move for EVERY possible recapture piece.
+                    if (allRecapsGuaranteed) {
+                        for (let i = 1; i < recapReplies.length; i++) {
+                            const rr = recapReplies[i];
+                            if (!isMoveLegalOnFen(rr.nextFen, mvR)) continue;
+                            const rrRes = await probeBestMove(rr.nextFen, probeDepth);
+                            if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || (!canPremoveRun && !suggestPm)) return;
+                            if (!rrRes?.move || rrRes.move !== mvR || isDrawRepetition(mvR, rr.nextFen, rr.uci.slice(2, 4), rrRes.cp1)) {
+                                allRecapsGuaranteed = false;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (allRecapsGuaranteed) {
+                    emitSuggestedPremove(mvR, r0.nextFen);
+                    return;
+                }
             }
         }
 
-        // 5) Small forced / endgame subset
-        const smallCap = hasLocalSf ? (isScrPm ? 10 : 6) : 3;
+        // 5) Small forced / endgame subset: outside scramble, verify ALL legal opponent replies.
+        // Every reply must either make candMove strictly illegal (self-cancelling) OR return the exact same engine best move.
+        const smallCap = hasLocalSf ? (isScrPm ? 10 : 8) : 3;
         if (oppReplies.length <= smallCap) {
             const seed = oppReplies[0];
             const firstRes = await probeBestMove(seed.nextFen, probeDepth);
@@ -583,11 +627,9 @@ async function runOppTurnPrecompute(oppFen, gen) {
             if (candMove && isPremoveTacticallySafe(candMove, seed.nextFen, checkSubset, seed, true) && !isDrawRepetition(candMove, seed.nextFen, seed.uci.slice(2, 4), firstRes.cp1)) {
                 let allGood = true;
                 if (!isScrPm) {
-                    for (let i = 1; i < Math.min(4, oppReplies.length); i++) {
+                    for (let i = 1; i < oppReplies.length; i++) {
                         const r = oppReplies[i];
-                        let legalHere = false;
-                        try { legalHere = Boolean(new ChessMini(r.nextFen).moveUCI(candMove)); } catch (_) {}
-                        if (!legalHere) { allGood = false; break; }
+                        if (!isMoveLegalOnFen(r.nextFen, candMove)) continue;
                         const res = await probeBestMove(r.nextFen, probeDepth);
                         if (gen !== state._precomputeGen || !isLiveGameActive() || isUserTurn(getActiveGame()) || (!canPremoveRun && !suggestPm)) return;
                         if (!res?.move || res.move !== candMove || isDrawRepetition(candMove, r.nextFen, r.uci.slice(2, 4), res.cp1)) {
@@ -603,10 +645,8 @@ async function runOppTurnPrecompute(oppFen, gen) {
             }
         }
 
-        // 6) High-frequency Smart Scramble & Endgame Premove (single-search PV extraction)
-        const allowAggressivePm = Boolean(isScrPm || (isEndgamePm && oppReplies.length <= 20) || (plannedOpp && plannedReply) || suggestPm);
-        const minPmPly = isScrPm ? 1 : 3;
-        if (allowAggressivePm && curOppPly >= minPmPly) {
+        // 6) Scramble-only speed premove (or visual-only suggestion arrow outside scramble — NEVER auto-premoves unverified lines!).
+        if ((isScrPm || suggestPm) && curOppPly >= (isScrPm ? 1 : 3)) {
             let topOpp = oppReplies.find(r => r.isPlanned) || null;
             let directReplyMove = null;
             let directCp = 0;
@@ -628,9 +668,7 @@ async function runOppTurnPrecompute(oppFen, gen) {
             let candMove = directReplyMove;
             let candCp = directCp;
             if (!candMove && topOpp.isPlanned && plannedReply) {
-                try {
-                    if (new ChessMini(topOpp.nextFen).moveUCI(plannedReply)) candMove = plannedReply;
-                } catch (_) {}
+                if (isMoveLegalOnFen(topOpp.nextFen, plannedReply)) candMove = plannedReply;
             }
             if (!candMove) {
                 const candRes = await probeBestMove(topOpp.nextFen, isScrPm ? 3 : 5);
@@ -644,12 +682,14 @@ async function runOppTurnPrecompute(oppFen, gen) {
             if (candMove && isValidPremoveGeometry(oppB64, candMove) && !isDrawRepetition(candMove, topOpp.nextFen, topOpp.uci.slice(2, 4), candCp)) {
                 const isSelfCancelRecap = Boolean(state.lastOurTo && candMove.slice(2, 4) === state.lastOurTo);
                 if (isSelfCancelRecap && isPremoveTacticallySafe(candMove, topOpp.nextFen, recapReplies.length ? recapReplies : [topOpp], topOpp, true)) {
-                    emitSuggestedPremove(candMove, topOpp.nextFen);
+                    if (isScrPm) emitSuggestedPremove(candMove, topOpp.nextFen);
+                    else emitHintOnly(candMove, topOpp.nextFen);
                     return;
                 }
                 const plausibleReplies = [topOpp, ...oppReplies.filter(r => r !== topOpp && (r.isRecapToLast || r.prio >= 45)).slice(0, isScrPm ? 2 : 3)];
                 if (isPremoveTacticallySafe(candMove, topOpp.nextFen, plausibleReplies, topOpp, true)) {
-                    emitSuggestedPremove(candMove, topOpp.nextFen);
+                    if (isScrPm) emitSuggestedPremove(candMove, topOpp.nextFen);
+                    else emitHintOnly(candMove, topOpp.nextFen);
                     return;
                 }
             } else if (isScrPm && !candMove) {

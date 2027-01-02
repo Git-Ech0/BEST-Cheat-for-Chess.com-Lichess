@@ -355,7 +355,7 @@ function installInputCapture() {
         const isUp = (tp === "pointerup" || tp === "mouseup" || tp === "touchend" || tp === "touchcancel");
         const isClick = (tp === "click" || tp === "dblclick" || tp === "auxclick" || tp === "contextmenu");
 
-        const lockSiteDuringMove = Boolean(SimCursor.active || SimCursor.dragging || state._playMoveInFlight);
+        const lockSiteDuringMove = Boolean(SimCursor.active || SimCursor.dragging || SimCursor._activeMark || SimCursor._attempt || state._premoveState || state._playMoveInFlight);
         if (isDown) {
             if (!lockSiteDuringMove && _isSiteInteractiveTarget(ev)) {
                 state._siteMouseDown = true;
