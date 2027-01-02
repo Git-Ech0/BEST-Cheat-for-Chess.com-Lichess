@@ -944,12 +944,12 @@
                     mk.pressed = false;
                     const livePt = SimCursor.getLivePt(mk.boardEl);
                     const isCcDirect = !isCgSite() && !isWcSite();
-                    // On Lichess/WC, off-board mouseup cancels cleanly; on Chess.com, cancel at origin and strip any newly added marking so edge clamping never draws a sideways/backwards arrow.
-                    const relPt = (mk.isArrow && !isCcDirect)
+                    // On Lichess, off-board mouseup cancels cleanly; on Chess.com/WorldChess, cancel at origin so edge clamping never draws a sideways/backwards arrow.
+                    const relPt = (mk.isArrow && isCgSite())
                         ? getOffBoardCancelPt(mk.boardEl, mk.fromPt || livePt)
                         : (mk.fromPt || livePt);
                     try {
-                        dispatchRightClickEvent(mk.boardEl, "cancel", relPt, mk.mods || {}, isCcDirect ? mk.fromSq : (mk.isArrow ? "" : mk.fromSq));
+                        dispatchRightClickEvent(mk.boardEl, "cancel", relPt, mk.mods || {}, isCgSite() ? (mk.isArrow ? "" : mk.fromSq) : mk.fromSq);
                     } catch (_) {}
                     if (isCcDirect && mk.preMarkKeys) {
                         const stripNewMarks = () => {

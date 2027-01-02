@@ -1433,7 +1433,8 @@
                 } else {
                     let target;
                     if (isWcSite()) {
-                        target = isDown ? boardEl : pageDoc;
+                        // Keep all right-drag phases on boardEl (matching left-drag and Chess.com) so boardEl always sees move/up/cancel; bubbling reaches document.
+                        target = (boardEl && boardEl.isConnected !== false) ? boardEl : pageDoc;
                     } else if (isDown) {
                         target = findCcHitTarget(boardEl, pt, sqHint);
                         _ccRightDragTarget = target || boardEl;
@@ -1448,7 +1449,7 @@
                     const me = SimCursor.createMouseEvent(mName, init);
                     if (me) target.dispatchEvent(me);
                     // Guarantee abort/detached release reaches document listeners without double-firing normal bubbling mouseups.
-                    if (isEnd && !isWcSite() && pageDoc && pageDoc !== target && (isCancel || target.isConnected === false)) {
+                    if (isEnd && pageDoc && pageDoc !== target && (isCancel || target.isConnected === false)) {
                         const peD = SimCursor.createPointerEvent(pName, { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
                         if (peD) pageDoc.dispatchEvent(peD);
                         const meD = SimCursor.createMouseEvent(mName, init);
