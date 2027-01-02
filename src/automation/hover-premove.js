@@ -1461,7 +1461,7 @@ function tryPremoveMove(uci, oppFen) {
     const isFlagPm0 = Boolean(isFlagOppActive(clocksPm0, mySidePm0));
     const isScrPm0 = Boolean((settings.scrambleMode && clocksPm0 && myMsPm0 <= scrCfgPm0.threshMs) || isFlagPm0);
     // Keep Full Send mouse-driven with fast curved SimCursor trajectories whenever Sim Mouse is ON.
-    const instantScrPm = Boolean(isScrPm0 && !isSimMouseOn() && (isFlagPm0 || settings.scramblePremoveMode === "fullsend" || myMsPm0 <= 6000 || scrCfgPm0.maxMs <= 120));
+    const instantScrPm = Boolean(isScrPm0 && !isSimMouseOn() && (isFlagPm0 || settings.scramblePremoveMode === "fullsend" || myMsPm0 <= 4000 || scrCfgPm0.maxMs <= 120));
 
     const verifyPremovePlaced = (pmObj, retryOnMiss = true, promoWaits = 0, pollRound = 0) => {
         const isStillCurrent = () => Boolean(!pmObj.aborted && state._premovePending?.pm === pmObj);
@@ -1678,8 +1678,8 @@ function tryPremoveMove(uci, oppFen) {
     const myMsPm = clocksPm ? (mySidePm === "w" ? clocksPm.wMs : clocksPm.bMs) : 60000;
     const flagPmActive = Boolean(isFlagOppActive(clocksPm, mySidePm));
     const fastPm = Boolean(flagPmActive || (clocksPm && myMsPm <= Math.max(15000, getScrambleConfig().threshMs)));
-    const ultraFastPm = Boolean(flagPmActive || (fastPm && (getScrambleConfig().minMs <= 450 || settings.scramblePremoveMode === "fullsend")));
     const isFullSendPm = Boolean(settings.scramblePremoveMode === "fullsend");
+    const ultraFastPm = Boolean(flagPmActive || (fastPm && (isFullSendPm || myMsPm <= 5000 || getScrambleConfig().maxMs <= 180)));
     const pmTiming = computeDragTiming(curStart, fromPt, toPt, rect.width, { kind: "premove", fullSend: isFullSendPm, ultraFast: ultraFastPm, fast: fastPm });
     const preMs = pmTiming.preMs, dragMs = pmTiming.dragMs, pmDwellMs = pmTiming.dwellMs, pmRelMs = pmTiming.relMs;
     const pmSlip = { x: fromPt.x + (0.4 + Math.random() * 1.2) * (SimCursor._handSide || 1), y: fromPt.y + (0.5 + Math.random() * 1.4) };

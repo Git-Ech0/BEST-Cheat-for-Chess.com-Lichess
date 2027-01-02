@@ -1981,7 +1981,7 @@ function computeNarrativeAffect(pv1, side, tr, myMs, oppMs, fen = "") {
         advDropCp: Math.max(0, winToLossShock ? (prevWinPeak - cpNow) : (prevMoverCpRef - cpNow)),
         missedWinTilt: (peakRecentCp >= 200 && (peakRecentCp - cpNow) >= 140),
         conversionBias: (cpNow >= 180),
-        flagMode: ((myMs - oppMs) >= 20000 && oppMs <= 25000 && cpNow >= -180)
+        flagMode: Boolean(settings.flagOppMode && (myMs - oppMs) >= 20000 && oppMs <= 25000 && cpNow >= -180)
     };
 }
 

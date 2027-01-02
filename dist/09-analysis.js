@@ -1994,7 +1994,7 @@
                 advDropCp: Math.max(0, winToLossShock ? (prevWinPeak - cpNow) : (prevMoverCpRef - cpNow)),
                 missedWinTilt: (peakRecentCp >= 200 && (peakRecentCp - cpNow) >= 140),
                 conversionBias: (cpNow >= 180),
-                flagMode: ((myMs - oppMs) >= 20000 && oppMs <= 25000 && cpNow >= -180)
+                flagMode: Boolean(settings.flagOppMode && (myMs - oppMs) >= 20000 && oppMs <= 25000 && cpNow >= -180)
             };
         }
 
@@ -4163,6 +4163,7 @@
         const analyze = (...args) => require("analysis/dispatch.js").analyze(...args);
         const getScrambleConfig = (...args) => require("analysis/dispatch.js").getScrambleConfig(...args);
         const isFlagOppActive = (...args) => require("analysis/dispatch.js").isFlagOppActive(...args);
+        const computeSmartScrambleBudget = (...args) => require("analysis/dispatch.js").computeSmartScrambleBudget(...args);
         const computeClockPacing = (...args) => require("analysis/dispatch.js").computeClockPacing(...args);
         const formatLiveResult = (...args) => require("analysis/dispatch.js").formatLiveResult(...args);
         const processBestMove = (...args) => require("analysis/dispatch.js").processBestMove(...args);
@@ -4259,7 +4260,8 @@
             const rawHumanMaxD = useHuman ? (preset.maxHumanDepth || maxApiDepth) : maxApiDepth;
             const humanMaxD = (useHuman && settings.autoSkill) ? Math.max(10, rawHumanMaxD) : rawHumanMaxD;
             const isFullSendCloud = settings.scramblePremoveMode === "fullsend";
-            const scrCapD = isFullSendCloud ? 4 : 6;
+            const scrBudgetCloud = computeSmartScrambleBudget(scr, myMs, isFullSendCloud, isFlagOpp);
+            const scrCapD = isFullSendCloud ? 4 : scrBudgetCloud.maxDepth;
 
             let actualDepth = Math.min(requestedDepth, maxApiDepth, humanMaxD);
             if (isFlagOpp) {
@@ -4287,8 +4289,10 @@
             const bgNeedMultiCloud = Boolean(!isPz && isBlunderGuardActive(game) && hasGuardedGrades());
             const isFastBookOrForced = (!settings.showMultiBest && !bgNeedMultiCloud && fPly <= 2) || legalLen <= 1;
 
-            if ((isFastSpam || (clocks && myMs <= 22000 && incMs < 2000)) && actualDepth > 8) {
-                actualDepth = Math.min(actualDepth, isFlagOpp ? 4 : (isScramble ? scrCapD : 8));
+            if (isFastSpam) {
+                actualDepth = Math.min(actualDepth, isFlagOpp ? 4 : scrCapD);
+            } else if (clocks && myMs <= 22000 && incMs < 2000 && actualDepth > 8) {
+                actualDepth = Math.min(actualDepth, 8);
             }
             const srCloud = getSkillReductionProfile();
             if (!isPz && !settings.autoSkill && srCloud.depthDrop > 0) {
@@ -4347,6 +4351,7 @@
                 isScramble,
                 isFlagOpp,
                 scrambleMaxMs: scr.maxMs,
+                scrSearchMs: isScramble ? scrBudgetCloud.searchMs : 0,
                 myMs,
                 oppMs,
                 incMs,
@@ -4577,7 +4582,12 @@
         }
 
         function getCloudTimeoutMs(clocks, fen, isWs = false) {
-            if (state.searchTrace?.isScramble || state.searchTrace?.isFlagOpp) return isWs ? 360 : 300;
+            if (state.searchTrace?.isFlagOpp) return isWs ? 360 : 300;
+            if (state.searchTrace?.isScramble) {
+                if (settings.scramblePremoveMode === "fullsend") return isWs ? 360 : 300;
+                const smartMs = Number(state.searchTrace?.scrSearchMs) || 350;
+                return Math.max(isWs ? 420 : 360, Math.min(1800, Math.round(smartMs + (isWs ? 260 : 200))));
+            }
             if (!clocks) return isWs ? 3000 : 2600;
             const side = (fen?.split(" ")[1]) || "w";
             const myMs = side === "w" ? clocks.wMs : clocks.bMs;
@@ -4858,7 +4868,7 @@
             }
 
             const myMs = ctx.clocks ? (sideToMove === "w" ? ctx.clocks.wMs : ctx.clocks.bMs) : 60000;
-            connTimer = setTimeout(() => triggerPostFallback(), (state.searchTrace?.isScramble || state.searchTrace?.isFlagOpp) ? 220 : (myMs <= 60000 ? 700 : 950));
+            connTimer = setTimeout(() => triggerPostFallback(), (state.searchTrace?.isFlagOpp || (state.searchTrace?.isScramble && settings.scramblePremoveMode === "fullsend")) ? 220 : (state.searchTrace?.isScramble ? 420 : (myMs <= 60000 ? 700 : 950)));
             totalTimer = setTimeout(() => {
                 if (settled) return;
                 if (state.localMultiPV?.[1]?.move) finishWS();
@@ -4873,7 +4883,7 @@
                 if (settled) return;
                 if (connTimer) { clearTimeout(connTimer); connTimer = null; }
                 const scrThink = (state.searchTrace?.isScramble || state.searchTrace?.isFlagOpp)
-                    ? ((state.searchTrace?.isFlagOpp || settings.scramblePremoveMode === "fullsend") ? 10 : Math.min(25, Math.max(10, Math.round((state.searchTrace.scrambleMaxMs || 300) * 0.15))))
+                    ? ((state.searchTrace?.isFlagOpp || settings.scramblePremoveMode === "fullsend") ? 10 : Math.min(90, Math.max(25, Math.round((state.searchTrace.scrSearchMs || state.searchTrace.scrambleMaxMs || 400) * 0.14))))
                     : ((!isPuzzlePage() && settings.maxThinkingTime > 0) ? Math.min(settings.maxThinkingTime, 100) : 90);
                 const payload = {
                     fen: finalFEN,
@@ -4985,7 +4995,7 @@
             };
 
             const scrThink = (state.searchTrace?.isScramble || state.searchTrace?.isFlagOpp)
-                ? ((state.searchTrace?.isFlagOpp || settings.scramblePremoveMode === "fullsend") ? 10 : 18)
+                ? ((state.searchTrace?.isFlagOpp || settings.scramblePremoveMode === "fullsend") ? 10 : Math.min(90, Math.max(25, Math.round((state.searchTrace.scrSearchMs || state.searchTrace.scrambleMaxMs || 400) * 0.14))))
                 : ((!isPuzzlePage() && settings.maxThinkingTime > 0) ? Math.min(settings.maxThinkingTime, 100) : 90);
             const payload = {
                 fen: finalFEN,
@@ -5324,6 +5334,7 @@
         const { prepareCloudHumanContext } = require("analysis/cloud-apis.js");
         const getScrambleConfig = (...args) => require("analysis/dispatch.js").getScrambleConfig(...args);
         const isFlagOppActive = (...args) => require("analysis/dispatch.js").isFlagOppActive(...args);
+        const computeSmartScrambleBudget = (...args) => require("analysis/dispatch.js").computeSmartScrambleBudget(...args);
         const computeClockPacing = (...args) => require("analysis/dispatch.js").computeClockPacing(...args);
         const estimateCursorTrajectoryMs = (...args) => require("analysis/dispatch.js").estimateCursorTrajectoryMs(...args);
         const getActiveModelTitle = (...args) => require("analysis/dispatch.js").getActiveModelTitle(...args);
@@ -6014,8 +6025,9 @@
             const humanCeiling = (useHuman && settings.autoSkill) ? Math.max(10, rawHumanCeiling) : rawHumanCeiling;
 
             const isFullSendMode = !isVarMode && settings.scramblePremoveMode === "fullsend";
+            const scrBudget = computeSmartScrambleBudget(scr, myMs, isFullSendMode, isFlagOpp);
             const midCeiling = matPhase >= 0.50 ? 22 : (19 + Math.min(2, Math.floor(timeDepthBonus / 2)));
-            const scrCapD = isFlagOpp ? 3 : (isFullSendMode ? 3 : (scr.maxMs <= 100 ? 4 : 5));
+            const scrCapD = scrBudget.maxDepth;
             const tankMaxD = isFastSpam
                 ? Math.min(actualDepth, scrCapD, humanCeiling)
                 : (useHuman ? Math.min(actualDepth, isEndgame ? 24 : midCeiling, humanCeiling) : Math.min(actualDepth, isEndgame ? 25 : 22));
@@ -6055,8 +6067,10 @@
                     state.uciHistoryValid = false;
                 }
             }
-            if ((isFastSpam || (clocks && myMs <= 22000 && incMs < 2000)) && actualDepth > 8) {
-                actualDepth = Math.min(actualDepth, isFastSpam ? scrCapD : 8);
+            if (isFastSpam) {
+                actualDepth = Math.min(actualDepth, scrCapD);
+            } else if (clocks && myMs <= 22000 && incMs < 2000 && actualDepth > 8) {
+                actualDepth = Math.min(actualDepth, 8);
             }
             const posCmd = useHistory
                 ? (state.uciHistory.length > 0 ? `position startpos moves ${state.uciHistory.join(" ")}` : "position startpos")
@@ -6126,10 +6140,15 @@
                 ? require("chess/checkmate-types.js").getMultiPvTargetForCheckmate(varWantPV, game)
                 : varWantPV;
             const finalMultiPV = Math.min(cmTargetMPV, Math.max(1, legalLen));
-            const scrCapMs = isFullSendMode
-                ? 22
-                : (scr.maxMs <= 0 ? 18 : Math.max(20, Math.min(55, Math.round(scr.minMs * 0.16 + 20))));
-            const nonHumanScrCap = isFullSendMode ? 22 : 28;
+            // Let Smart scramble use ~82% of the active move's delay window (or budget cap) for real search strength.
+            const chosenScrDelay = (!useHuman && isScramble && !isFullSendMode && state._chosenDelayMs > 0)
+                ? Math.min(scrBudget.clockCapMs, state._chosenDelayMs)
+                : 0;
+            const smartScrSearchMs = chosenScrDelay > 0
+                ? Math.max(35, Math.min(scrBudget.searchMs, Math.round(chosenScrDelay * 0.82)))
+                : (useHuman ? Math.min(scrBudget.searchMs, Math.max(22, Math.round(scrBudget.targetMaxMs * 0.78))) : scrBudget.searchMs);
+            const scrCapMs = isFullSendMode ? 22 : (scr.maxMs <= 0 ? 18 : smartScrSearchMs);
+            const nonHumanScrCap = isFullSendMode ? 22 : (scr.maxMs <= 0 ? 22 : smartScrSearchMs);
             const rawHumanCap = onPlannedLine ? Math.min(2400, Math.max(220, paceMs * 0.45)) : Math.min(8200, Math.max(320, paceMs * 1.05));
             const rawNonHumanCap = Math.min(26000, Math.max(420, effectiveMs * (effectiveMs < 90000 ? 0.034 : 0.055)));
             let routineCapMs = isFlagOpp
@@ -6139,7 +6158,7 @@
                     : (useHuman
                         ? Math.round(rawHumanCap * (1 - taper * 0.85) + scrCapMs * (taper * 0.85))
                         : Math.round(rawNonHumanCap * (1 - taper * 0.70) + nonHumanScrCap * (taper * 0.70))));
-            if (clocks && myMs <= 28000 && incMs < 2000) {
+            if (clocks && myMs <= 28000 && incMs < 2000 && !isScramble) {
                 routineCapMs = Math.min(routineCapMs, Math.max(45, Math.round(myMs * 0.025)));
             }
 
@@ -6188,6 +6207,7 @@
                 isScramble,
                 isFlagOpp,
                 scrambleMaxMs: scr.maxMs,
+                scrSearchMs: isScramble ? scrCapMs : 0,
                 myMs,
                 oppMs,
                 incMs,
@@ -6239,7 +6259,7 @@
                 if (m.hasMinThink && settings.localMinThinkTime > 20) cmds.push("setoption name Minimum Thinking Time value 20");
                 if (m.hasSlowMover && settings.localSlowMover !== 100) cmds.push("setoption name Slow Mover value 100");
             } else if (state._pzForcedFullStrength || state._scrForcedFast || (!isVarMode && !useHuman && !settings.autoSkill && state._humanForcedFullStrength)) {
-                if (!isScramble) {
+                if (!isFastSpam) {
                     const restoreStrength = Boolean(!isVarMode && !useHuman && !settings.autoSkill && (state._pzForcedFullStrength || state._humanForcedFullStrength));
                     state._pzForcedFullStrength = false;
                     state._scrForcedFast = false;
@@ -7866,9 +7886,11 @@
                     const myMsNow = clksNow ? (sideNow === "w" ? clksNow.wMs : clksNow.bMs) : null;
                     const scrNow = getScrambleConfig();
                     if (scrOn && myMsNow !== null && myMsNow <= scrNow.threshMs) {
-                        delay = ((!isVarCtx && settings.scramblePremoveMode === "fullsend") || scrNow.maxMs <= 0)
+                        const isFsNow = !isVarCtx && settings.scramblePremoveMode === "fullsend";
+                        const scrB = computeSmartScrambleBudget(scrNow, myMsNow, isFsNow, false);
+                        delay = (isFsNow || scrB.targetMaxMs <= 0)
                             ? 0
-                            : Math.round(scrNow.minMs + Math.random() * Math.max(0, scrNow.maxMs - scrNow.minMs));
+                            : Math.round(scrB.targetMinMs + Math.random() * Math.max(0, scrB.targetMaxMs - scrB.targetMinMs));
                     } else if (flagOn && isFlagOppActive(clksNow, sideNow)) {
                         const flCfg = getFlagOppConfig();
                         delay = flCfg.maxMs <= 0
@@ -7877,7 +7899,7 @@
                     }
                 }
                 state._chosenDelayMs = delay;
-                state.moveTargetTime = performance.now() + delay;
+                state.moveTargetTime = state.analysisStartTime + delay;
                 state.calculatedDelay = (delay / 1000).toFixed(2);
             }
 
@@ -8025,8 +8047,9 @@
                     const myMsTrap = trapClks ? (sideDisp === "w" ? trapClks.wMs : trapClks.bMs) : 180000;
                     const scrTrap = getScrambleConfig();
                     const isTrapScr = Boolean(settings.scrambleMode && trapClks && myMsTrap <= scrTrap.threshMs);
+                    const trapB = isTrapScr ? computeSmartScrambleBudget(scrTrap, myMsTrap, settings.scramblePremoveMode === "fullsend", false) : null;
                     const trapWait = isTrapScr
-                        ? ((settings.scramblePremoveMode === "fullsend" || scrTrap.maxMs <= 0) ? 0 : Math.round(scrTrap.minMs + Math.random() * Math.max(0, scrTrap.maxMs - scrTrap.minMs)))
+                        ? ((settings.scramblePremoveMode === "fullsend" || trapB.targetMaxMs <= 0) ? 0 : Math.round(trapB.targetMinMs + Math.random() * Math.max(0, trapB.targetMaxMs - trapB.targetMinMs)))
                         : (isWhiteMove1 ? computeWhiteFirstMoveDelayMs(trapClks, false) : computeOpeningMoveDelayMs(plyDisp, trapClks, { isTrap: true }));
                     const simLead = (shouldLeadSimMouse() && !isTrapScr) ? estimateCursorTrajectoryMs(trapHit.uci, false).totalMs : 0;
                     const effTrapDelay = isTrapScr ? trapWait : Math.max(isWhiteMove1 ? 450 : 140, trapWait - simLead);
@@ -8060,10 +8083,11 @@
                     const myMsBook = clocksBook ? (sideToMove === "w" ? clocksBook.wMs : clocksBook.bMs) : 180000;
                     const scrBook = getScrambleConfig();
                     const isBookScr = Boolean(settings.scrambleMode && clocksBook && myMsBook <= scrBook.threshMs);
+                    const bookB = isBookScr ? computeSmartScrambleBudget(scrBook, myMsBook, settings.scramblePremoveMode === "fullsend", false) : null;
                     if (settings.humanMode) {
                         let openWait;
                         if (isBookScr) {
-                            openWait = (settings.scramblePremoveMode === "fullsend" || scrBook.maxMs <= 0) ? 0 : Math.round(scrBook.minMs + Math.random() * Math.max(0, scrBook.maxMs - scrBook.minMs));
+                            openWait = (settings.scramblePremoveMode === "fullsend" || bookB.targetMaxMs <= 0) ? 0 : Math.round(bookB.targetMinMs + Math.random() * Math.max(0, bookB.targetMaxMs - bookB.targetMinMs));
                             state.lastTelemetryTag = settings.scramblePremoveMode === "fullsend" ? "FULL-SEND" : "SCRAMBLE";
                         } else if (isWhiteMove1) {
                             openWait = computeWhiteFirstMoveDelayMs(clocksBook, false);
@@ -8084,11 +8108,11 @@
                         state.calculatedDelay = (openWait / 1000).toFixed(2);
                     } else {
                         if (isBookScr) {
-                            state._chosenDelayMs = (settings.scramblePremoveMode === "fullsend" || scrBook.maxMs <= 0) ? 0 : Math.round(scrBook.minMs + Math.random() * Math.max(0, scrBook.maxMs - scrBook.minMs));
+                            state._chosenDelayMs = (settings.scramblePremoveMode === "fullsend" || bookB.targetMaxMs <= 0) ? 0 : Math.round(bookB.targetMinMs + Math.random() * Math.max(0, bookB.targetMaxMs - bookB.targetMinMs));
                             state.lastTelemetryTag = settings.scramblePremoveMode === "fullsend" ? "FULL-SEND" : "SCRAMBLE";
                         }
                         const bookDelayMs = state._chosenDelayMs || 0;
-                        state.moveTargetTime = performance.now() + bookDelayMs;
+                        state.moveTargetTime = state.analysisStartTime + bookDelayMs;
                         state.calculatedDelay = (bookDelayMs / 1000).toFixed(2);
                         processBestMove(bookHit.uci, "0.00", null, [bookHit.uci], null, "0.00", bookHit.label, true);
                     }
@@ -8176,6 +8200,36 @@
             if (!Number.isFinite(myMs) || !Number.isFinite(oppMs)) return false;
             const cfg = getFlagOppConfig();
             return oppMs <= cfg.threshMs && myMs > oppMs + 1000;
+        }
+
+        function computeSmartScrambleBudget(scr, myMs = 15000, isFullSend = false, isFlagOpp = false) {
+            const safeMyMs = (Number.isFinite(myMs) && myMs > 0) ? myMs : 15000;
+            const overhead = Math.max(25, Math.min(80, settings.localMoveOverhead || 60));
+            const clockCapMs = Math.max(0, Math.min(safeMyMs * 0.12, safeMyMs - overhead - 80));
+            if (isFlagOpp || isFullSend) {
+                return { maxDepth: 3, searchMs: 22, targetMinMs: 0, targetMaxMs: 0, clockCapMs };
+            }
+            const rawMax = Number.isFinite(scr?.maxMs) ? scr.maxMs : 700;
+            const rawMin = Number.isFinite(scr?.minMs) ? scr.minMs : 0;
+            const effMaxMs = rawMax <= 0 ? 0 : Math.min(clockCapMs, rawMax);
+            const effMinMs = effMaxMs <= 0 ? 0 : Math.min(effMaxMs, Math.max(0, rawMin));
+            if (effMaxMs <= 0) {
+                return { maxDepth: 4, searchMs: 22, targetMinMs: 0, targetMaxMs: 0, clockCapMs };
+            }
+            // Use ~82% of the target delay window for real calculation so Smart mode stays both fast and strong.
+            const searchMs = Math.max(35, Math.min(effMaxMs, Math.round(effMaxMs * 0.82)));
+            let maxDepth;
+            if (effMaxMs >= 1500 && safeMyMs >= 9000) maxDepth = 13;
+            else if (effMaxMs >= 950 && safeMyMs >= 6000) maxDepth = 12;
+            else if (effMaxMs >= 600 && safeMyMs >= 4500) maxDepth = 10;
+            else if (effMaxMs >= 350 && safeMyMs >= 3000) maxDepth = 8;
+            else if (effMaxMs >= 180 && safeMyMs >= 2000) maxDepth = 7;
+            else if (effMaxMs >= 90) maxDepth = 5;
+            else maxDepth = 4;
+            if (safeMyMs < 2000) maxDepth = Math.min(maxDepth, 4);
+            else if (safeMyMs < 3500) maxDepth = Math.min(maxDepth, 6);
+            else if (safeMyMs < 5500) maxDepth = Math.min(maxDepth, 8);
+            return { maxDepth, searchMs, targetMinMs: effMinMs, targetMaxMs: effMaxMs, clockCapMs };
         }
 
         function computeClockPacing(effectiveMs, myMs, matPhase, scr, hasClock, timeScale = null) {
@@ -8375,26 +8429,28 @@
                 let effDelayMs = state._chosenDelayMs || 0;
                 if (state.searchTrace?.isScramble) {
                     const scrCfg = getScrambleConfig();
-                    if ((!isVarCtx && settings.scramblePremoveMode === "fullsend") || scrCfg.maxMs <= 0) {
+                    const isFsPm = !isVarCtx && settings.scramblePremoveMode === "fullsend";
+                    if (isFsPm || scrCfg.maxMs <= 0) {
                         effDelayMs = 0;
-                        state.lastTelemetryTag = (!isVarCtx && settings.scramblePremoveMode === "fullsend") ? "FULL-SEND" : "SCRAM-0";
+                        state.lastTelemetryTag = isFsPm ? "FULL-SEND" : "SCRAM-0";
                     } else {
-                        const scrRand = Math.round(scrCfg.minMs + Math.random() * Math.max(0, scrCfg.maxMs - scrCfg.minMs));
-                        effDelayMs = effDelayMs > 0 ? Math.min(effDelayMs, scrRand) : scrRand;
                         state.lastTelemetryTag = "SCRAMBLE";
                     }
+                    // Anchor to analysisStartTime so engine calculation overlaps with the delay window instead of stacking after it.
+                    const baseAt = state.analysisStartTime || performance.now();
+                    state.moveTargetTime = baseAt + effDelayMs;
+                    state.calculatedDelay = (Math.max(0, effDelayMs) / 1000).toFixed(2);
                 } else if (state.searchTrace?.isFlagOpp) {
                     const flCfg = getFlagOppConfig();
-                    if (flCfg.maxMs <= 0) {
-                        effDelayMs = 0;
-                    } else {
-                        const flRand = Math.round(flCfg.minMs + Math.random() * Math.max(0, flCfg.maxMs - flCfg.minMs));
-                        effDelayMs = effDelayMs > 0 ? Math.min(effDelayMs, flRand) : flRand;
-                    }
+                    if (flCfg.maxMs <= 0) effDelayMs = 0;
                     state.lastTelemetryTag = "FLAG-OPP";
+                    const baseAt = state.analysisStartTime || performance.now();
+                    state.moveTargetTime = baseAt + effDelayMs;
+                    state.calculatedDelay = (Math.max(0, effDelayMs) / 1000).toFixed(2);
+                } else {
+                    state.moveTargetTime = performance.now() + effDelayMs;
+                    state.calculatedDelay = (effDelayMs / 1000).toFixed(2);
                 }
-                state.moveTargetTime = performance.now() + effDelayMs;
-                state.calculatedDelay = (effDelayMs / 1000).toFixed(2);
             } else if (!Number.isFinite(state.moveTargetTime)) {
                 const fbMs = 800;
                 state.moveTargetTime = performance.now() + fbMs;
@@ -8620,6 +8676,7 @@
             getScrambleConfig,
             getFlagOppConfig,
             isFlagOppActive,
+            computeSmartScrambleBudget,
             computeClockPacing,
             tSafe,
             getCloudSourceLabel,

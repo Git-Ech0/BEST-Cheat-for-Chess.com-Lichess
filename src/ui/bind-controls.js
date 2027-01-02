@@ -728,6 +728,7 @@ function bindMainControls(shadow) {
                 saveSetting("scrambleMaxDelay", v);
                 if (state.ui.inpScrambleMax) state.ui.inpScrambleMax.value = v;
             }
+            if (typeof state._syncScrambleModeDesc === "function") state._syncScrambleModeDesc();
         });
     }
     if (state.ui.inpScrambleMax) {
@@ -738,6 +739,7 @@ function bindMainControls(shadow) {
             const v = Number.isNaN(raw) ? Math.max(minV, 0.7) : Math.min(3.0, Math.max(minV, Math.round(raw * 10) / 10));
             e.target.value = v;
             saveSetting("scrambleMaxDelay", v);
+            if (typeof state._syncScrambleModeDesc === "function") state._syncScrambleModeDesc();
         });
     }
     bind(state.ui.chkFlagOppMode, "flagOppMode", "chk");

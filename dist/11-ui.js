@@ -3653,13 +3653,14 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                     <input type="number" id="inpScrambleMax" style="width:48px;" min="0" max="3" step="0.1" value="${settings.scrambleMaxDelay ?? 0.7}">
                                 </div>
                             </div>
-                            <div class="row" data-i18n-title="scramblePremove" title="Smart checks top plausible replies before premoving; Full Send premoves almost every move under Scramble to avoid flagging.">
-                                <label data-i18n="scramblePremoveLbl" style="color:var(--bot-t-sec); font-size:11px;">Scramble Premove</label>
+                            <div class="row" data-i18n-title="scramblePremove" title="Smart balances speed and real calculation depth using your Scramble Speed delay window before moving or premoving; Full Send plays ultra-fast shallow moves (depth 2–3, 0ms delay) to avoid flagging.">
+                                <label data-i18n="scramblePremoveLbl" style="color:var(--bot-t-sec); font-size:11px;">Scramble Style</label>
                                 <div class="seg-control seg-compact" id="segScramblePm">
                                     <button type="button" class="seg-btn ${(settings.scramblePremoveMode||"smart")!=="fullsend"?"active":""}" data-scrpm="smart" data-i18n="scrPmSmart">Smart</button>
                                     <button type="button" class="seg-btn ${settings.scramblePremoveMode==="fullsend"?"active":""}" data-scrpm="fullsend" data-i18n="scrPmFullSend">Full Send</button>
                                 </div>
                             </div>
+                            <div id="lblScrambleModeDesc" style="font-size:9.5px; color:var(--bot-t-sec); line-height:1.25;"></div>
                         </div>
                         <div class="switch-row switch-row-foldable" id="rowFlagOppMode" data-i18n-title="flagOppMode" title="Automatically switches to ultra-fast low-delay moves when your opponent's clock drops below the threshold while you have more time.">
                             ${foldBtn("flagOpp", settings.flagOppMode)}
@@ -8310,6 +8311,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     const m = btn.dataset.scrpm === "fullsend" ? "fullsend" : "smart";
                     saveSetting("scramblePremoveMode", m);
                     shadow.querySelectorAll("#segScramblePm .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.scrpm === m));
+                    if (typeof state._syncScrambleModeDesc === "function") state._syncScrambleModeDesc();
                 };
             });
             if (state.ui.chkGhostBoard) {
@@ -9218,7 +9220,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                                         ${swRow("Scramble Mode", "scrambleMode", s)}
                                         ${numRow("Scramble Below (s)", "scrambleThresholdSec", s, "s")}
                                         ${kvRow("Scramble Speed", "scrambleMinDelay", `<span>${s.scrambleMinDelay}s – ${s.scrambleMaxDelay}s</span>`)}
-                                        ${selRow("Scramble Premove", "scramblePremoveMode", s)}
+                                        ${selRow("Scramble Style", "scramblePremoveMode", s)}
                                         ${swRow("Flag Opponent", "flagOppMode", s)}
                                         ${numRow("Flag Below (s)", "flagOppThresholdSec", s, "s")}
                                         ${kvRow("Flag Spam Speed", "flagOppMinDelay", `<span>${s.flagOppMinDelay}s – ${s.flagOppMaxDelay}s</span>`)}
@@ -11621,6 +11623,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                         saveSetting("scrambleMaxDelay", v);
                         if (state.ui.inpScrambleMax) state.ui.inpScrambleMax.value = v;
                     }
+                    if (typeof state._syncScrambleModeDesc === "function") state._syncScrambleModeDesc();
                 });
             }
             if (state.ui.inpScrambleMax) {
@@ -11631,6 +11634,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     const v = Number.isNaN(raw) ? Math.max(minV, 0.7) : Math.min(3.0, Math.max(minV, Math.round(raw * 10) / 10));
                     e.target.value = v;
                     saveSetting("scrambleMaxDelay", v);
+                    if (typeof state._syncScrambleModeDesc === "function") state._syncScrambleModeDesc();
                 });
             }
             bind(state.ui.chkFlagOppMode, "flagOppMode", "chk");
@@ -13149,6 +13153,27 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
             if (typeof OpeningRepertoire !== "undefined") OpeningRepertoire.syncUi();
 
             state.shadow.querySelectorAll("#segScramblePm .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.scrpm === (settings.scramblePremoveMode || "smart")));
+            state._syncScrambleModeDesc = () => {
+                const el = g("lblScrambleModeDesc");
+                if (!el) return;
+                const isFs = settings.scramblePremoveMode === "fullsend";
+                if (isFs) {
+                    el.textContent = "Full Send: depth 2–3 · 0ms instant moves & premoves";
+                    return;
+                }
+                const rawMin = parseFloat(settings.scrambleMinDelay);
+                const rawMax = parseFloat(settings.scrambleMaxDelay);
+                const minS = Number.isNaN(rawMin) ? 0.2 : Math.min(3, Math.max(0, rawMin));
+                const maxS = Number.isNaN(rawMax) ? Math.max(minS, 0.7) : Math.min(3, Math.max(minS, rawMax));
+                if (maxS <= 0) {
+                    el.textContent = "Smart: depth 4 · 0ms ultra-fast (set max > 0 for depth)";
+                } else {
+                    const { computeSmartScrambleBudget } = require("analysis/dispatch.js");
+                    const b = computeSmartScrambleBudget({ minMs: minS * 1000, maxMs: maxS * 1000 }, 15000, false, false);
+                    el.textContent = `Smart: up to depth ${b.maxDepth} · calculates ~${Math.round(b.searchMs)}ms within ${minS.toFixed(1)}–${maxS.toFixed(1)}s`;
+                }
+            };
+            state._syncScrambleModeDesc();
             setChk("chkGhostBoard", settings.showGhostBoard);
             if (g("rowGhostPlies")) g("rowGhostPlies").style.display = settings.showGhostBoard ? "flex" : "none";
             if (g("rowGhostOpacity")) g("rowGhostOpacity").style.display = settings.showGhostBoard ? "flex" : "none";

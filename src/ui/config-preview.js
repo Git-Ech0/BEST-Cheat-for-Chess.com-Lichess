@@ -711,7 +711,7 @@ function openConfigPreview({ overlayEl, modalEl, pendingCfg, onApply, onCancel }
                                 ${swRow("Scramble Mode", "scrambleMode", s)}
                                 ${numRow("Scramble Below (s)", "scrambleThresholdSec", s, "s")}
                                 ${kvRow("Scramble Speed", "scrambleMinDelay", `<span>${s.scrambleMinDelay}s – ${s.scrambleMaxDelay}s</span>`)}
-                                ${selRow("Scramble Premove", "scramblePremoveMode", s)}
+                                ${selRow("Scramble Style", "scramblePremoveMode", s)}
                                 ${swRow("Flag Opponent", "flagOppMode", s)}
                                 ${numRow("Flag Below (s)", "flagOppThresholdSec", s, "s")}
                                 ${kvRow("Flag Spam Speed", "flagOppMinDelay", `<span>${s.flagOppMinDelay}s – ${s.flagOppMaxDelay}s</span>`)}

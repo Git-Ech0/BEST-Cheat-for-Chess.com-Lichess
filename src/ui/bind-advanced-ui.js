@@ -190,6 +190,7 @@ function bindAdvancedUi(shadow) {
             const m = btn.dataset.scrpm === "fullsend" ? "fullsend" : "smart";
             saveSetting("scramblePremoveMode", m);
             shadow.querySelectorAll("#segScramblePm .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.scrpm === m));
+            if (typeof state._syncScrambleModeDesc === "function") state._syncScrambleModeDesc();
         };
     });
     if (state.ui.chkGhostBoard) {

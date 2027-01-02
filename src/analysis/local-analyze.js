@@ -19,6 +19,7 @@ const { analyzeMoveFeatures, analyzeBoardGeometry, computeCognitiveContext, comp
 const { prepareCloudHumanContext } = require("./cloud-apis.js");
 const getScrambleConfig = (...args) => require("./dispatch.js").getScrambleConfig(...args);
 const isFlagOppActive = (...args) => require("./dispatch.js").isFlagOppActive(...args);
+const computeSmartScrambleBudget = (...args) => require("./dispatch.js").computeSmartScrambleBudget(...args);
 const computeClockPacing = (...args) => require("./dispatch.js").computeClockPacing(...args);
 const estimateCursorTrajectoryMs = (...args) => require("./dispatch.js").estimateCursorTrajectoryMs(...args);
 const getActiveModelTitle = (...args) => require("./dispatch.js").getActiveModelTitle(...args);
@@ -709,8 +710,9 @@ function analyzeLocal(fen, depth) {
     const humanCeiling = (useHuman && settings.autoSkill) ? Math.max(10, rawHumanCeiling) : rawHumanCeiling;
 
     const isFullSendMode = !isVarMode && settings.scramblePremoveMode === "fullsend";
+    const scrBudget = computeSmartScrambleBudget(scr, myMs, isFullSendMode, isFlagOpp);
     const midCeiling = matPhase >= 0.50 ? 22 : (19 + Math.min(2, Math.floor(timeDepthBonus / 2)));
-    const scrCapD = isFlagOpp ? 3 : (isFullSendMode ? 3 : (scr.maxMs <= 100 ? 4 : 5));
+    const scrCapD = scrBudget.maxDepth;
     const tankMaxD = isFastSpam
         ? Math.min(actualDepth, scrCapD, humanCeiling)
         : (useHuman ? Math.min(actualDepth, isEndgame ? 24 : midCeiling, humanCeiling) : Math.min(actualDepth, isEndgame ? 25 : 22));
@@ -750,8 +752,10 @@ function analyzeLocal(fen, depth) {
             state.uciHistoryValid = false;
         }
     }
-    if ((isFastSpam || (clocks && myMs <= 22000 && incMs < 2000)) && actualDepth > 8) {
-        actualDepth = Math.min(actualDepth, isFastSpam ? scrCapD : 8);
+    if (isFastSpam) {
+        actualDepth = Math.min(actualDepth, scrCapD);
+    } else if (clocks && myMs <= 22000 && incMs < 2000 && actualDepth > 8) {
+        actualDepth = Math.min(actualDepth, 8);
     }
     const posCmd = useHistory
         ? (state.uciHistory.length > 0 ? `position startpos moves ${state.uciHistory.join(" ")}` : "position startpos")
@@ -821,10 +825,15 @@ function analyzeLocal(fen, depth) {
         ? require("../chess/checkmate-types.js").getMultiPvTargetForCheckmate(varWantPV, game)
         : varWantPV;
     const finalMultiPV = Math.min(cmTargetMPV, Math.max(1, legalLen));
-    const scrCapMs = isFullSendMode
-        ? 22
-        : (scr.maxMs <= 0 ? 18 : Math.max(20, Math.min(55, Math.round(scr.minMs * 0.16 + 20))));
-    const nonHumanScrCap = isFullSendMode ? 22 : 28;
+    // Let Smart scramble use ~82% of the active move's delay window (or budget cap) for real search strength.
+    const chosenScrDelay = (!useHuman && isScramble && !isFullSendMode && state._chosenDelayMs > 0)
+        ? Math.min(scrBudget.clockCapMs, state._chosenDelayMs)
+        : 0;
+    const smartScrSearchMs = chosenScrDelay > 0
+        ? Math.max(35, Math.min(scrBudget.searchMs, Math.round(chosenScrDelay * 0.82)))
+        : (useHuman ? Math.min(scrBudget.searchMs, Math.max(22, Math.round(scrBudget.targetMaxMs * 0.78))) : scrBudget.searchMs);
+    const scrCapMs = isFullSendMode ? 22 : (scr.maxMs <= 0 ? 18 : smartScrSearchMs);
+    const nonHumanScrCap = isFullSendMode ? 22 : (scr.maxMs <= 0 ? 22 : smartScrSearchMs);
     const rawHumanCap = onPlannedLine ? Math.min(2400, Math.max(220, paceMs * 0.45)) : Math.min(8200, Math.max(320, paceMs * 1.05));
     const rawNonHumanCap = Math.min(26000, Math.max(420, effectiveMs * (effectiveMs < 90000 ? 0.034 : 0.055)));
     let routineCapMs = isFlagOpp
@@ -834,7 +843,7 @@ function analyzeLocal(fen, depth) {
             : (useHuman
                 ? Math.round(rawHumanCap * (1 - taper * 0.85) + scrCapMs * (taper * 0.85))
                 : Math.round(rawNonHumanCap * (1 - taper * 0.70) + nonHumanScrCap * (taper * 0.70))));
-    if (clocks && myMs <= 28000 && incMs < 2000) {
+    if (clocks && myMs <= 28000 && incMs < 2000 && !isScramble) {
         routineCapMs = Math.min(routineCapMs, Math.max(45, Math.round(myMs * 0.025)));
     }
 
@@ -883,6 +892,7 @@ function analyzeLocal(fen, depth) {
         isScramble,
         isFlagOpp,
         scrambleMaxMs: scr.maxMs,
+        scrSearchMs: isScramble ? scrCapMs : 0,
         myMs,
         oppMs,
         incMs,
@@ -934,7 +944,7 @@ function analyzeLocal(fen, depth) {
         if (m.hasMinThink && settings.localMinThinkTime > 20) cmds.push("setoption name Minimum Thinking Time value 20");
         if (m.hasSlowMover && settings.localSlowMover !== 100) cmds.push("setoption name Slow Mover value 100");
     } else if (state._pzForcedFullStrength || state._scrForcedFast || (!isVarMode && !useHuman && !settings.autoSkill && state._humanForcedFullStrength)) {
-        if (!isScramble) {
+        if (!isFastSpam) {
             const restoreStrength = Boolean(!isVarMode && !useHuman && !settings.autoSkill && (state._pzForcedFullStrength || state._humanForcedFullStrength));
             state._pzForcedFullStrength = false;
             state._scrForcedFast = false;

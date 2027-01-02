@@ -724,13 +724,14 @@ function buildPanelHtml({ STOCKFISH_ICON, initLayout, savedW, savedH, initSize, 
                             <input type="number" id="inpScrambleMax" style="width:48px;" min="0" max="3" step="0.1" value="${settings.scrambleMaxDelay ?? 0.7}">
                         </div>
                     </div>
-                    <div class="row" data-i18n-title="scramblePremove" title="Smart checks top plausible replies before premoving; Full Send premoves almost every move under Scramble to avoid flagging.">
-                        <label data-i18n="scramblePremoveLbl" style="color:var(--bot-t-sec); font-size:11px;">Scramble Premove</label>
+                    <div class="row" data-i18n-title="scramblePremove" title="Smart balances speed and real calculation depth using your Scramble Speed delay window before moving or premoving; Full Send plays ultra-fast shallow moves (depth 2–3, 0ms delay) to avoid flagging.">
+                        <label data-i18n="scramblePremoveLbl" style="color:var(--bot-t-sec); font-size:11px;">Scramble Style</label>
                         <div class="seg-control seg-compact" id="segScramblePm">
                             <button type="button" class="seg-btn ${(settings.scramblePremoveMode||"smart")!=="fullsend"?"active":""}" data-scrpm="smart" data-i18n="scrPmSmart">Smart</button>
                             <button type="button" class="seg-btn ${settings.scramblePremoveMode==="fullsend"?"active":""}" data-scrpm="fullsend" data-i18n="scrPmFullSend">Full Send</button>
                         </div>
                     </div>
+                    <div id="lblScrambleModeDesc" style="font-size:9.5px; color:var(--bot-t-sec); line-height:1.25;"></div>
                 </div>
                 <div class="switch-row switch-row-foldable" id="rowFlagOppMode" data-i18n-title="flagOppMode" title="Automatically switches to ultra-fast low-delay moves when your opponent's clock drops below the threshold while you have more time.">
                     ${foldBtn("flagOpp", settings.flagOppMode)}

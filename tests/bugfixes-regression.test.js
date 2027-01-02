@@ -2111,6 +2111,27 @@ test("Scramble Mode triggers without Human Timing, respects 0ms delay, forces Mu
     assert.equal(computeHumanTiming("f1b5", { type: "cp", rawVal: 30, cpMover: 30 }, feat, {}, land, {}, {}, ctx, tr, 5000, 0, 1), 0);
     settings.scramblePremoveMode = "smart";
     assert.equal(computeHumanTiming("f1b5", { type: "cp", rawVal: 30, cpMover: 30 }, feat, {}, land, {}, {}, ctx, tr, 5000, 0, 1), 0);
+
+    // Smart scramble scales depth & calculation budget with configured max delay and clock.
+    const { computeSmartScrambleBudget } = sb.reg.require("analysis/dispatch.js");
+    const smartMid = computeSmartScrambleBudget({ minMs: 200, maxMs: 700 }, 10000, false, false);
+    const smartLong = computeSmartScrambleBudget({ minMs: 0, maxMs: 1600 }, 12000, false, false);
+    const smartLow = computeSmartScrambleBudget({ minMs: 200, maxMs: 700 }, 1500, false, false);
+    const fsB = computeSmartScrambleBudget({ minMs: 200, maxMs: 700 }, 10000, true, false);
+    assert.ok(smartMid.maxDepth >= 10 && smartMid.searchMs >= 500, `Smart 0.7s @10s should calculate deeply: ${JSON.stringify(smartMid)}`);
+    assert.ok(smartLong.maxDepth >= 12 && smartLong.searchMs > smartMid.searchMs, `Smart 1.6s @12s should scale deeper: ${JSON.stringify(smartLong)}`);
+    assert.ok(smartLow.maxDepth <= 4 && smartLow.searchMs <= 200, `Smart @1.5s must tighten against flagging: ${JSON.stringify(smartLow)}`);
+    assert.equal(fsB.maxDepth, 3);
+    assert.equal(fsB.targetMaxMs, 0);
+
+    // affect.flagMode must stay strictly OFF when flagOppMode is disabled.
+    const { computeNarrativeAffect } = sb.reg.require("analysis/human-gradient.js");
+    settings.flagOppMode = false;
+    const affOff = computeNarrativeAffect({ cpMover: 50 }, "w", { ply: 30 }, 60000, 5000, fen);
+    assert.equal(affOff.flagMode, false, "affect.flagMode must stay false when flagOppMode is OFF");
+    settings.flagOppMode = true;
+    const affOn = computeNarrativeAffect({ cpMover: 50 }, "w", { ply: 30 }, 60000, 5000, fen);
+    assert.equal(affOn.flagMode, true, "affect.flagMode may activate when flagOppMode is ON");
   } finally {
     sb.document.querySelector = origQS;
   }

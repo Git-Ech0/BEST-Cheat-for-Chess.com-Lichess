@@ -158,6 +158,27 @@ function syncAllUI() {
     if (typeof OpeningRepertoire !== "undefined") OpeningRepertoire.syncUi();
 
     state.shadow.querySelectorAll("#segScramblePm .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.scrpm === (settings.scramblePremoveMode || "smart")));
+    state._syncScrambleModeDesc = () => {
+        const el = g("lblScrambleModeDesc");
+        if (!el) return;
+        const isFs = settings.scramblePremoveMode === "fullsend";
+        if (isFs) {
+            el.textContent = "Full Send: depth 2–3 · 0ms instant moves & premoves";
+            return;
+        }
+        const rawMin = parseFloat(settings.scrambleMinDelay);
+        const rawMax = parseFloat(settings.scrambleMaxDelay);
+        const minS = Number.isNaN(rawMin) ? 0.2 : Math.min(3, Math.max(0, rawMin));
+        const maxS = Number.isNaN(rawMax) ? Math.max(minS, 0.7) : Math.min(3, Math.max(minS, rawMax));
+        if (maxS <= 0) {
+            el.textContent = "Smart: depth 4 · 0ms ultra-fast (set max > 0 for depth)";
+        } else {
+            const { computeSmartScrambleBudget } = require("../analysis/dispatch.js");
+            const b = computeSmartScrambleBudget({ minMs: minS * 1000, maxMs: maxS * 1000 }, 15000, false, false);
+            el.textContent = `Smart: up to depth ${b.maxDepth} · calculates ~${Math.round(b.searchMs)}ms within ${minS.toFixed(1)}–${maxS.toFixed(1)}s`;
+        }
+    };
+    state._syncScrambleModeDesc();
     setChk("chkGhostBoard", settings.showGhostBoard);
     if (g("rowGhostPlies")) g("rowGhostPlies").style.display = settings.showGhostBoard ? "flex" : "none";
     if (g("rowGhostOpacity")) g("rowGhostOpacity").style.display = settings.showGhostBoard ? "flex" : "none";
