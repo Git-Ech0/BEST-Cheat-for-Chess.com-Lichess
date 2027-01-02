@@ -373,7 +373,6 @@ const SimCursor = {
                     display: none;
                     will-change: transform;
                     transform: translate3d(-100px, -100px, 0);
-                    filter: drop-shadow(0 1.2px 2.2px rgba(0, 0, 0, 0.42));
                 }
                 #simCursor .sim-ring {
                     position: absolute;
@@ -409,9 +408,6 @@ const SimCursor = {
                     display: block;
                     transform-origin: 2px 1.5px;
                     transition: transform 0.06s cubic-bezier(0.2, 0.8, 0.2, 1);
-                }
-                #simCursor.dragging {
-                    filter: drop-shadow(0 0.8px 1.4px rgba(0, 0, 0, 0.48));
                 }
                 #simCursor.dragging svg {
                     transform: scale(0.94) translateY(0.4px);
@@ -847,39 +843,46 @@ const SimCursor = {
         if (SimCursor._recentPlanSigs.length > 8) SimCursor._recentPlanSigs.shift();
     },
 
+    _clkProfCache: null,
     _getLiveClockProfile: () => {
+        const now = performance.now();
         const perf = SimCursor.getPerfProfile();
+        if (SimCursor._clkProfCache && SimCursor._clkProfCache.tier === perf.tier && (now - SimCursor._clkProfCache.at) < 250) {
+            return SimCursor._clkProfCache.val;
+        }
         const fallback = { myMs: 60000, isBullet: false, isHyper: false, maxPlanMarks: perf.maxMarkings, skipOppMarks: false, freqMult: 1.0 };
+        let val = fallback;
         try {
             const g = getActiveGame();
             const clk = readRawClocks(g);
-            if (!clk) return fallback;
-            const myMs = state.playingAs === 2 ? clk.bMs : clk.wMs;
-            const effMs = myMs + (clk.metaIncMs || 0) * 18;
-            const isHyper = myMs <= 12000;
-            const isBullet = effMs < 110000 || myMs <= 25000;
-            let maxPlanMarks = perf.maxMarkings;
-            let skipOppMarks = false;
-            let freqMult = 1.0;
-            if (myMs <= 6000) {
-                maxPlanMarks = 0;
-                skipOppMarks = true;
-                freqMult = Infinity;
-            } else if (myMs <= 12000) {
-                maxPlanMarks = Math.min(perf.maxMarkings, 1);
-                skipOppMarks = true;
-                freqMult = 2.2;
-            } else if (myMs <= 25000) {
-                maxPlanMarks = Math.min(perf.maxMarkings, 2);
-                freqMult = 1.8;
-            } else if (myMs <= 60000 || effMs < 110000) {
-                maxPlanMarks = Math.min(perf.maxMarkings, perf.tier === "high" ? 4 : 3);
-                freqMult = 1.45;
+            if (clk) {
+                const myMs = state.playingAs === 2 ? clk.bMs : clk.wMs;
+                const effMs = myMs + (clk.metaIncMs || 0) * 18;
+                const isHyper = myMs <= 12000;
+                const isBullet = effMs < 110000 || myMs <= 25000;
+                let maxPlanMarks = perf.maxMarkings;
+                let skipOppMarks = false;
+                let freqMult = 1.0;
+                if (myMs <= 6000) {
+                    maxPlanMarks = 0;
+                    skipOppMarks = true;
+                    freqMult = Infinity;
+                } else if (myMs <= 12000) {
+                    maxPlanMarks = Math.min(perf.maxMarkings, 1);
+                    skipOppMarks = true;
+                    freqMult = 2.2;
+                } else if (myMs <= 25000) {
+                    maxPlanMarks = Math.min(perf.maxMarkings, 2);
+                    freqMult = 1.8;
+                } else if (myMs <= 60000 || effMs < 110000) {
+                    maxPlanMarks = Math.min(perf.maxMarkings, perf.tier === "high" ? 4 : 3);
+                    freqMult = 1.45;
+                }
+                val = { myMs, isBullet, isHyper, maxPlanMarks, skipOppMarks, freqMult };
             }
-            return { myMs, isBullet, isHyper, maxPlanMarks, skipOppMarks, freqMult };
-        } catch (_) {
-            return fallback;
-        }
+        } catch (_) {}
+        SimCursor._clkProfCache = { at: now, tier: perf.tier, val };
+        return val;
     },
 
     _mkStep: (fromSq, toSq, fast = false, branchBreak = false) => {
@@ -1814,6 +1817,7 @@ const SimCursor = {
     _hoverFenCache: "",
     _hoverB64Cache: null,
     _hoverRectCache: null,
+    _hoverFlippedCache: false,
     _hoverRectAt: 0,
     isPointOverPiece: (x, y) => {
         if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
@@ -1826,6 +1830,7 @@ const SimCursor = {
         if (!rect || SimCursor._hoverRectEl !== boardEl || (now - SimCursor._hoverRectAt) > 120) {
             rect = getBoardGridEl(boardEl).getBoundingClientRect?.();
             SimCursor._hoverRectCache = rect || null;
+            SimCursor._hoverFlippedCache = Boolean(isBoardFlipped(boardEl));
             SimCursor._hoverRectEl = boardEl;
             SimCursor._hoverRectAt = now;
         }
@@ -1834,7 +1839,7 @@ const SimCursor = {
         const col = Math.floor(((x - rect.left) / rect.width) * 8);
         const row = Math.floor(((y - rect.top) / rect.height) * 8);
         if (col < 0 || col > 7 || row < 0 || row > 7) return false;
-        const flipped = isBoardFlipped(boardEl);
+        const flipped = SimCursor._hoverFlippedCache;
         const bRow = flipped ? (7 - row) : row;
         const bCol = flipped ? (7 - col) : col;
         if (SimCursor._hoverFenCache !== fen) {

@@ -388,8 +388,11 @@ function installInputCapture() {
         ev.stopImmediatePropagation();
     };
     _blockRealMouseDuringGame._sfOwn = true;
-    ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick", "auxclick", "contextmenu", "pointermove", "mousemove", "mouseover", "mouseout", "mouseenter", "mouseleave", "touchstart", "touchmove", "touchend", "touchcancel"].forEach((evT) => {
+    ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick", "auxclick", "contextmenu", "pointermove", "mousemove", "touchstart", "touchmove", "touchend", "touchcancel"].forEach((evT) => {
         window.addEventListener(evT, _blockRealMouseDuringGame, { capture: true, passive: false });
+    });
+    ["mouseover", "mouseout", "mouseenter", "mouseleave"].forEach((evT) => {
+        window.addEventListener(evT, _blockRealMouseDuringGame, { capture: true, passive: true });
     });
     window.addEventListener("blur", () => { state._siteMouseDown = false; }, true);
 

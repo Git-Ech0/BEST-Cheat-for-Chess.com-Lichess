@@ -12,7 +12,7 @@
     // --- module: visuals/visual-manager.js ---
     __BC.define("visuals/visual-manager.js", function (module, exports, require) {
         const { state, settings } = require("core/state.js");
-        const { isCgSite, isPuzzlePage, isSupportedScriptPage, isSilentOn, unwrapBoardEl, isVisibleDomEl, getCcPrimaryBoardEl, getMainBoardEl, isCcPartnerBoardEl, getActiveGame, isBoardFlipped } = require("core/config.js");
+        const { isWcSite, isCgSite, isPuzzlePage, isSupportedScriptPage, isSilentOn, unwrapBoardEl, isVisibleDomEl, getCcPrimaryBoardEl, getMainBoardEl, isCcPartnerBoardEl, getActiveGame, isBoardFlipped } = require("core/config.js");
         const { drawCgNativeArrow } = require("chess/chessground-adapter.js");
         const { isStreamerHideOverlays } = require("features/cosmetics-streamer.js");
         const isBlunderGuardActive = (...args) => require("visuals/grade-promo-visuals.js").isBlunderGuardActive(...args);
@@ -99,7 +99,7 @@
                     const vis = state.visuals.find(v => v.id === id);
                     if (!vis || vis.isFading) { clearInterval(interval); return; }
                     Visuals.draw(id, move);
-                }, 220);
+                }, 750);
 
                 const vis = { id, move, type, interval, timeoutId: null, isFading: false, timerStarted: false, isNative: false };
                 state.visuals.push(vis);
@@ -284,7 +284,7 @@
 
         function isLiveGameActive() {
             const now = performance.now();
-            if (state._liveGameActiveCache && (now - state._liveGameActiveCache.at) < 120) {
+            if (state._liveGameActiveCache && (now - state._liveGameActiveCache.at) < 200) {
                 return state._liveGameActiveCache.val;
             }
             const compute = () => {
@@ -292,8 +292,10 @@
                 const g = getActiveGame();
                 if (!g) return false;
                 if (typeof g.isGameOver === "function" && g.isGameOver()) return false;
-                const overEls = document.querySelectorAll('.game-result-component, .game-over-modal-content, .game-over-modal-shell-content, .game-over-modal-shell-container, [class*="game-over-modal"], .daily-game-footer-game-over, .result-wrap');
-                for (const oe of overEls) { if (isVisibleDomEl(oe)) return false; }
+                if (!isWcSite()) {
+                    const overEls = document.querySelectorAll('.game-result-component, .game-over-modal-content, .game-over-modal-shell-content, .game-over-modal-shell-container, [class*="game-over-modal"], .daily-game-footer-game-over, .result-wrap');
+                    for (const oe of overEls) { if (isVisibleDomEl(oe)) return false; }
+                }
                 if (isCgSite()) return document.body.classList.contains("playing") && Boolean(state.lastSeenFEN);
                 let pa = null;
                 try { pa = typeof g.getPlayingAs === "function" ? g.getPlayingAs() : null; } catch (_) {}
@@ -691,7 +693,6 @@
                             display: none;
                             will-change: transform;
                             transform: translate3d(-100px, -100px, 0);
-                            filter: drop-shadow(0 1.2px 2.2px rgba(0, 0, 0, 0.42));
                         }
                         #simCursor .sim-ring {
                             position: absolute;
@@ -727,9 +728,6 @@
                             display: block;
                             transform-origin: 2px 1.5px;
                             transition: transform 0.06s cubic-bezier(0.2, 0.8, 0.2, 1);
-                        }
-                        #simCursor.dragging {
-                            filter: drop-shadow(0 0.8px 1.4px rgba(0, 0, 0, 0.48));
                         }
                         #simCursor.dragging svg {
                             transform: scale(0.94) translateY(0.4px);
@@ -1165,39 +1163,46 @@
                 if (SimCursor._recentPlanSigs.length > 8) SimCursor._recentPlanSigs.shift();
             },
 
+            _clkProfCache: null,
             _getLiveClockProfile: () => {
+                const now = performance.now();
                 const perf = SimCursor.getPerfProfile();
+                if (SimCursor._clkProfCache && SimCursor._clkProfCache.tier === perf.tier && (now - SimCursor._clkProfCache.at) < 250) {
+                    return SimCursor._clkProfCache.val;
+                }
                 const fallback = { myMs: 60000, isBullet: false, isHyper: false, maxPlanMarks: perf.maxMarkings, skipOppMarks: false, freqMult: 1.0 };
+                let val = fallback;
                 try {
                     const g = getActiveGame();
                     const clk = readRawClocks(g);
-                    if (!clk) return fallback;
-                    const myMs = state.playingAs === 2 ? clk.bMs : clk.wMs;
-                    const effMs = myMs + (clk.metaIncMs || 0) * 18;
-                    const isHyper = myMs <= 12000;
-                    const isBullet = effMs < 110000 || myMs <= 25000;
-                    let maxPlanMarks = perf.maxMarkings;
-                    let skipOppMarks = false;
-                    let freqMult = 1.0;
-                    if (myMs <= 6000) {
-                        maxPlanMarks = 0;
-                        skipOppMarks = true;
-                        freqMult = Infinity;
-                    } else if (myMs <= 12000) {
-                        maxPlanMarks = Math.min(perf.maxMarkings, 1);
-                        skipOppMarks = true;
-                        freqMult = 2.2;
-                    } else if (myMs <= 25000) {
-                        maxPlanMarks = Math.min(perf.maxMarkings, 2);
-                        freqMult = 1.8;
-                    } else if (myMs <= 60000 || effMs < 110000) {
-                        maxPlanMarks = Math.min(perf.maxMarkings, perf.tier === "high" ? 4 : 3);
-                        freqMult = 1.45;
+                    if (clk) {
+                        const myMs = state.playingAs === 2 ? clk.bMs : clk.wMs;
+                        const effMs = myMs + (clk.metaIncMs || 0) * 18;
+                        const isHyper = myMs <= 12000;
+                        const isBullet = effMs < 110000 || myMs <= 25000;
+                        let maxPlanMarks = perf.maxMarkings;
+                        let skipOppMarks = false;
+                        let freqMult = 1.0;
+                        if (myMs <= 6000) {
+                            maxPlanMarks = 0;
+                            skipOppMarks = true;
+                            freqMult = Infinity;
+                        } else if (myMs <= 12000) {
+                            maxPlanMarks = Math.min(perf.maxMarkings, 1);
+                            skipOppMarks = true;
+                            freqMult = 2.2;
+                        } else if (myMs <= 25000) {
+                            maxPlanMarks = Math.min(perf.maxMarkings, 2);
+                            freqMult = 1.8;
+                        } else if (myMs <= 60000 || effMs < 110000) {
+                            maxPlanMarks = Math.min(perf.maxMarkings, perf.tier === "high" ? 4 : 3);
+                            freqMult = 1.45;
+                        }
+                        val = { myMs, isBullet, isHyper, maxPlanMarks, skipOppMarks, freqMult };
                     }
-                    return { myMs, isBullet, isHyper, maxPlanMarks, skipOppMarks, freqMult };
-                } catch (_) {
-                    return fallback;
-                }
+                } catch (_) {}
+                SimCursor._clkProfCache = { at: now, tier: perf.tier, val };
+                return val;
             },
 
             _mkStep: (fromSq, toSq, fast = false, branchBreak = false) => {
@@ -2132,6 +2137,7 @@
             _hoverFenCache: "",
             _hoverB64Cache: null,
             _hoverRectCache: null,
+            _hoverFlippedCache: false,
             _hoverRectAt: 0,
             isPointOverPiece: (x, y) => {
                 if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
@@ -2144,6 +2150,7 @@
                 if (!rect || SimCursor._hoverRectEl !== boardEl || (now - SimCursor._hoverRectAt) > 120) {
                     rect = getBoardGridEl(boardEl).getBoundingClientRect?.();
                     SimCursor._hoverRectCache = rect || null;
+                    SimCursor._hoverFlippedCache = Boolean(isBoardFlipped(boardEl));
                     SimCursor._hoverRectEl = boardEl;
                     SimCursor._hoverRectAt = now;
                 }
@@ -2152,7 +2159,7 @@
                 const col = Math.floor(((x - rect.left) / rect.width) * 8);
                 const row = Math.floor(((y - rect.top) / rect.height) * 8);
                 if (col < 0 || col > 7 || row < 0 || row > 7) return false;
-                const flipped = isBoardFlipped(boardEl);
+                const flipped = SimCursor._hoverFlippedCache;
                 const bRow = flipped ? (7 - row) : row;
                 const bCol = flipped ? (7 - col) : col;
                 if (SimCursor._hoverFenCache !== fen) {
@@ -4749,6 +4756,10 @@
             _lastClientPt: null,
             _pieceCache: {},
             _piecePending: new Set(),
+            _boardHitCtx: null,
+            _legalCacheFen: "",
+            _legalBySq: null,
+            _layerEl: null,
 
             ensureListener() {
                 if (this._bound) return;
@@ -4810,16 +4821,27 @@
                 return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
             },
 
-            hitTestArrow(clientX, clientY) {
+            _getBoardHitCtx() {
+                const now = performance.now();
+                const c = this._boardHitCtx;
+                if (c && c.boardEl?.isConnected && (now - c.at) < 120) return c;
                 const boardEl = getActiveBoardEl();
-                if (!boardEl) return null;
+                if (!boardEl) { this._boardHitCtx = null; return null; }
                 const rect = boardEl.getBoundingClientRect();
-                if (!rect.width || !rect.height) return null;
+                if (!rect.width || !rect.height) { this._boardHitCtx = null; return null; }
+                const ctx = { boardEl, rect, flipped: Boolean(isBoardFlipped(boardEl)), at: now };
+                this._boardHitCtx = ctx;
+                return ctx;
+            },
+
+            hitTestArrow(clientX, clientY) {
+                const ctx = this._getBoardHitCtx();
+                if (!ctx) return null;
+                const { rect, flipped } = ctx;
                 if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return null;
 
                 const bx = ((clientX - rect.left) / rect.width) * 100;
                 const by = ((clientY - rect.top) / rect.height) * 100;
-                const flipped = isBoardFlipped(boardEl);
                 const toPct = (sq) => {
                     const f = sq.charCodeAt(0) - 97, r = parseInt(sq[1], 10) - 1;
                     return flipped ? { x: (7 - f) * 12.5 + 6.25, y: r * 12.5 + 6.25 } : { x: f * 12.5 + 6.25, y: (7 - r) * 12.5 + 6.25 };
@@ -4849,14 +4871,12 @@
             },
 
             hitTestPieceSquare(clientX, clientY) {
-                const boardEl = getActiveBoardEl();
-                if (!boardEl) return null;
-                const rect = boardEl.getBoundingClientRect();
-                if (!rect.width || !rect.height) return null;
+                const ctx = this._getBoardHitCtx();
+                if (!ctx) return null;
+                const { rect, flipped } = ctx;
                 if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return null;
                 const col = Math.min(7, Math.max(0, Math.floor(((clientX - rect.left) / rect.width) * 8)));
                 const row = Math.min(7, Math.max(0, Math.floor(((clientY - rect.top) / rect.height) * 8)));
-                const flipped = isBoardFlipped(boardEl);
                 const f = flipped ? (7 - col) : col;
                 const r = flipped ? (row + 1) : (8 - row);
                 const sq = String.fromCharCode(97 + f) + r;
@@ -4873,8 +4893,19 @@
                 if (this._pieceCache[cKey]) return { ...this._pieceCache[cKey], fen, sq };
                 if (this._noLegalSqKey === cKey) return null;
 
-                let legals = [];
-                try { legals = new ChessMini(fen).genLegalMoves().filter(m => m.from === sq); } catch (_) {}
+                if (this._legalCacheFen !== fen || !this._legalBySq) {
+                    const bySq = Object.create(null);
+                    try {
+                        const all = new ChessMini(fen).genLegalMoves();
+                        for (let i = 0; i < all.length; i++) {
+                            const m = all[i];
+                            (bySq[m.from] || (bySq[m.from] = [])).push(m);
+                        }
+                    } catch (_) {}
+                    this._legalCacheFen = fen;
+                    this._legalBySq = bySq;
+                }
+                const legals = this._legalBySq[sq] || [];
                 if (!legals.length) { this._noLegalSqKey = cKey; return null; }
 
 
@@ -5037,10 +5068,11 @@
                 const boardEl = getMainBoardEl();
                 if (!boardEl || !arrowObj?.fen) { this.clear(); return; }
                 const maxPlies = Math.min(6, Math.max(1, parseInt(settings.ghostBoardPlies, 10) || 4));
-                const curFlip = String(isBoardFlipped(boardEl));
-                const sig = `${arrowObj.fen}|${arrowObj.move}|${maxPlies}|${settings.ghostBoardOpacity}|${curFlip}`;
-                const existing = document.querySelector(".board-ghost-layer");
+                const flipped = Boolean(isBoardFlipped(boardEl));
+                const sig = `${arrowObj.fen}|${arrowObj.move}|${maxPlies}|${settings.ghostBoardOpacity}|${flipped}`;
+                const existing = (this._layerEl && this._layerEl.isConnected) ? this._layerEl : document.querySelector(".board-ghost-layer");
                 if (existing && boardEl.contains(existing) && existing.dataset.sig === sig) {
+                    this._layerEl = existing;
                     this._activeArrow = arrowObj;
                     return;
                 }
@@ -5071,7 +5103,6 @@
                 layer.style.cssText = "position:absolute; inset:0; width:100%; height:100%; pointer-events:none !important; z-index:225 !important;";
 
                 const sqName = (idx) => String.fromCharCode(97 + (idx % 8)) + (8 - Math.floor(idx / 8));
-                const flipped = isBoardFlipped(boardEl);
 
                 for (let idx = 0; idx < 64; idx++) {
                     const origCh = origB64[idx];
@@ -5110,10 +5141,15 @@
                     layer.appendChild(cell);
                 }
                 boardEl.appendChild(layer);
+                this._layerEl = layer;
             },
 
             clear() {
                 this._activeArrow = null;
+                if (this._layerEl) {
+                    try { this._layerEl.remove(); } catch (_) {}
+                    this._layerEl = null;
+                }
                 document.querySelectorAll(".board-ghost-layer").forEach(el => el.remove());
             }
         };
@@ -5687,6 +5723,7 @@
                 EvalBar.barInner = wrapper.querySelector('.sf-eval-bar');
                 EvalBar.whiteFill = wrapper.querySelector('.sf-eval-white');
                 EvalBar.scoreAbbr = wrapper.querySelector('.sf-eval-score');
+                EvalBar._lastRenderSig = "";
                 EvalBar.syncLayout();
             },
 
@@ -5750,6 +5787,7 @@
                 }
                 EvalBar.el = null; EvalBar.barInner = null;
                 EvalBar.whiteFill = null; EvalBar.scoreAbbr = null;
+                EvalBar._lastRenderSig = "";
                 const styleEl = document.getElementById('real-eval-styles');
                 if (styleEl) styleEl.remove();
                 if (hadCgHost) {
@@ -5757,18 +5795,14 @@
                 }
             },
 
+            _lastRenderSig: "",
             update: (evalScore, mate) => {
                 if (!isEvalBarOn() || isSilentOn() || isOverlayHidden("evalBar")) { EvalBar.destroy(); return; }
                 if (!EvalBar.el || !EvalBar.whiteFill) EvalBar.create();
-                else EvalBar.syncLayout();
+                else if (!EvalBar._lastSyncAt || (performance.now() - EvalBar._lastSyncAt) >= 1200) EvalBar.syncLayout();
                 if (!EvalBar.whiteFill || !EvalBar.scoreAbbr) return;
 
                 const playingAsBlack = (state.playingAs === 2) || isBoardFlipped(state.board);
-                if (EvalBar.barInner) {
-                    if (playingAsBlack) EvalBar.barInner.classList.add('sf-eval-flipped');
-                    else EvalBar.barInner.classList.remove('sf-eval-flipped');
-                }
-
                 let percentage = 50, displayScore = '0.0';
                 const m = (mate !== null && mate !== undefined && mate !== 0) ? parseInt(mate, 10) : NaN;
                 const ev = (evalScore !== null && evalScore !== undefined) ? parseFloat(evalScore) : NaN;
@@ -5781,11 +5815,18 @@
                     percentage = 50 - (Math.atan(ev / 2.5) / (Math.PI / 2) * 50);
                     percentage = Math.max(5, Math.min(95, percentage));
                 }
+                const pctStr = percentage.toFixed(2);
+                const whiteIsBigger = percentage <= 50;
+                const sig = `${playingAsBlack ? 1 : 0}|${pctStr}|${displayScore}|${whiteIsBigger ? 1 : 0}`;
+                if (EvalBar._lastRenderSig === sig) return;
+                EvalBar._lastRenderSig = sig;
 
-                EvalBar.whiteFill.style.transform = `translate3d(0px,${percentage.toFixed(2)}%,0px)`;
+                if (EvalBar.barInner) {
+                    EvalBar.barInner.classList.toggle('sf-eval-flipped', playingAsBlack);
+                }
+                EvalBar.whiteFill.style.transform = `translate3d(0px,${pctStr}%,0px)`;
                 EvalBar.scoreAbbr.innerText = displayScore;
 
-                const whiteIsBigger = percentage <= 50;
                 if (whiteIsBigger) {
                     EvalBar.scoreAbbr.className = 'sf-eval-score sf-eval-dark';
                     EvalBar.scoreAbbr.style.bottom = '8px';
@@ -5798,6 +5839,7 @@
             },
 
             reset: () => {
+                EvalBar._lastRenderSig = "";
                 if (!EvalBar.whiteFill) return;
                 EvalBar.whiteFill.style.transform = 'translate3d(0px,50%,0px)';
                 if (EvalBar.scoreAbbr) {

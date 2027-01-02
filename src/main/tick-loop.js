@@ -144,10 +144,10 @@ function mainLoop() {
         if (typeof PieceMods !== "undefined") PieceMods.sync();
         if (typeof BoardMods !== "undefined") BoardMods.sync();
     }
-    if (!state._lastAdSweepAt || (nowSyncMods - state._lastAdSweepAt) >= 1000) {
+    if (!document.hidden && (!state._lastAdSweepAt || (nowSyncMods - state._lastAdSweepAt) >= 8000)) {
         state._lastAdSweepAt = nowSyncMods;
         injectAdBlockStyles();
-        removeAdsFromDom();
+        if (!isCgSite() && !isWcSite()) removeAdsFromDom();
     }
 
     if (isEvalBarOn() && !isSilentOn() && !isOverlayHidden("evalBar")) {
@@ -766,12 +766,19 @@ function mainLoop() {
                     finishFenTransition(prevFen, clean, mvInfo, !state.isBrowsingHistory && !isTakeback, game, nowMs, entry);
                 }
             } else {
-                const needDomPoll = Boolean(clean !== state.lastSeenFEN || !state._lastCcDomAt || (nowMs - state._lastCcDomAt) >= 200);
-                if (needDomPoll) {
-                    state._lastCcDomAt = nowMs;
-                    state._cachedCcInfo = getCcDomMoveInfo();
+                const isWcNow = isWcSite();
+                let ccInfo;
+                if (isWcNow && game?._isWcProxy) {
+                    const wcSnap = require("../chess/worldchess-adapter.js")._wcCache;
+                    ccInfo = { count: wcSnap?.latestPly || 0, domBrowsing: Boolean(wcSnap?.isBrowsing) };
+                } else {
+                    const needDomPoll = Boolean(clean !== state.lastSeenFEN || !state._lastCcDomAt || (nowMs - state._lastCcDomAt) >= 200);
+                    if (needDomPoll) {
+                        state._lastCcDomAt = nowMs;
+                        state._cachedCcInfo = getCcDomMoveInfo();
+                    }
+                    ccInfo = state._cachedCcInfo || { count: 0, domBrowsing: null };
                 }
-                const ccInfo = state._cachedCcInfo || { count: 0, domBrowsing: null };
 
                 const domMoveCount = ccInfo.count;
                 const isStartFen = clean.startsWith("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR");
@@ -785,8 +792,8 @@ function mainLoop() {
                         if (state.ccTimeline[i].fen.split(" ").slice(0, 2).join(" ") === cleanKey) { foundIdx = i; break; }
                     }
                 }
-                const ccOverEl = document.querySelector('.game-result-component, .game-over-modal-content, .game-over-modal-shell-content, .game-over-modal-shell-container, [class*="game-over-modal"], .daily-game-footer-game-over');
-                const ccOverNow = Boolean(game?.isGameOver?.() || isVisibleDomEl(ccOverEl));
+                const ccOverEl = isWcNow ? null : document.querySelector('.game-result-component, .game-over-modal-content, .game-over-modal-shell-content, .game-over-modal-shell-container, [class*="game-over-modal"], .daily-game-footer-game-over');
+                const ccOverNow = isWcNow ? Boolean(game?.isGameOver?.()) : Boolean(game?.isGameOver?.() || isVisibleDomEl(ccOverEl));
                 const ccExitedGameOver = Boolean(state._ccWasGameOver && !ccOverNow);
                 const ccBoardSwapped = Boolean(state._ccBoardRef && state.board && state.board !== state._ccBoardRef);
                 state._ccWasGameOver = ccOverNow;
@@ -1517,7 +1524,9 @@ function mainLoop() {
                     GameHistory.refreshActiveMeta(game);
                     const overNow = isCg
                         ? isCgGameOver(getCgDomMoves().hasResult)
-                        : Boolean(game?.isGameOver?.() || document.querySelector('.game-result-component, .game-over-modal-content, .game-over-modal-shell-content, .game-over-modal-shell-container, [class*="game-over-modal"], .daily-game-footer-game-over'));
+                        : (isWcSite()
+                            ? Boolean(game?.isGameOver?.())
+                            : Boolean(game?.isGameOver?.() || document.querySelector('.game-result-component, .game-over-modal-content, .game-over-modal-shell-content, .game-over-modal-shell-container, [class*="game-over-modal"], .daily-game-footer-game-over')));
                     if (overNow) {
                         GameHistory.markGameOver(game, clean);
                         if (!state._endedSoundPlayed && typeof SoundMods !== "undefined") {

@@ -22,6 +22,10 @@ const GhostBoard = {
     _lastClientPt: null,
     _pieceCache: {},
     _piecePending: new Set(),
+    _boardHitCtx: null,
+    _legalCacheFen: "",
+    _legalBySq: null,
+    _layerEl: null,
 
     ensureListener() {
         if (this._bound) return;
@@ -83,16 +87,27 @@ const GhostBoard = {
         return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
     },
 
-    hitTestArrow(clientX, clientY) {
+    _getBoardHitCtx() {
+        const now = performance.now();
+        const c = this._boardHitCtx;
+        if (c && c.boardEl?.isConnected && (now - c.at) < 120) return c;
         const boardEl = getActiveBoardEl();
-        if (!boardEl) return null;
+        if (!boardEl) { this._boardHitCtx = null; return null; }
         const rect = boardEl.getBoundingClientRect();
-        if (!rect.width || !rect.height) return null;
+        if (!rect.width || !rect.height) { this._boardHitCtx = null; return null; }
+        const ctx = { boardEl, rect, flipped: Boolean(isBoardFlipped(boardEl)), at: now };
+        this._boardHitCtx = ctx;
+        return ctx;
+    },
+
+    hitTestArrow(clientX, clientY) {
+        const ctx = this._getBoardHitCtx();
+        if (!ctx) return null;
+        const { rect, flipped } = ctx;
         if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return null;
 
         const bx = ((clientX - rect.left) / rect.width) * 100;
         const by = ((clientY - rect.top) / rect.height) * 100;
-        const flipped = isBoardFlipped(boardEl);
         const toPct = (sq) => {
             const f = sq.charCodeAt(0) - 97, r = parseInt(sq[1], 10) - 1;
             return flipped ? { x: (7 - f) * 12.5 + 6.25, y: r * 12.5 + 6.25 } : { x: f * 12.5 + 6.25, y: (7 - r) * 12.5 + 6.25 };
@@ -122,14 +137,12 @@ const GhostBoard = {
     },
 
     hitTestPieceSquare(clientX, clientY) {
-        const boardEl = getActiveBoardEl();
-        if (!boardEl) return null;
-        const rect = boardEl.getBoundingClientRect();
-        if (!rect.width || !rect.height) return null;
+        const ctx = this._getBoardHitCtx();
+        if (!ctx) return null;
+        const { rect, flipped } = ctx;
         if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return null;
         const col = Math.min(7, Math.max(0, Math.floor(((clientX - rect.left) / rect.width) * 8)));
         const row = Math.min(7, Math.max(0, Math.floor(((clientY - rect.top) / rect.height) * 8)));
-        const flipped = isBoardFlipped(boardEl);
         const f = flipped ? (7 - col) : col;
         const r = flipped ? (row + 1) : (8 - row);
         const sq = String.fromCharCode(97 + f) + r;
@@ -146,8 +159,19 @@ const GhostBoard = {
         if (this._pieceCache[cKey]) return { ...this._pieceCache[cKey], fen, sq };
         if (this._noLegalSqKey === cKey) return null;
 
-        let legals = [];
-        try { legals = new ChessMini(fen).genLegalMoves().filter(m => m.from === sq); } catch (_) {}
+        if (this._legalCacheFen !== fen || !this._legalBySq) {
+            const bySq = Object.create(null);
+            try {
+                const all = new ChessMini(fen).genLegalMoves();
+                for (let i = 0; i < all.length; i++) {
+                    const m = all[i];
+                    (bySq[m.from] || (bySq[m.from] = [])).push(m);
+                }
+            } catch (_) {}
+            this._legalCacheFen = fen;
+            this._legalBySq = bySq;
+        }
+        const legals = this._legalBySq[sq] || [];
         if (!legals.length) { this._noLegalSqKey = cKey; return null; }
 
 
@@ -310,10 +334,11 @@ const GhostBoard = {
         const boardEl = getMainBoardEl();
         if (!boardEl || !arrowObj?.fen) { this.clear(); return; }
         const maxPlies = Math.min(6, Math.max(1, parseInt(settings.ghostBoardPlies, 10) || 4));
-        const curFlip = String(isBoardFlipped(boardEl));
-        const sig = `${arrowObj.fen}|${arrowObj.move}|${maxPlies}|${settings.ghostBoardOpacity}|${curFlip}`;
-        const existing = document.querySelector(".board-ghost-layer");
+        const flipped = Boolean(isBoardFlipped(boardEl));
+        const sig = `${arrowObj.fen}|${arrowObj.move}|${maxPlies}|${settings.ghostBoardOpacity}|${flipped}`;
+        const existing = (this._layerEl && this._layerEl.isConnected) ? this._layerEl : document.querySelector(".board-ghost-layer");
         if (existing && boardEl.contains(existing) && existing.dataset.sig === sig) {
+            this._layerEl = existing;
             this._activeArrow = arrowObj;
             return;
         }
@@ -344,7 +369,6 @@ const GhostBoard = {
         layer.style.cssText = "position:absolute; inset:0; width:100%; height:100%; pointer-events:none !important; z-index:225 !important;";
 
         const sqName = (idx) => String.fromCharCode(97 + (idx % 8)) + (8 - Math.floor(idx / 8));
-        const flipped = isBoardFlipped(boardEl);
 
         for (let idx = 0; idx < 64; idx++) {
             const origCh = origB64[idx];
@@ -383,10 +407,15 @@ const GhostBoard = {
             layer.appendChild(cell);
         }
         boardEl.appendChild(layer);
+        this._layerEl = layer;
     },
 
     clear() {
         this._activeArrow = null;
+        if (this._layerEl) {
+            try { this._layerEl.remove(); } catch (_) {}
+            this._layerEl = null;
+        }
         document.querySelectorAll(".board-ghost-layer").forEach(el => el.remove());
     }
 };

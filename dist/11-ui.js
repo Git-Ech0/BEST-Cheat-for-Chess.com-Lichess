@@ -13500,7 +13500,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
                     if (state.ui.rowHumanTimeScale) setDisp(state.ui.rowHumanTimeScale, showHumanSub ? "flex" : "none");
                     if (state.ui.lblHumanTimeScale && showHumanSub) {
                         const ts = getHumanTimeScale();
-                        const rawClk = readRawClocks(getActiveGame());
+                        const nowUiClk = performance.now();
+                        let rawClk = state._uiRawClkCache?.clk ?? null;
+                        if (!state._uiRawClkCache || (nowUiClk - state._uiRawClkCache.at) >= 250) {
+                            rawClk = readRawClocks(getActiveGame());
+                            state._uiRawClkCache = { at: nowUiClk, clk: rawClk };
+                        }
                         let tsTxt = `${ts.toFixed(2)}x · ${t("htAuto")}`;
                         if (rawClk) {
                             const myMs = state.playingAs === 2 ? rawClk.bMs : rawClk.wMs;

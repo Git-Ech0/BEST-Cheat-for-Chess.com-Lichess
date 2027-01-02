@@ -560,6 +560,7 @@ const EvalBar = {
         EvalBar.barInner = wrapper.querySelector('.sf-eval-bar');
         EvalBar.whiteFill = wrapper.querySelector('.sf-eval-white');
         EvalBar.scoreAbbr = wrapper.querySelector('.sf-eval-score');
+        EvalBar._lastRenderSig = "";
         EvalBar.syncLayout();
     },
 
@@ -623,6 +624,7 @@ const EvalBar = {
         }
         EvalBar.el = null; EvalBar.barInner = null;
         EvalBar.whiteFill = null; EvalBar.scoreAbbr = null;
+        EvalBar._lastRenderSig = "";
         const styleEl = document.getElementById('real-eval-styles');
         if (styleEl) styleEl.remove();
         if (hadCgHost) {
@@ -630,18 +632,14 @@ const EvalBar = {
         }
     },
 
+    _lastRenderSig: "",
     update: (evalScore, mate) => {
         if (!isEvalBarOn() || isSilentOn() || isOverlayHidden("evalBar")) { EvalBar.destroy(); return; }
         if (!EvalBar.el || !EvalBar.whiteFill) EvalBar.create();
-        else EvalBar.syncLayout();
+        else if (!EvalBar._lastSyncAt || (performance.now() - EvalBar._lastSyncAt) >= 1200) EvalBar.syncLayout();
         if (!EvalBar.whiteFill || !EvalBar.scoreAbbr) return;
 
         const playingAsBlack = (state.playingAs === 2) || isBoardFlipped(state.board);
-        if (EvalBar.barInner) {
-            if (playingAsBlack) EvalBar.barInner.classList.add('sf-eval-flipped');
-            else EvalBar.barInner.classList.remove('sf-eval-flipped');
-        }
-
         let percentage = 50, displayScore = '0.0';
         const m = (mate !== null && mate !== undefined && mate !== 0) ? parseInt(mate, 10) : NaN;
         const ev = (evalScore !== null && evalScore !== undefined) ? parseFloat(evalScore) : NaN;
@@ -654,11 +652,18 @@ const EvalBar = {
             percentage = 50 - (Math.atan(ev / 2.5) / (Math.PI / 2) * 50);
             percentage = Math.max(5, Math.min(95, percentage));
         }
+        const pctStr = percentage.toFixed(2);
+        const whiteIsBigger = percentage <= 50;
+        const sig = `${playingAsBlack ? 1 : 0}|${pctStr}|${displayScore}|${whiteIsBigger ? 1 : 0}`;
+        if (EvalBar._lastRenderSig === sig) return;
+        EvalBar._lastRenderSig = sig;
 
-        EvalBar.whiteFill.style.transform = `translate3d(0px,${percentage.toFixed(2)}%,0px)`;
+        if (EvalBar.barInner) {
+            EvalBar.barInner.classList.toggle('sf-eval-flipped', playingAsBlack);
+        }
+        EvalBar.whiteFill.style.transform = `translate3d(0px,${pctStr}%,0px)`;
         EvalBar.scoreAbbr.innerText = displayScore;
 
-        const whiteIsBigger = percentage <= 50;
         if (whiteIsBigger) {
             EvalBar.scoreAbbr.className = 'sf-eval-score sf-eval-dark';
             EvalBar.scoreAbbr.style.bottom = '8px';
@@ -671,6 +676,7 @@ const EvalBar = {
     },
 
     reset: () => {
+        EvalBar._lastRenderSig = "";
         if (!EvalBar.whiteFill) return;
         EvalBar.whiteFill.style.transform = 'translate3d(0px,50%,0px)';
         if (EvalBar.scoreAbbr) {

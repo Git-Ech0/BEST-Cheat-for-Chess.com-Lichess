@@ -7433,11 +7433,15 @@
                     state.graderLiveDepth = Math.max(state.graderLiveDepth || 0, dNum);
 
                     if (pvIdx === 1 && settings.moveGrading && !state.graderActiveIsCand && state.graderActiveFen === state.lastSeenFEN && dNum >= 5) {
-                        const gEv = type === "mate" ? null : (whiteVal / 100);
-                        const gM = type === "mate" ? whiteVal : null;
-                        EvalBar.update(gEv, gM);
-                        state.hudEvalTxt = gM !== null ? `${gM < 0 ? "-" : ""}M${Math.abs(gM)}` : `${whiteVal > 0 ? "+" : ""}${(whiteVal / 100).toFixed(2)}`;
-                        state.hudStatus = getEvalStatusData(gM !== null ? gM : (whiteVal / 100), gM !== null);
+                        const nowGMs = performance.now();
+                        if (!state._lastGraderInfoUiAt || (nowGMs - state._lastGraderInfoUiAt) >= 120) {
+                            state._lastGraderInfoUiAt = nowGMs;
+                            const gEv = type === "mate" ? null : (whiteVal / 100);
+                            const gM = type === "mate" ? whiteVal : null;
+                            EvalBar.update(gEv, gM);
+                            state.hudEvalTxt = gM !== null ? `${gM < 0 ? "-" : ""}M${Math.abs(gM)}` : `${whiteVal > 0 ? "+" : ""}${(whiteVal / 100).toFixed(2)}`;
+                            state.hudStatus = getEvalStatusData(gM !== null ? gM : (whiteVal / 100), gM !== null);
+                        }
                     }
                 }
 

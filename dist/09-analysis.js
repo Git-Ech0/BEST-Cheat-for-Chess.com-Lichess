@@ -7473,7 +7473,10 @@
                         else { state.localMate = null; state.localEval = (whiteVal / 100).toFixed(2); }
                         state.localPV = pv; state.localDepth = depth;
                         if (pv) state.currentPV = pv.split(" ");
-                        if (!isSilentOn()) {
+                        const nowInfoMs = performance.now();
+                        const isFirstOrFinalInfo = Boolean(tr?.stopSent || !state._lastLocalInfoUiAt || (nowInfoMs - state._lastLocalInfoUiAt) >= 120);
+                        if (!isSilentOn() && isFirstOrFinalInfo) {
+                            state._lastLocalInfoUiAt = nowInfoMs;
                             const graderCoveringCur = Boolean(!isPuzzlePage() && !isFairyVariantContext() && settings.moveGrading && state.graderReady && (state.gradeSnapshots?.[state.lastSentFEN] || (state.graderSearching && state.graderActiveFen === state.lastSeenFEN && !state.graderActiveIsCand && (state.graderLiveDepth || 0) >= 5)));
                             if (!graderCoveringCur) {
                                 EvalBar.update(type === "mate" ? null : parseFloat(state.localEval), type === "mate" ? whiteVal : null);
@@ -7483,7 +7486,7 @@
                             else { scoreTxt = (whiteVal > 0 ? "+" : "") + (whiteVal / 100).toFixed(2); }
                             const evalVal = type === "mate" ? whiteVal : parseFloat(state.localEval);
                             const statusData = getEvalStatusData(evalVal, type === "mate");
-                            const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
+                            const duration = ((nowInfoMs - state.analysisStartTime) / 1000).toFixed(2);
                             if (!graderCoveringCur) {
                                 state.hudEvalTxt = scoreTxt;
                                 state.hudStatus = statusData;

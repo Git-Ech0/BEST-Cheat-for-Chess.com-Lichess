@@ -1532,7 +1532,7 @@
         }
 
         function isFairyVariantContext(game = null) {
-            if (isPuzzlePage()) return false;
+            if (isPuzzlePage() || isWcSite()) return false;
             if (isCcVariantsPage()) return true;
             const v = detectActiveVariant(game ?? getActiveGame());
             return Boolean(v.requiresFairy || v.supported === false);
@@ -1540,6 +1540,7 @@
 
         function detectActiveVariant(game = null) {
             try {
+                if (isWcSite()) return { ..._VARIANT_INFO_MAP.chess };
                 const isLichessHost = typeof location !== "undefined" && String(location.hostname || "").includes("lichess.org");
                 if (isCgSite() || isLichessHost) {
                     const init = getCgInitData();

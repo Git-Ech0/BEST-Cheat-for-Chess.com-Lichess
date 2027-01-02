@@ -114,7 +114,9 @@ function readRawClocks(game, fen = state.lastSeenFEN) {
                 state._cachedCcClockEls = null;
             }
         }
-        if (wMs === null || bMs === null) {
+        const curClockPath = typeof location !== "undefined" ? (location.pathname || "") : "";
+        const skipScan = Boolean(state._ccClockScanFailPath === curClockPath && state._ccClockScanFailAt && (nowC - state._ccClockScanFailAt) < 500);
+        if ((wMs === null || bMs === null) && !skipScan) {
             const candidates = clockScope.querySelectorAll('.clock-component .clock-time-monospace, [class*="clock-component"] [role="timer"], #board-layout-player-top [class*="clock"], #board-layout-player-bottom [class*="clock"], .clock-top, .clock-bottom, .clock-component, .cc-clock-component, .clock-time-monospace');
             const clocks = [];
             for (const el of candidates) {
@@ -133,10 +135,16 @@ function readRawClocks(game, fen = state.lastSeenFEN) {
                 const bot = clocks[clocks.length - 1];
                 if (Math.abs(bot.top - top.top) > 30) {
                     state._cachedCcClockEls = { topEl: top.el, botEl: bot.el, at: nowC };
+                    state._ccClockScanFailAt = 0;
+                    state._ccClockScanFailPath = "";
                     const playingBlack = (state.playingAs === 2) || isBoardFlipped(state.board);
                     wMs = playingBlack ? top.ms : bot.ms;
                     bMs = playingBlack ? bot.ms : top.ms;
                 }
+            }
+            if (wMs === null || bMs === null) {
+                state._ccClockScanFailAt = nowC;
+                state._ccClockScanFailPath = curClockPath;
             }
         }
     }

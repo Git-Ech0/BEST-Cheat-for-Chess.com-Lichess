@@ -968,11 +968,17 @@ function stubGoogleAdApis() {
 
 function injectAdBlockStyles() {
     const id = "sf-adblock-styles";
-    if (document.getElementById(id)) return true;
+    if (state._adStylesEl?.isConnected) return true;
+    const existing = document.getElementById(id);
+    if (existing) {
+        state._adStylesEl = existing;
+        return true;
+    }
     const target = document.head || document.documentElement;
     if (!target) return false;
     const el = document.createElement("style");
     el.id = id;
+    state._adStylesEl = el;
     el.textContent = `
         :root, body, .layout-with-ad, .board-layout-main {
             --ad-width: 0px !important;
@@ -1045,33 +1051,48 @@ function removeAdsFromDom() {
     return removed;
 }
 
+const _AD_SWEEP_TAGS = new Set(["DIV", "ASIDE", "SECTION", "IFRAME", "INS", "SCRIPT", "LINK", "A"]);
 let _adObserver = null;
 let _adSweepTimer = 0;
+let _adLastSweepAt = 0;
 function initAdRemover() {
     stubGoogleAdApis();
     injectAdBlockStyles();
+    if (isCgSite() || (typeof location !== "undefined" && /(?:^|\.)worldchess\.com$/i.test(String(location.hostname || "")))) {
+        return;
+    }
     removeAdsFromDom();
+    _adLastSweepAt = performance.now();
     if (_adObserver || typeof MutationObserver !== "function") return;
     const root = document.documentElement || document.body;
     if (!root) return;
     try {
         _adObserver = new MutationObserver((mutations) => {
-            let hasAdded = false;
+            let needSweep = false;
             for (const m of mutations) {
                 if (!m.addedNodes || !m.addedNodes.length) continue;
-                hasAdded = true;
+                if (m.target === state._shadowMount || m.target === state._simCursorMount) continue;
                 for (const n of m.addedNodes) {
+                    if (!n || n.nodeType !== 1 || n === state._shadowMount || n === state._simCursorMount) continue;
                     if (isDirectAdNode(n)) {
                         try { n.remove(); } catch (_) {}
+                        continue;
+                    }
+                    if (!needSweep && _AD_SWEEP_TAGS.has(String(n.tagName || "").toUpperCase())) {
+                        needSweep = true;
                     }
                 }
             }
-            if (!hasAdded || _adSweepTimer) return;
+            if (!needSweep || _adSweepTimer) return;
+            const elapsed = performance.now() - _adLastSweepAt;
+            const delay = Math.max(350, 2000 - elapsed);
             _adSweepTimer = setTimeout(() => {
                 _adSweepTimer = 0;
+                if (typeof document !== "undefined" && document.hidden) return;
+                _adLastSweepAt = performance.now();
                 injectAdBlockStyles();
                 removeAdsFromDom();
-            }, 80);
+            }, delay);
         });
         _adObserver.observe(root, { childList: true, subtree: true });
     } catch (_) {}

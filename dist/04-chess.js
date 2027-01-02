@@ -3158,7 +3158,15 @@
             viewedPly: 0,
             isBrowsing: false,
             gameOver: false,
-            playingAs: 1
+            playingAs: 1,
+            _lastSyncAt: 0,
+            _lastSyncPath: "",
+            _boardEl: null,
+            _dirty: true,
+            _domOver: false,
+            _domOverAt: 0,
+            _mo: null,
+            _moTarget: null
         });
 
         function isWorldChessHost() {
@@ -3167,13 +3175,58 @@
 
         function getWcBoardEl() {
             if (typeof document === "undefined") return null;
+            const curPath = typeof location !== "undefined" ? location.pathname : "";
+            const cached = _wcCache._boardEl;
+            if (cached && cached.isConnected && _wcCache._lastSyncPath === curPath && !cached.closest?.('[data-component="GameLayoutDesktopRightBoard"]')) {
+                return cached;
+            }
+            let found = null;
             const list = document.querySelectorAll?.(_WC_BOARD_SEL) || [];
             for (const el of list) {
-                if (el && !el.closest?.('[data-component="GameLayoutDesktopRightBoard"]')) return el;
+                if (el && !el.closest?.('[data-component="GameLayoutDesktopRightBoard"]')) { found = el; break; }
             }
-            const single = document.querySelector?.(_WC_BOARD_SEL);
-            if (single && !single.closest?.('[data-component="GameLayoutDesktopRightBoard"]')) return single;
-            return null;
+            if (!found) {
+                const single = document.querySelector?.(_WC_BOARD_SEL);
+                if (single && !single.closest?.('[data-component="GameLayoutDesktopRightBoard"]')) found = single;
+            }
+            _wcCache._boardEl = found;
+            _wcCache._lastSyncPath = curPath;
+            _wcCache._dirty = true;
+            return found;
+        }
+
+        const _WC_IGNORE_MUT_SEL = '.cg-highlight--hover, [data-cg-type="hover-square"], .board-highlight, .board-pm-hint, .board-ghost-layer, .board-pv-layer, .board-mb-layer, .board-tactical-layer, .board-grade-badge';
+        function _isWcIgnoredNode(n) {
+            if (!n || n.nodeType !== 1) return false;
+            try { return Boolean(n.matches?.(_WC_IGNORE_MUT_SEL) || n.closest?.(_WC_IGNORE_MUT_SEL)); } catch (_) { return false; }
+        }
+        function _ensureWcObserver(boardEl) {
+            if (!boardEl || _wcCache._moTarget === boardEl || typeof MutationObserver !== "function" || typeof boardEl.nodeType !== "number") return;
+            if (_wcCache._mo) { try { _wcCache._mo.disconnect(); } catch (_) {} _wcCache._mo = null; }
+            _wcCache._moTarget = boardEl;
+            try {
+                const mo = new MutationObserver((mutations) => {
+                    if (!mutations || !mutations.length) return;
+                    for (const m of mutations) {
+                        if (m.type === "attributes") {
+                            if (!_isWcIgnoredNode(m.target)) { _wcCache._dirty = true; return; }
+                            continue;
+                        }
+                        if (_isWcIgnoredNode(m.target)) continue;
+                        const changed = [...(m.addedNodes || []), ...(m.removedNodes || [])];
+                        if (!changed.length || changed.some((n) => !_isWcIgnoredNode(n))) {
+                            _wcCache._dirty = true;
+                            return;
+                        }
+                    }
+                });
+                mo.observe(boardEl, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-square", "class", "style"] });
+                const notationEl = document.querySelector?.('[data-component="GameNotationTable"], [data-component="GameNotationHorizontal"]');
+                if (notationEl && typeof notationEl.nodeType === "number") {
+                    mo.observe(notationEl, { childList: true, subtree: true });
+                }
+                _wcCache._mo = mo;
+            } catch (_) {}
         }
 
         function isWorldChessBoardFlipped(boardEl = null) {
@@ -3376,19 +3429,33 @@
 
         function readWorldChessClocks(game = null) {
             if (typeof document === "undefined") return null;
-            const oppEl = document.querySelector?.('[data-component="GameLayoutOpponent"] [data-component="GamePlayerTimer"]');
-            const myEl = document.querySelector?.('[data-component="GameLayoutPlayer"] [data-component="GamePlayerTimer"]');
+            const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+            const curPath = typeof location !== "undefined" ? String(location.pathname || "") : "";
+            const cc = _wcCache._clockCache;
+            let oppEl = null, myEl = null, metaIncMs = null, hasInc = false;
+            if (cc && cc.path === curPath && cc.oppEl?.isConnected === true && cc.myEl?.isConnected === true && (now - cc.at) < 2000) {
+                oppEl = cc.oppEl;
+                myEl = cc.myEl;
+                metaIncMs = cc.metaIncMs;
+                hasInc = cc.hasInc;
+            } else {
+                oppEl = document.querySelector?.('[data-component="GameLayoutOpponent"] [data-component="GamePlayerTimer"]');
+                myEl = document.querySelector?.('[data-component="GameLayoutPlayer"] [data-component="GamePlayerTimer"]');
+            }
             if (!oppEl || !myEl) return null;
             const { parseClockStrMs } = require("analysis/clocks.js");
             const oppMs = parseClockStrMs(oppEl.textContent);
             const myMs = parseClockStrMs(myEl.textContent);
             if (oppMs === null || myMs === null) return null;
-            let metaIncMs = null;
-            const hdrEl = document.querySelector?.('[class*="GameInfoHeading"], [class*="GameInfoHeaderHeading"], [data-component="GameInfoHeading"], [data-component="GameInfoHeaderHeading"]');
-            const hdrTxt = String(hdrEl?.textContent || "");
-            const incM = hdrTxt.match(/\d+\s*\+\s*(\d+)/);
-            if (incM) metaIncMs = Math.max(0, parseInt(incM[1], 10) * 1000);
-            else if (/\b\d+\s*min\b/i.test(hdrTxt)) metaIncMs = 0;
+            if (!hasInc) {
+                const hdrEl = document.querySelector?.('[class*="GameInfoHeading"], [class*="GameInfoHeaderHeading"], [data-component="GameInfoHeading"], [data-component="GameInfoHeaderHeading"]');
+                const hdrTxt = String(hdrEl?.textContent || "");
+                const incM = hdrTxt.match(/\d+\s*\+\s*(\d+)/);
+                if (incM) metaIncMs = Math.max(0, parseInt(incM[1], 10) * 1000);
+                else if (/\b\d+\s*min\b/i.test(hdrTxt)) metaIncMs = 0;
+                hasInc = true;
+            }
+            _wcCache._clockCache = { path: curPath, oppEl, myEl, metaIncMs, hasInc, at: now };
             const pa = game?.getPlayingAs?.();
             const playingBlack = (pa === 2 || pa === "b" || pa === "black") ? true : (pa === 1 || pa === "w" || pa === "white" ? false : isWorldChessBoardFlipped(getWcBoardEl()));
             return { wMs: playingBlack ? oppMs : myMs, bMs: playingBlack ? myMs : oppMs, metaIncMs };
@@ -3410,21 +3477,43 @@
             setTimeout(poll, 40);
         }
 
-        function syncWcState() {
+        function syncWcState(force = false) {
             const boardEl = getWcBoardEl();
             if (!boardEl) {
                 _wcCache.fen = null;
                 _wcCache.legalMoves = [];
                 _wcCache.gameOver = false;
+                _wcCache._dirty = true;
                 return null;
             }
+            const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+            const curPath = typeof location !== "undefined" ? location.pathname : "";
+            if (
+                !force &&
+                !_wcCache._dirty &&
+                _wcCache._lastSyncAt &&
+                (now - _wcCache._lastSyncAt) < 100 &&
+                _wcCache._lastSyncPath === curPath &&
+                _wcCache.fen
+            ) {
+                return _wcCache;
+            }
+            _ensureWcObserver(boardEl);
             const dom = readWorldChessDomGrid(boardEl);
             if (!dom) return null;
             const flipped = isWorldChessBoardFlipped(boardEl);
             const { moves, isBrowsing } = readWorldChessMoves();
             const mvSig = moves.map((m) => `${m.ply}:${m.san}:${m.isPawnIcon === true ? "p" : (m.isPawnIcon === false ? "x" : "?")}`).join(",");
-            const domOver = isWorldChessGameOver();
-            const sig = `${location.pathname}|${dom.rowsFen}|${flipped ? 1 : 0}|${isBrowsing ? 1 : 0}|${domOver ? 1 : 0}|${mvSig}`;
+            let domOver = Boolean(_wcCache._domOver);
+            if (force || !_wcCache._domOverAt || (now - _wcCache._domOverAt) >= 300 || _wcCache._lastSyncPath !== curPath) {
+                domOver = isWorldChessGameOver();
+                _wcCache._domOver = domOver;
+                _wcCache._domOverAt = now;
+            }
+            _wcCache._lastSyncAt = now;
+            _wcCache._lastSyncPath = curPath;
+            _wcCache._dirty = false;
+            const sig = `${curPath}|${dom.rowsFen}|${flipped ? 1 : 0}|${isBrowsing ? 1 : 0}|${domOver ? 1 : 0}|${mvSig}`;
 
             if (sig !== _wcCache.lastSig) {
                 _wcCache.lastSig = sig;
@@ -3629,7 +3718,9 @@
                         state._cachedCcClockEls = null;
                     }
                 }
-                if (wMs === null || bMs === null) {
+                const curClockPath = typeof location !== "undefined" ? (location.pathname || "") : "";
+                const skipScan = Boolean(state._ccClockScanFailPath === curClockPath && state._ccClockScanFailAt && (nowC - state._ccClockScanFailAt) < 500);
+                if ((wMs === null || bMs === null) && !skipScan) {
                     const candidates = clockScope.querySelectorAll('.clock-component .clock-time-monospace, [class*="clock-component"] [role="timer"], #board-layout-player-top [class*="clock"], #board-layout-player-bottom [class*="clock"], .clock-top, .clock-bottom, .clock-component, .cc-clock-component, .clock-time-monospace');
                     const clocks = [];
                     for (const el of candidates) {
@@ -3648,10 +3739,16 @@
                         const bot = clocks[clocks.length - 1];
                         if (Math.abs(bot.top - top.top) > 30) {
                             state._cachedCcClockEls = { topEl: top.el, botEl: bot.el, at: nowC };
+                            state._ccClockScanFailAt = 0;
+                            state._ccClockScanFailPath = "";
                             const playingBlack = (state.playingAs === 2) || isBoardFlipped(state.board);
                             wMs = playingBlack ? top.ms : bot.ms;
                             bMs = playingBlack ? bot.ms : top.ms;
                         }
+                    }
+                    if (wMs === null || bMs === null) {
+                        state._ccClockScanFailAt = nowC;
+                        state._ccClockScanFailPath = curClockPath;
                     }
                 }
             }

@@ -1,5 +1,5 @@
 const { state, settings } = require("../core/state.js");
-const { isCgSite, isPuzzlePage, isSupportedScriptPage, isSilentOn, unwrapBoardEl, isVisibleDomEl, getCcPrimaryBoardEl, getMainBoardEl, isCcPartnerBoardEl, getActiveGame, isBoardFlipped } = require("../core/config.js");
+const { isWcSite, isCgSite, isPuzzlePage, isSupportedScriptPage, isSilentOn, unwrapBoardEl, isVisibleDomEl, getCcPrimaryBoardEl, getMainBoardEl, isCcPartnerBoardEl, getActiveGame, isBoardFlipped } = require("../core/config.js");
 const { drawCgNativeArrow } = require("../chess/chessground-adapter.js");
 const { isStreamerHideOverlays } = require("../features/cosmetics-streamer.js");
 const isBlunderGuardActive = (...args) => require("./grade-promo-visuals.js").isBlunderGuardActive(...args);
@@ -86,7 +86,7 @@ const Visuals = {
             const vis = state.visuals.find(v => v.id === id);
             if (!vis || vis.isFading) { clearInterval(interval); return; }
             Visuals.draw(id, move);
-        }, 220);
+        }, 750);
 
         const vis = { id, move, type, interval, timeoutId: null, isFading: false, timerStarted: false, isNative: false };
         state.visuals.push(vis);
@@ -271,7 +271,7 @@ function isActiveGameInProgress() {
 
 function isLiveGameActive() {
     const now = performance.now();
-    if (state._liveGameActiveCache && (now - state._liveGameActiveCache.at) < 120) {
+    if (state._liveGameActiveCache && (now - state._liveGameActiveCache.at) < 200) {
         return state._liveGameActiveCache.val;
     }
     const compute = () => {
@@ -279,8 +279,10 @@ function isLiveGameActive() {
         const g = getActiveGame();
         if (!g) return false;
         if (typeof g.isGameOver === "function" && g.isGameOver()) return false;
-        const overEls = document.querySelectorAll('.game-result-component, .game-over-modal-content, .game-over-modal-shell-content, .game-over-modal-shell-container, [class*="game-over-modal"], .daily-game-footer-game-over, .result-wrap');
-        for (const oe of overEls) { if (isVisibleDomEl(oe)) return false; }
+        if (!isWcSite()) {
+            const overEls = document.querySelectorAll('.game-result-component, .game-over-modal-content, .game-over-modal-shell-content, .game-over-modal-shell-container, [class*="game-over-modal"], .daily-game-footer-game-over, .result-wrap');
+            for (const oe of overEls) { if (isVisibleDomEl(oe)) return false; }
+        }
         if (isCgSite()) return document.body.classList.contains("playing") && Boolean(state.lastSeenFEN);
         let pa = null;
         try { pa = typeof g.getPlayingAs === "function" ? g.getPlayingAs() : null; } catch (_) {}

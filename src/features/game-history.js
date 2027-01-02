@@ -719,6 +719,9 @@ const GameHistory = {
             rec.startedAt = Date.now();
             state.turnStartedAt = performance.now();
         }
+        const nowMetaMs = performance.now();
+        if (rec._metaReady && rec._lastMetaScrapeAt && (nowMetaMs - rec._lastMetaScrapeAt) < 4000) return;
+        rec._lastMetaScrapeAt = nowMetaMs;
         const m = this.extractGameMeta(game);
         if (liveNow || rec.moves.length > 0) {
             rec.playingAs = m.playingAs;
@@ -734,6 +737,7 @@ const GameHistory = {
         if (m.gameId) rec.gameId = m.gameId;
         if (m.url) rec.url = m.url;
         rec.engineSummary = m.engineSummary;
+        rec._metaReady = Boolean(rec.whiteName && rec.whiteName !== "White" && rec.blackName && rec.blackName !== "Black" && rec.timeControl);
     },
 
     recordMove(prevFen, currFen, mvInfo, clocks, thinkMs, telemetryTag = "") {
