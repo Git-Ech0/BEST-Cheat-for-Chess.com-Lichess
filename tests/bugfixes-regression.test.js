@@ -5764,3 +5764,110 @@ test("Stockfish 20 Dev ST (sf20_dev_single) shows on non-isolated Chess.com and 
     sb.ctx.Worker = origWorker;
   }
 });
+
+test("WorldChess positions move-grade overlays and handles GameControlActions rematch/newGame auto-queue", () => {
+  const sb = createTestSandbox({ hostname: "worldchess.com", pathname: "/game/123456" });
+  const { state, settings } = sb.reg.require("core/state.js");
+  const { positionSquareEl } = sb.reg.require("core/config.js");
+  const wc = sb.reg.require("chess/worldchess-adapter.js");
+  const { checkAutoQueue } = sb.reg.require("automation/auto-queue.js");
+
+  // 1) positionSquareEl must apply left/top percentages on WorldChess (normal & flipped)
+  const sqEl = sb.makeEl("DIV");
+  const fakeBoard = sb.makeEl("DIV");
+  let flipped = false;
+  Object.defineProperty(fakeBoard, "children", { get: () => (flipped ? [{ style: { transform: "rotate(180deg)" }, getAttribute: () => "transform: rotate(180deg)" }] : []) });
+  positionSquareEl(sqEl, "e4", fakeBoard);
+  assert.equal(sqEl.style.left, "50%");
+  assert.equal(sqEl.style.top, "50%");
+  positionSquareEl(sqEl, "a8", fakeBoard);
+  assert.equal(sqEl.style.left, "0%");
+  assert.equal(sqEl.style.top, "0%");
+  flipped = true;
+  positionSquareEl(sqEl, "a8", fakeBoard);
+  assert.equal(sqEl.style.left, "87.5%");
+  assert.equal(sqEl.style.top, "87.5%");
+
+  // 2) Post-game #rematch and #newGame inside GameControlActions must NOT look like live controls
+  let rematchClicks = 0;
+  let newGameClicks = 0;
+  const rematchBtn = sb.makeEl("BUTTON");
+  rematchBtn.id = "rematch";
+  rematchBtn.textContent = "Rematch";
+  rematchBtn.innerText = "Rematch";
+  rematchBtn.click = () => { rematchClicks++; };
+
+  const newGameBtn = sb.makeEl("BUTTON");
+  newGameBtn.id = "newGame";
+  newGameBtn.textContent = "New Opponent";
+  newGameBtn.innerText = "New Opponent";
+  newGameBtn.click = () => { newGameClicks++; };
+
+  const offerDrawBtn = sb.makeEl("BUTTON");
+  offerDrawBtn.id = "offerDraw";
+  offerDrawBtn.textContent = "Draw";
+
+  const summaryEl = sb.makeEl("DIV");
+  summaryEl.textContent = "Result: 1—0";
+  let showSummary = false;
+  let liveGame = false;
+  const origQSA = sb.document.querySelectorAll;
+  sb.document.querySelectorAll = (sel) => {
+    const s = String(sel);
+    if (showSummary && s.includes("GameResultSummary")) return [summaryEl];
+    if (liveGame && s.includes("#offerDraw")) return [offerDrawBtn];
+    if (s.includes("GameControlActions")) return [rematchBtn, newGameBtn];
+    return origQSA(sel);
+  };
+
+  try {
+    liveGame = true;
+    assert.equal(wc.hasLiveWorldChessControls(), true);
+    assert.equal(wc.isWorldChessGameOver(), false);
+
+    // Em-dash result summary marks game over even if end banner is closed or live controls exist
+    showSummary = true;
+    assert.equal(wc.isWorldChessGameOver(), true);
+    showSummary = false;
+
+    liveGame = false;
+    assert.equal(wc.hasLiveWorldChessControls(), false);
+    assert.equal(wc.hasWorldChessPostGameControls(), true);
+    assert.equal(wc.isWorldChessGameOver(), true);
+
+    // 3) Auto-Queue clicks New Opponent (#newGame) and Auto-Rematch clicks Rematch (#rematch)
+    settings.autoQueue = true;
+    settings.autoRematch = true;
+    settings.autoRematchMode = "request";
+    settings.autoRematchDelay = 0.5;
+    settings.autoQueueMinDelay = 0.5;
+    settings.autoQueueMaxDelay = 0.5;
+    settings.autoQueueMaxGames = 0;
+    settings.autoMove = false;
+    settings.simulateMouse = false;
+    state.autoQueuePlayedCount = 0;
+    state.queueTimeout = null;
+    state._rematchReqTimeout = null;
+    state._rematchAccTimeout = null;
+    state._rematchRequestedKey = null;
+    state._rematchAcceptedKey = null;
+    state._autoQueuedGameKey = null;
+
+    checkAutoQueue();
+    assert.ok(state._rematchReqTimeout, "Auto-Rematch request timer should be scheduled");
+    assert.ok(state.queueTimeout, "Auto-Queue timer should be scheduled");
+
+    const rmTimer = sb.activeTimers.get(state._rematchReqTimeout);
+    sb.activeTimers.delete(state._rematchReqTimeout);
+    rmTimer.fn();
+    assert.equal(rematchClicks, 1);
+
+    const qTimer = sb.activeTimers.get(state.queueTimeout);
+    sb.activeTimers.delete(state.queueTimeout);
+    qTimer.fn();
+    assert.equal(newGameClicks, 1);
+    assert.equal(state.autoQueuePlayedCount, 1);
+  } finally {
+    sb.document.querySelectorAll = origQSA;
+  }
+});

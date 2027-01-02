@@ -2503,6 +2503,9 @@
                 if (!GradeVisual.items.length || !settings.moveGrading || isSilentOn() || isOverlayHidden("grades")) { GradeVisual.clear(); return; }
                 if (!state.board || !state.board.isConnected || isCcPartnerBoardEl(state.board)) state.board = getMainBoardEl();
                 if (!state.board) return;
+                if (isWcSite() && typeof getComputedStyle === "function" && getComputedStyle(state.board)?.position === "static") {
+                    state.board.style.position = "relative";
+                }
                 const curFlip = String(isBoardFlipped(state.board));
                 const sig = GradeVisual.items.map(it => `${it.who}:${it.sq}:${it.meta.code}`).join("|") + "|" + curFlip;
                 const cached = GradeVisual._els;

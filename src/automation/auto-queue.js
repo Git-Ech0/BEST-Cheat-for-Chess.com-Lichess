@@ -2,7 +2,7 @@ const { RT } = require("../core/runtime.js");
 const { getEngineById } = require("../engines/registry.js");
 const { state, DEFAULT_SETTINGS, settings } = require("../core/state.js");
 const { hexToRgb, rgbToHsl } = require("../core/colors.js");
-const { CONFIG, isPuzzlePage, isMultiplayerMode, isSupportedScriptPage, unwrapBoardEl, getActiveGame } = require("../core/config.js");
+const { CONFIG, isWcSite, isPuzzlePage, isMultiplayerMode, isSupportedScriptPage, unwrapBoardEl, getActiveGame } = require("../core/config.js");
 const { readGmOrLs, getSiteKey, SITE_ONLY_KEYS, gmSave, saveSetting, saveModelSetting, MODEL_ONLY_KEYS } = require("../core/storage.js");
 const { getCgDomMoves, isCgGameOver } = require("../chess/chessground-adapter.js");
 const { applyStreamerMode, applyCosmetics } = require("../features/cosmetics-streamer.js");
@@ -369,6 +369,7 @@ function checkAutoQueue() {
     const maxGames = Math.max(0, parseInt(settings.autoQueueMaxGames, 10) || 0);
     const isPz = isPuzzlePage();
     const isLiveHost = location.hostname.includes("lichess.org");
+    const isWcHost = !isLiveHost && isWcSite();
 
     if (isLiveHost && !isPz) {
         const pendingRmPath = String(readGmOrLs("bot_pendingRematchPath", "") || "");
@@ -392,7 +393,9 @@ function checkAutoQueue() {
             : `${location.pathname}|${state._gameSessionSeq || 0}`;
         const curEnded = isLiveHost
             ? (isPz ? Boolean(document.querySelector(".puzzle__feedback.win, .puzzle__feedback.loss, .puzzle__feedback.after, .storm--end, .storm--post, .racer--post, .racer__post, .racer__results")) : isCgGameOver(getCgDomMoves().hasResult))
-            : Boolean(document.querySelector('.game-result-component, .game-over-modal-content, .daily-game-footer-game-over, [class*="game-over-modal"], [class*="game-over-dialog"], [class*="game-result-"]') || getActiveGame()?.isGameOver?.());
+            : (isWcHost
+                ? Boolean(require("../chess/worldchess-adapter.js").isWorldChessGameOver())
+                : Boolean(document.querySelector('.game-result-component, .game-over-modal-content, .daily-game-footer-game-over, [class*="game-over-modal"], [class*="game-over-dialog"], [class*="game-result-"]') || getActiveGame()?.isGameOver?.()));
         if (!curEnded && curGameKeyNow !== state._pendingRematchGameKey && isLiveGameActive()) {
             state._pendingRematchGameKey = null;
             gmSave("bot_pendingRematchPath", "");
@@ -593,6 +596,186 @@ function checkAutoQueue() {
                 });
             }
         }, waitCgQMs);
+        return;
+    }
+
+    if (isWcHost) {
+        const wcAdapter = require("../chess/worldchess-adapter.js");
+        const isWcGameEnded = () => Boolean(wcAdapter.isWorldChessGameOver() || (!wcAdapter.hasLiveWorldChessControls() && wcAdapter.hasWorldChessPostGameControls()));
+        if (!isWcGameEnded()) return;
+
+        const gameKey = `${location.pathname}|${state._gameSessionSeq || 0}|${state.lastSeenFEN || ""}`;
+        const wcScopeKey = `${location.pathname}|${state._gameSessionSeq || 0}`;
+        const rmDelayMsWc = Math.min(60, Math.max(0.3, parseFloat(settings.autoRematchDelay) || 1.5)) * 1000;
+        const effWcQDelayMs = (() => {
+            const d = getAutoQueueDelayMs(gameKey);
+            return settings.autoRematch ? Math.max(d, rmDelayMsWc + 800) : d;
+        })();
+
+        const getWcControlBtns = () => {
+            const nodes = Array.from(document.querySelectorAll('[data-component="GameControlActions"] button, [data-component="GameControl"] button, [data-component="GameLayoutMobileControlButtons"] button, button#rematch, button#newGame'));
+            const seen = new Set();
+            const out = [];
+            for (const b of nodes) {
+                if (b && !seen.has(b) && isAutoQueueBtnReady(b)) {
+                    seen.add(b);
+                    out.push(b);
+                }
+            }
+            return out;
+        };
+        const btnMeta = (b) => `${b.innerText || b.textContent || ""} ${b.getAttribute?.("aria-label") || ""} ${b.id || ""}`;
+        const findWcDeclineFrom = (list) => list.find(b => AQ_RM_DECLINE_RE.test(btnMeta(b))) || null;
+        const findWcAcceptFrom = (list) => {
+            const hasDec = list.some(b => AQ_RM_DECLINE_RE.test(btnMeta(b)));
+            return list.find(b => {
+                const m = btnMeta(b);
+                if (AQ_RM_EXCL_RE.test(m)) return false;
+                return AQ_RM_ACCEPT_RE.test(m) || (hasDec && (String(b.id || "").toLowerCase() === "rematch" || AQ_RM_WORD_RE.test(m)));
+            }) || null;
+        };
+        const findWcRequestFrom = (list) => list.find(b => {
+            const m = btnMeta(b);
+            if (AQ_RM_EXCL_RE.test(m)) return false;
+            return String(b.id || "").toLowerCase() === "rematch" || AQ_RM_WORD_RE.test(m);
+        }) || null;
+        const findWcNewGameBtn = () => {
+            const list = getWcControlBtns();
+            const byId = list.find(b => {
+                const id = String(b.id || "").toLowerCase();
+                return (id === "newgame" || id === "newopponent") && !AQ_EXCL_BTN_RE.test(btnMeta(b));
+            });
+            if (byId) return byId;
+            return list.find(b => {
+                const m = btnMeta(b);
+                return !AQ_EXCL_BTN_RE.test(m) && AQ_NEW_GAME_RE.test(m);
+            }) || null;
+        };
+
+        if (settings.autoRematch && state._autoQueuedGameKey !== gameKey) {
+            const rmMode = settings.autoRematchMode || "accept";
+            const btns = getWcControlBtns();
+            const accNow = findWcAcceptFrom(btns);
+            const reqNow = findWcRequestFrom(btns);
+
+            if ((rmMode === "accept" || rmMode === "both") && accNow && !state._rematchAccTimeout && state._rematchAcceptedKey !== gameKey) {
+                const declineNow = decideRematchDecline(gameKey);
+                state._rematchAccTimeout = setTimeout(() => {
+                    state._rematchAccTimeout = null;
+                    if (!settings.autoQueue || !settings.autoRematch || !isMultiplayerMode()) return;
+                    if (maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames) { stopAutoQueueLimitReached(); return; }
+                    if (state._rematchAcceptedKey === gameKey) return;
+                    const listNow = getWcControlBtns();
+                    if (declineNow) {
+                        const decBtn = findWcDeclineFrom(listNow);
+                        if (decBtn) {
+                            state._rematchAcceptedKey = gameKey;
+                            SimCursor.clickElement(decBtn, {
+                                tag: "rematch_decline",
+                                canClick: () => settings.autoQueue && settings.autoRematch && isMultiplayerMode(),
+                                onDone: () => { state._pendingRematchGameKey = null; },
+                                onCancel: () => {
+                                    if (state._rematchAcceptedKey === gameKey) state._rematchAcceptedKey = null;
+                                }
+                            });
+                        }
+                        return;
+                    }
+                    const b2 = findWcAcceptFrom(listNow);
+                    if (b2) {
+                        state._rematchAcceptedKey = gameKey;
+                        if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
+                        SimCursor.clickElement(b2, {
+                            tag: "rematch_accept",
+                            canClick: () => settings.autoQueue && settings.autoRematch && isMultiplayerMode() && !(maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames),
+                            onDone: () => {
+                                state._pendingRematchGameKey = null;
+                                recordQueuedMatch();
+                            },
+                            onCancel: () => {
+                                if (state._rematchAcceptedKey === gameKey) state._rematchAcceptedKey = null;
+                            }
+                        });
+                    }
+                }, rmDelayMsWc);
+            }
+            if ((rmMode === "request" || rmMode === "both") && !accNow && reqNow && !state._rematchReqTimeout && state._rematchRequestedKey !== gameKey) {
+                state._rematchReqTimeout = setTimeout(() => {
+                    state._rematchReqTimeout = null;
+                    if (!settings.autoQueue || !settings.autoRematch || !isMultiplayerMode() || state._rematchAcceptedKey === gameKey) return;
+                    if (maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames) { stopAutoQueueLimitReached(); return; }
+                    const listNow = getWcControlBtns();
+                    const offerNow = findWcAcceptFrom(listNow);
+                    if (offerNow) {
+                        if (rmMode === "both") {
+                            state._rematchAcceptedKey = gameKey;
+                            if (state._rematchAccTimeout) { clearTimeout(state._rematchAccTimeout); state._rematchAccTimeout = null; }
+                            state._pendingRematchGameKey = null;
+                            if (decideRematchDecline(gameKey)) {
+                                const decBtn = findWcDeclineFrom(listNow);
+                                if (decBtn) {
+                                    SimCursor.clickElement(decBtn, {
+                                        tag: "rematch_decline",
+                                        canClick: () => settings.autoQueue && settings.autoRematch && isMultiplayerMode(),
+                                        onCancel: () => {
+                                            if (state._rematchAcceptedKey === gameKey) state._rematchAcceptedKey = null;
+                                        }
+                                    });
+                                }
+                            } else {
+                                if (state.queueTimeout) { clearTimeout(state.queueTimeout); state.queueTimeout = null; }
+                                SimCursor.clickElement(offerNow, {
+                                    tag: "rematch_accept",
+                                    canClick: () => settings.autoQueue && settings.autoRematch && isMultiplayerMode() && !(maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames),
+                                    onDone: () => recordQueuedMatch(),
+                                    onCancel: () => {
+                                        if (state._rematchAcceptedKey === gameKey) state._rematchAcceptedKey = null;
+                                    }
+                                });
+                            }
+                        }
+                        return;
+                    }
+                    const b2 = findWcRequestFrom(listNow);
+                    if (b2 && state._rematchRequestedKey !== gameKey) {
+                        state._rematchRequestedKey = gameKey;
+                        SimCursor.clickElement(b2, {
+                            tag: "rematch_request",
+                            canClick: () => settings.autoQueue && settings.autoRematch && isMultiplayerMode() && state._rematchAcceptedKey !== gameKey,
+                            onDone: () => { state._pendingRematchGameKey = wcScopeKey; },
+                            onCancel: () => {
+                                if (state._rematchRequestedKey === gameKey) state._rematchRequestedKey = null;
+                            }
+                        });
+                    }
+                }, rmDelayMsWc);
+            }
+        }
+
+        if (state.queueTimeout) return;
+        const waitWcQMs = (settings.autoRematch && state._rematchRequestedKey === gameKey) ? Math.max(effWcQDelayMs, rmDelayMsWc + 5000) : effWcQDelayMs;
+        if (state._autoQueuedGameKey === gameKey || !findWcNewGameBtn()) return;
+        state.queueTimeout = setTimeout(() => {
+            state.queueTimeout = null;
+            if (!settings.autoQueue || !isMultiplayerMode() || state._rematchAccTimeout) return;
+            if (!isWcGameEnded()) return;
+            if (maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames) { stopAutoQueueLimitReached(); return; }
+            const liveBtn = findWcNewGameBtn();
+            if (liveBtn) {
+                state._autoQueuedGameKey = gameKey;
+                SimCursor.clickElement(liveBtn, {
+                    tag: "auto_queue",
+                    canClick: () => settings.autoQueue && isMultiplayerMode() && !state._rematchAccTimeout && isWcGameEnded() && !(maxGames > 0 && (state.autoQueuePlayedCount || 0) >= maxGames),
+                    onDone: () => {
+                        state._pendingRematchGameKey = null;
+                        recordQueuedMatch();
+                    },
+                    onCancel: () => {
+                        if (state._autoQueuedGameKey === gameKey) state._autoQueuedGameKey = null;
+                    }
+                });
+            }
+        }, waitWcQMs);
         return;
     }
 

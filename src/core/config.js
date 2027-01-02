@@ -362,7 +362,7 @@ function isBoardFlipped(boardEl) {
 }
 
 function positionSquareEl(el, alg, boardEl) {
-    if (!isCgSite() || !el || !alg || alg.length < 2) return;
+    if ((!isCgSite() && !isWcSite()) || !el || !alg || alg.length < 2) return;
     const flipped = isBoardFlipped(boardEl);
     const file = alg.charCodeAt(0) - 97;
     const rank = parseInt(alg[1], 10) - 1;

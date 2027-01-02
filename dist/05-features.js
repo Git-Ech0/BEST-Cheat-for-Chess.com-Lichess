@@ -4720,13 +4720,13 @@
                             else if (s.includes("1/2") || s.includes("draw")) result = "1/2-1/2";
                         }
                     } catch (_) {}
-                    const titleEl = document.querySelector('.game-over-modal-title-component, .game-over-header-component, .game-result-component, .daily-game-footer-game-over, [data-component="GameResultHeader"]');
+                    const titleEl = document.querySelector('.game-over-modal-title-component, .game-over-header-component, .game-result-component, .daily-game-footer-game-over, [data-component="GameResultHeader"], [data-component="GameResultSummary"], [data-component="GameNotationTableResult"]');
                     const subEl = document.querySelector(".game-over-modal-subtitle-text, .game-over-modal-subtitle-component");
                     if (titleEl) {
                         const txt = titleEl.textContent.replace(/\s+/g, " ").trim();
                         const subTxt = subEl ? subEl.textContent.replace(/\s+/g, " ").trim() : "";
                         termination = subTxt ? `${txt} ${subTxt}` : txt;
-                        const low = txt.toLowerCase();
+                        const low = txt.toLowerCase().replace(/[—–]/g, "-");
                         if (low.includes("1-0") || low.includes("white won")) result = "1-0";
                         else if (low.includes("0-1") || low.includes("black won")) result = "0-1";
                         else if (low.includes("1/2") || low.includes("½") || low.includes("draw") || low.includes("stalemate") || low.includes("repetition") || low.includes("insufficient") || /tablas|nulle|remis|empate|ничья|berabere|和棋|引き分け|무승부|تعادل/i.test(low)) result = "1/2-1/2";

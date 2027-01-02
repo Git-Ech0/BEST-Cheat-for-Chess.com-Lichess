@@ -116,6 +116,7 @@ function mainLoop() {
         if (!state.board || !state.board.isConnected || state.board.closest?.('[data-component="GameLayoutDesktopRightBoard"]')) {
             state.board = require("../chess/worldchess-adapter.js").getWcBoardEl() || null;
         }
+        if (state.board && getComputedStyle(state.board).position === "static") state.board.style.position = "relative";
     } else if (isCgSite()) {
         if (!state.board || !state.board.isConnected) {
             state.board = document.querySelector(".round__app__board cg-container, .puzzle__board cg-container, .puz-board cg-container, .storm__board cg-container, .racer__board cg-container") ||

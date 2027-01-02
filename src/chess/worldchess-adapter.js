@@ -53,7 +53,7 @@ function getWcBoardEl() {
     return found;
 }
 
-const _WC_IGNORE_MUT_SEL = '.cg-highlight--hover, [data-cg-type="hover-square"], .board-highlight, .board-pm-hint, .board-ghost-layer, .board-pv-layer, .board-mb-layer, .board-tactical-layer, .board-grade-badge';
+const _WC_IGNORE_MUT_SEL = '.cg-highlight--hover, [data-cg-type="hover-square"], .board-highlight, .board-pm-hint, .board-ghost-layer, .board-pv-layer, .board-mb-layer, .board-tactical-layer, .board-grade-badge, .board-grade-tint, .board-defense-el, .board-pv-arrow, .board-multibest-el';
 function _isWcIgnoredNode(n) {
     if (!n || n.nodeType !== 1) return false;
     try { return Boolean(n.matches?.(_WC_IGNORE_MUT_SEL) || n.closest?.(_WC_IGNORE_MUT_SEL)); } catch (_) { return false; }
@@ -244,12 +244,30 @@ function tryPlayWorldChessMove(cm, entry) {
     return true;
 }
 
+function isWorldChessPostGameBtn(el) {
+    if (!el) return false;
+    const id = String(el.id || "").toLowerCase();
+    if (id === "rematch" || id === "newgame" || id === "newopponent") return true;
+    const txt = String(el.textContent || "").trim();
+    return /\b(rematch|new\s+(?:opponent|game)|play\s+again)\b/i.test(txt);
+}
+
+function hasWorldChessPostGameControls() {
+    if (typeof document === "undefined") return false;
+    const btns = document.querySelectorAll?.('[data-component="GameControlActions"] button, [data-component="GameControl"] button, [data-component="GameLayoutMobileControlButtons"] button, button#rematch, button#newGame') || [];
+    for (const b of btns) {
+        if (b && isVisibleDomEl(b) && isWorldChessPostGameBtn(b)) return true;
+    }
+    return false;
+}
+
 function hasLiveWorldChessControls() {
     if (typeof document === "undefined") return false;
     // Before move 1, World Chess often renders #offerDraw / #resign disabled (or Abort inside GameControlActions).
+    // Post-game Rematch (#rematch) and New Opponent (#newGame) also mount inside GameControlActions, so exclude them.
     const btns = document.querySelectorAll?.('#offerDraw, #resign, [id*="abort" i], [data-component="GameControlActions"] button') || [];
     for (const b of btns) {
-        if (b && isVisibleDomEl(b)) return true;
+        if (b && isVisibleDomEl(b) && !isWorldChessPostGameBtn(b)) return true;
     }
     return false;
 }
@@ -275,8 +293,17 @@ function isWorldChessGameOver() {
         }
     }
 
+    const scoreRe = /(?:^|[^\d])(?:1\s*[—–-]\s*0|0\s*[—–-]\s*1|1\/2\s*[—–-]\s*1\/2|½\s*[—–-]\s*½)(?:$|[^\d])/;
+    const summaries = document.querySelectorAll?.('[data-component="GameResultSummary"], [data-component="GameNotationTableResult"]') || [];
+    for (const s of summaries) {
+        if (!isVisibleDomEl(s)) continue;
+        const sTxt = String(s.textContent || "").trim();
+        if (sTxt && scoreRe.test(sTxt)) return true;
+    }
+
     // World Chess mounts GameAnalysisPaywall with an empty GameResultHeader even during live anonymous games.
     if (hasLiveWorldChessControls()) return false;
+    if (hasWorldChessPostGameControls()) return true;
 
     const paywalls = document.querySelectorAll?.('[data-component="GameAnalysisPaywall"], #createAccount') || [];
     for (const el of paywalls) {
@@ -536,6 +563,8 @@ Object.assign(exports, {
     readWorldChessDomGrid,
     readWorldChessMoves,
     tryPlayWorldChessMove,
+    isWorldChessPostGameBtn,
+    hasWorldChessPostGameControls,
     hasLiveWorldChessControls,
     isWorldChessGameOver,
     readWorldChessClocks,
