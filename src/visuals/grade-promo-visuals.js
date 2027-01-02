@@ -1,7 +1,7 @@
 const { getEngineById } = require("../engines/registry.js");
 const { state, settings } = require("../core/state.js");
 const { hexToRgb } = require("../core/colors.js");
-const { isCgSite, isPuzzlePage, isSilentOn, getMainBoardEl, isCcPartnerBoardEl, getActiveGame, isBoardFlipped, positionSquareEl, isFairyVariantContext } = require("../core/config.js");
+const { isWcSite, isCgSite, isPuzzlePage, isSilentOn, getMainBoardEl, isCcPartnerBoardEl, getActiveGame, isBoardFlipped, positionSquareEl, isFairyVariantContext } = require("../core/config.js");
 const { isOverlayHidden } = require("../features/cosmetics-streamer.js");
 const getActiveBoardEl = (...args) => require("../automation/hover-premove.js").getActiveBoardEl(...args);
 
@@ -297,6 +297,10 @@ const PromoVisual = {
         };
         if (isCgSite()) {
             document.querySelectorAll("#promotion-choice, .promotion-choice").forEach(add);
+        } else if (isWcSite()) {
+            document.querySelectorAll('[data-component="GameLayoutCenter"] [data-cg-type="promotion"], [data-component="GameLayoutCenter"] .cg-promotion, [data-cg-type="promotion"], .cg-promotion').forEach(el => {
+                if (!el?.closest?.('[data-component="GameLayoutDesktopRightBoard"]')) add(el);
+            });
         } else {
             const boardEl = getActiveBoardEl();
             const roots = [document, boardEl, boardEl?.shadowRoot].filter(Boolean);
@@ -316,6 +320,9 @@ const PromoVisual = {
             const pEl = container.querySelector(`piece.${role}`);
             if (pEl) return pEl.closest("square") || pEl;
             return null;
+        }
+        if (isWcSite()) {
+            return container.querySelector(`.w${promoChar}, .b${promoChar}, [data-piece="${promoChar}"], [data-piece="w${promoChar}"], [data-piece="b${promoChar}"]`);
         }
         const items = Array.from(container.querySelectorAll(".promotion-piece, [data-piece], [data-type], button"));
         for (const el of items) {
@@ -356,6 +363,8 @@ const PromoVisual = {
         if (!PromoVisual._lastSig && !state.lastRecommendedPromo) {
             if (isCgSite()) {
                 if (!document.getElementById("promotion-choice")) return;
+            } else if (isWcSite()) {
+                if (!document.querySelector('[data-cg-type="promotion"], .cg-promotion')) return;
             } else if (!document.querySelector(".promotion-window, .promotion-menu") && !state.board?.shadowRoot?.querySelector(".promotion-window, .promotion-menu")) {
                 return;
             }

@@ -1,6 +1,7 @@
 const { state } = require("../core/state.js");
 const { isWcSite, isCgSite, isSilentOn, isEvalBarOn, isBoardFlipped, getActiveGame } = require("../core/config.js");
 const getCcVarBoardEl = (...args) => require("../chess/cc-variants-adapter.js").getCcVarBoardEl(...args);
+const getWcBoardEl = (...args) => require("../chess/worldchess-adapter.js").getWcBoardEl(...args);
 const { isOverlayHidden } = require("../features/cosmetics-streamer.js");
 const { t } = require("../i18n/index.js");
 
@@ -144,11 +145,11 @@ const injectEvalStyles = () => {
             z-index: 50 !important;
             position: relative !important;
         }
-        /* Chess.com Variants (.TheBoard-layers): overlay left rail so board rect & piece transforms remain untouched */
-        .TheBoard-layers.sf-ccvar-eval-host {
+        /* Chess.com Variants (.TheBoard-layers) & World Chess ([data-component="GameBoard"]): overlay left rail so board rect & piece transforms remain untouched */
+        .sf-ccvar-eval-host {
             overflow: visible !important;
         }
-        .TheBoard-layers.sf-ccvar-eval-host > #custom-eval-wrapper.sf-ccvar-eval {
+        .sf-ccvar-eval-host > #custom-eval-wrapper.sf-ccvar-eval {
             position: absolute !important;
             top: 0 !important;
             left: -28px !important;
@@ -161,13 +162,13 @@ const injectEvalStyles = () => {
             pointer-events: none !important;
         }
         @media (max-width: 960px) {
-            .TheBoard-layers.sf-ccvar-eval-host > #custom-eval-wrapper.sf-ccvar-eval {
+            .sf-ccvar-eval-host > #custom-eval-wrapper.sf-ccvar-eval {
                 left: -16px !important;
                 width: 12px !important;
             }
         }
         @media (max-width: 540px) {
-            .TheBoard-layers.sf-ccvar-eval-host > #custom-eval-wrapper.sf-ccvar-eval {
+            .sf-ccvar-eval-host > #custom-eval-wrapper.sf-ccvar-eval {
                 left: -13px !important;
                 width: 10px !important;
             }
@@ -395,7 +396,9 @@ const EvalBar = {
                 }
             }
         } else {
-            const wcBoardWrap = isWcSite() ? document.querySelector('[data-component="GameLayoutCenter"] [data-component="GameBoard"]') : null;
+            const wcBoardWrap = isWcSite()
+                ? (document.querySelector('[data-component="GameLayoutCenter"] [data-component="GameBoard"]') || getWcBoardEl()?.parentElement || getWcBoardEl())
+                : null;
             const ccVarBoard = !wcBoardWrap ? getCcVarBoardEl() : null;
             const hostEl = wcBoardWrap || ccVarBoard;
             if (hostEl) {
@@ -403,7 +406,11 @@ const EvalBar = {
                 if (!hostEl.classList.contains('sf-ccvar-eval-host')) {
                     hostEl.classList.add('sf-ccvar-eval-host');
                 }
-                const sizeEl = wcBoardWrap ? (wcBoardWrap.querySelector('[data-cg-type="board"], .cg-board') || wcBoardWrap) : ccVarBoard;
+                if (wcBoardWrap && getComputedStyle?.(hostEl)?.position === "static" && hostEl.style) {
+                    hostEl.style.position = "relative";
+                    if (hostEl.dataset) hostEl.dataset.sfWcPos = "1";
+                }
+                const sizeEl = wcBoardWrap ? (wcBoardWrap.querySelector?.('[data-cg-type="board"], .cg-board') || wcBoardWrap) : ccVarBoard;
                 EvalBar.ensureObserver(sizeEl);
                 const h = sizeEl.offsetHeight || Math.round(sizeEl.getBoundingClientRect?.().height || 0);
                 if (h > 0) {
@@ -508,7 +515,9 @@ const EvalBar = {
         injectEvalStyles();
 
         const cgBoardWrap = isCgSite() ? document.querySelector('.round__app__board, .puzzle__board, .puz-board, .storm__board, .racer__board') : null;
-        const wcBoardWrap = (!cgBoardWrap && isWcSite()) ? document.querySelector('[data-component="GameLayoutCenter"] [data-component="GameBoard"]') : null;
+        const wcBoardWrap = (!cgBoardWrap && isWcSite())
+            ? (document.querySelector('[data-component="GameLayoutCenter"] [data-component="GameBoard"]') || getWcBoardEl()?.parentElement || getWcBoardEl())
+            : null;
         const ccVarBoard = (!cgBoardWrap && !wcBoardWrap) ? getCcVarBoardEl() : null;
         const boardLayout = cgBoardWrap || wcBoardWrap || ccVarBoard || document.querySelector('#board-layout-main .board-layout-chessboard, .board-layout-chessboard');
         if (!boardLayout) return;
@@ -517,7 +526,12 @@ const EvalBar = {
             const mainEl = document.querySelector('main.round, main.puzzle, .racer-app, .storm-app, main.storm, main.racer');
             if (mainEl) mainEl.classList.add('with-cg-eval');
         } else if (wcBoardWrap || ccVarBoard) {
-            (wcBoardWrap || ccVarBoard).classList.add('sf-ccvar-eval-host');
+            const hEl = wcBoardWrap || ccVarBoard;
+            hEl.classList.add('sf-ccvar-eval-host');
+            if (wcBoardWrap && getComputedStyle?.(hEl)?.position === "static" && hEl.style) {
+                hEl.style.position = "relative";
+                if (hEl.dataset) hEl.dataset.sfWcPos = "1";
+            }
         } else if (boardLayout.querySelector('wc-hand-pieces')) {
             boardLayout.classList.remove('sf-cc-eval-host');
             boardLayout.classList.add('sf-cc-bughouse-eval');
@@ -584,6 +598,10 @@ const EvalBar = {
         document.querySelectorAll('.sf-ccvar-eval-host').forEach(el => {
             el.classList.remove('sf-ccvar-eval-host');
             el.style.removeProperty('--sf-ccvar-eval-h');
+            if (el.dataset?.sfWcPos === "1") {
+                el.style.position = "";
+                delete el.dataset.sfWcPos;
+            }
         });
         const boardLayout = document.querySelector('#board-layout-main .board-layout-chessboard, .board-layout-chessboard');
         if (boardLayout) {

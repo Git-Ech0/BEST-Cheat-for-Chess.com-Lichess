@@ -3461,20 +3461,107 @@
             return { wMs: playingBlack ? oppMs : myMs, bMs: playingBlack ? myMs : oppMs, metaIncMs };
         }
 
+        function findWcPromoTarget(want) {
+            if (!want || typeof document === "undefined") return null;
+            const conts = Array.from(document.querySelectorAll?.('[data-component="GameLayoutCenter"] [data-cg-type="promotion"], [data-component="GameLayoutCenter"] .cg-promotion, [data-cg-type="promotion"], .cg-promotion') || []);
+            const sel = `.w${want}, .b${want}, [data-piece="${want}"], [data-piece="w${want}"], [data-piece="b${want}"], [data-piece="W${want.toUpperCase()}"], [data-piece="B${want.toUpperCase()}"]`;
+            for (const cont of conts) {
+                if (!cont || cont.closest?.('[data-component="GameLayoutDesktopRightBoard"]')) continue;
+                if (cont.style?.display === "none" || cont.style?.visibility === "hidden") continue;
+                if (typeof getComputedStyle === "function") {
+                    try {
+                        const cs = getComputedStyle(cont);
+                        if (cs && (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0)) continue;
+                    } catch (_) {}
+                }
+                const hit = cont.querySelector?.(sel);
+                if (hit) return hit;
+            }
+            return null;
+        }
+
         function watchWcPromoChoice(uci) {
             if (!uci || uci.length <= 4 || typeof document === "undefined") return;
             const want = uci[4].toLowerCase();
             if (!/^[qrbn]$/.test(want)) return;
+            const startPath = typeof location !== "undefined" ? location.pathname : "";
+            const startSess = (() => {
+                try { return require("core/state.js").state?._gameSessionSeq || 0; } catch (_) { return 0; }
+            })();
+            const isStillValid = () => {
+                if (typeof location !== "undefined" && location.pathname !== startPath) return false;
+                try { return (require("core/state.js").state?._gameSessionSeq || 0) === startSess; } catch (_) { return true; }
+            };
             let tries = 0;
+            const fireDirectClick = (el, SimCursor, _pageWin, allowNativeFallback = true) => {
+                const r = typeof el.getBoundingClientRect === "function" ? el.getBoundingClientRect() : null;
+                const cx = r && r.width > 0 ? r.left + r.width / 2 : 0;
+                const cy = r && r.height > 0 ? r.top + r.height / 2 : 0;
+                const init0 = { bubbles: true, cancelable: true, composed: true, view: _pageWin, clientX: cx, clientY: cy, button: 0, buttons: 0 };
+                const init1 = { ...init0, buttons: 1 };
+                let firedClick = false;
+                RT.syntheticActive = true;
+                try {
+                    const pd = SimCursor.createPointerEvent("pointerdown", { ...init1, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0.5 });
+                    if (pd) el.dispatchEvent?.(pd);
+                    const md = SimCursor.createMouseEvent("mousedown", init1);
+                    if (md) el.dispatchEvent?.(md);
+                    const pu = SimCursor.createPointerEvent("pointerup", { ...init0, pointerId: 1, pointerType: "mouse", isPrimary: true, pressure: 0 });
+                    if (pu) el.dispatchEvent?.(pu);
+                    const mu = SimCursor.createMouseEvent("mouseup", init0);
+                    if (mu) el.dispatchEvent?.(mu);
+                    const ck = SimCursor.createMouseEvent("click", init0);
+                    if (ck) {
+                        el.dispatchEvent?.(ck);
+                        firedClick = true;
+                    }
+                } finally {
+                    RT.syntheticActive = false;
+                }
+                if (allowNativeFallback && (!firedClick || (el.isConnected !== false && findWcPromoTarget(want) === el)) && typeof el.click === "function") {
+                    try { el.click(); } catch (_) {}
+                }
+            };
+            const fireClick = (el) => {
+                try {
+                    const { isSimMouseOn, isMobileDevice, _pageWin } = require("core/config.js");
+                    const { SimCursor } = require("visuals/sim-cursor.js");
+                    if (isSimMouseOn() && !isMobileDevice() && !document.hidden) {
+                        const verifyOpen = () => {
+                            setTimeout(() => {
+                                if (!isStillValid()) return;
+                                const still = findWcPromoTarget(want);
+                                if (still) fireDirectClick(still, SimCursor, _pageWin, true);
+                            }, 60);
+                        };
+                        const started = SimCursor.clickElement(el, {
+                            tag: "promo",
+                            fast: true,
+                            rawMouseClick: true,
+                            onDone: verifyOpen,
+                            onCancel: () => {
+                                if (!isStillValid()) return;
+                                const still = findWcPromoTarget(want);
+                                if (still) fireDirectClick(still, SimCursor, _pageWin, true);
+                            }
+                        });
+                        if (started) return;
+                    }
+                    fireDirectClick(el, SimCursor, _pageWin, true);
+                } catch (_) {
+                    try { el.click?.(); } catch (__) {}
+                }
+            };
             const poll = () => {
-                const promoEl = document.querySelector?.(`[data-component="GameLayoutCenter"] [data-cg-type="promotion"] [data-piece="${want}"]`);
-                if (promoEl && typeof promoEl.click === "function") {
-                    try { promoEl.click(); } catch (_) {}
+                if (!isStillValid()) return;
+                const promoEl = findWcPromoTarget(want);
+                if (promoEl) {
+                    fireClick(promoEl);
                     return;
                 }
-                if (++tries < 20) setTimeout(poll, 60);
+                if (++tries < 40) setTimeout(poll, 40);
             };
-            setTimeout(poll, 40);
+            setTimeout(poll, 15);
         }
 
         function syncWcState(force = false) {
@@ -3594,6 +3681,7 @@
             hasLiveWorldChessControls,
             isWorldChessGameOver,
             readWorldChessClocks,
+            findWcPromoTarget,
             watchWcPromoChoice,
             syncWcState,
             getWcGameProxy

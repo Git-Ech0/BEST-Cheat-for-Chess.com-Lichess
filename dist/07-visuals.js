@@ -2300,7 +2300,7 @@
         const { getEngineById } = require("engines/registry.js");
         const { state, settings } = require("core/state.js");
         const { hexToRgb } = require("core/colors.js");
-        const { isCgSite, isPuzzlePage, isSilentOn, getMainBoardEl, isCcPartnerBoardEl, getActiveGame, isBoardFlipped, positionSquareEl, isFairyVariantContext } = require("core/config.js");
+        const { isWcSite, isCgSite, isPuzzlePage, isSilentOn, getMainBoardEl, isCcPartnerBoardEl, getActiveGame, isBoardFlipped, positionSquareEl, isFairyVariantContext } = require("core/config.js");
         const { isOverlayHidden } = require("features/cosmetics-streamer.js");
         const getActiveBoardEl = (...args) => require("automation/hover-premove.js").getActiveBoardEl(...args);
 
@@ -2596,6 +2596,10 @@
                 };
                 if (isCgSite()) {
                     document.querySelectorAll("#promotion-choice, .promotion-choice").forEach(add);
+                } else if (isWcSite()) {
+                    document.querySelectorAll('[data-component="GameLayoutCenter"] [data-cg-type="promotion"], [data-component="GameLayoutCenter"] .cg-promotion, [data-cg-type="promotion"], .cg-promotion').forEach(el => {
+                        if (!el?.closest?.('[data-component="GameLayoutDesktopRightBoard"]')) add(el);
+                    });
                 } else {
                     const boardEl = getActiveBoardEl();
                     const roots = [document, boardEl, boardEl?.shadowRoot].filter(Boolean);
@@ -2615,6 +2619,9 @@
                     const pEl = container.querySelector(`piece.${role}`);
                     if (pEl) return pEl.closest("square") || pEl;
                     return null;
+                }
+                if (isWcSite()) {
+                    return container.querySelector(`.w${promoChar}, .b${promoChar}, [data-piece="${promoChar}"], [data-piece="w${promoChar}"], [data-piece="b${promoChar}"]`);
                 }
                 const items = Array.from(container.querySelectorAll(".promotion-piece, [data-piece], [data-type], button"));
                 for (const el of items) {
@@ -2655,6 +2662,8 @@
                 if (!PromoVisual._lastSig && !state.lastRecommendedPromo) {
                     if (isCgSite()) {
                         if (!document.getElementById("promotion-choice")) return;
+                    } else if (isWcSite()) {
+                        if (!document.querySelector('[data-cg-type="promotion"], .cg-promotion')) return;
                     } else if (!document.querySelector(".promotion-window, .promotion-menu") && !state.board?.shadowRoot?.querySelector(".promotion-window, .promotion-menu")) {
                         return;
                     }
@@ -4927,6 +4936,7 @@
         const { state } = require("core/state.js");
         const { isWcSite, isCgSite, isSilentOn, isEvalBarOn, isBoardFlipped, getActiveGame } = require("core/config.js");
         const getCcVarBoardEl = (...args) => require("chess/cc-variants-adapter.js").getCcVarBoardEl(...args);
+        const getWcBoardEl = (...args) => require("chess/worldchess-adapter.js").getWcBoardEl(...args);
         const { isOverlayHidden } = require("features/cosmetics-streamer.js");
         const { t } = require("i18n/index.js");
 
@@ -5070,11 +5080,11 @@
                     z-index: 50 !important;
                     position: relative !important;
                 }
-                /* Chess.com Variants (.TheBoard-layers): overlay left rail so board rect & piece transforms remain untouched */
-                .TheBoard-layers.sf-ccvar-eval-host {
+                /* Chess.com Variants (.TheBoard-layers) & World Chess ([data-component="GameBoard"]): overlay left rail so board rect & piece transforms remain untouched */
+                .sf-ccvar-eval-host {
                     overflow: visible !important;
                 }
-                .TheBoard-layers.sf-ccvar-eval-host > #custom-eval-wrapper.sf-ccvar-eval {
+                .sf-ccvar-eval-host > #custom-eval-wrapper.sf-ccvar-eval {
                     position: absolute !important;
                     top: 0 !important;
                     left: -28px !important;
@@ -5087,13 +5097,13 @@
                     pointer-events: none !important;
                 }
                 @media (max-width: 960px) {
-                    .TheBoard-layers.sf-ccvar-eval-host > #custom-eval-wrapper.sf-ccvar-eval {
+                    .sf-ccvar-eval-host > #custom-eval-wrapper.sf-ccvar-eval {
                         left: -16px !important;
                         width: 12px !important;
                     }
                 }
                 @media (max-width: 540px) {
-                    .TheBoard-layers.sf-ccvar-eval-host > #custom-eval-wrapper.sf-ccvar-eval {
+                    .sf-ccvar-eval-host > #custom-eval-wrapper.sf-ccvar-eval {
                         left: -13px !important;
                         width: 10px !important;
                     }
@@ -5321,7 +5331,9 @@
                         }
                     }
                 } else {
-                    const wcBoardWrap = isWcSite() ? document.querySelector('[data-component="GameLayoutCenter"] [data-component="GameBoard"]') : null;
+                    const wcBoardWrap = isWcSite()
+                        ? (document.querySelector('[data-component="GameLayoutCenter"] [data-component="GameBoard"]') || getWcBoardEl()?.parentElement || getWcBoardEl())
+                        : null;
                     const ccVarBoard = !wcBoardWrap ? getCcVarBoardEl() : null;
                     const hostEl = wcBoardWrap || ccVarBoard;
                     if (hostEl) {
@@ -5329,7 +5341,11 @@
                         if (!hostEl.classList.contains('sf-ccvar-eval-host')) {
                             hostEl.classList.add('sf-ccvar-eval-host');
                         }
-                        const sizeEl = wcBoardWrap ? (wcBoardWrap.querySelector('[data-cg-type="board"], .cg-board') || wcBoardWrap) : ccVarBoard;
+                        if (wcBoardWrap && getComputedStyle?.(hostEl)?.position === "static" && hostEl.style) {
+                            hostEl.style.position = "relative";
+                            if (hostEl.dataset) hostEl.dataset.sfWcPos = "1";
+                        }
+                        const sizeEl = wcBoardWrap ? (wcBoardWrap.querySelector?.('[data-cg-type="board"], .cg-board') || wcBoardWrap) : ccVarBoard;
                         EvalBar.ensureObserver(sizeEl);
                         const h = sizeEl.offsetHeight || Math.round(sizeEl.getBoundingClientRect?.().height || 0);
                         if (h > 0) {
@@ -5434,7 +5450,9 @@
                 injectEvalStyles();
 
                 const cgBoardWrap = isCgSite() ? document.querySelector('.round__app__board, .puzzle__board, .puz-board, .storm__board, .racer__board') : null;
-                const wcBoardWrap = (!cgBoardWrap && isWcSite()) ? document.querySelector('[data-component="GameLayoutCenter"] [data-component="GameBoard"]') : null;
+                const wcBoardWrap = (!cgBoardWrap && isWcSite())
+                    ? (document.querySelector('[data-component="GameLayoutCenter"] [data-component="GameBoard"]') || getWcBoardEl()?.parentElement || getWcBoardEl())
+                    : null;
                 const ccVarBoard = (!cgBoardWrap && !wcBoardWrap) ? getCcVarBoardEl() : null;
                 const boardLayout = cgBoardWrap || wcBoardWrap || ccVarBoard || document.querySelector('#board-layout-main .board-layout-chessboard, .board-layout-chessboard');
                 if (!boardLayout) return;
@@ -5443,7 +5461,12 @@
                     const mainEl = document.querySelector('main.round, main.puzzle, .racer-app, .storm-app, main.storm, main.racer');
                     if (mainEl) mainEl.classList.add('with-cg-eval');
                 } else if (wcBoardWrap || ccVarBoard) {
-                    (wcBoardWrap || ccVarBoard).classList.add('sf-ccvar-eval-host');
+                    const hEl = wcBoardWrap || ccVarBoard;
+                    hEl.classList.add('sf-ccvar-eval-host');
+                    if (wcBoardWrap && getComputedStyle?.(hEl)?.position === "static" && hEl.style) {
+                        hEl.style.position = "relative";
+                        if (hEl.dataset) hEl.dataset.sfWcPos = "1";
+                    }
                 } else if (boardLayout.querySelector('wc-hand-pieces')) {
                     boardLayout.classList.remove('sf-cc-eval-host');
                     boardLayout.classList.add('sf-cc-bughouse-eval');
@@ -5510,6 +5533,10 @@
                 document.querySelectorAll('.sf-ccvar-eval-host').forEach(el => {
                     el.classList.remove('sf-ccvar-eval-host');
                     el.style.removeProperty('--sf-ccvar-eval-h');
+                    if (el.dataset?.sfWcPos === "1") {
+                        el.style.position = "";
+                        delete el.dataset.sfWcPos;
+                    }
                 });
                 const boardLayout = document.querySelector('#board-layout-main .board-layout-chessboard, .board-layout-chessboard');
                 if (boardLayout) {
